@@ -1,6 +1,6 @@
 # Roles
 
-reemote ships forty-five configuration roles as **library code**. Each one is the
+reemote ships forty-six configuration roles as **library code**. Each one is the
 migration of a published Ansible role — the same tasks, the same variables, the
 same handlers — expressed in the library's own wave/barrier model instead of a
 YAML play. A role is a factory under `reemote.roles` that takes a typed variables
@@ -31,7 +31,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The forty-five roles group by what they configure. The [catalogue](#the-catalogue)
+The forty-six roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -94,6 +94,7 @@ and outputs.
 | [elasticsearch](elasticsearch.md) | Elasticsearch — the dependencies, the Elastic signing key and repository (apt, or the rpm keyring and `dnf.repo` on RedHat), the `elasticsearch` package, the rendered config and version-appropriate heap file, the service and port wait, one restart handler |
 | [node_exporter](node_exporter.md) | node_exporter — the release tarball unpacked and the binary moved into place, the service group and account, the rendered systemd unit, the running/enabled unit, the restart handler and the metrics-endpoint check |
 | [gitlab](gitlab.md) | GitLab CE — the dependencies and the vendor repository run through its own `script.deb.sh`/`script.rpm.sh` (apt or dnf by family), the optional version pin, the fact-gated bootstrap reconfigure, the optional self-signed certificate, the rendered `/etc/gitlab/gitlab.rb` and one command handler |
+| [aws_inspector](aws_inspector.md) | AWS Inspector — the vendor installer fetched control-side and run behind its own `creates:` gate, the opt-in `/etc/init.d/awsagent.env` proxy fragment with its restart handler, and the unit's running/enabled state |
 
 ### Base system
 
@@ -174,6 +175,7 @@ and outputs.
 | [htpasswd](htpasswd.md) | [`geerlingguy.htpasswd`](https://github.com/geerlingguy/ansible-role-htpasswd) | Ubuntu, RedHat | `1 + P` (`P` credential paths, both families); 1 install-only | none | no | 1 |
 | [gitlab](gitlab.md) | [`geerlingguy.gitlab`](https://github.com/geerlingguy/ansible-role-gitlab) | Ubuntu, RedHat | 8 fresh / 4 converged (both families) | none | **yes** | 1 |
 | [php_mysql](php_mysql.md) | [`geerlingguy.php-mysql`](https://github.com/geerlingguy/ansible-role-php-mysql) | Ubuntu, RedHat | 3 changed / 2 converged (both families) | none | no | 1 |
+| [aws_inspector](aws_inspector.md) | [`geerlingguy.aws-inspector`](https://github.com/geerlingguy/ansible-role-aws-inspector) | Ubuntu, RedHat | 4 fresh / 3 converged (1 under `role_test_mode`) | none | no | 1 |
 
 ## Reading the columns
 
@@ -469,6 +471,15 @@ role: one barrier, one request wave, no checkpoint.
   daemon defaults live inside this role, and it cannot simply
   `yield from php(v)(host)` because the shipped `php` role is Ubuntu-only
   while this one's RedHat half must run too.
+- **[aws_inspector](aws_inspector.md)** — the AWS Inspector agent: the vendor
+  installer fetched control-side into `/tmp`, run behind its `creates:` gate, the
+  optional `awsagent.env` proxy fragment and its `restart awsagent` handler, and
+  the unit's running and enabled state. The gate-plus-handler case: one
+  `checkpoint` reads the notification the proxy task alone can raise, a
+  `fact(FileExists)` closes the gate so a host that already has the init script
+  emits no installer `act` at all, and the handler rides the service wave rather
+  than opening a fifth one — four waves on a fresh host, three once converged, one
+  under `role_test_mode`.
 
 ## Running one
 

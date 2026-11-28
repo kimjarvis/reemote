@@ -171,6 +171,7 @@ nav:
           - Overview: roles/index.md
           - apache: roles/apache.md
           - apache_php_fpm: roles/apache_php_fpm.md
+          - aws_inspector: roles/aws_inspector.md
           - certbot: roles/certbot.md
           - clamav: roles/clamav.md
           - composer: roles/composer.md

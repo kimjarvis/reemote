@@ -45,6 +45,7 @@ stays in lockstep with the role modules on disk.
 
 from .apache import ApacheOutputs, ApacheVars, apache
 from .apache_php_fpm import ApachePhpFpmVars, apache_php_fpm
+from .aws_inspector import AwsInspectorVars, aws_inspector
 from .certbot import Cert, CertbotVars, certbot
 from .clamav import ClamavVars, ConfigChange, clamav
 from .composer import ComposerVars, composer
@@ -93,6 +94,7 @@ __all__: list[str] = [
     "ApacheOutputs",
     "ApachePhpFpmVars",
     "ApacheVars",
+    "AwsInspectorVars",
     "Cert",
     "CertbotVars",
     "ClamavVars",
@@ -156,6 +158,7 @@ __all__: list[str] = [
     "ZabbixAgentVars",
     "apache",
     "apache_php_fpm",
+    "aws_inspector",
     "certbot",
     "clamav",
     "composer",
