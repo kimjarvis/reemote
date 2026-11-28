@@ -5,7 +5,7 @@
 | Role | [`geerlingguy.mailhog`](https://github.com/geerlingguy/ansible-role-mailhog) |
 | Module | [`reemote.roles.mailhog`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/mailhog.py) |
 | Runner | [`examples/roles/mailhog.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/mailhog.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family, systemd only |
+| Target | **Ubuntu, RedHat** — hosts in those OS families, systemd only (Alpine is never declared upstream) |
 | Variables | the entry's `mailhog` role mapping → `MailhogVars` |
 
 <!---
@@ -17,9 +17,9 @@
 
 `mailhog` installs [MailHog](https://github.com/mailhog/MailHog), a Go-based
 SMTP server and web UI that captures email instead of delivering it, plus its
-`mhsendmail` sendmail shim, on Ubuntu hosts: the two pinned release binaries
-downloaded into `/opt/mailhog` and the `mailhog.service` systemd unit that
-runs and enables the daemon.
+`mhsendmail` sendmail shim, on Ubuntu and RedHat hosts: the two pinned release
+binaries downloaded into `/opt/mailhog` and the `mailhog.service` systemd unit
+that runs and enables the daemon.
 
 It is a **library role**, not a script: one factory that returns a resumable
 deploy, so a program composes it with
@@ -33,11 +33,11 @@ The role's tasks map onto reemote operations and barriers:
 
 | Ansible task | reemote stage | Status |
 | --- | --- | --- |
-| `include_tasks` `service_mgr != systemd` init branch (+ `geerlingguy.daemonize` dependency) | family guard + systemd-only constants — the branch is statically skipped | deviation (D1) |
+| `include_tasks` `service_mgr != systemd` init branch (+ `geerlingguy.daemonize` dependency) | `TARGET_FAMILIES` guard (Ubuntu, RedHat) + systemd-only constants — the branch is statically skipped | deviation (D1) |
 | `ansible_architecture` → `'arm' if … == 'aarch64' else 'amd64'` | `yield fact(server.Arch)` + `arch_for` | barrier |
 | `file: path={{ mailhog_install_dir }} state: directory owner=root group=root mode=0755` | `files.directory(install_dir, mode="0755", sudo=True)` | covered |
 | `get_url:` `with_items` loop over the two binaries (`mode: 0755`) | two `files.download(url, dest, mode="0755", sudo=True)` requests, one per item | deviation (D2/D3) |
-| `template: src=mailhog.init.j2` (non-systemd only) | not shipped — the target family runs systemd | scoped out (D1) |
+| `template: src=mailhog.init.j2` (non-systemd only) | not shipped — both target families run systemd | scoped out (D1) |
 | `template: src=mailhog.unit.j2 dest=/etc/systemd/system/mailhog.service mode=0755` | control-side f-string render (`render_unit`) → `files.install(content, dest, mode="0755", sudo=True)` | recipe (D5/D6) |
 | `service: name=mailhog state=started enabled=yes` | `systemd.service(running=True, enabled=True, daemon_reload=True, sudo=True)` | deviation (D7) |
 | `handlers/main.yml` | absent upstream — no checkpoint, no handler | n/a (D8) |
@@ -61,8 +61,8 @@ interpolation of the install directory), so `render_unit` reproduces
 
 The binaries are fetched **control-side** by `files.download`, so the control
 machine needs outbound HTTPS to `github.com` (or to the mirrors named by the
-`binary_url` overrides); the host downloads nothing. SSH access to each
-Ubuntu host with passwordless sudo (or a `privilege` section in the
+`binary_url` overrides); the host downloads nothing. SSH access to each target
+host with passwordless sudo (or a `privilege` section in the
 inventory): every request carries `sudo=True`, because reemote has no
 play-level `become`. The installed binaries are read back unprivileged for
 the idempotence comparison, so the `0755` mode the role installs at is also
@@ -165,42 +165,67 @@ The wave count does not move with the host: fresh and converged passes both
 run two waves, and a dry pass parks after wave 0. There is **no checkpoint
 and no handler**: the role ships no `handlers/main.yml`, and nothing between
 its tasks reads remote state — replacing a running binary does not restart
-the service upstream either (D8). A host whose `host.family` is not
-`"Ubuntu"` returns before its first `yield`, so it emits no requests, no
+the service upstream either (D8). A RedHat host runs the identical stream —
+every request is a family-agnostic `files` operation or `systemd.service`
+(RedHat runs systemd) — which is why the guard widens to
+`TARGET_FAMILIES = ("Ubuntu", "RedHat")` for free (the helm/drush precedent);
+upstream declares the family (its README installs "on RedHat or Debian-based
+linux systems" and molecule's default instance is rockylinux9). A host outside
+those families returns before its first `yield`, so it emits no requests, no
 barriers and no report lines at all.
 
 ## 7. Transcript
 
-From `tests/roles/test_mailhog.py`, against the simulated Ubuntu host
-(`ubuntu`, `arch = "x86_64"`) plus a CentOS host the role never touches.
-Fresh host, first pass (the two `files.download` spool-installs are named
-after their destinations; the unit install carries the rendered text):
+From `tests/roles/test_mailhog.py`, against the simulated Ubuntu (`ubuntu`)
+and CentOS (`web1`) targets (`arch = "x86_64"` each) plus an Alpine host the
+role never touches. Fresh hosts, first pass (the two `files.download`
+spool-installs are named after their destinations; the unit install carries
+the rendered text; the wave engine runs each request across both hosts, so
+the entries interleave per request):
 
 ```text
 (root)
   wave 0
+    barrier: Arch → x86_64
     barrier: Arch → x86_64
   wave 1
     ubuntu: Ensure mailhog install directory exists. [changed: /opt/mailhog missing, will create]
         $ sudo mkdir -p /opt/mailhog
         $ sudo chmod 755 /opt/mailhog
         $ sudo chown root:root /opt/mailhog
+    web1: Ensure mailhog install directory exists. [changed: /opt/mailhog missing, will create]
+        $ sudo mkdir -p /opt/mailhog
+        $ sudo chmod 755 /opt/mailhog
+        $ sudo chown root:root /opt/mailhog
     ubuntu: Download the MailHog binary. [changed: content /opt/mailhog/mailhog is absent, will install]
         $ scp <files install> -> /tmp/reemote-install-…/content
         $ sudo sh -c 'mkdir -p /opt/mailhog && cp /tmp/reemote-install-…/content /opt/mailhog/mailhog && chown root:root /opt/mailhog/mailhog && chmod 755 /opt/mailhog/mailhog && rm -rf /tmp/reemote-install-…'
+    web1: Download the MailHog binary. [changed: …]
+        $ scp <files install> -> /tmp/reemote-install-…/content
+        $ sudo sh -c '… && cp /tmp/reemote-install-…/content /opt/mailhog/mailhog && …'
     ubuntu: Download the mhsendmail binary. [changed: content /opt/mailhog/mhsendmail is absent, will install]
         $ scp <files install> -> /tmp/reemote-install-…/content
         $ sudo sh -c 'mkdir -p /opt/mailhog && cp /tmp/reemote-install-…/content /opt/mailhog/mhsendmail && chown root:root /opt/mailhog/mhsendmail && chmod 755 /opt/mailhog/mhsendmail && rm -rf /tmp/reemote-install-…'
+    web1: Download the mhsendmail binary. [changed: …]
+        $ scp <files install> -> /tmp/reemote-install-…/content
+        $ sudo sh -c '… && cp /tmp/reemote-install-…/content /opt/mailhog/mhsendmail && …'
     ubuntu: Copy mailhog systemd unit file into place. [changed: content /etc/systemd/system/mailhog.service is absent, will install]
         $ scp <files install> -> /tmp/reemote-install-…/content
         $ sudo sh -c 'mkdir -p /etc/systemd/system && cp /tmp/reemote-install-…/content /etc/systemd/system/mailhog.service && chown root:root /etc/systemd/system/mailhog.service && chmod 755 /etc/systemd/system/mailhog.service && rm -rf /tmp/reemote-install-…'
+    web1: Copy mailhog systemd unit file into place. [changed: …]
+        $ scp <files install> -> /tmp/reemote-install-…/content
+        $ sudo sh -c '… && cp /tmp/reemote-install-…/content /etc/systemd/system/mailhog.service && …'
     ubuntu: Ensure mailhog is enabled and will start on boot. [changed: daemon-reload; mailhog.service not running (None), will start; mailhog.service not enabled, will enable]
+        $ sudo systemctl daemon-reload
+        $ sudo systemctl start mailhog.service
+        $ sudo systemctl enable mailhog.service
+    web1: Ensure mailhog is enabled and will start on boot. [changed: …]
         $ sudo systemctl daemon-reload
         $ sudo systemctl start mailhog.service
         $ sudo systemctl enable mailhog.service
 ```
 
-The rerun — the `Arch` gate still closes wave 0, all five requests report no
+The rerun — the `Arch` gates still close wave 0, all ten requests report no
 change, and the `daemon-reload` is gone because nothing marked the unit
 pending:
 
@@ -208,12 +233,18 @@ pending:
 (root)
   wave 0
     barrier: Arch → x86_64
+    barrier: Arch → x86_64
   wave 1
     ubuntu: Ensure mailhog install directory exists. [no change: directory /opt/mailhog already exists]
+    web1: Ensure mailhog install directory exists. [no change: directory /opt/mailhog already exists]
     ubuntu: Download the MailHog binary. [no change: content already up to date (/opt/mailhog/mailhog)]
+    web1: Download the MailHog binary. [no change: content already up to date (/opt/mailhog/mailhog)]
     ubuntu: Download the mhsendmail binary. [no change: content already up to date (/opt/mailhog/mhsendmail)]
+    web1: Download the mhsendmail binary. [no change: content already up to date (/opt/mailhog/mhsendmail)]
     ubuntu: Copy mailhog systemd unit file into place. [no change: content already up to date (/etc/systemd/system/mailhog.service)]
+    web1: Copy mailhog systemd unit file into place. [no change: content already up to date (/etc/systemd/system/mailhog.service)]
     ubuntu: Ensure mailhog is enabled and will start on boot. [no change: mailhog.service already running; mailhog.service already enabled]
+    web1: Ensure mailhog is enabled and will start on boot. [no change: mailhog.service already running; mailhog.service already enabled]
 ```
 
 The dry pass parks at the gate — one wave, no requests planned, nothing
@@ -223,15 +254,17 @@ fetched:
 (root)
   wave 0
     barrier: Arch → unknown until run
+    barrier: Arch → unknown until run
 ```
 
-The CentOS host appears in neither tree: no barrier record, no request line.
+The Alpine host appears in none of the trees: no barrier record, no request
+line.
 
 ## 8. Deliberate deviations from the Ansible role
 
 | # | Deviation | Why |
 | --- | --- | --- |
-| D1 | The `service_mgr` dispatch freezes to systemd: the `mailhog.init.j2` branch, the `mailhog_daemonize_bin_path` default and the `geerlingguy.daemonize` role dependency are scoped out | the target family's servers run systemd; an Ubuntu host without systemd would need the init script, which the migration does not ship |
+| D1 | The `service_mgr` dispatch freezes to systemd: the `mailhog.init.j2` branch, the `mailhog_daemonize_bin_path` default and the `geerlingguy.daemonize` role dependency are scoped out, and the `TARGET_FAMILIES` guard (Ubuntu, RedHat) drops off-family hosts | both target families' servers run systemd; a target host without systemd would need the init script, which the migration does not ship. The RedHat widening is free — every request is a family-agnostic `files` operation or `systemd.service` — and mirrors upstream, whose README installs "on RedHat or Debian-based linux systems" and whose molecule default instance is rockylinux9 |
 | D2 | The binaries are fetched **control-side** by `files.download` (spool-installed) | `get_url` downloads on the target; reemote's URL operations fetch control-side by design, so the control machine needs egress to GitHub and the host downloads nothing |
 | D3 | Idempotence is content-only and **unchecksummed**, exactly as the role's `get_url` (no `checksum` argument): a converged pass re-fetches each URL to compare, and a pure permission drift on an installed binary is not re-applied | the role pins no digests; adding checksum pins would refuse releases the role accepts. To pin, set the full `binary_url` against a mirrored, digested copy in your own deploy |
 | D4 | The `mailhog_arch` default freezes to `arch_for`, the role's literal ternary: `aarch64` → `arm`, everything else → `amd64` | MailHog publishes only those two Linux archives; unlike `kubectl` there is no fail-fast map to invent, and an unmapped machine gets the role's own answer |
@@ -245,7 +278,7 @@ The CentOS host appears in neither tree: no barrier record, no request line.
 
 * **The init-script branch** (`mailhog.init.j2`, upstart/sysvinit) and with it
   the `geerlingguy.daemonize` dependency and `mailhog_daemonize_bin_path`.
-  See D1 — the migration fixes Ubuntu-with-systemd as its target.
+  See D1 — the migration fixes Ubuntu/RedHat-with-systemd as its target.
 * **Checksum-pinned downloads.** The role pins no digests (D3); a digested
   mirror is expressible today via the full `binary_url` knobs plus whatever
   pinning your own deploy adds around it.
@@ -253,7 +286,10 @@ The CentOS host appears in neither tree: no barrier record, no request line.
   flags and the like). The upstream unit hardcodes the defaults — the
   shipped `ExecStart` carries no arguments — so they are not variables here
   either; customising them means overriding the unit in a parent deploy.
-* **Non-Ubuntu families.** The family guard drops them silently, as every
-  shipped role does; the role's own support matrix is wider.
+* **Alpine and other families.** Alpine stays excluded on parity — upstream
+  never declares it (absent from the README, `meta` platforms, molecule and
+  CI), and its OpenRC service manager would need the init-script branch,
+  which is scoped out (D1). The guard drops off-family hosts silently, as
+  every shipped role does.
 
 --->

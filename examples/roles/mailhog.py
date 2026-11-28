@@ -9,10 +9,13 @@ Run it with::
 
 Demonstrates the ``mailhog`` role -- the migration of
 ``geerlingguy.mailhog`` -- against every host in ``inventory.json`` that
-lives in the ``"Ubuntu"`` OS family. The role downloads the pinned MailHog
-and mhsendmail release binaries into ``/opt/mailhog`` (control-side, the
-``files.download`` stance) and installs the ``mailhog.service`` systemd unit
-it then starts and enables. The variables come from the inventory through
+lives in the ``"Ubuntu"`` or ``"RedHat"`` OS family (every request is a
+family-agnostic ``files`` operation or ``systemd.service``, so both families
+run the identical stream; upstream declares RedHat and never Alpine). The
+role downloads the pinned MailHog and mhsendmail release binaries into
+``/opt/mailhog`` (control-side, the ``files.download`` stance) and installs
+the ``mailhog.service`` systemd unit it then starts and enables. The
+variables come from the inventory through
 :func:`~reemote.resolve_vars` -- the ``roles.mailhog`` mapping below
 overrides the ``MailhogVars`` defaults the way ``defaults/main.yml`` does in
 Ansible -- and the deploy runs through
@@ -80,10 +83,12 @@ INVENTORY: list[dict[str, Any]] = [
         },
     },
     {
-        # The same role on a second Ubuntu host, with nothing in the mapping:
-        # every default applies.
+        # The same role, on the other target family, with nothing in the
+        # mapping: every default applies, and the stream is identical because
+        # every request is a family-agnostic ``files`` operation or
+        # ``systemd.service``.
         "host": "staging-mail",
-        "family": "Ubuntu",
+        "family": "RedHat",
         "connection": {
             "address": "192.0.2.11",
             "username": "admin",
@@ -94,11 +99,11 @@ INVENTORY: list[dict[str, Any]] = [
         "roles": {"mailhog": {}},
     },
     {
-        # Outside the target family: the role's opening guard returns before
+        # Outside the target families: the role's opening guard returns before
         # its first yield, so this host emits no request, no barrier and no
         # log line at all.
         "host": "legacy-db",
-        "family": "RedHat",
+        "family": "Alpine",
         "connection": {
             "address": "192.0.2.12",
             "username": "admin",

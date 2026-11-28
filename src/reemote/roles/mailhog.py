@@ -5,15 +5,22 @@
 #
 # Installs `MailHog <https://github.com/mailhog/MailHog>`_, a Go-based SMTP
 # server and web UI for capturing emails, plus its ``mhsendmail`` sendmail
-# shim, on Ubuntu hosts: the release binaries downloaded into ``/opt/mailhog``
-# and the ``mailhog.service`` systemd unit that runs and enables the daemon.
-# :func:`mailhog` is the whole task list and :class:`MailhogVars` is
-# ``defaults/main.yml``, bound from the inventory's ``mailhog`` role mapping
-# by :func:`~reemote.rolevars.resolve_vars`.
+# shim, on Ubuntu and RedHat hosts: the release binaries downloaded into
+# ``/opt/mailhog`` and the ``mailhog.service`` systemd unit that runs and
+# enables the daemon. :func:`mailhog` is the whole task list and
+# :class:`MailhogVars` is ``defaults/main.yml``, bound from the inventory's
+# ``mailhog`` role mapping by :func:`~reemote.rolevars.resolve_vars`.
 #
-# Target: hosts in the ``"Ubuntu"`` OS family, systemd only. A host outside
-# the target family returns before its first ``yield`` and emits no requests,
-# no barriers and no log lines at all.
+# Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` OS families, systemd
+# only. The stream touches family-agnostic ``files`` operations and one
+# ``systemd`` request -- no package module, no upstream OS dispatch beyond
+# the systemd-or-init unit choice -- so a RedHat host runs the identical
+# stream, which is what made widening the guard free (the helm/drush
+# precedent); upstream declares the family (its README installs "on RedHat or
+# Debian-based linux systems" and molecule's default instance is rockylinux9).
+# A host outside the target families -- Alpine is never declared upstream --
+# returns before its first ``yield`` and emits no requests, no barriers and no
+# log lines at all.
 #
 # The stream is one deploy body carrying a single ``fact`` barrier and five
 # requests -- no checkpoint, no handler, no ``act``/``control`` read, because
@@ -33,9 +40,11 @@
 # * **D1** the ``ansible_facts.service_mgr`` dispatch freezes to systemd: the
 #   ``mailhog.init.j2`` branch (and with it the ``mailhog_daemonize_bin_path``
 #   default and the ``geerlingguy.daemonize`` role dependency it exists to
-#   serve) is scoped out, because the target family's servers run systemd.
-#   An Ubuntu host without systemd would need the init script, which the
-#   migration does not ship; the family guard drops non-Ubuntu hosts.
+#   serve) is scoped out, because both target families' servers run systemd.
+#   A target host without systemd would need the init script, which the
+#   migration does not ship; the family guard drops hosts outside the target
+#   families (Alpine, with its OpenRC service manager, is never declared
+#   upstream anyway).
 # * **D2** the binaries are fetched **control-side** by
 #   :func:`~reemote.modules.files.download` (spool-installed); Ansible's
 #   ``get_url`` downloads on the target. The control machine needs egress to
@@ -85,7 +94,7 @@ from ..modules import files, server, systemd
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, fact
 
-# --- role constants (defaults/main.yml, Ubuntu/systemd only) ------------------
+# --- role constants (defaults/main.yml, Ubuntu/RedHat systemd only) -----------
 
 #: The default install directory (``mailhog_install_dir``).
 DEFAULT_INSTALL_DIR = "/opt/mailhog"
@@ -105,6 +114,15 @@ MHSENDMAIL_RELEASE_BASE = (
 #: The unit file and the service it defines (``mailhog.unit.j2`` target).
 UNIT_PATH = "/etc/systemd/system/mailhog.service"
 SERVICE = "mailhog"
+
+#: The families the role runs on; anything else returns before its first
+#: ``yield`` and emits no requests, no barriers and no log lines. The RedHat
+#: entry costs nothing -- every request is a family-agnostic ``files``
+#: operation or ``systemd.service`` (RedHat runs systemd) -- and mirrors the
+#: upstream role, whose README installs "on RedHat or Debian-based linux
+#: systems" and whose default molecule instance is rockylinux9. Alpine stays
+#: excluded on parity: absent from the README, ``meta``, molecule and CI.
+TARGET_FAMILIES = ("Ubuntu", "RedHat")
 
 #: The machine :func:`arch_for` maps to ``arm`` -- the role's whole ternary.
 AARCH64 = "aarch64"
@@ -323,7 +341,8 @@ def configure(hv: MailhogVars) -> Deploy:
 
 
 def mailhog(v: VarsSet[MailhogVars]) -> Deploy:
-    """Install the MailHog binaries and run its systemd unit on Ubuntu hosts.
+    """Install the MailHog binaries and run its systemd unit on Ubuntu and
+    RedHat hosts.
 
     Args:
         v: The role's resolved variables, one :class:`MailhogVars` per host
@@ -343,7 +362,7 @@ def mailhog(v: VarsSet[MailhogVars]) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        if host.family not in TARGET_FAMILIES:
             return
 
         # The role's ``ansible_architecture`` fact-gathering read, in-stream:
