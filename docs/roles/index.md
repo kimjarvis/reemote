@@ -1,6 +1,6 @@
 # Roles
 
-reemote ships forty-four configuration roles as **library code**. Each one is the
+reemote ships forty-five configuration roles as **library code**. Each one is the
 migration of a published Ansible role — the same tasks, the same variables, the
 same handlers — expressed in the library's own wave/barrier model instead of a
 YAML play. A role is a factory under `reemote.roles` that takes a typed variables
@@ -31,7 +31,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The forty-four roles group by what they configure. The [catalogue](#the-catalogue)
+The forty-five roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -43,6 +43,7 @@ and outputs.
 | [apache_php_fpm](apache_php_fpm.md) | Apache PHP-FPM — the `proxy.load`/`proxy_fcgi.load` enable symlinks and the gated `restart apache` handler |
 | [nginx](nginx.md) | nginx — the optional official PPA, vhosts, a `nginx -t`-validated `nginx.conf`, service state, two handler channels |
 | [php](php.md) | PHP — packages, `php.ini` in every conf path, FPM pools, the `restart webserver` → `restart php-fpm` handler chain |
+| [php_mysql](php_mysql.md) | PHP MySQL — the family's extension package (`php<version>-mysql` via apt, `php-mysqlnd` via dnf with its `enablerepo`), and the dependency role's carried `restart webserver` → `restart php-fpm` handlers |
 | [php_versions](php_versions.md) | PHP versions — the Sury repository, the purge of every other version, and the version-keyed paths the `php` role installs from |
 | [php_xdebug](php_xdebug.md) | Xdebug — built from source and loaded into PHP, composing the `php` role inside its own body |
 
@@ -172,6 +173,7 @@ and outputs.
 | [varnish](varnish.md) | [`geerlingguy.varnish`](https://github.com/geerlingguy/ansible-role-varnish) | Ubuntu | 3 changed / 2 converged | none | **yes** | 1 |
 | [htpasswd](htpasswd.md) | [`geerlingguy.htpasswd`](https://github.com/geerlingguy/ansible-role-htpasswd) | Ubuntu, RedHat | `1 + P` (`P` credential paths, both families); 1 install-only | none | no | 1 |
 | [gitlab](gitlab.md) | [`geerlingguy.gitlab`](https://github.com/geerlingguy/ansible-role-gitlab) | Ubuntu, RedHat | 8 fresh / 4 converged (both families) | none | **yes** | 1 |
+| [php_mysql](php_mysql.md) | [`geerlingguy.php-mysql`](https://github.com/geerlingguy/ansible-role-php-mysql) | Ubuntu, RedHat | 3 changed / 2 converged (both families) | none | no | 1 |
 
 ## Reading the columns
 
@@ -458,6 +460,15 @@ role: one barrier, one request wave, no checkpoint.
   in-stream, so the wave count is the host's — eight waves on a fresh machine,
   four once converged — and the dry preview parks at the very first probe
   rather than planning the whole stream.
+- **[php_mysql](php_mysql.md)** — the family's PHP MySQL extension package
+  (`php<version>-mysql` via apt, `php-mysqlnd` via dnf with `enablerepo`
+  carried as `enable_repos`) and the dependency role's `restart webserver` →
+  `restart php-fpm` handler chain, run from the role's own checkpoint. The
+  handler-carrying dependency: upstream ships **no** handlers — the play
+  leaned on `geerlingguy.php` for them — so the two gates and the per-family
+  daemon defaults live inside this role, and it cannot simply
+  `yield from php(v)(host)` because the shipped `php` role is Ubuntu-only
+  while this one's RedHat half must run too.
 
 ## Running one
 
@@ -481,8 +492,8 @@ The inventory entry's `family` decides what happens. Each role's body opens with
 the OS guard — `if host.family != "Ubuntu": return …` — so a host on another
 family emits no requests, no barriers and no report lines at all rather than
 failing on the first `apt` call. The `family` field is a declaration the role
-trusts. Ten roles read `fact(LinuxDistribution)` for their own reasons —
-`certbot`, `docker`, `java`, `ntp`, `php`, `php_versions`, `postgresql`,
+trusts. Eleven roles read `fact(LinuxDistribution)` for their own reasons —
+`certbot`, `docker`, `java`, `ntp`, `php`, `php_mysql`, `php_versions`, `postgresql`,
 `repo_epel`, `repo_remi`, `varnish` — and
 `certbot`, `docker`, `java`, `ntp`, `postgresql`, `repo_epel` and `repo_remi`
 treat that read as the check
