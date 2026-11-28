@@ -3,19 +3,23 @@
 
 # """The hosts-file role (migrated from ``ajsalminen/ansible-role-hosts``).
 #
-# Manages ``/etc/hostname`` and ``/etc/hosts`` on Ubuntu/Debian hosts with the
-# upstream role's two templates: the short hostname in ``/etc/hostname``, and in
-# ``/etc/hosts`` a managed header, one line per entry (the IPv4 loopback entry,
-# the host's default-route IPv4 entry, then the operator's additional entries)
-# and the fixed IPv6 localhost block. The Ansible role's whole task list is one
+# Manages ``/etc/hostname`` and ``/etc/hosts`` on every target family's hosts,
+# with the upstream role's two templates: the short hostname in
+# ``/etc/hostname``, and in ``/etc/hosts`` a managed header, one line per entry
+# (the IPv4 loopback entry, the host's default-route IPv4 entry, then the
+# operator's additional entries) and the fixed IPv6 localhost block. The
+# Ansible role's whole task list is one
 # deploy here -- :func:`hosts` -- and its ``defaults/main.yml`` is
 # :class:`HostsVars`, bound from the inventory entry's ``hosts`` role mapping by
 # :func:`~reemote.rolevars.resolve_vars`.
 #
-# Target: hosts in the ``"Ubuntu"`` OS family. The role's ``include_vars`` of
-# ``vars/Darwin.yml`` / ``vars/FreeBSD.yml`` (only to switch the file group to
-# ``wheel``) collapses away under that target, exactly as the other migrated
-# roles' OS dispatch does.
+# Target: hosts in the ``"Ubuntu"``, ``"RedHat"`` or ``"Alpine"`` OS families --
+# every family reemote's inventory schema allows, matching the upstream role,
+# whose task list is family-agnostic Linux file management. The role's
+# ``include_vars`` of ``vars/Darwin.yml`` / ``vars/FreeBSD.yml`` (only to switch
+# the file group to ``wheel``) has no reemote side: reemote is Linux-only and
+# those families are not in the inventory schema, so the dispatch collapses
+# away exactly as the other migrated roles' OS dispatch does.
 #
 # The stream carries two waves (design doc section 5.7):
 #
@@ -39,8 +43,10 @@
 # Deviations from the Ansible role, all deliberate:
 #
 # * D1: the host-family guard is the body's opening ``if``, not a ``when=`` on
-#   every request: a host outside the ``"Ubuntu"`` family returns before it
-#   yields anything, so it emits no requests and no log lines at all.
+#   every request: a host outside :data:`TARGET_FAMILIES` returns before it
+#   yields anything, so it emits no requests and no log lines at all. The
+#   inventory schema admits only the three target families, so the guard is
+#   defensive -- it fires for a ``Host`` built outside the schema.
 # * D2: the two ``.j2`` templates are rendered as plain Python, not Jinja2:
 #   each is pure substitution and a for-loop, and :func:`render_hosts` emits
 #   byte-identical output to an Ansible-defaults render of
@@ -58,9 +64,10 @@
 # * D5: the opt-in ``hosts_override_hosts_template`` / ``server_override_hosts``
 #   branch (a controller-side template path read at render time) is scoped out;
 #   D4's content override covers the same need without a file search.
-# * D6: ``vars/Darwin.yml`` / ``vars/FreeBSD.yml`` (group ``wheel``) are out of
-#   target; :attr:`HostsVars.file_group` carries the knob and defaults to
-#   ``"root"``, the Ubuntu path's value.
+# * D6: ``vars/Darwin.yml`` / ``vars/FreeBSD.yml`` (group ``wheel``) are not
+#   Linux families and have no reemote inventory side; :attr:`HostsVars.file_group`
+#   carries the knob and defaults to ``"root"``, the upstream default Linux
+#   path's value.
 # * D7: ``hosts_default_hosts | union(hosts_additional_hosts)`` becomes plain
 #   concatenation -- the defaults are structurally unique, and a duplicate an
 #   operator adds is rendered as asked (Jinja's ``union`` over dict entries has
@@ -84,7 +91,12 @@ from ..modules.hardware import DefaultIpv4Address, DefaultIpv4AddressInfo
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, fact
 
-# --- role constants (defaults/main.yml + templates/, Ubuntu path only) ---
+# --- role constants (defaults/main.yml + templates/, default Linux path) ---
+
+#: The families this role deploys to -- every family the inventory schema
+#: allows, because the upstream role's tasks are family-agnostic Linux file
+#: management (D1).
+TARGET_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 
 #: What ``tasks/hostname.yml`` manages: ``dest: /etc/hostname``.
 HOSTNAME_PATH = "/etc/hostname"
@@ -174,7 +186,8 @@ class HostsVars(BaseModel):
     default_ipv4_hostnames: tuple[str, ...] | None = None
     #: ``hosts_additional_hosts``: appended after the two defaults (D7).
     additional_hosts: tuple[HostsEntry, ...] = ()
-    #: ``hosts_file_group``; ``wheel`` only exists off-target (D6).
+    #: ``hosts_file_group``; ``wheel`` only exists on the upstream role's
+    #: BSD/macOS path, which has no reemote inventory side (D6).
     file_group: str = "root"
     #: D4: the per-host ``with_first_found`` equivalent -- a verbatim
     #: ``/etc/hostname`` body instead of the rendered short name.
@@ -347,7 +360,7 @@ def configure(plan: HostsPlan) -> Deploy:
 
 
 def hosts(v: VarsSet[HostsVars]) -> Deploy:
-    """Manage ``/etc/hosts`` and ``/etc/hostname`` on Ubuntu-family hosts.
+    """Manage ``/etc/hosts`` and ``/etc/hostname`` on target-family hosts.
 
     Args:
         v: The role's resolved variables, one :class:`HostsVars` per host
@@ -366,9 +379,12 @@ def hosts(v: VarsSet[HostsVars]) -> Deploy:
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
-        hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        # The family guard is the body's opening ``if`` (model rule 7, D1): an
+        # off-target host returns before it resolves its variables or yields
+        # anything, so it needs no vars entry and emits no request/barrier.
+        if host.family not in TARGET_FAMILIES:
             return
+        hv = v.for_host(host)
 
         address = hv.default_ipv4_address
         if hv.hosts_content is None and address is None:

@@ -14,11 +14,17 @@ both ``files.file`` metadata companions.
 Two simulation bridges are set explicitly, in ``make_hosts``:
 
 * ``default_ipv4_addr`` seeds the ``DefaultIpv4Address`` fact seam (the
-  ``ansible_default_ipv4`` counterpart); the empty-dict case models a host
-  with no default route.
+  ``ansible_default_ipv4`` counterpart), one distinct address per target host;
+  the empty-dict case models a host with no default route.
 * ``login_path_visible`` answers the traversal-visibility question the
   file-read facts ask before an elevated re-probe, so the in-memory host
   never receives a probe shell it cannot model.
+
+The role targets every family the inventory schema allows -- ``Ubuntu``,
+``RedHat`` and ``Alpine`` all run the same family-agnostic stream. The primary
+inventory is the single Ubuntu target the tree snapshots pin; a RedHat and an
+Alpine section each drive their own one-host inventory to prove the widening,
+and a directly built off-schema host proves the guard.
 
 No fixtures are needed: the role reads no package state and fetches nothing
 controller-side -- both bodies are rendered control-side from the vars and
@@ -51,6 +57,23 @@ DEFAULT_SEAM = {
     "interface": "eth0",
     "gateway": "192.168.1.1",
 }
+# The RedHat and Alpine targets each ride their own default-route address, so
+# every rendered body is host-specific and a leak between hosts is visible.
+CENTOS_ADDRESS = "10.0.2.80"
+CENTOS_SEAM = {
+    "address": CENTOS_ADDRESS,
+    "mask_bits": 24,
+    "interface": "eth0",
+    "gateway": "10.0.2.1",
+}
+ALPINE_ADDRESS = "172.16.5.10"
+ALPINE_SEAM = {
+    "address": ALPINE_ADDRESS,
+    "mask_bits": 24,
+    "interface": "eth0",
+    "gateway": "172.16.5.1",
+}
+SEAMS = {TARGET: DEFAULT_SEAM, "centos": CENTOS_SEAM, "alpine": ALPINE_SEAM}
 
 REQUEST_NAMES = (
     "Set up /etc/hostname.",
@@ -80,7 +103,13 @@ EXPECTED_HOSTNAME = "web1\n"
 
 
 def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
-    """A two-host inventory: one Ubuntu target, one RedHat host to be skipped.
+    """A one-host Ubuntu inventory, the target of the pinned trees.
+
+    The role now targets every family the inventory schema allows, so the
+    other families live in their own one-host sections below (a shared
+    multi-host inventory would only repeat the identical stream three times in
+    every tree). Keeping the primary inventory to the single Ubuntu target
+    holds the ``report.tree()`` snapshots to one host.
 
     The role variables ride on the entry's ``roles`` mapping under ``"hosts"``,
     written with the model's bare field names, which is what
@@ -99,15 +128,30 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
         "group": "webservers",
         "roles": {"hosts": dict(overrides)},
     }
-    return [
-        entry,
-        {
-            "host": "centos",
-            "family": "RedHat",
-            "connection": {"address": "192.0.2.11", "username": "admin"},
-            "group": "db",
+    return [entry]
+
+
+def make_family_inventory(
+    family: str, name: str, **overrides: Any
+) -> list[dict[str, Any]]:
+    """A one-host inventory for a non-Ubuntu target family.
+
+    The RedHat (``centos``) and Alpine (``alpine``) sections drive the same
+    stream on a host of that family; ``SEAMS`` already names each, so
+    ``make_hosts`` seeds the right default-route address.
+    """
+    entry: dict[str, Any] = {
+        "host": name,
+        "family": family,
+        "connection": {
+            "address": "192.0.2.40",
+            "username": "supervisor",
+            "key_path": "~/.ssh/id_ed25519",
         },
-    ]
+        "group": "family",
+        "roles": {"hosts": dict(overrides)},
+    }
+    return [entry]
 
 
 def _regular_file(host: SimulatedHost, path: str, text: str, mode: int = 644) -> None:
@@ -123,6 +167,21 @@ def _regular_file(host: SimulatedHost, path: str, text: str, mode: int = 644) ->
     }
 
 
+def expected_pair(name: str, address: str) -> tuple[str, str]:
+    """The default ``/etc/hostname`` and ``/etc/hosts`` bodies for one host.
+
+    The role renders ``default_ipv4_hostnames`` as ``(name, short)`` when unset,
+    so a single-word host name repeats on its default-route line. Used to seed
+    a converged host of any family and to assert what each family wrote.
+    """
+    short = short_hostname(name)
+    entries = (
+        HostsVars().ipv4_loopback,
+        HostsEntry(address=address, hostnames=(name, short)),
+    )
+    return f"{short}\n", render_hosts(entries)
+
+
 def make_hosts(
     inventory: list[dict[str, Any]],
     *,
@@ -132,23 +191,25 @@ def make_hosts(
 ) -> dict[str, SimulatedHost]:
     """Materialize the inventory into persistent simulated hosts.
 
-    Only the Ubuntu target gets the role-relevant seeding: the RedHat entry
-    keeps its stock simulated state, so a role that reached it would be caught
-    by the untouched-store assertions. ``converged`` pre-places both rendered
-    files (what a rerun sees), ``mode`` drifts their file mode, and
-    ``no_route`` empties the default-address seam.
+    Every target-family host gets the role-relevant seeding: its own
+    default-address seam (from ``SEAMS``, by host name) and the traversal gate,
+    so each family runs the real stream. ``converged`` pre-places both rendered
+    files with that host's own content (what a rerun sees), ``mode`` drifts
+    their file mode, and ``no_route`` empties every default-address seam.
     """
     hosts_map: dict[str, SimulatedHost] = {}
     for entry in inventory:
         host = SimulatedHost.from_inventory(entry)
-        if entry.get("family") == "Ubuntu":
-            host.default_ipv4_addr = {} if no_route else dict(DEFAULT_SEAM)
+        if entry.get("family") in ("Ubuntu", "RedHat", "Alpine"):
+            seam = {} if no_route else dict(SEAMS[host.name])
+            host.default_ipv4_addr = seam
             # The file-read facts' traversal gate, answered offline seam-first
             # so the simulated shell never sees a hidden-parent probe.
             host.login_path_visible = lambda path: True
             if converged:
-                _regular_file(host, HOSTNAME_PATH, EXPECTED_HOSTNAME, mode)
-                _regular_file(host, HOSTS_PATH, EXPECTED_HOSTS, mode)
+                hn, hs = expected_pair(host.name, SEAMS[host.name]["address"])
+                _regular_file(host, HOSTNAME_PATH, hn, mode)
+                _regular_file(host, HOSTS_PATH, hs, mode)
         hosts_map[host.name] = host
     return hosts_map
 
@@ -239,21 +300,66 @@ async def test_barrier_then_one_request_wave():
     assert ordered == list(REQUEST_NAMES)
 
 
-async def test_non_ubuntu_host_emits_nothing():
-    """The family guard is the body's opening ``if``, not a ``when`` on each op.
+async def test_redhat_host_runs_the_same_stream():
+    """The family widening: a RedHat host is a target and converges.
 
-    A host outside the ``"Ubuntu"`` family returns before it yields anything,
-    so it records no request and no barrier at all.
+    The upstream tasks are plain Linux file management, so the RedHat host
+    runs the identical barrier-plus-four-requests stream, writes its own
+    default-route address, and no-ops on a rerun -- exactly like Ubuntu.
     """
-    inventory = make_inventory()
+    inventory = make_family_inventory("RedHat", "centos")
     hosts_map = make_hosts(inventory)
     report = await run_role(inventory, hosts_map)
+    host = hosts_map["centos"]
 
-    skipped = hosts_map["centos"]
-    assert host_records(report, "centos") == []
-    assert [e for e in report.merged().log if e.host == "centos"] == []
-    assert skipped.remote_files == {}
-    assert skipped.existing_files == set()
+    ordered = [entry.name for entry in report.merged().log if entry.host == "centos"]
+    assert ordered == list(REQUEST_NAMES)
+    hn, hs = expected_pair("centos", CENTOS_ADDRESS)
+    assert host.remote_files[HOSTNAME_PATH] == hn.encode("utf-8")
+    assert host.remote_files[HOSTS_PATH] == hs.encode("utf-8")
+    assert host.file_stats[HOSTS_PATH]["mode"] == 644
+
+    second = await run_role(inventory, hosts_map)
+    assert changed_entries(second) == []
+
+
+async def test_alpine_host_runs_the_same_stream():
+    """Alpine is a target too: the same family-agnostic file stream.
+
+    Nothing in the role is systemd- or package-manager-bound, so the Alpine
+    host (openrc, apk) runs the identical two-wave stream and converges.
+    """
+    inventory = make_family_inventory("Alpine", "alpine")
+    hosts_map = make_hosts(inventory)
+    report = await run_role(inventory, hosts_map)
+    host = hosts_map["alpine"]
+
+    ordered = [entry.name for entry in report.merged().log if entry.host == "alpine"]
+    assert ordered == list(REQUEST_NAMES)
+    hn, hs = expected_pair("alpine", ALPINE_ADDRESS)
+    assert host.remote_files[HOSTNAME_PATH] == hn.encode("utf-8")
+    assert host.remote_files[HOSTS_PATH] == hs.encode("utf-8")
+
+    second = await run_role(inventory, hosts_map)
+    assert changed_entries(second) == []
+
+
+def test_off_family_host_emits_nothing():
+    """The family guard is the body's opening ``if``, not a ``when`` on each op.
+
+    The inventory schema admits only the three target families, so the guard
+    is defensive: it fires for a ``Host`` built outside the schema, and the
+    body returns before its first ``yield`` -- no request, no barrier.
+    """
+    inventory = make_inventory()
+    v = resolve_vars(HostsVars, "hosts", inventory)
+    host = SimulatedHost(name="bsdbox", family="FreeBSD")
+
+    with pytest.raises(StopIteration):
+        next(hosts(v)(host))
+
+    assert host.remote_files == {}
+    assert host.existing_files == set()
 
 
 # --- the second pass is a no-op ------------------------------------------------
@@ -388,7 +494,7 @@ async def test_hosts_content_override_skips_the_barrier():
 
 async def test_no_default_route_fails_fast():
     """Fact answers nothing and no override covers it: raise before writing."""
-    inventory = make_inventory()
+    inventory = make_inventory()  # one host: the body raises at its barrier
     hosts_map = make_hosts(inventory, no_route=True)
 
     with pytest.raises(ValueError, match="no default IPv4 address"):
@@ -464,11 +570,14 @@ def test_resolve_hosts_without_address_raises():
 
 
 def test_inventory_binds_the_prefixed_variables():
-    inventory = make_inventory(hostname_content="bound\n")
+    # A RedHat target joins so the second host proves the unbound defaults.
+    inventory = make_inventory(hostname_content="bound\n") + make_family_inventory(
+        "RedHat", "centos"
+    )
     v = resolve_vars(HostsVars, "hosts", inventory)
 
     assert v[TARGET].hostname_content == "bound\n"
-    # The other role's host keeps the defaults: no hosts_ keys, nothing bound.
+    # The other target's host keeps the defaults: no hosts_ keys, nothing bound.
     assert v["centos"] == HostsVars()
 
 

@@ -55,10 +55,11 @@ second time and it reports no change, because both files already hold the
 rendered content and their owner/group/mode already match.
 
 What the role manages is the two *files*; the live kernel hostname is not
-changed (the new name applies on reboot), exactly like the Ansible role. Hosts
-outside the ``"Ubuntu"`` family emit nothing at all -- the role's family guard
-is its body's opening ``if``, so such a host returns before its first ``yield``
-and appears in no wave.
+changed (the new name applies on reboot), exactly like the Ansible role. The
+task list is family-agnostic Linux file management, so Ubuntu, RedHat and
+Alpine hosts all run it; a host outside those families emits nothing at all --
+the role's family guard is its body's opening ``if``, so such a host returns
+before its first ``yield`` and appears in no wave.
 """
 
 import asyncio

@@ -5,7 +5,7 @@
 | Role | [`ajsalminen/ansible-role-hosts`](https://github.com/ajsalminen/ansible-role-hosts) |
 | Module | [`reemote.roles.hosts`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/hosts.py) |
 | Runner | [`examples/roles/hosts.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/hosts.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
+| Target | **Ubuntu, RedHat, Alpine** — hosts in any family the inventory schema allows |
 | Variables | the entry's `hosts` role mapping → `HostsVars` |
 
 <!---
@@ -14,8 +14,8 @@
 | Extra deps | none (`reemote[templates]` is not needed — the templates render in plain Python) |
 | Offline test | [`tests/roles/test_hosts.py`](https://github.com/kimjarvis/reemote/blob/main/tests/roles/test_hosts.py) |
 
-`hosts` manages the two name files on Ubuntu/Debian hosts with the upstream
-role's two templates: `/etc/hostname` holds the short hostname, and
+`hosts` manages the two name files on every target family's hosts, with the
+upstream role's two templates: `/etc/hostname` holds the short hostname, and
 `/etc/hosts` holds a managed header, one line per entry — the IPv4 loopback
 line, the host's default-route line, then the operator's additional entries —
 a two-blank-line gap and the fixed IPv6 localhost block.
@@ -24,7 +24,9 @@ It is a **library role**, not a script: one factory that returns a resumable
 deploy, so a program composes it with `yield from scoped("hosts", hosts(v))(host)`
 and a run is one `run_waves` pass. The Ansible role's whole task list — two
 template tasks behind an OS-dispatch `include_vars` — is that single deploy,
-and its `defaults/main.yml` is `HostsVars`.
+and its `defaults/main.yml` is `HostsVars`. Because both tasks are plain Linux
+file management (the `include_vars` only switches the BSD/macOS file group),
+`Ubuntu`, `RedHat` and `Alpine` all run the identical stream.
 
 ## 1. What it is, and where it came from
 
@@ -33,7 +35,7 @@ matter are the target and whether the mapping is direct:
 
 | Ansible task | reemote request | Status |
 | --- | --- | --- |
-| `include_vars` of `vars/Darwin.yml` / `vars/FreeBSD.yml` (the `wheel` group) | frozen Ubuntu path + the body's family guard | deviation (D1/D6) |
+| `include_vars` of `vars/Darwin.yml` / `vars/FreeBSD.yml` (the `wheel` group) | frozen default Linux path + the body's family guard | deviation (D1/D6) |
 | `template: src=hostname.j2 dest=/etc/hostname owner=root group=root mode=0644` | control-side render → `files.install` + companion `files.file` | recipe |
 | `template: src=hosts.j2 dest=/etc/hosts …` | control-side render → `files.install` + companion `files.file` | recipe |
 | `{{ ansible_default_ipv4.address }}` in `hosts_default_ipv4_hosts` | `yield fact(DefaultIpv4Address)` | barrier |
@@ -55,7 +57,7 @@ f-strings and a `str.join`, byte-identical to an Ansible-defaults Jinja render
 of the upstream templates (verified against them; only the header text
 differs, D3).
 
-SSH access to each Ubuntu host with the key named in its `connection`, and
+SSH access to each target-family host with the key named in its `connection`, and
 passwordless sudo (or a `privilege` section in the inventory): all four
 requests carry `sudo=True`, because `/etc` is root-owned and transfers never
 elevate.
@@ -159,9 +161,10 @@ requests:
 | 1 | `install(...)` then `configure(...)`: `files.install(/etc/hostname)`, `files.file(/etc/hostname)`, `files.install(/etc/hosts)`, `files.file(/etc/hosts)` | the role's two template tasks, in the role's order (`hostname.yml` before `hosts.yml`) |
 
 There is **no checkpoint**: the role has no handlers and nothing reads an
-outcome mid-play. A host whose `host.family` is not `"Ubuntu"` returns before
-its first `yield`, so it emits no requests, no barriers and no report lines
-at all.
+outcome mid-play. A host whose `host.family` is outside the three target
+families returns before its first `yield`, so it emits no requests, no barriers
+and no report lines at all — but the inventory schema admits only those three
+families, so the guard is defensive and fires only for a `Host` built by hand.
 
 A host with no default route fails **before the first request**: the barrier
 answers nothing, and the body raises `ValueError` telling you to set
@@ -171,8 +174,10 @@ half-deployed.
 ## 7. Transcript
 
 From `tests/roles/test_hosts.py::test_tree_snapshot`, against the simulated
-Ubuntu host `web1.example.com` (default route `192.168.1.100`) plus a RedHat
-host the role never touches. Fresh host, first pass:
+Ubuntu host `web1.example.com` (default route `192.168.1.100`). A `RedHat` or
+`Alpine` host prints the same two-wave tree with its own name and address in
+place of `web1.example.com` / `192.168.1.100` — the stream is family-agnostic.
+Fresh host, first pass:
 
 ```text
 (root)
@@ -204,19 +209,18 @@ metadata equal, and no line reports a change:
 ```
 
 With `hosts_content` set there is no barrier wave at all — the requests start
-the tree at wave 0. The RedHat host appears in no tree: no barrier record, no
-request line.
+the tree at wave 0.
 
 ## 8. Deliberate deviations from the Ansible role
 
 | # | Deviation | Why |
 | --- | --- | --- |
-| D1 | A host outside the `"Ubuntu"` family emits **nothing at all** | the family guard is the body's opening `if`, not a `when=` on each request |
+| D1 | A host outside the three target families emits **nothing at all** | the family guard is the body's opening `if`, not a `when=` on each request; the schema admits only the three, so it is a defensive guard for a hand-built `Host` |
 | D2 | The two `.j2` templates render as **plain Python**, not Jinja2 | each is pure substitution and a for-loop; `render_hosts` was verified byte-identical to an Ansible-defaults render of `templates/hosts.j2`. No `reemote[templates]` extra |
 | D3 | `# {{ ansible_managed }}` becomes the constant `# Reemote managed` | reemote has no `ansible_managed` equivalent, and claiming Ansible authorship would be wrong |
 | D4 | The `with_first_found` per-host template lookup has no on-disk analogue | a library role ships no template directory; `hosts_content` / `hostname_content` are the verbatim per-host override, bindable through the inventory's `hosts` role mapping |
 | D5 | The opt-in `hosts_override_hosts_template` / `server_override_hosts` branch is scoped out | D4's content override covers the same need without a controller-side file search |
-| D6 | `vars/Darwin.yml` / `vars/FreeBSD.yml` (group `wheel`) are out of target | `file_group` carries the knob and defaults to `"root"`, the Ubuntu path's value |
+| D6 | `vars/Darwin.yml` / `vars/FreeBSD.yml` (group `wheel`) are not Linux families | `file_group` carries the knob and defaults to `"root"`, the upstream default Linux path's value |
 | D7 | `hosts_default_hosts \| union(hosts_additional_hosts)` becomes plain concatenation | the defaults are structurally unique; a duplicate an operator adds is rendered as asked |
 | D8 | The template task's `owner`/`group`/`mode` are re-applied by a companion `files.file` | `files.install` idempotence is content-only, so without the pair an owner/mode drift would never converge — where Ansible's `template` fixes it on the next run |
 
@@ -228,10 +232,10 @@ request line.
   `op(server.shell, command="hostnamectl set-hostname …")` request if you
   want it immediately.
 * **The override-template branch.** See D5.
-* **Non-Ubuntu families.** Darwin/FreeBSD's `wheel` group and any
-  other-OS `/etc` quirks are out; a RedHat host is skipped rather than mapped
-  — `file_group="wheel"` on a Debian-family host is the only cross-OS knob
-  carried.
+* **Non-Linux families.** The role targets every family the inventory schema
+  allows (`Ubuntu`, `RedHat`, `Alpine`), because the upstream tasks are plain
+  Linux file management. Darwin/FreeBSD's `wheel` group has no reemote
+  inventory side; `file_group="wheel"` is the knob if a BSD host is ever added.
 * **Managing more files.** The role writes exactly `/etc/hostname` and
   `/etc/hosts`. Additional static hosts-file fragments belong in
   `additional_hosts`; anything beyond that is your own `files.install`.
