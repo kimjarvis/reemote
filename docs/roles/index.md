@@ -56,7 +56,7 @@ and outputs.
 
 | Role | Purpose |
 | --- | --- |
-| [memcached](memcached.md) | memcached — the package, `/etc/memcached.conf`, the service, one restart handler |
+| [memcached](memcached.md) | memcached — the package (apt or dnf), the family's config file, the service, one restart handler |
 | [redis](redis.md) | Redis — the setgid `/etc/redis` directory, the rendered `redis.conf`, the package, the service, one restart handler |
 | [varnish](varnish.md) | Varnish Cache — the packagecloud key and deb822 repository derived from `varnish_version`, the package, the rendered sysvinit fragment and systemd unit override, the default VCL and admin secret, and one restart handler with the daemon reload folded into it |
 | [nfs](nfs.md) | NFS — the packages, the export directories, `/etc/exports`, the gated service and an `exportfs -ra` command handler |
@@ -141,7 +141,7 @@ and outputs.
 | [ntp](ntp.md) | [`geerlingguy.ntp`](https://github.com/geerlingguy/ansible-role-ntp) | Ubuntu | 5 changed / 4 converged | none | **yes** | 1 |
 | [docker](docker.md) | [`geerlingguy.docker`](https://github.com/geerlingguy/ansible-role-docker) | Ubuntu, RedHat | 5 changed / 4 converged; RedHat 7 fresh / 6 converged | none | no | 1 |
 | [java](java.md) | [`geerlingguy.java`](https://github.com/geerlingguy/ansible-role-java) | Ubuntu, RedHat | 2 | none | no | 1 |
-| [memcached](memcached.md) | [`geerlingguy.memcached`](https://github.com/geerlingguy/ansible-role-memcached) | Ubuntu | 2 changed / 1 converged | none | **yes** | 1 |
+| [memcached](memcached.md) | [`geerlingguy.memcached`](https://github.com/geerlingguy/ansible-role-memcached) | Ubuntu, RedHat | 2 changed / 1 converged (both families) | none | **yes** | 1 |
 | [nfs](nfs.md) | [`geerlingguy.nfs`](https://github.com/geerlingguy/ansible-role-nfs) | Ubuntu | 2 changed / 1 converged | none | no | 1 |
 | [nodejs](nodejs.md) | [`geerlingguy.nodejs`](https://github.com/geerlingguy/ansible-role-nodejs) | Ubuntu | exactly 1 | none | no | 1 |
 | [pip](pip.md) | [`geerlingguy.pip`](https://github.com/geerlingguy/ansible-role-pip) | Ubuntu | 2 | none | no | 1 |
@@ -251,8 +251,10 @@ The template role, and the one whose wave count is host-dependent.
 - **[java](java.md)** — the distribution's default OpenJDK (apt or dnf by
 family) and an optional `JAVA_HOME` profile script. The cheapest end-to-end
 role: one barrier, one request wave, no checkpoint.
-- **[memcached](memcached.md)** — the package, `/etc/memcached.conf`, the service,
-  one restart handler. The checkpoint-only role: no facts at all.
+- **[memcached](memcached.md)** — the package (`apt` or `dnf`), the family's
+  config file — `/etc/memcached.conf` on Ubuntu, `/etc/sysconfig/memcached` on
+  RedHat — the service, one restart handler. The checkpoint-only role: no
+  facts at all, the same two waves on both families.
 - **[nfs](nfs.md)** — the NFS packages, the export directories, `/etc/exports`,
   the gated service, and `reload nfs`. The command-handler role: its handler is an
   `act(Shell, ...)` barrier running `exportfs -ra`, and the body raises its own

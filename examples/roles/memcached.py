@@ -36,7 +36,9 @@ machines.
 Installing and running
 ----------------------
 
-The role renders ``memcached-Debian.conf.j2`` with Jinja2, which reemote does
+The role renders the family's ``memcached-<OS>.conf.j2`` template
+(``memcached-Debian.conf.j2`` on Ubuntu, ``memcached-RedHat.conf.j2`` on
+RedHat) with Jinja2, which reemote does
 not ship: install the ``reemote[templates]`` extra (or run inside this repo,
 whose ``dev`` group declares jinja2). Run it with::
 
@@ -51,8 +53,9 @@ writes a config that visibly differs from the packaged default and the
 inventory mapping both use the model's bare field names -- there is no key
 prefix anywhere -- and the overrides win over the inventory's ``memcached``
 role mapping for every host. Everything else
-stays default: the ``memcache`` user comes from the role's ``vars/Debian.yml``
-default, and the loopback ``listen_ip`` keeps the daemon off the network.
+stays default: the run user comes from the family's ``vars/<OS>.yml`` default
+(``memcache`` on Ubuntu, ``memcached`` on RedHat), and the loopback
+``listen_ip`` keeps the daemon off the network.
 
 ``run_waves`` is a coroutine, so ``main`` is async and driven by ``asyncio.run``.
 The factory itself is a plain (non-``async``) function -- the role reads no
@@ -69,9 +72,11 @@ wave never appears -- the apt cache stamp is fresh, the package is installed,
 the config is byte-identical with the right metadata, and the service is
 running and enabled.
 
-Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's family
-guard is its body's opening ``if``, so such a host returns before its first
-``yield`` and appears in no wave.
+Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
+the role's family guard is its body's opening ``if``, so such a host returns
+before its first ``yield`` and appears in no wave. On RedHat the stream has one
+request fewer: the apt cache refresh stays Debian-only, exactly as upstream's
+``when:`` gates it, and the package install goes through ``dnf``.
 """
 
 import asyncio

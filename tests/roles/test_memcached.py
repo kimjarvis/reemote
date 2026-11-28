@@ -9,26 +9,35 @@ The role is library code now, so it is imported (``from reemote.roles import
 (non-``async``) -- every input is a resolved variable or a frozen constant --
 so it is called, not awaited.
 
-The load-bearing assertion is the migration's shape claim from §18.13: the
-stream is **two waves** and the checkpoint is the **only barrier** -- the
-configure requests, then ``checkpoint("configure done")`` closing that wave,
-then the handler wave for the notified hosts. No ``fact``, no ``act``, no
-``control``: a speculative barrier would break the shape test, which reads the
-records straight out of ``report.records``. On a converged rerun nothing
-notifies, so the second request wave never appears at all (one wave, not two).
+The inventory is the three-host family-parity shape: one Ubuntu target, one
+RedHat target (the ``vars/RedHat.yml`` + ``memcached-RedHat.conf.j2`` branch
+sharing the *same* role mapping, so an override binds on both families), and
+one Alpine host the guard must never touch.
+
+The load-bearing assertion is the migration's shape claim from §18.13 -- on
+**both** target families: the stream is two waves and the checkpoint is the
+**only barrier** -- the configure requests, then
+``checkpoint("configure done")`` closing that wave, then the handler wave for
+the notified hosts. No ``fact``, no ``act``, no ``control``: a speculative
+barrier would break the shape test, which reads the records straight out of
+``report.records``. On a converged rerun nothing notifies, so the second
+request wave never appears at all (one wave, not two).
 
 **No between-pass bridge is needed**: the simulation's own mutators maintain
-every seam the second pass reads -- ``install_apt_packages`` records the
-package, ``install_file`` the config content and its full stat row,
-``chmod_path``/``chown_path`` the metadata convergence, the ``SystemctlCommand``
-arms the service state and enablement, and the ``AptUpdateCommand`` arm
-refreshes ``apt_update_stamp`` to wall-clock now, so the 86400-second cache
-window skips on the second apply.
+every seam the second pass reads -- on Ubuntu ``install_apt_packages`` records
+the package and the ``AptUpdateCommand`` arm refreshes ``apt_update_stamp`` to
+wall-clock now (so the 86400-second cache window skips on the second apply);
+on RedHat ``install_packages`` records it in the dnf-side ``packages`` store
+the ``DnfPackages`` fact reads; on both, ``install_file`` writes the config
+content and its full stat row, ``chmod_path``/``chown_path`` the metadata
+convergence, and the ``SystemctlCommand`` arms the service state and
+enablement.
 
-The config file needs no pre-seed: ``files.install``'s spool-and-install mkdirs
-its parent and the content-idempotent write converges on the second pass. The
-drift tests do pre-seed it (right content, wrong mode, and stale content) to
-drive the two notification paths the companion and the install each own.
+The config file needs no pre-seed: ``files.install``'s spool-and-install
+mkdirs its parent (``/etc`` on Ubuntu, ``/etc/sysconfig`` on RedHat) and the
+content-idempotent write converges on the second pass. The drift tests do
+pre-seed it (right content, wrong mode, and stale content) to drive the two
+notification paths the companion and the install each own.
 """
 
 import pytest
@@ -38,10 +47,11 @@ from reemote import run_waves
 from reemote.roles import MemcachedVars, memcached
 from reemote.roles.memcached import (
     CACHE_VALID_TIME,
-    CONFIG_FILE,
-    DEFAULT_USER,
+    CONFIG_FILES,
+    DEFAULT_USERS,
     NOTIFY_RESTART,
     SERVICE,
+    TARGET_FAMILIES,
     MemcachedPlan,
     memcached_plan,
     render_memcached_conf,
@@ -55,8 +65,14 @@ from tests.simulated_host import SimulatedHost
 #: the handler logs under the library's generated one.
 HANDLER_NAME = "Restart memcached (handler)"
 
-#: The role template rendered with every default, byte-for-byte: the frozen
-#: ``ansible_managed`` header, the blank line the empty
+#: The Ubuntu role's destination and family default, spelled out so the
+#: assertions name what they pin (they are :data:`CONFIG_FILES` /
+#: :data:`DEFAULT_USERS` entries).
+UBUNTU_CONFIG = "/etc/memcached.conf"
+REDHAT_CONFIG = "/etc/sysconfig/memcached"
+
+#: The role's Debian template rendered with every default, byte-for-byte: the
+#: frozen ``ansible_managed`` header, the blank line the empty
 #: ``memcached_log_verbosity`` leaves, the string-branch ``-l`` line and the
 #: kept trailing newline. Written out by hand (not re-rendered) so a template or
 #: environment drift cannot hide behind the same renderer.
@@ -111,38 +127,77 @@ logfile /var/log/memcached.log
 -I 1m
 """
 
+#: The role's RedHat template rendered with every default, byte-for-byte,
+#: written out by hand like :data:`DEFAULT_CONFIG`: the shell assignments, the
+#: ``vars/RedHat.yml`` ``memcached`` user substituted for the undefined
+#: ``memcached_user`` (D4), and the template's own double space before the
+#: ``OPTIONS`` redirect when ``memcached_log_verbosity`` is empty.
+REDHAT_DEFAULT_CONFIG = """\
+# Ansible managed
+# Default connection port is 11211
+PORT="11211"
+
+# The user to run memcached as.
+USER="memcached"
+
+# Limit the number of simultaneous incoming connections. The daemon default is 1024.
+MAXCONN="1024"
+
+# Start with a cap of 64 megs of memory. It's reasonable, and the daemon default
+# Note that the daemon will grow to this size, but does not start out holding this much
+# memory
+CACHESIZE="64"
+
+# Extra options:
+# -l Specify which IP address to listen on. The default is to listen on all IP addresses
+#    This parameter is one of the only security measures that memcached has, so make sure
+#    it's listening on a firewalled interface.
+OPTIONS="-l 127.0.0.1 -t 4 -I 1m  >> /var/log/memcached.log 2>&1"
+"""
+
 
 def make_inventory(**overrides) -> list[dict]:
-    """A two-host inventory: one Ubuntu target, one CentOS host that must be skipped.
+    """A three-host inventory: Ubuntu and RedHat targets, one Alpine skip.
 
-    The role variables ride in the entry's ``roles`` mapping under
-    ``"memcached"``, bound by ``resolve_vars``. With no overrides every
-    ``defaults/main.yml`` value applies, so the render is
-    :data:`DEFAULT_CONFIG`.
+    The role variables ride in **both** target entries' ``roles`` mapping
+    under ``"memcached"`` -- one shared dict, so :func:`resolve_vars` binds an
+    override identically on every target family -- and the Alpine host carries
+    none: the guard returns it before the vars are ever read. With no
+    overrides every ``defaults/main.yml`` value applies, so the renders are
+    :data:`DEFAULT_CONFIG` (ubuntu) and :data:`REDHAT_DEFAULT_CONFIG` (web1).
     """
-    entry = {
-        "host": "ubuntu",
-        "family": "Ubuntu",
-        "connection": {
-            "address": "192.0.2.10",
-            "username": "supervisor",
-            "key_path": "~/.ssh/id_ed25519",
-        },
-        "group": "ubuntu",
-        "tags": ["ubuntu_host", "apt_package_manager"],
-        "roles": {
-            "memcached": {
-            },
-        },
-    }
-    entry["roles"]["memcached"].update(overrides)
+    mapping: dict = {}
+    mapping.update(overrides)
     return [
-        entry,
+        {
+            "host": "ubuntu",
+            "family": "Ubuntu",
+            "connection": {
+                "address": "192.0.2.10",
+                "username": "supervisor",
+                "key_path": "~/.ssh/id_ed25519",
+            },
+            "group": "ubuntu",
+            "tags": ["ubuntu_host", "apt_package_manager"],
+            "roles": {"memcached": mapping},
+        },
         {
             "host": "web1",
             "family": "RedHat",
-            "connection": {"address": "192.0.2.11", "username": "admin"},
+            "connection": {
+                "address": "192.0.2.11",
+                "username": "admin",
+                "key_path": "~/.ssh/id_ed25519",
+            },
             "group": "centos",
+            "tags": ["redhat_host", "dnf_package_manager"],
+            "roles": {"memcached": mapping},
+        },
+        {
+            "host": "db1",
+            "family": "Alpine",
+            "connection": {"address": "192.0.2.12", "username": "alpine"},
+            "group": "alpine",
         },
     ]
 
@@ -166,13 +221,41 @@ def seed(host: SimulatedHost) -> None:
     host.os_users = {}
 
 
+def seed_redhat(host: SimulatedHost) -> None:
+    """Pre-state: a stock minimal CentOS machine with no Memcached installed.
+
+    The dnf-side counterpart of :func:`seed`: no package in the ``packages``
+    store the ``DnfPackages`` fact reads (and an empty apt-side store, so an
+    install reaching the wrong manager is visible), no config file, the service
+    neither running nor enabled.
+    """
+    host.packages = {}
+    host.rpm_packages = {}
+    host.apt_packages = {}
+    host.remote_files = {}
+    host.existing_files = set()
+    host.file_stats = {}
+    host.directory_stats = {}
+    host.services = {}
+    host.enabled_services = set()
+    host.os_groups = ["root", "sudo"]
+    host.os_users = {}
+
+
 def make_hosts(inventory: list[dict]) -> dict[str, SimulatedHost]:
-    """Materialize the inventory into persistent simulated hosts, seeded targets."""
+    """Materialize the inventory into persistent simulated hosts, seeded targets.
+
+    Both target families get their stock-machine seed; the Alpine entry keeps
+    its untouched default state, so a role that reached it would be caught by
+    the never-touched assertions.
+    """
     hosts: dict[str, SimulatedHost] = {}
     for entry in inventory:
         host = SimulatedHost.from_inventory(entry)
         if entry.get("family") == "Ubuntu":
             seed(host)
+        elif entry.get("family") == "RedHat":
+            seed_redhat(host)
         hosts[host.name] = host
     return hosts
 
@@ -198,16 +281,14 @@ def changed_entries(report) -> list:
     return [entry for entry in report.merged().log if entry.changed]
 
 
-def ubuntu_names(report) -> set[str]:
-    """Every Ubuntu log entry name of one pass."""
-    return {entry.name for entry in report.merged().log if entry.host == "ubuntu"}
+def names(report, host: str) -> set[str]:
+    """Every log entry name of one pass on *host*."""
+    return {entry.name for entry in report.merged().log if entry.host == host}
 
 
-def ubuntu_log(report) -> dict[str, object]:
-    """The Ubuntu host's log entries of one pass, keyed by name."""
-    return {
-        entry.name: entry for entry in report.merged().log if entry.host == "ubuntu"
-    }
+def log(report, host: str) -> dict[str, object]:
+    """*host*'s log entries of one pass, keyed by name."""
+    return {entry.name: entry for entry in report.merged().log if entry.host == host}
 
 
 def _kind(barrier) -> tuple:
@@ -225,22 +306,20 @@ def _kind(barrier) -> tuple:
     return ("other", type(barrier).__name__)
 
 
-def _barrier_shape(report):
-    """The ubuntu host's ordered ``(wave, kind)`` barrier list for one pass."""
-    ubuntu = [r for r in report.records if r.host == "ubuntu"]
-    return [(r.wave, _kind(r.barrier)) for r in ubuntu if r.barrier is not None]
+def _barrier_shape(report, host: str):
+    """*host*'s ordered ``(wave, kind)`` barrier list for one pass."""
+    entries = [r for r in report.records if r.host == host]
+    return [(r.wave, _kind(r.barrier)) for r in entries if r.barrier is not None]
 
 
-def _request_waves(report) -> set[int]:
-    """The set of wave numbers that carried at least one ubuntu request."""
+def _request_waves(report, host: str) -> set[int]:
+    """The set of wave numbers that carried at least one request on *host*."""
     return {
-        r.wave
-        for r in report.records
-        if r.host == "ubuntu" and r.log is not None
+        r.wave for r in report.records if r.host == host and r.log is not None
     }
 
 
-# --- the stream shape (§18.13's falsifier) ------------------------------------
+# --- the stream shape (§18.13's falsifier, both target families) --------------
 
 
 async def test_stream_is_one_checkpoint_and_two_waves():
@@ -248,20 +327,24 @@ async def test_stream_is_one_checkpoint_and_two_waves():
 
     Exactly one ``checkpoint`` barrier and **no fact/act/control at all** -- the
     plan is entirely static, so anything else would be a barrier added
-    speculatively. Requests land in two waves (configure 0, handler 1).
+    speculatively. Requests land in two waves (configure 0, handler 1). The
+    RedHat stream has the same shape on four requests instead of five (the
+    cache refresh stays Debian-only): no barrier is family-specific.
     """
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
 
-    assert _barrier_shape(report) == [(0, ("checkpoint", "configure done"))]
-    assert _request_waves(report) == {0, 1}
+    for host in ("ubuntu", "web1"):
+        assert _barrier_shape(report, host) == [(0, ("checkpoint", "configure done"))]
+        assert _request_waves(report, host) == {0, 1}
 
     # The rerun re-derives the same barrier; nothing notifies, so no second
     # request wave appears at all.
     second = await run_role(inventory, hosts)
-    assert _barrier_shape(second) == _barrier_shape(report)
-    assert _request_waves(second) == {0}
+    for host in ("ubuntu", "web1"):
+        assert _barrier_shape(second, host) == _barrier_shape(report, host)
+        assert _request_waves(second, host) == {0}
 
 
 # --- the first pass really deploys the role ----------------------------------
@@ -278,8 +361,8 @@ async def test_first_pass_installs_configures_and_notifies():
     assert host.apt_update_stamp is not None
 
     # The config: the default render, root-owned 0644, full stat row.
-    assert host.remote_files[CONFIG_FILE] == DEFAULT_CONFIG.encode()
-    assert host.file_stats[CONFIG_FILE] == {
+    assert host.remote_files[UBUNTU_CONFIG] == DEFAULT_CONFIG.encode()
+    assert host.file_stats[UBUNTU_CONFIG] == {
         "user": "root",
         "group": "root",
         "mode": 644,
@@ -291,12 +374,47 @@ async def test_first_pass_installs_configures_and_notifies():
     assert "memcached.service" in host.enabled_services
 
     # The checkpoint read the config change, so the handler fired on this host.
-    log = ubuntu_log(report)
-    assert log["Copy Memcached configuration"].changed
-    assert log[HANDLER_NAME].changed
-    assert log[HANDLER_NAME].host == "ubuntu"
+    entries = log(report, "ubuntu")
+    assert entries["Copy Memcached configuration"].changed
+    assert entries[HANDLER_NAME].changed
+    assert entries[HANDLER_NAME].host == "ubuntu"
 
     # The whole migration is operations: no shell action ever ran.
+    assert host.ran_shells == []
+
+
+async def test_redhat_first_pass_uses_dnf_and_the_sysconfig_file():
+    """The ``vars/RedHat.yml`` branch: dnf install, sysconfig dest, family user.
+
+    Upstream gates its apt task on the Debian family, so RedHat carries four
+    configure requests -- no cache refresh -- and the package install rides
+    the dnf store (the apt store stays empty). The rendered file is the
+    RedHat template with the ``memcached`` default user substituted (D4).
+    """
+    inventory = make_inventory()
+    hosts = make_hosts(inventory)
+    host = hosts["web1"]
+    report = await run_role(inventory, hosts)
+
+    assert "memcached" in host.packages
+    assert host.apt_packages == {}
+    assert "Update apt cache" not in names(report, "web1")
+
+    assert host.remote_files[REDHAT_CONFIG] == REDHAT_DEFAULT_CONFIG.encode()
+    assert host.file_stats[REDHAT_CONFIG] == {
+        "user": "root",
+        "group": "root",
+        "mode": 644,
+        "size": len(REDHAT_DEFAULT_CONFIG.encode()),
+    }
+
+    assert host.services["memcached.service"] == "active"
+    assert "memcached.service" in host.enabled_services
+
+    entries = log(report, "web1")
+    assert entries["Copy Memcached configuration"].changed
+    assert entries["Set Memcached configuration attributes"].changed is False
+    assert entries[HANDLER_NAME].changed
     assert host.ran_shells == []
 
 
@@ -304,13 +422,14 @@ async def test_companion_is_quiet_when_install_wrote_the_metadata():
     """``files.install`` writes content *and* mode, so the companion no-ops.
 
     The companion's purpose is drift on an otherwise-converged file (the java
-    precedent), not a first-pass double write.
+    precedent), not a first-pass double write -- on both families.
     """
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
 
-    assert ubuntu_log(report)["Set Memcached configuration attributes"].changed is False
+    assert log(report, "ubuntu")["Set Memcached configuration attributes"].changed is False
+    assert log(report, "web1")["Set Memcached configuration attributes"].changed is False
 
 
 async def test_second_pass_is_a_noop_with_no_handler_wave():
@@ -319,27 +438,30 @@ async def test_second_pass_is_a_noop_with_no_handler_wave():
     first = await run_role(inventory, hosts)
     assert changed_entries(first), "the first pass must actually deploy something"
 
-    # The migration's idempotence claim: nothing changed anywhere and no handler
-    # ran -- stamp fresh, package present, config content-equal with the right
-    # metadata, service running and enabled, so nobody notified.
+    # The migration's idempotence claim, on both target families: nothing
+    # changed anywhere and no handler ran -- stamp fresh, packages present via
+    # each family's manager, both configs content-equal with the right
+    # metadata, both services running and enabled, so nobody notified.
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
-    assert HANDLER_NAME not in ubuntu_names(second)
+    for host in ("ubuntu", "web1"):
+        assert HANDLER_NAME not in names(second, host)
     assert hosts["ubuntu"].ran_shells == []
+    assert hosts["web1"].ran_shells == []
 
 
-async def test_non_ubuntu_host_is_never_touched():
+async def test_alpine_host_is_never_touched():
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
-    skipped = hosts["web1"]
+    skipped = hosts["db1"]
 
     # The family guard returns before the first yield, so the off-target host is
     # in no wave, emits no log line and its stores never move.
-    assert not any(entry.host == "web1" for entry in report.merged().log)
-    assert not any(r.host == "web1" for r in report.records)
+    assert not any(entry.host == "db1" for entry in report.merged().log)
+    assert not any(r.host == "db1" for r in report.records)
     assert skipped.remote_files == {}
-    assert skipped.apt_packages == {}
+    assert skipped.apk_packages == {}
     assert skipped.services == {}
     assert skipped.ran_shells == []
 
@@ -349,23 +471,25 @@ async def test_dry_preview_plans_the_requests_and_parks_at_the_checkpoint():
 
     The role's first barrier is the checkpoint *after* the request wave, so --
     unlike a role that opens with a ``fact`` -- the dry preview does plan all
-    five configure requests (visible in the tree) and stops there. Nothing is
-    applied and no notification is reported.
+    the configure requests on both target families (visible in the tree) and
+    stops there. Nothing is applied and no notification is reported.
     """
     inventory = make_inventory()
     hosts = make_hosts(inventory)
-    host = hosts["ubuntu"]
     report = await run_role(inventory, hosts, dry=True)
 
-    assert host.apt_packages == {}
-    assert host.apt_update_stamp is None
-    assert host.remote_files == {}
-    assert host.services == {}
+    for host in (hosts["ubuntu"], hosts["web1"]):
+        assert host.apt_packages == {}
+        assert host.packages == {}
+        assert host.apt_update_stamp is None
+        assert host.remote_files == {}
+        assert host.services == {}
     assert changed_entries(report) == []
-    # The planned request records carry no apply log; one barrier record, at
-    # wave 0, and no report for it to read.
-    assert _barrier_shape(report) == [(0, ("checkpoint", "configure done"))]
-    assert _request_waves(report) == set()
+    # The planned request records carry no apply log; one barrier record per
+    # target host, at wave 0, and no report for it to read.
+    for host in ("ubuntu", "web1"):
+        assert _barrier_shape(report, host) == [(0, ("checkpoint", "configure done"))]
+        assert _request_waves(report, host) == set()
     assert report.merged().log == []
 
 
@@ -383,9 +507,9 @@ async def test_metadata_drift_converges_and_notifies():
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     host = hosts["ubuntu"]
-    host.remote_files[CONFIG_FILE] = DEFAULT_CONFIG.encode()
-    host.existing_files.add(CONFIG_FILE)
-    host.file_stats[CONFIG_FILE] = {
+    host.remote_files[UBUNTU_CONFIG] = DEFAULT_CONFIG.encode()
+    host.existing_files.add(UBUNTU_CONFIG)
+    host.file_stats[UBUNTU_CONFIG] = {
         "user": "root",
         "group": "root",
         "mode": 600,
@@ -393,16 +517,16 @@ async def test_metadata_drift_converges_and_notifies():
     }
 
     report = await run_role(inventory, hosts)
-    log = ubuntu_log(report)
+    entries = log(report, "ubuntu")
 
-    assert log["Copy Memcached configuration"].changed is False
-    assert log["Set Memcached configuration attributes"].changed
-    assert log[HANDLER_NAME].changed
-    assert host.file_stats[CONFIG_FILE]["mode"] == 644
+    assert entries["Copy Memcached configuration"].changed is False
+    assert entries["Set Memcached configuration attributes"].changed
+    assert entries[HANDLER_NAME].changed
+    assert host.file_stats[UBUNTU_CONFIG]["mode"] == 644
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
-    assert HANDLER_NAME not in ubuntu_names(second)
+    assert HANDLER_NAME not in names(second, "ubuntu")
 
 
 async def test_content_drift_reinstalls_and_notifies():
@@ -410,9 +534,9 @@ async def test_content_drift_reinstalls_and_notifies():
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     host = hosts["ubuntu"]
-    host.remote_files[CONFIG_FILE] = b"# stale config\n"
-    host.existing_files.add(CONFIG_FILE)
-    host.file_stats[CONFIG_FILE] = {
+    host.remote_files[UBUNTU_CONFIG] = b"# stale config\n"
+    host.existing_files.add(UBUNTU_CONFIG)
+    host.file_stats[UBUNTU_CONFIG] = {
         "user": "root",
         "group": "root",
         "mode": 644,
@@ -420,11 +544,36 @@ async def test_content_drift_reinstalls_and_notifies():
     }
 
     report = await run_role(inventory, hosts)
-    log = ubuntu_log(report)
+    entries = log(report, "ubuntu")
 
-    assert log["Copy Memcached configuration"].changed
-    assert log[HANDLER_NAME].changed
-    assert host.remote_files[CONFIG_FILE] == DEFAULT_CONFIG.encode()
+    assert entries["Copy Memcached configuration"].changed
+    assert entries[HANDLER_NAME].changed
+    assert host.remote_files[UBUNTU_CONFIG] == DEFAULT_CONFIG.encode()
+
+    second = await run_role(inventory, hosts)
+    assert changed_entries(second) == []
+
+
+async def test_redhat_content_drift_reinstalls_and_notifies():
+    """The sysconfig file's drift path mirrors Ubuntu's: rewrite, notify, converge."""
+    inventory = make_inventory()
+    hosts = make_hosts(inventory)
+    host = hosts["web1"]
+    host.remote_files[REDHAT_CONFIG] = b'PORT="11210"\n'
+    host.existing_files.add(REDHAT_CONFIG)
+    host.file_stats[REDHAT_CONFIG] = {
+        "user": "root",
+        "group": "root",
+        "mode": 644,
+        "size": len(b'PORT="11210"\n'),
+    }
+
+    report = await run_role(inventory, hosts)
+    entries = log(report, "web1")
+
+    assert entries["Copy Memcached configuration"].changed
+    assert entries[HANDLER_NAME].changed
+    assert host.remote_files[REDHAT_CONFIG] == REDHAT_DEFAULT_CONFIG.encode()
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
@@ -434,41 +583,43 @@ async def test_content_drift_reinstalls_and_notifies():
 
 
 async def test_listen_ip_list_renders_one_line_per_address():
-    """The template's else-branch: a list renders one ``-l`` line per item."""
+    """The templates' else-branch: a list renders one ``-l`` per address, both families."""
     inventory = make_inventory(listen_ip=["127.0.0.1", "192.0.2.10"])
     hosts = make_hosts(inventory)
-    host = hosts["ubuntu"]
 
     await run_role(inventory, hosts)
 
-    expected = DEFAULT_CONFIG.replace(
+    assert hosts["ubuntu"].remote_files[UBUNTU_CONFIG] == DEFAULT_CONFIG.replace(
         "-l 127.0.0.1\n", "-l 127.0.0.1\n-l 192.0.2.10\n"
-    )
-    assert host.remote_files[CONFIG_FILE] == expected.encode()
+    ).encode()
+    assert hosts["web1"].remote_files[REDHAT_CONFIG] == REDHAT_DEFAULT_CONFIG.replace(
+        '-l 127.0.0.1 ', '-l 127.0.0.1 -l 192.0.2.10 '
+    ).encode()
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
 
 
 async def test_empty_listen_ip_renders_no_binding_line():
-    """An empty list is a valid Ansible override: no ``-l`` line at all."""
+    """An empty list is a valid Ansible override: no ``-l`` at all, either family."""
     inventory = make_inventory(listen_ip=[])
     hosts = make_hosts(inventory)
-    host = hosts["ubuntu"]
 
     await run_role(inventory, hosts)
 
-    assert b"-l " not in host.remote_files[CONFIG_FILE]
-    assert host.remote_files[CONFIG_FILE] == DEFAULT_CONFIG.replace(
+    assert b"-l " not in hosts["ubuntu"].remote_files[UBUNTU_CONFIG]
+    assert hosts["ubuntu"].remote_files[UBUNTU_CONFIG] == DEFAULT_CONFIG.replace(
         "-l 127.0.0.1\n", ""
+    ).encode()
+    assert hosts["web1"].remote_files[REDHAT_CONFIG] == REDHAT_DEFAULT_CONFIG.replace(
+        '-l 127.0.0.1 ', ''
     ).encode()
 
 
 async def test_user_and_verbosity_overrides_ride_the_inventory():
-    """``memcached_user`` beats the vars-table default; ``-v`` fills the blank line."""
+    """An explicit ``user`` beats *both* family defaults; ``-v`` fills the gap."""
     inventory = make_inventory(user="daemon", log_verbosity="-v")
     hosts = make_hosts(inventory)
-    host = hosts["ubuntu"]
 
     await run_role(inventory, hosts)
 
@@ -476,7 +627,12 @@ async def test_user_and_verbosity_overrides_ride_the_inventory():
         "logfile /var/log/memcached.log\n\n\n",
         "logfile /var/log/memcached.log\n-v\n\n",
     )
-    assert host.remote_files[CONFIG_FILE] == expected.encode()
+    assert hosts["ubuntu"].remote_files[UBUNTU_CONFIG] == expected.encode()
+
+    redhat_expected = REDHAT_DEFAULT_CONFIG.replace(
+        'USER="memcached"', 'USER="daemon"'
+    ).replace("-I 1m  >>", "-I 1m -v >>")
+    assert hosts["web1"].remote_files[REDHAT_CONFIG] == redhat_expected.encode()
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
@@ -502,10 +658,14 @@ def test_only_the_config_requests_notify():
     assert "Ensure Memcached is started and enabled" not in NOTIFY_RESTART
 
 
-def test_frozen_constants_are_the_debian_vars_table():
-    """``vars/Debian.yml`` collapsed to constants: the destination and the user."""
-    assert CONFIG_FILE == "/etc/memcached.conf"
-    assert DEFAULT_USER == "memcache"
+def test_frozen_constants_are_the_os_vars_tables():
+    """``vars/Debian.yml`` and ``vars/RedHat.yml`` collapsed to per-family tables."""
+    assert TARGET_FAMILIES == ("Ubuntu", "RedHat")
+    assert CONFIG_FILES == {
+        "Ubuntu": "/etc/memcached.conf",
+        "RedHat": "/etc/sysconfig/memcached",
+    }
+    assert DEFAULT_USERS == {"Ubuntu": "memcache", "RedHat": "memcached"}
     assert CACHE_VALID_TIME == 86400
     assert SERVICE == "memcached"
 
@@ -514,35 +674,80 @@ def test_frozen_constants_are_the_debian_vars_table():
 
 
 def test_render_matches_the_template_defaults():
-    """The Jinja2 render is the template source with every default filled."""
-    rendered = render_memcached_conf(MemcachedVars())
-    assert rendered == DEFAULT_CONFIG
-    assert rendered.endswith("-I 1m\n")
+    """Both family renders are the template sources with every default filled."""
+    assert render_memcached_conf(MemcachedVars(), "Ubuntu") == DEFAULT_CONFIG
+    assert render_memcached_conf(MemcachedVars(), "RedHat") == REDHAT_DEFAULT_CONFIG
+    assert DEFAULT_CONFIG.endswith("-I 1m\n")
+    assert REDHAT_DEFAULT_CONFIG.endswith('2>&1"\n')
 
 
 def test_render_listen_ip_shapes():
-    """The str-or-sequence shape: one line, many lines, or none at all."""
-    defaults = render_memcached_conf(MemcachedVars())
+    """The str-or-sequence shape: one line, many lines, or none -- both templates."""
+    defaults = render_memcached_conf(MemcachedVars(), "Ubuntu")
 
-    listed = render_memcached_conf(MemcachedVars(listen_ip=("127.0.0.1", "192.0.2.10")))
+    listed = render_memcached_conf(MemcachedVars(listen_ip=("127.0.0.1", "192.0.2.10")), "Ubuntu")
     assert listed == defaults.replace("-l 127.0.0.1\n", "-l 127.0.0.1\n-l 192.0.2.10\n")
 
-    empty = render_memcached_conf(MemcachedVars(listen_ip=()))
+    empty = render_memcached_conf(MemcachedVars(listen_ip=()), "Ubuntu")
     assert empty == defaults.replace("-l 127.0.0.1\n", "")
 
+    redhat = render_memcached_conf(MemcachedVars(), "RedHat")
+    listed_rh = render_memcached_conf(
+        MemcachedVars(listen_ip=("10.0.0.1", "10.0.0.2")), "RedHat"
+    )
+    assert listed_rh == redhat.replace(
+        "-l 127.0.0.1 ", "-l 10.0.0.1 -l 10.0.0.2 "
+    )
 
-def test_memcached_plan_freezes_the_render():
-    """The plan is the one rendered string, frozen and hashable (no remote read)."""
-    plan = memcached_plan(MemcachedVars(memory_limit=128))
+    empty_rh = render_memcached_conf(MemcachedVars(listen_ip=()), "RedHat")
+    # The ``-l`` probes ride the OPTIONS line only -- the comment above it
+    # literally contains ``# -l `` and stays in every render.
+    options = next(
+        line for line in empty_rh.splitlines() if line.startswith("OPTIONS=")
+    )
+    assert "-l " not in options
+    assert 'OPTIONS="-t 4 -I 1m  >>' in empty_rh
+
+
+def test_render_user_default_is_per_family():
+    """``None`` means Ansible's "not defined": each family's ``__memcached_user``."""
+    assert "-u memcache\n" in render_memcached_conf(MemcachedVars(), "Ubuntu")
+    assert 'USER="memcached"\n' in render_memcached_conf(MemcachedVars(), "RedHat")
+    # An explicit user wins over both family defaults, as the inventory
+    # variable won over the ``set_fact``.
+    assert "-u custom\n" in render_memcached_conf(MemcachedVars(user="custom"), "Ubuntu")
+    assert 'USER="custom"' in render_memcached_conf(
+        MemcachedVars(user="custom"), "RedHat"
+    )
+
+
+def test_memcached_plan_freezes_the_render_and_destination():
+    """The plan is the family's dest plus one rendered string, frozen and hashable."""
+    plan = memcached_plan(MemcachedVars(memory_limit=128), "Ubuntu")
     assert isinstance(plan, MemcachedPlan)
-    assert plan.config_content == render_memcached_conf(MemcachedVars(memory_limit=128))
+    assert plan.family == "Ubuntu"
+    assert plan.dest == "/etc/memcached.conf"
+    assert plan.config_content == render_memcached_conf(
+        MemcachedVars(memory_limit=128), "Ubuntu"
+    )
     assert "-m 128\n" in plan.config_content
-    assert hash(plan) == hash(MemcachedPlan(config_content=plan.config_content))
+    assert hash(plan) == hash(
+        MemcachedPlan(
+            family="Ubuntu",
+            dest="/etc/memcached.conf",
+            config_content=plan.config_content,
+        )
+    )
+
+    redhat_plan = memcached_plan(MemcachedVars(), "RedHat")
+    assert redhat_plan.dest == "/etc/sysconfig/memcached"
+    assert 'CACHESIZE="64"' in redhat_plan.config_content
 
 
 def test_model_is_frozen_and_hashable():
     v = MemcachedVars()
     assert hash(v) is not None
+    assert v.user is None
     with pytest.raises(ValidationError):
         v.port = 11212
 
@@ -576,18 +781,22 @@ def test_numeric_strings_coerce_into_the_integer_fields():
     """
     v = resolve_vars(MemcachedVars, "memcached", make_inventory(port="11212"))
     assert v["ubuntu"].port == 11212
-    assert "-p 11212\n" in render_memcached_conf(v["ubuntu"])
+    assert "-p 11212\n" in render_memcached_conf(v["ubuntu"], "Ubuntu")
 
 
 def test_inventory_role_variables_bind_and_typos_raise():
-    """The nested mapping binds bare names; a typo raises RoleVarsError."""
-    inventory = make_inventory(
-        threads=8, listen_ip=["127.0.0.1", "192.0.2.10"]
-    )
+    """The nested mapping binds bare names on every target host; a typo raises.
+
+    Both targets share one mapping dict, so the same override binds on the
+    Ubuntu and the RedHat entry alike (the family-parity harness rule).
+    """
+    inventory = make_inventory(threads=8, listen_ip=["127.0.0.1", "192.0.2.10"])
     v = resolve_vars(MemcachedVars, "memcached", inventory)
     assert v["ubuntu"].threads == 8
+    assert v["web1"].threads == 8
     # A JSON list arrives normalized to a hashable tuple (§8.1).
     assert v["ubuntu"].listen_ip == ("127.0.0.1", "192.0.2.10")
+    assert v["web1"].listen_ip == ("127.0.0.1", "192.0.2.10")
 
     with pytest.raises(RoleVarsError, match="packagez"):
         resolve_vars(MemcachedVars, "memcached", make_inventory(packagez="x"))
