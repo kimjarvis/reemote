@@ -21,6 +21,14 @@ pinned directly by the ``resolve_checksum`` unit tests and by
 fetched against canned bytes must raise ``Checksum mismatch``, proving the
 digest the role passes to ``files.download`` really comes from the table.
 
+The role targets every family the inventory schema allows -- ``Ubuntu``,
+``RedHat`` and ``Alpine`` all run the same family-agnostic stream (no
+package module, no service, only ``files`` requests behind one ``Arch``
+gate). The primary inventory is the single Ubuntu target the fetch-count
+assertions pin; a RedHat and an Alpine section each drive their own one-host
+inventory to prove the widening, and the guard is proven on a hand-built
+off-schema family.
+
 The load-bearing assertion is the migration's idempotence claim: run the
 role, then run it again against the same persistent hosts, and the second
 pass reports no change anywhere -- the directory exists, the binary's
@@ -86,7 +94,7 @@ def canned_fetch(monkeypatch):
 
 
 def seed(host: SimulatedHost) -> None:
-    """Pre-state: a stock Ubuntu machine, no kubectl yet.
+    """Pre-state: a stock target machine (any family), no kubectl yet.
 
     Only ``/tmp`` exists besides (the download's spool lands there); the
     role's own ``files.directory`` request creates ``/usr/local/bin``. The
@@ -102,10 +110,14 @@ def seed(host: SimulatedHost) -> None:
 
 
 def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
-    """A two-host inventory: one Ubuntu target, one CentOS host that must be skipped.
+    """A one-host Ubuntu inventory, the target of the fetch-count assertions.
+
+    The role targets every family the inventory schema allows, so the other
+    families live in their own one-host sections below.
 
     The role variables ride in the entry's ``roles`` mapping under
-    ``"kubectl"``, bound by ``resolve_vars``.
+    ``"kubectl"``, bound by ``resolve_vars``. With no overrides the role
+    defaults bind.
     """
     entry: dict[str, Any] = {
         "host": "ubuntu",
@@ -122,15 +134,30 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
         },
     }
     entry["roles"]["kubectl"].update(overrides)
-    return [
-        entry,
-        {
-            "host": "web1",
-            "family": "RedHat",
-            "connection": {"address": "192.0.2.11", "username": "admin"},
-            "group": "centos",
+    return [entry]
+
+
+def make_family_inventory(
+    family: str, name: str, **overrides: Any
+) -> list[dict[str, Any]]:
+    """A one-host inventory for a non-Ubuntu target family.
+
+    The RedHat (``web1``) and Alpine (``alpine``) sections drive the same
+    stream on a host of that family; the ``Arch`` seam defaults to
+    ``x86_64`` on every family, so the amd64 URL and pins apply unchanged.
+    """
+    entry: dict[str, Any] = {
+        "host": name,
+        "family": family,
+        "connection": {
+            "address": "192.0.2.11",
+            "username": "supervisor",
+            "key_path": "~/.ssh/id_ed25519",
         },
-    ]
+        "group": "family",
+        "roles": {"kubectl": dict(overrides)},
+    }
+    return [entry]
 
 
 def make_hosts(inventory: list[dict[str, Any]]) -> dict[str, SimulatedHost]:
@@ -138,7 +165,7 @@ def make_hosts(inventory: list[dict[str, Any]]) -> dict[str, SimulatedHost]:
     hosts: dict[str, SimulatedHost] = {}
     for entry in inventory:
         host = SimulatedHost.from_inventory(entry)
-        if entry.get("family") == "Ubuntu":
+        if entry.get("family") in ("Ubuntu", "RedHat", "Alpine"):
             seed(host)
         hosts[host.name] = host
     return hosts
@@ -201,17 +228,61 @@ async def test_first_pass_installs_kubectl(canned_fetch):
     assert changed_entries(report)
 
 
-async def test_non_ubuntu_host_is_never_touched(canned_fetch):
-    inventory = make_inventory(checksums=OVERRIDE)
+async def test_redhat_host_runs_the_identical_stream(canned_fetch):
+    """The family widening: a RedHat host is a target and converges.
+
+    Every request is a family-agnostic ``files`` operation, so the RedHat
+    host runs the identical ``Arch`` gate plus three requests, installs the
+    same amd64 binary and no-ops on a rerun -- exactly like Ubuntu.
+    """
+    inventory = make_family_inventory("RedHat", "web1", checksums=OVERRIDE)
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
+    host = hosts["web1"]
 
-    skipped = hosts["web1"]
-    assert skipped.remote_files == {}
-    assert skipped.directory_stats == {}
-    # The family guard returns before the first yield, so the off-target host
-    # emits no log entry and reads no fact.
-    assert not any(entry.host == "web1" for entry in report.merged().log)
+    assert canned_fetch == [URL]
+    assert entry_names(report) == {DIR_NAME, DL_NAME, LINK_NAME}
+    assert host.directory_stats[INSTALL_DIR]["mode"] == 755
+    assert host.remote_files[EXE] == FAKE_BINARY
+    assert host.links[LINK] == EXE
+
+    second = await run_role(inventory, hosts)
+    assert changed_entries(second) == []
+
+
+async def test_alpine_host_runs_the_identical_stream(canned_fetch):
+    """Alpine is a target too: the same family-agnostic binary stream.
+
+    Nothing in the role is systemd- or package-manager-bound, so the Alpine
+    host (openrc, apk) runs the identical two-wave stream and converges.
+    """
+    inventory = make_family_inventory("Alpine", "alpine", checksums=OVERRIDE)
+    hosts = make_hosts(inventory)
+    report = await run_role(inventory, hosts)
+    host = hosts["alpine"]
+
+    assert canned_fetch == [URL]
+    assert entry_names(report) == {DIR_NAME, DL_NAME, LINK_NAME}
+    assert host.remote_files[EXE] == FAKE_BINARY
+    assert host.links[LINK] == EXE
+
+    second = await run_role(inventory, hosts)
+    assert changed_entries(second) == []
+
+
+def test_off_family_host_emits_nothing():
+    """The family guard is the body's opening ``if``, not a ``when`` on each op.
+
+    The inventory schema admits only the three target families, so the guard
+    is defensive: it fires for a ``Host`` built outside the schema, and the
+    body returns before its first ``yield`` -- no request, no barrier.
+    """
+    inventory = make_inventory(checksums=OVERRIDE)
+    v = resolve_vars(KubectlVars, "kubectl", inventory)
+    host = SimulatedHost(name="bsdbox", family="FreeBSD")
+
+    with pytest.raises(StopIteration):
+        next(kubectl(v)(host))
 
 
 # --- the second pass is a no-op -------------------------------------------------

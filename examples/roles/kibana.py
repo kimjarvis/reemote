@@ -34,8 +34,9 @@ connection from its ``connection`` data, gathers facts and runs commands for
 real. Edit ``inventory.json`` in the current working directory to target your
 machines. The Elasticsearch signing key is fetched *control-side* (the
 controller needs egress to ``artifacts.elastic.co``; the host downloads
-nothing), and the Elastic apt repository brings in the ``kibana`` package, so
-the apply pass transfers a few hundred megabytes on a fresh host.
+nothing), and the Elastic repository -- the apt drop-in, or the ``dnf.key`` /
+``dnf.repo`` pair on RedHat -- brings in the ``kibana`` package, so the apply
+pass transfers a few hundred megabytes on a fresh host.
 
 Installing and running
 ----------------------
@@ -75,9 +76,13 @@ change-gated ``apt-get update`` never runs), the config is byte-identical with
 root:root ``0644`` metadata, the service is running and enabled -- the
 notification set is empty, and the handler wave never appears.
 
-Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's family
-guard is its body's opening ``if``, so such a host returns before its first
-``yield`` and appears in no wave. The role's RedHat branch is out of scope.
+Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
+the role's family guard is its body's opening ``if``, so such a host (there is
+no Alpine branch in the Ansible role) returns before its first ``yield`` and
+appears in no wave. On RedHat the setup pair runs through ``dnf.key`` and
+``dnf.repo`` behind a leading ``control(files.fetch_url)`` key fetch, so a dry
+pass there parks at that barrier instead of the checkpoint, and the stream is
+three waves rather than two.
 """
 
 import asyncio

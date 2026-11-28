@@ -89,7 +89,7 @@ and outputs.
 | [docker](docker.md) | Docker CE — the vendor repository with its signing key (the apt URL-signed keyring, or the `dnf.key` and `.repo` download behind the RedHat `FileExists` guard), the edition packages, `daemon.json`, the service, the `docker_users` memberships |
 | [datadog](datadog.md) | Datadog agent — the signing keys and repository, the package, `/etc/datadog-agent`, `conf.d` checks, two restart handlers |
 | [zabbix_agent](zabbix_agent.md) | Zabbix agent — the vendor keyring and repository lines with their stale-source purge, the agent packages, the rendered `zabbix_agentd.conf`, the service, one restart handler |
-| [kibana](kibana.md) | Kibana — the dependencies, the Elasticsearch signing key and Elastic apt repository, the `kibana` package, the service, the rendered `kibana.yml`, one restart handler |
+| [kibana](kibana.md) | Kibana — the Elasticsearch signing key and Elastic repository (apt or yum), the `kibana` package, the service, the rendered `kibana.yml`, one restart handler |
 | [elasticsearch](elasticsearch.md) | Elasticsearch — the dependencies, the Elastic signing key and repository (apt, or the rpm keyring and `dnf.repo` on RedHat), the `elasticsearch` package, the rendered config and version-appropriate heap file, the service and port wait, one restart handler |
 | [node_exporter](node_exporter.md) | node_exporter — the release tarball unpacked and the binary moved into place, the service group and account, the rendered systemd unit, the running/enabled unit, the restart handler and the metrics-endpoint check |
 | [gitlab](gitlab.md) | GitLab CE — the dependencies and the vendor repository run through its own `script.deb.sh`/`script.rpm.sh` (apt or dnf by family), the optional version pin, the fact-gated bootstrap reconfigure, the optional self-signed certificate, the rendered `/etc/gitlab/gitlab.rb` and one command handler |
@@ -151,7 +151,7 @@ and outputs.
 | [redis](redis.md) | [`geerlingguy.redis`](https://github.com/geerlingguy/ansible-role-redis) | Ubuntu | 2 changed / 1 converged | none | **yes** | 1 |
 | [users](users.md) | [`singleplatform-eng/ansible-users`](https://github.com/singleplatform-eng/ansible-users) | Ubuntu | exactly 1 (`2` under the `on_create` gate) | none | no | 1 |
 | [hosts](hosts.md) | [`ajsalminen/ansible-role-hosts`](https://github.com/ajsalminen/ansible-role-hosts) | Ubuntu, RedHat, Alpine | 2 (1 with a content override) | none | no | 1 |
-| [kubectl](kubectl.md) | [`andrewrothstein.kubectl`](https://github.com/andrewrothstein/ansible-kubectl) | Ubuntu | exactly 2 | none | no | 1 |
+| [kubectl](kubectl.md) | [`andrewrothstein.kubectl`](https://github.com/andrewrothstein/ansible-kubectl) | Ubuntu, RedHat, Alpine | exactly 2 | none | no | 1 |
 | [helm](helm.md) | [`geerlingguy.helm`](https://github.com/geerlingguy/ansible-role-helm) | Ubuntu, RedHat | 2 fresh / 2 converged (3 with a stale binary) | none | no | 1 |
 | [systemd](systemd.md) | [`0x0I/systemd`](https://github.com/0x0I/ansible-role-systemd) | Ubuntu | 2 (3 with a per-user unit) | none | **yes** | 1 |
 | [glusterfs](glusterfs.md) | [`geerlingguy.glusterfs`](https://github.com/geerlingguy/ansible-role-glusterfs) | Ubuntu | 2 fresh / 2 converged | none | no | 1 |
@@ -159,7 +159,7 @@ and outputs.
 | [zabbix_agent](zabbix_agent.md) | [`dj-wasabi/ansible-zabbix-agent`](https://github.com/ansible-community/ansible-zabbix-agent) | Ubuntu | 5 fresh / 4 converged | none | **yes** | 1 |
 | [swap](swap.md) | [`geerlingguy.swap`](https://github.com/geerlingguy/ansible-role-swap) | Ubuntu | 5 fresh / 2 converged | none | no | 1 |
 | [minio](minio.md) | [`wezhai/minio`](https://github.com/wezhai/minio) | Ubuntu | 8 changed / 8 converged on the full set (1 + handler + one per `mc` act + sync tail) | `MinioOutputs(service, install_dir, endpoint)` | **yes** | 1 |
-| [kibana](kibana.md) | [`geerlingguy.kibana`](https://github.com/geerlingguy/ansible-role-kibana) | Ubuntu | 2 changed / 1 converged | none | **yes** | 1 |
+| [kibana](kibana.md) | [`geerlingguy.kibana`](https://github.com/geerlingguy/ansible-role-kibana) | Ubuntu, RedHat | 2 changed / 1 converged; RedHat 3 fresh / 2 converged | none | **yes** | 1 |
 | [repo_remi](repo_remi.md) | [`geerlingguy.repo-remi`](https://github.com/geerlingguy/ansible-role-repo-remi) | RedHat | 3–4 | none | no | 1 |
 | [elasticsearch](elasticsearch.md) | [`geerlingguy.elasticsearch`](https://github.com/geerlingguy/ansible-role-elasticsearch) | Ubuntu, RedHat | 2 changed / 2 converged (the wait always reports); RedHat 3 fresh / 3 converged | none | **yes** | 1 |
 | [node_exporter](node_exporter.md) | [`geerlingguy.node_exporter`](https://github.com/geerlingguy/ansible-role-node_exporter) | Ubuntu | 3 fresh (4 resolving `latest`) / 3 converged | none | no | 1 |
@@ -350,12 +350,15 @@ role: one barrier, one request wave, no checkpoint.
   policies/users and `mc mirror` units. The `act`-heavy role: every imperative
   `mc` shell is a command barrier whose result is data, so the wave count grows
   with the provisioning lists.
-- **[kibana](kibana.md)** — the `apt-transport-https`/`gnupg2` dependencies, the
-  Elasticsearch key downloaded into `trusted.gpg.d`, the Elastic apt repository
-  with its change-gated refresh, the package, the started/enabled service, the
-  rendered `/etc/kibana/kibana.yml` and its metadata companion, one restart
-  handler. The vendor-repo checkpoint-only role: the key and repository are
-  operations with their own fact gates, so no barrier feeds them.
+- **[kibana](kibana.md)** — on Ubuntu, the `apt-transport-https`/`gnupg2`
+  dependencies, the Elasticsearch key downloaded into `trusted.gpg.d`, and the
+  Elastic apt repository with its change-gated refresh; on RedHat, the
+  setup-RedHat twin — a `control` key fetch feeding `dnf.key` and the
+  version-sectioned file from `dnf.repo`. Then the package (apt or dnf), the
+  started/enabled service, the rendered `/etc/kibana/kibana.yml` and its
+  metadata companion, one restart handler. The vendor-repo checkpoint-only
+  role: Ubuntu's key and repository are operations with their own fact gates,
+  so no barrier feeds them — the one `control` is the RedHat import.
 - **[repo_remi](repo_remi.md)** — installs Remi's RPM repository: the pinned-id
   GPG key import, then the staged release RPM install. The EPEL twin minus the
   configure stage: two `fact` barriers and a `control` fetch, no checkpoint, and

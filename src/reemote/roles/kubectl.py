@@ -4,20 +4,24 @@
 # """The kubectl role (migrated from ``andrewrothstein.kubectl``).
 #
 # Installs `kubectl <https://dl.k8s.io/>`_, the Kubernetes command-line tool, on
-# Ubuntu hosts: the pinned-version binary download with its ``sha256`` checksum
-# verification, and the ``kubectl`` symlink beside it. :func:`kubectl` is the
-# whole task list and :class:`KubectlVars` is ``defaults/main.yml``, bound from
-# the inventory's ``kubectl_``-prefixed keys by
-# :func:`~reemote.rolevars.resolve_vars`.
+# Ubuntu, RedHat and Alpine hosts: the pinned-version binary download with its
+# ``sha256`` checksum verification, and the ``kubectl`` symlink beside it.
+# :func:`kubectl` is the whole task list and :class:`KubectlVars` is
+# ``defaults/main.yml``, bound from the inventory's ``kubectl_``-prefixed keys
+# by :func:`~reemote.rolevars.resolve_vars`.
 #
-# Target: hosts in the ``"Ubuntu"`` OS family. A host outside the target family
-# returns before its first ``yield`` and emits no requests, no barriers and no
-# log lines at all.
+# Target: hosts in the ``"Ubuntu"``, ``"RedHat"`` and ``"Alpine"`` OS families
+# -- every family the inventory schema allows, because the upstream tasks are
+# family-agnostic Linux binary management (no package module, no service). A
+# host outside the target families returns before its first ``yield`` and emits
+# no requests, no barriers and no log lines at all; since the schema admits
+# only the three target families, the guard is defensive and fires for a
+# ``Host`` built by hand.
 #
 # The stream is one deploy body carrying a single ``fact`` barrier and three
 # requests -- no checkpoint, no handler, no ``act``/``control`` read, because
-# the role ships no ``handlers/main.yml`` and nothing between its tasks reads
-# remote state. The first wave closes the ``fact(server.Arch)`` gate (the
+# the role's ``handlers/main.yml`` is an empty placeholder and nothing between
+# its tasks reads remote state. The first wave closes the ``fact(server.Arch)`` gate (the
 # role's ``ansible_facts.architecture`` lookup), the second carries the three
 # requests in the role's task order: ``files.directory`` for the install
 # directory, ``files.download`` for the checksum-pinned binary, ``files.link``
@@ -26,9 +30,10 @@
 #
 # Deviations from the Ansible role, all deliberate:
 #
-# * **D1** the ``include_vars`` OS dispatch freezes to Ubuntu/linux: the role's
+# * **D1** the ``include_vars`` OS dispatch freezes to the Linux path: the role's
 #   ``vars/Windows.yml`` (and its ``.exe`` suffixes) and the darwin table half
-#   are statically skipped, and the family guard drops off-target hosts silently.
+#   are statically skipped, and every Linux family the inventory schema allows
+#   is a target (:data:`TARGET_FAMILIES`).
 #   reemote drives Linux hosts only.
 # * **D2** the binary is fetched **control-side** by :func:`~reemote.modules.files.download`
 #   (checksum-verified, then spool-installed); Ansible's ``get_url`` downloads
@@ -65,6 +70,11 @@ from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, fact
 
 # --- role constants (defaults/main.yml + vars/main.yml, Linux only) -----------
+
+#: The families this role deploys to -- every family the inventory schema
+#: allows, because the upstream tasks are family-agnostic Linux binary
+#: management (deviation D1).
+TARGET_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 
 #: The default release to install (``kubectl_ver``).
 DEFAULT_VER = "v1.37.2"
@@ -365,7 +375,7 @@ def install(hv: KubectlVars, arch: str) -> Deploy:
 
 
 def kubectl(v: VarsSet[KubectlVars]) -> Deploy:
-    """Install a checksum-pinned kubectl binary and its symlink on Ubuntu hosts.
+    """Install a checksum-pinned kubectl binary and its symlink on target-family hosts.
 
     Args:
         v: The role's resolved variables, one :class:`KubectlVars` per host
@@ -385,9 +395,12 @@ def kubectl(v: VarsSet[KubectlVars]) -> Deploy:
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
-        hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        # The family guard is the body's opening ``if`` (model rule 7, D1): an
+        # off-target host returns before it resolves its variables or yields
+        # anything, so it needs no vars entry and emits no request/barrier.
+        if host.family not in TARGET_FAMILIES:
             return
+        hv = v.for_host(host)
 
         # The role's ``ansible_facts.architecture`` read, in-stream: the one
         # barrier, closing the first wave. ``arch_for``/``resolve_checksum``

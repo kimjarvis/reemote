@@ -5,22 +5,24 @@
 | Role | [`geerlingguy.kibana`](https://github.com/geerlingguy/ansible-role-kibana) |
 | Module | [`reemote.roles.kibana`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/kibana.py) |
 | Runner | [`examples/roles/kibana.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kibana.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
+| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` or `"RedHat"` OS family |
 | Variables | the entry's `kibana` role mapping → `KibanaVars` |
 
 <!---
-| Waves | `2` on a changing pass (requests, then handler), `1` once converged — one checkpoint, no facts |
+| Waves | Ubuntu `2` on a changing pass (requests, then handler), `1` once converged; RedHat `3` fresh / `2` converged — the leading `control` key fetch closes an empty wave 0 — one checkpoint, no facts |
 | Outputs | none — the deploy returns `None`; no other role reads kibana's results |
 | Extra deps | **`reemote[templates]`** (jinja2 renders `kibana.yml.j2`) |
 | Offline test | [`tests/roles/test_kibana.py`](https://github.com/kimjarvis/reemote/blob/main/tests/roles/test_kibana.py) |
-| Factory | plain (non-`async`) — the runner calls `kibana(v)`; the render and the key fetch are control-side Python inside the body, not barriers |
+| Factory | plain (non-`async`) — the runner calls `kibana(v)`; the render and Ubuntu's key fetch are control-side Python inside the body, not barriers (RedHat's key fetch *is* its one `control` barrier) |
 
-`kibana` installs Kibana on Ubuntu hosts: the `apt-transport-https`/`gnupg2`
-dependencies, the Elasticsearch signing key into `/etc/apt/trusted.gpg.d`, the
-`artifacts.elastic.co` apt repository (with its change-gated index refresh),
-the `kibana` package, the started-and-enabled service, and the rendered
-`/etc/kibana/kibana.yml` from the role's Jinja2 template; a config change
-queues the role's one handler, `restart kibana`. The role has no
+`kibana` installs Kibana on Ubuntu and RedHat hosts: on Ubuntu the
+`apt-transport-https`/`gnupg2` dependencies, the Elasticsearch signing key into
+`/etc/apt/trusted.gpg.d` and the `artifacts.elastic.co` apt repository (with
+its change-gated index refresh); on RedHat the same key imported into the rpm
+keyring and the `setup-RedHat.yml` yum repo file. Family-neutral from there:
+the `kibana` package (through apt or dnf), the started-and-enabled service, and
+the rendered `/etc/kibana/kibana.yml` from the role's Jinja2 template; a config
+change queues the role's one handler, `restart kibana`. The role has no
 command/shell tasks and no facts at all.
 
 It is a **library role**, not a script: one factory that returns a resumable
@@ -28,11 +30,11 @@ deploy, so a program composes it with `yield from scoped("kibana", kibana(v))(ho
 and a run is one `run_waves` pass. The Ansible role's whole task list *and* its
 handler are that single deploy, and its `defaults/main.yml` is `KibanaVars`.
 
-Like redis and memcached, this is a **checkpoint-only role** (design doc
-§18.13) — and unlike redis it keeps the upstream order verbatim:
+On Ubuntu this is a **checkpoint-only role** like redis and memcached (design
+doc §18.13) — and unlike redis it keeps the upstream order verbatim:
 `setup-Debian.yml` (dependencies, key, repository) runs *before* the package,
 so `apt-get install kibana` resolves against the freshly added Elastic repo.
-The stream is:
+The Ubuntu stream is:
 
 ```python
 yield from configure(kibana_plan(hv))(host)     # wave 0 — seven requests, in the role's order
@@ -41,30 +43,40 @@ notified = changed_hosts(wave_report, NOTIFY_RESTART)
 yield from handler(notified)(host)              # wave 1 — the restart, or nothing
 ```
 
+RedHat follows the elasticsearch shape: a leading `control(files.fetch_url)`
+key fetch closes the empty wave 0, the same configure body — `dnf.key` and
+`dnf.repo` where apt had its pair — plus the checkpoint land in wave 1, the
+handler in wave 2.
+
 ## 1. What it is, and where it came from
 
-The role's tasks — and its handler — map onto reemote requests and one barrier:
+The role's tasks — and its handler — map onto reemote requests and barriers:
+the `checkpoint` on both families, plus RedHat's one `control` key fetch:
 
 | Ansible task | reemote stage | Status |
 | --- | --- | --- |
-| `include_tasks: setup-{{ ansible_os_family }}.yml` | frozen `tasks/setup-Debian.yml` request set, the single-OS scope needs no gather; the RedHat branch is out of scope (D5) | recipe |
+| `include_tasks: setup-{{ ansible_os_family }}.yml` | the family branch inside `configure`: `setup-Debian.yml`'s request set on Ubuntu, `setup-RedHat.yml`'s on RedHat — no gather, the inventory `family` is the dispatch | recipe |
+| `setup-RedHat.yml: rpm_key: key=GPG-KEY-elasticsearch` | `control(files.fetch_url)` then `dnf.key(src=BytesIO, keyid="d88e42b4")` — the key bytes as an argument, the family's one in-stream read (D5) | barrier |
+| `setup-RedHat.yml: template kibana.repo.j2 → /etc/yum.repos.d/kibana.repo` | `dnf.repo(src, baseurl, description, gpgkey)` — the constructed file, section id as filename (D7) | recipe |
 | `apt: name=[apt-transport-https, gnupg2]` | `apt.packages(packages=DEPENDENCIES)` — one request, the role's own first task | covered |
 | `get_url: url=GPG-KEY-elasticsearch dest=/etc/apt/trusted.gpg.d/elasticsearch.asc mode=0644 force=true` | `files.download(url, dest, mode="0644")` — control-side fetch, content-idempotent install of the *armored* bytes verbatim (D1) | recipe |
 | `apt_repository: repo='deb https://artifacts.elastic.co/packages/{{ kibana_version }}/apt stable main' update_cache=true` | `apt.repo(src, filename="kibana-<version>", update_cache=True)` — explicit drop-in name (D2); the refresh rides the change | recipe |
-| `apt: name={{ kibana_package }} state={{ kibana_package_state }}` | `apt.packages(packages=(plan.package,), present=…, latest=…)` | covered |
+| `package: name={{ kibana_package }} state={{ kibana_package_state }}` | `apt.packages`/`dnf.packages(packages=(plan.package,), present=…, latest=…)` — the generic module dispatches by family, as here | covered |
 | `service: name=kibana state={{ kibana_service_state }} enabled={{ kibana_service_enabled }}` | `systemd.service(service="kibana", running=…, restarted=…, reloaded=…, enabled=…)` | covered |
 | `template: src={{ kibana_config_template }} dest={{ kibana_config_file_path }}` `notify: restart kibana` | control-side Jinja2 render → `files.install(root:root, mode="0644")` + `files.file` metadata companion; both names notify | recipe |
 | `handlers/main.yml: restart kibana` (`service: state=restarted`) | `wave_report = yield checkpoint("configure done")` → `changed_hosts(…, NOTIFY_RESTART)` → `restart_handler(notified, "kibana")` | barrier |
 
 The task mapping needed no library extension — every task landed on a shipped
-operation, and no `fact`/`act` barrier is needed because `files.download` and
-`apt.repo` carry their own idempotence fact gates *inside* their commands: the
-key comparison is content equality at the destination, the repository's is
-line identity — neither feeds a later request, so nothing has to be read
-between tasks. A prior audit of this role had flagged adjacent library limits;
-all of them are closed on the live tracker (verified during this migration:
-the open list held only issues #42 and #72, neither of which blocks any task
-here), so the migration ships with **zero new gaps**.
+operation. The only barrier beyond the checkpoint is RedHat's `control` key
+fetch, because `rpm_key`'s key bytes become a `dnf.key` argument (the
+elasticsearch recipe); there are no `fact`/`act` barriers anywhere, because
+`files.download` and `apt.repo` carry their own idempotence fact gates *inside*
+their commands: the key comparison is content equality at the destination, the
+repository's is line identity — neither feeds a later request, so nothing has
+to be read between tasks. A prior audit of this role had flagged adjacent
+library limits; all of them are closed on the live tracker (verified during
+this migration: the open list held only issues #42 and #72, neither of which
+blocks any task here), so the migration ships with **zero new gaps**.
 
 ## 2. Install
 
@@ -78,14 +90,15 @@ f-string cannot reproduce. The import enters only through `reemote.roles._render
 *inside* `render_kibana_conf`, so `import reemote.roles` stays clean without the
 extra and a missing `jinja2` surfaces at render time rather than at import time.
 
-SSH access to each Ubuntu host with the key named in its `connection`, and
+SSH access to each target host with the key named in its `connection`, and
 passwordless sudo (or a `privilege` section in the inventory): every request
 carries `sudo=True`, because reemote has no play-level `become`. The key and
-config writes are spool-and-install (`files.download`, `files.install`), so the
-transfers themselves never elevate; both files are login-readable `0644`, so
-the idempotence probes read them back without any elevated fallback. The key
-fetch is *control-side*: the controller needs egress to
-`artifacts.elastic.co`, the host downloads nothing.
+config writes are spool-and-install (`files.download`, `files.install`,
+`dnf.key`, `dnf.repo`), so the transfers themselves never elevate; on Ubuntu
+both files are login-readable `0644`, so the idempotence probes read them back
+without any elevated fallback. The key fetch is *control-side* for both
+families: the controller needs egress to `artifacts.elastic.co`, the host
+downloads nothing.
 --->
 
 ::: reemote.roles.kibana
@@ -102,7 +115,7 @@ fetch is *control-side*: the controller needs egress to
 | Field | Type | Default | Upstream var |
 | --- | --- | --- | --- |
 | `version` | `str` | `7.x` — the Elastic repository channel; selects the repo line *and* the template's `elasticsearch.url`/`elasticsearch.hosts` branch | `kibana_version` |
-| `package` | `str` | `kibana` — the apt package name; the README pins a version *through the name* (`kibana=7.10.2`) | `kibana_package` |
+| `package` | `str` | `kibana` — the package name, apt or dnf; the README pins a version *through the name* (`kibana=7.10.2`) | `kibana_package` |
 | `package_state` | `present` \| `latest` \| `absent` | `present` (`apt.state`) | `kibana_package_state` |
 | `service_state` | `started` \| `stopped` \| `restarted` \| `reloaded` | `started` (`service.state`) | `kibana_service_state` |
 | `enabled` | `bool` | `True` — the unit's boot-time state | `kibana_service_enabled` |
@@ -170,7 +183,9 @@ on the checkpoint barrier (`barrier: configure done → unknown until run`) —
 the notification read needs a real apply report, so the handler wave stays
 unplanned, exactly like Ansible's `--check` skipping handlers. Nothing is
 applied. (The dry plan does fetch the key bytes control-side once — the content
-comparison needs them — but installs nothing.)
+comparison needs them — but installs nothing. On a RedHat host the dry pass
+parks *earlier still*, at the leading `control(files.fetch_url)` barrier: a dry
+run executes no barrier, so there the key is never fetched either.)
 
 **Run the program twice.** The second offline pass must report no change: the
 dependencies and the package are installed, the key and the repository line are
@@ -192,16 +207,21 @@ is not appended — so the shape below is what the test pins:
 | 0 | `configure`: `apt.packages(DEPENDENCIES)`, `files.download(KEY_URL → KEY_PATH)`, `apt.repo(src, filename=…, update_cache=True)`, `apt.packages((package,))`, `systemd.service(…)`, `files.install(/etc/kibana/kibana.yml, root:root, mode="0644")` + `files.file(mode="0644")` companion — then `checkpoint("configure done")` | every input is a resolved variable or a frozen constant, so the whole task list is one pure request wave — in the role's own order, repository **before** package; the checkpoint reads its outcome |
 | 1 | `handler`: `restart_handler(notified, "kibana")` — a request only on the hosts the checkpoint selected | the role's one `notify:` channel; an empty notification set emits no request, so a converged pass has no wave 1 at all |
 
+On RedHat the numbering shifts one: wave `0` is the `control` key fetch closing
+an empty wave, wave `1` carries `dnf.key`, the `dnf.repo` file, the package,
+the service and the config pair up to the checkpoint, wave `2` the handler.
+
 Five rules are load-bearing:
 
-* **The checkpoint is the only barrier — and there are no facts at all.** The
-  vars split by OS family, not release, so the single-OS scope collapses
+* **No facts, no acts — and on Ubuntu the checkpoint is the only barrier.** The
+  vars split by OS family, not release, so the family branch collapses
   `include_tasks` to frozen constants and no `LinuxDistribution` read survives
-  (the redis precedent). Unlike redis, even the *content* reads are internal:
-  `files.download` and `apt.repo` consult their fact gates inside their own
-  commands, so no barrier feeds them. A `fact` or `act` barrier here would be
-  speculatively added, and **three waves** on a changing pass are the same
-  signal (§18.13).
+  (the redis precedent). Unlike redis, even Ubuntu's *content* reads are
+  internal: `files.download` and `apt.repo` consult their fact gates inside
+  their own commands, so no barrier feeds them — a `fact` or `act` barrier here
+  would be speculatively added (§18.13). RedHat adds exactly one `control`
+  fetch: `rpm_key`'s key bytes are a `dnf.key` *argument*, the elasticsearch
+  recipe.
 * **The role's ordering is reproduced inside the wave.** dependencies → key →
   repository → package → service → config → companion: the Elastic repo must be
   in `sources.list.d` (and the index refreshed, via `apt.repo`'s own gated
@@ -228,17 +248,20 @@ Five rules are load-bearing:
   the dependency, key, repository, package and service tasks carry no `notify`
   in the role, so their changes never restart the daemon.
 
-A host whose `family` is not `"Ubuntu"` returns before its first `yield`: no
-requests, no barriers, no report lines — RedHat entries in a shared inventory
-are never contacted and the key is never even fetched for them.
+A host whose `family` is not in `TARGET_FAMILIES` returns before its first
+`yield`: no requests, no barriers, no report lines, and the key is never even
+fetched for it. The role has no Alpine branch, so `"Alpine"` — the family with
+no `setup-*.yml` upstream — is off-target here too.
 
 ## 7. Transcript
 
 From `tests/roles/test_kibana.py`, against the simulated Ubuntu host (every
-default) plus a RedHat host the role never touches. No between-pass bridge is
-needed — the simulation's own mutators maintain every seam the second pass
-reads, and the key fetch is stubbed at `files._fetch_url_bytes`. Dry preview
-first: every request is planned, the checkpoint is unknown, nothing is applied.
+default), a RedHat host through the same deploy, and an Alpine host the role
+never touches. Ubuntu needs no between-pass bridge — the simulation's own
+mutators maintain every seam the second pass reads, and the key fetch is
+stubbed at `files._fetch_url_bytes`; the RedHat rerun crosses the one documented
+`rpm_gpg_keys` keyid bridge (D5's simulation limit). Dry preview first: every
+request is planned, the checkpoint is unknown, nothing is applied.
 
 ```text
 (root)
@@ -314,15 +337,15 @@ while `Set Kibana configuration attributes [changed: …]` converges root:root
 | D2 | `apt_repository`'s derived `sources.list.d` file name becomes an explicit one | the module mangles the repo string into the file name; the role passes `filename="kibana-<version>"` so the drop-in is stable and self-describing. `update_cache: true` maps to `apt.repo(update_cache=True)`, whose refresh is change-gated — a converged repository never runs `apt-get update` (the stamp assertion pins it) |
 | D3 | A `files.file` metadata companion is **added**, and its name **notifies** | `files.install`'s idempotence is content-only, so an owner/mode `0644` drift on unchanged content would never converge; Ansible's template module reports a change on owner/group/mode drift too, so the companion joins `NOTIFY_RESTART` (the java/redis companion precedent) |
 | D4 | `kibana_config_template` keeps its swap knob in controller-side form | the literal `kibana.yml.j2` renders the bundled template text; any other value is a *controller* filesystem path read and rendered there (the apache vhosts-template precedent). Ansible read it from the role's own `templates/` directory on the controller, which is what this preserves |
-| D5 | The RedHat path is scoped out | a Phase 0 single-OS decision. `kibana_version` still drives the Ubuntu repository line and template branch, so nothing is silently dropped from the variable surface |
+| D5 | The RedHat `rpm_key` becomes a `control` fetch plus `dnf.key(src=stream, keyid="d88e42b4")`, and the generic `package` task runs through `dnf.packages` | reemote's `dnf.key` takes a control-side stream, not a URL the target reads — the elasticsearch recipe. The pinned short id is the *first* key of the published file (which carries two); it makes the import idempotent through the `RpmGpgKeys` fact, and both keys still land in the rpm keyring exactly as `rpm --import` left them. The service, template and handler tasks need no branch — they were family-neutral upstream too |
 | D6 | Type gates move to `KibanaVars`, and the family guard to the body's opening `if` | a wrongly typed variable is a pydantic rejection at `resolve_vars` time, before any host is contacted — but lax-mode int coercion (`"5602"` → `5602`) is *wider* than a strict `isinstance` gate, the repo-wide convention (redis' `port` behaves the same); an off-target host emits nothing at all, no `when:` and no `[skipped]` lines |
+| D7 | The RedHat `template kibana.repo.j2` becomes `dnf.repo`'s constructed file | `dnf.repo` couples the section id and the filename, so the file is `/etc/yum.repos.d/kibana-<version>.repo` where upstream wrote `kibana.repo` with a `[kibana-<version>]` section — the section id, what `dnf repolist` shows, is preserved (and matches the apt drop-in name). The template's `type=rpm-md` is dnf's default repo type and `autorefresh=1` a yum-era option dnf ignores, so neither line is rendered; no metadata refresh is issued because the role's RedHat path ran none — `dnf` picks the repo up on its next transaction on its own |
 
 ## 9. Scoped out
 
-* **RedHat branch** (`tasks/setup-RedHat.yml`: `rpm_key` and the
-  `kibana.repo.j2` yum template): a Phase 0 single-OS decision — the target is
-  Ubuntu. reemote's `dnf` module ships a `repo` operation with the same
-  shape, so the branch is migratable later without new library surface.
+* **Alpine** — upstream has no `setup-Alpine.yml` and no Alpine path anywhere,
+  so the family is out of scope on *both* sides: `TARGET_FAMILIES` is exactly
+  the families the role ships a branch for.
 * **`kibana_package_state: absent` cleanup extras** (the role never stops or
   disables the service on removal, and the migration faithfully keeps the
   service task ungated): beyond the default path either way.

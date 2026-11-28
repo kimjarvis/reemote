@@ -5,7 +5,7 @@
 | Role | [`andrewrothstein.kubectl`](https://github.com/andrewrothstein/ansible-kubectl) |
 | Module | [`reemote.roles.kubectl`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/kubectl.py) |
 | Runner | [`examples/roles/kubectl.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kubectl.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
+| Target | **Ubuntu, RedHat, Alpine** — hosts in any family the inventory schema allows |
 | Variables | the entry's `kubectl` role mapping → `KubectlVars` |
 
 <!---
@@ -16,15 +16,19 @@
 | Factory | plain (non-`async`) — the runner calls `kubectl(v)`; the binary fetch lives *inside* `files.download`, not in a `control` barrier |
 
 `kubectl` installs [kubectl](https://dl.k8s.io/), the Kubernetes
-command-line tool, on Ubuntu hosts: the version-pinned binary, verified
-against a `sha256` checksum and installed as `kubectl-<ver>` in
-`/usr/local/bin`, with the bare `kubectl` symlinked beside it.
+command-line tool, on Ubuntu, RedHat and Alpine hosts: the version-pinned
+binary, verified against a `sha256` checksum and installed as
+`kubectl-<ver>` in `/usr/local/bin`, with the bare `kubectl` symlinked beside
+it.
 
 It is a **library role**, not a script: one factory that returns a resumable
 deploy, so a program composes it with
 `yield from scoped("kubectl", kubectl(v))(host)` and a run is one `run_waves`
 pass. The Ansible role's whole task list is that single deploy, and its
-`defaults/main.yml` is `KubectlVars`.
+`defaults/main.yml` is `KubectlVars`. Because every task is a family-agnostic
+Linux binary operation (no package module, no service — the `include_vars`
+carries only a Windows branch), `Ubuntu`, `RedHat` and `Alpine` all run the
+identical stream.
 
 ## 1. What it is, and where it came from
 
@@ -32,7 +36,7 @@ The role's tasks map onto reemote operations and barriers:
 
 | Ansible task | reemote stage | Status |
 | --- | --- | --- |
-| `include_vars` OS dispatch (`vars/Windows.yml` adds `.exe` names) | family guard + frozen Linux constants (D1); `vars/main.yml`'s URL/path formulas become `kubectl_url` and the body's `exe`/`link` locals | deviation (D1) |
+| `include_vars` OS dispatch (`vars/Windows.yml` adds `.exe` names) | frozen Linux constants + the `TARGET_FAMILIES` guard (Ubuntu, RedHat, Alpine) (D1); `vars/main.yml`'s URL/path formulas become `kubectl_url` and the body's `exe`/`link` locals | deviation (D1) |
 | `ansible_facts.architecture` → `kubectl_arch_map[...]` | `yield fact(server.Arch)` + `arch_for` | barrier |
 | `kubectl_checksums[ver]["linux"][arch]` (a 4,300-line default) | `LINUX_CHECKSUMS` (recent releases) + the `checksums` var, `resolve_checksum` fail-fast | deviation (D4) |
 | `file: path={{ kubectl_install_dir }} state: directory mode: '755'` + `become` | `files.directory(install_dir, mode="0755", sudo=…)` | covered |
@@ -57,8 +61,8 @@ suffixed destination and the link name are plain f-strings.
 
 The binary is fetched **control-side** by `files.download`, so the control
 machine needs outbound HTTPS to `dl.k8s.io` (or the configured mirror); the
-host downloads nothing. SSH access to each Ubuntu host with passwordless sudo
-(or a `privilege` section in the inventory): every request carries
+host downloads nothing. SSH access to each target-family host with passwordless
+sudo (or a `privilege` section in the inventory): every request carries
 `sudo=hv.privilege_escalate`, because reemote has no play-level `become`. The
 installed binary is read back unprivileged for the idempotence comparison, so
 the `0755` mode the role installs at is also what keeps the second pass
@@ -164,16 +168,20 @@ One deploy, exactly two waves on every non-dry pass:
 The wave count does not move with the host: fresh and converged passes both
 run two waves, and a dry pass parks after wave 0. There is **no checkpoint
 and no handler**: the role ships an empty `handlers/main.yml`, and nothing
-between the tasks reads remote state. A host whose `host.family` is not
-`"Ubuntu"` returns before its first `yield`, so it emits no requests, no
-barriers and no report lines at all.
+between the tasks reads remote state. A host whose `host.family` is outside
+the three target families returns before its first `yield`, so it emits no
+requests, no barriers and no report lines at all — but the inventory schema
+admits only those three families, so the guard is defensive and fires only
+for a `Host` built by hand.
 
 ## 7. Transcript
 
 From `tests/roles/test_kubectl.py`, against the simulated Ubuntu host
-(`ubuntu`, `arch = "x86_64"`) plus a CentOS host the role never touches.
-Fresh host, first pass (the inventory pins the test's canned bytes — see
-the module docstring's D4; a real run uses the shipped table):
+(`ubuntu`, `arch = "x86_64"`). A `RedHat` or `Alpine` host prints the same
+two-wave tree with its own name in place of `ubuntu` — the stream is
+family-agnostic (the offline suite drives each family). Fresh host, first
+pass (the inventory pins the test's canned bytes — see the module docstring's
+D4; a real run uses the shipped table):
 
 ```text
 (root)
@@ -212,13 +220,15 @@ fetched:
     barrier: Arch → unknown until run
 ```
 
-The CentOS host appears in neither tree: no barrier record, no request line.
+An off-family host (only a hand-built one, since the schema admits just the
+three target families) appears in neither tree: no barrier record, no request
+line.
 
 ## 8. Deliberate deviations from the Ansible role
 
 | # | Deviation | Why |
 | --- | --- | --- |
-| D1 | The `include_vars` OS dispatch freezes to Ubuntu/linux: the `vars/Windows.yml` branch (with its `.exe` names) and the darwin table half are statically skipped, and `kubectl_os`/`kubectl_bin` stay module constants rather than variables | reemote drives Linux hosts only, and fixing one target collapses the dispatch to the family guard plus frozen constants |
+| D1 | The `include_vars` OS dispatch freezes to the Linux path: the `vars/Windows.yml` branch (with its `.exe` names) and the darwin table half are statically skipped, and `kubectl_os`/`kubectl_bin` stay module constants rather than variables | reemote drives Linux hosts only, every family the inventory schema allows (`Ubuntu`, `RedHat`, `Alpine` via `TARGET_FAMILIES`) is a target, and the tasks are family-agnostic `files` operations |
 | D2 | The binary is fetched **control-side** by `files.download` (verified, then spool-installed) | `get_url` downloads on the target; reemote's URL operations fetch control-side by design, so the control machine needs egress to the mirror and the host downloads nothing |
 | D3 | Idempotence is content-only: a converged pass re-fetches the URL control-side to compare, and a pure permission drift on the installed binary is not re-applied | the install read-back short-circuits on matching content, as `get_url`'s own checksum comparison does; the pin makes the repeated fetch deterministic |
 | D4 | The checksum table ships only the recent Linux releases (`LINUX_CHECKSUMS`, v1.36.x/v1.37.x); `checksums` extends or overrides it, and an unshipped version with no override raises `ValueError` before any fetch | the role's own default is a 4,300-line generated table; embedding the corpus is neither reviewable nor hashable-friendly, and the fail-fast reproduces Ansible's undefined-key error on `kubectl_checksums[ver]` |
@@ -227,8 +237,10 @@ The CentOS host appears in neither tree: no barrier record, no request line.
 
 ## 9. Scoped out
 
-* **Windows and macOS targets.** See D1 — the migration fixes Ubuntu as its
-  target family; an off-target host is skipped silently rather than mapped.
+* **Windows and macOS targets.** See D1 — the role's only non-Linux branch
+  (`.exe` names, the darwin/windows checksum halves) has no reemote inventory
+  side; the three Linux families the schema allows all run the identical
+  stream.
 * **The full `kubectl_checksums` history.** Only the recent releases ship in
   the table (D4); older or newer versions are adopted per inventory with a
   `checksums` row, which the offline suite exercises end to end.

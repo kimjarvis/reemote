@@ -8,10 +8,13 @@ Run it with::
     python examples/roles/kubectl.py
 
 Demonstrates the ``kubectl`` role -- the migration of
-``andrewrothstein.kubectl`` -- against every host in ``inventory.json`` that
-lives in the ``"Ubuntu"`` OS family. The role installs a version-pinned
-``kubectl`` binary, verified against a ``sha256`` checksum, and links the
-bare ``kubectl`` name beside it. The variables come from the inventory
+``andrewrothstein.kubectl`` -- against every host in ``inventory.json``,
+since all three families the inventory schema allows (``Ubuntu``,
+``RedHat``, ``Alpine``) are targets: the tasks are family-agnostic Linux
+binary management, so every family runs the identical stream. The role
+installs a version-pinned ``kubectl`` binary, verified against a
+``sha256`` checksum, and links the bare ``kubectl`` name beside it. The
+variables come from the inventory
 through :func:`~reemote.resolve_vars` -- the ``roles.kubectl`` mapping below
 overrides the ``KubectlVars`` defaults the way ``defaults/main.yml`` does in
 Ansible -- and the deploy runs through
@@ -94,9 +97,8 @@ INVENTORY: list[dict[str, Any]] = [
         "roles": {"kubectl": {"ver": "v1.36.6"}},
     },
     {
-        # Outside the target family: the role's opening guard returns before
-        # its first yield, so this host emits no request, no barrier and no
-        # log line at all.
+        # A second target family: every request is a family-agnostic files
+        # operation, so this RedHat host runs the identical two-wave stream.
         "host": "legacy-db",
         "family": "RedHat",
         "connection": {

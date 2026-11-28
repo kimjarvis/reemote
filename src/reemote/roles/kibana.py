@@ -3,40 +3,51 @@
 
 # """The Kibana role (migrated from ``geerlingguy.kibana``).
 #
-# Installs Kibana on Ubuntu hosts: the ``apt-transport-https``/``gnupg2``
-# dependencies, the Elasticsearch signing key downloaded into
-# ``/etc/apt/trusted.gpg.d``, the ``artifacts.elastic.co`` apt repository (with
-# its change-gated index refresh), the ``kibana`` package, the started/enabled
-# service, and the rendered ``/etc/kibana/kibana.yml``; a config change queues
+# Installs Kibana on Ubuntu and RedHat hosts: on Ubuntu the
+# ``apt-transport-https``/``gnupg2`` dependencies, the Elasticsearch signing
+# key downloaded into ``/etc/apt/trusted.gpg.d`` and the
+# ``artifacts.elastic.co`` apt repository (with its change-gated index
+# refresh); on RedHat the same key imported into the rpm keyring and the
+# ``setup-RedHat.yml`` yum repo file. Family-neutral from there: the
+# ``kibana`` package (through apt or dnf), the started/enabled service, and
+# the rendered ``/etc/kibana/kibana.yml``; a config change queues
 # the role's one handler, ``restart kibana``. :func:`kibana` is the whole task
 # list and the handler, :class:`KibanaVars` is ``defaults/main.yml``, bound from
 # the inventory entry's ``kibana`` role mapping by
 # :func:`~reemote.rolevars.resolve_vars`.
 #
-# Target: hosts in the ``"Ubuntu"`` OS family. The role's RedHat branch
-# (``setup-RedHat.yml``'s ``rpm_key`` and its ``kibana.repo.j2`` yum template)
-# is out of scope, so the ``include_tasks`` OS dispatch collapses to the
-# Debian request set below and an off-target host returns before its first
+# Target: hosts in the ``"Ubuntu"`` or ``"RedHat"`` OS family -- both
+# ``include_tasks`` branches are migrated, the dispatch becoming the family
+# branch inside :func:`configure`. There is no Alpine branch in the role, so
+# an off-target host returns before its first
 # ``yield``, emitting no requests, no barriers and no log lines at all.
 #
-# The stream is two waves and one checkpoint (the redis/memcached shape):
+# The stream is two waves and one checkpoint on Ubuntu (the redis/memcached
+# shape), three on RedHat (the elasticsearch shape, one leading ``control``
+# barrier):
 #
-# 0. :func:`configure` -- the dependency install, the key download, the
-#    repository (its ``update_cache`` refresh rides the change), the package,
-#    the started/enabled service, and the rendered config plus its metadata
-#    companion -- closed by ``checkpoint("configure done")``.
-# 1. :func:`handler` -- ``restart kibana``, only on the hosts that checkpoint
+# 0. (RedHat only) the ``control(files.fetch_url)`` key fetch, closing the
+#    empty wave 0.
+# 1. :func:`configure` -- on Ubuntu the dependency install, the key download
+#    and the repository (its ``update_cache`` refresh rides the change); on
+#    RedHat the ``dnf.key`` import and the ``dnf.repo`` file; then the
+#    family-neutral package (apt or dnf), the started/enabled service, and the
+#    rendered config plus its metadata companion -- closed by
+#    ``checkpoint("configure done")``.
+# 2. :func:`handler` -- ``restart kibana``, only on the hosts that checkpoint
 #    selected. An empty notification set yields no request, the converged no-op
 #    Ansible's handler gives for free.
 #
-# **No facts, acts or controls at all**: nothing in the role's Debian path
-# reads remote state between tasks -- the ``get_url``/``apt_repository`` pair
-# are operations whose own fact gates (content equality, repository identity)
-# live inside their commands, so no barrier is needed to feed them. The
-# plan is entirely static: the version string selects the repository line and
-# the template's ``elasticsearch.url``/``hosts`` branch, exactly as Ansible's
-# two ``{% if %}`` guards did, and the render happens control-side inside the
-# body.
+# **No facts or acts, and one control only on RedHat**: nothing in the role's
+# Debian path reads remote state between tasks -- the ``get_url``/``apt_repository``
+# pair are operations whose own fact gates (content equality, repository
+# identity) live inside their commands, so no barrier is needed to feed them;
+# the RedHat ``rpm_key`` needs the key *bytes* as a ``dnf.key`` argument, which
+# is the family's one in-stream read (the elasticsearch recipe). The
+# plan is otherwise entirely static: the version string selects the repository
+# line and the template's ``elasticsearch.url``/``hosts`` branch, exactly as
+# Ansible's two ``{% if %}`` guards did, and the render happens control-side
+# inside the body.
 #
 # Prerequisites: the config render uses Jinja2 (the ``{% if %}`` guards of
 # ``templates/kibana.yml.j2``), imported only through
@@ -69,9 +80,16 @@
 #   there (the apache vhosts-template precedent). Ansible read it from the
 #   role's own ``templates/`` directory on the controller, which is what this
 #   preserves.
-# * the RedHat path is scoped out (D5): a Phase 0 single-OS decision. Its
-#   ``kibana_version`` still drives the Ubuntu repository line and template
-#   branch, so nothing is silently dropped from the variable surface.
+# * the RedHat ``rpm_key`` becomes a ``control`` fetch of the armored key plus
+#   ``dnf.key(src=stream, keyid="d88e42b4")`` (D5): reemote's ``dnf.key`` takes
+#   a control-side stream, not a URL the target reads -- the elasticsearch
+#   recipe. The pinned short id is the *first* key of the published file
+#   (which actually carries two); it makes the import idempotent through the
+#   ``RpmGpgKeys`` fact, and both keys still land in the rpm keyring exactly as
+#   ``rpm --import`` put them there. ``main.yml``'s generic ``package`` task
+#   runs through ``dnf.packages`` on those hosts instead of ``apt.packages``;
+#   the service, template and handler tasks need no branch -- they were
+#   family-neutral in the role too.
 # * type gates move to :class:`KibanaVars` and the family guard to the body's
 #   opening ``if`` (D6): a wrongly typed variable is a pydantic rejection at
 #   ``resolve_vars`` time, before any host is contacted, not a render-time
@@ -79,8 +97,18 @@
 #   (``"5601"``) into the :class:`int` port field -- the repo-wide convention
 #   (redis' ``port`` behaves the same) -- and the render is identical either
 #   way.
+# * the RedHat ``template kibana.repo.j2`` becomes ``dnf.repo``'s constructed
+#   file (D7): ``dnf.repo`` couples the section id and the filename, so the
+#   file is ``/etc/yum.repos.d/kibana-<version>.repo`` where upstream wrote
+#   ``kibana.repo`` with a ``[kibana-<version>]`` section -- the section id,
+#   what ``dnf repolist`` shows, is preserved (and matches the apt drop-in
+#   name). The template's ``type=rpm-md`` is dnf's default repo type and
+#   ``autorefresh=1`` a yum-era option dnf ignores, so neither line is
+#   rendered; no metadata refresh is issued because the role's RedHat path ran
+#   none -- ``dnf`` picks the repo up on its next transaction on its own.
 # """
 
+import io
 from collections.abc import Generator
 from dataclasses import dataclass
 from pathlib import Path
@@ -91,28 +119,41 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from ..core import op
 from ..handlers import changed_hosts, restart_handler
 from ..hosts import Host
-from ..modules import apt, files, systemd
+from ..modules import apt, dnf, files, systemd
 from ..rolevars import VarsSet
-from ..stages import Deploy, StageItem, checkpoint
+from ..stages import Deploy, StageItem, checkpoint, control
 
-# --- role constants (defaults/main.yml + tasks/setup-Debian.yml, Ubuntu path) --
+# --- role constants (defaults/main.yml + tasks/setup-Debian.yml / setup-RedHat.yml) --
+
+#: The families with a ``setup-*.yml`` branch in the role: both are migrated,
+#: and any other family (there is no Alpine branch) is skipped whole by the
+#: body's guard.
+TARGET_FAMILIES = ("Ubuntu", "RedHat")
 
 #: ``setup-Debian.yml``'s ``apt: name=[apt-transport-https, gnupg2]``: the
 #: https-transport and the ``gpg`` the Elastic key handling needs. One request.
 DEPENDENCIES = ("apt-transport-https", "gnupg2")
 
-#: ``setup-Debian.yml``'s ``get_url: url=`` -- the armored Elasticsearch signing
-#: key, fetched control-side and installed verbatim (D1).
+#: ``setup-Debian.yml``'s ``get_url: url=`` (and ``setup-RedHat.yml``'s
+#: ``rpm_key: key=``) -- the armored Elasticsearch signing key, fetched
+#: control-side and installed verbatim (D1) or imported (D5).
 KEY_URL = "https://artifacts.elastic.co/GPG-KEY-elasticsearch"
 
-#: The ``get_url: dest=``: the role drops the *armored* key into apt's legacy
-#: trusted directory (``.asc`` there is read as armored), so
+#: The ``get_url: dest=``: the Debian role drops the *armored* key into apt's
+#: legacy trusted directory (``.asc`` there is read as armored), so
 #: ``files.download``'s text path preserves it byte-for-byte.
 KEY_PATH = "/etc/apt/trusted.gpg.d/elasticsearch.asc"
 KEY_MODE = "0644"
 
-#: ``apt_repository: repo=``'s URL base; the version string selects the
-#: repository, exactly as the role's ``{{ kibana_version }}`` interpolation.
+#: The short id of the *first* key in the published armored file (full
+#: fingerprint ``46095ACC8548582C1A2699A9D27D666CD88E42B4``; the file carries a
+#: second key too and ``rpm --import`` records both). Pinned so the RedHat
+#: ``dnf.key`` import is idempotent through the ``RpmGpgKeys`` fact (D5).
+ELASTIC_KEY_ID = "d88e42b4"
+
+#: ``apt_repository: repo=``'s / ``kibana.repo.j2``'s ``baseurl=`` URL base;
+#: the version string selects the repository, exactly as the role's
+#: ``{{ kibana_version }}`` interpolation.
 REPO_URL_BASE = "https://artifacts.elastic.co/packages"
 
 #: The service unit the ``service`` task and the ``restart kibana`` handler
@@ -288,15 +329,18 @@ class KibanaVars(BaseModel):
     #: ``kibana_version``: the Elastic repository channel (``7.x``, ``8.x``,
     #: ``6.x``...). It selects the repository line *and* the template's
     #: ``elasticsearch.url``/``elasticsearch.hosts`` branch, exactly as in the
-    #: role. Pinning a concrete package version is :attr:`package`'s job.
+    #: role. On RedHat it also names the ``yum`` baseurl and repo section.
+    #: Pinning a concrete package version is :attr:`package`'s job.
     version: str = "7.x"
-    #: ``kibana_package``: the apt package name. The README documents pinning a
-    #: version *through the name* (``kibana=7.10.2``); an exact pin converges,
-    #: an apt wildcard (``kibana=7.10.*``) cannot be version-compared by
-    #: ``apt.packages`` and re-installs every pass -- the README's own hint.
+    #: ``kibana_package``: the package name (apt on Ubuntu, dnf on RedHat).
+    #: The README documents pinning a version *through the name*
+    #: (``kibana=7.10.2``); an exact pin converges, an apt wildcard
+    #: (``kibana=7.10.*``) cannot be version-compared by ``apt.packages`` and
+    #: re-installs every pass -- the README's own hint.
     package: str = "kibana"
     #: ``kibana_package_state``: what to do with the package. ``absent`` maps
-    #: to ``apt.packages(present=False)``; the service task still runs, faithful
+    #: to ``present=False`` on the family's packages operation; the service
+    #: task still runs, faithful
     #: to the role (which never gates it on the package state).
     package_state: Literal["present", "latest", "absent"] = "present"
     #: ``kibana_service_state``: the service verb. ``started``/``stopped`` are
@@ -338,7 +382,8 @@ class KibanaPlan:
     """One host's resolved deploy target, built by the body.
 
     The role's resolved artifacts are the rendered configuration text plus the
-    repository line and its file name; the key URL/path and the service name
+    repository forms (the apt line and drop-in name, the yum section id,
+    baseurl and ``name=`` description); the key URL/path and the service name
     are frozen constants. It replaces a per-host plan dict: under a per-host
     body the plan is a local, rendered after ``hv`` resolves and before the
     request wave is built.
@@ -352,6 +397,8 @@ class KibanaPlan:
     enabled: bool
     repo_src: str
     repo_filename: str
+    repo_baseurl: str
+    repo_description: str
 
 
 # --- pure helpers ------------------------------------------------------------
@@ -391,12 +438,12 @@ def render_kibana_conf(hv: KibanaVars) -> str:
 
 
 def kibana_plan(hv: KibanaVars) -> KibanaPlan:
-    """Freeze the reads the deploy needs: the render, the repo line, the flags.
+    """Freeze the reads the deploy needs: the render, the repo forms, the flags.
 
     Control-side work inside the body, before the request wave is built: the
     Jinja2 template becomes a plain ``str`` (hashable, identical across waves)
     and the version string becomes the concrete repository line and drop-in
-    name (D2).
+    name (D2) and the yum section's baseurl and description (D7).
     """
     return KibanaPlan(
         config_content=render_kibana_conf(hv),
@@ -407,6 +454,8 @@ def kibana_plan(hv: KibanaVars) -> KibanaPlan:
         enabled=hv.enabled,
         repo_src=f"deb {REPO_URL_BASE}/{hv.version}/apt stable main",
         repo_filename=f"kibana-{hv.version}",
+        repo_baseurl=f"{REPO_URL_BASE}/{hv.version}/yum",
+        repo_description=f"Kibana repository for {hv.version} packages",
     )
 
 
@@ -414,51 +463,82 @@ def kibana_plan(hv: KibanaVars) -> KibanaPlan:
 
 
 def configure(plan: KibanaPlan) -> Deploy:
-    """``tasks/setup-Debian.yml`` plus ``tasks/main.yml``, in the role's order.
+    """The family's ``setup-*.yml`` plus ``tasks/main.yml``, in the role's order.
 
-    Branch-free: the plan is entirely static, so this is one pure request wave
-    (the redis precedent). The order is the role's own -- dependencies, key,
-    repository, package, service, config -- and every task lands on a shipped
-    operation. The notifying requests carry the stable names
-    :data:`NOTIFY_RESTART` enumerates; the other five tasks carry no ``notify``
-    in the role, so their names are deliberately absent from the set.
+    The plan is static apart from the RedHat key fetch, so the stage is one
+    request wave on Ubuntu (the redis precedent) and the elasticsearch shape
+    on RedHat: the ``control(files.fetch_url)`` barrier leads, closing the
+    empty wave 0, and the dnf setup joins the rest of the stage. The order is
+    the role's own -- dependencies, key, repository, package, service, config
+    -- and every task lands on a shipped operation. The notifying requests
+    carry the stable names :data:`NOTIFY_RESTART` enumerates; the other five
+    tasks carry no ``notify`` in the role, so their names are deliberately
+    absent from the set.
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
-        # setup-Debian.yml task 1: apt name=[apt-transport-https, gnupg2].
+        if host.family == "RedHat":
+            # setup-RedHat.yml task 1: rpm_key of the armored Elastic key into
+            # the rpm keyring (D5: control-side fetch, pinned short id so the
+            # import converges through RpmGpgKeys).
+            key_text = yield control(files.fetch_url, KEY_URL)
+            yield op(
+                dnf.key,
+                name="Add Elasticsearch GPG key",
+                src=io.BytesIO(key_text.encode("utf-8")),
+                keyid=ELASTIC_KEY_ID,
+                sudo=True,
+            )
+            # setup-RedHat.yml task 2: kibana.repo.j2 becomes dnf.repo's
+            # constructed file (D7): the version-selected section id, baseurl
+            # and name, gpgcheck on and the key URL named, exactly the
+            # template's lines that dnf still honours.
+            yield op(
+                dnf.repo,
+                name="Add Kibana repository",
+                src=plan.repo_filename,
+                baseurl=plan.repo_baseurl,
+                description=plan.repo_description,
+                gpgkey=KEY_URL,
+                sudo=True,
+            )
+        else:
+            # setup-Debian.yml task 1: apt name=[apt-transport-https, gnupg2].
+            yield op(
+                apt.packages,
+                name="Ensure dependencies are installed",
+                packages=DEPENDENCIES,
+                sudo=True,
+            )
+            # setup-Debian.yml task 2: get_url of the armored Elastic key into
+            # trusted.gpg.d (D1: content-idempotent, control-side fetch; the
+            # key needs a login-readable 0644 so its read-back converges).
+            yield op(
+                files.download,
+                name="Add Elasticsearch apt key",
+                url=KEY_URL,
+                dest=KEY_PATH,
+                mode=KEY_MODE,
+                sudo=True,
+            )
+            # setup-Debian.yml task 3: apt_repository ... update_cache=true.
+            # The explicit drop-in name replaces the module's derived one (D2);
+            # the refresh is change-gated inside the operation.
+            yield op(
+                apt.repo,
+                name="Add Kibana repository",
+                src=plan.repo_src,
+                filename=plan.repo_filename,
+                update_cache=True,
+                sudo=True,
+            )
+        # main.yml: package name={{ kibana_package }} state={{ ... }}. The
+        # generic module dispatches per family (D5); present/latest/absent map
+        # onto the two flags; the task carries no cache refresh because the
+        # Debian repository request already refreshed it and the RedHat path
+        # ran none upstream (D7).
         yield op(
-            apt.packages,
-            name="Ensure dependencies are installed",
-            packages=DEPENDENCIES,
-            sudo=True,
-        )
-        # setup-Debian.yml task 2: get_url of the armored Elastic key into
-        # trusted.gpg.d (D1: content-idempotent, control-side fetch; the key
-        # needs a login-readable 0644 so its read-back converges).
-        yield op(
-            files.download,
-            name="Add Elasticsearch apt key",
-            url=KEY_URL,
-            dest=KEY_PATH,
-            mode=KEY_MODE,
-            sudo=True,
-        )
-        # setup-Debian.yml task 3: apt_repository ... update_cache=true. The
-        # explicit drop-in name replaces the module's derived one (D2); the
-        # refresh is change-gated inside the operation.
-        yield op(
-            apt.repo,
-            name="Add Kibana repository",
-            src=plan.repo_src,
-            filename=plan.repo_filename,
-            update_cache=True,
-            sudo=True,
-        )
-        # main.yml: package name={{ kibana_package }} state={{ ... }}. present/
-        # latest/absent map onto the two flags; the task carries no update
-        # because the repository request already refreshed the cache.
-        yield op(
-            apt.packages,
+            dnf.packages if host.family == "RedHat" else apt.packages,
             name="Install Kibana",
             packages=(plan.package,),
             present=plan.package_state != "absent",
@@ -527,7 +607,7 @@ def handler(notified: frozenset[str]) -> Deploy:
 
 
 def kibana(v: VarsSet[KibanaVars]) -> Deploy:
-    """Install and configure Kibana on Ubuntu hosts, and run its handler.
+    """Install and configure Kibana on Ubuntu and RedHat hosts, and run its handler.
 
     Args:
         v: The role's resolved variables, one :class:`KibanaVars` per host
@@ -549,13 +629,15 @@ def kibana(v: VarsSet[KibanaVars]) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        if host.family not in TARGET_FAMILIES:
             return
 
-        # Wave 0: the whole Debian task list -- static plan, no fact barriers --
-        # closed by the role's only barrier. The checkpoint must immediately
-        # follow the stage it reports on; the handler wave's entries would be
-        # invisible to a second checkpoint, and nothing here needs one.
+        # The Debian task list -- or, on RedHat, the control key fetch that
+        # closes an empty wave 0 first -- then the shared package/service/
+        # config requests, closed by the role's only checkpoint. The
+        # checkpoint must immediately follow the stage it reports on; the
+        # handler wave's entries would be invisible to a second checkpoint,
+        # and nothing here needs one.
         yield from configure(kibana_plan(hv))(host)
         wave_report = yield checkpoint("configure done")
 
