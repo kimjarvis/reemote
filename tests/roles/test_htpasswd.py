@@ -31,6 +31,13 @@ The seams the role consults are the ordinary files ones:
 
 No monkeypatching is needed: the role contacts no URL and runs no action.
 
+The role targets two families (D1), so the file carries a RedHat section too:
+the same inventory shape on a ``rocky`` host, proving the generic Ansible
+``package:`` task becomes ``dnf.packages``/``httpd-tools`` there while every
+other request -- the read barrier and the write pair -- is identical. The main
+inventory's second host is therefore Alpine, the family upstream has no
+``vars/Alpine.yml`` for and this role must skip.
+
 The tree snapshots at the bottom are **pinned from real simulated runs** (a
 ``-k tree`` failure prints the diff). The converged tree is deterministic
 despite the random-salt hashing because its seeded hashes are fixed literals
@@ -47,14 +54,22 @@ from pydantic import ValidationError
 from reemote import run_waves
 from reemote.modules.files import HTPASSWD_SCHEMES, htpasswd_hash, htpasswd_verify
 from reemote.roles import HtpasswdCredential, HtpasswdVars, htpasswd
-from reemote.roles.htpasswd import SUPPORTED_SCHEMES, merge_credentials
+from reemote.roles.htpasswd import (
+    FAMILIES,
+    REDHAT_REQUIRED_PACKAGES,
+    SUPPORTED_SCHEMES,
+    UBUNTU_REQUIRED_PACKAGES,
+    merge_credentials,
+)
 from reemote.rolevars import RoleVarsError, resolve_vars
 from tests.simulated_host import SimulatedHost
 
 TARGET = "ubuntu"
 OFF_TARGET = "web1"
+REDHAT_TARGET = "rocky"
 HT_FILE = "/etc/apache2/.htpasswd"
 SECOND_FILE = "/etc/nginx/.htpasswd"
+REDHAT_FILE = "/etc/httpd/.htpasswd"
 
 ALICE = "alice"
 PASS_ALICE = "alice-password-1"
@@ -91,12 +106,17 @@ def bob_cred(**overrides: Any) -> dict[str, Any]:
 
 
 def make_inventory(credentials: list[dict[str, Any]] | None = None, **extra: Any) -> list[dict[str, Any]]:
-    """A two-host inventory: one Ubuntu target, one RedHat host to be skipped.
+    """A two-host inventory: one Ubuntu target, one Alpine host to be skipped.
 
     The role variables ride on the target entry's ``roles`` mapping under
     ``"htpasswd"``, written with the model's bare field names, which is what
     ``resolve_vars(HtpasswdVars, "htpasswd", inventory)`` binds. With no
     ``credentials`` the model default (the empty tuple) applies.
+
+    Alpine -- not RedHat -- is the guard host here: RedHat is a target family
+    too (upstream ships ``vars/RedHat.yml`` and CI runs ``rockylinux9``), and
+    the RedHat section below drives it. Upstream has no ``vars/Alpine.yml``, so
+    its ``include_vars`` task would raise on exactly this host.
     """
     mapping: dict[str, Any] = {}
     if credentials is not None:
@@ -117,9 +137,9 @@ def make_inventory(credentials: list[dict[str, Any]] | None = None, **extra: Any
         entry,
         {
             "host": OFF_TARGET,
-            "family": "RedHat",
+            "family": "Alpine",
             "connection": {"address": "192.0.2.10", "username": "supervisor"},
-            "group": "centos",
+            "group": "alpine",
         },
     ]
 
@@ -155,7 +175,7 @@ def make_hosts(
 ) -> dict[str, SimulatedHost]:
     """Materialize the inventory into persistent simulated hosts.
 
-    Only the declared-Ubuntu host is ever seeded or touched; the RedHat entry
+    Only the declared-Ubuntu host is ever seeded or touched; the Alpine entry
     keeps its stock simulated state, so a role that reached it would be caught
     by the untouched-store assertions. ``seed`` is the existing file's text.
     """
@@ -372,6 +392,14 @@ def test_required_packages_accepts_a_bare_string():
     assert v.required_packages == ("apache2-utils",)
 
 
+def test_required_packages_defaults_to_the_family_table():
+    """Unset means the family's ``__htpasswd_required_packages`` (D1)."""
+    assert HtpasswdVars().required_packages is None
+    assert FAMILIES["Ubuntu"].packages == UBUNTU_REQUIRED_PACKAGES == ("apache2-utils",)
+    assert FAMILIES["RedHat"].packages == REDHAT_REQUIRED_PACKAGES == ("httpd-tools",)
+    assert set(FAMILIES) == {"Ubuntu", "RedHat"}
+
+
 def test_typoed_role_variable_is_reported_not_ignored():
     inventory = make_inventory([], nologgg=True)
     with pytest.raises(RoleVarsError, match="nologgg"):
@@ -487,8 +515,11 @@ async def test_no_credentials_still_installs_packages():
 async def test_off_family_host_emits_nothing():
     """The family guard is the body's opening ``if``, not a ``when`` per op.
 
-    A host outside the declared family returns before it yields anything, so
-    it records no request and no barrier -- and its stores stay untouched.
+    A host outside the target families (Ubuntu and RedHat -- the RedHat
+    section below proves that family *is* a target) returns before it yields
+    anything, so it records no request and no barrier -- and its stores stay
+    untouched. Upstream's ``include_vars`` would have failed on this Alpine
+    host for want of a ``vars/Alpine.yml``.
     """
     inventory = make_inventory([cred()])
     hosts = make_hosts(inventory)
@@ -499,6 +530,8 @@ async def test_off_family_host_emits_nothing():
     assert [e for e in report.merged().log if e.host == OFF_TARGET] == []
     assert skipped.remote_files == {}
     assert skipped.apt_packages == {}
+    assert skipped.packages == {}
+    assert skipped.apk_packages == {}
 
 
 async def test_dry_preview_reads_nothing_and_applies_nothing():
@@ -581,3 +614,188 @@ async def test_tree_snapshot():
     rerun_hosts = make_hosts(rerun_inventory, seed=SEED_TEXT)
     converged = await run_role(rerun_inventory, rerun_hosts)
     assert converged.tree() == CONVERGED_TREE
+
+
+# --- the RedHat family --------------------------------------------------------
+
+
+def redhat_cred(**overrides: Any) -> dict[str, Any]:
+    """One credential as upstream's RedHat scenario spells it: the ``httpd``
+    path, and the ``apache`` group where Debian-family hosts say ``www-data``.
+    Both are inventory values, so the role itself carries no group constant.
+    """
+    overrides.setdefault("path", REDHAT_FILE)
+    overrides.setdefault("group", "apache")
+    return cred(**overrides)
+
+
+def make_redhat_inventory(
+    credentials: list[dict[str, Any]] | None = None, **extra: Any
+) -> list[dict[str, Any]]:
+    """A one-host RedHat inventory, mirroring the Ubuntu entry's branches.
+
+    This family is a target: upstream ships ``vars/RedHat.yml``
+    (``httpd-tools``), declares Fedora in ``meta/main.yml``, and its CI matrix
+    runs ``rockylinux9`` with ``molecule/default/apache.yml``. Only the generic
+    ``package:`` task differs from Ubuntu -- ``dnf.packages`` under the same
+    request name; the read barrier and the write pair are family-agnostic.
+    """
+    mapping: dict[str, Any] = {}
+    if credentials is not None:
+        mapping["credentials"] = credentials
+    mapping.update(extra)
+    return [
+        {
+            "host": REDHAT_TARGET,
+            "family": "RedHat",
+            "connection": {
+                "address": "192.0.2.12",
+                "username": "supervisor",
+                "key_path": "~/.ssh/id_ed25519",
+            },
+            "group": "rhel",
+            "roles": {"htpasswd": mapping},
+        }
+    ]
+
+
+def make_redhat_hosts(
+    inventory: list[dict[str, Any]], *, seed: str | None = None
+) -> dict[str, SimulatedHost]:
+    """Materialize the RedHat entry as a stock RHEL 9 machine.
+
+    The dnf store is emptied so the install has work to do, and the apt-side
+    ``apt_packages`` is asserted to stay untouched -- the family switch must
+    not leak between the two package managers. ``seed`` lays the file at the
+    ``httpd`` path owned ``root:apache``, upstream's shape.
+    """
+    hosts: dict[str, SimulatedHost] = {}
+    for entry in inventory:
+        host = SimulatedHost.from_inventory(entry)
+        host.packages = {}
+        if seed is not None:
+            seed_htpasswd_file(host, seed, path=REDHAT_FILE, group="apache")
+        hosts[host.name] = host
+    return hosts
+
+
+def wave_shape(report: Any, host: str) -> list[tuple[int, str]]:
+    """The ``(wave, request name)`` pairs of one host's applied requests."""
+    return [
+        (record.wave, record.log.name)
+        for record in report.records
+        if record.log is not None and record.log.host == host
+    ]
+
+
+async def test_redhat_first_pass_installs_httpd_tools_with_dnf():
+    """The same stream and the same request names -- only the manager differs."""
+    inventory = make_redhat_inventory(
+        [redhat_cred(), redhat_cred(name=BOB, password=PASS_BOB, hash_scheme="sha1")]
+    )
+    hosts = make_redhat_hosts(inventory)
+    host = hosts[REDHAT_TARGET]
+    report = await run_role(inventory, hosts)
+
+    assert entry_named(report, PACKAGES_NAME, REDHAT_TARGET).changed
+    assert "httpd-tools" in host.packages
+    assert host.apt_packages == {}
+    assert "sudo dnf install -y httpd-tools" in report.tree()
+
+    lines = host.remote_files[REDHAT_FILE].decode("utf-8").splitlines()
+    assert [line.split(":", 1)[0] for line in lines] == [ALICE, BOB]
+    assert htpasswd_verify(PASS_ALICE, stored_hash(host, ALICE, REDHAT_FILE))
+    assert htpasswd_verify(PASS_BOB, stored_hash(host, BOB, REDHAT_FILE))
+    # The inventory named the webserver's own group, not the Debian one.
+    assert host.file_stats[REDHAT_FILE]["user"] == "root"
+    assert host.file_stats[REDHAT_FILE]["group"] == "apache"
+    assert host.file_stats[REDHAT_FILE]["mode"] == 640
+
+    second = await run_role(inventory, hosts)
+    assert changed_entries(second) == []
+
+
+async def test_redhat_required_packages_override_replaces_the_family_table():
+    """``required_packages`` wins wholesale, as the role's ``set_fact`` fallback
+    does for a defined ``htpasswd_required_packages``."""
+    inventory = make_redhat_inventory([redhat_cred()], required_packages=["httpsd"])
+    hosts = make_redhat_hosts(inventory)
+    report = await run_role(inventory, hosts)
+
+    assert "httpsd" in hosts[REDHAT_TARGET].packages
+    assert "httpd-tools" not in hosts[REDHAT_TARGET].packages
+    assert wave_shape(report, REDHAT_TARGET)[0] == (0, PACKAGES_NAME)
+
+
+async def test_redhat_empty_required_packages_skips_the_request():
+    """The empty tuple is an explicit override, not the family default."""
+    inventory = make_redhat_inventory([redhat_cred()], required_packages=[])
+    hosts = make_redhat_hosts(inventory)
+    report = await run_role(inventory, hosts)
+
+    assert hosts[REDHAT_TARGET].packages == {}
+    assert hosts[REDHAT_TARGET].apt_packages == {}
+    # No package request, so wave 0 holds only the read barrier the file
+    # still needs; the write pair lands unchanged in wave 1.
+    assert wave_shape(report, REDHAT_TARGET) == [
+        (1, manage_name(REDHAT_FILE)),
+        (1, owner_name(REDHAT_FILE)),
+    ]
+
+
+async def test_redhat_wave_shape_matches_the_ubuntu_stream():
+    """One barrier closes wave 0, the write pair follows: the ``1 + P`` shape
+    is the same on both families, because only the package request differs."""
+    inventory = make_redhat_inventory([redhat_cred()])
+    hosts = make_redhat_hosts(inventory)
+    report = await run_role(inventory, hosts)
+
+    assert wave_shape(report, REDHAT_TARGET) == [
+        (0, PACKAGES_NAME),
+        (1, manage_name(REDHAT_FILE)),
+        (1, owner_name(REDHAT_FILE)),
+    ]
+    assert len([r for r in host_records(report, REDHAT_TARGET) if r.barrier]) == 1
+
+
+# Pinned from a real simulated run, like the Ubuntu trees above. The RedHat
+# stream is the same two waves with a different manager on the package line:
+# ``sudo dnf install -y httpd-tools`` in wave 0, then the identical
+# spool-and-install pair at the ``httpd`` path owned ``root:apache``.
+REDHAT_FIRST_TREE = """(root)
+  wave 0
+    rocky: Install the Apache utilities. [changed: 1 package(s) to install]
+        $ sudo dnf install -y httpd-tools
+    barrier: FileContents → None
+  wave 1
+    rocky: Manage htpasswd entries in /etc/httpd/.htpasswd. [changed: content /etc/httpd/.htpasswd is absent, will install]
+        $ scp <files install> -> /tmp/reemote-install-ec14f2cd5b6493d1/content
+        $ sudo sh -c 'mkdir -p /etc/httpd && cp /tmp/reemote-install-ec14f2cd5b6493d1/content /etc/httpd/.htpasswd && chown root:apache /etc/httpd/.htpasswd && chmod 640 /etc/httpd/.htpasswd && rm -rf /tmp/reemote-install-ec14f2cd5b6493d1'
+    rocky: Ensure /etc/httpd/.htpasswd ownership and mode. [no change: file /etc/httpd/.htpasswd already exists]"""
+
+# The converged RedHat host: same verify-then-keep no-op on the write pair, and
+# the ``FileContents`` barrier echo of the seeded text (D5).
+REDHAT_CONVERGED_TREE = """(root)
+  wave 0
+    rocky: Install the Apache utilities. [changed: 1 package(s) to install]
+        $ sudo dnf install -y httpd-tools
+    barrier: FileContents → alice:$apr1$Qux7Yh3z$Y0pHsg2yeq6DVprpMeCMb0
+bob:{SHA}/EjZqc5FO6inlw9PI4BynEAxq9I=
+
+  wave 1
+    rocky: Manage htpasswd entries in /etc/httpd/.htpasswd. [no change: content already up to date (/etc/httpd/.htpasswd)]
+    rocky: Ensure /etc/httpd/.htpasswd ownership and mode. [no change: file /etc/httpd/.htpasswd already exists]"""
+
+
+async def test_redhat_tree_snapshot():
+    creds = [redhat_cred(), redhat_cred(name=BOB, password=PASS_BOB, hash_scheme="sha1")]
+
+    inventory = make_redhat_inventory(creds)
+    hosts = make_redhat_hosts(inventory)
+    first = await run_role(inventory, hosts)
+    assert first.tree() == REDHAT_FIRST_TREE
+
+    rerun = make_redhat_inventory(creds)
+    rerun_hosts = make_redhat_hosts(rerun, seed=SEED_TEXT)
+    converged = await run_role(rerun, rerun_hosts)
+    assert converged.tree() == REDHAT_CONVERGED_TREE

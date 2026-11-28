@@ -15,7 +15,8 @@
 # :func:`~reemote.rolevars.resolve_vars`.
 #
 # For ``P`` distinct credential paths the stream carries ``1 + P`` waves: the
-# ``apt.packages`` request, then one ``fact(FileContents)`` read per path --
+# family's package request (``apt.packages`` on Ubuntu, ``dnf.packages`` on
+# RedHat), then one ``fact(FileContents)`` read per path --
 # each closing its wave -- and the ``files.install``/``files.file`` pair for
 # that path.
 # Because the driver applies each request before pulling the next, the
@@ -28,10 +29,14 @@
 # with no third-party dependency and each scheme verified against a reference
 # implementation. Deviations from the Ansible role, all deliberate:
 #
-# * D1: the target is the Ubuntu family; the ``include_vars`` OS dispatch
-#   collapses to the frozen constants here and an off-target host returns at
-#   the family guard before its first ``yield``.
-# * D2: ``python3-passlib`` is dropped from the default packages -- the
+# * D1: the targets are the ``"Ubuntu"`` and ``"RedHat"`` families -- the two
+#   upstream ships ``vars/<Family>.yml`` for and tests in CI. Its
+#   ``include_vars`` dispatch collapses to the :data:`FAMILIES` table here and
+#   an off-target host returns at the family guard before its first ``yield``.
+#   Archlinux is the third upstream family but has no reemote package module,
+#   and Alpine is no upstream family at all (no ``vars/Alpine.yml``, so the
+#   ``include_vars`` task fails there); neither reaches a request.
+# * D2: ``python3-passlib`` is dropped from both families' default packages -- the
 #   Ansible module hashed on the target host, which is why passlib sits in
 #   its ``required_packages``; this role hashes control-side in the standard
 #   library. ``required_packages`` still overrides.
@@ -57,22 +62,58 @@
 #   barrier between paths serializes the pairs.
 # """
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from ..core import op
 from ..hosts import Host
-from ..modules import apt, files
+from ..modules import apt, dnf, files
 from ..modules.files import HTPASSWD_SCHEMES, FileContents
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, fact
 
-#: The role's Debian-family ``htpasswd_required_packages`` default, frozen for
-#: the one target family. ``python3-passlib`` is dropped (D2): the hashing here
+#: The role's Debian-family ``htpasswd_required_packages`` default, frozen from
+#: ``vars/Debian.yml``. ``python3-passlib`` is dropped (D2): the hashing here
 #: is standard-library Python, control-side.
 UBUNTU_REQUIRED_PACKAGES: tuple[str, ...] = ("apache2-utils",)
+
+#: ``__htpasswd_required_packages`` (RedHat), from ``vars/RedHat.yml``: the
+#: ``httpd-tools`` package owns ``/usr/bin/htpasswd`` there, and
+#: ``python3-passlib`` is dropped for the same reason (D2).
+REDHAT_REQUIRED_PACKAGES: tuple[str, ...] = ("httpd-tools",)
+
+
+@dataclass(frozen=True)
+class FamilyProfile:
+    """One family's frozen ``vars/<Family>.yml`` plus its package manager.
+
+    The ``include_vars`` dispatch target (D1): the credential-file paths,
+    ``owner``/``group`` and ``mode`` are per-item inventory values, so the only
+    family-dependent answer the body needs is which manager installs which
+    package list -- no fact barrier is required to pick the family.
+    """
+
+    packages: tuple[str, ...]
+    installer: Callable[..., Any]
+
+
+#: The two families upstream ships vars files for and tests in CI (its
+#: ``meta/main.yml`` declares Debian, Ubuntu, Fedora and ArchLinux; ArchLinux
+#: has no reemote package module, and Alpine is absent from every upstream
+#: file). Anything else never reaches a request (D1).
+FAMILIES: dict[str, FamilyProfile] = {
+    "Ubuntu": FamilyProfile(
+        packages=UBUNTU_REQUIRED_PACKAGES,
+        installer=apt.packages,
+    ),
+    "RedHat": FamilyProfile(
+        packages=REDHAT_REQUIRED_PACKAGES,
+        installer=dnf.packages,
+    ),
+}
 
 #: Ansible's ``htpasswd: mode`` default ``u+rw,g+r`` in the octal form the
 #: spool-and-install family takes (D3).
@@ -191,7 +232,10 @@ class HtpasswdVars(BaseModel):
     model_config = ConfigDict(frozen=True, extra="forbid")
 
     credentials: tuple[HtpasswdCredential, ...] = ()
-    required_packages: tuple[str, ...] = UBUNTU_REQUIRED_PACKAGES
+    #: ``null`` falls back to the family's ``__htpasswd_required_packages``
+    #: (D1), as the role's ``set_fact`` does for an undefined
+    #: ``htpasswd_required_packages``; an empty tuple skips the request.
+    required_packages: tuple[str, ...] | None = None
     nolog: bool = True
 
     @field_validator("required_packages", mode="before")
@@ -206,7 +250,7 @@ class HtpasswdVars(BaseModel):
 
 
 def htpasswd(v: VarsSet[HtpasswdVars]) -> Deploy:
-    """Manage Apache htpasswd files on Ubuntu-family hosts.
+    """Manage Apache htpasswd files on Ubuntu- and RedHat-family hosts.
 
     Args:
         v: The role's resolved variables, one :class:`HtpasswdVars` per host
@@ -226,16 +270,23 @@ def htpasswd(v: VarsSet[HtpasswdVars]) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        if host.family not in FAMILIES:
             return
 
-        # The role's `package:` task. With no credentials the packages are
+        profile = FAMILIES[host.family]
+        # The role's `package:` task -- the generic Ansible module, so apt on
+        # Ubuntu and dnf on RedHat (D1). With no credentials the packages are
         # still installed, exactly like Ansible; an empty override skips it.
-        if hv.required_packages:
+        packages = (
+            hv.required_packages
+            if hv.required_packages is not None
+            else profile.packages
+        )
+        if packages:
             yield op(
-                apt.packages,
+                profile.installer,
                 name="Install the Apache utilities.",
-                packages=hv.required_packages,
+                packages=packages,
                 sudo=True,
             )
 

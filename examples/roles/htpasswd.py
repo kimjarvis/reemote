@@ -16,10 +16,12 @@ no framework:
    ``htpasswd`` role mapping (``credentials``, ``required_packages``,
    ``nolog`` -- the fields of
    :class:`~reemote.roles.htpasswd.HtpasswdVars`) is bound under the bare
-   field names, and a bad value raises before any host is contacted. Here the
-   demo credentials arrive as call-site ``overrides``, which sit above the
-   inventory mapping in precedence; in production they would live in the
-   inventory (or an operator's edit of this file).
+   field names, and a bad value raises before any host is contacted. The demo
+   credentials are written into each entry's mapping (reemote's ``host_vars``
+   channel), because the managed path and its owning group are per family --
+   ``/etc/apache2/.htpasswd`` ``root:www-data`` on Ubuntu, ``/etc/httpd/.htpasswd``
+   ``root:apache`` on RedHat, exactly upstream's two molecule scenarios. A
+   call-site ``overrides=`` mapping would instead reach every host alike.
 3. Build the deploy -- ``htpasswd(vars_set)`` is the role's whole task list,
    one per-host generator -- and drive it with ``run_waves``, the
    barrier-aware driver a role needs: the read-back of each managed file is a
@@ -56,9 +58,12 @@ change: the packages are installed, every managed line's stored hash verifies
 against the desired password (so the file content is recomputed byte-identical
 despite the random salt), and the ownership and mode already match.
 
-Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's family
-guard is its body's opening ``if``, so such a host returns before its first
-``yield`` and appears in no wave.
+Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
+the role's family guard is its body's opening ``if``, so such a host returns
+before its first ``yield`` and appears in no wave. Within the two target
+families only the package task dispatches per host: ``apt.packages``
+(``apache2-utils``) on Ubuntu, ``dnf.packages`` (``httpd-tools``) on RedHat --
+every other request, the read barrier and the write pair, is shared.
 """
 
 import asyncio
@@ -77,26 +82,64 @@ from reemote import (
 )
 from reemote.roles import HtpasswdVars, htpasswd
 
-# The demo's two users in one file. In production these mappings live in the
-# inventory entry's ``htpasswd`` role mapping; passing them as ``overrides``
-# keeps this example runnable against any inventory.
-DEMO_CREDENTIALS = (
-    {
-        "path": "/etc/apache2/.htpasswd",
-        "name": "admin",
-        "password": "change-me-admin",
-        "owner": "root",
-        "group": "www-data",
-    },
-    {
-        "path": "/etc/apache2/.htpasswd",
-        "name": "deploy",
-        "password": "change-me-deploy",
-        "owner": "root",
-        "group": "www-data",
-        "hash_scheme": "sha1",
-    },
-)
+# The demo's two users, per target family -- upstream's ``htpasswd_credentials``
+# list, spelled the way each family's molecule scenario spells it: the path its
+# webserver reads and the group that webserver runs as. They are written into
+# the inventory entry's ``htpasswd`` mapping below, the channel that varies per
+# host (call-site ``overrides`` reach every host alike). Each group is created
+# by the family's webserver package -- ``apache2`` / ``httpd`` -- which is why
+# upstream runs that role first; on a host without it the install's ``chown``
+# fails there exactly as Ansible's task would.
+DEMO_CREDENTIALS: dict[str, tuple[dict[str, object], ...]] = {
+    "Ubuntu": (
+        {
+            "path": "/etc/apache2/.htpasswd",
+            "name": "admin",
+            "password": "change-me-admin",
+            "owner": "root",
+            "group": "www-data",
+        },
+        {
+            "path": "/etc/apache2/.htpasswd",
+            "name": "deploy",
+            "password": "change-me-deploy",
+            "owner": "root",
+            "group": "www-data",
+            "hash_scheme": "sha1",
+        },
+    ),
+    "RedHat": (
+        {
+            "path": "/etc/httpd/.htpasswd",
+            "name": "admin",
+            "password": "change-me-admin",
+            "owner": "root",
+            "group": "apache",
+        },
+        {
+            "path": "/etc/httpd/.htpasswd",
+            "name": "deploy",
+            "password": "change-me-deploy",
+            "owner": "root",
+            "group": "apache",
+            "hash_scheme": "sha1",
+        },
+    ),
+}
+
+
+def bind_credentials(inventory: list[dict]) -> None:
+    """Give each in-family entry its family's ``htpasswd`` role mapping.
+
+    The inventory's ``roles`` mapping is reemote's ``host_vars`` equivalent, so
+    this is what a shipped inventory would already carry; hosts in no target
+    family get nothing, and the role's guard skips them regardless.
+    """
+    for entry in inventory:
+        credentials = DEMO_CREDENTIALS.get(entry.get("family", ""))
+        if credentials is None:
+            continue
+        entry.setdefault("roles", {})["htpasswd"] = {"credentials": credentials}
 
 
 async def main() -> None:
@@ -106,17 +149,13 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Resolve the role's variables before any host is contacted: the
-        # model defaults, overlaid with the inventory's htpasswd mappings,
-        # overlaid with the demo credentials. A rejected value -- a relative
-        # path, a colon in a name, a non-octal mode, an unsupported hash
-        # scheme, or a key that names no field -- raises here, not mid-run.
-        vars_set = resolve_vars(
-            HtpasswdVars,
-            "htpasswd",
-            inventory,
-            overrides={"credentials": DEMO_CREDENTIALS},
-        )
+        # Give every target entry its family's credentials, then resolve the
+        # role's variables before any host is contacted: the model defaults,
+        # overlaid with the inventory's htpasswd mappings. A rejected value --
+        # a relative path, a colon in a name, a non-octal mode, an unsupported
+        # hash scheme, or a key that names no field -- raises here, not mid-run.
+        bind_credentials(inventory)
+        vars_set = resolve_vars(HtpasswdVars, "htpasswd", inventory)
         # The role's whole task list: one per-host generator, barriers and
         # all. A plain (non-async) factory, so it is called, not awaited.
         deploy = htpasswd(vars_set)

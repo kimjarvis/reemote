@@ -5,7 +5,7 @@
 | Role | [`geerlingguy.htpasswd`](https://github.com/geerlingguy/ansible-role-htpasswd) |
 | Module | [`reemote.roles.htpasswd`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/htpasswd.py) |
 | Runner | [`examples/roles/htpasswd.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/htpasswd.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
+| Target | **Ubuntu, RedHat** — hosts in those two OS families |
 | Variables | the entry's `htpasswd` role mapping → `HtpasswdVars` |
 
 <!---
@@ -33,9 +33,9 @@ The role's two task shapes map onto reemote like this:
 
 | Ansible task | reemote request | Status |
 | --- | --- | --- |
-| `include_vars: {{ ansible_facts.os_family }}.yml` | the Ubuntu constants at the top of the module + the family guard | recipe |
+| `include_vars: {{ ansible_facts.os_family }}.yml` | the `FAMILIES` table at the top of the module + the family guard | recipe |
 | `set_fact: htpasswd_required_packages` fallback | `HtpasswdVars.required_packages` default | covered |
-| `package: name={{ htpasswd_required_packages }}` | `op(apt.packages, packages=…, sudo=True)` | covered |
+| `package: name={{ htpasswd_required_packages }}` | `op(apt.packages, …)` on Ubuntu, `op(dnf.packages, …)` on RedHat, both `sudo=True` | covered |
 | `htpasswd: path/name/password` (the module's read + verify) | `yield fact(FileContents, path=…)` + control-side verify/hash through `files.htpasswd_entry` | covered ([#74](https://github.com/kimjarvis/reemote/issues/74) shipped) |
 | `htpasswd: …` (the module's write + owner/group/mode) | `op(files.install, content=…, dest=…, mode/user/group, sudo=True)` + `files.file` companion | covered |
 
@@ -70,11 +70,12 @@ standard-library Python run on the controller, so the target host needs no
 Python at all, and no password ever crosses to the host as a command
 argument.
 
-SSH access to each Ubuntu host with the key named in its `connection`, and
-passwordless sudo (or a `privilege` section in the inventory): every request
-carries `sudo=True`, because reemote has no play-level `become`. The htpasswd
-files are typically `0640 root:www-data`, which the spool-and-install read
-back handles with its two-tier elevated re-read.
+SSH access to each Ubuntu or RedHat host with the key named in its
+`connection`, and passwordless sudo (or a `privilege` section in the
+inventory): every request carries `sudo=True`, because reemote has no
+play-level `become`. The htpasswd files are typically `0640 root:www-data`
+(or `root:apache` on RedHat), which the spool-and-install read back handles
+with its two-tier elevated re-read.
 
 ## 3. Variables
 
@@ -95,7 +96,7 @@ role name passed to `resolve_vars` binds the entry's `htpasswd` role mapping.
 | Field | Type | Default | Ansible name |
 | --- | --- | --- | --- |
 | `credentials` | `tuple[HtpasswdCredential, …]` | `()` | `htpasswd_credentials` |
-| `required_packages` | `tuple[str, …]` | `("apache2-utils",)` | `htpasswd_required_packages` |
+| `required_packages` | `tuple[str, …] \| None` | `None` — the family's list | `htpasswd_required_packages` |
 | `nolog` | `bool` | `true` | `htpasswd_nolog` |
 
 <!---
@@ -110,7 +111,10 @@ instead) or an unsupported scheme raises in `resolve_vars`, before any host is
 contacted.
 
 `nolog` is inert (D5): reemote's plan lines render the install spool, never
-its content, so there is nothing to redact per-request. Precedence is
+its content, so there is nothing to redact per-request. `required_packages`
+left unset takes the family's upstream list — `apache2-utils` on Ubuntu,
+`httpd-tools` on RedHat — and an empty list skips the package request
+altogether. Precedence is
 `model defaults < inventory role mapping < overrides`.
 
 ## 5. Run it
@@ -118,10 +122,11 @@ its content, so there is nothing to redact per-request. Precedence is
 The role is library code; `examples/roles/htpasswd.py` is the runnable
 artifact — a standalone program with its own `main()`, no shared runner. It
 loads and validates `inventory.json` from the current working directory,
-resolves the role's variables (the demo credentials arrive as call-site
-`overrides`, above the entry's `htpasswd` role mapping), builds the deploy
-from the `htpasswd` factory and drives it with `run_waves` — a `dry=True`
-preview first, then the real apply — printing the wave tree each time:
+writes each family's demo credentials into that entry's `htpasswd` role
+mapping (the per-host channel — paths and groups differ between the families),
+resolves the variables, builds the deploy from the `htpasswd` factory and
+drives it with `run_waves` — a `dry=True` preview first, then the real apply —
+printing the wave tree each time:
 
 ```python
 from reemote import resolve_vars, run_waves, validate_inventory
@@ -130,10 +135,8 @@ from reemote.roles import HtpasswdVars, htpasswd
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
-    vars_set = resolve_vars(
-        HtpasswdVars, "htpasswd", inventory,
-        overrides={"credentials": DEMO_CREDENTIALS},
-    )
+    bind_credentials(inventory)          # each entry's htpasswd mapping
+    vars_set = resolve_vars(HtpasswdVars, "htpasswd", inventory)
     deploy = htpasswd(vars_set)
     report, _hosts = await run_waves(inventory, deploy, dry=True)   # preview
     print(report.tree())
@@ -150,10 +153,11 @@ uv run python examples/roles/htpasswd.py
 The `dry=True` pass plans the package request and parks at the first
 `FileContents` barrier (`barrier: FileContents → unknown until run`): no file
 is read, nothing is applied. **Run the program twice.** The second apply must
-report no change anywhere — and this is the interesting convergence in the
-corpus, because every fresh hash draws a random salt: the read-back merge
-verifies each stored hash against the desired password and reproduces matching
-lines byte-for-byte, so the recomputed file equals the installed one.
+report no change anywhere on either family — and this is the interesting
+convergence in the corpus, because every fresh hash draws a random salt: the
+read-back merge verifies each stored hash against the desired password and
+reproduces matching lines byte-for-byte, so the recomputed file equals the
+installed one.
 
 `main()` maps the role's failure modes (bad inventory, `ValueError` from a
 rejected credential, `CommandError`, `HostConnectionError`, `PrivilegeError`,
@@ -167,20 +171,21 @@ pair follows its own read barrier:
 
 | Wave | Item | Why |
 | --- | --- | --- |
-| 0 | `apt.packages` (unless `required_packages` is empty), then `fact(FileContents, path=…)` per the first path | the role's `package:` task, then the module's read of the file |
+| 0 | the family's package request — `apt.packages` on Ubuntu, `dnf.packages` on RedHat (unless `required_packages` is empty), then `fact(FileContents, path=…)` per the first path | the role's generic `package:` task, then the module's read of the file |
 | 1..P | `files.install(content, dest, mode/user/group)` + `files.file(mode/user/group)` | the merged file in one content-idempotent write; the companion converges an owner/mode drift on an unchanged file |
 
 There is **no checkpoint**: nothing in the role reads an outcome, and there
-are no handlers. A host whose `host.family` is not `"Ubuntu"` returns before
-its first `yield`, so it emits no requests and no report lines at all —
-including on the RedHat and Alpine hosts where Ansible's `include_vars`
-raised on a missing vars file.
+are no handlers. A host whose `host.family` is neither `"Ubuntu"` nor
+`"RedHat"` returns before its first `yield`, so it emits no requests and no
+report lines at all — including on an Alpine host, where Ansible's
+`include_vars` raises for want of a `vars/Alpine.yml` (upstream ships no
+Alpine support at all).
 
 ## 7. Transcript
 
 From `tests/roles/test_htpasswd.py::test_tree_snapshot`, against the
 simulated Ubuntu host with two credentials (`alice` in `apr_md5_crypt`,
-`bob` in `sha1`) plus a RedHat host the role never touches. Fresh host,
+`bob` in `sha1`) plus an Alpine host the role never touches. Fresh host,
 first pass:
 
 ```text
@@ -220,15 +225,36 @@ Both managed lines verified, so the recomputed content is byte-identical
 despite the random-salt hashing — the migration's idempotence claim in one
 tree. The `FileContents` barrier line prints the fact's raw `str` outcome
 verbatim (like `repo_epel`'s `fetch_url` line), which is the one visible
-surface; see D5. The RedHat host appears in neither tree: no barrier record,
+surface; see D5. The Alpine host appears in neither tree: no barrier record,
 no request line.
+
+The RedHat stream (`test_redhat_tree_snapshot`, one `rocky` host, the file at
+`/etc/httpd/.htpasswd` owned `root:apache` as upstream's RedHat scenario
+spells it) is the same two waves with only the package line changed:
+
+```text
+(root)
+  wave 0
+    rocky: Install the Apache utilities. [changed: 1 package(s) to install]
+        $ sudo dnf install -y httpd-tools
+    barrier: FileContents → None
+  wave 1
+    rocky: Manage htpasswd entries in /etc/httpd/.htpasswd. [changed: content /etc/httpd/.htpasswd is absent, will install]
+        $ scp <files install> -> /tmp/reemote-install-ec14f2cd5b6493d1/content
+        $ sudo sh -c 'mkdir -p /etc/httpd && cp /tmp/reemote-install-ec14f2cd5b6493d1/content /etc/httpd/.htpasswd && chown root:apache /etc/httpd/.htpasswd && chmod 640 /etc/httpd/.htpasswd && rm -rf /tmp/reemote-install-ec14f2cd5b6493d1'
+    rocky: Ensure /etc/httpd/.htpasswd ownership and mode. [no change: file /etc/httpd/.htpasswd already exists]
+```
+
+The spool directory is keyed by the destination, so it is stable across runs;
+the rerun on a converged RedHat host no-ops the write pair exactly as on
+Ubuntu.
 
 ## 8. Deliberate deviations from the Ansible role
 
 | # | Deviation | Why |
 | --- | --- | --- |
-| D1 | Ubuntu only: the `include_vars` Debian/RedHat/Archlinux dispatch collapses to frozen module constants, and an off-target host emits **nothing at all** | the family guard is the body's opening `if`; the other families' package lists are a different role |
-| D2 | `python3-passlib` is dropped from the default packages | the hashing moved control-side into pure-Python `$apr1$`/`{SHA}`/bcrypt/DES implementations, so the target needs no passlib; `required_packages` still overrides |
+| D1 | Ubuntu **and** RedHat: upstream's `include_vars` Debian/RedHat dispatch collapses to the `FAMILIES` table, and an off-target host emits **nothing at all** | the family guard is the body's opening `if`; Archlinux — upstream's third family — has no reemote package module, and Alpine is no upstream family at all |
+| D2 | `python3-passlib` is dropped from both families' default packages | the hashing moved control-side into pure-Python `$apr1$`/`{SHA}`/bcrypt/DES implementations, so the target needs no passlib; `required_packages` still overrides |
 | D3 | The symbolic default mode `u+rw,g+r` becomes the octal `"0640"` | the spool-and-install family takes octal digits only; the value is identical |
 | D4 | Closed by [#74](https://github.com/kimjarvis/reemote/issues/74): the accepted `hash_scheme` set is the operation's, `files.HTPASSWD_SCHEMES` | `plain`, `apr_md5_crypt`, `md5_crypt`, `apr_sha1`, `bcrypt` and `descrypt`, reached through the upstream `sha1`/`crypt`/`apache_md5` spellings too; only the passlib-only `sha256_crypt`/`sha512_crypt` handlers stay unimplemented, being outside what Apache or Nginx read |
 | D5 | `htpasswd_nolog` is inert | request lines never render install content; the one visible surface is the `FileContents` barrier line, which echoes the file's current text like `repo_epel`'s `fetch_url` line does — prefer a hashed scheme over `plain` |
@@ -243,8 +269,10 @@ no request line.
   `files.htpasswd(present=False)`; emptying the file is `files.file(present=False)`.
 * **Unmanaged users.** The role never deletes a line it does not manage; a
   file may hold more users than `credentials` lists.
-* **Other families.** See D1; the RedHat `httpd-tools` and Archlinux variants
-  are the same two requests with different constants.
+* **Other families.** See D1: Archlinux is an upstream family whose
+  `apache`/`python-passlib` pair has no reemote package module to install it,
+  and Alpine is absent from every upstream file (no `vars/Alpine.yml`), so
+  neither is in scope on parity grounds.
 * **passlib-only schemes.** `sha256_crypt`/`sha512_crypt` and the other
   passlib handlers stay unimplemented (D4): Apache and Nginx do not read them.
 * **The webserver role itself.** The upstream molecule scenarios pair this

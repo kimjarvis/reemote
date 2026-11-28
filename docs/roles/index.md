@@ -110,7 +110,7 @@ and outputs.
 | [clamav](clamav.md) | ClamAV — the family's packages (apt trio or dnf quartet), the install-gated `freshclam` run, the daemon-config edits, both units, RedHat's `clamd-freshclam.service` unit with its gated reload, and one restart handler |
 | [firewall](firewall.md) | iptables firewall — the once-per-machine flush gate, the rendered `/etc/firewall.bash` script and its unit, service state, one restart handler |
 | [certbot](certbot.md) | Certbot — the family's package install (apt by release, or dnf behind the RedHat `crb` setup), the configured certificates (standalone or webroot) and the renewal cron entry |
-| [htpasswd](htpasswd.md) | htpasswd — the Apache utilities and `name:hash` entries in root-owned password files, merged by a verify-then-keep read with control-side `$apr1$`/`{SHA}` hashing |
+| [htpasswd](htpasswd.md) | htpasswd — the family's Apache utilities (`apache2-utils` or `httpd-tools`) and `name:hash` entries in root-owned password files, merged by a verify-then-keep read with control-side `$apr1$`/`{SHA}` hashing |
 
 ### Accounts
 
@@ -170,7 +170,7 @@ and outputs.
 | [supervisor](supervisor.md) | [`geerlingguy.supervisor`](https://github.com/geerlingguy/ansible-role-supervisor) | Ubuntu | 2 changed / 1 converged | none | **yes** | 1 |
 | [daemonize](daemonize.md) | [`geerlingguy.daemonize`](https://github.com/geerlingguy/ansible-role-daemonize) | Ubuntu | 2 fresh / 1 converged | none | no | 1 |
 | [varnish](varnish.md) | [`geerlingguy.varnish`](https://github.com/geerlingguy/ansible-role-varnish) | Ubuntu | 3 changed / 2 converged | none | **yes** | 1 |
-| [htpasswd](htpasswd.md) | [`geerlingguy.htpasswd`](https://github.com/geerlingguy/ansible-role-htpasswd) | Ubuntu | `1 + P` (`P` credential paths); 1 install-only | none | no | 1 |
+| [htpasswd](htpasswd.md) | [`geerlingguy.htpasswd`](https://github.com/geerlingguy/ansible-role-htpasswd) | Ubuntu, RedHat | `1 + P` (`P` credential paths, both families); 1 install-only | none | no | 1 |
 | [gitlab](gitlab.md) | [`geerlingguy.gitlab`](https://github.com/geerlingguy/ansible-role-gitlab) | Ubuntu, RedHat | 8 fresh / 4 converged (both families) | none | **yes** | 1 |
 
 ## Reading the columns
@@ -435,7 +435,8 @@ role: one barrier, one request wave, no checkpoint.
   `reload systemd` from the unit task alone, so a host that reloads always
   restarts. The reload rides that keyword's state gate (issues #50 and #75), which
   fires for an override the unit has never loaded and not for a secret-only change.
-- **[htpasswd](htpasswd.md)** — the `apache2-utils` package and `name:hash`
+- **[htpasswd](htpasswd.md)** — the family's Apache utilities
+  (`apache2-utils` on Ubuntu, `httpd-tools` on RedHat) and `name:hash`
   entries in root-owned password files: one `fact(FileContents)` read per path,
   a verify-then-keep merge, and one `files.install`/`files.file` pair. The
   control-side-hashing role: `$apr1$` is pure standard-library `hashlib`
