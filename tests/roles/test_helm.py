@@ -124,33 +124,40 @@ def seed(host: SimulatedHost) -> None:
 
 
 def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
-    """A two-host inventory: one Ubuntu target, one CentOS host that must be skipped.
+    """A three-host inventory: Ubuntu and RedHat targets, one Alpine host to skip.
 
-    The role variables ride in the entry's ``roles`` mapping under ``"helm"``,
-    bound by ``resolve_vars``.
+    The role variables ride in the target entries' ``roles`` mapping under
+    ``"helm"``, bound by ``resolve_vars``; the overrides apply to *both* target
+    families, so a pin or path change is seen on each.
     """
-    entry: dict[str, Any] = {
-        "host": "ubuntu",
-        "family": "Ubuntu",
-        "connection": {
-            "address": "192.0.2.10",
-            "username": "supervisor",
-            "key_path": "~/.ssh/id_ed25519",
-        },
-        "group": "ubuntu",
-        "tags": ["ubuntu_host", "apt_package_manager"],
-        "roles": {
-            "helm": {},
-        },
-    }
-    entry["roles"]["helm"].update(overrides)
+    helm_vars: dict[str, Any] = dict(overrides)
     return [
-        entry,
+        {
+            "host": "ubuntu",
+            "family": "Ubuntu",
+            "connection": {
+                "address": "192.0.2.10",
+                "username": "supervisor",
+                "key_path": "~/.ssh/id_ed25519",
+            },
+            "group": "ubuntu",
+            "tags": ["ubuntu_host", "apt_package_manager"],
+            "roles": {
+                "helm": helm_vars,
+            },
+        },
         {
             "host": "web1",
             "family": "RedHat",
             "connection": {"address": "192.0.2.11", "username": "admin"},
             "group": "centos",
+            "roles": {"helm": helm_vars},
+        },
+        {
+            "host": "db1",
+            "family": "Alpine",
+            "connection": {"address": "192.0.2.12", "username": "root"},
+            "group": "alpine",
         },
     ]
 
@@ -160,7 +167,7 @@ def make_hosts(inventory: list[dict[str, Any]]) -> dict[str, SimulatedHost]:
     hosts: dict[str, SimulatedHost] = {}
     for entry in inventory:
         host = SimulatedHost.from_inventory(entry)
-        if entry.get("family") == "Ubuntu":
+        if entry.get("family") in ("Ubuntu", "RedHat"):
             seed(host)
         hosts[host.name] = host
     return hosts
@@ -199,38 +206,46 @@ def entry_names(report: Any) -> set[str]:
 
 
 async def test_first_pass_installs_helm(canned_fetch):
-    """The full stream: FileExists gate, extract into staging, copy into place."""
+    """The full stream: FileExists gate, extract into staging, copy into place.
+
+    Both target families run the identical stream -- every helm request is a
+    family-agnostic ``files`` operation -- so each fetches and installs.
+    """
     inventory = make_inventory(checksums=OVERRIDE)
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
     host = hosts["ubuntu"]
 
-    # The role fetched the default version's amd64 URL once.
-    assert canned_fetch == [URL]
+    # Each target fetched the default version's amd64 URL once.
+    assert canned_fetch == [URL, URL]
 
     # Both install requests ran, in task order.
     assert entry_names(report) == {UNARCH_NAME, COPY_NAME}
 
     # The binary was extracted into the versioned staging directory (deviation
-    # D4) and copied to the managed path at 0755.
+    # D4) and copied to the managed path at 0755, on both families.
     assert STAGED in host.existing_files
     assert BIN_PATH in host.existing_files
     assert host.file_stats[BIN_PATH]["mode"] == 755
+    rock = hosts["web1"]
+    assert STAGED in rock.existing_files
+    assert BIN_PATH in rock.existing_files
+    assert rock.file_stats[BIN_PATH]["mode"] == 755
 
     assert changed_entries(report)
 
 
-async def test_non_ubuntu_host_is_never_touched(canned_fetch):
+async def test_off_family_alpine_host_is_never_touched(canned_fetch):
     inventory = make_inventory(checksums=OVERRIDE)
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
 
-    skipped = hosts["web1"]
+    skipped = hosts["db1"]
     assert skipped.remote_files == {}
     assert skipped.directory_stats == {}
     # The family guard returns before the first yield, so the off-target host
     # emits no log entry and reads no fact.
-    assert not any(entry.host == "web1" for entry in report.merged().log)
+    assert not any(entry.host == "db1" for entry in report.merged().log)
 
 
 # --- the second pass is a no-op ----------------------------------------------
@@ -244,9 +259,10 @@ async def test_second_pass_changes_nothing(canned_fetch):
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
-    # Deviation D2, asserted: the converged host's ``helm version`` answers the
-    # pinned release, so the body returns before the install -- no second fetch.
-    assert canned_fetch == [URL]
+    # Deviation D2, asserted: on each converged host the ``helm version`` probe
+    # answers the pinned release, so the body returns before the install -- no
+    # second fetch on either family.
+    assert canned_fetch == [URL, URL]
     assert entry_names(second) == set()
 
 
@@ -259,7 +275,9 @@ async def test_stale_version_reinstalls(canned_fetch):
     hosts = make_hosts(inventory)
     host = hosts["ubuntu"]
     # The binary is there but reports an old release, and the staging
-    # directory is empty -- so the extract and the copy both run.
+    # directory is empty -- so the extract and the copy both run. web1 is
+    # converged (installed and probed by pass 1 of nothing -- it is fresh here),
+    # so it fetches too: one fetch per installing host.
     host.existing_files.add(BIN_PATH)
     host.file_stats[BIN_PATH] = {"mode": 755, "user": "root", "group": "root"}
     host.shell_results[VERSION_SHELL] = {
@@ -269,7 +287,7 @@ async def test_stale_version_reinstalls(canned_fetch):
     }
 
     report = await run_role(inventory, hosts)
-    assert canned_fetch == [URL]
+    assert canned_fetch == [URL, URL]
     assert entry_names(report) == {UNARCH_NAME, COPY_NAME}
     assert changed_entries(report)
 
@@ -303,10 +321,11 @@ async def test_unshipped_version_fails_fast_without_an_override(canned_fetch):
     with pytest.raises(ValueError, match="no sha256 checksum for helm v3.1.0"):
         await run_role(inventory, hosts)
     assert canned_fetch == []
-    host = hosts["ubuntu"]
-    assert host.remote_files == {}
-    # The gate never ran either -- the fail-fast precedes the first barrier.
-    assert BIN_PATH not in host.existing_files
+    for name in ("ubuntu", "web1"):
+        host = hosts[name]
+        assert host.remote_files == {}
+        # The gate never ran either -- the fail-fast precedes the first barrier.
+        assert BIN_PATH not in host.existing_files
 
 
 async def test_unpinned_download_fails_the_checksum(canned_fetch):
@@ -322,7 +341,8 @@ async def test_unpinned_download_fails_the_checksum(canned_fetch):
 
     with pytest.raises(ValueError, match="checksum mismatch"):
         await run_role(inventory, hosts)
-    assert hosts["ubuntu"].existing_files.isdisjoint({STAGED, BIN_PATH})
+    for name in ("ubuntu", "web1"):
+        assert hosts[name].existing_files.isdisjoint({STAGED, BIN_PATH})
 
 
 async def test_unshipped_version_installs_with_an_override(canned_fetch):
@@ -332,21 +352,26 @@ async def test_unshipped_version_installs_with_an_override(canned_fetch):
         checksums=[{"version": "v3.0.0", "arch": ARCH, "sha256": FAKE_SHA}],
     )
     hosts = make_hosts(inventory)
-    # The staging layout keys on the version, so reseed the member listing.
+    # The staging layout keys on the version, so reseed the member listing
+    # (and the probe answer) on every target host.
     url = helm_url(REPO_PATH, "v3.0.0", PLATFORM, ARCH)
     spool = files_module._unarchive_spool_path(url)
-    hosts["ubuntu"].archive_members = {
-        spool: (f"{PLATFORM}-{ARCH}/", f"{PLATFORM}-{ARCH}/helm")
-    }
-    hosts["ubuntu"].shell_results[f"{BIN_PATH} version"] = {
-        "exit_status": 0,
-        "stdout": CURRENT_STDOUT.replace(VERSION, "v3.0.0"),
-        "stderr": "",
-    }
+    for host in hosts.values():
+        if host.name == "db1":
+            continue
+        host.archive_members = {
+            spool: (f"{PLATFORM}-{ARCH}/", f"{PLATFORM}-{ARCH}/helm")
+        }
+        host.shell_results[f"{BIN_PATH} version"] = {
+            "exit_status": 0,
+            "stdout": CURRENT_STDOUT.replace(VERSION, "v3.0.0"),
+            "stderr": "",
+        }
 
     report = await run_role(inventory, hosts)
-    assert canned_fetch == [url]
+    assert canned_fetch == [url, url]
     assert BIN_PATH in hosts["ubuntu"].existing_files
+    assert BIN_PATH in hosts["web1"].existing_files
     assert changed_entries(report)
 
 

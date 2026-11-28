@@ -8,11 +8,14 @@ Run it with::
     python examples/roles/helm.py
 
 Demonstrates the ``helm`` role -- the migration of ``geerlingguy.helm`` --
-against every host in ``inventory.json`` that lives in the ``"Ubuntu"`` OS
-family. The role installs a version-pinned ``helm`` binary: it downloads the
-release tarball (verified against a ``sha256`` checksum), extracts it and
-copies the ``helm`` binary into place -- but only when the binary is absent or
-reports a different version. The variables come from the inventory through
+against every host in ``inventory.json`` that lives in the ``"Ubuntu"`` or
+``"RedHat"`` OS family (every request is a family-agnostic ``files`` operation
+plus a ``Shell`` probe, so both families run the identical stream; upstream
+declares the RedHat family and never Alpine). The role installs a
+version-pinned ``helm`` binary: it downloads the release tarball (verified
+against a ``sha256`` checksum), extracts it and copies the ``helm`` binary into
+place -- but only when the binary is absent or reports a different version.
+The variables come from the inventory through
 :func:`~reemote.resolve_vars` -- the ``roles.helm`` mapping below overrides the
 ``HelmVars`` defaults the way ``defaults/main.yml`` does in Ansible -- and the
 deploy runs through :func:`~reemote.run_waves <reemote.drivers.run_waves>`,
@@ -55,7 +58,7 @@ from reemote import (
 )
 from reemote.roles import HelmVars, helm
 
-# A second Ubuntu host so the fan-out is visible in the report tree.
+# A second target host (of the other family) so the fan-out is visible.
 INVENTORY: list[dict[str, Any]] = [
     {
         "host": "helm-dev",
@@ -80,9 +83,11 @@ INVENTORY: list[dict[str, Any]] = [
         },
     },
     {
-        # The same role, pinned to an earlier release of the shipped table.
+        # The same role, on the other target family, pinned to an earlier
+        # release of the shipped table -- the stream is identical because every
+        # request is a family-agnostic ``files`` operation.
         "host": "helm-ci",
-        "family": "Ubuntu",
+        "family": "RedHat",
         "connection": {
             "address": "192.0.2.11",
             "username": "admin",
@@ -93,11 +98,11 @@ INVENTORY: list[dict[str, Any]] = [
         "roles": {"helm": {"version": "v3.22.1"}},
     },
     {
-        # Outside the target family: the role's opening guard returns before
+        # Outside the target families: the role's opening guard returns before
         # its first yield, so this host emits no request, no barrier and no
         # log line at all.
         "host": "legacy-db",
-        "family": "RedHat",
+        "family": "Alpine",
         "connection": {
             "address": "192.0.2.12",
             "username": "admin",

@@ -4,16 +4,22 @@
 # """The helm role (migrated from ``geerlingguy.helm``).
 #
 # Installs `helm <https://get.helm.sh>`_, the Kubernetes package manager, on
-# Ubuntu hosts: it downloads the pinned release tarball, extracts the ``helm``
-# binary from it and copies the binary to the managed path, but only when the
-# binary is absent or reports a different version. :func:`helm` is the whole
-# task list and :class:`HelmVars` is ``defaults/main.yml``, bound from the
-# inventory's ``helm`` role mapping by
+# Ubuntu and RedHat hosts: it downloads the pinned release tarball, extracts
+# the ``helm`` binary from it and copies the binary to the managed path, but
+# only when the binary is absent or reports a different version. :func:`helm`
+# is the whole task list and :class:`HelmVars` is ``defaults/main.yml``, bound
+# from the inventory's ``helm`` role mapping by
 # :func:`~reemote.rolevars.resolve_vars`.
 #
-# Target: hosts in the ``"Ubuntu"`` OS family. A host outside the target family
-# returns before its first ``yield`` and emits no requests, no barriers and no
-# log lines at all.
+# Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` OS families. The stream
+# touches only family-agnostic ``files`` operations and one ``Shell`` probe --
+# no package module, no service, no upstream OS dispatch at all -- so a RedHat
+# host runs the identical stream, which is what made widening the guard free
+# (the drush/firewall precedent); upstream declares the family (``meta`` lists
+# Fedora and GenericLinux, molecule's default instance is centos8 and its CI
+# matrix ran rockylinux9). A host outside the target families -- Alpine is
+# never declared upstream -- returns before its first ``yield`` and emits no
+# requests, no barriers and no log lines at all.
 #
 # The stream is one deploy body that opens with two barriers mirroring the
 # role's two pre-tasks: a ``fact(files.FileExists)`` gate (the ``stat`` of the
@@ -29,7 +35,9 @@
 # Deviations from the Ansible role, all deliberate:
 #
 # * **D1** the ``helm_platform`` default is frozen to ``linux`` and the family
-#   guard drops off-target hosts silently; reemote drives Linux hosts only.
+#   guard drops off-target hosts silently; reemote drives Linux hosts only
+#   (upstream's ``meta`` also lists the BSDs, which have no mapping into the
+#   inventory's family vocabulary).
 # * **D2** the ``stat`` + ``command ... version`` + ``when`` trio becomes a
 #   ``fact(FileExists)`` gate and, only when the binary is present, an
 #   ``act(Shell)`` probe whose ``Result`` the body reads (``helm_version in
@@ -76,7 +84,7 @@ from ..modules import files
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, act, fact
 
-# --- role constants (defaults/main.yml, frozen for the Ubuntu/linux target) ----
+# --- role constants (defaults/main.yml, frozen for the Ubuntu/RedHat target) --
 
 #: The default release to install (``helm_version``); modernised from the
 #: role's ``v3.2.1`` (deviation D8).
@@ -97,6 +105,14 @@ DEFAULT_BIN_PATH = "/usr/local/bin/helm"
 #: The parent of the dedicated extraction directory (deviation D4); the role
 #: extracted into ``/tmp`` directly.
 DEFAULT_STAGING_DIR = "/tmp"
+
+#: The families the role runs on; anything else returns before its first
+#: ``yield`` and emits no requests, no barriers and no log lines. The RedHat
+#: entry costs nothing -- every helm request is a family-agnostic ``files``
+#: operation plus a ``Shell`` probe -- and mirrors the upstream role, which
+#: declares Fedora and GenericLinux in ``meta`` and defaults molecule to
+#: centos8. Alpine stays excluded on parity: absent from ``meta`` and CI.
+TARGET_FAMILIES = ("Ubuntu", "RedHat")
 
 #: ``sha256`` digests of the published tarballs (deviation D5/D8), version to
 #: architecture to the hex digest from ``get.helm.sh``. Only the recent Helm 4
@@ -364,7 +380,7 @@ def install(hv: HelmVars) -> Deploy:
 
 
 def helm(v: VarsSet[HelmVars]) -> Deploy:
-    """Install a checksum-pinned helm binary on Ubuntu hosts.
+    """Install a checksum-pinned helm binary on Ubuntu and RedHat hosts.
 
     Args:
         v: The role's resolved variables, one :class:`HelmVars` per host
@@ -385,7 +401,7 @@ def helm(v: VarsSet[HelmVars]) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        if host.family not in TARGET_FAMILIES:
             return
 
         # Fail fast on the checksum before any barrier, so an unpinned release
