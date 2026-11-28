@@ -5,31 +5,38 @@
 #
 # Installs the distribution's default OpenJDK package and optionally exports
 # ``JAVA_HOME`` through a ``/etc/profile.d`` script: the version-keyed
-# ``vars/Ubuntu-<major>.yml`` package selection, the ``man1`` directory
-# workaround (Debian bug 863199 / role issue #64), the ``apt`` install, and the
-# optional ``java_home.sh`` profile template. :func:`java` is the whole task
-# list and :class:`JavaVars` is ``defaults/main.yml``, bound from the
-# inventory entry's ``java`` role mapping by
-# :func:`~reemote.rolevars.resolve_vars`.
+# ``vars/Ubuntu-<major>.yml`` and ``vars/RedHat-<major>.yml`` package
+# selection, the ``man1`` directory workaround (Debian bug 863199 / role
+# issue #64), the apt or dnf install, and the optional ``java_home.sh``
+# profile template. :func:`java` is the whole task list and :class:`JavaVars`
+# is ``defaults/main.yml``, bound from the inventory entry's ``java`` role
+# mapping by :func:`~reemote.rolevars.resolve_vars`.
 #
-# Target: hosts in the ``"Ubuntu"`` OS family. A host outside the family
-# returns before its first ``yield`` and emits no requests, no barriers and no
-# log lines at all -- so the Alpine and CentOS hosts in a shared inventory are
-# never contacted. The role's RedHat, Amazon and FreeBSD branches are out of
-# scope, so its ``include_vars`` OS dispatch collapses to the frozen
-# :data:`UBUNTU_JAVA_PACKAGES` table below -- keyed not by family but by the
-# gathered *major version*, which is why the role still needs a read of the
-# machine before it can build a single request.
+# Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` OS families -- the two
+# families the role ships setup files and vars tables for (its README leads
+# with "RedHat/CentOS, Amazon, and Debian/Ubuntu" and molecule's default
+# instance is rockylinux9). A host outside both families (e.g. Alpine, which
+# the role has no path for at all) returns before its first ``yield`` and
+# emits no requests, no barriers and no log lines at all. The role's FreeBSD
+# branch is out of scope (reemote is Linux-only) and its Debian release
+# tables have no inventory family of their own, so its ``include_vars``
+# dispatch collapses to the frozen :data:`UBUNTU_JAVA_PACKAGES`,
+# :data:`REDHAT_JAVA_PACKAGES`, :data:`FEDORA_JAVA_PACKAGES` and
+# :data:`AMAZON_JAVA_PACKAGES` tables below -- switched by family, then keyed
+# by the gathered *major version*, which is why the role still needs a read
+# of the machine before it can build a single request.
 #
 # The stream is two waves -- one barrier, one request wave (design doc section
 # 18.12):
 #
-# 0. ``fact(LinuxDistribution)`` -- the major version the vars table selects on
-#    and the ≥ 18 ``man1`` gate reads, and the re-check that the declared
-#    family matches the machine.
-# 1. :func:`install` -- the ``man1`` directory (when gated), the apt install
-#    with the folded cache refresh (D1), and the JAVA_HOME profile install +
-#    mode convergence (when :attr:`JavaVars.home` is set).
+# 0. ``fact(LinuxDistribution)`` -- the family's vars table the gathered major
+#    version selects on, the ≥ 18 ``man1`` gate reads, and the re-check that
+#    the declared family matches the machine.
+# 1. :func:`install` -- the ``man1`` directory (Ubuntu only, when gated), the
+#    apt install with the folded cache refresh (D1) or the plain dnf install
+#    (D6), and the JAVA_HOME profile install + mode convergence (when
+#    :attr:`JavaVars.home` is set), family-agnostic like the role's final
+#    template task.
 #
 # The role has no handlers, no ``register``/``when`` outcome reads and no
 # command/shell tasks, so there is **no checkpoint and no second read**: its
@@ -47,24 +54,34 @@
 # Deviations from the Ansible role, all deliberate:
 #
 # * D1: the molecule converge playbook's apt-index refresh ``pre_task``
-#   (``update_cache=true cache_valid_time=600 changed_when=false``) is folded
-#   into ``apt.packages(update=True, cache_valid_time=600)`` so the role is
-#   self-contained on a fresh host. The refresh is gated on the
-#   ``AptUpdateStamp`` fact against the controller's UTC clock; a stale-cache
-#   refresh reports ``changed=True`` where the pre_task forced
+#   (``update_cache=true cache_valid_time=600 changed_when=false``, itself
+#   gated ``when: os_family == 'Debian'``) is folded into
+#   ``apt.packages(update=True, cache_valid_time=600)`` so the role is
+#   self-contained on a fresh Ubuntu host; the RedHat half installs with no
+#   metadata refresh, exactly as ``setup-RedHat.yml`` does. The refresh is
+#   gated on the ``AptUpdateStamp`` fact against the controller's UTC clock;
+#   a stale-cache refresh reports ``changed=True`` where the pre_task forced
 #   ``changed_when: false``.
 # * D2: the template renders with an f-string, not Jinja2 -- byte-identical
 #   for this one line, trailing newline kept (the apache precedent's
 #   ``keep_trailing_newline=True``).
-# * D3: a non-Ubuntu distribution on a host declared ``Ubuntu`` fails fast at
-#   the barrier instead of dispatching to another OS's vars; the raise is the
-#   role's, not the driver's, because a barrier result is data.
-# * D4: an unsupported Ubuntu major fails fast **even when the package list is
-#   overridden** -- the role's ``include_vars`` runs unconditionally and errors
-#   with "file not found" before the override is ever consulted.
+# * D3: a gathered distribution outside the host's declared family (and a
+#   RedHat-family name the role ships no vars for) fails fast at the barrier
+#   instead of dispatching to another OS's vars; the raise is the role's, not
+#   the driver's, because a barrier result is data.
+# * D4: an unsupported release fails fast **even when the package list is
+#   overridden** -- the role's ``include_vars`` runs unconditionally and
+#   errors with "file not found" before the override is ever consulted.
+# * D6: the RedHat family maps ``setup-RedHat.yml`` task-for-task: the
+#   generic ``package:`` becomes ``dnf.packages`` under the same request
+#   name. Fedora hosts read ``vars/Fedora.yml`` and Amazon hosts
+#   ``vars/Amazon-<version>.yml`` exactly as upstream dispatches by
+#   ``ansible_facts.distribution``; the Amazon release is keyed on the
+#   gathered *major* where upstream uses the raw ``distribution_version``
+#   (identical for "2" and "2023", the two shipped vars files).
 # * the host-family guard is the body's opening ``if``, not a ``when=`` on
-#   every request: an off-target host emits no requests and no ``[skipped]``
-#   lines.
+#   every request: a host outside :data:`TARGET_FAMILIES` emits no requests
+#   and no ``[skipped]`` lines.
 # * variable validation becomes pydantic validation: an invalid
 #   :attr:`JavaVars.packages` or :attr:`JavaVars.home` raises
 #   ``ValidationError`` -- a ``ValueError``, so the runner maps it -- before
@@ -79,12 +96,16 @@ from pydantic import BaseModel, ConfigDict, field_validator
 
 from ..core import op
 from ..hosts import Host
-from ..modules import apt, files
+from ..modules import apt, dnf, files
 from ..modules.server import LinuxDistribution
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, fact
 
-# --- role constants (defaults/main.yml + vars/Ubuntu-*.yml, Ubuntu path) ------
+# --- role constants (defaults/main.yml + vars/<OS>-*.yml, both target families) --
+
+#: The two families the role ships setup/vars paths for; an off-family host
+#: (e.g. Alpine, which upstream has no path for at all) emits nothing.
+TARGET_FAMILIES: tuple[str, ...] = ("Ubuntu", "RedHat")
 
 #: ``setup-Debian.yml``'s man-directory workaround: openjdk's postinst fails
 #: on a minimal Ubuntu image without /usr/share/man/man1 (Debian bug 863199,
@@ -118,6 +139,36 @@ UBUNTU_JAVA_PACKAGES: dict[int, tuple[str, ...]] = {
     22: ("openjdk-17-jdk",),
     24: ("openjdk-21-jdk",),
     26: ("openjdk-25-jdk",),
+}
+
+#: The distributions ``tasks/main.yml`` dispatches to
+#: ``vars/RedHat-<major>.yml`` (its ``include_vars`` ``when:`` list, verbatim).
+REDHAT_DISTRIBUTION_NAMES: tuple[str, ...] = (
+    "CentOS",
+    "Red Hat Enterprise Linux",
+    "RedHat",
+    "OracleLinux",
+    "Rocky",
+    "AlmaLinux",
+)
+
+#: ``vars/RedHat-<major>.yml`` ``__java_packages``, frozen like the Ubuntu
+#: table; an unsupported major raises as the role's include_vars would (D4).
+REDHAT_JAVA_PACKAGES: dict[int, tuple[str, ...]] = {
+    7: ("java-1.8.0-openjdk",),
+    8: ("java-11-openjdk",),
+    9: ("java-17-openjdk",),
+    10: ("java-21-openjdk",),
+}
+
+#: ``vars/Fedora.yml``, dispatched by bare distribution name (no version key).
+FEDORA_JAVA_PACKAGES: tuple[str, ...] = ("java-1.8.0-openjdk",)
+
+#: ``vars/Amazon-<version>.yml``, keyed by the gathered release the way
+#: upstream keys its file names (deviation D6).
+AMAZON_JAVA_PACKAGES: dict[str, tuple[str, ...]] = {
+    "2": ("java-17-amazon-corretto",),
+    "2023": ("java-11-amazon-corretto",),
 }
 
 
@@ -174,15 +225,19 @@ class JavaVars(BaseModel):
 class JavaPlan:
     """One host's resolved targets, built by :func:`java_plan` after the barrier.
 
-    Everything the deploy reads is decided here: the vars-table selection (or
-    override), the >= 18 man-directory gate and the rendered JAVA_HOME profile
-    content. Frozen and hashable; it replaces the old example's ``plans`` dict
-    keyed by host name -- under a per-host body the plan is a local.
+    Everything the deploy reads is decided here: the family switch (which
+    half of :func:`install` runs), the vars-table selection (or override), the
+    >= 18 man-directory gate and the rendered JAVA_HOME profile content.
+    Frozen and hashable; it replaces the old example's ``plans`` dict keyed by
+    host name -- under a per-host body the plan is a local.
     """
 
     packages: tuple[str, ...]
     man_dir: bool
     java_home_content: str | None
+    #: The declared family the plan was built for; selects ``apt`` vs ``dnf``
+    #: in :func:`install`. Every other request is family-agnostic.
+    family: str = "Ubuntu"
 
 
 # --- pure helpers ------------------------------------------------------------
@@ -200,13 +255,27 @@ def render_java_home(java_home: str) -> str:
     return f"export JAVA_HOME={java_home}\n"
 
 
-def ubuntu_major(info: dict[str, Any]) -> int:
+def release_major(info: dict[str, Any]) -> int:
     """``ansible_facts.distribution_version.split('.')[0]`` from a fact read.
 
-    The role targets Ubuntu, so a host reporting another distribution is a
-    hard error -- the inventory family said ``Ubuntu`` (deviation D3). The
-    ``LinuxDistribution`` fact's ``major`` may arrive as an int or a str; both
-    normalize here.
+    The ``LinuxDistribution`` fact's ``major`` may arrive as an int or a str;
+    both normalize here. A missing or non-numeric version is a hard error --
+    the role's dispatch cannot run without it.
+    """
+    try:
+        return int(info["major"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(
+            "cannot read the major version from the distribution "
+            f"facts (major={info.get('major')!r})"
+        ) from exc
+
+
+def ubuntu_major(info: dict[str, Any]) -> int:
+    """The Ubuntu half of the dispatch: the name re-check, then the major.
+
+    A host declared ``Ubuntu`` that reports another distribution is a hard
+    error -- the inventory family said ``Ubuntu`` (deviation D3).
     """
     name = info.get("name")
     if name != "Ubuntu":
@@ -214,41 +283,84 @@ def ubuntu_major(info: dict[str, Any]) -> int:
             f"this role targets Ubuntu; the host reports {name!r} "
             "(LinuxDistribution.name) -- check the inventory family"
         )
-    try:
-        return int(info["major"])
-    except (KeyError, TypeError, ValueError) as exc:
+    return release_major(info)
+
+
+def redhat_packages(info: dict[str, Any]) -> tuple[str, ...]:
+    """The RedHat half of the dispatch, mirroring the role's name switch.
+
+    ``tasks/main.yml`` sends Fedora to ``vars/Fedora.yml``, Amazon to
+    ``vars/Amazon-<version>.yml`` and the six RHEL-family names to
+    ``vars/RedHat-<major>.yml``; every other gathered name fails fast
+    (deviation D3), as would an unsupported release whose vars file the role
+    does not ship (deviation D4). The family re-check rides along: a host
+    declared RedHat that reports another family is a wrong inventory.
+    """
+    name = info.get("name")
+    if info.get("family") != "RedHat":
         raise ValueError(
-            "cannot read the Ubuntu major version from the distribution "
-            f"facts (major={info.get('major')!r})"
-        ) from exc
+            f"this role targets the RedHat family; the host reports {name!r} "
+            f"(family {info.get('family')!r}) -- check the inventory family"
+        )
+    if name == "Fedora":
+        return FEDORA_JAVA_PACKAGES
+    if name == "Amazon":
+        release = str(release_major(info))
+        if release not in AMAZON_JAVA_PACKAGES:
+            supported = ", ".join(sorted(AMAZON_JAVA_PACKAGES))
+            raise ValueError(
+                f"the role ships no vars/Amazon-{release}.yml "
+                f"(supported Amazon Linux releases: {supported})"
+            )
+        return AMAZON_JAVA_PACKAGES[release]
+    if name in REDHAT_DISTRIBUTION_NAMES:
+        major = release_major(info)
+        if major not in REDHAT_JAVA_PACKAGES:
+            supported = ", ".join(str(m) for m in sorted(REDHAT_JAVA_PACKAGES))
+            raise ValueError(
+                f"the role ships no vars/RedHat-{major}.yml "
+                f"(supported RedHat majors: {supported})"
+            )
+        return REDHAT_JAVA_PACKAGES[major]
+    raise ValueError(
+        f"the role ships no vars for the RedHat-family distribution {name!r} "
+        "(supported: " + ", ".join(REDHAT_DISTRIBUTION_NAMES) + ", Fedora, Amazon)"
+    )
 
 
-def java_plan(hv: JavaVars, info: dict[str, Any]) -> JavaPlan:
+def java_plan(hv: JavaVars, info: dict[str, Any], family: str) -> JavaPlan:
     """Freeze every read the deploy needs: vars table, man1 gate, render.
 
     Pure, and called immediately after the ``LinuxDistribution`` barrier: the
-    gathered major version selects the role's ``vars/Ubuntu-<major>.yml``
-    package list (the include_vars task), the ``>= 18`` man-directory gate is
-    frozen, and the JAVA_HOME template becomes a plain ``str`` (hashable). An
-    unknown major raises here -- the role's include_vars fails with "file not
-    found" the same way, even when the package list is overridden
-    (deviation D4).
+    declared ``family`` picks the half of the role's ``include_vars`` dispatch
+    to run, the gathered major version selects the release's package list, the
+    ``>= 18`` man-directory gate is frozen (it is a ``setup-Debian.yml`` task,
+    so RedHat plans never carry it), and the JAVA_HOME template becomes a
+    plain ``str`` (hashable). An unknown release raises here -- the role's
+    include_vars fails with "file not found" the same way, even when the
+    package list is overridden (deviation D4).
     """
-    major = ubuntu_major(info)
-    if major not in UBUNTU_JAVA_PACKAGES:
-        supported = ", ".join(str(m) for m in sorted(UBUNTU_JAVA_PACKAGES))
-        raise ValueError(
-            f"the role ships no vars/Ubuntu-{major}.yml "
-            f"(supported Ubuntu majors: {supported}); the role's "
-            "include_vars task fails on an unsupported release the same way"
-        )
-    packages = hv.packages
-    if packages is None:
+    man_dir = False
+    if family == "Ubuntu":
+        major = ubuntu_major(info)
+        if major not in UBUNTU_JAVA_PACKAGES:
+            supported = ", ".join(str(m) for m in sorted(UBUNTU_JAVA_PACKAGES))
+            raise ValueError(
+                f"the role ships no vars/Ubuntu-{major}.yml "
+                f"(supported Ubuntu majors: {supported}); the role's "
+                "include_vars task fails on an unsupported release the same way"
+            )
         packages = UBUNTU_JAVA_PACKAGES[major]
+        man_dir = major >= MAN_DIR_MIN_MAJOR
+    else:
+        packages = redhat_packages(info)
+    if hv.packages is not None:
+        packages = hv.packages
     return JavaPlan(
         packages=packages,
-        man_dir=major >= MAN_DIR_MIN_MAJOR,
+        man_dir=man_dir,
         java_home_content=render_java_home(hv.home) if hv.home else None,
+        family=family,
     )
 
 
@@ -256,12 +368,17 @@ def java_plan(hv: JavaVars, info: dict[str, Any]) -> JavaPlan:
 
 
 def install(plan: JavaPlan) -> Deploy:
-    """The whole Ubuntu role as one request wave: man1, apt, JAVA_HOME profile.
+    """The whole role as one request wave: man1, apt-or-dnf, JAVA_HOME profile.
 
     Every read the role takes mid-play (the include_vars major-version
     dispatch) was frozen into the plan at the barrier, so this deploy is a
-    pure function of it. The role has no handlers, so there is no
-    notification split and no checkpoint.
+    pure function of it. Only the package request is family-aware -- the
+    role's ``apt``/generic ``package:`` tasks become ``apt.packages`` on
+    Ubuntu and ``dnf.packages`` on RedHat under the same request name (the
+    firewall precedent); the ``setup-Debian.yml`` man1 directory is Ubuntu-only
+    by upstream's own gate, and the JAVA_HOME profile lands identically on
+    both families. The role has no handlers, so there is no notification
+    split and no checkpoint.
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
@@ -277,20 +394,31 @@ def install(plan: JavaPlan) -> Deploy:
                 sudo=True,
             )
 
-        # Deviation D1: the role's apt task carries no update_cache; its
-        # molecule converge playbook refreshes the index in a pre_task.
-        # Folded in here so the role is self-contained on a fresh host. The
-        # refresh is gated on the AptUpdateStamp fact against the controller's
-        # UTC clock, so a converged host with a fresh cache yields no update
-        # command.
-        yield op(
-            apt.packages,
-            name="Ensure Java is installed",
-            packages=plan.packages,
-            update=True,
-            cache_valid_time=APT_CACHE_VALID_TIME,
-            sudo=True,
-        )
+        if plan.family == "RedHat":
+            # setup-RedHat.yml is the single generic ``package:`` task, and it
+            # refreshes no metadata (deviation D6); the molecule pre_task it
+            # never had is folded in only on the apt half (D1).
+            yield op(
+                dnf.packages,
+                name="Ensure Java is installed",
+                packages=plan.packages,
+                sudo=True,
+            )
+        else:
+            # Deviation D1: the role's apt task carries no update_cache; its
+            # molecule converge playbook refreshes the index in a pre_task.
+            # Folded in here so the role is self-contained on a fresh host.
+            # The refresh is gated on the AptUpdateStamp fact against the
+            # controller's UTC clock, so a converged host with a fresh cache
+            # yields no update command.
+            yield op(
+                apt.packages,
+                name="Ensure Java is installed",
+                packages=plan.packages,
+                update=True,
+                cache_valid_time=APT_CACHE_VALID_TIME,
+                sudo=True,
+            )
 
         if plan.java_home_content is not None:
             # The template task, pre-rendered control-side (deviation D2).
@@ -322,7 +450,7 @@ def install(plan: JavaPlan) -> Deploy:
 
 
 def java(v: VarsSet[JavaVars]) -> Deploy:
-    """Install the Ubuntu default OpenJDK and optionally export JAVA_HOME.
+    """Install the distribution's default OpenJDK and optionally export JAVA_HOME.
 
     Args:
         v: The role's resolved variables, one :class:`JavaVars` per host
@@ -334,17 +462,18 @@ def java(v: VarsSet[JavaVars]) -> Deploy:
         including the family guard's early return.
 
     Raises:
-        ValueError: The gathered distribution is not Ubuntu, carries no
-            readable major version, or names a release the role ships no
-            ``vars/Ubuntu-<major>.yml`` for. Each is raised in the body,
-            immediately after the ``LinuxDistribution`` barrier and before any
-            request is built, so an unsupported host fails without mutating
-            anything.
+        ValueError: The gathered distribution does not match the host's
+            declared Ubuntu/RedHat family, carries no readable major version,
+            names a RedHat-family distribution the role ships no vars for, or
+            names a release the role ships no ``vars/<OS>-<major>.yml`` for.
+            Each is raised in the body, immediately after the
+            ``LinuxDistribution`` barrier and before any request is built, so
+            an unsupported host fails without mutating anything.
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        if host.family not in TARGET_FAMILIES:
             return
 
         # Wave 0: the include_vars dispatch source, and the only proof that
@@ -352,7 +481,7 @@ def java(v: VarsSet[JavaVars]) -> Deploy:
         # here, at the barrier -- the role's only error paths, and neither
         # leaves a half-applied host because no request has been built yet.
         info = yield fact(LinuxDistribution)
-        plan = java_plan(hv, info)
+        plan = java_plan(hv, info, host.family)
 
         # Wave 1: the whole role in one request wave. No checkpoint follows:
         # nothing reads an outcome, and a checkpoint on an unread report would

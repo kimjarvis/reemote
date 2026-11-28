@@ -22,11 +22,11 @@ no framework:
    before any host is contacted.
 3. Build the deploy -- ``java(vars_set)`` is the role's whole task list, one
    per-host generator -- and drive it with ``run_waves``, the barrier-aware
-   driver a role needs: the ``LinuxDistribution`` barrier (the
-   ``vars/Ubuntu-<major>.yml`` dispatch, which selects the package list and
-   gates the ``man1`` workaround) sits *inside* the body, not in a separate
-   gather-then-run split. ``run_waves`` owns the host connections and closes
-   them itself.
+   driver a role needs: the ``LinuxDistribution`` barrier (the per-family
+   ``vars/<OS>-<major>.yml`` dispatch, which selects the package list and,
+   on Ubuntu, gates the ``man1`` workaround) sits *inside* the body, not in a
+   separate gather-then-run split. ``run_waves`` owns the host connections and
+   closes them itself.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 and never touches the network -- this example uses the *default* factory
@@ -49,7 +49,9 @@ path) to a concrete JDK path, so the demonstration exercises the
 Overrides and the inventory mapping both use the model's bare field names --
 there is no key prefix anywhere. Precedence is model
 defaults < inventory role mapping < these overrides. The package list deliberately
-stays unset so the vars table derives it from each host's Ubuntu major version.
+stays unset so the vars table derives it from each host's gathered release.
+The path below is Ubuntu-flavored; upstream's ``java_home`` is one global
+variable too, so RedHat hosts receive the same profile line.
 
 Installing and running
 ----------------------
@@ -66,15 +68,16 @@ plain f-string, so no ``reemote[templates]`` extra is needed. Run it with::
 (``barrier: LinuxDistribution -> unknown until run``), reading no further state
 and applying nothing. A converged rerun is the honest preview: run the whole
 program a second time and it reports no change, because the package is
-installed, the apt cache stamp is fresh (the role's folded cache refresh is
-gated on it), the man1 directory exists, and the profile script is
-byte-identical with the right mode.
+installed (via apt with a fresh cache stamp on Ubuntu, via dnf on RedHat),
+the man1 directory exists, and the profile script is byte-identical with the
+right mode.
 
-Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's family
-guard is its body's opening ``if``, so such a host returns before its first
-``yield`` and appears in no wave. A host *declared* Ubuntu that reports another
-distribution, or an Ubuntu release the role ships no vars file for, raises at
-the barrier -- before any request is built, so nothing is half-installed.
+Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
+the role's family guard is its body's opening ``if``, so such a host (Alpine,
+which upstream has no path for) returns before its first ``yield`` and appears
+in no wave. A host whose gathered distribution does not match its declared
+family, or whose release the role ships no vars file for, raises at the
+barrier -- before any request is built, so nothing is half-installed.
 """
 
 import asyncio
@@ -97,10 +100,10 @@ from reemote.roles import JavaVars, java
 # ``home`` turns on the JAVA_HOME profile write (the template task the role
 # skips when ``home`` is empty), so the demonstration covers the full
 # stream, not just the packages. ``packages`` stays unset on purpose: the
-# ``vars/Ubuntu-<major>.yml`` table then selects the OpenJDK version from each
-# host's gathered release. Overrides use the model's bare field names --
-# the same names the inventory's ``java`` role mapping uses -- and win over it
-# for every host.
+# per-family ``vars/<OS>-<major>.yml`` table then selects the OpenJDK version
+# from each host's gathered release. Overrides use the model's bare field
+# names -- the same names the inventory's ``java`` role mapping uses -- and
+# win over it for every host.
 JAVA_OVERRIDES = {
     "home": "/usr/lib/jvm/java-21-openjdk-amd64",
 }
@@ -131,9 +134,9 @@ async def main() -> None:
         print(report.tree())
 
         # Real run: every wave, planned and applied in lockstep across hosts
-        # over SSH -- the distribution read, then the man1 directory, the
-        # OpenJDK install with the folded cache refresh, and the JAVA_HOME
-        # profile install plus its mode convergence.
+        # over SSH -- the distribution read, then the man1 directory (Ubuntu),
+        # the OpenJDK install (apt with the folded cache refresh, or dnf), and
+        # the JAVA_HOME profile install plus its mode convergence.
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
@@ -152,9 +155,9 @@ async def main() -> None:
     except (ValueError, TypeError) as exc:
         # A rejected role variable (pydantic's ValidationError is a ValueError),
         # or the role body's own hard error at the LinuxDistribution barrier:
-        # the host reports a non-Ubuntu distribution, carries no readable major
-        # version, or names an Ubuntu release the role ships no vars file for.
-        # Each raises before the request wave is built, so nothing is
+        # the host reports a distribution outside its declared family, carries
+        # no readable major version, or names a release the role ships no vars
+        # file for. Each raises before the request wave is built, so nothing is
         # half-applied.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc

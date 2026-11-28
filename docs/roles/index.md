@@ -67,7 +67,7 @@ and outputs.
 
 | Role | Purpose |
 | --- | --- |
-| [java](java.md) | Java — the distribution's default OpenJDK packages and an optional `JAVA_HOME` profile script |
+| [java](java.md) | Java — the distribution's default OpenJDK packages (apt or dnf by family) and an optional `JAVA_HOME` profile script |
 | [nodejs](nodejs.md) | Node.js — the NodeSource key and deb822 repository, the version-pinned `nodejs` package, npm's global prefix and packages |
 | [pip](pip.md) | pip — the distro's pip package, the PEP 668 `EXTERNALLY-MANAGED` marker removed, then the package list |
 | [ruby](ruby.md) | Ruby — the apt ruby packages, the rubygems package, the profile-script `$PATH` entry, Bundler and the gem list |
@@ -140,7 +140,7 @@ and outputs.
 | [drush](drush.md) | [`geerlingguy.drush`](https://github.com/geerlingguy/ansible-role-drush) | Ubuntu, RedHat | exactly 3 | none | no | 1 |
 | [ntp](ntp.md) | [`geerlingguy.ntp`](https://github.com/geerlingguy/ansible-role-ntp) | Ubuntu | 5 changed / 4 converged | none | **yes** | 1 |
 | [docker](docker.md) | [`geerlingguy.docker`](https://github.com/geerlingguy/ansible-role-docker) | Ubuntu, RedHat | 5 changed / 4 converged; RedHat 7 fresh / 6 converged | none | no | 1 |
-| [java](java.md) | [`geerlingguy.java`](https://github.com/geerlingguy/ansible-role-java) | Ubuntu | 2 | none | no | 1 |
+| [java](java.md) | [`geerlingguy.java`](https://github.com/geerlingguy/ansible-role-java) | Ubuntu, RedHat | 2 | none | no | 1 |
 | [memcached](memcached.md) | [`geerlingguy.memcached`](https://github.com/geerlingguy/ansible-role-memcached) | Ubuntu | 2 changed / 1 converged | none | **yes** | 1 |
 | [nfs](nfs.md) | [`geerlingguy.nfs`](https://github.com/geerlingguy/ansible-role-nfs) | Ubuntu | 2 changed / 1 converged | none | no | 1 |
 | [nodejs](nodejs.md) | [`geerlingguy.nodejs`](https://github.com/geerlingguy/ansible-role-nodejs) | Ubuntu | exactly 1 | none | no | 1 |
@@ -248,9 +248,9 @@ The template role, and the one whose wave count is host-dependent.
   purge, the edition packages, `daemon.json`, an ExecStart drop-in, the service,
   the `docker_users` memberships; on RedHat also the test/nightly section edits
   and the RHEL 8 containerd block. Two checkpoints unioned into one handler.
-- **[java](java.md)** — the distribution's default OpenJDK and an optional
-  `JAVA_HOME` profile script. The cheapest end-to-end role: one barrier, one
-  request wave, no checkpoint.
+- **[java](java.md)** — the distribution's default OpenJDK (apt or dnf by
+family) and an optional `JAVA_HOME` profile script. The cheapest end-to-end
+role: one barrier, one request wave, no checkpoint.
 - **[memcached](memcached.md)** — the package, `/etc/memcached.conf`, the service,
   one restart handler. The checkpoint-only role: no facts at all.
 - **[nfs](nfs.md)** — the NFS packages, the export directories, `/etc/exports`,
