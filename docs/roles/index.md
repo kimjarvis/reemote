@@ -1,6 +1,6 @@
 # Roles
 
-reemote ships sixty-five configuration roles as **library code**. Each one is the
+reemote ships sixty-six configuration roles as **library code**. Each one is the
 migration of a published Ansible role — the same tasks, the same variables, the
 same handlers — expressed in the library's own wave/barrier model instead of a
 YAML play. A role is a factory under `reemote.roles` that takes a typed variables
@@ -31,7 +31,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The sixty-five roles group by what they configure. The [catalogue](#the-catalogue)
+The sixty-six roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -119,6 +119,7 @@ and outputs.
 | [hosts](hosts.md) | Hostname and hosts file — the rendered `/etc/hostname` and `/etc/hosts` (loopback, default-route, additional entries, the IPv6 block), each with its metadata companion |
 | [swap](swap.md) | Swap file — the `/etc/fstab` entry, the file built at the wanted size (`dd`, `0600`, `mkswap`), activated and deactivated around removals and resizes, and `vm.swappiness` in a sysctl drop-in |
 | [systemd](systemd.md) | systemd units — the load path, the rendered unit or drop-in file, the two reload handlers, each unit's running and enabled state, and the opt-in uninstall |
+| [nut_client](nut_client.md) | NUT client — the one `nut-client` package (apt, or dnf from EPEL), the `MONITOR` line in the family's `upsmon.conf` and `MODE=netclient` in its `nut.conf`, each a `files.transform` with its `0640` mode companion, the unit started and enabled, one restart handler |
 
 ### Security and certificates
 
@@ -214,6 +215,7 @@ and outputs.
 | [php_redis](php_redis.md) | [`geerlingguy.php-redis`](https://github.com/geerlingguy/ansible-role-php-redis) | Ubuntu, RedHat | 3 changed / 2 converged (both families — no repository wave to lose) | none | no | 1 |
 | [samba](samba.md) | [`geerlingguy.samba`](https://github.com/geerlingguy/ansible-role-samba) | Ubuntu, RedHat | `1` on every pass, both families — no barrier at all | none | no | 1 |
 | [munin_node](munin_node.md) | [`geerlingguy.munin-node`](https://github.com/geerlingguy/ansible-role-munin-node) | Ubuntu, RedHat | 2 changed / 1 converged (both families) | none | **yes** | 1 |
+| [nut_client](nut_client.md) | [`geerlingguy.nut_client`](https://github.com/geerlingguy/ansible-role-nut_client) | Ubuntu, RedHat | 2 fresh / 1 converged (both families) | none | no | 1 |
 
 ## Reading the columns
 
@@ -772,6 +774,21 @@ role: one barrier, one request wave, no checkpoint.
   wave. Two waves on a fresh host, one once converged, on both families; the
   package and service names are deliberately absent from the notifying set, as
   upstream's `notify`-less tasks had them.
+- **[nut_client](nut_client.md)** — the Network UPS Tools client: the one
+  `nut-client` package (`apt`, or `dnf` — EPEL assumed, not enabled), the
+  `MONITOR <ups>@<server> 1 <username> <password> <type>` line written into the
+  family's `upsmon.conf` (`/etc/nut` on Debian/Ubuntu, `/etc/ups` on EL) and
+  `MODE=netclient` into its `nut.conf`, each a `files.transform` with the
+  `files.file` companion for the `0640` the upstream task asserted, the unit
+  started and enabled, and one restart handler. The asymmetric-notification
+  role: upstream put a `notify` on `Change UPSMON configuration.` and on nothing
+  else, so `notifying_names` names the `upsmon.conf` pair alone and a
+  `MODE=none` → `MODE=netclient` change converges silently — six requests, one
+  checkpoint and no read of remote state, hence two waves on a fresh host and one
+  once converged, on both families. The companions carry the mode on their own:
+  where a transform does write, its spool-and-install command already ends in
+  `chmod 640`, so the paired `files.file` reports no change and only a
+  content-free mode drift notifies through it.
 
 ## Running one
 

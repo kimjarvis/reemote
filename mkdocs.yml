@@ -207,6 +207,7 @@ nav:
           - node_exporter: roles/node_exporter.md
           - nodejs: roles/nodejs.md
           - ntp: roles/ntp.md
+          - nut_client: roles/nut_client.md
           - packer: roles/packer.md
           - passenger: roles/passenger.md
           - php: roles/php.md

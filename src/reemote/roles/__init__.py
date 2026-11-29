@@ -97,6 +97,7 @@ from .nginx import NginxVars, nginx
 from .node_exporter import NodeExporterVars, node_exporter
 from .nodejs import NodejsVars, NpmGlobalPackage, nodejs
 from .ntp import NtpVars, ntp
+from .nut_client import NutClientVars, nut_client
 from .packer import PackerVars, packer
 from .passenger import PassengerVars, passenger
 from .php import PhpOutputs, PhpVars, php
@@ -186,6 +187,7 @@ __all__: list[str] = [
     "NodejsVars",
     "NpmGlobalPackage",
     "NtpVars",
+    "NutClientVars",
     "PackerVars",
     "PassengerVars",
     "PhpMemcachedVars",
@@ -257,6 +259,7 @@ __all__: list[str] = [
     "node_exporter",
     "nodejs",
     "ntp",
+    "nut_client",
     "packer",
     "passenger",
     "php",
