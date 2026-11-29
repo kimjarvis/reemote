@@ -82,8 +82,11 @@ a directory the login cannot traverse earns an elevated re-probe, so the block
 reads as already in place. Live convergence for the key pair landed with the
 #71 fix, not with a change to the role.
 
-Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's
-family guard is its body's opening ``if``, so such a host returns before its
+The role runs the identical stream on every Ubuntu and RedHat host -- its
+tasks are distribution-neutral, which is exactly the upstream role's platform
+list (EL, Fedora and Ubuntu) minus the Alpine branch it never had. Hosts
+outside those families emit nothing at all -- the role's family guard is its
+body's opening ``if``, so such a host returns before its
 first ``yield`` and appears in no wave.
 """
 

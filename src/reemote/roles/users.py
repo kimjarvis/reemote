@@ -4,8 +4,8 @@
 # """The users role (migrated from ``singleplatform-eng/users``, a fork of
 # ``geerlingguy.users``).
 #
-# Manages login accounts on an Ubuntu host exactly as the role's seven tasks
-# do: the ``groups_to_create`` groups (each with its optional gid), the
+# Manages login accounts on Ubuntu and RedHat hosts exactly as the role's seven
+# tasks do: the ``groups_to_create`` groups (each with its optional gid), the
 # per-user group for every user that names no primary group, the users
 # themselves (primary and secondary groups, shell, GECOS comment, uid, home,
 # home-directory creation, an optional password hash, an optional generated
@@ -16,10 +16,15 @@
 # ``defaults/main.yml``, bound from the inventory entry's ``users`` role
 # mapping by :func:`~reemote.rolevars.resolve_vars`.
 #
-# Target: hosts in the ``"Ubuntu"`` OS family. A host outside the family
-# returns before its first ``yield`` and emits no requests, no barriers and no
-# log lines at all. The role carries no ``include_vars`` dispatch and no OS
-# branches, so there is nothing to freeze beyond the guard.
+# Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` OS families
+# (:data:`TARGET_FAMILIES`). A host outside the families returns before its
+# first ``yield`` and emits no requests, no barriers and no log lines at all.
+# The role carries no ``include_vars`` dispatch and no OS branches -- its
+# ``group``/``user``/``authorized_key``/``blockinfile`` tasks are generic
+# modules, and the upstream meta names EL and Fedora beside Ubuntu -- so the
+# same stream runs on both families and there is nothing to freeze beyond the
+# guard. Alpine stays out on parity: the role declares no Alpine support and
+# ships no apk branch.
 #
 # The stream is **one request wave**, in the role's own task order -- groups,
 # per-user groups, users (each followed by its key pair), authorized keys,
@@ -92,10 +97,11 @@
 # * D7: ``ensure_home`` is tied to ``create_homedirs``: with
 #   ``createhome: no`` the role's task touches no home directory at all, and
 #   reemote's default would also converge an existing home's ownership.
-# * the family guard is the body's opening ``if``, not a ``when=`` on every
-#   request, and the role's implicit gates become pydantic validation: a
-#   blank username or group name raises ``ValidationError`` (a ``ValueError``)
-#   during ``resolve_vars``, before any host is contacted.
+# * the family guard is the body's opening ``if`` over :data:`TARGET_FAMILIES`,
+#   not a ``when=`` on every request, and the role's implicit gates become
+#   pydantic validation: a blank username or group name raises
+#   ``ValidationError`` (a ``ValueError``) during ``resolve_vars``, before any
+#   host is contacted.
 #
 # Known live limitation (a library gap, not a deviation from the role): a
 # real Ubuntu host's second pass used to fail. ``useradd -m`` writes the new
@@ -127,7 +133,13 @@ from ..modules.server import Users
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, fact
 
-# --- role constants (defaults/main.yml, Ubuntu path only) ---------------------
+# --- role constants (defaults/main.yml; the tasks are family-neutral) ---------
+
+#: The families the role runs on, mirroring the upstream role's support: its
+#: meta/main.yml platforms name EL, Fedora and Ubuntu, and every task uses a
+#: distribution-neutral module, so the stream is identical on both families.
+#: No Alpine branch exists upstream, so none exists here.
+TARGET_FAMILIES: tuple[str, ...] = ("Ubuntu", "RedHat")
 
 #: The marked-block fences of the profile transform. The Ansible task used
 #: blockinfile's default ``ANSIBLE MANAGED BLOCK`` marker; reemote's block
@@ -726,7 +738,7 @@ def remove_deleted(plan: UsersPlan) -> Deploy:
 
 
 def users(v: VarsSet[UsersVars]) -> Deploy:
-    """Ensure, key and profile the configured users on Ubuntu hosts.
+    """Ensure, key and profile the configured users on Ubuntu and RedHat hosts.
 
     Args:
         v: The role's resolved variables, one :class:`UsersVars` per host
@@ -740,7 +752,7 @@ def users(v: VarsSet[UsersVars]) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        if host.family not in TARGET_FAMILIES:
             return
 
         plan = users_plan(hv)

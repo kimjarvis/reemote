@@ -47,10 +47,23 @@ The role's tasks map onto reemote operations plus one barrier:
 | `gem: name=bundler user_install=false` (when `ruby_install_bundler`) | `gem.packages(("bundler",), user_install=False, sudo=True)`, gated by the `install_bundler` field | covered |
 | `gem: …` looped over `ruby_install_gems` with `become_user` | **one `gem.packages` request per item**, scope and privilege per `user_install` (D6/D7), behind the `FileExists`-for-`gem` barrier (D9) | recipe (D6/D7/D9) |
 | `include_tasks: install-from-source.yml` (default-false) | `install_from_source=True` raises at variable resolution; the sub-knobs are not fields (D8) | scoped out (D8) |
-| `include_tasks: setup-RedHat.yml` | off-target family — the guard returns before the first `yield` | scoped out |
+| `include_tasks: setup-RedHat.yml` | off-target family — the guard returns before the first `yield`. The branch's one task is a `yum:` over `vars/RedHat.yml`'s list, which leads with the `"Development Tools"` package **group**; reemote has group facts (`DnfGroups`) and `dnf.packages`, but no group operation, so the item has no idempotent mapping | scoped out, blocked (issue #83) |
 
-No library gap blocks this migration: the one gap the audit found — no `gem`
-module — shipped as issue #57. Zero new tickets.
+The Ubuntu migration itself needs no new library surface: the one gap the audit
+found — no `gem` module — shipped as issue #57, and zero tickets were filed for
+the tasks above.
+
+The RedHat family is the exception, and it is a real gap rather than a scoping
+choice: `dnf.packages` decides `changed` from the installed-packages fact, which
+never reports a group, so `"Development Tools"` cannot ride it (it would
+re-issue on every run and fail besides). Dropping the group would quietly cost
+the compiler toolchain every native-extension gem needs on EL, and an
+`act(Shell, "dnf group install …")` would be a workaround rather than a mapping,
+so the widening waits on [issue #83](https://github.com/kimjarvis/reemote/issues/83)
+— which proposes the `dnf.group` operation the existing group facts were added to
+serve. Everything else in `setup-RedHat.yml` (the eight plain package names,
+which include `rubygems`, so no separate rubygems request) maps directly once
+that operation exists.
 
 ## 2. Install
 
@@ -251,8 +264,11 @@ the RedHat host appears in neither tree: no record at all.
   packages, the `stat` marker, `get_url`, `unarchive`, `command:` make loop,
   the symlinks): a Phase 0 decision — the default path is the package install.
   Setting the flag fails at resolution rather than silently skipping (D8).
-* **RedHat / `setup-RedHat.yml`**: a Phase 0 single-OS decision — the target is
-  Ubuntu; off-family hosts emit nothing at all.
+* **RedHat / `setup-RedHat.yml`**: not migrated, and not for want of a guard —
+  the branch installs the `"Development Tools"` package group, and reemote has no
+  group operation (§1). The eight plain package names of `vars/RedHat.yml` are
+  ready to map the moment [issue #83](https://github.com/kimjarvis/reemote/issues/83)
+  lands; until then a non-Ubuntu host emits nothing at all.
 * **`ruby_install_gems_user`** as a knob: the login user *is* the run-as
   account for a user-scope install (D7); pointing gems at some other account's
   tree is what the `gem_home`/`gem_path` overrides on `gem.packages` are for.

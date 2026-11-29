@@ -30,6 +30,15 @@ the commands would have left behind -- ``dd``/``fallocate`` their file,
 ``swapon``/``swapoff`` the ``swap_enabled`` flag. The *answers* still come from
 ``shell_results`` through ``super()``, so an unseeded or unexpected command still
 raises: nothing about the role's own command sequence is faked.
+
+**Both target families share one stream.** The inventory carries an Ubuntu and a
+RedHat host on the *same* role-mapping object plus an Alpine host the guard is
+meant to silence. Upstream dispatches on no family at all -- no
+``vars/<family>.yml``, no ``include_vars``, only ``mount``/``stat``/``shell``/
+``file``/``command``/``sysctl`` tasks -- so the widening adds no branch: the two
+targets emit the identical wave sequence, request by request, and the pinned
+trees below show their lines interleaved rather than one host's block appended
+after the other's.
 """
 
 import re
@@ -152,7 +161,10 @@ def seed(
     swappiness: int | None = None,
     mode: int = 644,
 ) -> None:
-    """Pre-state: a stock Ubuntu machine with an fstab and nothing else.
+    """Pre-state: a stock Linux machine with an fstab and nothing else.
+
+    The same shape on either target family, because the role reads and writes
+    the same paths on both.
 
     ``existing_mb`` plants a swap file of that size at ``mode`` (the default
     ``644`` is the drift the permissions request exists to converge);
@@ -188,33 +200,44 @@ def seed(
 
 
 def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
-    """A two-host inventory: one Ubuntu target, one RedHat host to be skipped.
+    """A three-host inventory: Ubuntu and RedHat targets, one Alpine host to skip.
 
     The role variables ride on the entry's ``roles`` mapping under ``"swap"``,
     written with the model's bare field names, which is what
     ``resolve_vars(SwapVars, "swap", inventory)`` binds, so a test changes a
-    variable exactly the way an operator does. The base entry exercises the
-    role's default: ``state: present`` at 512 MB.
+    variable exactly the way an operator does. The *same* mapping object is given
+    to all three hosts, so a silent off-target host proves the family guard
+    rather than an absent configuration -- and both targets take the same site,
+    which is the point: the role has no per-family table to diverge on. The base
+    entry exercises the role's default: ``state: present`` at 512 MB.
     """
-    entry: dict[str, Any] = {
-        "host": "ubuntu",
-        "family": "Ubuntu",
-        "connection": {
-            "address": "192.0.2.10",
-            "username": "supervisor",
-            "key_path": "~/.ssh/id_ed25519",
-        },
-        "group": "ubuntu",
-        "roles": {"swap": {}},
-    }
-    entry["roles"]["swap"].update(overrides)
+    mapping: dict[str, Any] = {}
+    mapping.update(overrides)
     return [
-        entry,
+        {
+            "host": "ubuntu",
+            "family": "Ubuntu",
+            "connection": {
+                "address": "192.0.2.10",
+                "username": "supervisor",
+                "key_path": "~/.ssh/id_ed25519",
+            },
+            "group": "ubuntu",
+            "roles": {"swap": mapping},
+        },
         {
             "host": "web1",
             "family": "RedHat",
             "connection": {"address": "192.0.2.11", "username": "admin"},
             "group": "centos",
+            "roles": {"swap": mapping},
+        },
+        {
+            "host": "alpine",
+            "family": "Alpine",
+            "connection": {"address": "192.0.2.12", "username": "alpine"},
+            "group": "alpine",
+            "roles": {"swap": mapping},
         },
     ]
 
@@ -224,17 +247,34 @@ def make_hosts(
 ) -> dict[str, SwapSimulatedHost]:
     """Materialize the inventory into persistent simulated hosts, seeded target.
 
-    Only the Ubuntu entry is seeded, so the RedHat host keeps its stock empty
-    stores and an accidental request on it is caught by the untouched-store
-    assertions.
+    Both target-family entries are seeded from the same state, so the two
+    families' streams are comparable line for line; the Alpine host keeps its
+    stock empty stores and an accidental request on it is caught by the
+    untouched-store assertions.
     """
     hosts: dict[str, SwapSimulatedHost] = {}
     for entry in inventory:
         host = SwapSimulatedHost.from_inventory(entry)
-        if entry.get("family") == "Ubuntu":
+        if entry.get("family") in ("Ubuntu", "RedHat"):
             seed(host, **state)
         hosts[host.name] = host
     return hosts
+
+
+def seed_shells(host: SwapSimulatedHost, path: str = SWAP_PATH) -> None:
+    """Replace one host's four command answers with the ones for *path*.
+
+    Needed by the tests that move :attr:`SwapVars.file_path` or override
+    :attr:`SwapVars.create_command`: an unseeded shell raises
+    :class:`~tests.simulated_host.UnseededShellResult`, and both targets run the
+    same commands, so both need the same answers.
+    """
+    host.shell_results = {
+        f"sudo {dd_command(path, SIZE_MB)}": dict(OK),
+        f"sudo mkswap {path}": dict(OK),
+        f"sudo swapon {path}": dict(OK),
+        f"sudo swapoff {path}": dict(OK),
+    }
 
 
 async def run_role(
@@ -349,11 +389,12 @@ async def test_first_pass_builds_and_activates_the_swap_file():
     assert host.swap_enabled is True
     assert host.ran_shells == [DD_SHELL, MKSWAP_SHELL, SWAPON_SHELL]
     assert names(report) == FRESH_NAMES
-    assert [entry.name for entry in changed_entries(report)] == [
-        FSTAB_NAME,
-        MODE_NAME,
-        DIR_NAME,
-        SWAPPINESS_NAME,
+    # Both target families run the identical stream, so the merged log
+    # interleaves ubuntu and web1 request by request.
+    assert [(entry.host, entry.name) for entry in changed_entries(report)] == [
+        (host, name)
+        for name in [FSTAB_NAME, MODE_NAME, DIR_NAME, SWAPPINESS_NAME]
+        for host in ("ubuntu", "web1")
     ]
     # The disable branch's removal is present but a no-op: nothing was there.
     assert not entry_named(report, REMOVE_NAME).changed
@@ -434,24 +475,28 @@ async def test_existing_correctly_sized_file_is_never_touched():
 
     The file is there at the wanted size and mode, the fstab line and the
     sysctl row are already written: this is the converged state reached without
-    the role having built anything.
+    the role having built anything -- on either target family.
     """
     inventory = make_inventory()
     hosts = make_hosts(inventory, existing_mb=SIZE_MB, swappiness=60)
-    host = hosts["ubuntu"]
-    host.file_stats[SWAP_PATH]["mode"] = 600
-    host.remote_files["/etc/fstab"] = (BASE_FSTAB + "/swapfile none swap sw 0 0\n").encode()
-    host.directory_stats[SYSCTL_DIR] = {
-        "user": "root",
-        "group": "root",
-        "mode": 755,
-    }
-    host.remote_files[SYSCTL_PATH] = b"vm.swappiness = 60\n"
-    host.existing_files.add(SYSCTL_PATH)
+    for name in ("ubuntu", "web1"):
+        host = hosts[name]
+        host.file_stats[SWAP_PATH]["mode"] = 600
+        host.remote_files["/etc/fstab"] = (
+            BASE_FSTAB + "/swapfile none swap sw 0 0\n"
+        ).encode()
+        host.directory_stats[SYSCTL_DIR] = {
+            "user": "root",
+            "group": "root",
+            "mode": 755,
+        }
+        host.remote_files[SYSCTL_PATH] = b"vm.swappiness = 60\n"
+        host.existing_files.add(SYSCTL_PATH)
 
     report = await run_role(inventory, hosts)
     assert changed_entries(report) == []
-    assert host.ran_shells == []
+    assert hosts["ubuntu"].ran_shells == []
+    assert hosts["web1"].ran_shells == []
 
 
 # --- the resize path -----------------------------------------------------------
@@ -517,7 +562,11 @@ async def test_swapoff_is_skipped_when_no_swap_is_active():
         "ActionRequest",
         "ActionRequest",
     ]
-    assert [entry.name for entry in changed_entries(report)] == FRESH_NAMES
+    assert [(entry.host, entry.name) for entry in changed_entries(report)] == [
+        (host, name)
+        for name in FRESH_NAMES
+        for host in ("ubuntu", "web1")
+    ]
     assert host.file_stats[SWAP_PATH]["size"] == SIZE_MB * BYTES_PER_MB
 
 
@@ -606,7 +655,8 @@ async def test_custom_create_command_runs_verbatim():
     inventory = make_inventory(create_command="fallocate -l 512M /swapfile")
     hosts = make_hosts(inventory)
     host = hosts["ubuntu"]
-    host.shell_results[FALLOCATE_SHELL] = dict(OK)
+    for name in ("ubuntu", "web1"):
+        hosts[name].shell_results[FALLOCATE_SHELL] = dict(OK)
 
     await run_role(inventory, hosts)
     assert host.ran_shells[0] == FALLOCATE_SHELL
@@ -625,6 +675,7 @@ async def test_swappiness_variable_reaches_both_halves():
 
     assert request_kwargs(report, SWAPPINESS_NAME)["value"] == 10
     assert hosts["ubuntu"].sysctls[SWAPPINESS_KEY] == 10
+    assert hosts["web1"].sysctls[SWAPPINESS_KEY] == 10
 
 
 async def test_sysctl_file_variable_moves_the_drop_in():
@@ -645,37 +696,61 @@ async def test_file_path_variable_moves_every_read_and_request():
     hosts = make_hosts(inventory)
     host = hosts["ubuntu"]
     path = "/var/swap-custom"
-    host.shell_results = {
-        f"sudo {dd_command(path, SIZE_MB)}": dict(OK),
-        f"sudo mkswap {path}": dict(OK),
-        f"sudo swapon {path}": dict(OK),
-        f"sudo swapoff {path}": dict(OK),
-    }
+    for name in ("ubuntu", "web1"):
+        seed_shells(hosts[name], path)
     report = await run_role(inventory, hosts)
 
     assert request_kwargs(report, FSTAB_NAME)["device"] == path
     assert request_kwargs(report, MODE_NAME)["path"] == path
     assert f"{path} none swap sw 0 0" in fstab_text(host)
     assert host.file_stats[path]["mode"] == 600
+    # The one variable moves every read and request on either family alike.
+    assert hosts["web1"].file_stats[path]["mode"] == 600
+    assert SWAP_PATH not in hosts["web1"].file_stats
 
 
 # --- the family guard ----------------------------------------------------------
 
 
-async def test_non_ubuntu_host_emits_nothing():
-    """The family guard is the body's opening ``if``, not a ``when`` on each op.
+async def test_redhat_host_runs_the_same_stream():
+    """The widening's claim: ``web1``'s stream is ``ubuntu``'s, line for line.
 
-    A host outside the ``"Ubuntu"`` family returns before it yields anything, so
-    it records no request and no barrier (D1) -- even though the upstream role
-    itself is family-agnostic.
+    Nothing in the role branches on the family -- upstream has no
+    ``vars/<family>.yml`` to dispatch and its CI runs the same play on
+    ``rockylinux10`` -- so the RedHat host takes the same five waves, the same
+    four commands and the same converged stores as the Ubuntu one (D1).
     """
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
 
-    skipped = hosts["web1"]
-    assert host_records(report, "web1") == []
-    assert [e for e in report.merged().log if e.host == "web1"] == []
+    assert names(report, "web1") == names(report)
+    assert waves(report, "web1") == waves(report) == [0, 1, 2, 3, 4]
+    assert barrier_names(report, "web1") == barrier_names(report)
+    web1 = hosts["web1"]
+    assert web1.ran_shells == [DD_SHELL, MKSWAP_SHELL, SWAPON_SHELL]
+    assert web1.file_stats[SWAP_PATH]["mode"] == 600
+    assert web1.file_stats[SWAP_PATH]["size"] == SIZE_MB * BYTES_PER_MB
+    assert web1.swap_enabled is True
+    assert "/swapfile none swap sw 0 0" in fstab_text(web1)
+    assert web1.sysctls[SWAPPINESS_KEY] == 60
+
+
+async def test_off_target_alpine_host_is_never_touched():
+    """The family guard is the body's opening ``if``, not a ``when`` on each op.
+
+    A host outside :data:`~reemote.roles.swap.TARGET_FAMILIES` returns before it
+    yields anything, so it records no request and no barrier (D1) -- even though
+    the upstream role itself is family-agnostic and the entry carries the same
+    ``swap`` mapping as the two targets.
+    """
+    inventory = make_inventory()
+    hosts = make_hosts(inventory)
+    report = await run_role(inventory, hosts)
+
+    skipped = hosts["alpine"]
+    assert host_records(report, "alpine") == []
+    assert [e for e in report.merged().log if e.host == "alpine"] == []
     assert skipped.file_stats == {}
     assert skipped.swap_enabled is False
     assert skipped.ran_shells == []
@@ -801,8 +876,11 @@ def test_inventory_binds_the_prefixed_variables():
     v = resolve_vars(SwapVars, "swap", make_inventory(state="absent"))
 
     assert v["ubuntu"].state == "absent"
-    # The other role's host keeps the defaults: no swap keys, nothing bound.
-    assert v["web1"] == SwapVars()
+    # All three entries share the one mapping, so every host binds the same site:
+    # it is the family guard, not an absent configuration, that keeps the Alpine
+    # host silent (the off-target test above).
+    assert v["web1"].state == "absent"
+    assert v["alpine"].state == "absent"
 
 
 # --- the pure helpers ----------------------------------------------------------
@@ -833,28 +911,49 @@ def test_existing_size_mb_is_the_two_set_fact_tasks():
 # snapshot`` prints the diff against them). A fresh host is the five-wave case:
 # the fstab write closed by the stat barrier, then each build command closing its
 # own wave. The command lines are the barriers' ``$`` lines, rendered with the
-# bare ``sudo`` prefix the passwordless inventory produces.
+# bare ``sudo`` prefix the passwordless inventory produces. Both targets appear in
+# every wave -- ubuntu and web1 line up request by request, and the Alpine host
+# appears nowhere.
 FIRST_PASS_TREE = """(root)
   wave 0
     ubuntu: Manage swap file entry in fstab. [changed: /swapfile entry will be written to /etc/fstab]
         $ scp <fstab file> -> /tmp/reemote-server-fstab-451675132d5b96cc/fstab
         $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-server-fstab-451675132d5b96cc/fstab /etc/fstab && chmod 0644 /etc/fstab && rm -rf /tmp/reemote-server-fstab-451675132d5b96cc'
+    web1: Manage swap file entry in fstab. [changed: /swapfile entry will be written to /etc/fstab]
+        $ scp <fstab file> -> /tmp/reemote-server-fstab-451675132d5b96cc/fstab
+        $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-server-fstab-451675132d5b96cc/fstab /etc/fstab && chmod 0644 /etc/fstab && rm -rf /tmp/reemote-server-fstab-451675132d5b96cc'
+    barrier: Check if swap file exists → None
     barrier: Check if swap file exists → None
   wave 1
     ubuntu: Ensure swap file doesn't exist (if configured). [no change: file /swapfile does not exist]
+    web1: Ensure swap file doesn't exist (if configured). [no change: file /swapfile does not exist]
+    barrier: Ensure swap file exists. → {'exit_status': 0, 'stdout': '', 'stderr': ''}
     barrier: Ensure swap file exists. → {'exit_status': 0, 'stdout': '', 'stderr': ''}
   wave 2
     ubuntu: Set permissions on swap file. [changed: mode 644 differs, will chmod 600]
         $ sudo chmod 600 /swapfile
+    web1: Set permissions on swap file. [changed: mode 644 differs, will chmod 600]
+        $ sudo chmod 600 /swapfile
+    barrier: Make swap file if necessary. → {'exit_status': 0, 'stdout': '', 'stderr': ''}
     barrier: Make swap file if necessary. → {'exit_status': 0, 'stdout': '', 'stderr': ''}
   wave 3
+    barrier: Run swapon on the swap file. → {'exit_status': 0, 'stdout': '', 'stderr': ''}
     barrier: Run swapon on the swap file. → {'exit_status': 0, 'stdout': '', 'stderr': ''}
   wave 4
     ubuntu: Ensure sysctl config directory exists. [changed: /etc/sysctl.d missing, will create]
         $ sudo mkdir -p /etc/sysctl.d
         $ sudo chmod 755 /etc/sysctl.d
         $ sudo chown root:root /etc/sysctl.d
+    web1: Ensure sysctl config directory exists. [changed: /etc/sysctl.d missing, will create]
+        $ sudo mkdir -p /etc/sysctl.d
+        $ sudo chmod 755 /etc/sysctl.d
+        $ sudo chown root:root /etc/sysctl.d
     ubuntu: Set swappiness.          [changed: vm.swappiness not set to 60 at runtime, will apply; /etc/sysctl.d/90-swap.conf missing or differs for vm.swappiness, will write]
+        $ sudo sysctl -w vm.swappiness=60
+        $ scp <sysctl conf> -> /tmp/reemote-sysctl-4e728f06e70ce371/sysctl.conf
+        $ sudo sh -c 'mkdir -p /etc/sysctl.d && cp /tmp/reemote-sysctl-4e728f06e70ce371/sysctl.conf /etc/sysctl.d/90-swap.conf && chmod 0644 /etc/sysctl.d/90-swap.conf && rm -rf /tmp/reemote-sysctl-4e728f06e70ce371'
+        $ sudo sysctl -p /etc/sysctl.d/90-swap.conf
+    web1: Set swappiness.          [changed: vm.swappiness not set to 60 at runtime, will apply; /etc/sysctl.d/90-swap.conf missing or differs for vm.swappiness, will write]
         $ sudo sysctl -w vm.swappiness=60
         $ scp <sysctl conf> -> /tmp/reemote-sysctl-4e728f06e70ce371/sysctl.conf
         $ sudo sh -c 'mkdir -p /etc/sysctl.d && cp /tmp/reemote-sysctl-4e728f06e70ce371/sysctl.conf /etc/sysctl.d/90-swap.conf && chmod 0644 /etc/sysctl.d/90-swap.conf && rm -rf /tmp/reemote-sysctl-4e728f06e70ce371'
@@ -863,15 +962,22 @@ FIRST_PASS_TREE = """(root)
 CONVERGED_TREE = """(root)
   wave 0
     ubuntu: Manage swap file entry in fstab. [no change: /swapfile entry already present in /etc/fstab]
+    web1: Manage swap file entry in fstab. [no change: /swapfile entry already present in /etc/fstab]
+    barrier: Check if swap file exists → {'user': 'root', 'group': 'root', 'mode': 600, 'size': 536870912}
     barrier: Check if swap file exists → {'user': 'root', 'group': 'root', 'mode': 600, 'size': 536870912}
   wave 1
     ubuntu: Set permissions on swap file. [no change: file /swapfile already exists]
+    web1: Set permissions on swap file. [no change: file /swapfile already exists]
     ubuntu: Ensure sysctl config directory exists. [no change: directory /etc/sysctl.d already exists]
-    ubuntu: Set swappiness.          [no change: vm.swappiness already set to 60 at runtime; /etc/sysctl.d/90-swap.conf already up to date for vm.swappiness]"""
+    web1: Ensure sysctl config directory exists. [no change: directory /etc/sysctl.d already exists]
+    ubuntu: Set swappiness.          [no change: vm.swappiness already set to 60 at runtime; /etc/sysctl.d/90-swap.conf already up to date for vm.swappiness]
+    web1: Set swappiness.          [no change: vm.swappiness already set to 60 at runtime; /etc/sysctl.d/90-swap.conf already up to date for vm.swappiness]"""
 
 DRY_PREVIEW_TREE = """(root)
   wave 0
     ubuntu: Manage swap file entry in fstab. [changed: /swapfile entry will be written to /etc/fstab]
+    web1: Manage swap file entry in fstab. [changed: /swapfile entry will be written to /etc/fstab]
+    barrier: Check if swap file exists → unknown until run
     barrier: Check if swap file exists → unknown until run"""
 
 

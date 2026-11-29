@@ -59,7 +59,7 @@ and outputs.
 | --- | --- |
 | [memcached](memcached.md) | memcached — the package (apt or dnf), the family's config file, the service, one restart handler |
 | [redis](redis.md) | Redis — the setgid `/etc/redis` directory, the rendered `redis.conf`, the package, the service, one restart handler |
-| [varnish](varnish.md) | Varnish Cache — the packagecloud key and deb822 repository derived from `varnish_version`, the package, the rendered sysvinit fragment and systemd unit override, the default VCL and admin secret, and one restart handler with the daemon reload folded into it |
+| [varnish](varnish.md) | Varnish Cache — the packagecloud repository derived from `varnish_version` (the URL-signed deb822 `.sources` file on Ubuntu, `/etc/yum.repos.d/varnishcache_<repo>.repo` plus a change-gated `makecache` on RedHat), the package, the rendered sysvinit fragment — `/etc/default/varnish` or `/etc/sysconfig/varnish` — and systemd unit override, the default VCL and admin secret, and one restart handler with the daemon reload folded into it |
 | [nfs](nfs.md) | NFS — the packages, the export directories, `/etc/exports`, the gated service and an `exportfs -ra` command handler |
 | [glusterfs](glusterfs.md) | GlusterFS — the optional Gluster PPA with its reinstall split, the server/client packages and the `glusterd` unit started and enabled |
 | [minio](minio.md) | MinIO — the service user and directories, the unpacked `minio`/`mc` bundle, the rendered env and unit, the restart → port-wait handler chain, opt-in buckets, users and mirror units |
@@ -89,7 +89,7 @@ and outputs.
 | [repo_remi](repo_remi.md) | Remi — imports the vendor key and installs the release RPM; `[remi]` ships disabled for per-transaction `--enablerepo=remi` use, while the RPM itself leaves `[remi-modular]` and `[remi-safe]` enabled |
 | [docker](docker.md) | Docker CE — the vendor repository with its signing key (the apt URL-signed keyring, or the `dnf.key` and `.repo` download behind the RedHat `FileExists` guard), the edition packages, `daemon.json`, the service, the `docker_users` memberships |
 | [datadog](datadog.md) | Datadog agent — the signing keys and repository, the package, `/etc/datadog-agent`, `conf.d` checks, two restart handlers |
-| [zabbix_agent](zabbix_agent.md) | Zabbix agent — the vendor keyring and repository lines with their stale-source purge, the agent packages, the rendered `zabbix_agentd.conf`, the service, one restart handler |
+| [zabbix_agent](zabbix_agent.md) | Zabbix agent — the vendor keyring and repository lines with their stale-source purge (apt), or the two `/etc/yum.repos.d` files and their change-gated clean (dnf), the agent packages, the SELinux gate, the rendered `zabbix_agentd.conf`, the service, one restart handler |
 | [kibana](kibana.md) | Kibana — the Elasticsearch signing key and Elastic repository (apt or yum), the `kibana` package, the service, the rendered `kibana.yml`, one restart handler |
 | [elasticsearch](elasticsearch.md) | Elasticsearch — the dependencies, the Elastic signing key and repository (apt, or the rpm keyring and `dnf.repo` on RedHat), the `elasticsearch` package, the rendered config and version-appropriate heap file, the service and port wait, one restart handler |
 | [logstash](logstash.md) | Logstash — the dependencies, the Elastic signing key and repository (apt, or the rpm keyring and `dnf.repo` on RedHat), the `logstash` package, the Debian-only adm-group user, the rendered beats/syslog/output and filter config files, the optional SSL key pair, the plugin `list`/`install` command pair, the service and one restart handler |
@@ -110,7 +110,7 @@ and outputs.
 
 | Role | Purpose |
 | --- | --- |
-| [security](security.md) | SSH and host hardening — the `sshd_config` directives and access lists, the sudoers loops, Fail2Ban and unattended-upgrades |
+| [security](security.md) | SSH and host hardening — the `sshd_config` directives and access lists, the sudoers loops, Fail2Ban (from EPEL on RedHat) and the family's automatic-update path: unattended-upgrades, or `dnf-automatic` with its `automatic.conf` edits and timers |
 | [ssh_chroot_jail](ssh_chroot_jail.md) | SSH chroot jail — the nine jail directories, the four device nodes behind a `DirectoryEntries` gate and one `mknod` act, the tmpfiles config, the `l2chroot` script, the 33 binaries and their shared libraries, the jailed group and accounts, the fenced `Match group` block, and one restart handler |
 | [clamav](clamav.md) | ClamAV — the family's packages (apt trio or dnf quartet), the install-gated `freshclam` run, the daemon-config edits, both units, RedHat's `clamd-freshclam.service` unit with its gated reload, and one restart handler |
 | [firewall](firewall.md) | iptables firewall — the once-per-machine flush gate, the rendered `/etc/firewall.bash` script and its unit, service state, one restart handler |
@@ -140,7 +140,7 @@ and outputs.
 | [php_versions](php_versions.md) | [`geerlingguy.php-versions`](https://github.com/geerlingguy/ansible-role-php-versions) | Ubuntu | 3 fresh / 2 converged | `PhpVersionsOutputs(version, packages, conf_paths, …)` | no | 1 |
 | [php_xdebug](php_xdebug.md) | [`geerlingguy.php-xdebug`](https://github.com/geerlingguy/ansible-role-php-xdebug) | Ubuntu (php's guard) | 15 fresh / 13 converged | none | no | 1 |
 | [nginx](nginx.md) | [`geerlingguy.nginx`](https://github.com/geerlingguy/ansible-role-nginx) | Ubuntu | 4 fresh / 3 converged | none | **yes** | 1 |
-| [postgresql](postgresql.md) | [`geerlingguy.postgresql`](https://github.com/geerlingguy/ansible-role-postgresql) | RedHat | pass A 7 (6 converged), pass B 2 | none | **yes** | **2** |
+| [postgresql](postgresql.md) | [`geerlingguy.postgresql`](https://github.com/geerlingguy/ansible-role-postgresql) | Ubuntu, RedHat | pass A 7 fresh / 6 converged (both families), pass B 2 | none | **yes** | **2** |
 | [datadog](datadog.md) | [`datadog.datadog`](https://github.com/DataDog/ansible-datadog) 5.6.0 | Ubuntu | up to 10 | none | **yes** | 1 |
 | [composer](composer.md) | [`geerlingguy.composer`](https://github.com/geerlingguy/ansible-role-composer) | Ubuntu | 5 + 2P fresh / 3 + P converged | none | no | 1 |
 | [drush](drush.md) | [`geerlingguy.drush`](https://github.com/geerlingguy/ansible-role-drush) | Ubuntu, RedHat | exactly 3 | none | no | 1 |
@@ -152,18 +152,18 @@ and outputs.
 | [nodejs](nodejs.md) | [`geerlingguy.nodejs`](https://github.com/geerlingguy/ansible-role-nodejs) | Ubuntu | exactly 1 | none | no | 1 |
 | [pip](pip.md) | [`geerlingguy.pip`](https://github.com/geerlingguy/ansible-role-pip) | Ubuntu | 2 | none | no | 1 |
 | [git](git.md) | [`geerlingguy.git`](https://github.com/geerlingguy/ansible-role-git) | Ubuntu, RedHat | 1 | none | no | 1 |
-| [security](security.md) | [`geerlingguy.security`](https://github.com/geerlingguy/ansible-role-security) | Ubuntu | 2 changed / 1 converged | none | no | 1 |
+| [security](security.md) | [`geerlingguy.security`](https://github.com/geerlingguy/ansible-role-security) | Ubuntu, RedHat | 2 changed / 1 converged (both families) | none | no | 1 |
 | [certbot](certbot.md) | [`geerlingguy.certbot`](https://github.com/geerlingguy/ansible-role-certbot) | Ubuntu, RedHat | `2 + 2C` (`C` certs; Fedora too), `3 + 2C` Rocky/Alma; 2–3 install-only | none | no | 1 |
-| [redis](redis.md) | [`geerlingguy.redis`](https://github.com/geerlingguy/ansible-role-redis) | Ubuntu | 2 changed / 1 converged | none | **yes** | 1 |
-| [users](users.md) | [`singleplatform-eng/ansible-users`](https://github.com/singleplatform-eng/ansible-users) | Ubuntu | exactly 1 (`2` under the `on_create` gate) | none | no | 1 |
+| [redis](redis.md) | [`geerlingguy.redis`](https://github.com/geerlingguy/ansible-role-redis) | Ubuntu, RedHat | 2 changed / 1 converged (both families) | none | **yes** | 1 |
+| [users](users.md) | [`singleplatform-eng/ansible-users`](https://github.com/singleplatform-eng/ansible-users) | Ubuntu, RedHat | exactly 1 (`2` under the `on_create` gate) | none | no | 1 |
 | [hosts](hosts.md) | [`ajsalminen/ansible-role-hosts`](https://github.com/ajsalminen/ansible-role-hosts) | Ubuntu, RedHat, Alpine | 2 (1 with a content override) | none | no | 1 |
 | [kubectl](kubectl.md) | [`andrewrothstein.kubectl`](https://github.com/andrewrothstein/ansible-kubectl) | Ubuntu, RedHat, Alpine | exactly 2 | none | no | 1 |
 | [helm](helm.md) | [`geerlingguy.helm`](https://github.com/geerlingguy/ansible-role-helm) | Ubuntu, RedHat | 2 fresh / 2 converged (3 with a stale binary) | none | no | 1 |
-| [systemd](systemd.md) | [`0x0I/systemd`](https://github.com/0x0I/ansible-role-systemd) | Ubuntu | 2 (3 with a per-user unit) | none | **yes** | 1 |
+| [systemd](systemd.md) | [`0x0I/systemd`](https://github.com/0x0I/ansible-role-systemd) | Ubuntu, RedHat | 2 (3 with a per-user unit) | none | **yes** | 1 |
 | [glusterfs](glusterfs.md) | [`geerlingguy.glusterfs`](https://github.com/geerlingguy/ansible-role-glusterfs) | Ubuntu | 2 fresh / 2 converged | none | no | 1 |
 | [firewall](firewall.md) | [`geerlingguy.firewall`](https://github.com/geerlingguy/ansible-role-firewall) | Ubuntu, RedHat | 4 first run / 2 converged (both families) | none | **yes** | 1 |
-| [zabbix_agent](zabbix_agent.md) | [`dj-wasabi/ansible-zabbix-agent`](https://github.com/ansible-community/ansible-zabbix-agent) | Ubuntu | 5 fresh / 4 converged | none | **yes** | 1 |
-| [swap](swap.md) | [`geerlingguy.swap`](https://github.com/geerlingguy/ansible-role-swap) | Ubuntu | 5 fresh / 2 converged | none | no | 1 |
+| [zabbix_agent](zabbix_agent.md) | [`dj-wasabi/ansible-zabbix-agent`](https://github.com/ansible-community/ansible-zabbix-agent) | Ubuntu, RedHat | 5 fresh / 4 converged (both families — RedHat's gated `dnf.clean` wave substitutes for Ubuntu's `FindFiles` read) | none | **yes** | 1 |
+| [swap](swap.md) | [`geerlingguy.swap`](https://github.com/geerlingguy/ansible-role-swap) | Ubuntu, RedHat | 5 fresh / 2 converged (both families) | none | no | 1 |
 | [minio](minio.md) | [`wezhai/minio`](https://github.com/wezhai/minio) | Ubuntu | 8 changed / 8 converged on the full set (1 + handler + one per `mc` act + sync tail) | `MinioOutputs(service, install_dir, endpoint)` | **yes** | 1 |
 | [kibana](kibana.md) | [`geerlingguy.kibana`](https://github.com/geerlingguy/ansible-role-kibana) | Ubuntu, RedHat | 2 changed / 1 converged; RedHat 3 fresh / 2 converged | none | **yes** | 1 |
 | [repo_remi](repo_remi.md) | [`geerlingguy.repo-remi`](https://github.com/geerlingguy/ansible-role-repo-remi) | RedHat | 3–4 | none | no | 1 |
@@ -174,9 +174,9 @@ and outputs.
 | [apache_php_fpm](apache_php_fpm.md) | [`geerlingguy.apache-php-fpm`](https://github.com/geerlingguy/ansible-role-apache-php-fpm) | Ubuntu | 2 fresh / 1 converged | none | no | 1 |
 | [clamav](clamav.md) | [`geerlingguy.clamav`](https://github.com/geerlingguy/ansible-role-clamav) | Ubuntu, RedHat | 4 fresh / 2 converged; RedHat 5 fresh / 3 converged (4 when the packages are already installed) | none | no | 1 |
 | [mailhog](mailhog.md) | [`geerlingguy.mailhog`](https://github.com/geerlingguy/ansible-role-mailhog) | Ubuntu, RedHat | exactly 2 (both families) | none | no | 1 |
-| [supervisor](supervisor.md) | [`geerlingguy.supervisor`](https://github.com/geerlingguy/ansible-role-supervisor) | Ubuntu | 2 changed / 1 converged | none | **yes** | 1 |
+| [supervisor](supervisor.md) | [`geerlingguy.supervisor`](https://github.com/geerlingguy/ansible-role-supervisor) | Ubuntu, RedHat | 2 changed / 1 converged (both families) | none | **yes** | 1 |
 | [daemonize](daemonize.md) | [`geerlingguy.daemonize`](https://github.com/geerlingguy/ansible-role-daemonize) | Ubuntu | 2 fresh / 1 converged | none | no | 1 |
-| [varnish](varnish.md) | [`geerlingguy.varnish`](https://github.com/geerlingguy/ansible-role-varnish) | Ubuntu | 3 changed / 2 converged | none | **yes** | 1 |
+| [varnish](varnish.md) | [`geerlingguy.varnish`](https://github.com/geerlingguy/ansible-role-varnish) | Ubuntu, RedHat | 3 changed / 2 converged; RedHat 4 changed / 3 converged (the extra wave is the gated cache refresh) | none | **yes** | 1 |
 | [htpasswd](htpasswd.md) | [`geerlingguy.htpasswd`](https://github.com/geerlingguy/ansible-role-htpasswd) | Ubuntu, RedHat | `1 + P` (`P` credential paths, both families); 1 install-only | none | no | 1 |
 | [gitlab](gitlab.md) | [`geerlingguy.gitlab`](https://github.com/geerlingguy/ansible-role-gitlab) | Ubuntu, RedHat | 8 fresh / 4 converged (both families) | none | **yes** | 1 |
 | [php_mysql](php_mysql.md) | [`geerlingguy.php-mysql`](https://github.com/geerlingguy/ansible-role-php-mysql) | Ubuntu, RedHat | 3 changed / 2 converged (both families) | none | no | 1 |
@@ -240,9 +240,12 @@ The template role, and the one whose wave count is host-dependent.
 - **[nginx](nginx.md)** — the `dirmngr` prerequisite, the optional official PPA,
   the vhosts, a `nginx -t`-validated `nginx.conf`, service state, two handler
   channels. Three `changed_hosts` reads over two checkpoints.
-- **[postgresql](postgresql.md)** — packages, cluster init, `postgresql.conf` and
+- **[postgresql](postgresql.md)** — packages (`dnf` on RedHat, `apt` plus the
+  `locale_gen` loop on Ubuntu), cluster init, `postgresql.conf` and
   `pg_hba.conf`, the service, then users, databases and privileges. The only
-  two-pass role, and the only one that ships two factories on two host views.
+  two-pass role, and the only one that ships two factories on two host views — and
+  still the same seven fresh waves and six converged on either family, because the
+  locale loop rides the setup wave and its gated restart the `stat` one.
 - **[datadog](datadog.md)** — the agent's signing keys and repository, the
   package, `/etc/datadog-agent`, `conf.d` checks, custom checks, two restart
   handlers. The first `async def` factory: five keys fetched control-side.
@@ -285,10 +288,13 @@ role: one barrier, one request wave, no checkpoint.
   the corpus: zero barriers, one wave, one operation per host, so a dry pass
   plans the whole wave rather than parking.
 - **[security](security.md)** — the eight `sshd_config` hardening directives and
-  the two access lists, both sudoers loops, Fail2Ban and unattended-upgrades, then
-  `reload systemd`, `restart ssh` and `reload fail2ban`. The one-checkpoint, three
-  channel case: a single `changed_hosts` report read three times, and ten edits of
-  one file composing inside a single wave.
+  the two access lists, both sudoers loops, Fail2Ban (installed from EPEL on RedHat)
+  and the family's automatic-update path — `unattended-upgrades` with its two
+  `apt.conf.d` files on Ubuntu, `dnf-automatic` with its `automatic.conf` edits and
+  both timers on RedHat — then `reload systemd`, `restart ssh` (the `sshd` unit on
+  RedHat) and `reload fail2ban`. The one-checkpoint, three channel case: a single
+  `changed_hosts` report read three times, and ten edits of one file composing
+  inside a single wave.
 - **[certbot](certbot.md)** — the family's package install (the release-
   dispatched apt package, or dnf behind the `setup-RedHat.yml` pair — the
   `dnf-plugins-core` request closed by the `crb` enable act barrier), the
@@ -296,11 +302,12 @@ role: one barrier, one request wave, no checkpoint.
   webroot) and the renewal cron entry. The most barrier-dense role without a
   checkpoint: a `stat` gate and probe/create action gates per cert, all in one
   stream.
-- **[redis](redis.md)** — the setgid `/etc/redis` directory, the rendered
+- **[redis](redis.md)** — the family's `/etc/redis` directory mode, the rendered
   `/etc/redis/redis.conf`, the package, the service, one restart handler. The
-  Debian-ordering case: the config requests precede the package install inside
-  the single wave, because the install starts the daemon — and still the
-  checkpoint-only shape, no facts at all.
+  family-ordering case: on Ubuntu the config requests precede the package install
+  inside the single wave, because the install starts the daemon, while RedHat
+  installs first and configures after — and still the checkpoint-only shape, no
+  facts at all.
 - **[users](users.md)** — the groups, the accounts with their shells, homes and
   memberships, generated key pairs, authorized keys, profile blocks, and the
   deletions last. The pure request wave: every gate is vars-only, so the whole
@@ -355,19 +362,30 @@ role: one barrier, one request wave, no checkpoint.
   operations, and its `creates=` gate is a `fact` barrier feeding an `act` whose
   `Result` is data — the body checks the exit status and raises its own
   `CommandError`.
-- **[zabbix_agent](zabbix_agent.md)** — the vendor keyring and repository lines
-  with their stale-source purge, the agent packages and optional apt pin, the
-  SELinux gate, the rendered `zabbix_agentd.conf`, the TLS-PSK file, the service,
+- **[zabbix_agent](zabbix_agent.md)** — on Ubuntu, the vendor keyring and
+  repository lines with their stale-source purge; on RedHat, the two
+  `/etc/yum.repos.d` vendor files and the metadata clean they authorize, after the
+  role's own `set_fact` major-version overrides (Amazon, Fedora, XCP-ng). Then the
+  agent packages and optional apt pin, the SELinux permissive gate — and on RedHat
+  the policycoreutils pair, `selinux-policy-targeted` and the `zabbix_run_sudo`
+  boolean — the rendered `zabbix_agentd.conf`, the TLS-PSK file, the service,
   one restart handler. The second `async def` factory: the signing key is one
-  inventory-wide control-side fetch, and the frozen `sign_keys` table raises
-  loudly on a release it does not know.
+  inventory-wide control-side fetch (so a RedHat-only inventory downloads the apt
+  text it never installs, D19), and the frozen `sign_keys` table raises loudly on a
+  release it does not know. RedHat carries the checkpoint Ubuntu does not — not for
+  a handler but because `yum clean all` is gated on the repository task's own
+  `changed` flag (D15) — which is exactly the wave Ubuntu spends on its `find`, so
+  both families land on five fresh waves and four converged.
 - **[swap](swap.md)** — one swap file: the `/etc/fstab` entry keyed by the
   device, the file built at the wanted size at `0600` root:root, `mkswap`ed and
   `swapon`ed, `swapoff`ed before any removal or resize, plus `vm.swappiness`
   persisted and applied. The fact-fork role: one `fact(files.File)` read
   decides both include branches, and the four commands are `act` barriers the
   body fail-checks itself — on a converged host the whole command chain is not
-  merely idempotent, it is absent.
+  merely idempotent, it is absent. RedHat is a co-target rather than a branch:
+  upstream dispatches on no family at all and its CI runs the same play on
+  `rockylinux10`, so either family gives the same five fresh waves, the same two
+  converged and the same request names in the same order.
 - **[minio](minio.md)** — the service group/user, the five directories, the
   unpacked `minio`/`mc` bundle, the rendered `/etc/default/minio` and unit, the
   restart → console-port-wait handler chain, and the opt-in `mc` buckets,
@@ -422,7 +440,9 @@ role: one barrier, one request wave, no checkpoint.
   gem loop. The gem-loop twin of `pip`: one `fact(FileExists)` barrier, because
   the loop's `gem list` reads need the binary apt lands, and the item's
   `user_install` scope — not a run-as parameter — decides whether the
-  request elevates.
+  request elevates. Its RedHat branch is the one family parity this corpus could
+  not close: `vars/RedHat.yml` leads with the `"Development Tools"` package
+  group, and reemote ships group facts but no group operation (issue #83).
 - **[apache_php_fpm](apache_php_fpm.md)** — the two `mods-available` →
   `mods-enabled` proxy symlinks and the checkpoint-gated `restart apache`
   handler. The corpus's smallest role — upstream `tasks/main.yml` is one
@@ -453,7 +473,13 @@ role: one barrier, one request wave, no checkpoint.
   `enabled: true`, each behind its own `when:`, collapse into a single
   `systemd.service` request whose false gates are the `None` sentinels — and
   the handler keeps the upstream `when: supervisor_started` as a body-level
-  check, so a `started: false` host configures but never restarts.
+  check, so a `started: false` host configures but never restarts. Both target
+  families run the identical stream: upstream's `vars/Debian.yml` and
+  `vars/RedHat.yml` are byte-identical and every task is family-neutral
+  (`pip:`, the directories, the templates, `service:`), so widening costs no
+  dispatch and no extra barrier — only `vars/RedHat-7.yml` differs, and its two
+  `/usr/bin` paths are carried as overridable `bin_path`/`ctl_bin_path`
+  variables rather than a release read.
 - **[daemonize](daemonize.md)** — the `build-essential` toolchain the role's README
   names as a prerequisite, the release tarball extracted into the workspace behind
   Ansible's `creates:` gate, and — only on a host where the binary is not already
@@ -461,11 +487,15 @@ role: one barrier, one request wave, no checkpoint.
   no-checkpoint build case: one `fact(server.Which)` read is the role's
   `register` + `when: rc != 0`, so a host that already built the binary never
   emits the build wave — and there are no handlers for a checkpoint to feed.
-- **[varnish](varnish.md)** — the packagecloud dependencies, key and deb822
-  repository whose name and `Suites` come from `varnish_version` and the read
-  release codename, the `varnish` package plus an optional VMOD package, the four
-  rendered files (`/etc/default/varnish`, the `varnish.service` override, the
-  default VCL, the admin secret) each with its metadata companion, and the started
+- **[varnish](varnish.md)** — the packagecloud dependencies, key and repository
+  derived from `varnish_version` and the read release: a URL-signed deb822
+  `.sources` file on Ubuntu, or `/etc/yum.repos.d/varnishcache_<repo>.repo` on
+  RedHat, behind that family's `yum-utils` pair and `pygpgme` below EL8, followed
+  there by a metadata refresh gated on the repository task actually changing.
+  Then the `varnish` package plus an optional VMOD package, the four
+  rendered files (`/etc/default/varnish` or `/etc/sysconfig/varnish`, the
+  `varnish.service` override, the `varnish.params` environment file, the default
+  VCL, the admin secret) each with its metadata companion, and the started
   and enabled units. The one-checkpoint template role: upstream flushed both of
   its handlers at the end of the play, so one `checkpoint("configure done")` is the
   faithful notification read and the two handlers are **one**
@@ -473,6 +503,10 @@ role: one barrier, one request wave, no checkpoint.
   `reload systemd` from the unit task alone, so a host that reloads always
   restarts. The reload rides that keyword's state gate (issues #50 and #75), which
   fires for an override the unit has never loaded and not for a secret-only change.
+  RedHat runs a **second**, earlier checkpoint — not for a handler but because
+  `setup-RedHat.yml` gates its `yum -q makecache` on the repository task's own
+  `changed` flag, which only a closed wave can report (D9): four waves on a fresh
+  EL host, and no refresh at all once converged.
 - **[htpasswd](htpasswd.md)** — the family's Apache utilities
   (`apache2-utils` on Ubuntu, `httpd-tools` on RedHat) and `name:hash`
   entries in root-owned password files: one `fact(FileContents)` read per path,

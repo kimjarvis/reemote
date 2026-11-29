@@ -11,14 +11,28 @@
 # ``defaults/main.yml``, bound from the inventory entry's ``ruby`` role mapping
 # by :func:`~reemote.rolevars.resolve_vars`.
 #
-# Target: hosts in the ``"Ubuntu"`` OS family. A host outside the family returns
-# before its first ``yield`` and emits no requests, no barriers and no log lines
-# at all. The role's RedHat branch (``setup-RedHat.yml``) and its opt-in
-# build-from-source branch (``install-from-source.yml``, default-false
-# ``ruby_install_from_source``) are out of scope, so the OS dispatch collapses to
-# the body's opening family guard and the frozen Ubuntu constants below, and a
-# mapping that sets ``install_from_source`` is rejected before any host is
-# contacted.
+# Target: hosts in the ``"Ubuntu"`` family. A host outside it returns before its
+# first ``yield`` and emits no requests, no barriers and no log lines at all. The
+# opt-in build-from-source branch (``install-from-source.yml``, default-false
+# ``ruby_install_from_source``) is out of scope, so the ``include_vars`` dispatch
+# collapses to the body's opening family guard and the frozen Ubuntu constants
+# below, and a mapping that sets ``install_from_source`` is rejected before any
+# host is contacted.
+#
+# The role's RedHat branch is *not* migrated, and not for want of a guard:
+# ``vars/RedHat.yml``'s ``__ruby_packages`` leads with the ``"Development Tools"``
+# package group, installed through ``ansible.builtin.yum``. reemote ships the
+# group *facts* (:class:`~reemote.modules.dnf.DnfGroups`, added precisely so a
+# future group operation can skip what is already installed) but no group
+# operation, and :func:`~reemote.modules.dnf.packages` cannot stand in for one --
+# its presence read is the installed-packages fact, which never reports a group,
+# so a group name there would reinstall on every run and fail anyway. Dropping
+# the group would silently cost the compiler toolchain every native-extension
+# gem needs, and a raw ``act(Shell)`` would be a workaround rather than a
+# mapping. The family therefore waits on `issue #83
+# <https://github.com/kimjarvis/reemote/issues/83>`_; the rest of
+# ``setup-RedHat.yml`` (the eight plain package names) maps directly once that
+# operation exists.
 #
 # The stream is **one fact barrier and up to two request waves**. Wave 0 is the
 # provisioning: the two apt installs and the profile script. The barrier then

@@ -10,20 +10,32 @@ factory is ``async def`` -- it fetches the vendor signing key control-side
 before returning the deploy -- so the test stubs ``files._fetch_url_bytes``
 (the datadog precedent) and awaits the factory.
 
-The load-bearing assertion is unchanged: run the role, then run it *again*
-against the same persistent hosts, and the second pass reports no change
-anywhere and queues no restart handler. The converged tree has one wave fewer
--- the handler wave simply does not exist -- which is the checkpoint's
-notification read proving itself.
+The load-bearing assertions are the migration's shape claims, per family: run the
+role, then run it *again* against the same persistent hosts, and the second pass
+reports no change anywhere and queues no restart handler -- the converged tree has
+one wave fewer, the handler wave simply does not exist, which is the checkpoint's
+notification read proving itself. And each family carries its own reads in the
+same wave count: Ubuntu asks ``LsbRelease`` then ``FindFiles``, RedHat asks
+``LinuxDistribution`` then closes its repository wave with the checkpoint that
+authorizes the otherwise-stateless ``dnf.clean`` (D15), so a converged RedHat host
+emits no clean at all.
 
-Two simulation seams are bridged explicitly between the passes:
+Two simulation needs are worth naming. The vendor signing key is fetched
+control-side by the async factory, so the ``canned_fetch`` fixture stubs
+``files._fetch_url_bytes`` (the datadog precedent) and records the URLs, keeping
+the suite offline; and the ``find`` answer is recomputed from the simulated
+filesystem, so the second pass observes the first pass's purge and repository
+write. The one seam ``install_apt_key`` leaves behind is bridged in ``settle``:
+it records a stub ``AptKey`` whose fingerprint is derived from the content hash,
+so the realistic ``...A14FE591`` fingerprint the real keyring would carry is
+seeded by hand (issue #53's shape, the same bridge datadog documents).
 
-* ``install_apt_key`` records a stub ``AptKey`` whose fingerprint is derived
-  from the content hash, so the realistic ``...A14FE591`` fingerprint the real
-  keyring would carry is seeded by hand in ``settle`` (issue #53's shape; the
-  same bridge datadog documents);
-* the ``find`` answer is recomputed from the simulated filesystem, so the
-  second pass observes the first pass's purge and repository write.
+Both targets are seeded from their own family's pre-state -- a stock Ubuntu 20.04
+carrying a stale 4.2 source, and a Rocky 8 machine whose dnf and rpm stores are
+empty -- and the getenforce probe answers differently on each, so the SELinux
+gate is exercised from both sides. The tree snapshots are pinned from a real
+simulated run, with the two targets interleaved request by request; the Alpine
+host appears nowhere.
 """
 
 import fnmatch
@@ -39,11 +51,21 @@ from reemote.roles.zabbix_agent import (
     APT_PREFERENCES_DIR,
     CONF_PATH,
     GETENFORCE_PROBE,
+    POLICYCOREUTILS_EL8,
+    POLICYCOREUTILS_LEGACY,
     POLICYCOREUTILS_PACKAGE,
     REPO_KEYRING,
+    RUN_SUDO_BOOLEAN,
     SELINUX_DOMAIN,
+    SELINUX_POLICY_PACKAGE,
     SOURCES_DIR,
     SOURCES_PATTERN,
+    YUM_CLEAN_TASK,
+    distribution_keys,
+    distribution_major,
+    epel_packages,
+    redhat_major,
+    yum_repo_names,
 )
 from reemote.rolevars import RoleVarsError, resolve_vars
 from tests.simulated_host import SimulatedHost
@@ -88,6 +110,54 @@ HANDLER_NAME = "Restart zabbix-agent (handler)"
 
 REMOVE_NAME = f"Debian | Remove unecessary zabbix repository {STALE_LIST}"
 
+#: A current EL release, as ``LinuxDistribution`` answers it: Rocky's ``os-release``
+#: carries no ``VERSION_CODENAME``, which is why the RedHat path builds its base URL
+#: from ``major`` instead. ``ID`` and ``NAME`` are both spelled, because the role's
+#: ``set_fact`` overrides key off the distribution name.
+ROCKY_8: dict[str, Any] = {
+    "name": "Rocky",
+    "family": "RedHat",
+    "major": "8",
+    "minor": "10",
+    "release_meta": {
+        "ID": "rocky",
+        "NAME": "Rocky Linux",
+        "VERSION_ID": "8.10",
+    },
+}
+
+#: The two vendor files ``dnf.repo`` constructs, with the six keys the operation
+#: writes -- the ``priority: 1`` both upstream entries carry is issue #84's gap
+#: (D14), and ``repo_gpgcheck``/``includepkgs``/``proxy`` stay omitted because the
+#: role never sets them here.
+REPO_DIR = "/etc/yum.repos.d"
+ZABBIX_REPO_PATH = f"{REPO_DIR}/zabbix.repo"
+UNSUPPORTED_REPO_PATH = f"{REPO_DIR}/zabbix-non-supported.repo"
+EXPECTED_ZABBIX_REPO = (
+    "[zabbix]\n"
+    "name=Zabbix Official Repository - $basearch\n"
+    "baseurl=http://repo.zabbix.com/zabbix/4.4/rhel/8/$basearch/\n"
+    "enabled=1\n"
+    "gpgcheck=0\n"
+    "gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ZABBIX\n"
+)
+EXPECTED_UNSUPPORTED_REPO = (
+    "[zabbix-non-supported]\n"
+    "name=Zabbix Official Repository non-supported - $basearch\n"
+    "baseurl=http://repo.zabbix.com/non-supported/rhel/8/$basearch/\n"
+    "enabled=1\n"
+    "gpgcheck=0\n"
+    "gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ZABBIX\n"
+)
+
+#: The RedHat request names, taken from the module so a rename cannot drift here.
+REPO_NAMES = yum_repo_names()
+YUM_CLEAN_NAME = YUM_CLEAN_TASK
+
+#: The ``seboolean`` task, whose name the module does not export (D16).
+RUN_SUDO_TASK = "Allow zabbix to run sudo commands (SELinux)"
+RUN_SUDO_NAME = RUN_SUDO_BOOLEAN
+
 
 @pytest.fixture
 def canned_fetch(monkeypatch):
@@ -108,36 +178,46 @@ def canned_fetch(monkeypatch):
 
 
 def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
-    """A two-host inventory: one Ubuntu target, one CentOS host to be skipped.
+    """A three-host inventory: Ubuntu and RedHat targets, one Alpine host to skip.
 
-    The role variables ride the entry's ``roles`` mapping under
-    ``"zabbix_agent"``, written with the model's bare field names, so a test
-    changes a variable exactly the way an operator does.
+    The role variables ride the entries' ``roles`` mapping under
+    ``"zabbix_agent"``, written with the model's bare field names, and all three
+    entries share *one* mapping object: a test changes a variable the way an
+    operator editing a group-wide block would, the two target streams differ only
+    by family, and the silent Alpine host proves the guard rather than an absent
+    configuration.
     """
-    entry: dict[str, Any] = {
-        "host": "ubuntu",
-        "family": "Ubuntu",
-        "connection": {
-            "address": "192.0.2.10",
-            "username": "kjarvis",
-            "key_path": "~/.ssh/id_ed25519",
-        },
-        "group": "ubuntu",
-        "roles": {
-            "zabbix_agent": {
-                "server": "10.0.0.1",
-                "serveractive": "10.0.0.1",
-            },
-        },
+    mapping: dict[str, Any] = {
+        "server": "10.0.0.1",
+        "serveractive": "10.0.0.1",
     }
-    entry["roles"]["zabbix_agent"].update(overrides)
+    mapping.update(overrides)
+    roles = {"zabbix_agent": mapping}
     return [
-        entry,
+        {
+            "host": "ubuntu",
+            "family": "Ubuntu",
+            "connection": {
+                "address": "192.0.2.10",
+                "username": "kjarvis",
+                "key_path": "~/.ssh/id_ed25519",
+            },
+            "group": "ubuntu",
+            "roles": dict(roles),
+        },
         {
             "host": "web1",
             "family": "RedHat",
             "connection": {"address": "192.0.2.11", "username": "admin"},
             "group": "centos",
+            "roles": dict(roles),
+        },
+        {
+            "host": "db1",
+            "family": "Alpine",
+            "connection": {"address": "192.0.2.12", "username": "root"},
+            "group": "alpine",
+            "roles": dict(roles),
         },
     ]
 
@@ -155,7 +235,20 @@ def refresh_search_seams(host: SimulatedHost) -> None:
 
 
 def seed(host: SimulatedHost) -> None:
-    """Pre-state: a stock Ubuntu 20.04 with a stale 4.2 source and no agent.
+    """Pre-state: a stock machine of the host's own family, with no agent yet.
+
+    The two target families have nothing in common here -- apt stores against
+    dnf/rpm ones, ``LsbRelease`` against ``LinuxDistribution`` -- so neither
+    manager's store can settle the other family's request by accident.
+    """
+    if host.family == "RedHat":
+        seed_redhat(host)
+    else:
+        seed_ubuntu(host)
+
+
+def seed_ubuntu(host: SimulatedHost) -> None:
+    """A stock Ubuntu 20.04 with a stale 4.2 source and no agent.
 
     The getenforce probe is seeded as the *absent-binary* answer (exit 1): on
     Ubuntu SELinux is not enforcing, and a non-zero exit is data -- exactly the
@@ -168,6 +261,9 @@ def seed(host: SimulatedHost) -> None:
         "codename": "focal",
     }
     host.apt_packages = {}
+    host.rpm_packages = {}
+    host.packages = {}
+    host.repositories = []
     host.remote_files = {STALE_LIST: b"deb http://repo.zabbix.com/zabbix/4.2/ubuntu focal main\n"}
     host.existing_files = set(host.remote_files)
     host.file_stats = {
@@ -180,11 +276,36 @@ def seed(host: SimulatedHost) -> None:
     refresh_search_seams(host)
 
 
+def seed_redhat(host: SimulatedHost) -> None:
+    """A stock Rocky 8 with no vendor repository and no agent installed.
+
+    Both package stores start empty so the ``dnf.packages`` request is a genuine
+    install, and the ``.repo`` files are absent so both writes change on the first
+    pass -- which is what authorizes the metadata clean (D15). The probe answers
+    ``Enforcing``, the state a current EL host is in, so the permissive-domain
+    gate opens on the probe half alone (D9) and the sudo boolean's gate has its
+    input (D16).
+    """
+    host.linux_distribution = dict(ROCKY_8)
+    host.apt_packages = {}
+    host.rpm_packages = {}
+    host.packages = {}
+    host.repositories = []
+    host.remote_files = {}
+    host.existing_files = set()
+    host.file_stats = {}
+    host.shell_results = {
+        GETENFORCE_SHELL: {"exit_status": 0, "stdout": "Enforcing\n", "stderr": ""},
+    }
+
+
 def settle(host: SimulatedHost) -> None:
     """Bridge the subsystems the simulation does not model, between passes."""
     # ``install_apt_key`` stored a content-hash stub fingerprint; the real
     # keyring holds the vendor key whose long id ends with the short id the
-    # role pins (D4's table row for focal).
+    # role pins (D4's table row for focal). Only the Ubuntu host has any entry
+    # to rewrite -- the RedHat ``gpgkey`` is a ``file://`` path, so no keyring
+    # request runs there at all.
     for entry in host.apt_keys:
         entry["fingerprint"] = f"A183B5AC44C7EDCE1D4C46E6D9C99AEF{SIGN_KEY_SHORT}"
         entry["id"] = f"D9C99AEF{SIGN_KEY_SHORT}"
@@ -193,12 +314,16 @@ def settle(host: SimulatedHost) -> None:
 
 @pytest.fixture
 def rig() -> tuple[list[dict[str, Any]], dict[str, SimulatedHost]]:
-    """An inventory plus the persistent simulated hosts it materializes into."""
+    """An inventory plus the persistent simulated hosts it materializes into.
+
+    Both target families are seeded; the Alpine host keeps its stock empty
+    stores, so an accidental request on it shows up as an untouched host.
+    """
     inventory = make_inventory()
     hosts: dict[str, SimulatedHost] = {}
     for entry in inventory:
         host = SimulatedHost.from_inventory(entry)
-        if entry.get("family") == "Ubuntu":
+        if entry.get("family") in ("Ubuntu", "RedHat"):
             seed(host)
         hosts[host.name] = host
     return inventory, hosts
@@ -243,6 +368,40 @@ def request_attr(report: Any, name: str, attr: str) -> Any:
     return getattr(record.planned.request, attr)
 
 
+def changed_names(report: Any, host: str) -> list[str]:
+    """*host*'s changed log entry names of one pass, in stream order."""
+    return [
+        entry.name
+        for entry in report.merged().log
+        if entry.changed and entry.host == host
+    ]
+
+
+def waves(report: Any, host: str) -> list[int]:
+    """The wave numbers *host* actually ran through, ascending."""
+    return sorted({record.wave for record in report.records if record.host == host})
+
+
+def barrier_waves(report: Any, host: str) -> list[str]:
+    """The barrier class names *host* hit, in stream order."""
+    return [
+        type(record.barrier).__name__
+        for record in report.records
+        if record.host == host and record.barrier
+    ]
+
+
+def request_wave(report: Any, host: str, name: str) -> int:
+    """The wave number *host*'s request called *name* ran in."""
+    return next(
+        record.wave
+        for record in report.records
+        if record.host == host
+        and record.planned is not None
+        and record.planned.request.name == name
+    )
+
+
 # --- the first pass really deploys the role -----------------------------------
 
 
@@ -285,10 +444,53 @@ async def test_first_pass_installs_and_configures_the_agent(rig, canned_fetch):
     assert host.services["zabbix-agent.service"] == "active"
     assert "zabbix-agent.service" in host.enabled_services
 
-    assert [e.name for e in changed_entries(report)] == [
+    assert changed_names(report, "ubuntu") == [
         INSTALL_NAMES[0],
         REMOVE_NAME,
         *INSTALL_NAMES[1:],
+        *CONFIGURE_NAMES,
+        HANDLER_NAME,
+    ]
+
+
+async def test_first_pass_on_redhat_uses_the_dnf_task_file(rig, canned_fetch):
+    """``tasks/RedHat.yml``: the two vendor files, the trio, the enable.
+
+    Nothing apt-shaped runs on this host -- no keyring, no sources line, no
+    ``apt-get`` -- and the SELinux package set stays empty because the *user*
+    variable is what gates it (D9), even on an Enforcing host.
+    """
+    inventory, hosts = rig
+    report = await run_role(inventory, hosts)
+    host = hosts["web1"]
+
+    # Both ``.repo`` files carry the six keys ``dnf.repo`` writes (D14), spliced
+    # with the version and the host's effective EL major.
+    assert host.remote_files[ZABBIX_REPO_PATH].decode() == EXPECTED_ZABBIX_REPO
+    assert host.remote_files[UNSUPPORTED_REPO_PATH].decode() == EXPECTED_UNSUPPORTED_REPO
+    assert not [path for path in host.remote_files if path.startswith("/etc/apt/")]
+
+    # The trio installed through dnf, from the vendor repo the wave just wrote.
+    for package in ("zabbix-agent", "zabbix-sender", "zabbix-get"):
+        assert package in host.packages
+    assert host.apt_packages == {}
+
+    # The conf names this host, and the service ends enabled and running.
+    conf = host.remote_files[CONF_PATH].decode()
+    assert "Hostname=web1" in conf
+    assert host.services["zabbix-agent.service"] == "active"
+    assert "zabbix-agent.service" in host.enabled_services
+
+    # The probe said Enforcing, so the permissive domain was opened on the
+    # probe's verdict alone (D9), and the metadata clean ran because the
+    # repository wave reported a change (D15).
+    assert changed_names(report, "web1") == [
+        REPO_NAMES[0],
+        REPO_NAMES[1],
+        "Do a yum clean",
+        "RedHat | Installing zabbix-agent",
+        "RedHat | Enable the service",
+        "Allow zabbix_agent to start (SELinux)",
         *CONFIGURE_NAMES,
         HANDLER_NAME,
     ]
@@ -376,16 +578,26 @@ async def test_repo_purge_keeps_the_managed_file(rig, canned_fetch):
     assert "Debian | Installing deb-src repository Ubuntu" in changed
 
 
-async def test_non_ubuntu_host_emits_nothing(rig, canned_fetch):
-    """The family guard is the body's opening ``if`` (D1)."""
+async def test_alpine_host_emits_nothing(rig, canned_fetch):
+    """The family guard is the body's opening ``if`` (D1).
+
+    Upstream ships no ``tasks/Alpine.yml``, so the parity surface is exactly these
+    two families -- and an Alpine host emits no request, no barrier and no log
+    line, while its neighbours run the full stream.
+    """
     inventory, hosts = rig
     report = await run_role(inventory, hosts)
 
-    skipped = hosts["web1"]
+    skipped = hosts["db1"]
     assert skipped.remote_files == {}
     assert skipped.apt_packages == {}
+    assert skipped.rpm_packages == {}
+    assert skipped.packages == {}
     log = report.merged().log
-    assert not [e for e in log if e.host == "web1"]
+    assert not [e for e in log if e.host == "db1"]
+    assert [e.host for e in changed_entries(report)] and {
+        e.host for e in changed_entries(report)
+    } == {"ubuntu", "web1"}
 
 
 async def test_src_reinstall_false_skips_the_purge_sweep(rig, canned_fetch):
@@ -425,13 +637,15 @@ async def test_second_pass_changes_nothing_and_queues_no_handler(rig, canned_fet
     assert changed_entries(first), "the first pass must actually deploy something"
 
     for host in hosts.values():
-        if host.name == "ubuntu":
-            settle(host)
+        settle(host)
     second = await run_role(inventory, hosts)
 
     assert changed_entries(second) == []
     log = second.merged().log
     assert not any(HANDLER_NAME in e.name for e in log)
+    # RedHat converges to the same wave count as Ubuntu: the repository wave
+    # reports no change, so the stateless ``dnf.clean`` is never issued (D15).
+    assert waves(second, "web1") == waves(second, "ubuntu") == [0, 1, 2, 3]
 
 
 # --- the scoped-out knobs raise (D11) ------------------------------------------
@@ -497,15 +711,15 @@ def host_repo_text(host: SimulatedHost) -> str:
 
 
 async def test_repo_without_zabbix_skips_the_vendor_block(rig, canned_fetch):
-    """``repo != "zabbix"`` on *every* host: no key fetch, no keyring, no lines.
+    """``repo != "zabbix"`` on *every* host: no fetch, no repository, no keyring.
 
     The factory's fetch gate reads all hosts' resolved vars (it cannot know
-    families), so the skipped host's defaults must be overridden too -- the
-    one place the gate is coarser than the per-body ``using_repo`` check.
+    families: D19), so switching the shared mapping is what switches it off -- and
+    each family then skips only its own half: the apt block here, the two
+    ``.repo`` writes and their gated clean there.
     """
     inventory, hosts = rig
     inventory[0]["roles"]["zabbix_agent"]["repo"] = "distro"
-    inventory[1]["roles"] = {"zabbix_agent": {"repo": "distro"}}
     report = await run_role(inventory, hosts)
     host = hosts["ubuntu"]
 
@@ -515,6 +729,12 @@ async def test_repo_without_zabbix_skips_the_vendor_block(rig, canned_fetch):
     assert "Debian | Install gpg key" not in entry_names(report)
     # The packages still install (from the distro's own archive now).
     assert "zabbix-agent" in host.apt_packages
+
+    web1 = hosts["web1"]
+    assert [path for path in web1.remote_files if path.startswith(REPO_DIR)] == []
+    assert REPO_NAMES[0] not in entry_names(report, "web1")
+    assert "Do a yum clean" not in entry_names(report, "web1")
+    assert "zabbix-agent" in web1.packages
 
 
 async def test_apt_priority_writes_the_pin(rig, canned_fetch):
@@ -613,23 +833,303 @@ async def test_selinux_probe_alone_opens_the_permissive_gate(rig, canned_fetch):
     assert "Install policycoreutils-python" not in entry_names(report)
 
 
+# --- the RedHat branch ---------------------------------------------------------
+
+
+#: An EL7 host, for the policycoreutils name that predates ``python3-``.
+ROCKY_7: dict[str, Any] = {
+    **ROCKY_8,
+    "major": "7",
+    "minor": "9",
+    "release_meta": {**ROCKY_8["release_meta"], "VERSION_ID": "7.9"},
+}
+
+#: Amazon Linux 2, which reports itself as ``NAME="Amazon Linux"``/``ID=amzn`` --
+#: the shape that made ``distribution_keys`` read both spellings.
+AMAZON_LINUX_2: dict[str, Any] = {
+    "name": "Amazon Linux",
+    "family": "RedHat",
+    "major": "2",
+    "minor": "",
+    "release_meta": {
+        "ID": "amzn",
+        "NAME": "Amazon Linux",
+        "VERSION_ID": "2",
+    },
+}
+
+
+async def test_redhat_stream_shape(rig, canned_fetch):
+    """RedHat's barriers: the distribution read, then the repository checkpoint.
+
+    The two families carry the same *count* of waves but not the same reads: Ubuntu
+    asks ``LsbRelease`` then ``FindFiles``, RedHat asks ``LinuxDistribution`` and
+    closes the repository wave instead (D15), and both end on the same probe and
+    the same handler checkpoint.
+    """
+    inventory, hosts = rig
+    report = await run_role(inventory, hosts)
+
+    assert barrier_waves(report, "web1") == [
+        "FactRequest",
+        "CheckpointRequest",
+        "ActionRequest",
+        "CheckpointRequest",
+    ]
+    assert waves(report, "web1") == [0, 1, 2, 3, 4]
+    assert barrier_waves(report, "ubuntu") == [
+        "FactRequest",
+        "FactRequest",
+        "ActionRequest",
+        "CheckpointRequest",
+    ]
+    assert waves(report, "ubuntu") == [0, 1, 2, 3, 4]
+
+    # The repository wave is its own: the clean follows the checkpoint that
+    # authorized it, and the distribution read precedes the base URL built from it.
+    assert request_wave(report, "web1", REPO_NAMES[0]) == 1
+    assert request_wave(report, "web1", YUM_CLEAN_NAME) == 2
+    assert request_wave(report, "web1", "RedHat | Installing zabbix-agent") == 2
+
+
+async def test_redhat_reconverges_without_the_clean(rig, canned_fetch):
+    """D15's negative half: a repository wave that changed nothing authorizes no
+    ``dnf.clean`` at all, so the converged stream drops back to Ubuntu's waves."""
+    inventory, hosts = rig
+    await run_role(inventory, hosts)
+    for host in hosts.values():
+        settle(host)
+    second = await run_role(inventory, hosts)
+
+    assert YUM_CLEAN_NAME not in entry_names(second, "web1")
+    assert REPO_NAMES[0] in entry_names(second, "web1")
+    assert changed_names(second, "web1") == []
+
+
+async def test_epel_repo_renames_the_trio(rig, canned_fetch):
+    """D17: ``repo == "epel""`` installs the version-qualified names instead.
+
+    The rename is a pure derivation of the same two variables the role's
+    ``set_fact`` read, and because the EPEL branch is not the vendor repository it
+    also skips both ``.repo`` writes -- the D15 clean with them.
+    """
+    inventory, hosts = rig
+    inventory[0]["roles"]["zabbix_agent"]["repo"] = "epel"
+    report = await run_role(inventory, hosts)
+    host = hosts["web1"]
+
+    assert ZABBIX_REPO_PATH not in host.remote_files
+    assert YUM_CLEAN_NAME not in entry_names(report, "web1")
+    for package in epel_packages("4.4"):
+        assert package in host.packages
+    assert "zabbix-agent" not in host.packages
+
+
+async def test_selinux_user_var_selects_the_el8_policy_packages(rig, canned_fetch):
+    """D20's EL8 arm: ``python3-policycoreutils`` plus the targeted policy."""
+    inventory, hosts = rig
+    inventory[0]["roles"]["zabbix_agent"]["selinux"] = True
+    report = await run_role(inventory, hosts)
+    host = hosts["web1"]
+
+    assert POLICYCOREUTILS_EL8 in host.packages
+    assert SELINUX_POLICY_PACKAGE in host.packages
+    assert POLICYCOREUTILS_LEGACY not in host.packages
+    # The Debian side names the same dependency its own way (D17's spelling
+    # difference runs both ways), so the two families never share a package name.
+    assert POLICYCOREUTILS_PACKAGE in hosts["ubuntu"].apt_packages
+    # Both requests ride the install wave, ahead of the probe (D9).
+    assert request_wave(report, "web1", f"Install {POLICYCOREUTILS_EL8} on RHEL8") == 2
+    assert request_wave(report, "web1", "Install selinux-policy-targeted") == 2
+
+
+async def test_pre_el8_host_takes_the_legacy_policycoreutils(rig, canned_fetch):
+    """The same variable on an EL7 host names the un-prefixed package instead."""
+    inventory, hosts = rig
+    inventory[0]["roles"]["zabbix_agent"]["selinux"] = True
+    hosts["web1"].linux_distribution = dict(ROCKY_7)
+    report = await run_role(inventory, hosts)
+    host = hosts["web1"]
+
+    assert POLICYCOREUTILS_LEGACY in host.packages
+    assert POLICYCOREUTILS_EL8 not in host.packages
+    assert SELINUX_POLICY_PACKAGE in host.packages
+    assert host.remote_files[ZABBIX_REPO_PATH].decode() == EXPECTED_ZABBIX_REPO.replace(
+        "/rhel/8/", "/rhel/7/"
+    )
+    # No EL9 branch exists upstream, so a newer major gets only the policy.
+    assert redhat_major(dict(ROCKY_8), None, "9") == "9"
+    assert request_wave(report, "web1", "Install policycoreutils-python") == 2
+
+
+async def test_run_sudo_boolean_follows_the_probe(rig, canned_fetch):
+    """D16: the boolean needs both the variable and the probe's verdict, and it
+    leads the configure wave -- the first wave after its only input."""
+    inventory, hosts = rig
+    inventory[0]["roles"]["zabbix_agent"]["selinux_allow_run_sudo"] = True
+    report = await run_role(inventory, hosts)
+    host = hosts["web1"]
+
+    assert host.selinux_booleans[RUN_SUDO_NAME] is True
+    assert request_wave(report, "web1", RUN_SUDO_TASK) == 3
+    assert RUN_SUDO_TASK not in entry_names(report, "ubuntu")
+
+    # Idempotent on the fact, so the rerun neither re-issues it nor re-notifies.
+    for candidate in hosts.values():
+        settle(candidate)
+    second = await run_role(inventory, hosts)
+    assert RUN_SUDO_TASK in entry_names(second, "web1")
+    assert changed_names(second, "web1") == []
+
+
+async def test_run_sudo_boolean_needs_an_enforcing_host(rig, canned_fetch):
+    """The other half of D16's gate: a host whose probe fails has no SELinux."""
+    inventory, hosts = rig
+    inventory[0]["roles"]["zabbix_agent"]["selinux_allow_run_sudo"] = True
+    hosts["web1"].shell_results[GETENFORCE_SHELL] = {
+        "exit_status": 1,
+        "stdout": "",
+        "stderr": "",
+    }
+    report = await run_role(inventory, hosts)
+
+    assert RUN_SUDO_TASK not in entry_names(report, "web1")
+    assert hosts["web1"].selinux_booleans == {}
+    assert SELINUX_DOMAIN not in hosts["web1"].selinux_permissive_domains
+
+
+async def test_redhat_proxy_writes_the_repo_file_and_the_environment(
+    rig, canned_fetch
+):
+    """The one variable that reaches both shapes: a ``proxy=`` line, and ``env``."""
+    inventory, hosts = rig
+    inventory[0]["roles"]["zabbix_agent"]["http_proxy"] = "http://proxy:3128"
+    report = await run_role(inventory, hosts)
+    host = hosts["web1"]
+
+    assert "proxy=http://proxy:3128" in host.remote_files[ZABBIX_REPO_PATH].decode()
+    assert (
+        request_attr(report, "RedHat | Installing zabbix-agent", "env")
+        == (("http_proxy", "http://proxy:3128"),)
+    )
+    # Ubuntu gets the same treatment through its own tasks (D5).
+    assert (
+        request_attr(report, "Debian | Installing zabbix-agent", "env")
+        == (("http_proxy", "http://proxy:3128"),)
+    )
+
+
+async def test_distribution_major_override_replaces_the_base_url(rig, canned_fetch):
+    """The EL major the vendor URL splices is the override, not the fact (D20)."""
+    inventory, hosts = rig
+    inventory[0]["roles"]["zabbix_agent"]["distribution_major_version"] = "7"
+    inventory[0]["roles"]["zabbix_agent"]["selinux"] = True
+    await run_role(inventory, hosts)
+    host = hosts["web1"]
+
+    assert "/rhel/7/$basearch/" in host.remote_files[ZABBIX_REPO_PATH].decode()
+    assert POLICYCOREUTILS_LEGACY in host.packages
+    # The EL8 gate is the one that reads the raw fact, so both names install.
+    assert POLICYCOREUTILS_EL8 in host.packages
+
+
+async def test_key_fetch_is_inventory_wide(rig, canned_fetch):
+    """D19: the async factory sees vars, not families, so a RedHat-only inventory
+    still downloads the apt keyring it never installs -- and installs nothing
+    apt-shaped."""
+    inventory = [entry for entry in make_inventory() if entry["family"] == "RedHat"]
+    hosts = {
+        entry["host"]: SimulatedHost.from_inventory(entry) for entry in inventory
+    }
+    hosts["web1"].linux_distribution = dict(ROCKY_8)
+    hosts["web1"].apt_packages = {}
+    hosts["web1"].packages = {}
+    hosts["web1"].rpm_packages = {}
+    hosts["web1"].repositories = []
+    hosts["web1"].shell_results = {
+        GETENFORCE_SHELL: {"exit_status": 0, "stdout": "Permissive\n", "stderr": ""},
+    }
+
+    await run_role(inventory, hosts)
+
+    assert canned_fetch == ["http://repo.zabbix.com/zabbix-official-repo.key"]
+    assert REPO_KEYRING not in hosts["web1"].remote_files
+
+
+# --- the pure derivations behind the RedHat branch ---------------------------
+
+
+def test_distribution_major_reads_the_fact() -> None:
+    assert distribution_major(dict(ROCKY_8)) == "8"
+    assert distribution_major({"major": 20.04}) == "20"
+    with pytest.raises(ValueError, match="numeric major version"):
+        distribution_major({"major": None})
+
+
+def test_distribution_keys_reads_both_spellings() -> None:
+    assert distribution_keys(dict(ROCKY_8)) == frozenset({"rocky"})
+    assert distribution_keys(dict(AMAZON_LINUX_2)) == frozenset(
+        {"amazon linux", "amzn"}
+    )
+
+
+def test_redhat_major_applies_the_role_overrides() -> None:
+    """Fact default, variable override, then the ``set_fact`` table (D20)."""
+    assert redhat_major(dict(ROCKY_8), None, "8") == "8"
+    assert redhat_major(dict(ROCKY_8), "7", "8") == "7"
+    assert redhat_major(dict(AMAZON_LINUX_2), None, "2") == "7"
+    assert redhat_major(dict(AMAZON_LINUX_2), None, "2018") == "6"
+    assert redhat_major({"name": "Amazon Linux", "release_meta": {}}, None, "NA") == "6"
+    assert redhat_major({"name": "Fedora", "major": "38"}, None, "38") == "7"
+    assert redhat_major({"name": "XCP-ng", "major": "8"}, None, "8") == "7"
+
+
+def test_epel_packages_are_version_qualified() -> None:
+    assert epel_packages("4.4") == (
+        "zabbix44-agent",
+        "zabbix44-sender",
+        "zabbix44-get",
+    )
+
+
+def test_yum_repo_names_carry_the_item() -> None:
+    """D15's gate reads these names out of the report, so they must be stable."""
+    assert yum_repo_names() == (
+        "RedHat | Install basic repo file (zabbix)",
+        "RedHat | Install basic repo file (zabbix-non-supported)",
+    )
+
 # --- the trees ------------------------------------------------------------------
 
 
-FIRST_PASS_TREE = """(root)
+FIRST_PASS_TREE = r"""(root)
   wave 0
     barrier: LsbRelease → {'id': 'Ubuntu', 'description': 'Ubuntu 20.04.6 LTS', 'release': '20.04', 'codename': 'focal'}
+    barrier: LinuxDistribution → {'name': 'Rocky', 'family': 'RedHat', 'major': '8', 'minor': '10', 'release_meta': {'ID': 'rocky', 'NAME': 'Rocky Linux', 'VERSION_ID': '8.10'}}
   wave 1
+    web1: RedHat | Install basic repo file (zabbix) [changed: repo file /etc/yum.repos.d/zabbix.repo missing or differs from the desired content]
+        $ scp <repo file> -> /tmp/reemote-dnf-repo-55758f3ceda5ea4f/repo
+        $ sudo sh -c 'mkdir -p /etc/yum.repos.d && cp /tmp/reemote-dnf-repo-55758f3ceda5ea4f/repo /etc/yum.repos.d/zabbix.repo && chmod 0644 /etc/yum.repos.d/zabbix.repo && rm -rf /tmp/reemote-dnf-repo-55758f3ceda5ea4f'
+    web1: RedHat | Install basic repo file (zabbix-non-supported) [changed: repo file /etc/yum.repos.d/zabbix-non-supported.repo missing or differs from the desired content]
+        $ scp <repo file> -> /tmp/reemote-dnf-repo-35587fe43890a5b2/repo
+        $ sudo sh -c 'mkdir -p /etc/yum.repos.d && cp /tmp/reemote-dnf-repo-35587fe43890a5b2/repo /etc/yum.repos.d/zabbix-non-supported.repo && chmod 0644 /etc/yum.repos.d/zabbix-non-supported.repo && rm -rf /tmp/reemote-dnf-repo-35587fe43890a5b2'
     barrier: FindFiles → ['/etc/apt/sources.list.d/repo_zabbix_com_zabbix_4_2_ubuntu.list']
+    barrier: repository setup done → 1 host notified
   wave 2
     ubuntu: Debian | Install gpg key [changed: install GPG key from <stream> to /etc/apt/trusted.gpg.d/zabbix-official-repo.gpg]
         $ scp <stream> -> /tmp/reemote-apt-key-860522ac1c657487/key.gpg
         $ sudo sh -c 'mkdir -p /etc/apt/trusted.gpg.d && if grep -q '"'"'BEGIN PGP PUBLIC KEY BLOCK'"'"' /tmp/reemote-apt-key-860522ac1c657487/key.gpg; then gpg --batch --yes --dearmor -o /etc/apt/trusted.gpg.d/zabbix-official-repo.gpg /tmp/reemote-apt-key-860522ac1c657487/key.gpg; else cp /tmp/reemote-apt-key-860522ac1c657487/key.gpg /etc/apt/trusted.gpg.d/zabbix-official-repo.gpg; fi && chmod 0644 /etc/apt/trusted.gpg.d/zabbix-official-repo.gpg && rm -rf /tmp/reemote-apt-key-860522ac1c657487'
+    web1: Do a yum clean           [changed: dnf clean all]
+        $ sudo dnf clean all
     ubuntu: Debian | Remove unecessary zabbix repository /etc/apt/sources.list.d/repo_zabbix_com_zabbix_4_2_ubuntu.list [changed: /etc/apt/sources.list.d/repo_zabbix_com_zabbix_4_2_ubuntu.list present, will remove]
         $ sudo rm -f /etc/apt/sources.list.d/repo_zabbix_com_zabbix_4_2_ubuntu.list
+    web1: RedHat | Installing zabbix-agent [changed: 3 package(s) to install]
+        $ sudo dnf install -y zabbix-agent zabbix-sender zabbix-get
     ubuntu: Debian | Installing deb repository Ubuntu [changed: apt repo "deb http://repo.zabbix.com/zabbix/4.4/ubuntu focal main" missing, will be added to /etc/apt/sources.list.d/repo_zabbix_com_zabbix_4_4_ubuntu.list]
         $ scp <apt sources> -> /tmp/reemote-apt-repo-edbe8a38730fa32b/repo
         $ sudo sh -c 'mkdir -p /etc/apt/sources.list.d && cp /tmp/reemote-apt-repo-edbe8a38730fa32b/repo /etc/apt/sources.list.d/repo_zabbix_com_zabbix_4_4_ubuntu.list && chmod 0644 /etc/apt/sources.list.d/repo_zabbix_com_zabbix_4_4_ubuntu.list && rm -rf /tmp/reemote-apt-repo-edbe8a38730fa32b'
+    web1: RedHat | Enable the service [changed: zabbix-agent.service active state left alone; zabbix-agent.service not enabled, will enable]
+        $ sudo systemctl enable zabbix-agent.service
     ubuntu: Debian | Installing deb-src repository Ubuntu [changed: apt repo "deb-src http://repo.zabbix.com/zabbix/4.4/ubuntu focal main" missing, will be added to /etc/apt/sources.list.d/repo_zabbix_com_zabbix_4_4_ubuntu.list; apt update]
         $ scp <apt sources> -> /tmp/reemote-apt-repo-edbe8a38730fa32b/repo
         $ sudo sh -c 'mkdir -p /etc/apt/sources.list.d && cp /tmp/reemote-apt-repo-edbe8a38730fa32b/repo /etc/apt/sources.list.d/repo_zabbix_com_zabbix_4_4_ubuntu.list && chmod 0644 /etc/apt/sources.list.d/repo_zabbix_com_zabbix_4_4_ubuntu.list && rm -rf /tmp/reemote-apt-repo-edbe8a38730fa32b'
@@ -639,68 +1139,100 @@ FIRST_PASS_TREE = """(root)
     ubuntu: Debian | Enable the service [changed: zabbix-agent.service active state left alone; zabbix-agent.service not enabled, will enable]
         $ sudo systemctl enable zabbix-agent.service
     barrier: Collect getenforce output → {'exit_status': 1, 'stdout': '', 'stderr': ''}
+    barrier: Collect getenforce output → {'exit_status': 0, 'stdout': 'Enforcing\n', 'stderr': ''}
   wave 3
     ubuntu: Configure zabbix-agent   [changed: content /etc/zabbix/zabbix_agentd.conf is absent, will install]
         $ scp <files install> -> /tmp/reemote-install-13b7b99a297f1e81/content
         $ sudo sh -c 'mkdir -p /etc/zabbix && cp /tmp/reemote-install-13b7b99a297f1e81/content /etc/zabbix/zabbix_agentd.conf && chown root:root /etc/zabbix/zabbix_agentd.conf && chmod 644 /etc/zabbix/zabbix_agentd.conf && rm -rf /tmp/reemote-install-13b7b99a297f1e81'
+    web1: Allow zabbix_agent to start (SELinux) [changed: domain 'zabbix_agent_t' enforcing, will make permissive]
+        $ sudo semanage permissive -a zabbix_agent_t
     ubuntu: Create include dir zabbix-agent [changed: /etc/zabbix/zabbix_agentd.d missing, will create]
         $ sudo mkdir -p /etc/zabbix/zabbix_agentd.d
         $ sudo chmod 750 /etc/zabbix/zabbix_agentd.d
         $ sudo chown root:zabbix /etc/zabbix/zabbix_agentd.d
+    web1: Configure zabbix-agent   [changed: content /etc/zabbix/zabbix_agentd.conf is absent, will install]
+        $ scp <files install> -> /tmp/reemote-install-13b7b99a297f1e81/content
+        $ sudo sh -c 'mkdir -p /etc/zabbix && cp /tmp/reemote-install-13b7b99a297f1e81/content /etc/zabbix/zabbix_agentd.conf && chown root:root /etc/zabbix/zabbix_agentd.conf && chmod 644 /etc/zabbix/zabbix_agentd.conf && rm -rf /tmp/reemote-install-13b7b99a297f1e81'
     ubuntu: Make sure the zabbix-agent service is running [changed: zabbix-agent.service not running (None), will start; zabbix-agent.service already enabled]
         $ sudo systemctl start zabbix-agent.service
-    barrier: configure done → 1 host notified
+    web1: Create include dir zabbix-agent [changed: /etc/zabbix/zabbix_agentd.d missing, will create]
+        $ sudo mkdir -p /etc/zabbix/zabbix_agentd.d
+        $ sudo chmod 750 /etc/zabbix/zabbix_agentd.d
+        $ sudo chown root:zabbix /etc/zabbix/zabbix_agentd.d
+    web1: Make sure the zabbix-agent service is running [changed: zabbix-agent.service not running (None), will start; zabbix-agent.service already enabled]
+        $ sudo systemctl start zabbix-agent.service
+    barrier: configure done → 2 hosts notified
+    barrier: configure done → 2 hosts notified
   wave 4
     ubuntu: Restart zabbix-agent (handler) [changed: zabbix-agent.service already running; zabbix-agent.service will restart]
+        $ sudo systemctl restart zabbix-agent.service
+    web1: Restart zabbix-agent (handler) [changed: zabbix-agent.service already running; zabbix-agent.service will restart]
         $ sudo systemctl restart zabbix-agent.service"""
 
-CONVERGED_TREE = """(root)
+CONVERGED_TREE = r"""(root)
   wave 0
     barrier: LsbRelease → {'id': 'Ubuntu', 'description': 'Ubuntu 20.04.6 LTS', 'release': '20.04', 'codename': 'focal'}
+    barrier: LinuxDistribution → {'name': 'Rocky', 'family': 'RedHat', 'major': '8', 'minor': '10', 'release_meta': {'ID': 'rocky', 'NAME': 'Rocky Linux', 'VERSION_ID': '8.10'}}
   wave 1
+    web1: RedHat | Install basic repo file (zabbix) [no change: repo file already up to date (/etc/yum.repos.d/zabbix.repo)]
+    web1: RedHat | Install basic repo file (zabbix-non-supported) [no change: repo file already up to date (/etc/yum.repos.d/zabbix-non-supported.repo)]
     barrier: FindFiles → ['/etc/apt/sources.list.d/repo_zabbix_com_zabbix_4_4_ubuntu.list']
+    barrier: repository setup done → 0 hosts notified
   wave 2
     ubuntu: Debian | Install gpg key [no change: GPG key A14FE591 already in an apt keyring]
+    web1: RedHat | Installing zabbix-agent [no change: all packages present]
     ubuntu: Debian | Installing deb repository Ubuntu [no change: apt repo "deb http://repo.zabbix.com/zabbix/4.4/ubuntu focal main" exists]
+    web1: RedHat | Enable the service [no change: zabbix-agent.service active state left alone; zabbix-agent.service already enabled]
     ubuntu: Debian | Installing deb-src repository Ubuntu [no change: apt repo "deb-src http://repo.zabbix.com/zabbix/4.4/ubuntu focal main" exists]
     ubuntu: Debian | Installing zabbix-agent [no change: all packages present]
     ubuntu: Debian | Enable the service [no change: zabbix-agent.service active state left alone; zabbix-agent.service already enabled]
     barrier: Collect getenforce output → {'exit_status': 1, 'stdout': '', 'stderr': ''}
+    barrier: Collect getenforce output → {'exit_status': 0, 'stdout': 'Enforcing\n', 'stderr': ''}
   wave 3
     ubuntu: Configure zabbix-agent   [no change: content already up to date (/etc/zabbix/zabbix_agentd.conf)]
+    web1: Allow zabbix_agent to start (SELinux) [no change: domain 'zabbix_agent_t' is already permissive]
     ubuntu: Create include dir zabbix-agent [no change: directory /etc/zabbix/zabbix_agentd.d already exists]
+    web1: Configure zabbix-agent   [no change: content already up to date (/etc/zabbix/zabbix_agentd.conf)]
     ubuntu: Make sure the zabbix-agent service is running [no change: zabbix-agent.service already running; zabbix-agent.service already enabled]
+    web1: Create include dir zabbix-agent [no change: directory /etc/zabbix/zabbix_agentd.d already exists]
+    web1: Make sure the zabbix-agent service is running [no change: zabbix-agent.service already running; zabbix-agent.service already enabled]
+    barrier: configure done → 0 hosts notified
     barrier: configure done → 0 hosts notified"""
 
-DRY_PREVIEW_TREE = """(root)
+DRY_PREVIEW_TREE = r"""(root)
   wave 0
-    barrier: LsbRelease → unknown until run"""
+    barrier: LsbRelease → unknown until run
+    barrier: LinuxDistribution → unknown until run"""
 
 
 async def test_tree_snapshot(rig, canned_fetch):
-    """The whole run as one tree: two facts, the probe, the checkpoint, handler.
+    """The whole run as one tree: both families' reads, the checkpoint, handler.
 
-    The second tree is what a rerun prints -- one wave fewer, the handler wave
-    simply gone -- and it is the preview ``dry`` deliberately refuses to fake
-    (§16.6), whose own tree stops at the first barrier.
+    The two targets interleave through the shared waves -- Ubuntu's ``LsbRelease``
+    and RedHat's ``LinuxDistribution`` close wave 0 together, the apt writes and the
+    ``.repo`` writes share wave 1 with their families' own reads following. The
+    second tree is what a rerun prints: one wave fewer, the handler wave simply
+    gone, and no RedHat clean. That last tree is also what ``dry`` deliberately
+    refuses to fake (§16.6), so the preview stops at the first barrier.
     """
     inventory, hosts = rig
     first = await run_role(inventory, hosts)
     assert first.tree() == FIRST_PASS_TREE
 
     for host in hosts.values():
-        if host.name == "ubuntu":
-            settle(host)
+        settle(host)
     second = await run_role(inventory, hosts)
     assert second.tree() == CONVERGED_TREE
 
 
 async def test_dry_preview_stops_at_the_first_barrier(rig, canned_fetch):
     """The dry pass fetched the key (async factory IO is unconditional) but
-    parked at LsbRelease, so it planned nothing and mutated nothing."""
+    parked at each host's first barrier, so it planned nothing and mutated
+    nothing."""
     inventory, hosts = rig
     before = dict(hosts["ubuntu"].remote_files)
     report = await run_role(inventory, hosts, dry=True)
     assert report.tree() == DRY_PREVIEW_TREE
     assert canned_fetch == ["http://repo.zabbix.com/zabbix-official-repo.key"]
     assert hosts["ubuntu"].remote_files == before
+    assert hosts["web1"].remote_files == {}

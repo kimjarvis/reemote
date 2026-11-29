@@ -82,7 +82,9 @@ at its ``fact(Users)`` barrier instead). Run the whole program a second time and
 it reports no change: both files are byte-identical, the unit is running and
 enabled, so the checkpoint notifies no handler and nothing is reloaded.
 
-Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's family
+The role runs the identical stream on every Ubuntu and RedHat host -- systemd is
+systemd everywhere, and the upstream role's platforms name EL, Fedora, Debian and
+Ubuntu. Hosts outside those families emit nothing at all -- the role's family
 guard is its body's opening ``if``, so such a host returns before its first
 ``yield`` and appears in no wave.
 """

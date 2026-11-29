@@ -3,8 +3,8 @@
 
 # """The systemd role (migrated from ``0x0I/systemd``).
 #
-# Manages systemd units on an Ubuntu host as the role's task list does: the
-# preflight passwd and path checks, the unit load-path directory, the rendered
+# Manages systemd units on Ubuntu and RedHat hosts as the role's task list does:
+# the preflight passwd and path checks, the unit load-path directory, the rendered
 # ``.service``/``.socket``/``.mount``/``.target`` unit file, the rendered drop-in
 # ``.conf`` override, the two reload handlers, each unit's running/enabled state,
 # and the opt-in uninstall. :func:`systemd` is the whole task list and
@@ -12,10 +12,12 @@
 # bound from the inventory entry's ``systemd`` role mapping by
 # :func:`~reemote.rolevars.resolve_vars`.
 #
-# Target: hosts in the ``"Ubuntu"`` OS family. The role carries no per-OS
-# dispatch -- systemd is systemd everywhere -- so its ``vars/main.yml`` freezes
-# to the constants below and an off-target host returns before its first
-# ``yield``, emitting no requests, no barriers and no log lines at all.
+# Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` OS families, the upstream
+# role's platforms (its meta/main.yml names EL, Fedora, Debian and Ubuntu). The
+# role carries no per-OS dispatch -- systemd is systemd everywhere -- so its
+# ``vars/main.yml`` freezes to the constants below and an off-target host
+# returns before its first ``yield``, emitting no requests, no barriers and no
+# log lines at all.
 #
 # The stream is **two waves**, one more when a unit is per-user:
 #
@@ -117,7 +119,13 @@ from ..stages import Deploy, StageItem, checkpoint, fact
 if TYPE_CHECKING:  # pragma: no cover - typing only, avoids an import cycle
     from ..drivers import ApplyReport
 
-# --- role constants (vars/main.yml + defaults/main.yml, Ubuntu path only) -----
+# --- role constants (vars/main.yml + defaults/main.yml, family-neutral) ------
+
+#: The families the role runs on, mirroring the upstream role's support: its
+#: meta/main.yml platforms name EL, Fedora, Debian and Ubuntu, and every task
+#: drives ``systemctl`` or a unit file -- identical on both families. No Alpine
+#: branch exists upstream (OpenRC is not systemd), so none exists here.
+TARGET_FAMILIES: tuple[str, ...] = ("Ubuntu", "RedHat")
 
 #: ``_default_unit_path``: where a unit that names no ``path`` is written.
 DEFAULT_UNIT_PATH = "/etc/systemd/system"
@@ -771,7 +779,7 @@ def uninstall(plans: tuple[UnitPlan, ...], users: dict[str, Any] | None) -> Depl
 
 
 def systemd(v: VarsSet[SystemdVars]) -> Deploy:
-    """Configure, activate or uninstall systemd units on Ubuntu hosts.
+    """Configure, activate or uninstall systemd units on Ubuntu and RedHat hosts.
 
     Args:
         v: The role's resolved variables, one :class:`SystemdVars` per host
@@ -792,7 +800,7 @@ def systemd(v: VarsSet[SystemdVars]) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         hv = v.for_host(host)
-        if host.family != "Ubuntu" or not hv.unit_config:
+        if host.family not in TARGET_FAMILIES or not hv.unit_config:
             return
 
         plans = resolve_units(hv)

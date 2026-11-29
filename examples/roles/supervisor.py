@@ -79,9 +79,13 @@ and the handler wave never appears -- the package is installed, the directories
 and the three rendered files are in place, the unit is running and enabled, and
 the state-gated daemon-reload (issue #50) emits no command.
 
-Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's family
-guard is its body's opening ``if``, so such a host returns before its first
-``yield`` and appears in no wave.
+Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
+the role's family guard is its body's opening ``if``, so such a host returns
+before its first ``yield`` and appears in no wave. Within the two target
+families there is nothing to dispatch: upstream's ``vars/Debian.yml`` and
+``vars/RedHat.yml`` are byte-identical and every task is family-neutral, so an
+Ubuntu and a RedHat host in the same inventory emit the same requests in the
+same order and converge on the same second pass.
 """
 
 import asyncio

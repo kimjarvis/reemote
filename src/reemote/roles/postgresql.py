@@ -8,15 +8,18 @@
 # databases, users and object privileges. :func:`postgresql` is the whole
 # system-level task list and :func:`postgresql_data` the data plane;
 # :class:`PostgresqlVars` is ``defaults/main.yml`` overlaid with the frozen
-# ``vars/RedHat-<major>.yml`` dispatch, bound from the inventory entry's
+# ``vars/<distribution>-<major>.yml`` dispatch, bound from the inventory entry's
 # ``postgresql`` role mapping by :func:`~reemote.rolevars.resolve_vars`.
 # 
-# Target: hosts in the ``"RedHat"`` OS family (CentOS Stream 9 or 10). The role's
-# ``include_vars`` dispatch (``vars/RedHat-<major>.yml``, skipped for
-# Fedora/Amazon) collapses to the frozen :data:`REDHAT_VARS` table, keyed by the
-# ``LinuxDistribution`` major version. ``version`` is informational on RedHat
-# (only the Debian daemon name interpolates it), so the table pins it but nothing
-# reads it.
+# Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` OS families -- the two halves
+# of the dispatch upstream ships a ``setup``/``vars`` pair for. Each collapses to a
+# frozen table keyed by the ``LinuxDistribution`` major version:
+# :data:`REDHAT_VARS` (CentOS Stream 9 and 10, from ``vars/RedHat-<major>.yml``,
+# the dispatch that skips Fedora and Amazon) and :data:`UBUNTU_VARS` (Ubuntu 16.04
+# through 26.04, from ``vars/Ubuntu-<major>.yml``, which ``include_vars`` keys on
+# the *distribution* name instead of the family). ``version`` is informational on
+# RedHat -- nothing interpolates it -- while on Ubuntu it names all three
+# directories, so the Ubuntu table spells the versioned paths out literally.
 # 
 # Two host views, so two passes
 # -----------------------------
@@ -32,10 +35,13 @@
 # therefore **two factories**, driven as two passes by the program:
 # 
 # * :func:`postgresql` (normal view) -- wave 0 ``LinuxDistribution``, wave 1
-#   ``FipsEnabled``, then :func:`setup` and :func:`initialize` in one wave closed
-#   by ``checkpoint("initialize done")``, the ``stat`` gate and (on a fresh
-#   cluster) ``initdb`` as ``act`` barriers, :func:`configure` closed by
-#   ``checkpoint("configure done")``, :func:`service`, then :func:`handler`.
+#   ``FipsEnabled``, then :func:`setup` (Ubuntu's :func:`locales` loop rides the
+#   same wave) and :func:`initialize` in one wave closed by
+#   ``checkpoint("initialize done")``, Ubuntu's locale-gated restart together with
+#   the ``stat`` gate and (on a fresh cluster) ``initdb`` as ``act`` barriers,
+#   :func:`configure` closed by ``checkpoint("configure done")``, :func:`service`,
+#   then :func:`handler`. Both families keep the same counts: seven waves on a
+#   fresh host, six once converged.
 # * :func:`postgresql_data` (postgres view) -- the ``PostgresqlRoles`` catalog
 #   fact as a reachability gate (peer auth needs the service listening, so it is
 #   this pass's first barrier, not pass A's last), then :func:`users`,
@@ -51,8 +57,38 @@
 # Deviations from the Ansible role, all deliberate:
 # 
 # * the host-family guard is the body's opening ``if``, not a ``when=`` on every
-#   request: a host outside the ``"RedHat"`` family returns before it yields
-#   anything, so it emits no requests and no log entries at all.
+#   request: a host outside the ``"Ubuntu"``/``"RedHat"`` families returns before it
+#   yields anything, so it emits no requests and no log entries at all. Upstream has
+#   no Alpine path at all, so an Alpine host staying silent is parity, not scope.
+# * **the Ubuntu half installs with apt** (``tasks/setup-Debian.yml``): the same two
+#   request names, :func:`~reemote.modules.apt.packages` instead of
+#   :func:`~reemote.modules.dnf.packages`, and that file's own order -- the Python
+#   library before the packages, where RedHat has them the other way round. Neither
+#   apt request carries the dnf half's ``exclude=("python-unversioned-command",)``
+#   (#27, a RHEL-only guard), and neither reads :attr:`PostgresqlVars.enablerepo`,
+#   which ``defaults/main.yml`` labels "RHEL/CentOS only" and which stays inert on
+#   Ubuntu exactly as upstream's does.
+# * **the apt index refresh is folded in from the role's molecule playbook.**
+#   ``setup-Debian.yml`` asks for no ``update_cache``; the converge playbook's
+#   ``pre_tasks`` refresh the index with ``cache_valid_time: 600`` before the role
+#   runs, so the first apt request carries it (the ``java`` precedent) and the role
+#   is self-contained on a fresh host. The refresh is gated on the
+#   ``AptUpdateStamp`` fact, so a converged host issues no update command.
+# * **Ubuntu's locale loop is a wave member, its restart a checkpoint read.** The
+#   ``locale_gen`` loop over ``postgresql_locales`` becomes one
+#   :func:`~reemote.modules.server.locale` request per locale -- that operation's
+#   own ``Locales`` fact is Ansible's idempotence -- and
+#   ``when: locale_gen_result.changed`` becomes :func:`~reemote.handlers.changed_hosts`
+#   on the initialize wave's report. The restart therefore rides the *next* wave
+#   with the ``stat`` barrier, i.e. after ``initialize``'s profile and
+#   data-directory writes rather than immediately after the loop; both orderings
+#   still precede ``initdb``, and the wave counts stay identical on the two
+#   families.
+# * **Debian and Archlinux are out of scope the way Fedora and Amazon already
+#   were**: ``vars/Debian-9..13.yml`` selects a ``postgresql@<version>-main`` unit
+#   and ``setup-Archlinux.yml`` another package set, and an ``"Ubuntu"``-family host
+#   reporting either raises at the barrier instead of guessing (the
+#   ``zabbix_agent`` precedent: this project's Ubuntu family means Ubuntu).
 # * ``initdb`` stays in pass A as ``act(Shell, command="sudo -u <user> <initdb>",
 #   sudo=True)``: the elevation to root comes from the inventory and the drop to
 #   ``postgres`` is inside the command. It has to sit between :func:`initialize`
@@ -84,7 +120,11 @@
 # ``postgresql.privilege``, #30 ``server.FipsEnabled``, #31/#45 the tri-state
 # ``postgresql.role`` attribute flags, #32 ``dnf.packages(enable_repos=)``, #44
 # ``systemd.service(sleep=)``), so the role drives the shipped module surface
-# directly.
+# directly. Widening to ``setup-Debian.yml`` found **no new gap** either: both
+# apt tasks and the ``locale_gen`` loop land on shipped operations
+# (:func:`~reemote.modules.apt.packages`, :func:`~reemote.modules.server.locale`
+# with the ``Locales`` fact as its gate), so the Ubuntu half needs no issue of its
+# own.
 # """
 
 import posixpath
@@ -100,16 +140,27 @@ from ..actions import Shell
 from ..core import op
 from ..handlers import changed_hosts, service_handler
 from ..hosts import Host
-from ..modules import dnf, files, systemd
+from ..modules import apt, dnf, files, server, systemd
 from ..modules import postgresql as pg
 from ..modules.postgresql import PostgresqlRoles
 from ..modules.server import FipsEnabled, LinuxDistribution
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, act, checkpoint, fact
 
-# --- role constants (defaults/main.yml + vars/RedHat-<major>.yml) -------------
+# --- role constants (defaults/main.yml + vars/<distribution>-<major>.yml) ----
 
-#: The frozen ``include_vars`` dispatch: ``vars/RedHat-9.yml`` and
+#: The families upstream ships a ``setup``/``vars`` pair for. ``initialize.yml``,
+#: ``configure.yml`` and the three data-plane files are family-neutral, so
+#: everything that diverges lives in :func:`setup` and the two tables below.
+TARGET_FAMILIES: tuple[str, ...] = ("Ubuntu", "RedHat")
+
+#: The molecule converge playbook's ``apt: update_cache=true cache_valid_time=600``
+#: pre_task: the role's own Debian tasks refresh no index, but without a fresh one
+#: the apt requests cannot resolve anything on a clean host (the ``java``
+#: precedent). Gated on the ``AptUpdateStamp`` fact, so it is not a refresh storm.
+APT_CACHE_VALID_TIME = 600
+
+#: The frozen ``include_vars`` dispatch, RedHat half: ``vars/RedHat-9.yml`` and
 #: ``vars/RedHat-10.yml`` (identical but for the informational version). A major
 #: outside this table is rejected before any host is mutated.
 REDHAT_VARS: dict[int, dict[str, Any]] = {
@@ -134,6 +185,87 @@ REDHAT_VARS: dict[int, dict[str, Any]] = {
         "python_library": "python3-psycopg2",
     },
 }
+
+#: The Debian half of the dispatch, ``vars/Ubuntu-<major>.yml``. Upstream
+#: interpolates ``__postgresql_version`` into the three directories; the table
+#: spells the results out, because here the version is load-bearing (on RedHat
+#: nothing reads it). Every Ubuntu file selects the plain ``postgresql`` unit --
+#: ``vars/Debian-*.yml`` is the one that switches to
+#: ``postgresql@<version>-main``, and that branch is out of scope. No Ubuntu file
+#: sets ``__postgresql_unix_socket_directories_mode``, so the rows carry
+#: ``variables.yml``'s ``02775`` default (RedHat 9 pins ``0755``). Only
+#: ``vars/Ubuntu-16.yml`` omits ``postgresql_python_library``, so that row alone
+#: keeps ``defaults/main.yml``'s ``python-psycopg2``.
+UBUNTU_VARS: dict[int, dict[str, Any]] = {
+    16: {
+        "version": "9.5",
+        "data_dir": "/var/lib/postgresql/9.5/main",
+        "bin_path": "/usr/lib/postgresql/9.5/bin",
+        "config_path": "/etc/postgresql/9.5/main",
+        "daemon": "postgresql",
+        "packages": ("postgresql", "postgresql-contrib", "libpq-dev"),
+        "socket_mode": "02775",
+        "python_library": "python-psycopg2",
+    },
+    18: {
+        "version": "10",
+        "data_dir": "/var/lib/postgresql/10/main",
+        "bin_path": "/usr/lib/postgresql/10/bin",
+        "config_path": "/etc/postgresql/10/main",
+        "daemon": "postgresql",
+        "packages": ("postgresql", "postgresql-contrib", "libpq-dev"),
+        "socket_mode": "02775",
+        "python_library": "python3-psycopg2",
+    },
+    20: {
+        "version": "12",
+        "data_dir": "/var/lib/postgresql/12/main",
+        "bin_path": "/usr/lib/postgresql/12/bin",
+        "config_path": "/etc/postgresql/12/main",
+        "daemon": "postgresql",
+        "packages": ("postgresql", "postgresql-contrib", "libpq-dev"),
+        "socket_mode": "02775",
+        "python_library": "python3-psycopg2",
+    },
+    22: {
+        "version": "14",
+        "data_dir": "/var/lib/postgresql/14/main",
+        "bin_path": "/usr/lib/postgresql/14/bin",
+        "config_path": "/etc/postgresql/14/main",
+        "daemon": "postgresql",
+        "packages": ("postgresql", "postgresql-contrib", "libpq-dev"),
+        "socket_mode": "02775",
+        "python_library": "python3-psycopg2",
+    },
+    24: {
+        "version": "16",
+        "data_dir": "/var/lib/postgresql/16/main",
+        "bin_path": "/usr/lib/postgresql/16/bin",
+        "config_path": "/etc/postgresql/16/main",
+        "daemon": "postgresql",
+        "packages": ("postgresql", "postgresql-contrib", "libpq-dev"),
+        "socket_mode": "02775",
+        "python_library": "python3-psycopg2",
+    },
+    26: {
+        "version": "18",
+        "data_dir": "/var/lib/postgresql/18/main",
+        "bin_path": "/usr/lib/postgresql/18/bin",
+        "config_path": "/etc/postgresql/18/main",
+        "daemon": "postgresql",
+        "packages": ("postgresql", "postgresql-contrib", "libpq-dev"),
+        "socket_mode": "02775",
+        "python_library": "python3-psycopg2",
+    },
+}
+
+#: ``setup-Debian.yml``'s two Ubuntu-only tasks. The loop's name is the second
+#: notification channel in the role: its changed records are the
+#: ``locale_gen_result.changed`` register the restart task gates on, and the
+#: restart's own name keeps it out of :data:`NOTIFY_RESTART` -- Ansible's
+#: ``service: state=restarted`` task notifies nothing.
+LOCALE_TASK = "Ensure all configured locales are present."
+RESTART_LOCALES_TASK = "Force-restart PostgreSQL after new locales are generated."
 
 #: The requests that ``notify: restart postgresql`` (initialize.yml's profile
 #: template, configure.yml's lineinfile loop and the pg_hba template). Names are
@@ -289,10 +421,12 @@ class PostgresqlVars(BaseModel):
 
     Field names are bare -- :func:`~reemote.rolevars.resolve_vars` binds the
     inventory entry's ``postgresql`` role mapping, so ``user`` there sets
-    :attr:`user`. The keys the RedHat vars file overrides (:attr:`version`,
+    :attr:`user`. The keys the family's vars file overrides (:attr:`version`,
     :attr:`packages`, :attr:`python_library`, :attr:`daemon`, :attr:`data_dir`,
     :attr:`bin_path`, :attr:`config_path`, :attr:`unix_socket_directories_mode`)
-    are ``None`` by default and fall back to :data:`REDHAT_VARS` unless pinned.
+    are ``None`` by default and fall back to :data:`REDHAT_VARS` or
+    :data:`UBUNTU_VARS` -- whichever row the host's major version selects --
+    unless pinned.
 
     Sequences are ``tuple``, never ``list``: the model is frozen and a value that
     reaches :func:`~reemote.core.op` must hash (design doc section 8.1).
@@ -300,6 +434,9 @@ class PostgresqlVars(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
+    #: ``postgresql_enablerepo``, "RHEL/CentOS only" in ``defaults/main.yml``: it
+    #: reaches :func:`~reemote.modules.dnf.packages` as ``enable_repos`` and is
+    #: inert on Ubuntu, where no task reads it.
     enablerepo: str = ""
     restarted_state: Literal["restarted", "reloaded", "started"] = "restarted"
     user: str = "postgres"
@@ -312,10 +449,14 @@ class PostgresqlVars(BaseModel):
     service_enabled: bool = True
     global_config_options: tuple[PgConfigOption, ...] | None = None
     hba_entries: tuple[PgHbaEntry, ...] | None = None
+    #: ``postgresql_locales``: the ``locale_gen`` loop only ``setup-Debian.yml``
+    #: has. A RedHat plan resolves it to empty -- the family's setup file carries
+    #: no such task -- so the field is inert there exactly as upstream's is.
+    locales: tuple[str, ...] = ("en_US.UTF-8",)
     databases: tuple[PgDatabase, ...] = ()
     users: tuple[PgUser, ...] = ()
     privs: tuple[PgPriv, ...] = ()
-    #: The RedHat-overridable knobs; ``None`` falls back to :data:`REDHAT_VARS`.
+    #: The vars-file-overridable knobs; ``None`` falls back to the family's row.
     version: str | None = None
     packages: tuple[str, ...] | None = None
     python_library: str | None = None
@@ -364,7 +505,7 @@ class PostgresqlPlan:
     """One host's resolved system plan, built by :func:`resolve_plan`.
 
     Every value the pass-A stages need is decided *before* the first request of
-    their wave is built -- the RedHat vars table, the rendered profile and
+    their wave is built -- the family's vars table, the rendered profile and
     ``pg_hba.conf`` text, the ``postgresql.conf`` transforms, the ``initdb``
     command -- so each stage is a pure function of this one frozen object. It
     replaces the example's ``plans`` dict keyed by host name: under a per-host
@@ -373,8 +514,14 @@ class PostgresqlPlan:
 
     version: str
     major: int
+    #: The declared family: picks the :func:`setup` half (``apt`` vs ``dnf``) and
+    #: whether the locale loop and its gated restart run at all.
+    family: str
     packages: tuple[str, ...]
     python_library: str
+    #: ``postgresql_locales`` on Ubuntu, empty on RedHat (no ``setup-RedHat.yml``
+    #: task reads it), so :func:`locales` is a no-op there without a second gate.
+    locales: tuple[str, ...]
     daemon: str
     data_dir: str
     socket_mode: str
@@ -744,26 +891,36 @@ def resolve_data(v: PostgresqlVars) -> PostgresqlData:
     )
 
 
-def resolve_plan(v: PostgresqlVars, major: int, fips: bool) -> PostgresqlPlan:
+def resolve_plan(
+    v: PostgresqlVars, major: int, fips: bool, family: str
+) -> PostgresqlPlan:
     """The system plan's static half: the frozen vars table plus resolved defaults.
 
     ``major`` is the gathered ``LinuxDistribution`` major version (the
     ``include_vars`` dispatch key); ``fips`` is the gathered ``FipsEnabled`` (the
-    ``ansible_facts.fips | ternary(...)`` auth-method default, #30). Everything
-    here is decided control-side before the deploys run.
+    ``ansible_facts.fips | ternary(...)`` auth-method default, #30); ``family`` is
+    the host's declared family, which selects the table and therefore the whole
+    ``vars/<distribution>-<major>.yml`` half of the dispatch. Everything here is
+    decided control-side before the deploys run.
 
     Raises:
-        ValueError: No RedHat vars are pinned for ``major``, or a
+        ValueError: ``family`` is not a target family, no vars of that family are
+            pinned for ``major``, or a
             ``postgresql_global_config_options`` item is malformed or omits
             ``log_directory`` (the role derives the effective log directory from
             it). Raised before the first request of the wave is built.
     """
-    if major not in REDHAT_VARS:
+    if family not in TARGET_FAMILIES:
         raise ValueError(
-            f"no RedHat vars pinned for major version {major}; "
-            f"supported: {tuple(sorted(REDHAT_VARS))}"
+            f"{family} is not a target family of this role {TARGET_FAMILIES}"
         )
-    rv = REDHAT_VARS[major]
+    table = UBUNTU_VARS if family == "Ubuntu" else REDHAT_VARS
+    if major not in table:
+        raise ValueError(
+            f"no {family} vars pinned for major version {major}; "
+            f"supported: {tuple(sorted(table))}"
+        )
+    rv = table[major]
     data_dir = v.data_dir or rv["data_dir"]
     bin_path = v.bin_path or rv["bin_path"]
     config_path = v.config_path or rv["config_path"]
@@ -824,13 +981,20 @@ def resolve_plan(v: PostgresqlVars, major: int, fips: bool) -> PostgresqlPlan:
     else:
         entries = [entry.model_dump(exclude_none=True) for entry in v.hba_entries]
 
-    enablerepo = v.enablerepo
-    enable_repos = tuple(r.strip() for r in enablerepo.split(",") if r.strip()) or None
+    # Neither apt task reads postgresql_enablerepo -- defaults/main.yml marks it
+    # "RHEL/CentOS only" -- so the variable is inert on the Ubuntu half.
+    enable_repos = (
+        None
+        if family == "Ubuntu"
+        else tuple(r.strip() for r in v.enablerepo.split(",") if r.strip()) or None
+    )
     return PostgresqlPlan(
         version=v.version or rv["version"],
         major=major,
+        family=family,
         packages=tuple(v.packages or rv["packages"]),
         python_library=v.python_library or rv["python_library"],
+        locales=tuple(v.locales) if family == "Ubuntu" else (),
         daemon=v.daemon or rv["daemon"],
         data_dir=data_dir,
         socket_mode=v.unix_socket_directories_mode or rv["socket_mode"],
@@ -859,15 +1023,40 @@ def resolve_plan(v: PostgresqlVars, major: int, fips: bool) -> PostgresqlPlan:
 
 
 def setup(plan: PostgresqlPlan) -> Deploy:
-    """``tasks/setup-RedHat.yml``: the two ``yum`` tasks.
+    """``tasks/setup-RedHat.yml`` / ``tasks/setup-Debian.yml``: the two package tasks.
 
-    ``exclude`` (#27) rides the package install only -- the Python library task
-    has no exclude, exactly like the role. ``enable_repos`` (#32) is the additive
-    ``enablerepo`` parity kwarg; the role's ``default(omit, true)`` on the empty
-    string becomes ``None``.
+    The request names are shared across the families so the log stays one channel,
+    but the file order is each family's own: RedHat installs the packages first,
+    Debian the Python library first.
+
+    RedHat: ``exclude`` (#27) rides the package install only -- the Python library
+    task has no exclude, exactly like the role. ``enable_repos`` (#32) is the
+    additive ``enablerepo`` parity kwarg; the role's ``default(omit, true)`` on the
+    empty string becomes ``None``.
+
+    Ubuntu: :func:`~reemote.modules.apt.packages` under the same names, no exclude
+    (the unversioned-command guard is a dnf/RHEL matter) and no ``enablerepo``. The
+    first request folds in the molecule playbook's index refresh
+    (``update=True, cache_valid_time=600``), itself gated on ``AptUpdateStamp``.
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
+        if plan.family == "Ubuntu":
+            yield op(
+                apt.packages,
+                name="Ensure PostgreSQL Python libraries are installed.",
+                packages=(plan.python_library,),
+                update=True,
+                cache_valid_time=APT_CACHE_VALID_TIME,
+                sudo=True,
+            )
+            yield op(
+                apt.packages,
+                name="Ensure PostgreSQL packages are installed.",
+                packages=plan.packages,
+                sudo=True,
+            )
+            return
         yield op(
             dnf.packages,
             name="Ensure PostgreSQL packages are installed.",
@@ -883,6 +1072,30 @@ def setup(plan: PostgresqlPlan) -> Deploy:
             enable_repos=plan.enable_repos,
             sudo=True,
         )
+
+    return deploy
+
+
+def locales(plan: PostgresqlPlan) -> Deploy:
+    """``setup-Debian.yml``'s ``locale_gen`` loop -- Ubuntu only.
+
+    One :func:`~reemote.modules.server.locale` request per locale, all under
+    :data:`LOCALE_TASK` so the register's single boolean (Ansible's
+    ``locale_gen_result.changed`` is true when *any* item changed) is one name
+    lookup in the wave report. The operation is idempotent through the ``Locales``
+    fact, so a locale the machine already generates reports no change. RedHat
+    plans carry an empty :attr:`~PostgresqlPlan.locales` because
+    ``setup-RedHat.yml`` has no such task, so this stage emits nothing there.
+    """
+
+    def deploy(host: Host) -> Generator[StageItem, Any]:
+        for locale in plan.locales:
+            yield op(
+                server.locale,
+                name=LOCALE_TASK,
+                locale=locale,
+                sudo=True,
+            )
 
     return deploy
 
@@ -1141,6 +1354,9 @@ def handler(plan: PostgresqlPlan, notified: frozenset[str]) -> Deploy:
 def postgresql(v: VarsSet[PostgresqlVars]) -> Deploy:
     """Install, initialize, configure and start PostgreSQL (pass A, normal view).
 
+    Runs on both target families: the stream, the request names and the wave
+    counts are shared, and only :func:`setup` and Ubuntu's locale half differ.
+
     Args:
         v: The role's resolved variables, one :class:`PostgresqlVars` per host
             (``resolve_vars(PostgresqlVars, "postgresql", inventory)``).
@@ -1150,27 +1366,39 @@ def postgresql(v: VarsSet[PostgresqlVars]) -> Deploy:
         composing role wants its *effect*, not a value (design doc section 10.5).
 
     Raises:
-        ValueError: The declared RedHat family does not match the machine (or is
-            Fedora/Amazon, which the role's vars dispatch excludes), no RedHat
-            vars are pinned for the major version, a config option is malformed,
-            or ``initdb`` exited non-zero. Each is raised inside the body before
-            the affected wave is built, so nothing is half-applied.
+        ValueError: The declared family does not match the machine -- a RedHat host
+            whose distribution is Fedora or Amazon, or an Ubuntu host reporting
+            Debian or any other distribution, neither of which the role's vars
+            dispatch ships -- no vars of that family are pinned for the major
+            version, a config option is malformed, or ``initdb`` exited non-zero.
+            Each is raised inside the body before the affected wave is built, so
+            nothing is half-applied.
         TypeError: The distribution major version cannot be read from the
             ``LinuxDistribution`` fact.
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         hv = v.for_host(host)
-        if host.family != "RedHat":
+        if host.family not in TARGET_FAMILIES:
             return
 
         # Waves 0-1: the include_vars dispatch key and the FIPS auth ternary.
         distro = yield fact(LinuxDistribution)
         name = str(distro.get("name") or "")
-        if distro.get("family") != "RedHat" or name.startswith(("Fedora", "Amazon")):
+        reported = distro.get("family")
+        if host.family == "Ubuntu" and (reported != "Debian" or name != "Ubuntu"):
+            raise ValueError(
+                f"{host.name}: declared Ubuntu family but the distribution is "
+                f"{name!r} (family {reported!r}); the role ships the "
+                "vars/Ubuntu-<major>.yml half of the Debian dispatch, not "
+                "vars/Debian-*.yml or setup-Archlinux.yml"
+            )
+        if host.family == "RedHat" and (
+            reported != "RedHat" or name.startswith(("Fedora", "Amazon"))
+        ):
             raise ValueError(
                 f"{host.name}: declared RedHat family but the distribution is "
-                f"{name!r} (family {distro.get('family')!r}); the role's RedHat "
+                f"{name!r} (family {reported!r}); the role's RedHat "
                 "vars dispatch excludes Fedora and Amazon"
             )
         major = distro.get("major")
@@ -1180,14 +1408,29 @@ def postgresql(v: VarsSet[PostgresqlVars]) -> Deploy:
                 f"from {distro!r}"
             )
         fips = yield fact(FipsEnabled)
-        plan = resolve_plan(hv, major, bool(fips))
+        plan = resolve_plan(hv, major, bool(fips), host.family)
 
-        # One wave: the packages, the profile and the data directory, closed by a
-        # checkpoint. The report is the setup+initialize wave; only the profile
-        # write's name is in NOTIFY_RESTART, so the union below is honest.
+        # One wave: the packages, Ubuntu's locale loop, the profile and the data
+        # directory, closed by a checkpoint. The report covers the whole block, so
+        # it answers both reads the play took after these files: the profile
+        # write's name for NOTIFY_RESTART (only that one is in the set) and the
+        # locale loop's names for Ansible's locale_gen_result register.
         yield from setup(plan)(host)
+        yield from locales(plan)(host)
         yield from initialize(plan)(host)
         init_report = yield checkpoint("initialize done")
+
+        # The restart the register gates. It cannot precede the checkpoint -- only
+        # a closed wave knows whether a locale moved -- so it rides the stat wave:
+        # after initialize's two writes, still before initdb.
+        if host.name in changed_hosts(init_report, {LOCALE_TASK}):
+            yield op(
+                systemd.service,
+                name=RESTART_LOCALES_TASK,
+                service=plan.daemon,
+                restarted=True,
+                sudo=True,
+            )
 
         # The stat gate: an elevated Shell action, because the 0700 postgres data
         # directory cannot be traversed by the unprivileged FileExists fact. A
@@ -1245,7 +1488,7 @@ def postgresql_data(v: VarsSet[PostgresqlVars]) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         hv = v.for_host(host)
-        if host.family != "RedHat":
+        if host.family not in TARGET_FAMILIES:
             return
 
         data = resolve_data(hv)

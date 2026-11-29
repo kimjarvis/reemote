@@ -3,54 +3,72 @@
 
 # """The Zabbix agent role (migrated from ``ansible-zabbix-agent``).
 #
-# Installs and configures the Zabbix 4.x agent on Ubuntu hosts: the vendor apt
-# keyring and repository lines (with the old-source purge), the agent packages,
-# the optional apt pin, the SELinux permissive gate, the rendered
-# ``/etc/zabbix/zabbix_agentd.conf``, the TLS-PSK file when asked for, the
-# include directory, the service's enabled/running state, and the role's single
+# Installs and configures the Zabbix 4.x agent on Ubuntu and RedHat-family hosts:
+# the vendor apt keyring and repository lines (with the old-source purge) on the
+# Debian side, the two vendor ``.repo`` files and their gated metadata clean on the
+# RedHat side, then the agent packages, the optional apt pin, the SELinux permissive
+# gate -- plus the ``zabbix_run_sudo`` boolean on RedHat -- the rendered
+# ``/etc/zabbix/zabbix_agentd.conf``, the TLS-PSK file when asked for, the include
+# directory, the service's enabled/running state, and the role's single
 # ``restart zabbix-agent`` handler. :func:`zabbix_agent` is the whole task list
 # and :class:`ZabbixAgentVars` is ``defaults/main.yml`` plus the frozen
 # ``vars/zabbix.yml`` signing-key table, bound from the inventory entry's
 # ``zabbix_agent`` role mapping by :func:`~reemote.rolevars.resolve_vars`.
 #
-# Target: hosts in the ``"Ubuntu"`` OS family. The role's Debian, Linux Mint,
-# SUSE, RedHat, XCP-ng, Sangoma, Windows and macOS branches are out of scope, so
-# its ``include_vars``/``include_tasks`` OS dispatch collapses to the frozen
-# Debian constants below and an off-target host returns at the family guard.
+# Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` OS families -- the two families
+# upstream ships a ``vars``/``tasks`` pair for, ``tasks/Debian.yml`` and
+# ``tasks/RedHat.yml``. There is no Alpine file, so an Alpine host is silent; the
+# role's Debian-but-not-Ubuntu, Linux Mint, SUSE, Windows and macOS branches stay
+# out of scope, so its ``include_vars``/``include_tasks`` OS dispatch collapses to
+# the frozen constants below and an off-target host returns at the family guard.
+# XCP-ng and Sangoma are remapped onto ``tasks/RedHat.yml`` by ``tasks/main.yml``
+# and their ``vars`` files are byte-identical to ``vars/RedHat.yml``, so those hosts
+# are served whenever the inventory declares the ``RedHat`` family.
 #
 # :func:`zabbix_agent` is an **async** factory (the corpus's second, after
 # ``datadog``): the signing-key download is one inventory-wide constant URL, so
 # it is fetched once here -- even under ``dry`` -- and the runner must
 # ``await zabbix_agent(v)``.
 #
-# The stream carries four waves on a converged host, five on a fresh one (the
-# handler wave only exists once the checkpoint notified; design doc section 5.7):
+# The stream carries the same shape on both families: four waves on a converged
+# host, five on a fresh one (the handler wave only exists once the checkpoint
+# notified; design doc section 5.7):
 #
-# 0. the ``fact(LsbRelease)`` barrier -- skipped entirely when
-#    :attr:`ZabbixAgentVars.distribution_release` overrides the codename.
-# 1. the ``fact(FindFiles)`` purge sweep -- gated on ``src_reinstall`` as well
-#    as the repo, mirroring the role's compound ``when`` -- the read that
-#    feeds the removal requests.
-# 2. the keyring install, removals, repository lines, packages, the pin, the
-#    enable, closed by the ``act`` getenforce probe.
-# 3. :func:`configure` -- SELinux exemption, PSK file, the rendered conf, the
-#    include dir, the final service task -- closed by
-#    ``checkpoint("configure done")``.
+# 0. the release read -- Ubuntu's ``fact(LsbRelease)``, skipped entirely when
+#    :attr:`ZabbixAgentVars.distribution_release` overrides the codename; RedHat's
+#    ``fact(LinuxDistribution)``, whose major version feeds the vendor base URL and
+#    whose distribution name feeds the role's ``set_fact`` overrides.
+# 1. Ubuntu: the ``fact(FindFiles)`` purge sweep -- gated on ``src_reinstall`` as
+#    well as the repo, mirroring the role's compound ``when`` -- the read that
+#    feeds the removal requests. RedHat: :func:`repositories`, the two
+#    ``dnf.repo`` writes, closed by ``checkpoint("repository setup done")`` -- the
+#    read that gates the clean (D15).
+# 2. the install stage: Ubuntu's keyring, removals, repository lines, packages,
+#    pin and enable -- or RedHat's gated ``dnf.clean``, the trio, the SELinux
+#    packages and the enable -- closed by the ``act`` getenforce probe.
+# 3. :func:`configure` -- on RedHat led by the ``zabbix_run_sudo`` boolean (D16) --
+#    SELinux exemption, PSK file, the rendered conf, the include dir, the final
+#    service task -- closed by ``checkpoint("configure done")``.
 # 4. :func:`~reemote.handlers.service_handler` -- ``Restart zabbix-agent
 #    (handler)``, only on the hosts that checkpoint selected.
 #
-# The reads the play took between its task files -- the distribution release,
-# the repository-file ``find``, the getenforce ``stat``+``command`` pair and the
-# handler notification -- are barriers inside the one per-host generator. The
+# The reads the play took between its task files -- the distribution release, the
+# repository-file ``find``, the ``yum_repository`` register, the getenforce
+# ``stat``+``command`` pair and the handler notification -- are barriers inside the
+# one per-host generator. The
 # factory returns ``None`` on every path, including the family guard's, because
 # nothing here publishes outputs (design doc section 9).
 #
 # Deviations from the Ansible role, all deliberate:
 #
-# * **D1** family guard: the ``zabbix_agent_os_family`` dispatch and every
-#   non-Ubuntu task file are frozen away; only the Debian/Ubuntu path runs. The
-#   template's three ``Windows`` branches stay in its verbatim text but never
-#   fire, because ``zabbix_agent_os_family`` is frozen to ``"Debian"``.
+# * **D1** family guard: the ``zabbix_agent_os_family`` dispatch keeps the two
+#   branches upstream ships for, each frozen to its own constants -- an Ubuntu host
+#   runs ``tasks/Debian.yml``, a RedHat one ``tasks/RedHat.yml``. The role's
+#   Debian-but-not-Ubuntu, Linux Mint, SUSE, Windows and macOS branches are out of
+#   scope, and a host of any other family emits nothing. XCP-ng and Sangoma reach
+#   the RedHat branch upstream, so they are covered by it here too. The
+#   template's three ``Windows`` branches stay in its verbatim text but never fire,
+#   because ``zabbix_agent_os_family`` is never ``"Windows"`` here.
 # * **D2** the ``apt`` tasks' ``update_cache: yes cache_valid_time: 0`` refreshed
 #   the index on *every* run (a permanently changed task). The refresh instead
 #   rides ``apt.repo(update_cache=True)`` on the last repository line, so it
@@ -116,6 +134,42 @@
 #   ``reemote.roles._render`` (needs ``reemote[templates]``), with Ansible's
 #   ``comment`` filter and a ``version_compare`` test registered -- the systemd
 #   role precedent. ``ansible_managed`` is frozen to its default text.
+# * **D14** ``dnf.repo`` writes six of the looped ``yum_repository`` task's keys, so
+#   the ``priority: 1`` both ``zabbix_repo_yum`` entries carry is dropped (issue
+#   #84, the varnish precedent). Nothing else is lost: the two entries use no other
+#   unsupported key, and the vendor repo is the only source for these packages, so
+#   no yum-priorities tie-break is needed for the transaction to resolve.
+# * **D15** the ``shell: yum clean all`` task gated on ``yum_repo_installed.changed``
+#   becomes ``dnf.clean`` behind ``checkpoint("repository setup done")``: the
+#   operation is stateless and always reports a change, so only a closed wave can
+#   say whether a ``.repo`` file moved. A converged RedHat host emits no clean at
+#   all, which is why its wave count matches Ubuntu's.
+# * **D16** the ``seboolean`` task's gate is ``ansible_selinux.status``, a gathered
+#   fact this migration never consults (D6); the body reads the getenforce probe
+#   instead, whose ``Enforcing``/``Permissive`` answer is the same condition the
+#   role's own ``set_fact`` tests. Since the probe is the gate's only input, the
+#   boolean moves to the wave right after it -- still ahead of ``Linux.yml``'s
+#   configure tasks, which is the role's own file order.
+# * **D17** upstream's RedHat install names three variables
+#   (``zabbix_agent_package``/``zabbix_sender_package``/``zabbix_get_package``)
+#   while the Debian one names the ``zabbix_agent_packages`` list; one
+#   :attr:`ZabbixAgentVars.packages` field covers both, and the EPEL ``set_fact``
+#   block is a pure derivation that replaces it with the version-qualified trio --
+#   exactly the variable the RedHat task then reads.
+# * **D18** ``zabbix_repo_yum`` is frozen as :data:`REDHAT_REPOSITORIES` instead of
+#   being modelled as a variable: an overridable list of repository dicts is free-
+#   form input, and, like the API-only variables of D11, an inventory key for it is
+#   rejected by ``resolve_vars``' typo rule rather than silently ignored.
+# * **D19** the async factory's one control-side key fetch is inventory-wide --
+#   :class:`~reemote.rolevars.VarsSet` exposes no family view -- so a RedHat-only
+#   inventory still downloads the apt keyring text it never installs. The RedHat
+#   ``gpgkey`` is a ``file://`` path the vendor package ships, needing no fetch.
+# * **D20** the EL dispatch is reproduced with both of upstream's asymmetries: the
+#   EL6/7 policycoreutils gate reads the overridable
+#   ``zabbix_agent_distribution_major_version`` while the EL8 one reads the raw
+#   ``ansible_distribution_major_version`` fact, and no branch covers EL9+, so a
+#   current Enterprise Linux host gets ``selinux-policy-targeted`` and no
+#   policycoreutils at all.
 # """
 
 import operator
@@ -130,15 +184,20 @@ from ..actions import Shell
 from ..core import op
 from ..handlers import changed_hosts, service_handler
 from ..hosts import Host
-from ..modules import apt, files, selinux, systemd
+from ..modules import apt, dnf, files, selinux, systemd
 from ..modules.files import FindFiles
-from ..modules.server import LsbRelease
+from ..modules.server import LinuxDistribution, LsbRelease
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, act, checkpoint, fact
 
-# --- role constants (defaults/main.yml + vars/*.yml, Ubuntu path only) --------
+# --- role constants (defaults/main.yml + vars/*.yml, both shipped families) ----
 
-#: ``vars/Debian.yml``, frozen to the single Ubuntu target.
+#: The families upstream ships a ``vars``/``tasks`` pair for. ``vars/Debian.yml``
+#: and ``vars/RedHat.yml`` are byte-identical, so the service and conf names below
+#: serve both, while the repository constants diverge (D1).
+TARGET_FAMILIES = ("Ubuntu", "RedHat")
+
+#: ``vars/Debian.yml`` and ``vars/RedHat.yml``, frozen to the two supported targets.
 SERVICE_NAME = "zabbix-agent"
 CONF_FILENAME = "zabbix_agentd.conf"
 CONF_DIR = "/etc/zabbix"
@@ -172,6 +231,62 @@ SOURCES_PATTERN = "repo_zabbix_com_zabbix*.list"
 
 #: The apt preferences directory ``zabbix_agent_apt_priority`` writes into.
 APT_PREFERENCES_DIR = "/etc/apt/preferences.d"
+
+#: ``zabbix_repo_yum`` from ``defaults/main.yml``, frozen as the
+#: ``(repository id, description, base URL template)`` triples the role ships
+#: (D18). Both entries share ``gpgcheck: 0``, the ``file://`` key and
+#: ``state: present``, and their ``priority: 1`` is the key ``dnf.repo`` cannot
+#: write (D14). The templates take the role's version and the host's effective EL
+#: major, leaving ``$basearch`` for dnf to expand.
+REDHAT_REPOSITORIES: tuple[tuple[str, str, str], ...] = (
+    (
+        "zabbix",
+        "Zabbix Official Repository - $basearch",
+        "http://repo.zabbix.com/zabbix/{version}/rhel/{major}/$basearch/",
+    ),
+    (
+        "zabbix-non-supported",
+        "Zabbix Official Repository non-supported - $basearch",
+        "http://repo.zabbix.com/non-supported/rhel/{major}/$basearch/",
+    ),
+)
+
+#: The ``gpgkey:`` of both entries -- a path the vendor release package ships, so
+#: this family needs no keyring task and no control-side fetch of its own.
+YUM_GPG_KEY = "file:///etc/pki/rpm-gpg/RPM-GPG-KEY-ZABBIX"
+
+#: The two RedHat setup requests, named after their upstream tasks. Neither
+#: notifies, and the looped repository task carries its item in the name -- the
+#: Debian removal loop's precedent -- so the clean's gate can read which changed.
+YUM_REPO_TASK = "RedHat | Install basic repo file"
+YUM_CLEAN_TASK = "Do a yum clean"
+
+#: ``tasks/RedHat.yml``'s three SELinux package tasks. The EL6/7 and EL8 names
+#: differ and no newer major has one at all (D20); the policycoreutils pair is
+#: gated on the *user-set* variable, ``selinux-policy-targeted`` likewise (D9).
+POLICYCOREUTILS_LEGACY = "policycoreutils-python"
+POLICYCOREUTILS_EL8 = "python3-policycoreutils"
+SELINUX_POLICY_PACKAGE = "selinux-policy-targeted"
+
+#: The majors whose ``when:`` clause takes the legacy policycoreutils name.
+LEGACY_POLICY_MAJORS = ("6", "7")
+
+#: The ``set_fact`` overrides at the head of ``tasks/RedHat.yml``, matched
+#: case-insensitively against both the fact's pretty name and its ``os-release``
+#: ``ID`` -- Amazon Linux 2 reports ``NAME="Amazon Linux"``/``ID=amzn`` where
+#: Ansible reported ``ansible_distribution == "Amazon"``.
+AMAZON_DISTRIBUTIONS = ("amazon", "amzn", "amazon linux")
+EL7_MIMIC_DISTRIBUTIONS = ("fedora", "xcp-ng", "xenserver")
+
+#: Amazon's three legacy answers, keyed on the *fact* major the task's ``when:``
+#: pair tests (``NA``, ``2018``, ``2``).
+AMAZON_MAJORS = {"NA": "6", "2018": "6", "2": "7"}
+
+#: ``seboolean: name=zabbix_run_sudo persistent=yes`` (D16).
+RUN_SUDO_BOOLEAN = "zabbix_run_sudo"
+
+#: The three suffixes ``RedHat | Use EPEL package name`` builds its names from.
+EPEL_PACKAGE_KINDS = ("agent", "sender", "get")
 
 #: The two task names carrying ``notify: restart zabbix-agent`` (D7).
 NOTIFYING_NAMES = ("Configure zabbix-agent", "Place TLS PSK File")
@@ -635,12 +750,19 @@ class ZabbixAgentVars(BaseModel):
     #: ``zabbix_agent_distribution_release``: the codename override for both the
     #: repository line and the ``sign_keys`` lookup. ``None`` reads
     #: ``fact(LsbRelease)`` inside the body instead (the role's
-    #: ``ansible_distribution_release``).
+    #: ``ansible_distribution_release``). Ubuntu-only: the RedHat path derives its
+    #: base URL from the major version, never a codename.
     distribution_release: str | None = None
+    #: ``zabbix_agent_distribution_major_version``: the EL major the vendor base URL
+    #: and the EL6/7 policycoreutils gate use. ``None`` leaves the role's own
+    #: default, the fact -- which the body reads either way, because the
+    #: Amazon/Fedora overrides key off the distribution *name* too (D20).
+    distribution_major_version: str | None = None
     #: ``zabbix_agent_src_reinstall``: purge ``.list`` files for other Zabbix
     #: sources before writing the managed one (D8).
     src_reinstall: bool = True
-    #: ``zabbix_agent_packages``.
+    #: ``zabbix_agent_packages`` on the Debian side, and the three per-package
+    #: variables ``tasks/RedHat.yml`` installs on the other (D17).
     packages: tuple[str, ...] = ZABBIX_PACKAGES
     #: ``zabbix_agent_package_state`` -- ``absent`` maps to
     #: ``apt.packages(present=False)``.
@@ -659,6 +781,10 @@ class ZabbixAgentVars(BaseModel):
     #: ``zabbix_selinux``: the *user-set* half of the SELinux gate (D9). The
     #: probe result is the other half and is never a variable.
     selinux: bool = False
+    #: ``selinux_allow_zabbix_run_sudo``: grants the persistent ``zabbix_run_sudo``
+    #: boolean on a RedHat host the probe reports as Enforcing or Permissive (D16).
+    #: Debian has no such task, so the knob is inert there, as upstream's is.
+    selinux_allow_run_sudo: bool = False
 
     # --- zabbix_agentd.conf scalars (the template's always-defined keys) ---
 
@@ -756,18 +882,24 @@ class ZabbixAgentVars(BaseModel):
 class InstallPlan:
     """One host's resolved repository inputs, frozen after the fact barriers.
 
-    ``codename`` is the override or the :class:`~reemote.modules.server.LsbRelease`
-    read; ``sign_key`` the table lookup it selects (D4); ``stale_sources`` the
-    purge list the ``FindFiles`` barrier returned *after* the role's
+    ``family`` picks the task file; ``codename`` is the override or the
+    :class:`~reemote.modules.server.LsbRelease` read (empty on RedHat, which needs
+    no codename); ``sign_key`` the table lookup it selects (D4); ``stale_sources``
+    the purge list the ``FindFiles`` barrier returned *after* the role's
     ``excludes`` filter (D8); ``env`` the proxy pairs of D5, already a hashable
-    tuple of pairs or ``None``.
+    tuple of pairs or ``None``; ``major`` the effective EL major after the role's
+    ``set_fact`` overrides and ``fact_major`` the raw one the EL8 gate reads, both
+    RedHat only (D20).
     """
 
+    family: str
     codename: str
     sign_key: str
     repo_filename: str
     stale_sources: tuple[str, ...]
     env: tuple[tuple[str, str], ...] | None
+    major: str = ""
+    fact_major: str = ""
 
 
 # --- pure helpers ------------------------------------------------------------
@@ -843,7 +975,7 @@ def _environment() -> Any:
     return env
 
 
-def render_agentd_conf(v: ZabbixAgentVars, hostname: str) -> str:
+def render_agentd_conf(v: ZabbixAgentVars, hostname: str, os_family: str = "Debian") -> str:
     """``templates/zabbix_agentd.conf.j2``, pre-rendered control-side.
 
     The context carries the variables ``defaults/main.yml`` always defines and
@@ -852,11 +984,13 @@ def render_agentd_conf(v: ZabbixAgentVars, hostname: str) -> str:
     optional key is *undefined* for the template, not ``None`` (strict
     undefined otherwise, so a template typo fails loudly at render time).
     ``listenip``'s ``!= '0.0.0.0'`` conjunct made the role's computed default
-    render no line, so the same value is simply left out here.
+    render no line, so the same value is simply left out here. ``os_family`` is
+    the host's family -- ``"Debian"`` or ``"RedHat"`` -- which the template only
+    ever compares against ``"Windows"`, so the two render identically (D1).
     """
     context: dict[str, Any] = {
         "ansible_managed": "Ansible managed",
-        "zabbix_agent_os_family": "Debian",
+        "zabbix_agent_os_family": os_family,
         "zabbix_version": v.version,
         "zabbix_agent_pidfile": v.pidfile,
         "zabbix_agent_logfile": v.logfile,
@@ -942,6 +1076,73 @@ def sign_key_for(version: str, codename: str, host_name: str) -> str:
     return sign_key
 
 
+def distribution_major(info: dict[str, Any]) -> str:
+    """``ansible_distribution_major_version``, as ``tasks/RedHat.yml`` reads it.
+
+    The fact reports the ``VERSION_ID``'s leading component, and an inventory
+    fixture may carry it as either a number or a string; the vendor base URL splices
+    it verbatim and the three SELinux gates compare it as text, so the plan freezes a
+    string (Ubuntu's own read is the codename, not this).
+
+    Raises:
+        ValueError: The read carries no numeric major version, which would leave
+            both the base URL and the EL gates undecidable.
+    """
+    text = str(info.get("major") or "").split(".")[0]
+    if not text.isdigit():
+        raise ValueError(
+            f"cannot read a numeric major version from the distribution facts "
+            f"(major={info.get('major')!r}); the Zabbix role needs it for the "
+            "vendor base URL and its EL6/EL7/EL8 gates"
+        )
+    return text
+
+
+def distribution_keys(info: dict[str, Any]) -> frozenset[str]:
+    """The lower-cased identities a distribution ``when:`` clause can hit.
+
+    Both the fact's pretty name and the ``os-release`` ``ID`` are candidates, so a
+    rebuild that spells itself differently -- ``NAME="Amazon Linux"`` over
+    ``ID=amzn`` -- still reaches the role's Amazon/Fedora overrides.
+    """
+    candidates = (
+        str(info.get("name") or ""),
+        str((info.get("release_meta") or {}).get("ID") or ""),
+    )
+    return frozenset(text.lower() for text in candidates if text)
+
+
+def redhat_major(info: dict[str, Any], override: str | None, fact_major: str) -> str:
+    """``zabbix_agent_distribution_major_version`` after the role's five overrides.
+
+    The default is the fact, a variable replaces it, and the Amazon/Fedora/XCP-ng
+    ``set_fact`` tasks then win over both -- the order ``tasks/RedHat.yml`` runs
+    them in, so an override cannot escape the mapping (D20).
+    """
+    major = str(override or fact_major)
+    keys = distribution_keys(info)
+    if keys.intersection(AMAZON_DISTRIBUTIONS):
+        return AMAZON_MAJORS.get(major, major)
+    if keys.intersection(EL7_MIMIC_DISTRIBUTIONS):
+        return "7"
+    return major
+
+
+def yum_repo_names() -> tuple[str, ...]:
+    """The request names of the two ``dnf.repo`` writes, for D15's gate."""
+    return tuple(f"{YUM_REPO_TASK} ({name})" for name, _, _ in REDHAT_REPOSITORIES)
+
+
+def epel_packages(version: str) -> tuple[str, ...]:
+    """``RedHat | Use EPEL package name``'s three ``set_fact`` renames (D17).
+
+    The role's EPEL branch never installs the vendor-named trio, because EPEL
+    carries ``zabbix40-agent``-style names instead.
+    """
+    short = version.replace(".", "")
+    return tuple(f"zabbix{short}-{kind}" for kind in EPEL_PACKAGE_KINDS)
+
+
 def validate(v: ZabbixAgentVars, host: Host) -> None:
     """The scoped-out knobs, refused inside the body before any contact (D11).
 
@@ -988,6 +1189,10 @@ def validate(v: ZabbixAgentVars, host: Host) -> None:
 
 def install(plan: InstallPlan, v: ZabbixAgentVars, key_stream: IO[bytes] | None) -> Deploy:
     """``tasks/Debian.yml``, Ubuntu path: keyring, sources, packages, enable.
+
+    The only stage the apt family needs: :func:`repositories` and
+    :func:`redhat_install` split the same job on the RedHat side, because upstream
+    has two task files rather than one per-family dispatch inside a task.
 
     The keyring rides the frozen plan's ``sign_key`` so the install is
     ``AptKeys``-gated (D3); the purge loop's removals come from the
@@ -1091,6 +1296,96 @@ def install(plan: InstallPlan, v: ZabbixAgentVars, key_stream: IO[bytes] | None)
     return deploy
 
 
+def repositories(plan: InstallPlan, v: ZabbixAgentVars) -> Deploy:
+    """``tasks/RedHat.yml``'s looped ``yum_repository`` task: the two vendor files.
+
+    One ``dnf.repo`` request per :data:`REDHAT_REPOSITORIES` entry, in the list's own
+    order, each carrying the six keys the operation writes (D14). The task's
+    ``proxy:`` is the repo file's own ``proxy=`` line -- unlike the package tasks
+    below, this one put its proxy in the file rather than in an ``environment:``
+    block -- and ``state: present`` is all the stage writes: no branch of this
+    migration removes a vendor ``.repo``.
+    """
+
+    def deploy(host: Host) -> Generator[StageItem, Any, Any]:
+        for name, description, template in REDHAT_REPOSITORIES:
+            yield op(
+                dnf.repo,
+                name=f"{YUM_REPO_TASK} ({name})",
+                src=name,
+                description=description,
+                baseurl=template.format(version=v.version, major=plan.major),
+                gpgcheck=False,
+                gpgkey=YUM_GPG_KEY,
+                proxy=v.http_proxy or None,
+                sudo=True,
+            )
+
+    return deploy
+
+
+def redhat_install(plan: InstallPlan, v: ZabbixAgentVars, refresh: bool) -> Deploy:
+    """``tasks/RedHat.yml``'s package and service tasks, after the repository wave.
+
+    The ``yum clean all`` leads the wave -- it is the one task upstream conditions
+    on the repository register, and only D15's closed wave can report that flag.
+    The trio then installs under the EPEL rename when that is the configured
+    repository (D17), and the SELinux packages follow: the EL6/7 gate reads the
+    effective major, the EL8 one the raw fact, both also on the *user-set* variable
+    alone (D9, D20). The service task is ``enabled``-only, the role's
+    ``use: service`` shape.
+    """
+    env_kw: dict[str, Any] = {"env": plan.env} if plan.env else {}
+    packages = epel_packages(v.version) if v.repo == "epel" else v.packages
+
+    def deploy(host: Host) -> Generator[StageItem, Any, Any]:
+        if refresh:
+            yield op(dnf.clean, name=YUM_CLEAN_TASK, what="all", sudo=True)
+        yield op(
+            dnf.packages,
+            name="RedHat | Installing zabbix-agent",
+            packages=packages,
+            present=v.package_state != "absent",
+            latest=v.package_state == "latest",
+            sudo=True,
+            **env_kw,
+        )
+        if v.selinux and plan.major in LEGACY_POLICY_MAJORS:
+            yield op(
+                dnf.packages,
+                name="Install policycoreutils-python",
+                packages=(POLICYCOREUTILS_LEGACY,),
+                sudo=True,
+                **env_kw,
+            )
+        if v.selinux and plan.fact_major == "8":
+            yield op(
+                dnf.packages,
+                name="Install python3-policycoreutils on RHEL8",
+                packages=(POLICYCOREUTILS_EL8,),
+                sudo=True,
+                **env_kw,
+            )
+        if v.selinux:
+            yield op(
+                dnf.packages,
+                name="Install selinux-policy-targeted",
+                packages=(SELINUX_POLICY_PACKAGE,),
+                sudo=True,
+                **env_kw,
+            )
+        yield op(
+            systemd.service,
+            name="RedHat | Enable the service",
+            service=SERVICE_NAME,
+            enabled=True,
+            running=None,
+            sudo=True,
+        )
+
+    return deploy
+
+
 def configure(v: ZabbixAgentVars, conf_content: str, selinux_active: bool) -> Deploy:
     """``tasks/Linux.yml``'s configure half, in the role's own order (D6-D9).
 
@@ -1166,14 +1461,14 @@ def configure(v: ZabbixAgentVars, conf_content: str, selinux_active: bool) -> De
 
 
 async def zabbix_agent(v: VarsSet[ZabbixAgentVars]) -> Deploy:
-    """Install and configure the Zabbix agent on Ubuntu hosts.
+    """Install and configure the Zabbix agent on Ubuntu and RedHat hosts.
 
     This is an **async** factory: the signing key's URL is an inventory-wide
-    constant, so it is fetched here -- once, and even under ``dry`` (§6.3).
-    The runner must ``await zabbix_agent(v)``. The gate is inventory-wide: the
-    key is downloaded when *any* host asks for the vendor repository (the
-    factory cannot see families), and hosts that do not use it ignore the
-    fetched text.
+    constant, so it is fetched here -- once, and even under ``dry`` (§6.3). The
+    runner must ``await zabbix_agent(v)``. The gate is inventory-wide: the key is
+    downloaded when *any* host asks for the vendor repository (the factory sees
+    vars, not families: D19), and hosts that do not use it -- every RedHat one,
+    whose ``gpgkey`` is a ``file://`` path -- ignore the fetched text.
 
     Args:
         v: The role's resolved variables, one :class:`ZabbixAgentVars` per host
@@ -1184,60 +1479,89 @@ async def zabbix_agent(v: VarsSet[ZabbixAgentVars]) -> Deploy:
         generator returns ``None``.
 
     Raises:
-        ValueError: A scoped-out knob is set (D11), or the (version, codename)
-            pair has no signing key (D4). The knobs raise in ``validate``
-            before the first request; the signing-key miss raises as soon as
-            the codename is known -- at the wave-0 barrier, or before any
-            contact when ``distribution_release`` is set.
+        ValueError: A scoped-out knob is set (D11), or the family's release read is
+            unusable -- no signing key for the (version, codename) pair on Ubuntu
+            (D4), no numeric major version in the RedHat distribution read. The
+            knobs raise in ``validate`` before the first request; the signing-key
+            miss raises as soon as the codename is known -- at the wave-0 barrier,
+            or before any contact when ``distribution_release`` is set.
     """
-    # Control-side IO, inventory-wide: the one key the repository tasks sign.
+    # Control-side IO, inventory-wide: the one key the Debian repository signs with.
     key_text: str | None = None
     if any(hv.repo == "zabbix" for hv in v.values.values()):
         key_text = await files.fetch_url(REPO_KEY_URL)
 
     def deploy(host: Host) -> Generator[StageItem, Any, Any]:
         hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        if host.family not in TARGET_FAMILIES:
             return
         validate(hv, host)
 
-        # Wave 0: the codename, unless the variables override the fact (the
-        # role's zabbix_agent_distribution_release, defaulting to
-        # ansible_distribution_release).
-        if hv.distribution_release:
-            codename = hv.distribution_release
-        else:
-            codename = (yield fact(LsbRelease))["codename"]
-
         using_repo = hv.repo == "zabbix"
-        sign_key = sign_key_for(hv.version, codename, host.name) if using_repo else ""
-        managed_file = f"repo_zabbix_com_zabbix_{hv.version.replace('.', '_')}_ubuntu"
-        stale: tuple[str, ...] = ()
-        stream: IO[bytes] | None = None
-        if using_repo:
-            stream = _key_stream(key_text)
-            if hv.src_reinstall:
-                # Wave 1: the purge sweep's read precedes the removals (D8);
-                # both flags gate it, like the role's compound ``when``, and
-                # the paths sort so removal order never follows ``find``.
-                found = yield fact(FindFiles, SOURCES_DIR, fname=SOURCES_PATTERN)
-                stale = tuple(
-                    sorted(
-                        path
-                        for path in found
-                        if PurePosixPath(path).stem != managed_file
-                    )
-                )
-        plan = InstallPlan(
-            codename=codename,
-            sign_key=sign_key,
-            repo_filename=managed_file,
-            stale_sources=stale,
-            env=proxy_env(hv),
-        )
+        refresh = False
+        if host.family == "RedHat":
+            # Wave 0: the EL major version the vendor base URL and the SELinux
+            # package gates need, plus the distribution name the role's
+            # ``set_fact`` overrides key off. An override replaces the major but
+            # not this read -- the mapping still has to run (D20).
+            info = yield fact(LinuxDistribution)
+            fact_major = distribution_major(info)
+            plan = InstallPlan(
+                family="RedHat",
+                codename="",
+                sign_key="",
+                repo_filename="",
+                stale_sources=(),
+                env=proxy_env(hv),
+                major=redhat_major(info, hv.distribution_major_version, fact_major),
+                fact_major=fact_major,
+            )
+            if using_repo:
+                # Wave 1: the two ``.repo`` writes, closed by the read that gates
+                # the metadata clean (D15).
+                yield from repositories(plan, hv)(host)
+                repo_report = yield checkpoint("repository setup done")
+                refresh = host.name in changed_hosts(repo_report, yum_repo_names())
+            # Wave 2: the clean (when authorized), the trio, the SELinux packages.
+            yield from redhat_install(plan, hv, refresh)(host)
+        else:
+            # Wave 0: the codename, unless the variables override the fact (the
+            # role's zabbix_agent_distribution_release, defaulting to
+            # ansible_distribution_release).
+            if hv.distribution_release:
+                codename = hv.distribution_release
+            else:
+                codename = (yield fact(LsbRelease))["codename"]
 
-        # Wave 2: install, closed by the SELinux probe (D6).
-        yield from install(plan, hv, stream)(host)
+            sign_key = sign_key_for(hv.version, codename, host.name) if using_repo else ""
+            managed_file = f"repo_zabbix_com_zabbix_{hv.version.replace('.', '_')}_ubuntu"
+            stale: tuple[str, ...] = ()
+            stream: IO[bytes] | None = None
+            if using_repo:
+                stream = _key_stream(key_text)
+                if hv.src_reinstall:
+                    # Wave 1: the purge sweep's read precedes the removals (D8);
+                    # both flags gate it, like the role's compound ``when``, and
+                    # the paths sort so removal order never follows ``find``.
+                    found = yield fact(FindFiles, SOURCES_DIR, fname=SOURCES_PATTERN)
+                    stale = tuple(
+                        sorted(
+                            path
+                            for path in found
+                            if PurePosixPath(path).stem != managed_file
+                        )
+                    )
+            plan = InstallPlan(
+                family="Ubuntu",
+                codename=codename,
+                sign_key=sign_key,
+                repo_filename=managed_file,
+                stale_sources=stale,
+                env=proxy_env(hv),
+            )
+
+            # Wave 2: install, closed by the SELinux probe (D6).
+            yield from install(plan, hv, stream)(host)
         result = yield act(
             Shell,
             command=GETENFORCE_PROBE,
@@ -1247,11 +1571,24 @@ async def zabbix_agent(v: VarsSet[ZabbixAgentVars]) -> Deploy:
         # D9: the permissive gate is the user variable *or* this host's probe;
         # the policycoreutils request above already ran on the variable alone.
         stdout = result["stdout"] if result["exit_status"] == 0 else ""
-        selinux_active = hv.selinux or "Enforcing" in stdout or "Permissive" in stdout
+        enforcing = "Enforcing" in stdout or "Permissive" in stdout
+        selinux_active = hv.selinux or enforcing
 
         # Wave 3: configure (the conf rendered control-side from the frozen
-        # template), then read its own outcome (D7).
-        yield from configure(hv, render_agentd_conf(hv, host.name), selinux_active)(host)
+        # template), then read its own outcome (D7). On RedHat the sudo boolean
+        # leads the wave -- the probe above is the only input its gate has (D16).
+        if plan.family == "RedHat" and hv.selinux_allow_run_sudo and enforcing:
+            yield op(
+                selinux.boolean,
+                name="Allow zabbix to run sudo commands (SELinux)",
+                bool_name=RUN_SUDO_BOOLEAN,
+                value="on",
+                persistent=True,
+                sudo=True,
+            )
+        yield from configure(
+            hv, render_agentd_conf(hv, host.name, plan.family), selinux_active
+        )(host)
         wave_report = yield checkpoint("configure done")
 
         notified = changed_hosts(wave_report, NOTIFYING_NAMES)

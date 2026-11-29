@@ -3,25 +3,31 @@
 
 # """The security role (migrated from ``geerlingguy.security``).
 #
-# Hardens Ubuntu hosts: the SSH daemon's configuration (the eight security
-# directives plus optional ``AllowUsers``/``AllowGroups``), passwordless and
+# Hardens Ubuntu and RedHat hosts: the SSH daemon's configuration (the eight
+# security directives plus optional ``AllowUsers``/``AllowGroups``), passwordless and
 # passworded ``/etc/sudoers`` entries, Fail2Ban (package, ``jail.local``,
-# ``fail2ban.local``, running and enabled on boot), and unattended-upgrades
-# (package plus ``10periodic`` and ``50unattended-upgrades``). :func:`security` is
-# the whole task list and :class:`SecurityVars` is ``defaults/main.yml``, bound
-# from the inventory entry's ``security`` role mapping by
-# :func:`~reemote.rolevars.resolve_vars`.
+# ``fail2ban.local`` on Debian only, running and enabled on boot), and the family's
+# automatic-update path -- unattended-upgrades with ``10periodic`` and
+# ``50unattended-upgrades`` on Debian, ``dnf-automatic`` with its ``automatic.conf``
+# edits and timers on RedHat. :func:`security` is the whole task list and
+# :class:`SecurityVars` is ``defaults/main.yml``, bound from the inventory entry's
+# ``security`` role mapping by :func:`~reemote.rolevars.resolve_vars`.
 #
-# Target: hosts in the ``"Ubuntu"`` OS family. A host outside the target family
-# returns before its first ``yield`` and emits no requests, no barriers and no log
-# lines at all -- which is also how ``tasks/autoupdate-RedHat.yml``, the RedHat
-# ``enablerepo: epel`` Fail2Ban install and ``vars/RedHat.yml`` are dropped
-# (deviation D1).
+# Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` OS families -- the two the
+# upstream role ships a ``vars/<OS>.yml`` for (its meta platforms name Fedora,
+# Debian and Ubuntu; there is no Alpine vars file, so no Alpine target here). A
+# host outside the families returns before its first ``yield`` and emits no
+# requests, no barriers and no log lines at all. The two vars files differ in
+# exactly one value -- ``security_sshd_name`` is ``ssh`` on Debian and ``sshd`` on
+# RedHat, while ``security_ssh_config_path`` is the same file on both -- so the
+# ``include_vars`` dispatch collapses to the per-family :data:`FAMILIES` table
+# rather than a ``LinuxDistribution`` barrier (the memcached/redis precedent).
 #
-# The stream is one request wave plus one checkpoint. Nothing on the Ubuntu path
-# reads the host *between* tasks -- the role's only ``ansible_facts`` uses are the
-# ``include_vars`` dispatch and two Debian-family version gates, both settled
-# statically here -- so there is no ``fact``, ``act`` or ``control`` barrier. The
+# The stream is one request wave plus one checkpoint. Nothing reads the host
+# *between* tasks on either path -- the role's ``ansible_facts`` uses are the
+# ``include_vars`` dispatch plus three version/manager gates, all settled
+# statically here (D5, D10, D11) -- so there is no ``fact``, ``act`` or
+# ``control`` barrier. The
 # single ``checkpoint("configure done")`` is the whole handler mechanism, read
 # three times: the eight SSH directives notify ``reload systemd`` **and** ``restart
 # ssh``, ``AllowUsers``/``AllowGroups`` notify only ``restart ssh``, and the two
@@ -31,10 +37,14 @@
 #
 # Deviations from the Ansible role, all deliberate:
 #
-# * D1: ``include_vars``' OS dispatch becomes frozen module constants
-#   (:data:`SSH_CONFIG_PATH`, :data:`SSHD_NAME`) plus the family guard. The RedHat
-#   autoupdate file, the EPEL-scoped Fail2Ban install and the ``vars/RedHat.yml``
-#   they rely on (unit ``sshd``) are not migrated.
+# * D1: ``include_vars``' OS dispatch becomes the frozen :data:`SSH_CONFIG_PATH`
+#   (both vars files give the same path) and the per-family :data:`FAMILIES`
+#   profile (the unit name, the Fail2Ban file list, the autoupdate trio) plus the
+#   family guard. ``vars/RedHat.yml``'s ``sshd`` unit, the RedHat
+#   ``enablerepo: epel`` Fail2Ban install and ``tasks/autoupdate-RedHat.yml`` are
+#   therefore *mapped*, not dropped -- the RedHat stream differs from Debian's in
+#   the package manager, the jail file list and the whole autoupdate task file
+#   (D10-D12).
 # * D2: ``lineinfile`` becomes :func:`~reemote.modules.files.transform` -- the
 #   spool-and-install edit of a root-owned file -- with each regexp/line pair
 #   compiled into a pure fixpoint (:func:`lineinfile_transform`), plus one paired
@@ -57,9 +67,10 @@
 # * D5: all four templates render as plain f-strings -- no Jinja2, so no
 #   ``reemote[templates]`` extra. ``${distro_codename}``/``${distro_id}`` stay
 #   literal passthroughs (``unattended-upgrades`` substitutes them at run time, not
-#   Ansible), and the ``distribution_major_version | int >= 12`` gates are
-#   unconditionally true on Ubuntu (major version 22 or 24), so
-#   ``backend = systemd`` and ``fail2ban.local`` are always written.
+#   Ansible), and the ``distribution_major_version | int >= 12`` gate on
+#   ``backend = systemd`` is unconditionally true on Ubuntu (major version 22 or
+#   24). ``fail2ban.local`` has a *family* half to the same gate, which the profile
+#   table carries: only the Debian path writes it (D13).
 # * D6: ``security_fail2ban_custom_configuration_template`` accepts only the
 #   bundled ``jail.local.j2``; any other value raises while the variables are
 #   resolved. A custom template is a Jinja2 file, and this migration deliberately
@@ -78,6 +89,30 @@
 #   task manages it. A ``started``/``stopped`` request is fact-gated and converges;
 #   ``restarted``/``reloaded`` are stateless (always changed), faithful to Ansible's
 #   ``service`` module.
+# * D10: ``autoupdate-RedHat.yml``'s two ``set_fact`` tasks are gated on
+#   ``distribution_major_version`` -- EL8+ takes ``dnf-automatic`` /
+#   ``dnf-automatic.timer`` / ``/etc/dnf/automatic.conf``, EL7 ``yum-cron`` /
+#   ``yum-cron`` / ``/etc/yum/yum-cron.conf``. A reemote inventory declares a
+#   *family*, not a release, so the modern trio is the family's table entry and the
+#   three values are overridable variables (:attr:`SecurityVars.autoupdate_package`,
+#   :attr:`~SecurityVars.autoupdate_service`,
+#   :attr:`~SecurityVars.autoupdate_conf`) -- the supervisor role's answer to the
+#   same ``vars/RedHat-7.yml`` gate. No ``LinuxDistribution`` barrier is added.
+# * D11: the file's last task, ``Disable dnf-automatic-install.timer.``, is gated on
+#   ``ansible_facts.pkg_mgr == 'dnf'`` (dnf5 does not ship the unit). That is
+#   :attr:`SecurityVars.autoupdate_disable_install_timer`, on by default on RedHat
+#   and off on a dnf5 or EL7 host; the Debian file has no service task at all.
+# * D12: ``enablerepo: epel`` on the RedHat Fail2Ban install threads into
+#   :func:`~reemote.modules.dnf.packages` as ``enable_repos`` (the redis role's
+#   knob, here a frozen :data:`FAIL2BAN_ENABLE_REPOS` because upstream hardcodes it).
+#   Like upstream, the role only *names* the repository: EPEL must already be
+#   configured, which is what the corpus's :func:`~reemote.roles.repo_epel.repo_epel`
+#   role does.
+# * D13: ``fail2ban.local`` is written only on the Debian family -- the task's
+#   ``when`` reads ``os_family == 'Debian'`` *and* ``major >= 12``, and the profile
+#   table carries the family half while every supported Ubuntu satisfies the
+#   version half (D5). A RedHat host therefore gets ``jail.local`` alone, and its
+#   ``reload fail2ban`` channel has one member instead of two.
 # """
 
 import re
@@ -90,18 +125,20 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from ..core import op
 from ..handlers import changed_hosts, service_handler
 from ..hosts import Host
-from ..modules import apt, files, systemd
+from ..modules import apt, dnf, files, systemd
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, checkpoint
 
-# --- role constants (defaults/main.yml + vars/Debian.yml, Ubuntu path only) ---
+# --- role constants (defaults/main.yml + vars/<OS>.yml, both target families) ---
 
-#: ``vars/Debian.yml``'s ``security_ssh_config_path``, frozen (deviation D1).
+#: ``vars/Debian.yml`` *and* ``vars/RedHat.yml`` give the same
+#: ``security_ssh_config_path``, so it is one frozen constant (deviation D1).
 SSH_CONFIG_PATH = "/etc/ssh/sshd_config"
 
-#: ``vars/Debian.yml``'s ``security_sshd_name`` -- the unit the service task and
-#: the ``restart ssh`` handler act on (RedHat's ``sshd`` is out of scope).
-SSHD_NAME = "ssh"
+#: ``vars/<OS>.yml``'s ``security_sshd_name`` per family -- the only value the two
+#: vars files disagree on: the unit the service task and the ``restart ssh``
+#: handler act on, and therefore the handler request's label too.
+SSHD_NAMES: dict[str, str] = {"Ubuntu": "ssh", "RedHat": "sshd"}
 
 #: The file both sudoers loops edit, and the modes their tasks carry.
 SUDOERS_PATH = "/etc/sudoers"
@@ -118,9 +155,25 @@ APT_CONF_DIR = "/etc/apt/apt.conf.d"
 PERIODIC_FILE = "10periodic"
 UNATTENDED_FILE = "50unattended-upgrades"
 
+#: ``tasks/autoupdate-RedHat.yml``'s EL8+ ``set_fact`` trio: the utility package,
+#: the timer the role starts and enables, and the one conf file its ``lineinfile``
+#: loop edits. EL7's ``yum-cron`` trio fills the same three slots, and all three are
+#: overridable, because an inventory names a family and not a release (D10).
+DNF_AUTOMATIC_PACKAGE = "dnf-automatic"
+DNF_AUTOMATIC_TIMER = "dnf-automatic.timer"
+DNF_AUTOMATIC_CONF = "/etc/dnf/automatic.conf"
+
+#: The timer the file's final task stops and disables -- a unit dnf5 does not ship,
+#: which is what upstream's ``pkg_mgr == 'dnf'`` gate is for (D11).
+DNF_AUTOMATIC_INSTALL_TIMER = "dnf-automatic-install.timer"
+
 #: The packages the two included task files install.
 FAIL2BAN_PACKAGE = "fail2ban"
 UNATTENDED_PACKAGE = "unattended-upgrades"
+
+#: ``tasks/fail2ban.yml``'s RedHat task: ``enablerepo: epel``, the one repository it
+#: names (D12). The Debian apt task carries no such key, so its request gets none.
+FAIL2BAN_ENABLE_REPOS: tuple[str, ...] = ("epel",)
 
 #: The role's two ``validate:`` commands, run against the spool that
 #: :func:`~reemote.modules.files.transform` stages the candidate content in (D2).
@@ -140,6 +193,17 @@ SSHD_ITEMS: tuple[tuple[str, str], ...] = (
     ("ChallengeResponseAuthentication", "ssh_challenge_response_auth"),
     ("GSSAPIAuthentication", "ssh_gss_api_authentication"),
     ("X11Forwarding", "ssh_x11_forwarding"),
+)
+
+#: ``tasks/autoupdate-RedHat.yml``'s ``lineinfile`` loop, in order: the task's
+#: explicit ``regexp``, the ``line`` and its optional ``insertafter`` pattern. These
+#: regexps cannot be derived from the line's first token the way every
+#: ``sshd_config``/sudoers item can -- ``^[commands]`` would be a character class,
+#: and ``^apply_updates`` would leave an ``apply_updates = no`` line matched but
+#: unrewritten -- so they are written out (D2).
+AUTOUPDATE_ITEMS: tuple[tuple[str, str, str | None], ...] = (
+    (r"^\[commands\]", "[commands]", None),
+    (r"^apply_updates\s*=", "apply_updates = yes", r"^\[commands\]"),
 )
 
 #: ``templates/10periodic.j2`` is a static file, carried verbatim.
@@ -190,6 +254,23 @@ ALLOW_GROUPS_NAME = "Add configured groups allowed to connect over ssh"
 JAIL_NAME = "Copy jail custom configuration file into place."
 FAIL2BAN_LOCAL_NAME = "Copy fail2ban custom configuration file into place."
 
+#: The RedHat Fail2Ban install task's own name -- upstream spells the two family
+#: branches as two tasks, and each request keeps its family's name.
+FAIL2BAN_REDHAT_NAME = "Install fail2ban (RedHat)."
+
+#: ``tasks/autoupdate-RedHat.yml``'s three fixed task names, plus the
+#: :func:`~reemote.modules.files.file` companion that carries the loop's
+#: ``mode: 0644`` the way the ``sshd_config`` one does (D2). None of the five
+#: notifies anything, so no name here joins a handler channel.
+AUTOUPDATE_INSTALL_NAME = "Install automatic update utility."
+AUTOUPDATE_EDIT_NAME = "Configure autoupdates."
+AUTOUPDATE_SERVICE_NAME = (
+    "Ensure automatic update utility is running and enabled on boot."
+)
+DISABLE_INSTALL_TIMER_NAME = "Disable dnf-automatic-install.timer."
+AUTOUPDATE_MODE_NAME = "Set automatic update configuration mode"
+
+
 #: The Ansible task name both ``/etc/apt/apt.conf.d`` templates share; the file
 #: name is appended to each request so the loop's two items stay distinguishable.
 AUTOUPDATE_NAME = "Copy unattended-upgrades configuration files in place."
@@ -210,6 +291,72 @@ def sudoers_edit_name(kind: str, user: str) -> str:
     return f"Add configured user accounts to {kind} sudoers. ({user})"
 
 
+def autoupdate_edit_name(line: str) -> str:
+    """The request name of one ``Configure autoupdates.`` loop item."""
+    return f"{AUTOUPDATE_EDIT_NAME} ({line})"
+
+
+# --- the family tables -------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class FamilyProfile:
+    """The ``include_vars``/``set_fact`` answers one family gives.
+
+    Upstream derives every field from a fact -- the two vars entries from
+    ``os_family``, the autoupdate trio from ``distribution_major_version``, the
+    install-timer task from ``pkg_mgr``. A reemote inventory declares only the
+    family, so each becomes a table entry, and the release-dependent trio can still
+    be overridden from the inventory (D1, D10, D11).
+    """
+
+    #: ``vars/<OS>.yml``'s ``security_sshd_name``: ``ssh`` on Debian, ``sshd`` on
+    #: RedHat. The service task, the ``restart ssh`` handler and that handler's
+    #: request label all take it from here.
+    sshd_name: str
+    #: Whether ``tasks/fail2ban.yml`` writes ``fail2ban.local`` alongside the jail
+    #: file -- the ``os_family == 'Debian'`` half of the task's ``when`` (D13).
+    fail2ban_local: bool
+    #: The repositories its install task names: ``epel`` on RedHat, none on Debian
+    #: (D12).
+    fail2ban_enable_repos: tuple[str, ...]
+    #: The utility the family's autoupdate file installs: ``unattended-upgrades``
+    #: via apt, ``dnf-automatic`` via dnf (D10).
+    autoupdate_package: str
+    #: The unit to start and enable, or ``None`` -- ``autoupdate-Debian.yml`` has no
+    #: service task at all, while RedHat arms ``dnf-automatic.timer`` (D10).
+    autoupdate_service: str | None
+    #: The file the RedHat ``lineinfile`` loop edits, or ``None`` for the Debian
+    #: path, which instead writes its two templates into :data:`APT_CONF_DIR`.
+    autoupdate_conf: str | None
+    #: Whether to stop and disable :data:`DNF_AUTOMATIC_INSTALL_TIMER` (D11).
+    autoupdate_install_timer: bool
+
+
+#: ``vars/Debian.yml`` + ``vars/RedHat.yml`` and the two ``set_fact`` rows, one
+#: profile per target family -- the keys are the :func:`security` guard's.
+FAMILIES: dict[str, FamilyProfile] = {
+    "Ubuntu": FamilyProfile(
+        sshd_name="ssh",
+        fail2ban_local=True,
+        fail2ban_enable_repos=(),
+        autoupdate_package=UNATTENDED_PACKAGE,
+        autoupdate_service=None,
+        autoupdate_conf=None,
+        autoupdate_install_timer=False,
+    ),
+    "RedHat": FamilyProfile(
+        sshd_name="sshd",
+        fail2ban_local=False,
+        fail2ban_enable_repos=FAIL2BAN_ENABLE_REPOS,
+        autoupdate_package=DNF_AUTOMATIC_PACKAGE,
+        autoupdate_service=DNF_AUTOMATIC_TIMER,
+        autoupdate_conf=DNF_AUTOMATIC_CONF,
+        autoupdate_install_timer=True,
+    ),
+}
+
+
 # --- variables ---------------------------------------------------------------
 
 
@@ -223,8 +370,10 @@ class SecurityVars(BaseModel):
     the deploy body, and sequences are tuples, never lists.
 
     ``security_ssh_config_path`` and ``security_sshd_name`` are deliberately
-    **absent**: they come from ``vars/Debian.yml``, which ``include_vars`` sets
-    above any inventory value, so they are frozen constants (deviation D1).
+    **absent**: the first is the same file in both ``vars/<OS>.yml`` files, the
+    second is the one value they disagree on, so both live in the frozen
+    :data:`FAMILIES` profile table, where ``include_vars`` put them above any
+    inventory value (deviation D1).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid", coerce_numbers_to_str=True)
@@ -263,8 +412,8 @@ class SecurityVars(BaseModel):
     sudoers_passwordless: tuple[str, ...] = ()
     #: ``security_sudoers_passworded``: users granted ``ALL`` (password required).
     sudoers_passworded: tuple[str, ...] = ()
-    #: ``security_autoupdate_enabled``: the gate on the whole Debian autoupdate
-    #: file (``when: security_autoupdate_enabled | bool``).
+    #: ``security_autoupdate_enabled``: the gate on the whole autoupdate file
+    #: (``when: security_autoupdate_enabled | bool``), on either family.
     autoupdate_enabled: bool = True
     #: ``security_autoupdate_blacklist``: package names held back from upgrading.
     autoupdate_blacklist: tuple[str, ...] = ()
@@ -286,6 +435,22 @@ class SecurityVars(BaseModel):
     #: ``security_fail2ban_custom_configuration_template``: only the bundled
     #: ``jail.local.j2`` is migrated; any other value raises (deviation D6).
     fail2ban_custom_configuration_template: str = "jail.local.j2"
+    #: ``update_utility``/``update_service``/``update_conf_path``: the RedHat
+    #: ``set_fact`` trio, which upstream picks from
+    #: ``distribution_major_version``. ``None`` takes the family table's EL8+ entry
+    #: (:data:`DNF_AUTOMATIC_PACKAGE`, :data:`DNF_AUTOMATIC_TIMER`,
+    #: :data:`DNF_AUTOMATIC_CONF`); an EL7 host sets all three to the ``yum-cron``
+    #: trio instead (deviation D10). Read only on the RedHat path, as the two
+    #: ``set_fact`` tasks are -- ``autoupdate-Debian.yml`` fixes its own package and
+    #: destinations.
+    autoupdate_package: str | None = None
+    autoupdate_service: str | None = None
+    autoupdate_conf: str | None = None
+    #: the ``pkg_mgr == 'dnf'`` gate on ``Disable dnf-automatic-install.timer.``:
+    #: leave it set for a dnf4 host, clear it on dnf5 (which ships no such unit) or
+    #: on the EL7 ``yum-cron`` path (deviation D11). Never read on Debian, whose
+    #: autoupdate file has no service task.
+    autoupdate_disable_install_timer: bool = True
 
     @field_validator(
         "ssh_allowed_users",
@@ -328,6 +493,18 @@ class SecurityVars(BaseModel):
                 )
         return value
 
+    @field_validator("autoupdate_package", "autoupdate_service", "autoupdate_conf")
+    @classmethod
+    def _validate_autoupdate_tokens(cls, value: str | None) -> str | None:
+        """Each lands in a dnf command, a ``systemctl`` unit name or a file path, so
+        an override must be one whitespace-free token. ``None`` -- unset -- is the
+        family table's own answer."""
+        if value is not None and (not value or value.split() != [value]):
+            raise ValueError(
+                f"an autoupdate override must be one token, got {value!r}"
+            )
+        return value
+
     @field_validator("fail2ban_custom_configuration_template")
     @classmethod
     def _reject_custom_template(cls, value: str) -> str:
@@ -344,17 +521,25 @@ class SecurityVars(BaseModel):
 # --- pure helpers ------------------------------------------------------------
 
 
-def lineinfile_transform(regexp: str, line: str) -> Callable[[str | None], str]:
+def lineinfile_transform(
+    regexp: str, line: str, insert_after: str | None = None
+) -> Callable[[str | None], str]:
     """Ansible ``lineinfile {regexp, line, state: present}`` as a pure transform.
 
     Built once per host, in :func:`resolve_plan`, so the callable a request carries
     is stable for the whole run. Semantics, matching the module: when the exact
     ``line`` is already present the content is returned verbatim (no change);
-    otherwise the LAST line matching ``regexp`` is replaced, or ``line`` is appended
+    otherwise the LAST line matching ``regexp`` is replaced, or ``line`` is placed
     when none matched; a write ends with exactly one trailing newline. The result is
     a fixpoint: ``transform(transform(x)) == transform(x)``.
+
+    *insert_after* is the task's ``insertafter`` pattern, which only matters on the
+    no-match path: the line goes after the LAST line matching it, and at the end of
+    the file when nothing does -- which is what a plain append gives too when the
+    anchor is absent, as it is for every ``sshd_config``/sudoers item.
     """
     pattern = re.compile(regexp)
+    anchor = re.compile(insert_after) if insert_after is not None else None
 
     def transform(current: str | None) -> str:
         text = current if current is not None else ""
@@ -367,6 +552,13 @@ def lineinfile_transform(regexp: str, line: str) -> Callable[[str | None], str]:
                 last = index
         if last is not None:
             lines[last] = line
+        elif anchor is not None:
+            for index, candidate in reversed(list(enumerate(lines))):
+                if anchor.search(candidate):
+                    lines.insert(index + 1, line)
+                    break
+            else:
+                lines.append(line)
         else:
             lines.append(line)
         return "\n".join(lines) + "\n"
@@ -450,14 +642,17 @@ class Template:
 class SecurityPlan:
     """One host's resolved targets: the states, the edits and the renders.
 
-    The pure half of the role: everything a task decided from a variable is computed
-    once here, before the first request is built, so a bad value raises with nothing
-    applied and the deploy bodies hold no branching of their own beyond "is this
-    list empty".
+    The pure half of the role: everything a task decided from a variable -- or from
+    the family, through :data:`FAMILIES` -- is computed once here, before the first
+    request is built, so a bad value raises with nothing applied and the deploy
+    bodies hold no branching of their own beyond "is this list empty".
     """
 
-    #: ``vars/Debian.yml``'s unit name (service task and ``restart ssh`` handler).
-    sshd_name: str = SSHD_NAME
+    #: The :data:`FAMILIES` key the rest of the profile came from: the two task
+    #: files that differ per family branch on it (D1).
+    family: str
+    #: ``vars/<OS>.yml``'s unit name (service task and ``restart ssh`` handler).
+    sshd_name: str
     #: ``security_sshd_state``, verbatim.
     sshd_state: str = "started"
     #: The ``restart ssh`` handler's :func:`~reemote.handlers.service_handler`
@@ -470,10 +665,30 @@ class SecurityPlan:
     ssh_access_edits: tuple[Edit, ...] = ()
     #: The two sudoers loops, passwordless items first (the file's task order).
     sudoers_edits: tuple[Edit, ...] = ()
-    #: ``tasks/fail2ban.yml``'s two templates, empty when Fail2Ban is disabled.
+    #: ``tasks/fail2ban.yml``'s install: ``("epel",)`` on RedHat, empty on Debian
+    #: (D12).
+    fail2ban_enable_repos: tuple[str, ...] = ()
+    #: ``tasks/fail2ban.yml``'s templates -- one on RedHat, whose ``fail2ban.local``
+    #: task is gated off (D13) -- empty when Fail2Ban is disabled.
     fail2ban_templates: tuple[Template, ...] = ()
-    #: ``tasks/autoupdate-Debian.yml``'s two templates, empty when disabled.
+    #: ``security_autoupdate_enabled``: the gate on the whole task file.
+    autoupdate_enabled: bool = True
+    #: The utility the family's autoupdate file installs, override or table entry.
+    autoupdate_package: str = UNATTENDED_PACKAGE
+    #: The unit to start and enable, or ``None`` on Debian, whose file has no
+    #: service task.
+    autoupdate_service: str | None = None
+    #: The file RedHat edits through its ``lineinfile`` loop, or ``None`` for the
+    #: Debian path, which writes the two templates below instead.
+    autoupdate_conf: str | None = None
+    #: Whether to stop and disable ``dnf-automatic-install.timer`` (D11).
+    autoupdate_disable_install_timer: bool = False
+    #: ``tasks/autoupdate-Debian.yml``'s two templates, empty when disabled or on
+    #: the RedHat path.
     autoupdate_templates: tuple[Template, ...] = ()
+    #: ``tasks/autoupdate-RedHat.yml``'s two ``lineinfile`` items, empty when
+    #: disabled or on the Debian path.
+    autoupdate_edits: tuple[Edit, ...] = ()
 
 
 def _edit(name: str, path: str, line: str) -> Edit:
@@ -499,13 +714,35 @@ def _access_edit(name: str, keyword: str, members: tuple[str, ...]) -> Edit | No
     return _edit(name, SSH_CONFIG_PATH, f"{keyword} {' '.join(members)}")
 
 
-def resolve_plan(hv: SecurityVars) -> SecurityPlan:
-    """Turn one host's variables into the frozen plan the deploy bodies consume.
+def _regexp_edit(
+    name: str, path: str, regexp: str, line: str, insert_after: str | None = None
+) -> Edit:
+    """One ``lineinfile`` item whose ``regexp`` is given, not derived.
+
+    The two ``autoupdate-RedHat.yml`` items are the only tasks in the role that
+    write a pattern of their own (:data:`AUTOUPDATE_ITEMS`), so they need this
+    instead of :func:`_edit`.
+    """
+    return Edit(
+        name=name,
+        path=path,
+        line=line,
+        transform=lineinfile_transform(regexp, line, insert_after),
+    )
+
+
+def resolve_plan(hv: SecurityVars, family: str) -> SecurityPlan:
+    """Turn one host's variables -- and its family -- into the frozen plan.
 
     ``security_ssh_restart_handler_state: started`` becomes the ``"running"`` action
     :func:`~reemote.handlers.service_handler` understands; its two restart verbs pass
-    through, and that function is what rejects anything else.
+    through, and that function is what rejects anything else. The per-family answers
+    -- the unit name, whether ``fail2ban.local`` is written, which autoupdate task
+    file runs and with which trio -- come from :data:`FAMILIES`, the trio being the
+    part upstream picks from ``distribution_major_version`` and an inventory can
+    therefore name itself (D10).
     """
+    profile = FAMILIES[family]
     sshd_edits = tuple(
         _edit(
             sshd_edit_name(directive),
@@ -539,12 +776,51 @@ def resolve_plan(hv: SecurityVars) -> SecurityPlan:
         if not hv.fail2ban_enabled
         else (
             Template(JAIL_NAME, JAIL_LOCAL_PATH, render_jail_local(hv)),
-            Template(FAIL2BAN_LOCAL_NAME, FAIL2BAN_LOCAL_PATH, FAIL2BAN_LOCAL_CONTENT),
+            # The Debian-only second file (D13): upstream gates it on both the
+            # family and ``major >= 12``, and every supported Ubuntu clears the
+            # second half (D5).
+            *(
+                (
+                    Template(
+                        FAIL2BAN_LOCAL_NAME,
+                        FAIL2BAN_LOCAL_PATH,
+                        FAIL2BAN_LOCAL_CONTENT,
+                    ),
+                )
+                if profile.fail2ban_local
+                else ()
+            ),
         )
     )
+    # The two autoupdate files are genuinely different task lists, not one list with
+    # per-family table entries: Debian installs a package and writes two
+    # ``apt.conf.d`` templates, RedHat installs a package, edits one conf in place
+    # and manages two timers. The ``set_fact`` overrides are read only on the second
+    # path, exactly as the two ``set_fact`` tasks run only there (D10).
+    debian_autoupdate = profile.autoupdate_conf is None
+    if debian_autoupdate:
+        autoupdate_package = profile.autoupdate_package
+        autoupdate_service = None
+        autoupdate_conf = None
+    else:
+        autoupdate_package = (
+            hv.autoupdate_package
+            if hv.autoupdate_package is not None
+            else profile.autoupdate_package
+        )
+        autoupdate_service = (
+            hv.autoupdate_service
+            if hv.autoupdate_service is not None
+            else profile.autoupdate_service
+        )
+        autoupdate_conf = (
+            hv.autoupdate_conf
+            if hv.autoupdate_conf is not None
+            else profile.autoupdate_conf
+        )
     autoupdate_templates = (
         ()
-        if not hv.autoupdate_enabled
+        if not hv.autoupdate_enabled or not debian_autoupdate
         else (
             Template(
                 f"{AUTOUPDATE_NAME} ({PERIODIC_FILE})",
@@ -558,7 +834,23 @@ def resolve_plan(hv: SecurityVars) -> SecurityPlan:
             ),
         )
     )
+    autoupdate_edits = (
+        ()
+        if not hv.autoupdate_enabled or debian_autoupdate or autoupdate_conf is None
+        else tuple(
+            _regexp_edit(
+                autoupdate_edit_name(line),
+                autoupdate_conf,
+                regexp,
+                line,
+                insert_after,
+            )
+            for regexp, line, insert_after in AUTOUPDATE_ITEMS
+        )
+    )
     return SecurityPlan(
+        family=family,
+        sshd_name=profile.sshd_name,
         sshd_state=hv.sshd_state,
         restart_action=(
             "running"
@@ -568,8 +860,17 @@ def resolve_plan(hv: SecurityVars) -> SecurityPlan:
         sshd_edits=sshd_edits,
         ssh_access_edits=access_edits,
         sudoers_edits=sudoers_edits,
+        fail2ban_enable_repos=profile.fail2ban_enable_repos,
         fail2ban_templates=fail2ban_templates,
+        autoupdate_enabled=hv.autoupdate_enabled,
+        autoupdate_package=autoupdate_package,
+        autoupdate_service=autoupdate_service,
+        autoupdate_conf=autoupdate_conf,
+        autoupdate_disable_install_timer=(
+            profile.autoupdate_install_timer and hv.autoupdate_disable_install_timer
+        ),
         autoupdate_templates=autoupdate_templates,
+        autoupdate_edits=autoupdate_edits,
     )
 
 
@@ -590,8 +891,9 @@ def restart_ssh_names(plan: SecurityPlan) -> tuple[str, ...]:
 
 
 def reload_fail2ban_names(plan: SecurityPlan) -> tuple[str, ...]:
-    """The two ``template:`` tasks that notify ``reload fail2ban``; empty when the
-    whole ``fail2ban.yml`` file is gated off."""
+    """The ``template:`` tasks that notify ``reload fail2ban``; empty when the whole
+    ``fail2ban.yml`` file is gated off, and one member on RedHat, which writes only
+    ``jail.local`` (D13)."""
     return tuple(template.name for template in plan.fail2ban_templates)
 
 
@@ -599,23 +901,36 @@ def reload_fail2ban_names(plan: SecurityPlan) -> tuple[str, ...]:
 
 
 def configure_fail2ban(plan: SecurityPlan) -> Deploy:
-    """``tasks/fail2ban.yml`` (Debian path): the package, two files, service state.
+    """``tasks/fail2ban.yml``: the package, the family's files, service state.
 
-    The RedHat install task's ``enablerepo: epel`` is out of scope (D1), so the
-    Debian task is the only install, and the file yields nothing at all when
-    ``security_fail2ban_enabled`` is false. Both templates notify ``reload
-    fail2ban``; the final service task notifies nothing, and its ``started``/
-    ``enabled`` are fact-gated, so a converged host reports no change.
+    Upstream writes the install as two family-scoped tasks and each request keeps
+    its own manager, name and repository: ``apt.packages`` under
+    ``Install fail2ban (Debian).``, ``dnf.packages`` with
+    ``enable_repos=("epel",)`` under ``Install fail2ban (RedHat).`` (D12). The
+    templates come from the plan, so a RedHat host gets ``jail.local`` alone (D13).
+    Both files notify ``reload fail2ban``; the final service task notifies nothing,
+    and its ``started``/``enabled`` are fact-gated, so a converged host reports no
+    change. The whole stage yields nothing at all when
+    ``security_fail2ban_enabled`` is false.
     """
     def deploy(host: Host) -> Generator[StageItem, Any]:
         if not plan.fail2ban_templates:
             return None
-        yield op(
-            apt.packages,
-            name="Install fail2ban (Debian).",
-            packages=(FAIL2BAN_PACKAGE,),
-            sudo=True,
-        )
+        if plan.family == "RedHat":
+            yield op(
+                dnf.packages,
+                name=FAIL2BAN_REDHAT_NAME,
+                packages=(FAIL2BAN_PACKAGE,),
+                enable_repos=plan.fail2ban_enable_repos,
+                sudo=True,
+            )
+        else:
+            yield op(
+                apt.packages,
+                name="Install fail2ban (Debian).",
+                packages=(FAIL2BAN_PACKAGE,),
+                sudo=True,
+            )
         for template in plan.fail2ban_templates:
             yield op(
                 files.install,
@@ -701,30 +1016,80 @@ def configure_ssh(plan: SecurityPlan) -> Deploy:
 
 
 def configure_autoupdate(plan: SecurityPlan) -> Deploy:
-    """``tasks/autoupdate-Debian.yml``: the package and the two apt config files.
+    """``tasks/autoupdate-Debian.yml`` or ``tasks/autoupdate-RedHat.yml``.
 
-    Nothing here notifies -- neither task has a ``notify`` in the role, so no name of
-    this stage appears in a handler channel. The two renders are content-idempotent
-    installs, so a converged host reports no change.
+    The plan says which by whether :attr:`SecurityPlan.autoupdate_conf` is set.
+    Debian installs ``unattended-upgrades`` and writes the two ``apt.conf.d``
+    templates; RedHat installs ``dnf-automatic``, edits ``/etc/dnf/automatic.conf``
+    with the file's two ``lineinfile`` items -- plus the ``files.file`` companion
+    that carries their ``mode: 0644``, since transform idempotence is content-only
+    (D2) -- starts and enables ``dnf-automatic.timer``, and on a dnf4 host stops and
+    disables ``dnf-automatic-install.timer`` (D10, D11).
+
+    Nothing here notifies -- neither file has a ``notify`` in the role, so no name of
+    this stage appears in a handler channel. The renders are content-idempotent
+    installs, the edits are fixpoints and both timer requests are fact-gated, so a
+    converged host reports no change.
     """
     def deploy(host: Host) -> Generator[StageItem, Any]:
-        if not plan.autoupdate_templates:
+        if not plan.autoupdate_enabled:
+            return None
+        if plan.autoupdate_conf is None:
+            yield op(
+                apt.packages,
+                name="Install unattended upgrades package.",
+                packages=(plan.autoupdate_package,),
+                sudo=True,
+            )
+            for template in plan.autoupdate_templates:
+                yield op(
+                    files.install,
+                    name=template.name,
+                    content=template.content,
+                    dest=template.dest,
+                    mode=SSHD_MODE,
+                    user="root",
+                    group="root",
+                    sudo=True,
+                )
             return None
         yield op(
-            apt.packages,
-            name="Install unattended upgrades package.",
-            packages=(UNATTENDED_PACKAGE,),
+            dnf.packages,
+            name=AUTOUPDATE_INSTALL_NAME,
+            packages=(plan.autoupdate_package,),
             sudo=True,
         )
-        for template in plan.autoupdate_templates:
+        for edit in plan.autoupdate_edits:
             yield op(
-                files.install,
-                name=template.name,
-                content=template.content,
-                dest=template.dest,
+                files.transform,
+                name=edit.name,
+                path=edit.path,
+                transform=edit.transform,
                 mode=SSHD_MODE,
-                user="root",
-                group="root",
+                sudo=True,
+            )
+        yield op(
+            files.file,
+            name=AUTOUPDATE_MODE_NAME,
+            path=plan.autoupdate_conf,
+            mode=SSHD_MODE,
+            sudo=True,
+        )
+        yield op(
+            systemd.service,
+            name=AUTOUPDATE_SERVICE_NAME,
+            service=plan.autoupdate_service,
+            running=True,
+            enabled=True,
+            sudo=True,
+        )
+        if plan.autoupdate_disable_install_timer:
+            yield op(
+                systemd.service,
+                name=DISABLE_INSTALL_TIMER_NAME,
+                service=DNF_AUTOMATIC_INSTALL_TIMER,
+                running=False,
+                enabled=False,
                 sudo=True,
             )
 
@@ -771,7 +1136,11 @@ def handler(
 
 
 def security(v: VarsSet[SecurityVars]) -> Deploy:
-    """Harden SSH, sudoers, Fail2Ban and unattended-upgrades, and run the handlers.
+    """Harden SSH, sudoers, Fail2Ban and automatic updates, and run the handlers.
+
+    Runs on the ``"Ubuntu"`` and ``"RedHat"`` families the upstream role ships vars
+    files for; the package manager, the sshd unit name, the Fail2Ban file list and
+    the whole autoupdate task file come from :data:`FAMILIES`.
 
     Args:
         v: The role's resolved variables, one :class:`SecurityVars` per host
@@ -797,15 +1166,15 @@ def security(v: VarsSet[SecurityVars]) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        if host.family not in FAMILIES:
             return None
 
-        # Everything the tasks decided from variables, decided once, before the
-        # first request -- so a bad value raises with nothing applied.
-        plan = resolve_plan(hv)
+        # Everything the tasks decided from a variable or the family, decided once,
+        # before the first request -- so a bad value raises with nothing applied.
+        plan = resolve_plan(hv, host.family)
 
         # One wave, in the role's own file order (fail2ban.yml, ssh.yml,
-        # autoupdate-Debian.yml). Requests do not close waves, and the driver
+        # autoupdate-<OS>.yml). Requests do not close waves, and the driver
         # materializes and applies each one in its own step against a fresh fact
         # cache, so the ten sequential edits of one file compose: each transform
         # reads sshd_config as the previous request left it.

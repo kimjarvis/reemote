@@ -5,7 +5,7 @@
 | Role | [`singleplatform-eng/ansible-users`](https://github.com/singleplatform-eng/ansible-users) |
 | Module | [`reemote.roles.users`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/users.py) |
 | Example | [`examples/roles/users.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/users.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
+| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` and `"RedHat"` OS families |
 | Variables | the entry's `users` role mapping → `UsersVars` |
 
 <!---
@@ -87,8 +87,9 @@ The role renders nothing: the profile block is plain text between the markers
 and every other file is written by an operation, so no `reemote[templates]`
 extra is needed.
 
-SSH access to each Ubuntu host with the key named in its `connection`, and
-passwordless sudo (or a `privilege` section in the inventory): every request
+SSH access to each Ubuntu or RedHat host with the key named in its
+`connection`, and passwordless sudo (or a `privilege` section in the
+inventory): every request
 carries `sudo=True`, because `groupadd`/`useradd`/`usermod`/`userdel` and any
 write into another user's home are privileged. The transfers stay
 unprivileged — the spool-and-install family elevates only the final `cp`.
@@ -240,37 +241,55 @@ Three rules are load-bearing:
 * **Deletions run last, like the play.** A name in both `users` and `deleted`
   ends up deleted — the same order the role's task list encodes.
 
-A host whose `host.family` is not `"Ubuntu"` returns before its first `yield`,
-so it emits no requests, no barriers and no report lines at all.
+A host whose `host.family` is outside `TARGET_FAMILIES` (`"Ubuntu"`,
+`"RedHat"`) returns before its first `yield`, so it emits no requests, no
+barriers and no report lines at all. Every target family host runs the
+identical stream — the tasks are distribution-neutral.
 
 ## 7. Transcript
 
-From `tests/roles/test_users.py::test_tree_snapshot`, against the simulated
-Ubuntu host plus a RedHat host the role never touches. Fresh host, first pass
+From `tests/roles/test_users.py::test_tree_snapshot`, against a simulated
+Ubuntu host and a RedHat host sharing one `users` mapping, plus an Alpine host
+the role never touches. Fresh hosts, first pass
 (abridged to one line per request; the offline test pins the whole tree,
-commands included):
+commands included; the two target families interleave request by request
+because the stream is family-neutral):
 
 ```text
 (root)
   wave 0
     ubuntu: Creating groups (developers) [changed: group developers absent, will create]
+    web1: Creating groups (developers) [changed: group developers absent, will create]
     ubuntu: Creating groups (staff)  [no change: group staff already present]
+    web1: Creating groups (staff)  [no change: group staff already present]
     ubuntu: Per-user group creation (alice) [changed: group alice absent, will create]
+    web1: Per-user group creation (alice) [changed: group alice absent, will create]
     ubuntu: User creation (alice)    [changed: user alice absent, will create; home /home/alice missing, will create]
         $ sudo useradd -d /home/alice -s /bin/zsh -g alice -G sudo --uid 1500 -c 'Alice Full' -m alice
+    web1: User creation (alice)    [changed: user alice absent, will create; home /home/alice missing, will create]
+        $ sudo useradd -d /home/alice -s /bin/zsh -g alice -G sudo --uid 1500 -c 'Alice Full' -m alice
     ubuntu: User creation (bob)      [changed: user bob absent, will create; home /home/bob missing, will create]
+    web1: User creation (bob)      [changed: user bob absent, will create; home /home/bob missing, will create]
     ubuntu: Generate SSH key for bob [changed: /home/bob/.ssh missing, will create; /home/bob/.ssh/id_rsa.pub missing, will generate]
         $ sudo sh -c 'su -s /bin/sh bob -c … ssh-keygen -q -t rsa -b 4096 -f /home/bob/.ssh/id_rsa …'
+    web1: Generate SSH key for bob [changed: /home/bob/.ssh missing, will create; /home/bob/.ssh/id_rsa.pub missing, will generate]
+        $ sudo sh -c 'su -s /bin/sh bob -c … ssh-keygen -q -t rsa -b 4096 -f /home/bob/.ssh/id_rsa …'
     ubuntu: SSH keys (alice)         [changed: /home/alice/.ssh missing, will create; …; 1 key(s) missing, will append]
+    web1: SSH keys (alice)         [changed: /home/alice/.ssh missing, will create; …; 1 key(s) missing, will append]
     ubuntu: Setup user profiles (alice) [changed: content /home/alice/.profile is absent, will install]
+    web1: Setup user profiles (alice) [changed: content /home/alice/.profile is absent, will install]
     ubuntu: Set profile ownership (alice) [no change: file /home/alice/.profile already exists]
+    web1: Set profile ownership (alice) [no change: file /home/alice/.profile already exists]
     ubuntu: Deleted user removal (carol) [changed: user carol present, will remove]
         $ sudo userdel -rf carol
+    web1: Deleted user removal (carol) [changed: user carol present, will remove]
+        $ sudo userdel -rf carol
     ubuntu: Deleted per-user group removal (carol) [changed: group carol present, will remove]
+    web1: Deleted per-user group removal (carol) [changed: group carol present, will remove]
 ```
 
 The rerun is the same single wave with every line a no-change — and the
-RedHat host appears in no tree, no barrier record, no request line.
+Alpine host appears in no tree, no barrier record, no request line.
 
 ## 8. Deliberate deviations from the Ansible role
 
@@ -287,9 +306,10 @@ RedHat host appears in no tree, no barrier record, no request line.
 
 ## 9. Scoped out
 
-* **Non-Ubuntu families.** The upstream role runs anywhere `useradd`/`usermod`
-  exist, but this migration targets Ubuntu: a host in any other family is
-  skipped, not mapped to `pw`/`user`/`group` module variants.
+* **Non-target families.** The upstream role runs anywhere `useradd`/`usermod`
+  exist and names EL, Fedora and Ubuntu as its platforms, but ships no Alpine
+  branch, so this migration targets Ubuntu and RedHat: a host in any other
+  family is skipped, not mapped to `pw`/`user`/`group` module variants.
 * **Key removal.** The role's `authorized_key` tasks never pass
   `state: absent`, and neither does this migration: `delete_keys` stays off, and
   a generated pair is never regenerated over an existing one (`force` off).

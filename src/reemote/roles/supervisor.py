@@ -3,8 +3,9 @@
 
 # """The Supervisor role (migrated from ``geerlingguy.supervisor``).
 #
-# Installs Supervisor on Ubuntu hosts: the pip-installed ``supervisor`` package
-# (optionally version-pinned), the ``0755`` log directory, the config paths and
+# Installs Supervisor on Ubuntu and RedHat hosts: the pip-installed
+# ``supervisor`` package (optionally version-pinned), the ``0755`` log
+# directory, the config paths and
 # ``conf.d``, the rendered ``{{ config_path }}/supervisord.conf``, the per-program
 # ``conf.d/<name>.conf`` files (present and absent directions), the rendered
 # ``/etc/systemd/system/supervisord.service`` unit, and the started/enabled
@@ -14,13 +15,16 @@
 # inventory entry's ``supervisor`` role mapping by
 # :func:`~reemote.rolevars.resolve_vars`.
 #
-# Target: hosts in the ``"Ubuntu"`` OS family, and the systemd service manager.
-# The role's RedHat branches (``vars/RedHat.yml``, ``vars/RedHat-7.yml``,
-# ``supervisord.init-RedHat.j2``) and its non-systemd init-script branch
-# (``supervisord.init-Debian.j2``) are out of scope, so its ``include_vars`` OS
-# dispatch collapses to the frozen Debian constants below (the Debian vars table
-# only sets the two ``/usr/local/bin`` paths) and the ``service_mgr`` condition
-# in ``init-setup.yml`` is always true.
+# Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` OS families, and the systemd
+# service manager. The two families need no dispatch here: upstream's
+# ``vars/Debian.yml`` and ``vars/RedHat.yml`` are byte-identical -- both only
+# set the two ``/usr/local/bin`` console-script paths -- and every task
+# (``pip:``, the directories, the templates, the unit file, ``service:``) is
+# family-neutral, so the whole stream runs unchanged on either. Only
+# ``vars/RedHat-7.yml`` differs, and it is carried as two overridable variables
+# (D10). The non-systemd init-script branch -- ``supervisord.init-Debian.j2``
+# and its RedHat twin, selected by ``service_mgr`` -- stays out of scope (D3),
+# which makes the ``init-setup.yml`` condition always true.
 #
 # The stream is two waves and one checkpoint:
 #
@@ -54,13 +58,14 @@
 #
 # * D1: the host-family guard is the body's opening ``if``, not a ``when=`` on
 #   every request: an off-target host emits no requests and no log lines at all.
-# * D2: the ``include_vars`` OS dispatch collapses to frozen constants -- the
-#   Debian ``supervisor_bin_path``/``supervisorctl_bin_path`` become
-#   :data:`BIN_PATH`/:data:`CTL_BIN_PATH` -- and the RedHat branches are scoped
-#   out (the Ubuntu-target decision of the Phase 0 scope).
-# * D3: the non-systemd init-script branch is scoped out (the same Phase 0
-#   decision): the unit file is always the systemd one. Modern Ubuntu is
-#   always systemd; the 173-line SysV template is not ported.
+# * D2: the ``include_vars`` OS dispatch collapses to defaults -- the
+#   ``supervisor_bin_path``/``supervisorctl_bin_path`` the two identical family
+#   tables set become :data:`BIN_PATH`/:data:`CTL_BIN_PATH`, the default of the
+#   matching :class:`SupervisorVars` fields (D10).
+# * D3: the non-systemd init-script branch is scoped out on both families: the
+#   unit file is always the systemd one. Modern Ubuntu and Enterprise Linux are
+#   always systemd, and neither the 173-line Debian nor the 116-line RedHat
+#   SysV template is ported.
 # * D4: Ansible's ``hash('sha1')`` filter is reproduced as a registered Jinja2
 #   filter (``hashlib``), so ``supervisord.conf.j2`` stays verbatim and the
 #   ``{SHA}<hexdigest>`` password line is byte-identical.
@@ -85,6 +90,13 @@
 #   template module reports a change there too. Accepted for the root-owned
 #   ``0644`` files (the apache precedent, not redis's companion: nothing here is
 #   service-owned, so no daemon can be locked out of its own config).
+# * D10: the major-version table ``vars/RedHat-7.yml`` -- the ``with_first_found``
+#   entry that moves the two console scripts to ``/usr/bin`` -- becomes two
+#   overridable variables rather than a ``fact(LinuxDistribution)`` barrier.
+#   reemote inventories declare a family, not a release, and the role's whole
+#   no-facts shape (one checkpoint, two waves) rests on that; an Enterprise
+#   Linux 7 host sets ``bin_path: /usr/bin/supervisord`` and
+#   ``ctl_bin_path: /usr/bin/supervisorctl`` in its ``supervisor`` mapping.
 # """
 
 import hashlib
@@ -101,10 +113,19 @@ from ..modules import files, pip, systemd
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, checkpoint
 
-# --- role constants (defaults/main.yml + vars/Debian.yml, Ubuntu path only) ---
+# --- role constants (defaults/main.yml + vars/<OS>.yml, both target families) ---
 
-#: ``vars/Debian.yml``, frozen to the single Ubuntu target (D2): the pip-installed
-#: console scripts the unit file's ``ExecStart``/``ExecStop``/``ExecReload`` run.
+#: The families the role runs on -- the two upstream ``vars/<OS>.yml`` tables
+#: cover. Everything else (Alpine, which the role ships no task for) returns
+#: before its first ``yield`` and emits no requests, no barriers and no log
+#: lines at all.
+TARGET_FAMILIES: tuple[str, ...] = ("Ubuntu", "RedHat")
+
+#: ``vars/Debian.yml`` and ``vars/RedHat.yml`` -- identical (D2): the
+#: pip-installed console scripts the unit file's
+#: ``ExecStart``/``ExecStop``/``ExecReload`` run. Only ``vars/RedHat-7.yml``
+#: moves them to ``/usr/bin``, which is what :attr:`SupervisorVars.bin_path`
+#: exists for (D10).
 BIN_PATH = "/usr/local/bin/supervisord"
 CTL_BIN_PATH = "/usr/local/bin/supervisorctl"
 
@@ -278,6 +299,11 @@ class SupervisorVars(BaseModel):
     enabled: bool = True
     #: ``supervisor_config_path``: where ``supervisord.conf`` and ``conf.d`` live.
     config_path: str = "/etc/supervisor"
+    #: The two ``vars/<OS>.yml`` console-script paths the unit file runs, shared
+    #: by the Debian and RedHat tables (D2); an Enterprise Linux 7 host -- the
+    #: only table that differs -- overrides them to ``/usr/bin`` (D10).
+    bin_path: str = BIN_PATH
+    ctl_bin_path: str = CTL_BIN_PATH
     #: ``supervisor_include_files``: an empty string derives the role's default
     #: ``{{ supervisor_config_path }}/conf.d/*.conf`` at render time, so changing
     #: only :attr:`config_path` follows, exactly as the Jinja default does.
@@ -307,7 +333,9 @@ class SupervisorVars(BaseModel):
     #: took the ``pip`` role's default; a virtualenv's ``bin/pip`` path also fits.
     pip: str = "pip3"
 
-    @field_validator("config_path", "log_dir", "user", "pip")
+    @field_validator(
+        "config_path", "log_dir", "user", "pip", "bin_path", "ctl_bin_path"
+    )
     @classmethod
     def _non_empty(cls, value: str) -> str:
         """An empty path/user/executable is a typo, not "unset"."""
@@ -426,17 +454,17 @@ def render_program_conf(program: Program) -> str:
 def render_unit_conf(hv: SupervisorVars) -> str:
     """``templates/supervisord.unit.j2``, pre-rendered control-side.
 
-    ``supervisor_bin_path``/``supervisorctl_bin_path`` are the frozen Debian
-    constants (D2); only the config path is a variable.
+    ``supervisor_bin_path``/``supervisorctl_bin_path`` come from the family
+    tables' shared defaults (D2, D10); the config path is the other variable.
     """
     from ._render import jinja2_environment
 
     environment = jinja2_environment()
     template = environment.from_string(UNIT_TEMPLATE)
     return template.render(
-        supervisor_bin_path=BIN_PATH,
+        supervisor_bin_path=hv.bin_path,
         supervisor_config_path=hv.config_path,
-        supervisorctl_bin_path=CTL_BIN_PATH,
+        supervisorctl_bin_path=hv.ctl_bin_path,
     )
 
 
@@ -630,7 +658,8 @@ def handler(notified: frozenset[str]) -> Deploy:
 
 
 def supervisor(v: VarsSet[SupervisorVars]) -> Deploy:
-    """Install and configure Supervisor on Ubuntu hosts, and run its handler.
+    """Install and configure Supervisor on Ubuntu/RedHat hosts, and run its
+    handler.
 
     Args:
         v: The role's resolved variables, one :class:`SupervisorVars` per host
@@ -652,7 +681,7 @@ def supervisor(v: VarsSet[SupervisorVars]) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        if host.family not in TARGET_FAMILIES:
             return
 
         # Wave 0: the whole task list -- static plan, no fact barriers -- closed

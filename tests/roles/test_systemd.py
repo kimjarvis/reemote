@@ -159,14 +159,15 @@ def _role_vars(overrides: dict[str, Any]) -> dict[str, Any]:
 
 
 def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
-    """A two-host inventory: one Ubuntu target, one CentOS host to be skipped.
+    """A three-host inventory: Ubuntu and RedHat targets, one Alpine host to skip.
 
     The role variables ride on the entry's ``roles`` mapping under
     ``"systemd"``, written with the model's bare field names, which is what
     ``resolve_vars(SystemdVars, "systemd", inventory)`` binds. The *same* mapping
-    is given to the RedHat host too, so a silent off-target host proves the
+    object is given to all three hosts, so a silent off-target host proves the
     family guard rather than an absent configuration.
     """
+    mapping = _role_vars(overrides)
     return [
         {
             "host": "ubuntu",
@@ -177,20 +178,27 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
                 "key_path": "~/.ssh/id_ed25519",
             },
             "group": "ubuntu",
-            "roles": {"systemd": _role_vars(overrides)},
+            "roles": {"systemd": mapping},
         },
         {
             "host": "web1",
             "family": "RedHat",
             "connection": {"address": "192.0.2.11", "username": "admin"},
             "group": "centos",
-            "roles": {"systemd": _role_vars(overrides)},
+            "roles": {"systemd": mapping},
+        },
+        {
+            "host": "db1",
+            "family": "Alpine",
+            "connection": {"address": "192.0.2.12", "username": "root"},
+            "group": "alpine",
+            "roles": {"systemd": mapping},
         },
     ]
 
 
 def seed(host: SimulatedHost) -> None:
-    """Pre-state: a stock Ubuntu machine carrying none of the managed units.
+    """Pre-state: a stock systemd machine carrying none of the managed units.
 
     See the module docstring for why nothing here is a between-pass bridge.
     """
@@ -211,15 +219,15 @@ def seed(host: SimulatedHost) -> None:
 
 
 def make_hosts(inventory: list[dict[str, Any]]) -> dict[str, SimulatedHost]:
-    """Materialize the inventory into persistent simulated hosts, seeded target.
+    """Materialize the inventory into persistent simulated hosts, seeded targets.
 
-    Only the Ubuntu entries are seeded, so an accidental request on the RedHat
-    host is caught by the untouched-store assertions.
+    Only the Ubuntu and RedHat entries are seeded, so an accidental request on
+    the Alpine host is caught by the untouched-store assertions.
     """
     hosts: dict[str, SimulatedHost] = {}
     for entry in inventory:
         host = SimulatedHost.from_inventory(entry)
-        if entry.get("family") == "Ubuntu":
+        if entry.get("family") in ("Ubuntu", "RedHat"):
             seed(host)
         hosts[host.name] = host
     return hosts
@@ -461,11 +469,17 @@ async def test_first_pass_renders_activates_and_enables():
     assert "reemote-socket.socket" not in host.services
     assert host.enabled_services == {"reemote-service.service", "reemote-socket.socket"}
 
-    assert [entry.name for entry in changed_entries(report)] == [
-        *CONFIGURE_NAMES,
-        "Reload systemd unit reemote-service.service",
-        f"Reload systemd daemon ({DROPIN_DEST})",
-        *LAUNCH_NAMES,
+    # Both target families run the identical stream, so the merged log
+    # interleaves ubuntu and web1 request by request.
+    assert [(entry.host, entry.name) for entry in changed_entries(report)] == [
+        (host, name)
+        for name in [
+            *CONFIGURE_NAMES,
+            "Reload systemd unit reemote-service.service",
+            f"Reload systemd daemon ({DROPIN_DEST})",
+            *LAUNCH_NAMES,
+        ]
+        for host in ("ubuntu", "web1")
     ]
 
 
@@ -803,18 +817,20 @@ async def test_a_missing_owner_is_refused_after_the_passwd_read():
 # --- the guards ---------------------------------------------------------------
 
 
-async def test_non_ubuntu_host_emits_nothing():
+async def test_off_target_alpine_host_is_never_touched():
     """The family guard is the body's opening ``if``, not a ``when`` on each op."""
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
 
-    skipped = hosts["web1"]
-    assert host_records(report, "web1") == []
-    assert [e for e in report.merged().log if e.host == "web1"] == []
+    skipped = hosts["db1"]
+    assert host_records(report, "db1") == []
+    assert [e for e in report.merged().log if e.host == "db1"] == []
     assert skipped.remote_files == {}
     assert skipped.services == {}
     assert skipped.enabled_services == set()
+    # The RedHat host is a target now: it appears in the log like the Ubuntu one.
+    assert [e.host for e in report.merged().log if e.host == "web1"]
 
 
 async def test_an_empty_unit_config_emits_nothing():
@@ -1185,8 +1201,8 @@ def test_the_pid1_path_list_is_the_roles():
 async def test_composing_role_captures_nothing_but_still_works():
     """``yield from scoped(...)`` returns ``None``: the role publishes no outputs.
 
-    Both paths return -- the target host and the family-guarded one -- so a
-    parent that embeds the role cannot crash on a skipped host, and its own
+    Both target paths and the family-guarded one return ``None``, so a parent
+    that embeds the role cannot crash on a skipped host, and its own
     requests keep their scope label in the tree.
     """
     inventory = make_inventory()
@@ -1204,15 +1220,17 @@ async def test_composing_role_captures_nothing_but_still_works():
 
     report, _hosts = await run_waves(inventory, parent, host_factory=factory)
 
-    assert captured == {"ubuntu": None, "web1": None}
+    assert captured == {"ubuntu": None, "web1": None, "db1": None}
     assert "systemd" in report.tree()
     assert entry_named(report, HANDLER_NAMES[0]).changed
 
 
 # --- the wave tree (§7.2) -----------------------------------------------------
 
-# Pinned from a real simulated run (``pytest tests/roles/test_systemd.py -k
-# snapshot`` prints the diff against them). The install spool directories are
+# Pinned from real simulated runs of the two-family inventory (``pytest
+# tests/roles/test_systemd.py -k snapshot`` prints the diff against them) -- the
+# ubuntu and web1 lines interleave request by request, and each host's
+# checkpoint parks its own barrier line. The install spool directories are
 # content-addressed, so the hashes are stable; the ``fact(Users)`` barrier line
 # carries the raw passwd dictionary the body received back.
 FIRST_PASS_TREE = """(root)
@@ -1220,46 +1238,82 @@ FIRST_PASS_TREE = """(root)
     ubuntu: Render systemd unit file /etc/systemd/system/reemote-service.service [changed: content /etc/systemd/system/reemote-service.service is absent, will install]
         $ scp <files install> -> /tmp/reemote-install-43bf79fdf193ed18/content
         $ sudo sh -c 'mkdir -p /etc/systemd/system && cp /tmp/reemote-install-43bf79fdf193ed18/content /etc/systemd/system/reemote-service.service && chown root:root /etc/systemd/system/reemote-service.service && chmod 644 /etc/systemd/system/reemote-service.service && rm -rf /tmp/reemote-install-43bf79fdf193ed18'
+    web1: Render systemd unit file /etc/systemd/system/reemote-service.service [changed: content /etc/systemd/system/reemote-service.service is absent, will install]
+        $ scp <files install> -> /tmp/reemote-install-43bf79fdf193ed18/content
+        $ sudo sh -c 'mkdir -p /etc/systemd/system && cp /tmp/reemote-install-43bf79fdf193ed18/content /etc/systemd/system/reemote-service.service && chown root:root /etc/systemd/system/reemote-service.service && chmod 644 /etc/systemd/system/reemote-service.service && rm -rf /tmp/reemote-install-43bf79fdf193ed18'
     ubuntu: Render systemd unit file /etc/systemd/system/reemote-socket.socket [changed: content /etc/systemd/system/reemote-socket.socket is absent, will install]
+        $ scp <files install> -> /tmp/reemote-install-a0163869554693b1/content
+        $ sudo sh -c 'mkdir -p /etc/systemd/system && cp /tmp/reemote-install-a0163869554693b1/content /etc/systemd/system/reemote-socket.socket && chown root:root /etc/systemd/system/reemote-socket.socket && chmod 644 /etc/systemd/system/reemote-socket.socket && rm -rf /tmp/reemote-install-a0163869554693b1'
+    web1: Render systemd unit file /etc/systemd/system/reemote-socket.socket [changed: content /etc/systemd/system/reemote-socket.socket is absent, will install]
         $ scp <files install> -> /tmp/reemote-install-a0163869554693b1/content
         $ sudo sh -c 'mkdir -p /etc/systemd/system && cp /tmp/reemote-install-a0163869554693b1/content /etc/systemd/system/reemote-socket.socket && chown root:root /etc/systemd/system/reemote-socket.socket && chmod 644 /etc/systemd/system/reemote-socket.socket && rm -rf /tmp/reemote-install-a0163869554693b1'
     ubuntu: Create unit configuration path (/etc/systemd/system/reemote-service.service.d) [changed: /etc/systemd/system/reemote-service.service.d missing, will create]
         $ sudo mkdir -p /etc/systemd/system/reemote-service.service.d
         $ sudo chmod 755 /etc/systemd/system/reemote-service.service.d
         $ sudo chown root:root /etc/systemd/system/reemote-service.service.d
+    web1: Create unit configuration path (/etc/systemd/system/reemote-service.service.d) [changed: /etc/systemd/system/reemote-service.service.d missing, will create]
+        $ sudo mkdir -p /etc/systemd/system/reemote-service.service.d
+        $ sudo chmod 755 /etc/systemd/system/reemote-service.service.d
+        $ sudo chown root:root /etc/systemd/system/reemote-service.service.d
     ubuntu: Render systemd drop-in file /etc/systemd/system/reemote-service.service.d/reemote-override.conf [changed: content /etc/systemd/system/reemote-service.service.d/reemote-override.conf is absent, will install]
         $ scp <files install> -> /tmp/reemote-install-a64a1f479bc58c80/content
         $ sudo sh -c 'mkdir -p /etc/systemd/system/reemote-service.service.d && cp /tmp/reemote-install-a64a1f479bc58c80/content /etc/systemd/system/reemote-service.service.d/reemote-override.conf && chown root:root /etc/systemd/system/reemote-service.service.d/reemote-override.conf && chmod 644 /etc/systemd/system/reemote-service.service.d/reemote-override.conf && rm -rf /tmp/reemote-install-a64a1f479bc58c80'
-    barrier: configure done → 1 host notified
+    web1: Render systemd drop-in file /etc/systemd/system/reemote-service.service.d/reemote-override.conf [changed: content /etc/systemd/system/reemote-service.service.d/reemote-override.conf is absent, will install]
+        $ scp <files install> -> /tmp/reemote-install-a64a1f479bc58c80/content
+        $ sudo sh -c 'mkdir -p /etc/systemd/system/reemote-service.service.d && cp /tmp/reemote-install-a64a1f479bc58c80/content /etc/systemd/system/reemote-service.service.d/reemote-override.conf && chown root:root /etc/systemd/system/reemote-service.service.d/reemote-override.conf && chmod 644 /etc/systemd/system/reemote-service.service.d/reemote-override.conf && rm -rf /tmp/reemote-install-a64a1f479bc58c80'
+    barrier: configure done → 2 hosts notified
+    barrier: configure done → 2 hosts notified
   wave 1
     ubuntu: Reload systemd unit reemote-service.service [changed: daemon-reload; reemote-service.service not running (None), will start]
         $ sudo systemctl daemon-reload
         $ sudo systemctl start reemote-service.service
+    web1: Reload systemd unit reemote-service.service [changed: daemon-reload; reemote-service.service not running (None), will start]
+        $ sudo systemctl daemon-reload
+        $ sudo systemctl start reemote-service.service
     ubuntu: Reload systemd unit reemote-socket.socket [no change: reemote-socket.socket active state left alone]
+    web1: Reload systemd unit reemote-socket.socket [no change: reemote-socket.socket active state left alone]
     ubuntu: Reload systemd daemon (/etc/systemd/system/reemote-service.service.d/reemote-override.conf) [changed: daemon-reload]
+        $ sudo systemctl daemon-reload
+    web1: Reload systemd daemon (/etc/systemd/system/reemote-service.service.d/reemote-override.conf) [changed: daemon-reload]
         $ sudo systemctl daemon-reload
     ubuntu: Activate systemd unit reemote-service.service [changed: reemote-service.service already running; reemote-service.service not enabled, will enable]
         $ sudo systemctl enable reemote-service.service
+    web1: Activate systemd unit reemote-service.service [changed: reemote-service.service already running; reemote-service.service not enabled, will enable]
+        $ sudo systemctl enable reemote-service.service
     ubuntu: Activate systemd unit reemote-socket.socket [changed: reemote-socket.socket already stopped; reemote-socket.socket not enabled, will enable]
+        $ sudo systemctl enable reemote-socket.socket
+    web1: Activate systemd unit reemote-socket.socket [changed: reemote-socket.socket already stopped; reemote-socket.socket not enabled, will enable]
         $ sudo systemctl enable reemote-socket.socket"""
 
 CONVERGED_TREE = """(root)
   wave 0
     ubuntu: Render systemd unit file /etc/systemd/system/reemote-service.service [no change: content already up to date (/etc/systemd/system/reemote-service.service)]
+    web1: Render systemd unit file /etc/systemd/system/reemote-service.service [no change: content already up to date (/etc/systemd/system/reemote-service.service)]
     ubuntu: Render systemd unit file /etc/systemd/system/reemote-socket.socket [no change: content already up to date (/etc/systemd/system/reemote-socket.socket)]
+    web1: Render systemd unit file /etc/systemd/system/reemote-socket.socket [no change: content already up to date (/etc/systemd/system/reemote-socket.socket)]
     ubuntu: Create unit configuration path (/etc/systemd/system/reemote-service.service.d) [no change: directory /etc/systemd/system/reemote-service.service.d already exists]
+    web1: Create unit configuration path (/etc/systemd/system/reemote-service.service.d) [no change: directory /etc/systemd/system/reemote-service.service.d already exists]
     ubuntu: Render systemd drop-in file /etc/systemd/system/reemote-service.service.d/reemote-override.conf [no change: content already up to date (/etc/systemd/system/reemote-service.service.d/reemote-override.conf)]
+    web1: Render systemd drop-in file /etc/systemd/system/reemote-service.service.d/reemote-override.conf [no change: content already up to date (/etc/systemd/system/reemote-service.service.d/reemote-override.conf)]
+    barrier: configure done → 0 hosts notified
     barrier: configure done → 0 hosts notified
   wave 1
     ubuntu: Activate systemd unit reemote-service.service [no change: reemote-service.service already running; reemote-service.service already enabled]
-    ubuntu: Activate systemd unit reemote-socket.socket [no change: reemote-socket.socket already stopped; reemote-socket.socket already enabled]"""
+    web1: Activate systemd unit reemote-service.service [no change: reemote-service.service already running; reemote-service.service already enabled]
+    ubuntu: Activate systemd unit reemote-socket.socket [no change: reemote-socket.socket already stopped; reemote-socket.socket already enabled]
+    web1: Activate systemd unit reemote-socket.socket [no change: reemote-socket.socket already stopped; reemote-socket.socket already enabled]"""
 
 DRY_PREVIEW_TREE = """(root)
   wave 0
     ubuntu: Render systemd unit file /etc/systemd/system/reemote-service.service [changed: content /etc/systemd/system/reemote-service.service is absent, will install]
+    web1: Render systemd unit file /etc/systemd/system/reemote-service.service [changed: content /etc/systemd/system/reemote-service.service is absent, will install]
     ubuntu: Render systemd unit file /etc/systemd/system/reemote-socket.socket [changed: content /etc/systemd/system/reemote-socket.socket is absent, will install]
+    web1: Render systemd unit file /etc/systemd/system/reemote-socket.socket [changed: content /etc/systemd/system/reemote-socket.socket is absent, will install]
     ubuntu: Create unit configuration path (/etc/systemd/system/reemote-service.service.d) [changed: /etc/systemd/system/reemote-service.service.d missing, will create]
+    web1: Create unit configuration path (/etc/systemd/system/reemote-service.service.d) [changed: /etc/systemd/system/reemote-service.service.d missing, will create]
     ubuntu: Render systemd drop-in file /etc/systemd/system/reemote-service.service.d/reemote-override.conf [changed: content /etc/systemd/system/reemote-service.service.d/reemote-override.conf is absent, will install]
+    web1: Render systemd drop-in file /etc/systemd/system/reemote-service.service.d/reemote-override.conf [changed: content /etc/systemd/system/reemote-service.service.d/reemote-override.conf is absent, will install]
+    barrier: configure done → unknown until run
     barrier: configure done → unknown until run"""
 
 UNINSTALL_TREE = """(root)
@@ -1267,54 +1321,101 @@ UNINSTALL_TREE = """(root)
     ubuntu: Stop and disable systemd unit reemote-service.service [changed: reemote-service.service running, will stop; reemote-service.service enabled, will disable]
         $ sudo systemctl stop reemote-service.service
         $ sudo systemctl disable reemote-service.service
+    web1: Stop and disable systemd unit reemote-service.service [changed: reemote-service.service running, will stop; reemote-service.service enabled, will disable]
+        $ sudo systemctl stop reemote-service.service
+        $ sudo systemctl disable reemote-service.service
     ubuntu: Stop and disable systemd unit reemote-socket.socket [changed: reemote-socket.socket already stopped; reemote-socket.socket enabled, will disable]
+        $ sudo systemctl disable reemote-socket.socket
+    web1: Stop and disable systemd unit reemote-socket.socket [changed: reemote-socket.socket already stopped; reemote-socket.socket enabled, will disable]
         $ sudo systemctl disable reemote-socket.socket
     ubuntu: Remove systemd unit file /etc/systemd/system/reemote-service.service [changed: /etc/systemd/system/reemote-service.service present, will remove]
         $ sudo rm -f /etc/systemd/system/reemote-service.service
+    web1: Remove systemd unit file /etc/systemd/system/reemote-service.service [changed: /etc/systemd/system/reemote-service.service present, will remove]
+        $ sudo rm -f /etc/systemd/system/reemote-service.service
     ubuntu: Remove systemd unit file /etc/systemd/system/reemote-socket.socket [changed: /etc/systemd/system/reemote-socket.socket present, will remove]
         $ sudo rm -f /etc/systemd/system/reemote-socket.socket
+    web1: Remove systemd unit file /etc/systemd/system/reemote-socket.socket [changed: /etc/systemd/system/reemote-socket.socket present, will remove]
+        $ sudo rm -f /etc/systemd/system/reemote-socket.socket
     ubuntu: Remove systemd unit file /etc/systemd/system/reemote-service.service.d/reemote-override.conf [changed: /etc/systemd/system/reemote-service.service.d/reemote-override.conf present, will remove]
+        $ sudo rm -f /etc/systemd/system/reemote-service.service.d/reemote-override.conf
+    web1: Remove systemd unit file /etc/systemd/system/reemote-service.service.d/reemote-override.conf [changed: /etc/systemd/system/reemote-service.service.d/reemote-override.conf present, will remove]
         $ sudo rm -f /etc/systemd/system/reemote-service.service.d/reemote-override.conf"""
 
 USER_PASS_TREE = """(root)
   wave 0
     barrier: Resolve passwd entries for unit owners → {'root': {'home': '/root', 'comment': None, 'shell': '/bin/bash', 'group': 'root', 'groups': [], 'uid': 0, 'gid': 0, 'lastlog': None, 'login_time': None, 'password': ''}, 'sduser': {'home': '/home/sduser', 'comment': None, 'shell': '/bin/bash', 'group': 'sduser', 'groups': [], 'uid': 1234, 'gid': 1234, 'lastlog': None, 'login_time': None, 'password': ''}}
+    barrier: Resolve passwd entries for unit owners → {'root': {'home': '/root', 'comment': None, 'shell': '/bin/bash', 'group': 'root', 'groups': [], 'uid': 0, 'gid': 0, 'lastlog': None, 'login_time': None, 'password': ''}, 'sduser': {'home': '/home/sduser', 'comment': None, 'shell': '/bin/bash', 'group': 'sduser', 'groups': [], 'uid': 1234, 'gid': 1234, 'lastlog': None, 'login_time': None, 'password': ''}}
   wave 1
     ubuntu: Render systemd unit file /etc/systemd/system/reemote-service.service [changed: content /etc/systemd/system/reemote-service.service is absent, will install]
         $ scp <files install> -> /tmp/reemote-install-43bf79fdf193ed18/content
         $ sudo sh -c 'mkdir -p /etc/systemd/system && cp /tmp/reemote-install-43bf79fdf193ed18/content /etc/systemd/system/reemote-service.service && chown root:root /etc/systemd/system/reemote-service.service && chmod 644 /etc/systemd/system/reemote-service.service && rm -rf /tmp/reemote-install-43bf79fdf193ed18'
+    web1: Render systemd unit file /etc/systemd/system/reemote-service.service [changed: content /etc/systemd/system/reemote-service.service is absent, will install]
+        $ scp <files install> -> /tmp/reemote-install-43bf79fdf193ed18/content
+        $ sudo sh -c 'mkdir -p /etc/systemd/system && cp /tmp/reemote-install-43bf79fdf193ed18/content /etc/systemd/system/reemote-service.service && chown root:root /etc/systemd/system/reemote-service.service && chmod 644 /etc/systemd/system/reemote-service.service && rm -rf /tmp/reemote-install-43bf79fdf193ed18'
     ubuntu: Render systemd unit file /etc/systemd/system/reemote-socket.socket [changed: content /etc/systemd/system/reemote-socket.socket is absent, will install]
+        $ scp <files install> -> /tmp/reemote-install-a0163869554693b1/content
+        $ sudo sh -c 'mkdir -p /etc/systemd/system && cp /tmp/reemote-install-a0163869554693b1/content /etc/systemd/system/reemote-socket.socket && chown root:root /etc/systemd/system/reemote-socket.socket && chmod 644 /etc/systemd/system/reemote-socket.socket && rm -rf /tmp/reemote-install-a0163869554693b1'
+    web1: Render systemd unit file /etc/systemd/system/reemote-socket.socket [changed: content /etc/systemd/system/reemote-socket.socket is absent, will install]
         $ scp <files install> -> /tmp/reemote-install-a0163869554693b1/content
         $ sudo sh -c 'mkdir -p /etc/systemd/system && cp /tmp/reemote-install-a0163869554693b1/content /etc/systemd/system/reemote-socket.socket && chown root:root /etc/systemd/system/reemote-socket.socket && chmod 644 /etc/systemd/system/reemote-socket.socket && rm -rf /tmp/reemote-install-a0163869554693b1'
     ubuntu: Create unit configuration path (/etc/systemd/system/reemote-service.service.d) [changed: /etc/systemd/system/reemote-service.service.d missing, will create]
         $ sudo mkdir -p /etc/systemd/system/reemote-service.service.d
         $ sudo chmod 755 /etc/systemd/system/reemote-service.service.d
         $ sudo chown root:root /etc/systemd/system/reemote-service.service.d
+    web1: Create unit configuration path (/etc/systemd/system/reemote-service.service.d) [changed: /etc/systemd/system/reemote-service.service.d missing, will create]
+        $ sudo mkdir -p /etc/systemd/system/reemote-service.service.d
+        $ sudo chmod 755 /etc/systemd/system/reemote-service.service.d
+        $ sudo chown root:root /etc/systemd/system/reemote-service.service.d
     ubuntu: Render systemd drop-in file /etc/systemd/system/reemote-service.service.d/reemote-override.conf [changed: content /etc/systemd/system/reemote-service.service.d/reemote-override.conf is absent, will install]
+        $ scp <files install> -> /tmp/reemote-install-a64a1f479bc58c80/content
+        $ sudo sh -c 'mkdir -p /etc/systemd/system/reemote-service.service.d && cp /tmp/reemote-install-a64a1f479bc58c80/content /etc/systemd/system/reemote-service.service.d/reemote-override.conf && chown root:root /etc/systemd/system/reemote-service.service.d/reemote-override.conf && chmod 644 /etc/systemd/system/reemote-service.service.d/reemote-override.conf && rm -rf /tmp/reemote-install-a64a1f479bc58c80'
+    web1: Render systemd drop-in file /etc/systemd/system/reemote-service.service.d/reemote-override.conf [changed: content /etc/systemd/system/reemote-service.service.d/reemote-override.conf is absent, will install]
         $ scp <files install> -> /tmp/reemote-install-a64a1f479bc58c80/content
         $ sudo sh -c 'mkdir -p /etc/systemd/system/reemote-service.service.d && cp /tmp/reemote-install-a64a1f479bc58c80/content /etc/systemd/system/reemote-service.service.d/reemote-override.conf && chown root:root /etc/systemd/system/reemote-service.service.d/reemote-override.conf && chmod 644 /etc/systemd/system/reemote-service.service.d/reemote-override.conf && rm -rf /tmp/reemote-install-a64a1f479bc58c80'
     ubuntu: Create unit configuration path (/home/sduser/.config/systemd/user) [changed: /home/sduser/.config/systemd/user missing, will create]
         $ sudo mkdir -p /home/sduser/.config/systemd/user
         $ sudo chmod 755 /home/sduser/.config/systemd/user
         $ sudo chown sduser:sduser /home/sduser/.config/systemd/user
+    web1: Create unit configuration path (/home/sduser/.config/systemd/user) [changed: /home/sduser/.config/systemd/user missing, will create]
+        $ sudo mkdir -p /home/sduser/.config/systemd/user
+        $ sudo chmod 755 /home/sduser/.config/systemd/user
+        $ sudo chown sduser:sduser /home/sduser/.config/systemd/user
     ubuntu: Render systemd unit file /home/sduser/.config/systemd/user/reemote-job.service [changed: content /home/sduser/.config/systemd/user/reemote-job.service is absent, will install]
         $ scp <files install> -> /tmp/reemote-install-151164e53976bf4f/content
         $ sudo sh -c 'mkdir -p /home/sduser/.config/systemd/user && cp /tmp/reemote-install-151164e53976bf4f/content /home/sduser/.config/systemd/user/reemote-job.service && chown sduser:sduser /home/sduser/.config/systemd/user/reemote-job.service && chmod 644 /home/sduser/.config/systemd/user/reemote-job.service && rm -rf /tmp/reemote-install-151164e53976bf4f'
-    barrier: configure done → 1 host notified
+    web1: Render systemd unit file /home/sduser/.config/systemd/user/reemote-job.service [changed: content /home/sduser/.config/systemd/user/reemote-job.service is absent, will install]
+        $ scp <files install> -> /tmp/reemote-install-151164e53976bf4f/content
+        $ sudo sh -c 'mkdir -p /home/sduser/.config/systemd/user && cp /tmp/reemote-install-151164e53976bf4f/content /home/sduser/.config/systemd/user/reemote-job.service && chown sduser:sduser /home/sduser/.config/systemd/user/reemote-job.service && chmod 644 /home/sduser/.config/systemd/user/reemote-job.service && rm -rf /tmp/reemote-install-151164e53976bf4f'
+    barrier: configure done → 2 hosts notified
+    barrier: configure done → 2 hosts notified
   wave 2
     ubuntu: Reload systemd unit reemote-service.service [changed: daemon-reload; reemote-service.service not running (None), will start]
         $ sudo systemctl daemon-reload
         $ sudo systemctl start reemote-service.service
+    web1: Reload systemd unit reemote-service.service [changed: daemon-reload; reemote-service.service not running (None), will start]
+        $ sudo systemctl daemon-reload
+        $ sudo systemctl start reemote-service.service
     ubuntu: Reload systemd unit reemote-socket.socket [no change: reemote-socket.socket active state left alone]
+    web1: Reload systemd unit reemote-socket.socket [no change: reemote-socket.socket active state left alone]
     ubuntu: Reload systemd unit reemote-job.service [changed: reemote-job.service not running (None), will start]
+        $ sudo env XDG_RUNTIME_DIR=/run/user/1234 systemctl --machine=sduser@.host start reemote-job.service
+    web1: Reload systemd unit reemote-job.service [changed: reemote-job.service not running (None), will start]
         $ sudo env XDG_RUNTIME_DIR=/run/user/1234 systemctl --machine=sduser@.host start reemote-job.service
     ubuntu: Reload systemd daemon (/etc/systemd/system/reemote-service.service.d/reemote-override.conf) [changed: daemon-reload]
         $ sudo systemctl daemon-reload
+    web1: Reload systemd daemon (/etc/systemd/system/reemote-service.service.d/reemote-override.conf) [changed: daemon-reload]
+        $ sudo systemctl daemon-reload
     ubuntu: Activate systemd unit reemote-service.service [changed: reemote-service.service already running; reemote-service.service not enabled, will enable]
+        $ sudo systemctl enable reemote-service.service
+    web1: Activate systemd unit reemote-service.service [changed: reemote-service.service already running; reemote-service.service not enabled, will enable]
         $ sudo systemctl enable reemote-service.service
     ubuntu: Activate systemd unit reemote-socket.socket [changed: reemote-socket.socket already stopped; reemote-socket.socket not enabled, will enable]
         $ sudo systemctl enable reemote-socket.socket
+    web1: Activate systemd unit reemote-socket.socket [changed: reemote-socket.socket already stopped; reemote-socket.socket not enabled, will enable]
+        $ sudo systemctl enable reemote-socket.socket
     ubuntu: Activate systemd unit reemote-job.service [changed: reemote-job.service already running; reemote-job.service not enabled, will enable]
+        $ sudo env XDG_RUNTIME_DIR=/run/user/1234 systemctl --machine=sduser@.host enable reemote-job.service
+    web1: Activate systemd unit reemote-job.service [changed: reemote-job.service already running; reemote-job.service not enabled, will enable]
         $ sudo env XDG_RUNTIME_DIR=/run/user/1234 systemctl --machine=sduser@.host enable reemote-job.service"""
 
 

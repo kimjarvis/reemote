@@ -22,9 +22,10 @@ passes, because the role is two factories:
    bare field names, and a bad value raises before any host is contacted. Both
    passes share this one ``VarsSet``.
 3. **Pass A** -- ``postgresql(vars_set)`` on the ordinary inventory view, running
-   as root (``sudo=True``): the distribution and FIPS barriers, install,
-   initialize, the ``stat`` gate and ``initdb``, configure, the service and the
-   handler. ``run_waves`` owns the host connections and closes them itself.
+   as root (``sudo=True``): the distribution and FIPS barriers, install (`dnf` on a
+   RedHat host, `apt` plus the ``locale_gen`` loop on an Ubuntu one), initialize,
+   the ``stat`` gate and ``initdb``, configure, the service and the handler.
+   ``run_waves`` owns the host connections and closes them itself.
 4. **Pass B** -- ``postgresql_data(vars_set)`` on a *second* inventory view whose
    ``privilege.sudo_user`` names the OS ``postgres`` user, so the peer-authenticated
    catalog read and the users/databases/privileges operations run as ``postgres``.
@@ -83,11 +84,14 @@ every rendered file is byte-identical, the unit is running and enabled, and the
 users, databases and privileges already exist.
 
 The shipped ``inventory.json``'s ``web1`` and ``web2`` entries are in the
-``"RedHat"`` family, so they are the ones this role acts on; their
-``postgresql`` role mappings decide the databases, users and ``pg_hba.conf``
-rows. Hosts outside the ``"RedHat"`` family emit nothing at all -- the role's
-family guard is its body's opening ``if``, so such a host returns before its
-first ``yield`` and appears in no wave of either pass.
+``"RedHat"`` family and its ``ubuntu`` entry in the ``"Ubuntu"`` one, so those
+three are the hosts this role acts on. None of them carries a ``postgresql`` role
+mapping, so the model defaults apply (no databases, users or privileges, the stock
+``pg_hba.conf`` entries); adding one to an entry is how an operator sets them, and
+each host's own ``vars/<distribution>-<major>.yml`` row decides its package set and
+directory layout. Hosts outside the two families -- the ``alpine`` entry -- emit
+nothing at all: the role's family guard is its body's opening ``if``, so such a host
+returns before its first ``yield`` and appears in no wave of either pass.
 """
 
 import asyncio
@@ -185,8 +189,9 @@ async def main() -> None:
         raise SystemExit(1) from exc
     except (ValueError, TypeError) as exc:
         # A rejected role variable (pydantic's ValidationError is a ValueError),
-        # or a role body's own hard error: the distribution is not the declared
-        # RedHat family, no RedHat vars are pinned for its major version, a
+        # or a role body's own hard error: the distribution contradicts the
+        # declared family (Fedora or Amazon on a RedHat host, Debian or Arch on an
+        # Ubuntu one), no vars of that family are pinned for its major version, a
         # config option is malformed, initdb exited non-zero, or the distribution
         # major version could not be read (TypeError). Each is raised inside the
         # body before the affected wave is built, so nothing is half-applied.

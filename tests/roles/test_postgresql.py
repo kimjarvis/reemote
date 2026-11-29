@@ -15,6 +15,16 @@ because it is two factories on two inventory views (design doc section 13):
   ``privilege.sudo_user`` names the OS ``postgres`` user: the ``PostgresqlRoles``
   catalog barrier (a reachability gate), then users, databases and privileges.
 
+The inventory carries the parity claim: ``web1`` (CentOS Stream 9) and ``ubuntu``
+(Ubuntu 24.04) are both targets -- the two halves of the vars dispatch, ``dnf``
+against ``apt`` plus Ubuntu's ``locale_gen`` loop -- and ``alpine`` is the
+off-target the family guard silences, which is parity rather than scope because
+upstream ships no Alpine path either. Every tree below therefore interleaves the
+two targets request by request: the wave engine applies each planned step across
+all hosts before pulling the next one, and closes a wave only once every host is
+parked, so Ubuntu's fifth request shares a wave with the checkpoint that ends
+RedHat's fourth.
+
 Two assertions carry the migration's claims, exactly as in the
 ``tests/roles/test_apache.py`` precedent:
 
@@ -39,6 +49,7 @@ adds exactly that side effect; the action's *answer* still comes from
 """
 
 import posixpath
+from dataclasses import dataclass
 from typing import Any
 
 import pytest
@@ -47,7 +58,11 @@ from pydantic import ValidationError
 from reemote import run_waves
 from reemote.roles import PostgresqlVars, postgresql, postgresql_data
 from reemote.roles.postgresql import (
+    LOCALE_TASK,
     REDHAT_VARS,
+    RESTART_LOCALES_TASK,
+    TARGET_FAMILIES,
+    UBUNTU_VARS,
     make_conf_transform,
     normalize_privs,
     parse_role_flags,
@@ -81,6 +96,38 @@ CENTOS_DISTRO = {
     "minor": None,
     "release_meta": {},
 }
+
+# --- the Ubuntu target (vars/Ubuntu-24.yml) -----------------------------------
+
+UBUNTU_MAJOR = 24
+#: ``vars/Ubuntu-24.yml``'s ``__postgresql_version``, which the Debian half
+#: interpolates into all three directories -- load-bearing here, unlike on RedHat
+#: where nothing reads it.
+UBUNTU_VERSION = "16"
+UBUNTU_DATA_DIR = f"/var/lib/postgresql/{UBUNTU_VERSION}/main"
+UBUNTU_CONFIG_DIR = f"/etc/postgresql/{UBUNTU_VERSION}/main"
+UBUNTU_BIN_PATH = f"/usr/lib/postgresql/{UBUNTU_VERSION}/bin"
+UBUNTU_CONF_PATH = posixpath.join(UBUNTU_CONFIG_DIR, "postgresql.conf")
+UBUNTU_HBA_PATH = posixpath.join(UBUNTU_CONFIG_DIR, "pg_hba.conf")
+UBUNTU_PG_VERSION_PATH = posixpath.join(UBUNTU_DATA_DIR, "PG_VERSION")
+UBUNTU_LOG_DIR = posixpath.join(UBUNTU_DATA_DIR, "log")
+UBUNTU_STAT_SHELL = f"sudo test -e {UBUNTU_PG_VERSION_PATH}"
+UBUNTU_INITDB_SHELL = f"sudo sudo -u postgres {UBUNTU_BIN_PATH}/initdb -D {UBUNTU_DATA_DIR}"
+
+UBUNTU_DISTRO = {
+    "name": "Ubuntu",
+    # Ansible's own family spelling: an ``Ubuntu``-family host reports Debian.
+    "family": "Debian",
+    "major": UBUNTU_MAJOR,
+    "minor": 4,
+    "release_meta": {},
+}
+
+#: ``server.locale`` reads ``/etc/locale.gen`` *before* its change gate and raises
+#: when the definition line is missing, so the Ubuntu host is seeded with a real
+#: commented ``en_US.UTF-8`` row -- the shape ``locales`` ships in.
+LOCALE_GEN_PATH = "/etc/locale.gen"
+LOCALE_GEN_TEXT = "# en_US.UTF-8 UTF-8\n# fr_FR.UTF-8 UTF-8\n"
 
 # A stock initdb postgresql.conf snippet: the two options the role's default
 # lineinfile loop manages sit commented-out, the shape the transform's
@@ -128,37 +175,92 @@ HANDLER_NAME = "Restart postgresql (handler)"
 CATALOG_BARRIER = "read pg_roles catalog"
 
 
-def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
-    """A two-host inventory: one CentOS target, one Ubuntu host to be skipped.
+@dataclass(frozen=True)
+class Cluster:
+    """One target's cluster layout, so the initdb bridge works on both families.
 
-    The role variables ride on the entry's ``roles`` mapping under
+    The two halves of the dispatch differ in the package manager and here and
+    nowhere else, so the seeded pre-state, the planted payload and the two action
+    shells all follow this table, keyed by host name.
+    """
+
+    data_dir: str
+    pg_version_path: str
+    pg_version: bytes
+    conf_path: str
+    hba_path: str
+    log_dir: str
+    stat_shell: str
+    initdb_shell: str
+
+
+CLUSTERS: dict[str, Cluster] = {
+    "web1": Cluster(
+        data_dir=DATA_DIR,
+        pg_version_path=PG_VERSION_PATH,
+        pg_version=b"13\n",
+        conf_path=CONF_PATH,
+        hba_path=HBA_PATH,
+        log_dir=LOG_DIR,
+        stat_shell=STAT_SHELL,
+        initdb_shell=INITDB_SHELL,
+    ),
+    "ubuntu": Cluster(
+        data_dir=UBUNTU_DATA_DIR,
+        pg_version_path=UBUNTU_PG_VERSION_PATH,
+        pg_version=b"16\n",
+        conf_path=UBUNTU_CONF_PATH,
+        hba_path=UBUNTU_HBA_PATH,
+        log_dir=UBUNTU_LOG_DIR,
+        stat_shell=UBUNTU_STAT_SHELL,
+        initdb_shell=UBUNTU_INITDB_SHELL,
+    ),
+}
+
+#: The distribution fact each target answers, again keyed by host name.
+DISTROS: dict[str, dict[str, Any]] = {"web1": CENTOS_DISTRO, "ubuntu": UBUNTU_DISTRO}
+
+
+def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
+    """A three-host inventory: both target families, plus one off-target host.
+
+    The role variables ride on each target's ``roles`` mapping under
     ``"postgresql"``, written with the model's bare field names, which is what
     ``resolve_vars(PostgresqlVars, "postgresql", inventory)`` binds, so a test
-    changes a variable exactly the way an operator does. With no
-    overrides the role defaults apply (no databases/users/privileges).
+    changes a variable exactly the way an operator does -- on both families at
+    once, which is what turns the trees below into the parity proof. With no
+    overrides the role defaults apply (no databases/users/privileges). ``alpine``
+    carries no role mapping: upstream ships no Alpine path, so the guard's early
+    return is the parity answer for it.
     """
-    entry: dict[str, Any] = {
-        "host": "web1",
-        "family": "RedHat",
-        "connection": {
-            "address": "192.0.2.10",
-            "username": "supervisor",
-            "key_path": "~/.ssh/id_ed25519",
-        },
-        "group": "centos",
-        "roles": {
-            "postgresql": {
-            },
-        },
-    }
-    entry["roles"]["postgresql"].update(overrides)
     return [
-        entry,
+        {
+            "host": "web1",
+            "family": "RedHat",
+            "connection": {
+                "address": "192.0.2.10",
+                "username": "supervisor",
+                "key_path": "~/.ssh/id_ed25519",
+            },
+            "group": "centos",
+            "roles": {"postgresql": dict(overrides)},
+        },
         {
             "host": "ubuntu",
             "family": "Ubuntu",
-            "connection": {"address": "192.0.2.11", "username": "admin"},
+            "connection": {
+                "address": "192.0.2.11",
+                "username": "admin",
+                "key_path": "~/.ssh/id_ed25519",
+            },
             "group": "ubuntu",
+            "roles": {"postgresql": dict(overrides)},
+        },
+        {
+            "host": "alpine",
+            "family": "Alpine",
+            "connection": {"address": "192.0.2.12", "username": "admin"},
+            "group": "alpine",
         },
     ]
 
@@ -200,24 +302,32 @@ def _regular_file(
     }
 
 
-def _plant_cluster(host: SimulatedHost) -> None:
+def _plant_cluster(host: SimulatedHost, cluster: Cluster) -> None:
     """Plant the files and role a real ``initdb`` writes (postgres-owned, 0600).
 
     This is the simulation-limit bridge: a raw ``Shell`` action mutates no file
-    store, so ``PgSimulatedHost`` calls this the moment ``initdb`` succeeds. It is
-    idempotent -- the caller guards on ``PG_VERSION`` already being present.
+    store, so ``PgSimulatedHost`` calls this the moment ``initdb`` succeeds -- at
+    the layout the host's own family uses. It is idempotent -- the caller guards on
+    ``PG_VERSION`` already being present.
     """
-    _regular_file(host, PG_VERSION_PATH, b"13\n", 600, user="postgres", group="postgres")
     _regular_file(
-        host, CONF_PATH, STOCK_CONF.encode(), 600, user="postgres", group="postgres"
+        host,
+        cluster.pg_version_path,
+        cluster.pg_version,
+        600,
+        user="postgres",
+        group="postgres",
     )
     _regular_file(
-        host, HBA_PATH, STOCK_HBA.encode(), 600, user="postgres", group="postgres"
+        host, cluster.conf_path, STOCK_CONF.encode(), 600, user="postgres", group="postgres"
+    )
+    _regular_file(
+        host, cluster.hba_path, STOCK_HBA.encode(), 600, user="postgres", group="postgres"
     )
     host.directory_stats.setdefault(
-        DATA_DIR, {"mode": 700, "user": "postgres", "group": "postgres"}
+        cluster.data_dir, {"mode": 700, "user": "postgres", "group": "postgres"}
     )
-    host.existing_files.add(DATA_DIR)
+    host.existing_files.add(cluster.data_dir)
     host.postgres_roles.setdefault("postgres", dict(BOOTSTRAP_ROLE))
 
 
@@ -226,53 +336,70 @@ class PgSimulatedHost(SimulatedHost):
 
     The action's *answer* still comes from ``shell_results`` through ``super()``;
     this only adds what a real ``initdb`` leaves behind (the cluster payload and
-    the ``stat`` gate flipping to exit 0), which no typed command seam models. See
-    the module docstring.
+    the ``stat`` gate flipping to exit 0), which no typed command seam models. The
+    layout is read from :data:`CLUSTERS`, so the bridge is family-neutral like
+    ``initialize.yml`` itself. See the module docstring.
     """
 
     async def _run_shell(self, shell: str) -> Any:
         result = await super()._run_shell(shell)
+        cluster = CLUSTERS.get(self.name)
         if (
-            "/initdb " in shell
+            cluster is not None
+            and "/initdb " in shell
             and result.exit_status == 0
-            and PG_VERSION_PATH not in self.remote_files
+            and cluster.pg_version_path not in self.remote_files
         ):
-            _plant_cluster(self)
-            self.shell_results[STAT_SHELL]["exit_status"] = 0
+            _plant_cluster(self, cluster)
+            self.shell_results[cluster.stat_shell]["exit_status"] = 0
         return result
 
 
-def seed(host: SimulatedHost, *, initialized: bool = False) -> None:
-    """Pre-state: a stock CentOS Stream 9 machine, fresh or already initialized.
+def seed(host: PgSimulatedHost, *, initialized: bool = False) -> None:
+    """Pre-state: a stock machine of the host's own family, fresh or initialized.
+
+    Both targets are laid out from :data:`CLUSTERS` and :data:`DISTROS`, so the two
+    halves of the dispatch start from the same shape of machine (empty package
+    stores, nothing running, no cluster) and differ only where the role does: the
+    distribution fact and, on Ubuntu, the ``apt`` store the requests write to and
+    the ``/etc/locale.gen`` the ``locale_gen`` loop edits.
 
     ``initialized`` seeds a cluster that already ran initdb (PG_VERSION present,
     stock conf/hba, the bootstrap postgres role, the stat probe answers exit 0);
     the default fresh host has none of it and the stat probe answers exit 1.
     """
+    cluster = CLUSTERS[host.name]
     host.remote_files = {}
     host.existing_files = set()
     host.file_stats = {}
     host.directory_stats = {}
     host.packages = {}
+    host.apt_packages = {}
+    host.apt_update_stamp = None
     host.services = {}
     host.enabled_services = set()
     host.os_users = {}
-    host.linux_distribution = dict(CENTOS_DISTRO)
+    host.linux_distribution = dict(DISTROS[host.name])
     host.fips_enabled = False
     host.postgres_roles = {}
     host.postgres_databases = {}
     host.postgres_privileges = {}
     host.ran_shells = []
     host.shell_results = {
-        STAT_SHELL: {
+        cluster.stat_shell: {
             "exit_status": 0 if initialized else 1,
             "stdout": "",
             "stderr": "",
         },
-        INITDB_SHELL: {"exit_status": 0, "stdout": "", "stderr": ""},
+        cluster.initdb_shell: {"exit_status": 0, "stdout": "", "stderr": ""},
     }
+    if host.name == "ubuntu":
+        # setup-Debian.yml's locale target: nothing generated yet, one commented
+        # definition row, exactly what ``locale -a`` and /etc/locale.gen answer.
+        host.locales = []
+        _regular_file(host, LOCALE_GEN_PATH, LOCALE_GEN_TEXT.encode(), 644)
     if initialized:
-        _plant_cluster(host)
+        _plant_cluster(host, cluster)
 
 
 def make_hosts(
@@ -280,16 +407,16 @@ def make_hosts(
     *,
     initialized: bool = False,
 ) -> dict[str, PgSimulatedHost]:
-    """Materialize the inventory into persistent simulated hosts, seeded target.
+    """Materialize the inventory into persistent simulated hosts, both targets seeded.
 
-    Only the RedHat entry is seeded, so the Ubuntu host keeps its stock empty
-    stores and an accidental request on it is caught by the untouched-store
-    assertions.
+    Only the two target families are seeded, so the Alpine off-target keeps its
+    stock empty stores and an accidental request on it is caught by the
+    untouched-store assertions.
     """
     hosts: dict[str, PgSimulatedHost] = {}
     for entry in inventory:
         host = PgSimulatedHost.from_inventory(entry)
-        if entry.get("family") == "RedHat":
+        if entry.get("family") in TARGET_FAMILIES:
             seed(host, initialized=initialized)
         hosts[host.name] = host
     return hosts
@@ -386,12 +513,36 @@ def barriers(report: Any, host: str = "web1") -> list[Any]:
     return [record.barrier for record in host_records(report, host) if record.barrier]
 
 
-def request_kwargs(report: Any, name: str) -> dict:
-    """The forwarded keyword arguments of the one planned request called *name*."""
+def waves_of(report: Any, host: str) -> list[int]:
+    """The wave numbers *host* has a record in -- the per-family wave count.
+
+    A wave closes only once every host is parked or done, so two target families
+    that agree here really did run the same stream, not two similar ones.
+    """
+    return sorted({record.wave for record in host_records(report, host)})
+
+
+def request_names(report: Any, host: str) -> list[str]:
+    """The planned request names *host* yielded, in step order."""
+    return [
+        record.planned.request.name
+        for record in host_records(report, host)
+        if record.planned is not None
+    ]
+
+
+def request_kwargs(report: Any, name: str, host: str = "web1") -> dict:
+    """The forwarded keyword arguments of *host*'s one planned request called *name*.
+
+    Both targets emit the same request names -- that is the point of the widening
+    -- so the lookup is per host.
+    """
     record = next(
         record
         for record in report.records
-        if record.planned is not None and record.planned.request.name == name
+        if record.host == host
+        and record.planned is not None
+        and record.planned.request.name == name
     )
     return record.planned.request.kwargs
 
@@ -442,7 +593,7 @@ async def test_first_pass_deploys_everything():
 
     # pg_hba rendered byte-exactly (the template's extra/trailing spaces).
     v = resolve_vars(PostgresqlVars, "postgresql", inventory)
-    plan = resolve_plan(v["web1"], MAJOR, False)
+    plan = resolve_plan(v["web1"], MAJOR, False, "RedHat")
     hba = host.remote_files[HBA_PATH].decode()
     assert hba == plan.hba_content
     assert "local all postgres    peer \n" in hba
@@ -480,6 +631,93 @@ async def test_first_pass_deploys_everything():
     assert entry_named(report_b, "Ensure PostgreSQL databases are present.").changed
 
 
+async def test_ubuntu_target_deploys_the_same_stream():
+    """The apt half of the dispatch: the same names and waves, the Debian paths.
+
+    Everything the test above claims for ``web1`` holds for ``ubuntu`` too, through
+    :func:`~reemote.modules.apt.packages` instead of
+    :func:`~reemote.modules.dnf.packages`, at the versioned directories
+    ``vars/Ubuntu-24.yml`` interpolates, and with ``variables.yml``'s ``02775``
+    socket mode where RedHat 9 pins ``0755``.
+    """
+    inventory = make_inventory(**data_overrides())
+    hosts = make_hosts(inventory)
+    report_a, report_b = await run_role(inventory, hosts)
+    host = hosts["ubuntu"]
+
+    # apt wrote its own store; the dnf seam stayed empty (no cross-family leak).
+    for package in ("postgresql", "postgresql-contrib", "libpq-dev"):
+        assert package in host.apt_packages
+    assert "python3-psycopg2" in host.apt_packages
+    assert host.packages == {}
+
+    # setup-Debian.yml's own order (the Python library first), then its locale loop.
+    assert request_names(report_a, "ubuntu")[:3] == [
+        SETUP_NAMES[1],
+        SETUP_NAMES[0],
+        LOCALE_TASK,
+    ]
+
+    # The versioned paths the Ubuntu table spells out.
+    assert host.remote_files[PROFILE_PATH] == (
+        f"export PGDATA={UBUNTU_DATA_DIR}\n"
+        f"export PATH=$PATH:{UBUNTU_BIN_PATH}\n"
+    ).encode()
+    assert host.directory_stats[UBUNTU_DATA_DIR] == {
+        "mode": 700,
+        "user": "postgres",
+        "group": "postgres",
+    }
+    assert host.directory_stats[UBUNTU_LOG_DIR]["mode"] == 700
+    assert host.directory_stats[SOCKET_DIR] == {
+        "mode": 2775,
+        "user": "postgres",
+        "group": "postgres",
+    }
+
+    # The locale loop ran, and its register gated the restart -- on Ubuntu only.
+    assert host.locales == ["en_US.UTF-8"]
+    assert host.remote_files[LOCALE_GEN_PATH] == (
+        b"en_US.UTF-8 UTF-8\n# fr_FR.UTF-8 UTF-8\n"
+    )
+    assert entry_named(report_a, LOCALE_TASK, "ubuntu").changed
+    assert entry_named(report_a, RESTART_LOCALES_TASK, "ubuntu")
+    assert entries_named(report_a, RESTART_LOCALES_TASK, "web1") == []
+
+    # initdb ran once at the Debian path; conf/hba live under /etc/postgresql.
+    assert host.ran_shells.count(UBUNTU_INITDB_SHELL) == 1
+    assert host.remote_files[UBUNTU_PG_VERSION_PATH] == b"16\n"
+    assert "unix_socket_directories = '/var/run/postgresql'\n" in (
+        host.remote_files[UBUNTU_CONF_PATH].decode()
+    )
+    v = resolve_vars(PostgresqlVars, "postgresql", inventory)
+    plan = resolve_plan(v["ubuntu"], UBUNTU_MAJOR, False, "Ubuntu")
+    assert host.remote_files[UBUNTU_HBA_PATH].decode() == plan.hba_content
+    assert plan.daemon == "postgresql"  # every vars/Ubuntu-*.yml keeps the plain unit
+
+    # Service, handler and the family-neutral data plane all reached this host.
+    assert host.services[UNIT] == "active"
+    assert UNIT in host.enabled_services
+    assert entry_named(report_a, HANDLER_NAME, "ubuntu").changed
+    assert "jdoe" in host.postgres_roles
+    assert "exampledb" in host.postgres_databases
+    assert entry_named(
+        report_b, "Ensure PostgreSQL databases are present.", "ubuntu"
+    ).changed
+
+    # Seven waves for each family, so the second target added no wave to either.
+    assert waves_of(report_a, "ubuntu") == waves_of(report_a, "web1") == list(range(7))
+
+    second_a, second_b = await run_role(inventory, hosts)
+    assert waves_of(second_a, "ubuntu") == waves_of(second_a, "web1") == list(range(6))
+    # The converged locale request is a no-op, so the restart is not even planned.
+    assert not entry_named(second_a, LOCALE_TASK, "ubuntu").changed
+    assert entries_named(second_a, RESTART_LOCALES_TASK, "ubuntu") == []
+    assert host.locales == ["en_US.UTF-8"]
+    assert host.ran_shells.count(UBUNTU_INITDB_SHELL) == 1
+    assert changed_entries(second_b) == []
+
+
 # --- the two-pass architecture ------------------------------------------------
 
 
@@ -508,6 +746,12 @@ async def test_the_role_is_two_passes_on_two_views():
     # The catalog gate is pass B's first barrier, and it ran on the postgres view.
     catalog = barriers(report_b)[0]
     assert catalog.name == CATALOG_BARRIER
+    # The Ubuntu target parks on the same barriers in the same order: its extra
+    # locale request rides the setup wave instead of adding one of its own.
+    assert [type(b).__name__ for b in barriers(report_a, "ubuntu")] == [
+        type(b).__name__ for b in barriers(report_a)
+    ]
+    assert [type(b).__name__ for b in barriers(report_b, "ubuntu")] == ["FactRequest"]
 
 
 async def test_the_handler_runs_in_pass_a_before_the_data_plane():
@@ -522,26 +766,35 @@ async def test_the_handler_runs_in_pass_a_before_the_data_plane():
     report_a, report_b = await run_role(inventory, hosts)
 
     assert entries_named(report_a, HANDLER_NAME)
+    assert entries_named(report_a, HANDLER_NAME, "ubuntu")
     assert not entries_named(report_b, HANDLER_NAME)
-    assert "initialize done → 1 host notified" in report_a.tree()
-    assert "configure done → 1 host notified" in report_a.tree()
+    assert "initialize done → 2 hosts notified" in report_a.tree()
+    assert "configure done → 2 hosts notified" in report_a.tree()
 
 
-async def test_non_redhat_host_emits_nothing_in_either_pass():
-    """The family guard is the body's opening ``if``, not a ``when`` on each op."""
+async def test_off_target_host_emits_nothing_in_either_pass():
+    """The family guard is the body's opening ``if``, not a ``when`` on each op.
+
+    Alpine is the off-target: upstream ships no Alpine path at all (its ``meta``
+    lists ArchLinux, Fedora, Ubuntu and Debian), so silence here is parity, and the
+    untouched stores prove no request leaked onto it either.
+    """
     inventory = make_inventory(**data_overrides())
     hosts = make_hosts(inventory)
     report_a, report_b = await run_role(inventory, hosts)
 
-    skipped = hosts["ubuntu"]
-    assert host_records(report_a, "ubuntu") == []
-    assert host_records(report_b, "ubuntu") == []
-    assert [e for e in report_a.merged().log if e.host == "ubuntu"] == []
-    assert [e for e in report_b.merged().log if e.host == "ubuntu"] == []
+    skipped = hosts["alpine"]
+    assert host_records(report_a, "alpine") == []
+    assert host_records(report_b, "alpine") == []
+    assert [e for e in report_a.merged().log if e.host == "alpine"] == []
+    assert [e for e in report_b.merged().log if e.host == "alpine"] == []
     assert skipped.remote_files == {}
     assert skipped.packages == {}
+    assert skipped.apt_packages == {}
+    assert skipped.locales == []
     assert skipped.postgres_roles == {}
     assert skipped.ran_shells == []
+    assert "alpine" not in report_a.tree()
 
 
 # --- convergence --------------------------------------------------------------
@@ -561,6 +814,8 @@ async def test_second_pass_changes_nothing():
     # initdb ran once total; the stat probe ran once per pass-A run.
     assert host.ran_shells.count(INITDB_SHELL) == 1
     assert host.ran_shells.count(STAT_SHELL) == 2
+    assert hosts["ubuntu"].ran_shells.count(UBUNTU_INITDB_SHELL) == 1
+    assert hosts["ubuntu"].ran_shells.count(UBUNTU_STAT_SHELL) == 2
     # The converged pass A has no initdb barrier and no handler record.
     assert [type(b).__name__ for b in barriers(second_a)] == [
         "FactRequest",
@@ -568,6 +823,9 @@ async def test_second_pass_changes_nothing():
         "CheckpointRequest",
         "ActionRequest",  # stat only
         "CheckpointRequest",
+    ]
+    assert [type(b).__name__ for b in barriers(second_a, "ubuntu")] == [
+        type(b).__name__ for b in barriers(second_a)
     ]
     assert not entries_named(second_a, HANDLER_NAME)
     assert "configure done → 0 hosts notified" in second_a.tree()
@@ -578,19 +836,29 @@ async def test_preinitialized_cluster_skips_initdb():
     hosts = make_hosts(inventory, initialized=True)
     report_a, _ = await run_role(inventory, hosts)
     host = hosts["web1"]
+    ubuntu = hosts["ubuntu"]
 
     assert INITDB_SHELL not in host.ran_shells
     assert STAT_SHELL in host.ran_shells
-    # The configure stage still reconciles the stock conf/hba.
+    assert UBUNTU_INITDB_SHELL not in ubuntu.ran_shells
+    assert UBUNTU_STAT_SHELL in ubuntu.ran_shells
+    # The configure stage still reconciles the stock conf/hba, on each layout.
     assert entry_named(report_a, "Configure host based authentication.").changed
     assert "unix_socket_directories = '/var/run/postgresql'\n" in (
         host.remote_files[CONF_PATH].decode()
+    )
+    assert entry_named(
+        report_a, "Configure host based authentication.", "ubuntu"
+    ).changed
+    assert "unix_socket_directories = '/var/run/postgresql'\n" in (
+        ubuntu.remote_files[UBUNTU_CONF_PATH].decode()
     )
 
     second_a, second_b = await run_role(inventory, hosts)
     assert changed_entries(second_a) == []
     assert changed_entries(second_b) == []
     assert INITDB_SHELL not in host.ran_shells
+    assert UBUNTU_INITDB_SHELL not in ubuntu.ran_shells
 
 
 async def test_dry_preview_mutates_nothing():
@@ -603,6 +871,7 @@ async def test_dry_preview_mutates_nothing():
     inventory = make_inventory(**data_overrides())
     hosts = make_hosts(inventory)
     host = hosts["web1"]
+    ubuntu = hosts["ubuntu"]
 
     report_a, report_b = await run_role(inventory, hosts, dry=True)
 
@@ -612,6 +881,11 @@ async def test_dry_preview_mutates_nothing():
     assert host.remote_files == {}
     assert host.packages == {}
     assert host.postgres_roles == {}
+    # The apt half plans the same stream, so it too applies nothing at all.
+    assert ubuntu.ran_shells == []
+    assert ubuntu.apt_packages == {}
+    assert ubuntu.locales == []
+    assert ubuntu.remote_files == {LOCALE_GEN_PATH: LOCALE_GEN_TEXT.encode()}
     assert "unknown until run" in report_a.tree()
 
 
@@ -619,12 +893,15 @@ async def test_dry_preview_mutates_nothing():
 
 
 async def test_fips_enabled_selects_scram():
+    """The FIPS gather is family-neutral, so both halves render the same way."""
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     hosts["web1"].fips_enabled = True
+    hosts["ubuntu"].fips_enabled = True
     await run_role(inventory, hosts)
 
     assert "scram-sha-256" in hosts["web1"].remote_files[HBA_PATH].decode()
+    assert "scram-sha-256" in hosts["ubuntu"].remote_files[UBUNTU_HBA_PATH].decode()
 
 
 # --- fail-fast gates ----------------------------------------------------------
@@ -639,12 +916,42 @@ async def test_unsupported_major_fails_fast():
     assert hosts["web1"].ran_shells == []
 
 
+async def test_unsupported_ubuntu_major_fails_fast():
+    """The Ubuntu table is its own gate: 14 is a RedHat major here, not one."""
+    inventory = make_inventory()
+    hosts = make_hosts(inventory)
+    hosts["ubuntu"].linux_distribution = {**UBUNTU_DISTRO, "major": 14}
+    with pytest.raises(ValueError, match="no Ubuntu vars pinned"):
+        await run_pass_a(inventory, hosts)
+    assert hosts["ubuntu"].ran_shells == []
+    assert hosts["ubuntu"].apt_packages == {}
+
+
 async def test_fedora_is_rejected():
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     hosts["web1"].linux_distribution = {**CENTOS_DISTRO, "name": "Fedora"}
     with pytest.raises(ValueError, match="excludes Fedora and Amazon"):
         await run_pass_a(inventory, hosts)
+
+
+async def test_debian_is_rejected():
+    """An ``Ubuntu``-family host reporting Debian raises rather than guesses.
+
+    ``vars/Debian-*.yml`` selects a ``postgresql@<version>-main`` unit and is out of
+    scope, so the Debian half of the family must not be served the Ubuntu table (the
+    ``zabbix_agent`` precedent).
+    """
+    inventory = make_inventory()
+    hosts = make_hosts(inventory)
+    hosts["ubuntu"].linux_distribution = {
+        **UBUNTU_DISTRO,
+        "name": "Debian",
+        "major": 12,
+    }
+    with pytest.raises(ValueError, match="half of the Debian dispatch"):
+        await run_pass_a(inventory, hosts)
+    assert hosts["ubuntu"].apt_packages == {}
 
 
 # --- #45: partial role_attr_flags reconciliation ------------------------------
@@ -774,6 +1081,26 @@ async def test_packages_variable_reaches_the_install_request():
         "postgresql",
         "postgresql-libs",
     )
+    # One variable, two package managers: the same override reaches the apt half.
+    assert request_kwargs(report_a, SETUP_NAMES[0], "ubuntu")["packages"] == (
+        "postgresql",
+        "postgresql-libs",
+    )
+
+
+async def test_python_library_variable_reaches_the_right_package_manager():
+    """``postgresql_python_library`` is the one setup task each half orders first."""
+    inventory = make_inventory(python_library="python3-psycopg3")
+    hosts = make_hosts(inventory)
+    report_a = await run_pass_a(inventory, hosts)
+
+    assert request_kwargs(report_a, SETUP_NAMES[1])["packages"] == ("python3-psycopg3",)
+    assert request_kwargs(report_a, SETUP_NAMES[1], "ubuntu")["packages"] == (
+        "python3-psycopg3",
+    )
+    # The molecule index refresh is folded into Ubuntu's first apt request only.
+    assert request_kwargs(report_a, SETUP_NAMES[1], "ubuntu")["cache_valid_time"] == 600
+    assert "cache_valid_time" not in request_kwargs(report_a, SETUP_NAMES[1])
 
 
 async def test_service_state_and_enabled_reach_the_service_task():
@@ -789,6 +1116,10 @@ async def test_service_state_and_enabled_reach_the_service_task():
     assert kwargs["running"] is False
     assert kwargs["enabled"] is False
     assert kwargs["service"] == "postgresql"
+    # The Ubuntu half keeps the plain unit too -- vars/Debian-* would not.
+    assert request_kwargs(
+        report_a, "Ensure PostgreSQL is started and enabled on boot.", "ubuntu"
+    )["service"] == "postgresql"
 
 
 # --- the pure half, unit-tested directly --------------------------------------
@@ -830,17 +1161,48 @@ def test_parse_role_flags():
 
 def test_resolve_plan_defaults_and_fips():
     v = resolve_vars(PostgresqlVars, "postgresql", make_inventory())["web1"]
-    plan = resolve_plan(v, MAJOR, False)
+    plan = resolve_plan(v, MAJOR, False, "RedHat")
     # auth_method is folded into the rendered hba content, not a plan field.
     assert plan.version == REDHAT_VARS[MAJOR]["version"]
     assert plan.enable_repos is None
     assert plan.log_dir == LOG_DIR
     assert plan.packages == ("postgresql", "postgresql-server", "postgresql-contrib")
+    # setup-RedHat.yml has no locale task, so the loop is empty on this half.
+    assert plan.locales == ()
     assert "md5" in (plan.hba_content or "")
-    fips = resolve_plan(v, MAJOR, True)
+    fips = resolve_plan(v, MAJOR, True, "RedHat")
     assert "scram-sha-256" in (fips.hba_content or "")
-    el10 = resolve_plan(v, 10, False)
+    el10 = resolve_plan(v, 10, False, "RedHat")
     assert el10.version == REDHAT_VARS[10]["version"]
+
+
+def test_resolve_plan_ubuntu_table():
+    """The Debian half: versioned directories, the plain unit, the locale loop."""
+    v = resolve_vars(
+        PostgresqlVars, "postgresql", make_inventory(enablerepo="crb, extras")
+    )["ubuntu"]
+    plan = resolve_plan(v, UBUNTU_MAJOR, False, "Ubuntu")
+    assert plan.family == "Ubuntu"
+    assert plan.version == UBUNTU_VARS[UBUNTU_MAJOR]["version"]
+    assert plan.data_dir == UBUNTU_DATA_DIR
+    assert plan.conf_path == UBUNTU_CONF_PATH
+    assert plan.hba_path == UBUNTU_HBA_PATH
+    assert plan.daemon == "postgresql"
+    assert plan.packages == ("postgresql", "postgresql-contrib", "libpq-dev")
+    # No Ubuntu file pins the socket mode, so variables.yml's 02775 stands.
+    assert plan.socket_mode == "02775"
+    assert plan.initdb_command == f"{UBUNTU_BIN_PATH}/initdb -D {UBUNTU_DATA_DIR}"
+    assert plan.profile_content == (
+        f"export PGDATA={UBUNTU_DATA_DIR}\nexport PATH=$PATH:{UBUNTU_BIN_PATH}\n"
+    )
+    assert plan.locales == ("en_US.UTF-8",)
+    # defaults/main.yml labels enablerepo "RHEL/CentOS only": set, it stays inert.
+    assert plan.enable_repos is None
+    # The tables are independent gates: 14 is an Ubuntu major, not a RedHat one.
+    with pytest.raises(ValueError, match="no RedHat vars pinned for major version 14"):
+        resolve_plan(v, 14, False, "RedHat")
+    with pytest.raises(ValueError, match="not a target family"):
+        resolve_plan(v, MAJOR, False, "Alpine")
 
 
 def test_resolve_plan_enablerepo_and_absolute_log_dir():
@@ -854,7 +1216,7 @@ def test_resolve_plan_enablerepo_and_absolute_log_dir():
             ],
         ),
     )["web1"]
-    plan = resolve_plan(v, MAJOR, False)
+    plan = resolve_plan(v, MAJOR, False, "RedHat")
     assert plan.enable_repos == ("crb", "extras")
     assert plan.log_dir == "/var/log/pgsql"
 
@@ -965,8 +1327,10 @@ def test_inventory_binds_the_prefixed_variables():
         PostgresqlVars, "postgresql", make_inventory(user="pg")
     )
     assert v["web1"].user == "pg"
-    # The other role's host keeps the defaults: no postgresql_ keys, nothing bound.
-    assert v["ubuntu"] == PostgresqlVars()
+    # Both targets carry the same mapping, so one operator edit moves both families.
+    assert v["ubuntu"].user == "pg"
+    # The off-target has no postgresql_ keys at all: nothing bound, just defaults.
+    assert v["alpine"] == PostgresqlVars()
 
 
 def test_typoed_role_variable_is_reported_not_ignored():
@@ -981,55 +1345,108 @@ def test_typoed_role_variable_is_reported_not_ignored():
 # snapshot`` prints the diff against them). The install spool
 # directories are content-addressed, so the hashes are stable. Pass A parks on
 # six barriers (two facts, two checkpoints, the stat gate and initdb); pass B on
-# the one catalog fact. The converged pass A drops the initdb wave and the
-# handler line, which is the preview ``dry`` deliberately refuses to fake.
+# the one catalog fact. The converged pass A drops the initdb wave, Ubuntu's
+# locale restart and the handler line, which is the preview ``dry`` deliberately
+# refuses to fake.
+#
+# The two targets interleave inside every wave, which is the wave engine's
+# lockstep, not a coincidence: RedHat's first request is the package install while
+# Ubuntu's is the Python library, and Ubuntu carries one extra request in the
+# setup wave (the locale) and one in the stat wave (the gated restart).
 
 PASS_A_FIRST_TREE = """(root)
   wave 0
     barrier: LinuxDistribution → {'name': 'CentOS Stream', 'family': 'RedHat', 'major': 9, 'minor': None, 'release_meta': {}}
+    barrier: LinuxDistribution → {'name': 'Ubuntu', 'family': 'Debian', 'major': 24, 'minor': 4, 'release_meta': {}}
   wave 1
+    barrier: FipsEnabled → False
     barrier: FipsEnabled → False
   wave 2
     web1: Ensure PostgreSQL packages are installed. [changed: 3 package(s) to install]
         $ sudo dnf install -y --exclude=python-unversioned-command postgresql postgresql-server postgresql-contrib
+    ubuntu: Ensure PostgreSQL Python libraries are installed. [changed: apt update; 1 package(s) to install]
+        $ sudo apt-get update
+        $ sudo DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install python3-psycopg2
     web1: Ensure PostgreSQL Python libraries are installed. [changed: 1 package(s) to install]
         $ sudo dnf install -y python3-psycopg2
+    ubuntu: Ensure PostgreSQL packages are installed. [changed: 3 package(s) to install]
+        $ sudo DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install postgresql postgresql-contrib libpq-dev
     web1: Set PostgreSQL environment variables. [changed: content /etc/profile.d/postgres.sh is absent, will install]
         $ scp <files install> -> /tmp/reemote-install-1e2908dc13b91103/content
         $ sudo sh -c 'mkdir -p /etc/profile.d && cp /tmp/reemote-install-1e2908dc13b91103/content /etc/profile.d/postgres.sh && chmod 644 /etc/profile.d/postgres.sh && rm -rf /tmp/reemote-install-1e2908dc13b91103'
+    ubuntu: Ensure all configured locales are present. [changed: will enable en_US.UTF-8 in /etc/locale.gen; will regenerate the installed locales with locale-gen]
+        $ scp <locale.gen> -> /tmp/reemote-server-locale-a2f4bb50cb6f54fe/locale
+        $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-server-locale-a2f4bb50cb6f54fe/locale /etc/locale.gen && chmod 0644 /etc/locale.gen && rm -rf /tmp/reemote-server-locale-a2f4bb50cb6f54fe'
+        $ sudo locale-gen
     web1: Ensure PostgreSQL data directory exists. [changed: /var/lib/pgsql/data missing, will create]
         $ sudo mkdir -p /var/lib/pgsql/data
         $ sudo chmod 700 /var/lib/pgsql/data
         $ sudo chown postgres:postgres /var/lib/pgsql/data
-    barrier: initialize done → 1 host notified
+    ubuntu: Set PostgreSQL environment variables. [changed: content /etc/profile.d/postgres.sh is absent, will install]
+        $ scp <files install> -> /tmp/reemote-install-1e2908dc13b91103/content
+        $ sudo sh -c 'mkdir -p /etc/profile.d && cp /tmp/reemote-install-1e2908dc13b91103/content /etc/profile.d/postgres.sh && chmod 644 /etc/profile.d/postgres.sh && rm -rf /tmp/reemote-install-1e2908dc13b91103'
+    ubuntu: Ensure PostgreSQL data directory exists. [changed: /var/lib/postgresql/16/main missing, will create]
+        $ sudo mkdir -p /var/lib/postgresql/16/main
+        $ sudo chmod 700 /var/lib/postgresql/16/main
+        $ sudo chown postgres:postgres /var/lib/postgresql/16/main
+    barrier: initialize done → 2 hosts notified
+    barrier: initialize done → 2 hosts notified
   wave 3
+    ubuntu: Force-restart PostgreSQL after new locales are generated. [changed: postgresql.service not running (None), will start]
+        $ sudo systemctl start postgresql.service
+    barrier: stat PG_VERSION → {'exit_status': 1, 'stdout': '', 'stderr': ''}
     barrier: stat PG_VERSION → {'exit_status': 1, 'stdout': '', 'stderr': ''}
   wave 4
+    barrier: initdb → {'exit_status': 0, 'stdout': '', 'stderr': ''}
     barrier: initdb → {'exit_status': 0, 'stdout': '', 'stderr': ''}
   wave 5
     web1: Ensure PostgreSQL log directory exists. [changed: /var/lib/pgsql/data/log missing, will create]
         $ sudo mkdir -p /var/lib/pgsql/data/log
         $ sudo chmod 700 /var/lib/pgsql/data/log
         $ sudo chown postgres:postgres /var/lib/pgsql/data/log
+    ubuntu: Ensure PostgreSQL log directory exists. [changed: /var/lib/postgresql/16/main/log missing, will create]
+        $ sudo mkdir -p /var/lib/postgresql/16/main/log
+        $ sudo chmod 700 /var/lib/postgresql/16/main/log
+        $ sudo chown postgres:postgres /var/lib/postgresql/16/main/log
     web1: Configure global settings. [changed: content /var/lib/pgsql/data/postgresql.conf differs, will install]
         $ scp <files install> -> /tmp/reemote-install-e8bbcade32f985fa/content
         $ sudo sh -c 'mkdir -p /var/lib/pgsql/data && cp /tmp/reemote-install-e8bbcade32f985fa/content /var/lib/pgsql/data/postgresql.conf && chmod 644 /var/lib/pgsql/data/postgresql.conf && rm -rf /tmp/reemote-install-e8bbcade32f985fa'
+    ubuntu: Configure global settings. [changed: content /etc/postgresql/16/main/postgresql.conf differs, will install]
+        $ scp <files install> -> /tmp/reemote-install-cd477df6b1c5aed9/content
+        $ sudo sh -c 'mkdir -p /etc/postgresql/16/main && cp /tmp/reemote-install-cd477df6b1c5aed9/content /etc/postgresql/16/main/postgresql.conf && chmod 644 /etc/postgresql/16/main/postgresql.conf && rm -rf /tmp/reemote-install-cd477df6b1c5aed9'
     web1: Configure global settings. [changed: content /var/lib/pgsql/data/postgresql.conf differs, will install]
         $ scp <files install> -> /tmp/reemote-install-e8bbcade32f985fa/content
         $ sudo sh -c 'mkdir -p /var/lib/pgsql/data && cp /tmp/reemote-install-e8bbcade32f985fa/content /var/lib/pgsql/data/postgresql.conf && chmod 644 /var/lib/pgsql/data/postgresql.conf && rm -rf /tmp/reemote-install-e8bbcade32f985fa'
+    ubuntu: Configure global settings. [changed: content /etc/postgresql/16/main/postgresql.conf differs, will install]
+        $ scp <files install> -> /tmp/reemote-install-cd477df6b1c5aed9/content
+        $ sudo sh -c 'mkdir -p /etc/postgresql/16/main && cp /tmp/reemote-install-cd477df6b1c5aed9/content /etc/postgresql/16/main/postgresql.conf && chmod 644 /etc/postgresql/16/main/postgresql.conf && rm -rf /tmp/reemote-install-cd477df6b1c5aed9'
     web1: Configure host based authentication. [changed: content /var/lib/pgsql/data/pg_hba.conf differs, will install]
         $ scp <files install> -> /tmp/reemote-install-efb8487d6cac7f7b/content
         $ sudo sh -c 'mkdir -p /var/lib/pgsql/data && cp /tmp/reemote-install-efb8487d6cac7f7b/content /var/lib/pgsql/data/pg_hba.conf && chown postgres:postgres /var/lib/pgsql/data/pg_hba.conf && chmod 600 /var/lib/pgsql/data/pg_hba.conf && rm -rf /tmp/reemote-install-efb8487d6cac7f7b'
+    ubuntu: Configure host based authentication. [changed: content /etc/postgresql/16/main/pg_hba.conf differs, will install]
+        $ scp <files install> -> /tmp/reemote-install-83f93d5317e1550d/content
+        $ sudo sh -c 'mkdir -p /etc/postgresql/16/main && cp /tmp/reemote-install-83f93d5317e1550d/content /etc/postgresql/16/main/pg_hba.conf && chown postgres:postgres /etc/postgresql/16/main/pg_hba.conf && chmod 600 /etc/postgresql/16/main/pg_hba.conf && rm -rf /tmp/reemote-install-83f93d5317e1550d'
     web1: Ensure PostgreSQL unix socket dirs exist. [changed: /var/run/postgresql missing, will create]
         $ sudo mkdir -p /var/run/postgresql
         $ sudo chmod 755 /var/run/postgresql
         $ sudo chown postgres:postgres /var/run/postgresql
-    barrier: configure done → 1 host notified
+    ubuntu: Ensure PostgreSQL unix socket dirs exist. [changed: /var/run/postgresql missing, will create]
+        $ sudo mkdir -p /var/run/postgresql
+        $ sudo chmod 2775 /var/run/postgresql
+        $ sudo chown postgres:postgres /var/run/postgresql
+    barrier: configure done → 2 hosts notified
+    barrier: configure done → 2 hosts notified
   wave 6
     web1: Ensure PostgreSQL is started and enabled on boot. [changed: postgresql.service not running (None), will start; postgresql.service not enabled, will enable]
         $ sudo systemctl start postgresql.service
         $ sudo systemctl enable postgresql.service
+    ubuntu: Ensure PostgreSQL is started and enabled on boot. [changed: postgresql.service already running; postgresql.service not enabled, will enable]
+        $ sudo systemctl enable postgresql.service
     web1: Restart postgresql (handler) [changed: postgresql.service already running; postgresql.service will restart (stop, sleep 5s, start)]
+        $ sudo systemctl stop postgresql.service
+        $ sudo sleep 5
+        $ sudo systemctl start postgresql.service
+    ubuntu: Restart postgresql (handler) [changed: postgresql.service already running; postgresql.service will restart (stop, sleep 5s, start)]
         $ sudo systemctl stop postgresql.service
         $ sudo sleep 5
         $ sudo systemctl start postgresql.service"""
@@ -1037,47 +1454,77 @@ PASS_A_FIRST_TREE = """(root)
 PASS_A_CONVERGED_TREE = """(root)
   wave 0
     barrier: LinuxDistribution → {'name': 'CentOS Stream', 'family': 'RedHat', 'major': 9, 'minor': None, 'release_meta': {}}
+    barrier: LinuxDistribution → {'name': 'Ubuntu', 'family': 'Debian', 'major': 24, 'minor': 4, 'release_meta': {}}
   wave 1
+    barrier: FipsEnabled → False
     barrier: FipsEnabled → False
   wave 2
     web1: Ensure PostgreSQL packages are installed. [no change: all packages present]
+    ubuntu: Ensure PostgreSQL Python libraries are installed. [no change: apt update skipped, cache is fresh; all packages present]
     web1: Ensure PostgreSQL Python libraries are installed. [no change: all packages present]
+    ubuntu: Ensure PostgreSQL packages are installed. [no change: all packages present]
     web1: Set PostgreSQL environment variables. [no change: content already up to date (/etc/profile.d/postgres.sh)]
+    ubuntu: Ensure all configured locales are present. [no change: locale en_US.UTF-8 already enabled]
     web1: Ensure PostgreSQL data directory exists. [no change: directory /var/lib/pgsql/data already exists]
+    ubuntu: Set PostgreSQL environment variables. [no change: content already up to date (/etc/profile.d/postgres.sh)]
+    ubuntu: Ensure PostgreSQL data directory exists. [no change: directory /var/lib/postgresql/16/main already exists]
+    barrier: initialize done → 0 hosts notified
     barrier: initialize done → 0 hosts notified
   wave 3
     barrier: stat PG_VERSION → {'exit_status': 0, 'stdout': '', 'stderr': ''}
+    barrier: stat PG_VERSION → {'exit_status': 0, 'stdout': '', 'stderr': ''}
   wave 4
     web1: Ensure PostgreSQL log directory exists. [no change: directory /var/lib/pgsql/data/log already exists]
+    ubuntu: Ensure PostgreSQL log directory exists. [no change: directory /var/lib/postgresql/16/main/log already exists]
     web1: Configure global settings. [no change: content already up to date (/var/lib/pgsql/data/postgresql.conf)]
+    ubuntu: Configure global settings. [no change: content already up to date (/etc/postgresql/16/main/postgresql.conf)]
     web1: Configure global settings. [no change: content already up to date (/var/lib/pgsql/data/postgresql.conf)]
+    ubuntu: Configure global settings. [no change: content already up to date (/etc/postgresql/16/main/postgresql.conf)]
     web1: Configure host based authentication. [no change: content already up to date (/var/lib/pgsql/data/pg_hba.conf)]
+    ubuntu: Configure host based authentication. [no change: content already up to date (/etc/postgresql/16/main/pg_hba.conf)]
     web1: Ensure PostgreSQL unix socket dirs exist. [no change: directory /var/run/postgresql already exists]
+    ubuntu: Ensure PostgreSQL unix socket dirs exist. [no change: directory /var/run/postgresql already exists]
+    barrier: configure done → 0 hosts notified
     barrier: configure done → 0 hosts notified
   wave 5
-    web1: Ensure PostgreSQL is started and enabled on boot. [no change: postgresql.service already running; postgresql.service already enabled]"""
+    web1: Ensure PostgreSQL is started and enabled on boot. [no change: postgresql.service already running; postgresql.service already enabled]
+    ubuntu: Ensure PostgreSQL is started and enabled on boot. [no change: postgresql.service already running; postgresql.service already enabled]"""
 
 PASS_B_FIRST_TREE = """(root)
   wave 0
     barrier: read pg_roles catalog → {'postgres': {'super': True, 'inherit': True, 'createrole': True, 'createdb': True, 'canlogin': True, 'replication': True, 'connlimit': -1, 'password': None, 'validuntil': None, 'bypassrls': True, 'config': None, 'oid': 10}}
+    barrier: read pg_roles catalog → {'postgres': {'super': True, 'inherit': True, 'createrole': True, 'createdb': True, 'canlogin': True, 'replication': True, 'connlimit': -1, 'password': None, 'validuntil': None, 'bypassrls': True, 'config': None, 'oid': 10}}
   wave 1
     web1: Ensure PostgreSQL users are present. [changed: postgresql role jdoe will be created]
         $ sudo psql -U postgres -h /var/run/postgresql -Ac 'CREATE ROLE "jdoe" LOGIN NOSUPERUSER INHERIT NOCREATEDB NOCREATEROLE NOREPLICATION'
+    ubuntu: Ensure PostgreSQL users are present. [changed: postgresql role jdoe will be created]
+        $ sudo psql -U postgres -h /var/run/postgresql -Ac 'CREATE ROLE "jdoe" LOGIN NOSUPERUSER INHERIT NOCREATEDB NOCREATEROLE NOREPLICATION'
     web1: Ensure PostgreSQL databases are present. [changed: postgresql database exampledb will be created]
+        $ sudo psql -U postgres -h /var/run/postgresql -Ac 'CREATE DATABASE "exampledb" OWNER "postgres" TEMPLATE "template0" ENCODING '"'"'UTF8'"'"' LC_COLLATE '"'"'en_US.UTF-8'"'"' LC_CTYPE '"'"'en_US.UTF-8'"'"''
+    ubuntu: Ensure PostgreSQL databases are present. [changed: postgresql database exampledb will be created]
         $ sudo psql -U postgres -h /var/run/postgresql -Ac 'CREATE DATABASE "exampledb" OWNER "postgres" TEMPLATE "template0" ENCODING '"'"'UTF8'"'"' LC_COLLATE '"'"'en_US.UTF-8'"'"' LC_CTYPE '"'"'en_US.UTF-8'"'"''
     web1: Ensure PostgreSQL users are configured correctly. [changed: postgresql role jdoe will be altered (createdb)]
         $ sudo psql -U postgres -h /var/run/postgresql -Ac 'ALTER ROLE "jdoe" CREATEDB'
+    ubuntu: Ensure PostgreSQL users are configured correctly. [changed: postgresql role jdoe will be altered (createdb)]
+        $ sudo psql -U postgres -h /var/run/postgresql -Ac 'ALTER ROLE "jdoe" CREATEDB'
     web1: Ensure PostgreSQL users privileges are configured correctly. [changed: postgresql will grant INSERT, SELECT to jdoe]
+        $ sudo psql -d exampledb -U postgres -h /var/run/postgresql -Ac 'GRANT INSERT, SELECT ON TABLE "public"."accounts" TO "jdoe"'
+    ubuntu: Ensure PostgreSQL users privileges are configured correctly. [changed: postgresql will grant INSERT, SELECT to jdoe]
         $ sudo psql -d exampledb -U postgres -h /var/run/postgresql -Ac 'GRANT INSERT, SELECT ON TABLE "public"."accounts" TO "jdoe"'"""
 
 PASS_B_CONVERGED_TREE = """(root)
   wave 0
     barrier: read pg_roles catalog → {'postgres': {'super': True, 'inherit': True, 'createrole': True, 'createdb': True, 'canlogin': True, 'replication': True, 'connlimit': -1, 'password': None, 'validuntil': None, 'bypassrls': True, 'config': None, 'oid': 10}, 'jdoe': {'super': False, 'inherit': True, 'createrole': False, 'createdb': True, 'canlogin': True, 'replication': False, 'connlimit': -1, 'password': None, 'validuntil': None, 'bypassrls': False, 'config': None, 'oid': 11}}
+    barrier: read pg_roles catalog → {'postgres': {'super': True, 'inherit': True, 'createrole': True, 'createdb': True, 'canlogin': True, 'replication': True, 'connlimit': -1, 'password': None, 'validuntil': None, 'bypassrls': True, 'config': None, 'oid': 10}, 'jdoe': {'super': False, 'inherit': True, 'createrole': False, 'createdb': True, 'canlogin': True, 'replication': False, 'connlimit': -1, 'password': None, 'validuntil': None, 'bypassrls': False, 'config': None, 'oid': 11}}
   wave 1
     web1: Ensure PostgreSQL users are present. [no change: postgresql role jdoe exists and does not need updates]
+    ubuntu: Ensure PostgreSQL users are present. [no change: postgresql role jdoe exists and does not need updates]
     web1: Ensure PostgreSQL databases are present. [no change: postgresql database exampledb already exists with the same parameters; TEMPLATE cannot be changed on an existing database]
+    ubuntu: Ensure PostgreSQL databases are present. [no change: postgresql database exampledb already exists with the same parameters; TEMPLATE cannot be changed on an existing database]
     web1: Ensure PostgreSQL users are configured correctly. [no change: postgresql role jdoe exists and does not need updates]
-    web1: Ensure PostgreSQL users privileges are configured correctly. [no change: postgresql role jdoe already has the privileges]"""
+    ubuntu: Ensure PostgreSQL users are configured correctly. [no change: postgresql role jdoe exists and does not need updates]
+    web1: Ensure PostgreSQL users privileges are configured correctly. [no change: postgresql role jdoe already has the privileges]
+    ubuntu: Ensure PostgreSQL users privileges are configured correctly. [no change: postgresql role jdoe already has the privileges]"""
 
 
 async def test_tree_snapshot():
@@ -1086,7 +1533,8 @@ async def test_tree_snapshot():
 
     The converged pass A is one wave shorter (no initdb) and queues no handler;
     pass B still reads the catalog (a read, not a cached value) and reconciles to
-    no change. The Ubuntu host appears in no tree of either pass.
+    no change. Both targets appear in every wave of either pass, and the
+    off-target Alpine host appears in none of them.
     """
     inventory = make_inventory(**data_overrides())
     hosts = make_hosts(inventory)

@@ -53,8 +53,8 @@ something to fire on. Overrides and the inventory mapping both use the model's
 bare field names -- there is no key prefix anywhere -- and the overrides win
 over the inventory's ``redis`` role mapping for every host. Everything else
 stays default: the loopback ``bind_interface`` keeps the daemon off the network,
-and the config still lands before the package install, as the role's Debian
-ordering requires.
+and each family keeps its own ordering -- config before package install on the
+role's Debian hosts, install first on RedHat.
 
 ``run_waves`` is a coroutine, so ``main`` is async and driven by ``asyncio.run``.
 The factory itself is a plain (non-``async``) function -- the role reads no
@@ -68,18 +68,19 @@ notification read needs a real apply report), so nothing is applied.
 Convergence is what the offline pytest suite pins: on a rerun against a
 converged host every request reports no change, the notification set is empty,
 and the handler wave never appears -- the package is installed, the config
-directory is redis:redis ``02770``, the config is byte-identical with
-redis:redis ``0640`` metadata, and the service is running and enabled. The
-rerun converges on a *live* host too: ``dpkg`` re-owns ``/etc/redis`` to
+directory is redis:redis in the family's mode (``02770`` on Ubuntu, ``0750`` on
+RedHat), the config is byte-identical with redis:redis metadata at the family's
+mode (``0640``/``0644``), and the service is running and enabled. The rerun
+converges on a *live* host too: ``dpkg`` re-owns ``/etc/redis`` to
 ``redis:redis 02770``, so the unprivileged idempotence probe cannot traverse
 into that directory and reads the managed file as absent -- GitHub issue #70's
 traversal gate answers that with an elevated re-probe, which sees the file and
-reports no change. The elevated rerun is pinned offline by
+reports no change. The elevated rerun, on both families, is pinned offline by
 ``tests/roles/test_redis.py``.
 
-Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's family
-guard is its body's opening ``if``, so such a host returns before its first
-``yield`` and appears in no wave.
+Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
+the role's family guard is its body's opening ``if``, so such a host returns
+before its first ``yield`` and appears in no wave.
 """
 
 import asyncio

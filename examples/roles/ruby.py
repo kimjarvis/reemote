@@ -73,10 +73,12 @@ suite asserts it.
 
 Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's family
 guard is its body's opening ``if``, so such a host returns before its first
-``yield`` and appears in no wave. The role's RedHat branch and its opt-in
-build-from-source branch are out of scope, so the Alpine and CentOS entries in
-the sample inventory are skipped rather than served by a second path, and an
-inventory that sets ``install_from_source`` fails resolution outright.
+``yield`` and appears in no wave. The opt-in build-from-source branch is out of
+scope, so an inventory that sets ``install_from_source`` fails resolution
+outright. The RedHat branch is a different case: it is not implemented because
+reemote has no package-group operation, and ``vars/RedHat.yml`` leads with the
+``"Development Tools"`` group (issue #83) -- so the CentOS entry in the sample
+inventory is skipped rather than served by a partial second path.
 """
 
 import asyncio

@@ -20,6 +20,14 @@ straight out of ``report.records``. On a converged rerun nothing notifies, so
 the second request wave never appears at all (one wave, not two), and the
 state-gated daemon-reload (issue #50) emits no command either.
 
+**Family-neutral by construction**: upstream's ``vars/Debian.yml`` and
+``vars/RedHat.yml`` are byte-identical, so the Ubuntu and RedHat hosts run the
+literally same stream -- same request names, same three rendered files, same
+unit, same handler. The only table that differs is ``vars/RedHat-7.yml``
+(``/usr/bin`` instead of ``/usr/local/bin``), which the role carries as the two
+overridable path variables (D10), so no ``LinuxDistribution`` read enters the
+stream. The Alpine entry is the off-target family the guard silences.
+
 **No between-pass bridge is needed**: the simulation's own mutators maintain
 every seam the second pass reads -- ``install_pip_packages`` records the
 package, ``make_directory``/``chmod_path`` the ``0755`` directory rows,
@@ -48,6 +56,7 @@ from reemote.roles.supervisor import (
     CTL_BIN_PATH,
     DIR_MODE,
     SERVICE,
+    TARGET_FAMILIES,
     UNIT_PATH,
     Program,
     SupervisorPlan,
@@ -100,8 +109,8 @@ files = /etc/supervisor/conf.d/*.conf
 supervisor.rpcinterface_factory = supervisor.rpcinterface:make_main_rpcinterface
 """
 
-#: ``templates/supervisord.unit.j2`` rendered with the frozen Debian bin paths
-#: (D2) and the default config path.
+#: ``templates/supervisord.unit.j2`` rendered with the two family tables'
+#: shared bin paths (D2) and the default config path.
 DEFAULT_UNIT = """\
 # supervisord service for systemd
 # Originally by ET-CS (https://github.com/ET-CS)
@@ -127,58 +136,66 @@ DEMO_CONF = f"{CONF_D}/demo.conf"
 
 
 def make_inventory(**overrides) -> list[dict]:
-    """A two-host inventory: one Ubuntu target, one CentOS host that must be skipped.
+    """A three-host inventory: an Ubuntu and a RedHat target, one Alpine skip.
 
-    The role variables ride in the entry's ``roles`` mapping under
-    ``"supervisor"``, bound by ``resolve_vars``. With no overrides every
+    The role variables ride in the entries' shared ``roles`` mapping under
+    ``"supervisor"``, bound by ``resolve_vars`` -- one dict for both target
+    families, so an override moves both hosts at once. With no overrides every
     ``defaults/main.yml`` value applies, but the one ``demo`` program makes the
     first pass demonstrably write ``conf.d/demo.conf`` and demonstrably notify.
     """
-    entry = {
-        "host": "ubuntu",
-        "family": "Ubuntu",
-        "connection": {
-            "address": "192.0.2.10",
-            "username": "supervisor",
-            "key_path": "~/.ssh/id_ed25519",
-        },
-        "group": "ubuntu",
-        "tags": ["ubuntu_host", "apt_package_manager"],
-        "roles": {
-            "supervisor": {
-                "programs": [
-                    {
-                        "name": "demo",
-                        "command": "sleep 3600",
-                        "configuration": "autostart=true\nautorestart=true",
-                    },
-                ],
+    mapping = {
+        "programs": [
+            {
+                "name": "demo",
+                "command": "sleep 3600",
+                "configuration": "autostart=true\nautorestart=true",
             },
-        },
+        ],
     }
     for key, value in overrides.items():
         if key == "programs":
-            entry["roles"]["supervisor"]["programs"] = list(value)
+            mapping["programs"] = list(value)
         else:
-            entry["roles"]["supervisor"][key] = value
+            mapping[key] = value
     return [
-        entry,
+        {
+            "host": "ubuntu",
+            "family": "Ubuntu",
+            "connection": {
+                "address": "192.0.2.10",
+                "username": "supervisor",
+                "key_path": "~/.ssh/id_ed25519",
+            },
+            "group": "ubuntu",
+            "tags": ["ubuntu_host", "apt_package_manager"],
+            "roles": {"supervisor": mapping},
+        },
         {
             "host": "web1",
             "family": "RedHat",
             "connection": {"address": "192.0.2.11", "username": "admin"},
             "group": "centos",
+            "roles": {"supervisor": mapping},
+        },
+        {
+            "host": "db1",
+            "family": "Alpine",
+            "connection": {"address": "192.0.2.12", "username": "root"},
+            "group": "alpine",
+            "roles": {"supervisor": mapping},
         },
     ]
 
 
 def seed(host: SimulatedHost) -> None:
-    """Pre-state: a stock minimal Ubuntu machine with no Supervisor installed.
+    """Pre-state: a stock minimal machine of either family, no Supervisor yet.
 
     Nothing supervisor-related exists yet: no pip package, no directory rows, no
     config files, the service is neither running nor enabled, and no reload is
     pending. The pip store is zeroed (the role installs through ``pip.packages``,
-    D7) so a stray pip command shows up; the apt cache is irrelevant here.
+    D7) so a stray pip command shows up; the package manager the host ships is
+    irrelevant here, which is exactly why the role needs no family dispatch.
     """
     host.pip_packages = {}
     host.remote_files = {}
@@ -197,7 +214,7 @@ def make_hosts(inventory: list[dict]) -> dict[str, SimulatedHost]:
     hosts: dict[str, SimulatedHost] = {}
     for entry in inventory:
         host = SimulatedHost.from_inventory(entry)
-        if entry.get("family") == "Ubuntu":
+        if entry.get("family") in TARGET_FAMILIES:
             seed(host)
         hosts[host.name] = host
     return hosts
@@ -226,15 +243,15 @@ def changed_entries(report) -> list:
     return [entry for entry in report.merged().log if entry.changed]
 
 
-def ubuntu_names(report) -> set[str]:
-    """Every Ubuntu log entry name of one pass."""
-    return {entry.name for entry in report.merged().log if entry.host == "ubuntu"}
+def names_for(report, host: str = "ubuntu") -> set[str]:
+    """One host's log entry names of one pass."""
+    return {entry.name for entry in report.merged().log if entry.host == host}
 
 
-def ubuntu_log(report) -> dict[str, object]:
-    """The Ubuntu host's log entries of one pass, keyed by name."""
+def log_for(report, host: str = "ubuntu") -> dict[str, object]:
+    """One host's log entries of one pass, keyed by name."""
     return {
-        entry.name: entry for entry in report.merged().log if entry.host == "ubuntu"
+        entry.name: entry for entry in report.merged().log if entry.host == host
     }
 
 
@@ -253,18 +270,18 @@ def _kind(barrier) -> tuple:
     return ("other", type(barrier).__name__)
 
 
-def _barrier_shape(report):
-    """The ubuntu host's ordered ``(wave, kind)`` barrier list for one pass."""
-    ubuntu = [r for r in report.records if r.host == "ubuntu"]
-    return [(r.wave, _kind(r.barrier)) for r in ubuntu if r.barrier is not None]
+def _barrier_shape(report, host: str = "ubuntu"):
+    """One host's ordered ``(wave, kind)`` barrier list for one pass."""
+    chosen = [r for r in report.records if r.host == host]
+    return [(r.wave, _kind(r.barrier)) for r in chosen if r.barrier is not None]
 
 
-def _request_waves(report) -> set[int]:
-    """The set of wave numbers that carried at least one ubuntu request."""
+def _request_waves(report, host: str = "ubuntu") -> set[int]:
+    """The set of wave numbers that carried at least one request for one host."""
     return {
         r.wave
         for r in report.records
-        if r.host == "ubuntu" and r.log is not None
+        if r.host == host and r.log is not None
     }
 
 
@@ -276,7 +293,9 @@ async def test_stream_is_one_checkpoint_and_two_waves():
 
     Exactly one ``checkpoint`` barrier and **no fact/act/control at all** -- the
     plan is entirely static, so anything else would be a barrier added
-    speculatively. Requests land in two waves (configure 0, handler 1).
+    speculatively. Requests land in two waves (configure 0, handler 1), on
+    **both** target families: the RedHat host pays the identical shape because
+    nothing in the stream is family-specific.
     """
     inventory = make_inventory()
     hosts = make_hosts(inventory)
@@ -284,12 +303,16 @@ async def test_stream_is_one_checkpoint_and_two_waves():
 
     assert _barrier_shape(report) == [(0, ("checkpoint", "configure done"))]
     assert _request_waves(report) == {0, 1}
+    assert _barrier_shape(report, "web1") == _barrier_shape(report)
+    assert _request_waves(report, "web1") == {0, 1}
 
     # The rerun re-derives the same barrier; nothing notifies, so no second
     # request wave appears at all.
     second = await run_role(inventory, hosts)
     assert _barrier_shape(second) == _barrier_shape(report)
     assert _request_waves(second) == {0}
+    assert _barrier_shape(second, "web1") == _barrier_shape(second)
+    assert _request_waves(second, "web1") == {0}
 
 
 async def test_configure_requests_follow_tasks_order():
@@ -297,14 +320,13 @@ async def test_configure_requests_follow_tasks_order():
 
     package, log dir, the two config paths, the main config, the program config,
     the unit file, the service -- then the ``restart supervisor`` handler on the
-    notified host.
+    notified host. The RedHat host's list is identical, name for name.
     """
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
 
-    wave0 = [entry.name for entry in report.merged().log if entry.host == "ubuntu"]
-    assert wave0 == [
+    expected = [
         "Ensure Supervisor is installed",
         "Ensure Supervisor log dir exists",
         "Ensure Supervisor config paths exist (/etc/supervisor)",
@@ -315,6 +337,12 @@ async def test_configure_requests_follow_tasks_order():
         "Ensure Supervisor is started and enabled",
         HANDLER_NAME,
     ]
+    ubuntu_entries = [
+        entry.name for entry in report.merged().log if entry.host == "ubuntu"
+    ]
+    web1_entries = [entry.name for entry in report.merged().log if entry.host == "web1"]
+    assert ubuntu_entries == expected
+    assert web1_entries == expected
 
 
 # --- the first pass really deploys the role -----------------------------------
@@ -365,7 +393,7 @@ async def test_first_pass_installs_configures_and_notifies():
 
     # A freshly written unit file marks the reload pending, so the service
     # request runs the state-gated daemon-reload (D6, #50) which clears it.
-    log = ubuntu_log(report)
+    log = log_for(report)
     assert "daemon-reload" in log["Ensure Supervisor is started and enabled"].reason
     assert host.systemd_reload_pending == set()
 
@@ -384,28 +412,67 @@ async def test_second_pass_is_a_noop_with_no_handler_wave():
     first = await run_role(inventory, hosts)
     assert changed_entries(first), "the first pass must actually deploy something"
 
-    # The migration's idempotence claim: nothing changed anywhere, no handler
-    # ran, and the state-gated daemon-reload emitted no command -- package
-    # present, directories 0755, all three files content-equal with the right
-    # metadata, service running and enabled, so nobody notified.
+    # The migration's idempotence claim, on both families: nothing changed
+    # anywhere, no handler ran, and the state-gated daemon-reload emitted no
+    # command -- package present, directories 0755, all three files
+    # content-equal with the right metadata, service running and enabled, so
+    # nobody notified.
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
-    assert HANDLER_NAME not in ubuntu_names(second)
+    assert HANDLER_NAME not in names_for(second)
+    assert HANDLER_NAME not in names_for(second, "web1")
     assert hosts["ubuntu"].ran_shells == []
+    assert hosts["web1"].ran_shells == []
     # No second reload either.
     assert hosts["ubuntu"].systemd_reload_pending == set()
+    assert hosts["web1"].systemd_reload_pending == set()
 
 
-async def test_non_ubuntu_host_is_never_touched():
+async def test_redhat_host_runs_the_identical_stream():
+    """RedHat is a target with no dispatch: the same files, unit and service.
+
+    ``vars/RedHat.yml`` equals ``vars/Debian.yml`` byte for byte, the install is
+    the family-neutral ``pip:``, and the unit destination is systemd's on both
+    families -- so ``web1`` converges on the same three rendered files and the
+    same ``supervisord.service`` state as ``ubuntu``.
+    """
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
-    skipped = hosts["web1"]
+    host = hosts["web1"]
+
+    assert "supervisor" in host.pip_packages
+    assert host.remote_files[CONF_PATH] == DEFAULT_CONFIG.encode()
+    assert host.remote_files[UNIT_PATH] == DEFAULT_UNIT.encode()
+    assert host.file_stats[UNIT_PATH] == {
+        "user": "root",
+        "group": "root",
+        "mode": 644,
+        "size": len(DEFAULT_UNIT.encode()),
+    }
+    assert host.directory_stats["/var/log/supervisor"]["mode"] == 755
+    assert host.services["supervisord.service"] == "active"
+    assert "supervisord.service" in host.enabled_services
+    log = log_for(report, "web1")
+    assert log[HANDLER_NAME].changed
+    assert "daemon-reload" in log["Ensure Supervisor is started and enabled"].reason
+
+    second = await run_role(inventory, hosts)
+    assert changed_entries(second) == []
+
+
+async def test_off_target_alpine_host_is_never_touched():
+    inventory = make_inventory()
+    hosts = make_hosts(inventory)
+    report = await run_role(inventory, hosts)
+    skipped = hosts["db1"]
 
     # The family guard returns before the first yield, so the off-target host is
-    # in no wave, emits no log line and its stores never move.
-    assert not any(entry.host == "web1" for entry in report.merged().log)
-    assert not any(r.host == "web1" for r in report.records)
+    # in no wave, emits no log line and its stores never move -- while the
+    # co-target RedHat host is present in the same pass.
+    assert not any(entry.host == "db1" for entry in report.merged().log)
+    assert not any(r.host == "db1" for r in report.records)
+    assert names_for(report, "web1")
     assert skipped.remote_files == {}
     assert skipped.pip_packages == {}
     assert skipped.services == {}
@@ -428,6 +495,9 @@ async def test_dry_preview_plans_the_requests_and_parks_at_the_checkpoint():
     assert host.remote_files == {}
     assert host.directory_stats == {}
     assert host.services == {}
+    assert hosts["web1"].pip_packages == {}
+    assert hosts["web1"].remote_files == {}
+    assert hosts["web1"].services == {}
     assert changed_entries(report) == []
     assert _barrier_shape(report) == [(0, ("checkpoint", "configure done"))]
     assert _request_waves(report) == set()
@@ -453,7 +523,7 @@ async def test_main_config_drift_reinstalls_and_notifies():
     }
 
     report = await run_role(inventory, hosts)
-    log = ubuntu_log(report)
+    log = log_for(report)
 
     assert log["Ensure Supervisor configuration is present"].changed
     assert log[HANDLER_NAME].changed
@@ -479,7 +549,7 @@ async def test_program_config_drift_notifies():
     }
 
     report = await run_role(inventory, hosts)
-    log = ubuntu_log(report)
+    log = log_for(report)
 
     assert log["Ensure Supervisor program config is present (demo)"].changed
     assert log[HANDLER_NAME].changed
@@ -506,7 +576,7 @@ async def test_unit_drift_notifies_and_reloads():
     }
 
     report = await run_role(inventory, hosts)
-    log = ubuntu_log(report)
+    log = log_for(report)
 
     assert log["Ensure Supervisor systemd unit is present"].changed
     # The install re-marked the reload pending, so the service request reloads.
@@ -534,7 +604,7 @@ async def test_absent_program_removes_and_notifies():
     }
 
     report = await run_role(inventory, hosts)
-    log = ubuntu_log(report)
+    log = log_for(report)
 
     assert log["Ensure Supervisor program config is absent (ghost)"].changed
     assert ghost not in host.remote_files
@@ -558,11 +628,11 @@ async def test_directory_drift_converges_without_notifying():
     }
 
     report = await run_role(inventory, hosts)
-    log = ubuntu_log(report)
+    log = log_for(report)
 
     assert log["Ensure Supervisor log dir exists"].changed
     assert host.directory_stats["/var/log/supervisor"]["mode"] == 755
-    assert HANDLER_NAME not in ubuntu_names(report)
+    assert HANDLER_NAME not in names_for(report)
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
@@ -580,7 +650,7 @@ async def test_version_pin_rides_the_package_spec():
     plan = supervisor_plan(SupervisorVars(version="4.2.5"))
     assert plan.package_specs == ("supervisor==4.2.5",)
     # The install command carries the pin.
-    entry = ubuntu_log(report)["Ensure Supervisor is installed"]
+    entry = log_for(report)["Ensure Supervisor is installed"]
     assert entry.changed
 
     second = await run_role(inventory, hosts)
@@ -600,7 +670,7 @@ async def test_started_false_disables_the_handler_but_writes_the_unit():
     assert host.remote_files[UNIT_PATH] == DEFAULT_UNIT.encode()
     assert "supervisord.service" in host.enabled_services
     assert host.services.get("supervisord.service") != "active"
-    assert HANDLER_NAME not in ubuntu_names(report)
+    assert HANDLER_NAME not in names_for(report)
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
@@ -630,7 +700,7 @@ async def test_no_gates_scopes_out_the_unit_request():
     report = await run_role(inventory, hosts)
 
     assert UNIT_PATH not in host.remote_files
-    assert "Ensure Supervisor systemd unit is present" not in ubuntu_names(report)
+    assert "Ensure Supervisor systemd unit is present" not in names_for(report)
     # And the unit name is not a notifier when it is not written.
     plan = supervisor_plan(SupervisorVars(started=False, enabled=False))
     assert "Ensure Supervisor systemd unit is present" not in notifying_names(plan)
@@ -661,10 +731,13 @@ def test_notifying_names_enumerate_the_four_tasks():
     assert "Ensure Supervisor is started and enabled" not in names
 
 
-def test_frozen_constants_are_the_debian_vars_table():
-    """``vars/Debian.yml`` collapsed to constants (D2), plus the task modes."""
+def test_frozen_constants_are_the_shared_vars_table():
+    """``vars/Debian.yml`` == ``vars/RedHat.yml``, plus the task modes (D2)."""
+    assert TARGET_FAMILIES == ("Ubuntu", "RedHat")
     assert BIN_PATH == "/usr/local/bin/supervisord"
     assert CTL_BIN_PATH == "/usr/local/bin/supervisorctl"
+    assert SupervisorVars().bin_path == BIN_PATH
+    assert SupervisorVars().ctl_bin_path == CTL_BIN_PATH
     assert SERVICE == "supervisord"
     assert UNIT_PATH == "/etc/systemd/system/supervisord.service"
     assert CONF_DIR_NAME == "conf.d"
@@ -680,6 +753,31 @@ def test_render_is_the_template_defaults():
     """The Jinja2 render is the template source with every default filled."""
     assert render_supervisord_conf(SupervisorVars()) == DEFAULT_CONFIG
     assert render_unit_conf(SupervisorVars()) == DEFAULT_UNIT
+
+
+async def test_el7_bin_paths_move_the_unit_file():
+    """``vars/RedHat-7.yml``'s two entries are expressible as variables (D10).
+
+    The role ships no release fact, so an Enterprise Linux 7 host pins the
+    paths its major-version table selects -- and the unit's three ``Exec*``
+    lines follow, on both families alike.
+    """
+    el7 = SupervisorVars(
+        bin_path="/usr/bin/supervisord", ctl_bin_path="/usr/bin/supervisorctl"
+    )
+    unit = render_unit_conf(el7)
+    assert "ExecStart=/usr/bin/supervisord -c /etc/supervisor/supervisord.conf" in unit
+    assert "ExecStop=/usr/bin/supervisorctl $OPTIONS shutdown" in unit
+    assert "ExecReload=/usr/bin/supervisorctl $OPTIONS reload" in unit
+    assert "/usr/local/bin" not in unit
+
+    inventory = make_inventory(
+        bin_path="/usr/bin/supervisord", ctl_bin_path="/usr/bin/supervisorctl"
+    )
+    hosts = make_hosts(inventory)
+    await run_role(inventory, hosts)
+    assert hosts["web1"].remote_files[UNIT_PATH] == unit.encode()
+    assert hosts["ubuntu"].remote_files[UNIT_PATH] == unit.encode()
 
 
 def test_render_inet_branch_and_both_server_quirk():
@@ -771,6 +869,8 @@ def test_present_program_requires_a_command():
         ({"log_dir": ""}, "non-empty"),
         ({"user": ""}, "non-empty"),
         ({"pip": ""}, "non-empty"),
+        ({"bin_path": ""}, "non-empty"),
+        ({"ctl_bin_path": ""}, "non-empty"),
         ({"unix_http_server_socket_path": ""}, "socket path"),
         ({"version": 4.2}, "version"),
     ],
@@ -788,6 +888,10 @@ def test_inventory_role_variables_bind_and_typos_raise():
     v = resolve_vars(SupervisorVars, "supervisor", inventory)
     assert v["ubuntu"].version == "4.2.5"
     assert v["ubuntu"].started is False
+    # The shared mapping binds the RedHat target too, so an override is not
+    # silently Ubuntu-only.
+    assert v["web1"].version == "4.2.5"
+    assert v["web1"].started is False
     # The programs list arrives as a tuple of hashable Program models.
     progs = resolve_vars(SupervisorVars, "supervisor", make_inventory())["ubuntu"].programs
     assert isinstance(progs, tuple)

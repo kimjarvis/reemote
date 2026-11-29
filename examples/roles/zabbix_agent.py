@@ -34,10 +34,11 @@ Or with an explicit extra::
     pip install "reemote[templates]"
     python examples/roles/zabbix_agent.py
 
-The control machine needs outbound HTTP to ``repo.zabbix.com`` (the signing
-key), and each target needs egress to ``repo.zabbix.com`` too (the apt
-repository). Hosts outside the ``"Ubuntu"`` family are skipped silently by the
-role's guard.
+The control machine needs outbound HTTP to ``repo.zabbix.com`` (the signing key,
+fetched once for the whole inventory even when no Ubuntu host uses it -- D19), and
+each target needs egress to the same host for its own manager: the apt repository
+on Ubuntu, the ``rhel/<major>`` one on RedHat. Hosts outside the ``"Ubuntu"`` and
+``"RedHat"`` families are skipped silently by the role's guard.
 
 Give the entry its role mapping before running::
 
@@ -51,10 +52,14 @@ Give the entry its role mapping before running::
 
 ``main`` drives the deploy twice: a ``dry=True`` preview first, then the real
 apply. The dry pass still fetches the signing key (async factory IO is
-unconditional) but parks at the ``fact(LsbRelease)`` barrier, so it plans one
-wave deep. A converged rerun is the honest preview: run the whole program a
-second time and every line reports no change, the checkpoint notifies nobody,
-and the restart-handler wave disappears.
+unconditional) but parks at each host's release read -- ``fact(LsbRelease)`` on
+Ubuntu, ``fact(LinuxDistribution)`` on RedHat -- so it plans one wave deep. A
+converged rerun is the honest preview: run the whole program a second time and
+every line reports no change, the checkpoint notifies nobody, and the
+restart-handler wave disappears. On RedHat the same claim covers one more task:
+once the two ``.repo`` files stop moving, ``Do a yum clean`` is not issued at all
+(D15), so a converged EL host reruns in exactly the same four waves as an Ubuntu
+one.
 """
 
 import asyncio
@@ -88,7 +93,7 @@ async def main() -> None:
         # before returning the deploy. This IO runs even under dry.
         deploy = await zabbix_agent(vars_set)
 
-        # Dry preview: one wave deep (parks at the LsbRelease barrier).
+        # Dry preview: one wave deep (parks at each family's release barrier).
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview, one wave deep) ==")
         print(report.tree())
@@ -105,8 +110,9 @@ async def main() -> None:
         raise SystemExit(1) from exc
     except (ValueError, TypeError) as exc:
         # A rejected role variable (pydantic's ValidationError is a ValueError),
-        # or the role body's own gate: a scoped-out knob (D11) or a (version,
-        # codename) pair with no frozen signing key (D4).
+        # or the role body's own gate: a scoped-out knob (D11), a (version,
+        # codename) pair with no frozen signing key (D4), or a RedHat release read
+        # with no numeric major version (D20).
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except (CommandError, HostConnectionError, PrivilegeError) as exc:

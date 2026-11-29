@@ -3,24 +3,29 @@
 
 # """The swap file role (migrated from ``geerlingguy.swap``).
 #
-# Manages one swap file on Ubuntu hosts: its ``/etc/fstab`` entry (the role's
-# ``mount`` declaration, ``name: none`` so the line is keyed by the device), the
-# file itself at the wanted size (``dd``, mode ``0600`` root:root, ``mkswap``),
-# its activation (``swapon``, and ``swapoff`` before a removal or a resize), and
-# ``vm.swappiness`` in ``/etc/sysctl.d/90-swap.conf``. :func:`swap` is the whole
-# task list -- ``tasks/main.yml`` plus its ``check-size``/``disable``/``enable``
-# includes -- and the role's seven defaults are :class:`SwapVars`, bound from
-# the inventory entry's ``swap`` role mapping by
+# Manages one swap file on Ubuntu and RedHat hosts: its ``/etc/fstab`` entry (the
+# role's ``mount`` declaration, ``name: none`` so the line is keyed by the
+# device), the file itself at the wanted size (``dd``, mode ``0600`` root:root,
+# ``mkswap``), its activation (``swapon``, and ``swapoff`` before a removal or a
+# resize), and ``vm.swappiness`` in ``/etc/sysctl.d/90-swap.conf``. :func:`swap`
+# is the whole task list -- ``tasks/main.yml`` plus its
+# ``check-size``/``disable``/``enable`` includes -- and the role's seven defaults
+# are :class:`SwapVars`, bound from the inventory entry's ``swap`` role mapping by
 # :func:`~reemote.rolevars.resolve_vars`.
 #
-# Target: hosts in the ``"Ubuntu"`` OS family. A host outside the family
-# returns before its first ``yield`` and emits no requests, no barriers and no
-# log lines at all. The upstream role carries no ``include_vars`` dispatch and
-# no per-distribution tables -- it is one flat task list of Linux-generic
-# commands -- so scoping to Ubuntu costs nothing in shape: no
-# ``LinuxDistribution`` barrier exists (the nfs and glusterfs precedent), and
-# the paths the role writes (``/swapfile``, ``/etc/fstab``,
-# ``/etc/sysctl.d/90-swap.conf``) are the same ones Ubuntu uses.
+# Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` OS families. A host outside
+# the two families returns before its first ``yield`` and emits no requests, no
+# barriers and no log lines at all. Upstream ``meta/main.yml`` declares only
+# Debian and Ubuntu, but its CI matrix runs the role on ``rockylinux10`` as well
+# as ``ubuntu2404``/``debian13``, and the role carries no ``include_vars``
+# dispatch and no ``vars/<family>.yml`` at all -- one flat task list of
+# Linux-generic ``mount``/``stat``/``shell``/``file``/``command``/``sysctl``
+# tasks -- so RedHat is a co-target in the same single stream, with nothing to
+# branch on: no ``LinuxDistribution`` barrier exists (the nfs and glusterfs
+# precedent), and the paths the role writes (``/swapfile``, ``/etc/fstab``,
+# ``/etc/sysctl.d/90-swap.conf``) are the same ones both families use. Alpine
+# stays outside: the upstream role declares no Alpine support and its matrix has
+# no Alpine instance, so there is no behaviour to be at parity with.
 #
 # The stream is one request-and-barrier sequence in the role's task order. Each
 # barrier closes the wave it lands in, and a wave with no records is not
@@ -56,8 +61,10 @@
 # Deviations from the Ansible role, all deliberate:
 #
 # * D1: the host-family guard is the body's opening ``if``, not a ``when=`` on
-#   every request: a host outside the ``"Ubuntu"`` family returns before it
-#   yields anything, so it emits no requests and no log entries at all.
+#   every request: a host outside :data:`TARGET_FAMILIES` returns before it
+#   yields anything, so it emits no requests and no log entries at all. Both
+#   target families run the identical stream -- the deviation is only which
+#   hosts are in scope.
 # * D2: the swapoff gate is :class:`~reemote.modules.hardware.SwapEnabled`
 #   (``swapon --show`` printed a row) instead of
 #   ``ansible_facts.memory_mb['swap']['total'] > 0`` -- the same question,
@@ -97,6 +104,11 @@ from ..hosts import CommandError, Host
 from ..modules import files, hardware, server, sysctl
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, act, fact
+
+#: The two families the role deploys on, mirroring the upstream CI matrix
+#   (``rockylinux10``, ``ubuntu2404``, ``debian13``) rather than the sparser
+#   ``meta/main.yml`` platforms (D1). ``"Debian"`` is reemote's ``"Ubuntu"``.
+TARGET_FAMILIES: tuple[str, ...] = ("Ubuntu", "RedHat")
 
 #: :attr:`SwapVars.swappiness` is written under this key --
 #: ``tasks/enable.yml``'s ``sysctl`` task.
@@ -322,7 +334,7 @@ def enable(hv: SwapVars, *, created: bool) -> Deploy:
 
 
 def swap(v: VarsSet[SwapVars]) -> Deploy:
-    """Manage one swap file and ``vm.swappiness`` on Ubuntu hosts.
+    """Manage one swap file and ``vm.swappiness`` on Ubuntu and RedHat hosts.
 
     Args:
         v: The role's resolved variables, one :class:`SwapVars` per host
@@ -341,7 +353,7 @@ def swap(v: VarsSet[SwapVars]) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        if host.family not in TARGET_FAMILIES:
             return None
 
         present = hv.state == "present"

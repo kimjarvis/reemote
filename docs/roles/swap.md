@@ -5,19 +5,26 @@
 | Role | [`geerlingguy.swap`](https://github.com/geerlingguy/ansible-role-swap) |
 | Module | [`reemote.roles.swap`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/swap.py) |
 | Example | [`examples/roles/swap.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/swap.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
+| Target | **Ubuntu, RedHat** — hosts in either OS family. Upstream `meta/main.yml` declares Debian and Ubuntu, but its CI matrix runs the same play on `rockylinux10` as well, and no task of the role's branches on a family at all; Alpine has neither an upstream declaration nor a CI instance |
 | Variables | the entry's `swap` role mapping → `SwapVars` |
 
 <!---
-| Waves | 5 on a fresh `present` host — 7 on a resize of an active file, 4 for `absent` with one, 2 converged |
+| Waves | 5 on a fresh `present` host — 7 on a resize of an active file, 4 for `absent` with one, 2 converged — **the same counts on both families** |
 | Outputs | `None` — no composing role in the corpus consumes an output |
 | Extra deps | none — the role templates nothing |
 | Offline test | [`tests/roles/test_swap.py`](https://github.com/kimjarvis/reemote/blob/main/tests/roles/test_swap.py) |
 
-`swap` manages one swap file on Ubuntu hosts: its `/etc/fstab` entry, the file
-itself at the wanted size (`dd`, mode `0600` root:root, `mkswap`), its
+`swap` manages one swap file on Ubuntu and RedHat hosts: its `/etc/fstab` entry,
+the file itself at the wanted size (`dd`, mode `0600` root:root, `mkswap`), its
 activation (`swapon`, and `swapoff` before a removal or a resize), and
 `vm.swappiness` in `/etc/sysctl.d/90-swap.conf`.
+
+There is nothing to dispatch on. Upstream ships no `vars/<family>.yml`, no
+`include_vars`, and no `when: ansible_facts.os_family == …` inside its own task
+files — the only family gate in the whole repository is the molecule playbook's
+`apt: update_cache` *pre_task*, which lives outside the role. So RedHat is a
+co-target of the same single stream rather than a second branch: one guard
+constant, and the identical requests, reads and paths on either family.
 
 Like [`nfs`](nfs.md), the role's whole `tasks/main.yml` — plus its
 `check-size`/`disable`/`enable` includes — is one per-host generator, and the
@@ -65,7 +72,9 @@ already carries the `mount` module's keyed-edit semantics (its docstring's own
 use case is a swap file), `hardware.SwapEnabled` answers the `swapoff`/`swapon`
 question, and `sysctl.setting` persists *and* applies in one operation. Both
 `swap_file_state` values — the default `present` path and the `absent`
-teardown — are implemented.
+teardown — are implemented. Widening the target set from Ubuntu to Ubuntu *and*
+RedHat found **no new gap** either: every row above is a family-neutral
+primitive, which is exactly why upstream's play runs unmodified on Rocky.
 
 ## 2. Install
 
@@ -74,7 +83,7 @@ pip install reemote
 ```
 
 No extra: the role renders no templates and reads no YAML. SSH access to each
-Ubuntu host with the key named in its `connection`, and passwordless sudo (or
+target host with the key named in its `connection`, and passwordless sudo (or
 a `privilege` section in the inventory): every write carries `sudo=True`,
 because reemote has no play-level `become`. The `dd` of a `size_mb`-megabyte
 file needs that much free space on the host's `/` — a common override is
@@ -143,30 +152,33 @@ From the repository root:
 uv run python examples/roles/swap.py
 ```
 
-The `ubuntu` entry of the shipped `inventory.json` carries no `swap` role
-mapping, so the program's call-site `overrides` decide the site: `swappiness`
-is pinned to `10` — the value this repo's `sysctl.setting` example tunes
-`vm.swappiness` to, where the upstream default is `60` — while the file stays
-the default `/swapfile` at 512 MB. `main()` prints the wave tree and maps the
-role's failure modes (bad inventory, `ValueError` from a
+None of the `ubuntu`, `web1` or `web2` entries of the shipped `inventory.json`
+carries a `swap` role mapping, so the program's call-site `overrides` decide the
+site: `swappiness` is pinned to `10` — the value this repo's `sysctl.setting`
+example tunes `vm.swappiness` to, where the upstream default is `60` — while the
+file stays the default `/swapfile` at 512 MB. `web1` and `web2` are RedHat hosts
+and `ubuntu` is Ubuntu, so one program drives both families; the `alpine` entry
+is outside the target set and emits nothing. `main()` prints the wave tree and
+maps the role's failure modes (bad inventory, `ValueError` from a
 rejected variable, `CommandError` from a failing `dd`/`mkswap`/`swapon`/
 `swapoff`, `HostConnectionError`, `PrivilegeError`, `OSError`, `TypeError`) to
 a one-line stderr message and exit 1.
 
 **Run the program twice.** The second run must report no change *and run no
-command*: the fstab line is there, the file exists at the wanted size at
-`0600` root:root, and `vm.swappiness` already reads `10` — so the size barrier
-says "match" and the whole `dd`/`mkswap`/`swapon` chain is not merely
+command* on every target: the fstab line is there, the file exists at the wanted
+size at `0600` root:root, and `vm.swappiness` already reads `10` — so the size
+barrier says "match" and the whole `dd`/`mkswap`/`swapon` chain is not merely
 idempotent, it is absent. That is the migration's idempotence claim, and the
-offline suite asserts it.
+offline suite asserts it on both families.
 
-> **Shared demo host.** The `ubuntu` demo host also runs the other role
-> examples. This role adds one `/swapfile` line to `/etc/fstab`, writes
-> `/etc/sysctl.d/90-swap.conf` and activates 512 MB of swap — none of which
-> affects any other role. To undo it after a real run, rerun the program with
-> `"state": "absent"` added to `SWAP_OVERRIDES`: the role deactivates, deletes
-> the file and drops the fstab line. The swappiness drop-in survives the
-> teardown, exactly as upstream leaves it.
+> **Shared demo hosts.** The `ubuntu`, `web1` and `web2` demo hosts also run the
+> other role examples; the `alpine` entry is outside both target families, so it
+> contributes nothing. On each target this role adds one `/swapfile` line to
+> `/etc/fstab`, writes `/etc/sysctl.d/90-swap.conf` and activates 512 MB of swap
+> — none of which affects any other role. To undo it after a real run, rerun the
+> program with `"state": "absent"` added to `SWAP_OVERRIDES`: the role
+> deactivates, deletes the file and drops the fstab line everywhere. The
+> swappiness drop-in survives the teardown, exactly as upstream leaves it.
 
 ## 6. What it does
 
@@ -188,14 +200,19 @@ one wave each before the build chain resumes. `absent` with an active file is
 four; `absent` with no file, two. Converged: two — the fstab wave closed by
 the size read, then one wave of no-change requests, no commands at all.
 
-A host whose `host.family` is not `"Ubuntu"` returns before its first `yield`,
-so it emits no requests, no barriers and no report lines at all.
+A host whose `host.family` is neither `"Ubuntu"` nor `"RedHat"` returns before
+its first `yield`, so it emits no requests, no barriers and no report lines at
+all. Both target families run the *same* stream: there is no per-family branch
+to keep in step, because the role has no family-specific input to begin with.
 
 ## 7. Transcript
 
 From `tests/roles/test_swap.py::test_tree_snapshot`, against the simulated
-Ubuntu host plus a RedHat host the role never touches. Nothing is set up yet:
-the file is missing, the fstab line is not there. Fresh host, first pass:
+Ubuntu **and** RedHat hosts plus an Alpine host the role never touches. Nothing
+is set up yet: the file is missing on both targets, the fstab line is not there.
+Fresh hosts, first pass — the two families interleave request by request,
+because `run_waves` pulls one item from every free host before it closes the
+wave:
 
 ```text
 (root)
@@ -203,18 +220,32 @@ the file is missing, the fstab line is not there. Fresh host, first pass:
     ubuntu: Manage swap file entry in fstab. [changed: /swapfile entry will be written to /etc/fstab]
         $ scp <fstab file> -> /tmp/reemote-server-fstab-451675132d5b96cc/fstab
         $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-server-fstab-451675132d5b96cc/fstab /etc/fstab && chmod 0644 /etc/fstab && rm -rf /tmp/reemote-server-fstab-451675132d5b96cc'
+    web1: Manage swap file entry in fstab. [changed: /swapfile entry will be written to /etc/fstab]
+        $ scp <fstab file> -> /tmp/reemote-server-fstab-451675132d5b96cc/fstab
+        $ sudo sh -c 'mkdir -p /etc && cp /tmp/reemote-server-fstab-451675132d5b96cc/fstab /etc/fstab && chmod 0644 /etc/fstab && rm -rf /tmp/reemote-server-fstab-451675132d5b96cc'
+    barrier: Check if swap file exists → None
     barrier: Check if swap file exists → None
   wave 1
     ubuntu: Ensure swap file doesn't exist (if configured). [no change: file /swapfile does not exist]
+    web1: Ensure swap file doesn't exist (if configured). [no change: file /swapfile does not exist]
+    barrier: Ensure swap file exists. → {'exit_status': 0, 'stdout': '', 'stderr': ''}
     barrier: Ensure swap file exists. → {'exit_status': 0, 'stdout': '', 'stderr': ''}
   wave 2
     ubuntu: Set permissions on swap file. [changed: mode 644 differs, will chmod 600]
         $ sudo chmod 600 /swapfile
+    web1: Set permissions on swap file. [changed: mode 644 differs, will chmod 600]
+        $ sudo chmod 600 /swapfile
+    barrier: Make swap file if necessary. → {'exit_status': 0, 'stdout': '', 'stderr': ''}
     barrier: Make swap file if necessary. → {'exit_status': 0, 'stdout': '', 'stderr': ''}
   wave 3
     barrier: Run swapon on the swap file. → {'exit_status': 0, 'stdout': '', 'stderr': ''}
+    barrier: Run swapon on the swap file. → {'exit_status': 0, 'stdout': '', 'stderr': ''}
   wave 4
     ubuntu: Ensure sysctl config directory exists. [changed: /etc/sysctl.d missing, will create]
+        $ sudo mkdir -p /etc/sysctl.d
+        $ sudo chmod 755 /etc/sysctl.d
+        $ sudo chown root:root /etc/sysctl.d
+    web1: Ensure sysctl config directory exists. [changed: /etc/sysctl.d missing, will create]
         $ sudo mkdir -p /etc/sysctl.d
         $ sudo chmod 755 /etc/sysctl.d
         $ sudo chown root:root /etc/sysctl.d
@@ -223,37 +254,54 @@ the file is missing, the fstab line is not there. Fresh host, first pass:
         $ scp <sysctl conf> -> /tmp/reemote-sysctl-4e728f06e70ce371/sysctl.conf
         $ sudo sh -c 'mkdir -p /etc/sysctl.d && cp /tmp/reemote-sysctl-4e728f06e70ce371/sysctl.conf /etc/sysctl.d/90-swap.conf && chmod 0644 /etc/sysctl.d/90-swap.conf && rm -rf /tmp/reemote-sysctl-4e728f06e70ce371'
         $ sudo sysctl -p /etc/sysctl.d/90-swap.conf
+    web1: Set swappiness.          [changed: vm.swappiness not set to 60 at runtime, will apply; /etc/sysctl.d/90-swap.conf missing or differs for vm.swappiness, will write]
+        $ sudo sysctl -w vm.swappiness=60
+        $ scp <sysctl conf> -> /tmp/reemote-sysctl-4e728f06e70ce371/sysctl.conf
+        $ sudo sh -c 'mkdir -p /etc/sysctl.d && cp /tmp/reemote-sysctl-4e728f06e70ce371/sysctl.conf /etc/sysctl.d/90-swap.conf && chmod 0644 /etc/sysctl.d/90-swap.conf && rm -rf /tmp/reemote-sysctl-4e728f06e70ce371'
+        $ sudo sysctl -p /etc/sysctl.d/90-swap.conf
 ```
 
-The three `barrier: … → {'exit_status': 0, …}` lines are the `act(Shell)`
-results — data, not log entries; the body raises `CommandError` itself if any
-exits non-zero. The missing file answered `None`, so the disable branch
-emitted only its no-op removal and skipped the `swapoff` gate entirely — a
-resize of an *active* file adds the two deactivation waves before wave 1, as
-§6 describes. The `644 → 600` mode fix-up converges the permissions `dd`
-leaves behind.
+The host name is the only thing in that block that differs between the two
+families: same wave numbers, same request names, same reasons, same `$` lines.
+Each doubled `barrier:` line is the same read on the two hosts — a parked host
+emits its own line. The three `barrier: … → {'exit_status': 0, …}` pairs are the
+`act(Shell)` results — data, not log entries; the body raises `CommandError` itself
+if any exits non-zero. The missing file answered `None` on both hosts, so the
+disable branch emitted only its no-op removal and skipped the `swapoff` gate
+entirely —
+a resize of an *active* file adds the two deactivation waves before wave 1, as
+§6 describes. The `644 → 600` mode fix-up converges the permissions `dd` leaves
+behind, on either family.
 
 The rerun — the size barrier now says "already the wanted size", so **the
-build commands disappear from the stream entirely**:
+build commands disappear from the stream entirely**, for both hosts:
 
 ```text
 (root)
   wave 0
     ubuntu: Manage swap file entry in fstab. [no change: /swapfile entry already present in /etc/fstab]
+    web1: Manage swap file entry in fstab. [no change: /swapfile entry already present in /etc/fstab]
+    barrier: Check if swap file exists → {'user': 'root', 'group': 'root', 'mode': 600, 'size': 536870912}
     barrier: Check if swap file exists → {'user': 'root', 'group': 'root', 'mode': 600, 'size': 536870912}
   wave 1
     ubuntu: Set permissions on swap file. [no change: file /swapfile already exists]
+    web1: Set permissions on swap file. [no change: file /swapfile already exists]
     ubuntu: Ensure sysctl config directory exists. [no change: directory /etc/sysctl.d already exists]
+    web1: Ensure sysctl config directory exists. [no change: directory /etc/sysctl.d already exists]
     ubuntu: Set swappiness.          [no change: vm.swappiness already set to 60 at runtime; /etc/sysctl.d/90-swap.conf already up to date for vm.swappiness]
+    web1: Set swappiness.          [no change: vm.swappiness already set to 60 at runtime; /etc/sysctl.d/90-swap.conf already up to date for vm.swappiness]
 ```
 
-The RedHat host appears in no tree: no barrier record, no request line.
+Convergence is the parity claim: two no-change waves on each host, and no
+command re-run anywhere. The **Alpine** host appears in no tree: no barrier
+record, no request line — it carries the same `swap` mapping as the two targets,
+so its silence is the guard and nothing else.
 
 ## 8. Deliberate deviations from the Ansible role
 
 | # | Deviation | Why |
 | --- | --- | --- |
-| D1 | A host outside the `"Ubuntu"` family emits **nothing at all** | the family guard is the body's opening `if`, not a `when=` on each request. Upstream carries no `include_vars` dispatch — its tasks are Linux-generic — so scoping to Ubuntu costs nothing in shape |
+| D1 | A host outside the `"Ubuntu"`/`"RedHat"` families emits **nothing at all** | the family guard is the body's opening `if`, not a `when=` on each request. Upstream carries no `include_vars` dispatch — its tasks are Linux-generic — so adding RedHat cost no branch, only one more name in `TARGET_FAMILIES`; both targets then run the identical stream |
 | D2 | The `swapoff` gate is `fact(hardware.SwapEnabled)`, not `ansible_facts.memory_mb['swap']['total'] > 0` | the same question — is any swap active? — asked without reading the whole memory layout |
 | D3 | `creates:` and `when: swap_file_create is changed` collapse onto the size comparison | the disable branch removes the file whenever the sizes differ, so `dd` runs exactly when upstream's `creates:` gate would have let it, and `mkswap`/`swapon` share that one condition |
 | D4 | `when: not ansible_check_mode` is dropped | a `run_waves(dry=True)` pass applies nothing at all, so there is no half-created file to protect |
@@ -263,11 +311,12 @@ The RedHat host appears in no tree: no barrier record, no request line.
 
 ## 9. Scoped out
 
-* **Non-Ubuntu families.** Upstream's tasks run on any Linux, but the
-  migration targets the Ubuntu family; other hosts are skipped, not mapped —
-  paths like `/etc/sysctl.d/90-swap.conf` and the `sudo` privilege model are
-  spelled per family elsewhere in the corpus, and this role does not pretend
-  otherwise.
+* **Alpine, and every other family.** Upstream's tasks run on any Linux, but its
+  declared platforms are Debian/Ubuntu and its CI matrix adds `rockylinux10` — no
+  Alpine entry exists anywhere in the repository, so there is nothing to be at
+  parity with and an Alpine host is skipped, not mapped. (Nothing in the role
+  would need changing to add it; the decision is the parity rule, not a
+  limitation.) Fedora, Amazon and Arch appear in neither list.
 * **More than one swap file.** The role manages the one `swap_file_path` —
   one fstab line, one file, one swappiness value — and so does this migration.
   A second swap file is a second `swap(...)` deploy over a second

@@ -67,21 +67,24 @@ second time and it reports no change anywhere, because the fstab line is
 there, the file exists at the wanted size at ``0600`` root:root, and
 ``vm.swappiness`` already reads ``10``.
 
-Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's family
-guard is its body's opening ``if``, so such a host returns before its first
-``yield`` and appears in no wave. The Alpine and RedHat entries of the shipped
-inventory are therefore skipped.
+Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
+the role's family guard is its body's opening ``if``, so such a host returns
+before its first ``yield`` and appears in no wave. The ``alpine`` entry of the
+shipped inventory is therefore skipped, while ``ubuntu`` (Ubuntu) and ``web1``
+and ``web2`` (RedHat) each run the identical stream: upstream ships no
+``vars/<family>.yml`` and its CI runs the same play on ``rockylinux10``, so there
+is nothing for the role to branch on.
 
-Sharing the demo host
+Sharing the demo hosts
 ---------------------
 
-The ``ubuntu`` demo host also runs the other role examples. This role adds one
-``/swapfile`` line to ``/etc/fstab``, writes ``/etc/sysctl.d/90-swap.conf``
-and activates 512 MB of swap -- none of which affects any other role. To undo
-it after a real run, rerun this program with ``"state": "absent"`` added to
-``SWAP_OVERRIDES``: the role deactivates (``swapoff``), deletes the file and
-drops the fstab line. The swappiness drop-in is deliberately left in place,
-exactly as upstream leaves it.
+The ``ubuntu``, ``web1`` and ``web2`` demo hosts also run the other role
+examples. On each one this role adds a ``/swapfile`` line to ``/etc/fstab``,
+writes ``/etc/sysctl.d/90-swap.conf`` and activates 512 MB of swap -- none of
+which affects any other role. To undo it after a real run, rerun this program
+with ``"state": "absent"`` added to ``SWAP_OVERRIDES``: the role deactivates
+(``swapoff``), deletes the file and drops the fstab line on every target. The
+swappiness drop-in is deliberately left in place, exactly as upstream leaves it.
 """
 
 import asyncio

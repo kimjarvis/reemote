@@ -61,62 +61,70 @@ ALICE_PROFILE = "export EDITOR=vim"
 
 
 def make_inventory(**overrides) -> list[dict]:
-    """A two-host inventory: one Ubuntu target, one CentOS host that must be skipped.
+    """A three-host inventory: Ubuntu and RedHat co-targets, one Alpine skip.
 
-    The role variables ride in the entry's ``roles`` mapping under ``"users"``,
-    bound by ``resolve_vars``. The base mapping covers every task of the role
+    Both target hosts share a SINGLE ``"users"`` role mapping object, so every
+    ``overrides`` value binds on each family and the stream is proved identical
+    (the role has no OS dispatch). The Alpine host carries no mapping: the
+    family guard returns before its first ``yield``, so it contributes nothing
+    anywhere. The base mapping covers every task of the role
     on its default path: two ``groups_to_create`` entries (one with a pinned
     gid), a fully specified user (comment, shell, uid, home, secondary
     groups, profile, authorized key), a second user who takes an explicit
     primary group and a generated key pair, and one deletion with both
     ``remove`` and ``force``. The overrides drive the gates and branches.
     """
-    entry = {
-        "host": "ubuntu",
-        "family": "Ubuntu",
-        "connection": {
-            "address": "192.0.2.10",
-            "username": "supervisor",
-            "key_path": "~/.ssh/id_ed25519",
-        },
-        "group": "ubuntu",
-        "tags": ["ubuntu_host", "apt_package_manager"],
-        "roles": {
-            "users": {
-                "groups_to_create": [
-                    {"name": "developers", "gid": 10000},
-                    {"name": "staff"},
-                ],
-                "users": [
-                    {
-                        "username": "alice",
-                        "name": "Alice Full",
-                        "shell": "/bin/zsh",
-                        "uid": 1500,
-                        "groups": ["sudo"],
-                        "profile": ALICE_PROFILE,
-                        "ssh_key": [ALICE_KEY],
-                    },
-                    {
-                        "username": "bob",
-                        "group": "developers",
-                        "generate_ssh_key": True,
-                    },
-                ],
-                "deleted": [
-                    {"username": "carol", "remove": True, "force": True},
-                ],
+    users_map = {
+        "groups_to_create": [
+            {"name": "developers", "gid": 10000},
+            {"name": "staff"},
+        ],
+        "users": [
+            {
+                "username": "alice",
+                "name": "Alice Full",
+                "shell": "/bin/zsh",
+                "uid": 1500,
+                "groups": ["sudo"],
+                "profile": ALICE_PROFILE,
+                "ssh_key": [ALICE_KEY],
             },
-        },
+            {
+                "username": "bob",
+                "group": "developers",
+                "generate_ssh_key": True,
+            },
+        ],
+        "deleted": [
+            {"username": "carol", "remove": True, "force": True},
+        ],
     }
-    entry["roles"]["users"].update(overrides)
+    users_map.update(overrides)
     return [
-        entry,
+        {
+            "host": "ubuntu",
+            "family": "Ubuntu",
+            "connection": {
+                "address": "192.0.2.10",
+                "username": "supervisor",
+                "key_path": "~/.ssh/id_ed25519",
+            },
+            "group": "ubuntu",
+            "tags": ["ubuntu_host", "apt_package_manager"],
+            "roles": {"users": users_map},
+        },
         {
             "host": "web1",
             "family": "RedHat",
             "connection": {"address": "192.0.2.11", "username": "admin"},
             "group": "centos",
+            "roles": {"users": users_map},
+        },
+        {
+            "host": "db1",
+            "family": "Alpine",
+            "connection": {"address": "192.0.2.12", "username": "root"},
+            "group": "alpine",
         },
     ]
 
@@ -140,7 +148,7 @@ def _user_row(name: str, uid: int, **fields) -> dict:
 
 
 def seed(host: SimulatedHost) -> None:
-    """Pre-state: a stock Ubuntu machine where none of the managed users exist yet.
+    """Pre-state: a stock machine where none of the managed users exist yet.
 
     ``carol`` is the deletion target -- present as an account, a group, a
     home directory with a profile and a mail spool, all of which the
@@ -180,7 +188,7 @@ def make_hosts(inventory: list[dict]) -> dict[str, SimulatedHost]:
     hosts: dict[str, SimulatedHost] = {}
     for entry in inventory:
         host = SimulatedHost.from_inventory(entry)
-        if entry.get("family") == "Ubuntu":
+        if entry.get("family") in ("Ubuntu", "RedHat"):
             seed(host)
         hosts[host.name] = host
     return hosts
@@ -420,18 +428,21 @@ async def test_no_homedirs_skips_profile_and_home_requests():
     assert "/home/alice/.profile" not in hosts["ubuntu"].remote_files
 
 
-async def test_non_ubuntu_host_is_never_touched():
+async def test_off_target_alpine_host_is_never_touched():
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
-    skipped = hosts["web1"]
+    skipped = hosts["db1"]
 
     # The family guard returns before the first yield, so the off-target host
-    # is in no wave, emits no log line and its stores never move.
-    assert not any(entry.host == "web1" for entry in report.merged().log)
-    assert not any(r.host == "web1" for r in report.records)
+    # is in no wave, emits no log line and its stores never move -- while both
+    # target families ran the stream.
+    assert not any(entry.host == "db1" for entry in report.merged().log)
+    assert not any(r.host == "db1" for r in report.records)
     assert skipped.os_users == {}
     assert skipped.os_groups == []
+    assert any(entry.host == "ubuntu" for entry in report.merged().log)
+    assert any(entry.host == "web1" for entry in report.merged().log)
 
 
 async def test_dry_preview_plans_the_whole_wave_and_applies_nothing():
@@ -565,17 +576,28 @@ def test_lists_become_tuples():
 
 # --- the whole run as the driver prints it --------------------------------------
 
-# Captured from a real ``report.tree()`` of the base inventory, not hand-written:
-# one wave, requests in task order, the deterministic spool digests included
+# Captured verbatim from a real ``report.tree()`` of the two-family base
+# inventory, not hand-written: one wave, requests in task order, the ubuntu and
+# web1 (RedHat) lines interleaved per request (the tasks are family-neutral, so
+# both hosts emit identical requests), the deterministic spool digests included
 # (both derive from fixed target paths, so they are stable across runs).
 FIRST_PASS_TREE = """(root)
   wave 0
     ubuntu: Creating groups (developers) [changed: group developers absent, will create]
         $ sudo groupadd developers --gid 10000
+    web1: Creating groups (developers) [changed: group developers absent, will create]
+        $ sudo groupadd developers --gid 10000
     ubuntu: Creating groups (staff)  [no change: group staff already present]
+    web1: Creating groups (staff)  [no change: group staff already present]
     ubuntu: Per-user group creation (alice) [changed: group alice absent, will create]
         $ sudo groupadd alice --gid 1500
+    web1: Per-user group creation (alice) [changed: group alice absent, will create]
+        $ sudo groupadd alice --gid 1500
     ubuntu: User creation (alice)    [changed: user alice absent, will create; home /home/alice missing, will create]
+        $ sudo useradd -d /home/alice -s /bin/zsh -g alice -G sudo --uid 1500 -c 'Alice Full' -m alice
+        $ sudo mkdir -p /home/alice
+        $ sudo chown alice:alice /home/alice
+    web1: User creation (alice)    [changed: user alice absent, will create; home /home/alice missing, will create]
         $ sudo useradd -d /home/alice -s /bin/zsh -g alice -G sudo --uid 1500 -c 'Alice Full' -m alice
         $ sudo mkdir -p /home/alice
         $ sudo chown alice:alice /home/alice
@@ -583,7 +605,16 @@ FIRST_PASS_TREE = """(root)
         $ sudo useradd -d /home/bob -s /bin/bash -g developers -m bob
         $ sudo mkdir -p /home/bob
         $ sudo chown bob:developers /home/bob
+    web1: User creation (bob)      [changed: user bob absent, will create; home /home/bob missing, will create]
+        $ sudo useradd -d /home/bob -s /bin/bash -g developers -m bob
+        $ sudo mkdir -p /home/bob
+        $ sudo chown bob:developers /home/bob
     ubuntu: Generate SSH key for bob [changed: /home/bob/.ssh missing, will create; /home/bob/.ssh/id_rsa.pub missing, will generate]
+        $ sudo mkdir -p /home/bob/.ssh
+        $ sudo chmod 700 /home/bob/.ssh
+        $ sudo chown bob:bob /home/bob/.ssh
+        $ sudo sh -c 'su -s /bin/sh bob -c '"'"'ssh-keygen -q -t rsa -b 4096 -f /home/bob/.ssh/id_rsa -N '"'"'"'"'"'"'"'"''"'"'"'"'"'"'"'"''"'"''
+    web1: Generate SSH key for bob [changed: /home/bob/.ssh missing, will create; /home/bob/.ssh/id_rsa.pub missing, will generate]
         $ sudo mkdir -p /home/bob/.ssh
         $ sudo chmod 700 /home/bob/.ssh
         $ sudo chown bob:bob /home/bob/.ssh
@@ -597,28 +628,56 @@ FIRST_PASS_TREE = """(root)
         $ sudo chown alice:alice /home/alice/.ssh/authorized_keys
         $ scp <authorized keys> -> /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341/authorized_keys
         $ sudo sh -c 'mkdir -p /home/alice/.ssh && cp /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341/authorized_keys /home/alice/.ssh/authorized_keys && chown alice:alice /home/alice/.ssh/authorized_keys && chmod 600 /home/alice/.ssh/authorized_keys && rm -rf /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341'
+    web1: SSH keys (alice)         [changed: /home/alice/.ssh missing, will create; /home/alice/.ssh/authorized_keys missing, will create; 1 key(s) missing, will append]
+        $ sudo mkdir -p /home/alice/.ssh
+        $ sudo chmod 700 /home/alice/.ssh
+        $ sudo chown alice:alice /home/alice/.ssh
+        $ sudo touch /home/alice/.ssh/authorized_keys
+        $ sudo chmod 600 /home/alice/.ssh/authorized_keys
+        $ sudo chown alice:alice /home/alice/.ssh/authorized_keys
+        $ scp <authorized keys> -> /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341/authorized_keys
+        $ sudo sh -c 'mkdir -p /home/alice/.ssh && cp /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341/authorized_keys /home/alice/.ssh/authorized_keys && chown alice:alice /home/alice/.ssh/authorized_keys && chmod 600 /home/alice/.ssh/authorized_keys && rm -rf /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341'
     ubuntu: Setup user profiles (alice) [changed: content /home/alice/.profile is absent, will install]
         $ scp <files install> -> /tmp/reemote-install-3ee8d38b246cc725/content
         $ sudo sh -c 'mkdir -p /home/alice && cp /tmp/reemote-install-3ee8d38b246cc725/content /home/alice/.profile && chown alice:alice /home/alice/.profile && chmod 644 /home/alice/.profile && rm -rf /tmp/reemote-install-3ee8d38b246cc725'
+    web1: Setup user profiles (alice) [changed: content /home/alice/.profile is absent, will install]
+        $ scp <files install> -> /tmp/reemote-install-3ee8d38b246cc725/content
+        $ sudo sh -c 'mkdir -p /home/alice && cp /tmp/reemote-install-3ee8d38b246cc725/content /home/alice/.profile && chown alice:alice /home/alice/.profile && chmod 644 /home/alice/.profile && rm -rf /tmp/reemote-install-3ee8d38b246cc725'
     ubuntu: Set profile ownership (alice) [no change: file /home/alice/.profile already exists]
+    web1: Set profile ownership (alice) [no change: file /home/alice/.profile already exists]
     ubuntu: Deleted user removal (carol) [changed: user carol present, will remove]
         $ sudo userdel -rf carol
+    web1: Deleted user removal (carol) [changed: user carol present, will remove]
+        $ sudo userdel -rf carol
     ubuntu: Deleted per-user group removal (carol) [changed: group carol present, will remove]
+        $ sudo groupdel carol
+    web1: Deleted per-user group removal (carol) [changed: group carol present, will remove]
         $ sudo groupdel carol"""
 
 CONVERGED_TREE = """(root)
   wave 0
     ubuntu: Creating groups (developers) [no change: group developers already present with gid 10000]
+    web1: Creating groups (developers) [no change: group developers already present with gid 10000]
     ubuntu: Creating groups (staff)  [no change: group staff already present]
+    web1: Creating groups (staff)  [no change: group staff already present]
     ubuntu: Per-user group creation (alice) [no change: group alice already present with gid 1500]
+    web1: Per-user group creation (alice) [no change: group alice already present with gid 1500]
     ubuntu: User creation (alice)    [no change: user alice already as requested; directory /home/alice already exists]
+    web1: User creation (alice)    [no change: user alice already as requested; directory /home/alice already exists]
     ubuntu: User creation (bob)      [no change: user bob already as requested; directory /home/bob already exists]
+    web1: User creation (bob)      [no change: user bob already as requested; directory /home/bob already exists]
     ubuntu: Generate SSH key for bob [no change: directory /home/bob/.ssh already exists; key pair /home/bob/.ssh/id_rsa.pub already exists]
+    web1: Generate SSH key for bob [no change: directory /home/bob/.ssh already exists; key pair /home/bob/.ssh/id_rsa.pub already exists]
     ubuntu: SSH keys (alice)         [no change: directory /home/alice/.ssh already exists; file /home/alice/.ssh/authorized_keys already exists]
+    web1: SSH keys (alice)         [no change: directory /home/alice/.ssh already exists; file /home/alice/.ssh/authorized_keys already exists]
     ubuntu: Setup user profiles (alice) [no change: content already up to date (/home/alice/.profile)]
+    web1: Setup user profiles (alice) [no change: content already up to date (/home/alice/.profile)]
     ubuntu: Set profile ownership (alice) [no change: file /home/alice/.profile already exists]
+    web1: Set profile ownership (alice) [no change: file /home/alice/.profile already exists]
     ubuntu: Deleted user removal (carol) [no change: user carol already absent]
-    ubuntu: Deleted per-user group removal (carol) [no change: group carol already absent]"""
+    web1: Deleted user removal (carol) [no change: user carol already absent]
+    ubuntu: Deleted per-user group removal (carol) [no change: group carol already absent]
+    web1: Deleted per-user group removal (carol) [no change: group carol already absent]"""
 
 
 async def test_tree_snapshot():
