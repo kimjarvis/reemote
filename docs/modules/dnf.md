@@ -83,9 +83,12 @@ refresh and cache removal, optionally scoped to named repos with
 full system upgrade) and `clean=True` (`dnf clean all`) cannot express.
 `dnf.repo` extends the baseline's option set with the same role's
 `yum_repository` fields (`includepkgs`, `repo_gpgcheck`, `proxy`,
-`proxy_username`, `proxy_password`); each is omitted from the constructed
-file when unset, and a `proxy_password` installs the file `0600` instead
-of `0644`. `dnf.key` is bidirectional: the import
+`proxy_username`, `proxy_password`) plus the packagecloud pair
+`module_hotfixes` (keeps the modular solver from filtering the repo's
+packages, the varnish role's repo file, issue #84) and `priority` (a
+non-negative integer, validated like the other option values); each is
+omitted from the constructed file when unset, and a `proxy_password`
+installs the file `0600` instead of `0644`. `dnf.key` is bidirectional: the import
 direction (`present=True`, the default) uploads a
 GPG key stream and is idempotent when `keyid` names the key — it reads
 `RpmGpgKeys` and skips the upload/import pair when a matching `gpg-pubkey`

@@ -3610,6 +3610,82 @@ async def test_dnf_repo_repo_gpgcheck_false_renders_zero_and_none_omits():
     assert not ctx2.changed
 
 
+async def test_dnf_repo_module_hotfixes_renders_both_spellings_and_none_omits():
+    """module_hotfixes=True/False write ``module_hotfixes=1``/``=0`` (the
+    packagecloud spelling, dnf >= 4.2.19); leaving it None omits the line, so
+    the constructed content stays the older file (a no-op against it)."""
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    (upload_on, _install) = [
+        c
+        async for c in dnf.repo(
+            ctx, src="DockerCE", baseurl=DOCKER_BASEURL, module_hotfixes=True
+        )
+    ]
+    assert upload_on.content == DOCKER_REPO_CONTENT + "module_hotfixes=1\n"
+
+    host2 = SimulatedHost(name="h2")
+    ctx2 = OpContext(host=host2, facts=FactCache(host2, phase="prepare"))
+    (upload_off, _install2) = [
+        c
+        async for c in dnf.repo(
+            ctx2, src="DockerCE", baseurl=DOCKER_BASEURL, module_hotfixes=False
+        )
+    ]
+    assert upload_off.content == DOCKER_REPO_CONTENT + "module_hotfixes=0\n"
+
+    host3 = SimulatedHost(
+        name="h3", remote_files={DOCKER_REPO_PATH: DOCKER_REPO_CONTENT.encode()}
+    )
+    ctx3 = OpContext(host=host3, facts=FactCache(host3, phase="prepare"))
+    assert [
+        c async for c in dnf.repo(ctx3, src="DockerCE", baseurl=DOCKER_BASEURL)
+    ] == []
+    assert not ctx3.changed
+
+
+async def test_dnf_repo_priority_renders_ints_and_digit_strings():
+    """priority is coerced to its digit string, so the int 99 and the str
+    "99" write the same line — a host carrying one converges on the other."""
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    (upload, _install) = [
+        c
+        async for c in dnf.repo(
+            ctx, src="DockerCE", baseurl=DOCKER_BASEURL, priority=99
+        )
+    ]
+    assert upload.content == DOCKER_REPO_CONTENT + "priority=99\n"
+
+    host2 = SimulatedHost(
+        name="h2", remote_files={DOCKER_REPO_PATH: upload.content.encode()}
+    )
+    ctx2 = OpContext(host=host2, facts=FactCache(host2, phase="prepare"))
+    assert [
+        c
+        async for c in dnf.repo(
+            ctx2, src="DockerCE", baseurl=DOCKER_BASEURL, priority="99"
+        )
+    ] == []
+    assert not ctx2.changed
+
+
+@pytest.mark.parametrize("bad", [-1, "-1", "1 2", "1\n2", "high", "٣"])
+async def test_dnf_repo_rejects_a_non_numeric_priority(bad):
+    """priority is interpolated into a dnf config line, so negatives,
+    whitespace, newlines, words and non-ASCII digits all raise like the
+    gpgkey/proxy checks already do (issue #84)."""
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    with pytest.raises(ValueError, match="priority must be a non-negative integer"):
+        _ = [
+            c
+            async for c in dnf.repo(
+                ctx, src="DockerCE", baseurl=DOCKER_BASEURL, priority=bad
+            )
+        ]
+
+
 async def test_dnf_repo_proxy_password_installs_0600():
     """A proxy_password lands in the content and tightens the install mode to
     0600 so the password is not world-readable; the simulated install records
@@ -3711,6 +3787,57 @@ async def test_dnf_repo_datadog_options_end_to_end_write_then_noop():
     (entry2,) = report2.log
     assert not entry2.changed
     assert entry2.reason == f"repo file already up to date ({DOCKER_REPO_PATH})"
+
+
+async def test_dnf_repo_packagecloud_options_end_to_end_write_then_noop():
+    """Through run(): the varnish role's packagecloud repository — module_hotfixes
+    and priority ride as plain hashable kwargs, append in a fixed order after
+    the datadog block, and the second apply with identical arguments is a
+    no-op (issue #84)."""
+
+    def repo_deploy(host):
+        yield op(
+            dnf.repo,
+            name="Add Varnish packagecloud.io yum repo",
+            src="varnishcache_varnish76",
+            baseurl="https://packagecloud.io/varnishcache/varnish76/el/9/$basearch",
+            description="Varnish Cache packagecloud.io repository.",
+            gpgkey="https://packagecloud.io/varnishcache/varnish76/gpgkey",
+            repo_gpgcheck=False,
+            module_hotfixes=True,
+            priority=99,
+            sudo=True,
+        )
+
+    host = SimulatedHost(name="h")
+    path = "/etc/yum.repos.d/varnishcache_varnish76.repo"
+
+    def factory(entry):
+        return host
+
+    _plans, report, _hosts = await run(
+        [{"host": "h", "family": "RedHat", "connection": {}}], repo_deploy, host_factory=factory
+    )
+    (entry,) = report.log
+    assert entry.changed
+    assert host.remote_files[path].decode() == (
+        "[varnishcache_varnish76]\n"
+        "name=Varnish Cache packagecloud.io repository.\n"
+        "baseurl=https://packagecloud.io/varnishcache/varnish76/el/9/$basearch\n"
+        "enabled=1\n"
+        "gpgcheck=1\n"
+        "gpgkey=https://packagecloud.io/varnishcache/varnish76/gpgkey\n"
+        "repo_gpgcheck=0\n"
+        "module_hotfixes=1\n"
+        "priority=99\n"
+    )
+
+    _plans2, report2, _hosts2 = await run(
+        [{"host": "h", "family": "RedHat", "connection": {}}], repo_deploy, host_factory=factory
+    )
+    (entry2,) = report2.log
+    assert not entry2.changed
+    assert entry2.reason == f"repo file already up to date ({path})"
 
 
 # --- dnf.makecache / dnf.clean operations (reemote originals) ------------------

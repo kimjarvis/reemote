@@ -73,8 +73,11 @@
 # ``baseurl``, ``description``, ``enabled``, ``gpgcheck``, ``gpgkey``) and
 # extends it with the ansible-datadog role's ``yum_repository`` fields
 # (``includepkgs``, ``repo_gpgcheck``, ``proxy``, ``proxy_username``,
-# ``proxy_password``); a URL source is dropped, since reemote has no
-# download operation. ``dnf.makecache`` and ``dnf.clean`` are reemote
+# ``proxy_password``) plus the packagecloud pair ``module_hotfixes``/
+# ``priority`` the varnish role's repo file needs; a URL source is
+# dropped, since ``dnf.repo`` constructs the file -- place a vendor's
+# ``.repo`` byte-for-byte with ``files.download`` instead. ``dnf.makecache``
+# and ``dnf.clean`` are reemote
 # originals: stateless metadata refresh/cache removal,
 # optionally scoped to named repos with ``--disablerepo='*' --enablerepo=<id>``
 # -- the role's scoped ``makecache``/``clean metadata`` steps, which
@@ -2182,6 +2185,8 @@ async def repo(
     gpgkey: str | None = None,
     includepkgs: str | None = None,
     repo_gpgcheck: bool | None = None,
+    module_hotfixes: bool | None = None,
+    priority: int | str | None = None,
     proxy: str | None = None,
     proxy_username: str | None = None,
     proxy_password: str | None = None,
@@ -2216,6 +2221,16 @@ async def repo(
             signature checking of the repo's *metadata*, distinct from
             ``gpgcheck``. Defaults to None (the line is omitted, leaving dnf's
             own default of off).
+        module_hotfixes (bool | None, optional): The ``module_hotfixes=``
+            value -- when on, the modular solver does not filter this repo's
+            packages against enabled module streams (dnf >= 4.2.19), which is
+            why packagecloud emits the line in every repo file it generates.
+            Defaults to None (the line is omitted, leaving dnf's own default
+            of off).
+        priority (int | str | None, optional): The ``priority=`` value -- a
+            repository priority read by ``dnf-plugin-priorities``; must be a
+            non-negative integer (a ``str`` is accepted only when it is all
+            ASCII digits). Defaults to None (the line is omitted).
         proxy (str | None, optional): The ``proxy=`` value -- a proxy URL, or
             ``_none_`` to disable a proxy inherited from ``dnf.conf``.
             Defaults to None (the line is omitted).
@@ -2248,6 +2263,22 @@ async def repo(
             baseurl="https://download.postgresql.org/pub/repos/yum/16/redhat/rhel-$releasever-$basearch",
             description="PostgreSQL 16",
             gpgkey="https://download.postgresql.org/pub/repos/yum/RPM-GPG-KEY-PGDG",
+            sudo=True,
+        )
+
+        # Add a packagecloud-style repo: module_hotfixes stops the modular
+        # solver filtering the repo's packages, and priority orders it
+        # against the other repos (both lines are omitted when unset)
+        yield op(
+            dnf.repo,
+            name="Add the Varnish packagecloud.io yum repo",
+            src="varnishcache_varnish76",
+            baseurl="https://packagecloud.io/varnishcache/varnish76/el/9/$basearch",
+            description="Varnish Cache packagecloud.io repository.",
+            gpgkey="https://packagecloud.io/varnishcache/varnish76/gpgkey",
+            repo_gpgcheck=False,
+            module_hotfixes=True,
+            priority=99,
             sudo=True,
         )
 
@@ -2286,21 +2317,26 @@ async def repo(
     # arguments, so a ``src`` with a URL scheme raises ``ValueError``. So does a
     # ``present`` request with no ``baseurl`` (there is nothing to construct the
     # file from), a ``gpgkey`` token that is neither a URL nor an absolute path,
-    # and a ``proxy`` that is neither a URL nor dnf's ``_none_`` disable token.
+    # a ``proxy`` that is neither a URL nor dnf's ``_none_`` disable token,
+    # and a ``priority`` that is not a non-negative integer.
     # To place a vendor's ``.repo`` straight from a URL, use ``files.download``.
     # ``**kwargs`` absorbs any further global arguments (``op()`` already strips
     # ``name``/``sudo``/``su``).
     #
-    # ``includepkgs``, ``repo_gpgcheck`` and the ``proxy*`` options are a
+    # ``includepkgs``, ``repo_gpgcheck``, the ``proxy*`` options and the
+    # packagecloud pair ``module_hotfixes``/``priority`` are a
     # reemote extension (a baseline ``dnf.repo`` has none of them),
-    # mirroring the ansible-datadog role's ``yum_repository`` fields. Each is
+    # mirroring the ansible-datadog and varnish roles' ``yum_repository``
+    # fields. Each is
     # omitted from the file when None, so a request that sets none of them
     # constructs exactly the baseline content and stays a no-op against
     # a file an older release wrote. They append in a fixed order after
     # ``gpgkey`` so the content -- and thus the idempotence compare -- stays
     # deterministic. A ``proxy_password`` installs the file ``0600`` rather
     # than ``0644``; like ``files.install``, idempotence is content-only, so a
-    # mode-only drift does not re-install.
+    # mode-only drift does not re-install. ``module_hotfixes`` and ``priority``
+    # (issue #84) append after the datadog block, so a request that sets
+    # neither keeps constructing exactly the older content.
     if urlparse(src).scheme:
         raise ValueError(
             "dnf.repo does not support a URL src (it constructs the file from "
@@ -2336,6 +2372,14 @@ async def repo(
     if proxy is not None and proxy != "_none_" and not urlparse(proxy).scheme:
         raise ValueError(f"proxy must be a URL or '_none_', got: {proxy}")
 
+    prio: str | None = None
+    if priority is not None:
+        prio = str(priority)
+        if not (prio.isascii() and prio.isdigit()):
+            raise ValueError(
+                f"priority must be a non-negative integer, got: {priority!r}"
+            )
+
     lines = [
         f"[{src}]",
         f"name={description or src}",
@@ -2355,6 +2399,10 @@ async def repo(
         lines.append(f"proxy_username={proxy_username}")
     if proxy_password is not None:
         lines.append(f"proxy_password={proxy_password}")
+    if module_hotfixes is not None:
+        lines.append(f"module_hotfixes={1 if module_hotfixes else 0}")
+    if prio is not None:
+        lines.append(f"priority={prio}")
     lines.append("")  # trailing newline, matching the constructed file
     content = "\n".join(lines)
     mode = "0600" if proxy_password is not None else "0644"
