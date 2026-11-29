@@ -1,6 +1,6 @@
 # Roles
 
-reemote ships forty-nine configuration roles as **library code**. Each one is the
+reemote ships fifty configuration roles as **library code**. Each one is the
 migration of a published Ansible role — the same tasks, the same variables, the
 same handlers — expressed in the library's own wave/barrier model instead of a
 YAML play. A role is a factory under `reemote.roles` that takes a typed variables
@@ -31,7 +31,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The forty-nine roles group by what they configure. The [catalogue](#the-catalogue)
+The fifty roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -88,6 +88,7 @@ and outputs.
 | [repo_epel](repo_epel.md) | EPEL — installs the repository package and flips `enabled=` in the `[epel]` section alone |
 | [repo_remi](repo_remi.md) | Remi — imports the vendor key and installs the release RPM; `[remi]` ships disabled for per-transaction `--enablerepo=remi` use, while the RPM itself leaves `[remi-modular]` and `[remi-safe]` enabled |
 | [docker](docker.md) | Docker CE — the vendor repository with its signing key (the apt URL-signed keyring, or the `dnf.key` and `.repo` download behind the RedHat `FileExists` guard), the edition packages, `daemon.json`, the service, the `docker_users` memberships |
+| [containerd](containerd.md) | containerd — the same Docker CE vendor repository and key (the apt URL-signed keyring, or the `dnf.key` import plus the fetched `.repo` text with its nightly section toggled), `container-selinux`, the package, the unit, and the `containerd config default` probe written to `config.toml` with its optional systemd cgroup driver, one restart handler |
 | [datadog](datadog.md) | Datadog agent — the signing keys and repository, the package, `/etc/datadog-agent`, `conf.d` checks, two restart handlers |
 | [zabbix_agent](zabbix_agent.md) | Zabbix agent — the vendor keyring and repository lines with their stale-source purge, the agent packages, the rendered `zabbix_agentd.conf`, the service, one restart handler |
 | [kibana](kibana.md) | Kibana — the Elasticsearch signing key and Elastic repository (apt or yum), the `kibana` package, the service, the rendered `kibana.yml`, one restart handler |
@@ -182,6 +183,7 @@ and outputs.
 | [aws_inspector](aws_inspector.md) | [`geerlingguy.aws-inspector`](https://github.com/geerlingguy/ansible-role-aws-inspector) | Ubuntu, RedHat | 4 fresh / 3 converged (1 under `role_test_mode`) | none | no | 1 |
 | [logstash](logstash.md) | [`geerlingguy.logstash`](https://github.com/geerlingguy/ansible-role-logstash) | Ubuntu, RedHat | 3 changed / 3 converged (Ubuntu: requests+checkpoint, list `act`, tail; +1 wave per missing plugin); RedHat 4 / 4 (the control key fetch shifts each by one) | none | **yes** | 1 |
 | [github_users](github_users.md) | [`geerlingguy.github-users`](https://github.com/geerlingguy/ansible-role-github-users) | Ubuntu, RedHat, Alpine | 2 (`1` when `users` is empty, since there is nothing to fetch) | none | no | 1 |
+| [containerd](containerd.md) | [`geerlingguy.containerd`](https://github.com/geerlingguy/ansible-role-containerd) | Ubuntu, RedHat | 4 fresh / 3 converged; RedHat 6 fresh / 5 converged (the two `control` fetches stay) | none | no | 1 |
 
 ## Reading the columns
 
@@ -520,6 +522,19 @@ role: one barrier, one request wave, no checkpoint.
   report record, so the body unions the host's own name into the notified set
   (D7). Alpine is the family the upstream role never supported, and the guard
   says so.
+- **[containerd](containerd.md)** — the Docker CE repository's containerd
+  package: the `python3-debian` dependency and the deb822 source with its
+  URL-signed keyring on Ubuntu; the rpm key, the fetched `docker-ce.repo` text
+  with its `[docker-ce-nightly]` toggle and `container-selinux` on RedHat; then
+  the package, the unit, the `/etc/containerd` directory, and the
+  `containerd config default` probe whose stdout becomes `config.toml` —
+  optionally with the systemd cgroup driver switched on — through the one write
+  that notifies `restart containerd`. The probe-fed role: an `act(Shell)` barrier
+  reads the daemon's own defaults, a pure transform edits them in memory in place
+  of upstream's staging copy and two `lineinfile` tasks (D8), and folding
+  `get_url` + `ini_file` into one content-gated write fixes an idempotence defect
+  upstream actually has (D5/D6). Four waves on a fresh Ubuntu host, six on
+  RedHat, one fewer once converged on either.
 
 ## Running one
 
@@ -543,10 +558,10 @@ The inventory entry's `family` decides what happens. Each role's body opens with
 the OS guard — `if host.family != "Ubuntu": return …` — so a host on another
 family emits no requests, no barriers and no report lines at all rather than
 failing on the first `apt` call. The `family` field is a declaration the role
-trusts. Eleven roles read `fact(LinuxDistribution)` for their own reasons —
-`certbot`, `docker`, `java`, `ntp`, `php`, `php_mysql`, `php_versions`, `postgresql`,
+trusts. Twelve roles read `fact(LinuxDistribution)` for their own reasons —
+`certbot`, `containerd`, `docker`, `java`, `ntp`, `php`, `php_mysql`, `php_versions`, `postgresql`,
 `repo_epel`, `repo_remi`, `varnish` — and
-`certbot`, `docker`, `java`, `ntp`, `postgresql`, `repo_epel` and `repo_remi`
+`certbot`, `containerd`, `docker`, `java`, `ntp`, `postgresql`, `repo_epel` and `repo_remi`
 treat that read as the check
 that the machine matches the declaration, raising before any request is built
 when it does not.

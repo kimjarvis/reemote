@@ -175,6 +175,7 @@ nav:
           - certbot: roles/certbot.md
           - clamav: roles/clamav.md
           - composer: roles/composer.md
+          - containerd: roles/containerd.md
           - daemonize: roles/daemonize.md
           - datadog: roles/datadog.md
           - docker: roles/docker.md

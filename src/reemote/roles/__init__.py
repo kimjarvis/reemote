@@ -49,6 +49,7 @@ from .aws_inspector import AwsInspectorVars, aws_inspector
 from .certbot import Cert, CertbotVars, certbot
 from .clamav import ClamavVars, ConfigChange, clamav
 from .composer import ComposerVars, composer
+from .containerd import ContainerdVars, containerd
 from .daemonize import DaemonizeVars, daemonize
 from .datadog import DatadogVars, datadog
 from .docker import DockerVars, docker
@@ -109,6 +110,7 @@ __all__: list[str] = [
     "ClamavVars",
     "ComposerVars",
     "ConfigChange",
+    "ContainerdVars",
     "DaemonizeVars",
     "DatadogVars",
     "DeletedUserSpec",
@@ -178,6 +180,7 @@ __all__: list[str] = [
     "certbot",
     "clamav",
     "composer",
+    "containerd",
     "daemonize",
     "datadog",
     "docker",
