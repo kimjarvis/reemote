@@ -85,6 +85,7 @@ from .nginx import NginxVars, nginx
 from .node_exporter import NodeExporterVars, node_exporter
 from .nodejs import NodejsVars, NpmGlobalPackage, nodejs
 from .ntp import NtpVars, ntp
+from .packer import PackerVars, packer
 from .php import PhpOutputs, PhpVars, php
 from .php_mysql import PhpMySqlVars, php_mysql
 from .php_versions import PhpVersionsOutputs, PhpVersionsVars, php_versions
@@ -159,6 +160,7 @@ __all__: list[str] = [
     "NodejsVars",
     "NpmGlobalPackage",
     "NtpVars",
+    "PackerVars",
     "PhpMySqlVars",
     "PhpOutputs",
     "PhpVars",
@@ -218,6 +220,7 @@ __all__: list[str] = [
     "node_exporter",
     "nodejs",
     "ntp",
+    "packer",
     "php",
     "php_mysql",
     "php_versions",

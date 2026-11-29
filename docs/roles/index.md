@@ -79,6 +79,7 @@ and outputs.
 | [kubectl](kubectl.md) | kubectl — the checksum-pinned release binary, installed version-suffixed with the bare name symlinked beside it |
 | [helm](helm.md) | helm — the checksum-pinned release tarball extracted into a versioned staging dir and the binary copied into place, gated on a `stat` and a version probe |
 | [mailhog](mailhog.md) | MailHog — the two release binaries downloaded into `/opt/mailhog` and the started, enabled `mailhog.service` unit |
+| [packer](packer.md) | Packer — the `unzip` prerequisite and the release zip extracted straight into the bin directory behind the task's own `creates:` gate |
 | [supervisor](supervisor.md) | Supervisor — the pip-installed `supervisor` package, the `0755` log/config directories, the rendered `supervisord.conf`, the present/absent program `conf.d` files, the rendered systemd unit, and one restart handler |
 | [daemonize](daemonize.md) | daemonize — the `build-essential` toolchain, the release tarball extracted behind a `creates:` gate, and the `configure`/`make`/`make install` build gated on a `PATH` probe |
 
@@ -190,6 +191,7 @@ and outputs.
 | [ssh_chroot_jail](ssh_chroot_jail.md) | [`geerlingguy.ssh-chroot-jail`](https://github.com/geerlingguy/ansible-role-ssh-chroot-jail) | Ubuntu, RedHat | 7 fresh / 3 converged (the `mknod` and skeleton waves each drop out when their own gate is met; the `readlink` resolver runs on every pass) | none | no | 1 |
 | [dotfiles](dotfiles.md) | [`geerlingguy.dotfiles`](https://github.com/geerlingguy/ansible-role-dotfiles) | Ubuntu, RedHat | exactly 2 (both families) | none | no | 1 |
 | [haproxy](haproxy.md) | [`geerlingguy.haproxy`](https://github.com/geerlingguy/ansible-role-haproxy) | Ubuntu, RedHat | 4 fresh / 3 converged; RedHat 3 fresh / 2 converged | none | **yes** | 1 |
+| [packer](packer.md) | [`geerlingguy.packer`](https://github.com/geerlingguy/ansible-role-packer) | Ubuntu | exactly 1 (fresh, converged and dry) | none | no | 1 |
 
 ## Reading the columns
 
