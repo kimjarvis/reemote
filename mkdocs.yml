@@ -211,6 +211,7 @@ nav:
           - php_versions: roles/php_versions.md
           - php_xdebug: roles/php_xdebug.md
           - pip: roles/pip.md
+          - postfix: roles/postfix.md
           - postgresql: roles/postgresql.md
           - redis: roles/redis.md
           - repo_epel: roles/repo_epel.md

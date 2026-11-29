@@ -81,6 +81,7 @@ and outputs.
 | [helm](helm.md) | helm — the checksum-pinned release tarball extracted into a versioned staging dir and the binary copied into place, gated on a `stat` and a version probe |
 | [mailhog](mailhog.md) | MailHog — the two release binaries downloaded into `/opt/mailhog` and the started, enabled `mailhog.service` unit |
 | [packer](packer.md) | Packer — the `unzip` prerequisite and the release zip extracted straight into the bin directory behind the task's own `creates:` gate |
+| [postfix](postfix.md) | Postfix — the one `postfix` package (apt or dnf), the two `main.cf` directives with their `0644` mode companion, the started and enabled unit, and one restart handler |
 | [supervisor](supervisor.md) | Supervisor — the pip-installed `supervisor` package, the `0755` log/config directories, the rendered `supervisord.conf`, the present/absent program `conf.d` files, the rendered systemd unit, and one restart handler |
 | [daemonize](daemonize.md) | daemonize — the `build-essential` toolchain, the release tarball extracted behind a `creates:` gate, and the `configure`/`make`/`make install` build gated on a `PATH` probe |
 
@@ -194,6 +195,7 @@ and outputs.
 | [dotfiles](dotfiles.md) | [`geerlingguy.dotfiles`](https://github.com/geerlingguy/ansible-role-dotfiles) | Ubuntu, RedHat | exactly 2 (both families) | none | no | 1 |
 | [haproxy](haproxy.md) | [`geerlingguy.haproxy`](https://github.com/geerlingguy/ansible-role-haproxy) | Ubuntu, RedHat | 4 fresh / 3 converged; RedHat 3 fresh / 2 converged | none | **yes** | 1 |
 | [packer](packer.md) | [`geerlingguy.packer`](https://github.com/geerlingguy/ansible-role-packer) | Ubuntu | exactly 1 (fresh, converged and dry) | none | no | 1 |
+| [postfix](postfix.md) | [`geerlingguy.postfix`](https://github.com/geerlingguy/ansible-role-postfix) | Ubuntu, RedHat | 2 fresh / 1 converged (both families) | none | no | 1 |
 
 ## Reading the columns
 
@@ -615,6 +617,18 @@ role: one barrier, one request wave, no checkpoint.
   converged; RedHat is one shorter on both passes because it never takes the
   `/etc/default` read. The role that keeps `haproxy_template`, and so needs
   `reemote[templates]`.
+- **[postfix](postfix.md)** — the one `postfix` package (apt on Ubuntu, dnf on
+  RedHat), the two `main.cf` directives the play's `lineinfile` loop wrote, the
+  unit started and enabled, and the single `restart postfix` handler behind one
+  checkpoint. The minimal handler role: five requests, **two waves fresh and one
+  converged, identically on both families**, and no `fact` or `act` barrier at all
+  — the play read nothing between its three tasks. Each loop item becomes a
+  `files.transform` carrying the module's real last-match-wins fixpoint, with a
+  notifying `files.file` companion for the task's `mode: 0644` (D3), and the
+  append-instead-of-uncomment behavior both distros' stock `main.cf` files cause
+  is upstream's, not a porting artefact. Upstream's RedHat `inet_protocols:
+  ipv4` was a CI `set_fact` rather than a role default (D8), and Alpine appears
+  nowhere in the role, so the guard drops it.
 
 ## Running one
 

@@ -92,6 +92,7 @@ from .php_pecl import PhpPeclVars, php_pecl
 from .php_versions import PhpVersionsOutputs, PhpVersionsVars, php_versions
 from .php_xdebug import PhpXdebugVars, php_xdebug
 from .pip import PipPackage, PipVars, pip
+from .postfix import PostfixVars, postfix
 from .postgresql import PostgresqlVars, postgresql, postgresql_data
 from .redis import RedisVars, redis
 from .repo_epel import EpelVars, repo_epel
@@ -171,6 +172,7 @@ __all__: list[str] = [
     "PhpXdebugVars",
     "PipPackage",
     "PipVars",
+    "PostfixVars",
     "PostgresqlVars",
     "Program",
     "RedisVars",
@@ -229,6 +231,7 @@ __all__: list[str] = [
     "php_versions",
     "php_xdebug",
     "pip",
+    "postfix",
     "postgresql",
     "postgresql_data",
     "redis",
