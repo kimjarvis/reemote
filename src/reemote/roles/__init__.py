@@ -24,10 +24,10 @@ module is aliased (``from reemote.modules
 import postgresql as pg``). ``tests/roles/test_exports.py`` pins both facts.
 
 The template-rendering roles (``apache``, ``datadog``, ``elasticsearch``,
-``elasticsearch_curator``, ``firewall``, ``gitlab``, ``haproxy``, ``kibana``,
-``kubernetes``, ``logstash``, ``memcached``, ``minio``, ``nginx``, ``ntp``,
-``passenger``, ``postgresql``, ``redis``, ``supervisor``, ``systemd``, ``varnish``,
-``zabbix_agent``) import
+``elasticsearch_curator``, ``firewall``, ``fluentd``, ``gitlab``, ``haproxy``,
+``kibana``, ``kubernetes``, ``logstash``, ``memcached``, ``minio``, ``nginx``,
+``ntp``, ``passenger``, ``postgresql``, ``redis``, ``supervisor``, ``systemd``,
+``varnish``, ``zabbix_agent``) import
 jinja2 and PyYAML only through :mod:`reemote.roles._render`, the single import
 site for them, which needs the ``reemote[templates]`` extra (§17.4). Nothing in
 this package pulls that module in at import time, so ``import reemote.roles``
