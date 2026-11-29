@@ -182,6 +182,7 @@ nav:
           - drush: roles/drush.md
           - elasticsearch: roles/elasticsearch.md
           - firewall: roles/firewall.md
+          - fluentd: roles/fluentd.md
           - git: roles/git.md
           - github_users: roles/github_users.md
           - gitlab: roles/gitlab.md

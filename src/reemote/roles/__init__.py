@@ -56,6 +56,7 @@ from .dotfiles import DotfilesPlan, DotfilesVars, dotfiles, dotfiles_plan
 from .drush import DrushVars, drush
 from .elasticsearch import ElasticsearchVars, elasticsearch
 from .firewall import FirewallVars, ForwardedPort, firewall
+from .fluentd import FluentdVars, fluentd
 from .git import GitVars, git
 from .github_users import GithubUserSpec, GithubUsersVars, github_users
 from .gitlab import GitlabVars, gitlab
@@ -121,6 +122,7 @@ __all__: list[str] = [
     "ElasticsearchVars",
     "EpelVars",
     "FirewallVars",
+    "FluentdVars",
     "ForwardedPort",
     "GemSpec",
     "GitVars",
@@ -191,6 +193,7 @@ __all__: list[str] = [
     "drush",
     "elasticsearch",
     "firewall",
+    "fluentd",
     "git",
     "github_users",
     "gitlab",

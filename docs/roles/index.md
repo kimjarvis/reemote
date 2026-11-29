@@ -93,6 +93,7 @@ and outputs.
 | [kibana](kibana.md) | Kibana — the Elasticsearch signing key and Elastic repository (apt or yum), the `kibana` package, the service, the rendered `kibana.yml`, one restart handler |
 | [elasticsearch](elasticsearch.md) | Elasticsearch — the dependencies, the Elastic signing key and repository (apt, or the rpm keyring and `dnf.repo` on RedHat), the `elasticsearch` package, the rendered config and version-appropriate heap file, the service and port wait, one restart handler |
 | [logstash](logstash.md) | Logstash — the dependencies, the Elastic signing key and repository (apt, or the rpm keyring and `dnf.repo` on RedHat), the `logstash` package, the Debian-only adm-group user, the rendered beats/syslog/output and filter config files, the optional SSL key pair, the plugin `list`/`install` command pair, the service and one restart handler |
+| [fluentd](fluentd.md) | Fluentd — the td-agent vendor key and repository (the apt URL-signed `.sources` drop-in, or the `dnf.key`/`dnf.repo` pair behind a control-side key fetch), the `td-agent` package, the rendered `td-agent.conf`, the `fluent-gem`-gated plugin loop, the service and one restart handler |
 | [kubernetes](kubernetes.md) | Kubernetes — the pkgs.k8s.io repository and version pin (the deb822 URL-signed keyring, or the `dnf.key` and `dnf.repo` pair behind a control-side key fetch and a checkpoint-gated makecache), the node packages, `br_netfilter`/bridge-sysctl tuning, then either `kubeadm init` + a CNI apply + the join token (control plane) or the `kubelet.conf`-gated join (node) |
 | [node_exporter](node_exporter.md) | node_exporter — the release tarball unpacked and the binary moved into place, the service group and account, the rendered systemd unit, the running/enabled unit, the restart handler and the metrics-endpoint check |
 | [gitlab](gitlab.md) | GitLab CE — the dependencies and the vendor repository run through its own `script.deb.sh`/`script.rpm.sh` (apt or dnf by family), the optional version pin, the fact-gated bootstrap reconfigure, the optional self-signed certificate, the rendered `/etc/gitlab/gitlab.rb` and one command handler |
@@ -183,6 +184,7 @@ and outputs.
 | [php_mysql](php_mysql.md) | [`geerlingguy.php-mysql`](https://github.com/geerlingguy/ansible-role-php-mysql) | Ubuntu, RedHat | 3 changed / 2 converged (both families) | none | no | 1 |
 | [aws_inspector](aws_inspector.md) | [`geerlingguy.aws-inspector`](https://github.com/geerlingguy/ansible-role-aws-inspector) | Ubuntu, RedHat | 4 fresh / 3 converged (1 under `role_test_mode`) | none | no | 1 |
 | [logstash](logstash.md) | [`geerlingguy.logstash`](https://github.com/geerlingguy/ansible-role-logstash) | Ubuntu, RedHat | 3 changed / 3 converged (Ubuntu: requests+checkpoint, list `act`, tail; +1 wave per missing plugin); RedHat 4 / 4 (the control key fetch shifts each by one) | none | **yes** | 1 |
+| [fluentd](fluentd.md) | [`geerlingguy.fluentd`](https://github.com/geerlingguy/ansible-role-fluentd) | Ubuntu, RedHat | 4 fresh / 3 converged (both families; the `fluent-gem` existence gate, D13, separates the package wave from the config/plugin/service tail) | none | **yes** | 1 |
 | [github_users](github_users.md) | [`geerlingguy.github-users`](https://github.com/geerlingguy/ansible-role-github-users) | Ubuntu, RedHat, Alpine | 2 (`1` when `users` is empty, since there is nothing to fetch) | none | no | 1 |
 | [ssh_chroot_jail](ssh_chroot_jail.md) | [`geerlingguy.ssh-chroot-jail`](https://github.com/geerlingguy/ansible-role-ssh-chroot-jail) | Ubuntu, RedHat | 7 fresh / 3 converged (the `mknod` and skeleton waves each drop out when their own gate is met; the `readlink` resolver runs on every pass) | none | no | 1 |
 | [dotfiles](dotfiles.md) | [`geerlingguy.dotfiles`](https://github.com/geerlingguy/ansible-role-dotfiles) | Ubuntu, RedHat | exactly 2 (both families) | none | no | 1 |
@@ -202,9 +204,9 @@ and outputs.
   `PhpOutputs` — the PHP version and extension paths it used to carry as a copied
   constant. Every other role returns `None`, and does so on its family-guard's
   early return too.
-- **`reemote[templates]`** is needed by the eighteen roles that render configuration
+- **`reemote[templates]`** is needed by the nineteen roles that render configuration
   through Jinja2 or PyYAML — `apache`, `datadog`, `elasticsearch`, `firewall`,
-  `gitlab`, `kibana`, `kubernetes`, `logstash`,
+  `fluentd`, `gitlab`, `kibana`, `kubernetes`, `logstash`,
   `memcached`, `minio`, `nginx`, `ntp`, `postgresql`, `redis`, `supervisor`,
   `systemd`, `varnish` and
   `zabbix_agent`, the list
@@ -403,6 +405,16 @@ role: one barrier, one request wave, no checkpoint.
   metadata companion, one restart handler. The vendor-repo checkpoint-only
   role: Ubuntu's key and repository are operations with their own fact gates,
   so no barrier feeds them — the one `control` is the RedHat import.
+- **[fluentd](fluentd.md)** — the td-agent vendor key and repository (the apt
+  URL-signed `td-agent.sources` drop-in, or the `dnf.key`/`dnf.repo` pair behind a
+  leading `control(files.fetch_url)`), the `td-agent` package, the rendered
+  `/etc/td-agent/td-agent.conf` and its metadata companion, one `gem.packages`
+  request per plugin run through td-agent's bundled `fluent-gem`, the
+  started/enabled service, one restart handler. The gem-loop-gated vendor role:
+  the plugin tail sits behind a `fact(files.FileExists, fluent-gem)` barrier (D13,
+  the `ruby` role's `GEM_BIN` gate) so each `fluent-gem list` probe runs only once
+  the package has landed the binary — four waves on a fresh host, three once
+  converged, on both families.
 - **[repo_remi](repo_remi.md)** — installs Remi's RPM repository: the pinned-id
   GPG key import, then the staged release RPM install. The EPEL twin minus the
   configure stage: two `fact` barriers and a `control` fetch, no checkpoint, and
@@ -602,8 +614,8 @@ The inventory entry's `family` decides what happens. Each role's body opens with
 the OS guard — `if host.family != "Ubuntu": return …` — so a host on another
 family emits no requests, no barriers and no report lines at all rather than
 failing on the first `apt` call. The `family` field is a declaration the role
-trusts. Eleven roles read `fact(LinuxDistribution)` for their own reasons —
-`certbot`, `docker`, `java`, `ntp`, `php`, `php_mysql`, `php_versions`, `postgresql`,
+trusts. Twelve roles read `fact(LinuxDistribution)` for their own reasons —
+`certbot`, `docker`, `fluentd`, `java`, `ntp`, `php`, `php_mysql`, `php_versions`, `postgresql`,
 `repo_epel`, `repo_remi`, `varnish` — and
 `certbot`, `docker`, `java`, `ntp`, `postgresql`, `repo_epel` and `repo_remi`
 treat that read as the check
