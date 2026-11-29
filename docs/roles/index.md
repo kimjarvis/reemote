@@ -1,6 +1,6 @@
 # Roles
 
-reemote ships forty-nine configuration roles as **library code**. Each one is the
+reemote ships fifty configuration roles as **library code**. Each one is the
 migration of a published Ansible role — the same tasks, the same variables, the
 same handlers — expressed in the library's own wave/barrier model instead of a
 YAML play. A role is a factory under `reemote.roles` that takes a typed variables
@@ -31,7 +31,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The forty-nine roles group by what they configure. The [catalogue](#the-catalogue)
+The fifty roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -97,6 +97,7 @@ and outputs.
 | [node_exporter](node_exporter.md) | node_exporter — the release tarball unpacked and the binary moved into place, the service group and account, the rendered systemd unit, the running/enabled unit, the restart handler and the metrics-endpoint check |
 | [gitlab](gitlab.md) | GitLab CE — the dependencies and the vendor repository run through its own `script.deb.sh`/`script.rpm.sh` (apt or dnf by family), the optional version pin, the fact-gated bootstrap reconfigure, the optional self-signed certificate, the rendered `/etc/gitlab/gitlab.rb` and one command handler |
 | [aws_inspector](aws_inspector.md) | AWS Inspector — the vendor installer fetched control-side and run behind its own `creates:` gate, the opt-in `/etc/init.d/awsagent.env` proxy fragment with its restart handler, and the unit's running/enabled state |
+| [munin_node](munin_node.md) | Munin node — the family's package (`apt`, or `dnf` scoped with `enablerepo=epel`), the two rendered files each with its metadata companion, plugins installed from a controller-side file or a control-fetched URL, one symlink per enabled plugin, the service and one restart handler |
 
 ### Base system
 
@@ -182,6 +183,7 @@ and outputs.
 | [aws_inspector](aws_inspector.md) | [`geerlingguy.aws-inspector`](https://github.com/geerlingguy/ansible-role-aws-inspector) | Ubuntu, RedHat | 4 fresh / 3 converged (1 under `role_test_mode`) | none | no | 1 |
 | [logstash](logstash.md) | [`geerlingguy.logstash`](https://github.com/geerlingguy/ansible-role-logstash) | Ubuntu, RedHat | 3 changed / 3 converged (Ubuntu: requests+checkpoint, list `act`, tail; +1 wave per missing plugin); RedHat 4 / 4 (the control key fetch shifts each by one) | none | **yes** | 1 |
 | [github_users](github_users.md) | [`geerlingguy.github-users`](https://github.com/geerlingguy/ansible-role-github-users) | Ubuntu, RedHat, Alpine | 2 (`1` when `users` is empty, since there is nothing to fetch) | none | no | 1 |
+| [munin_node](munin_node.md) | [`geerlingguy.munin-node`](https://github.com/geerlingguy/ansible-role-munin-node) | Ubuntu, RedHat | 2 changed / 1 converged (both families) | none | **yes** | 1 |
 
 ## Reading the columns
 
@@ -198,11 +200,11 @@ and outputs.
   `PhpOutputs` — the PHP version and extension paths it used to carry as a copied
   constant. Every other role returns `None`, and does so on its family-guard's
   early return too.
-- **`reemote[templates]`** is needed by the eighteen roles that render configuration
+- **`reemote[templates]`** is needed by the nineteen roles that render configuration
   through Jinja2 or PyYAML — `apache`, `datadog`, `elasticsearch`, `firewall`,
   `gitlab`, `kibana`, `kubernetes`, `logstash`,
-  `memcached`, `minio`, `nginx`, `ntp`, `postgresql`, `redis`, `supervisor`,
-  `systemd`, `varnish` and
+  `memcached`, `minio`, `munin_node`, `nginx`, `ntp`, `postgresql`, `redis`,
+  `supervisor`, `systemd`, `varnish` and
   `zabbix_agent`, the list
   [`reemote.roles._render`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/_render.py)
   exists to carry. The others render in plain Python — `json.dumps`, an f-string, a
@@ -520,6 +522,20 @@ role: one barrier, one request wave, no checkpoint.
   report record, so the body unions the host's own name into the notified set
   (D7). Alpine is the family the upstream role never supported, and the guard
   says so.
+- **[munin_node](munin_node.md)** — the munin-node monitoring agent: the family's
+  package install (`apt`, or `dnf` carrying `enablerepo=epel` additively), the two
+  rendered files — `/etc/munin/munin-node.conf` and
+  `plugin-conf.d/zzz-ansible.conf`, the destination the task writes rather than the
+  one the README documents — each with its `files.file` metadata companion, the
+  extra plugins installed from a controller-side file or a URL fetched on the
+  controller, one symlink per enabled plugin (`if_eth0` → the packaged `if_`), the
+  started and enabled unit, and one restart handler. The loop role with no read at
+  all: upstream's three plugin loops are requests in the *same* wave as the config
+  writes — `files.link` never probes its target, so a plugin file and its symlink
+  converge in one pass — and the only barrier is the checkpoint that closes that
+  wave. Two waves on a fresh host, one once converged, on both families; the
+  package and service names are deliberately absent from the notifying set, as
+  upstream's `notify`-less tasks had them.
 
 ## Running one
 

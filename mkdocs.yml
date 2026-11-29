@@ -196,6 +196,7 @@ nav:
           - mailhog: roles/mailhog.md
           - memcached: roles/memcached.md
           - minio: roles/minio.md
+          - munin_node: roles/munin_node.md
           - nfs: roles/nfs.md
           - nginx: roles/nginx.md
           - node_exporter: roles/node_exporter.md
