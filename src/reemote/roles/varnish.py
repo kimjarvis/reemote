@@ -3,37 +3,47 @@
 
 # """The Varnish role (migrated from ``geerlingguy.varnish``).
 #
-# Installs and configures Varnish Cache on Ubuntu hosts: the packagecloud
+# Installs and configures Varnish Cache on Ubuntu and RedHat hosts: the packagecloud
 # repository dependencies, the vendor key and repository, the ``varnish``
 # package plus the optional VMOD package, the ``/etc/systemd/system`` directory,
-# the rendered sysvinit fragment ``/etc/default/varnish``, the rendered
-# ``varnish.service`` unit override, the optional default VCL, the admin secret,
-# the enabled services, and the role's ``restart varnish`` handler, with
+# the rendered sysvinit fragment (``/etc/default/varnish`` or
+# ``/etc/sysconfig/varnish``), the rendered ``varnish.service`` unit override, the
+# systemd ``varnish.params`` environment file, the optional default VCL, the admin
+# secret, the enabled services, and the role's ``restart varnish`` handler, with
 # upstream's ``reload systemd`` folded into it (D4). :func:`varnish` is the whole
 # task list and :class:`VarnishVars` is ``defaults/main.yml``, bound from the
 # inventory entry's ``varnish`` role mapping by
 # :func:`~reemote.rolevars.resolve_vars`.
 #
-# Target: hosts in the ``"Ubuntu"`` OS family. A host outside the family returns
-# before its first ``yield`` and emits no requests, no barriers and no log lines
-# at all. The role's RedHat branch and its Ubuntu 16.04 ("xenial") branches are
-# out of scope, so its ``include_vars`` OS dispatch collapses to the frozen
-# ``vars/Debian.yml`` constants below and three of its tasks -- the
-# ``varnish.params`` template and the two xenial-gated service loops -- drop out
-# of the stream.
+# Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` OS families -- the two
+# upstream ships a setup file for, ``vars/`` entry for and molecule platform for.
+# A host outside the two returns before its first ``yield`` and emits no requests,
+# no barriers and no log lines at all; there is no ``vars/Alpine.yml``, no
+# ``setup-Alpine.yml`` and no apk task anywhere in the role, so Alpine is not a
+# target. ``include_vars`` dispatch collapses to the two frozen tables below
+# (:data:`SYSVINIT_CONFIG_PATHS`, :data:`DEPENDENCY_PACKAGES` /
+# :data:`REDHAT_DEPENDENCY_PACKAGES`), and the three template ``when:`` clauses
+# stay real fact gates, read off the same ``LinuxDistribution`` the repository URL
+# already needs (D11).
 #
-# The stream is three waves on a changed host, two once converged:
+# The stream is three waves on a changed Ubuntu host, two once converged. RedHat
+# runs one wave more, for the reason given in D9.
 #
-# 0. ``fact(LinuxDistribution)`` -- ``release_meta.VERSION_CODENAME`` feeds the
-#    repository's ``Suites`` and ``release_meta``/``name`` its URL segment, so
-#    the whole request wave below is a pure function of the frozen plan.
-# 1. :func:`setup` (dependencies, repository, packages), :func:`configure` (the
-#    unit directory and the four rendered files with their metadata companions)
-#    and :func:`services` (the started/enabled loop) -- all in the role's own
-#    order, closed by ``checkpoint("configure done")``. No read sits between the
-#    three stages, so they share one wave: the driver applies each request
+# 0. ``fact(LinuxDistribution)`` -- on Ubuntu ``release_meta.VERSION_CODENAME``
+#    feeds the repository's ``Suites`` and ``release_meta``/``name`` its URL
+#    segment; on RedHat ``major`` feeds the ``el/<major>/$basearch`` base URL and
+#    every ``when:`` gate, so the whole request stream below is a pure function of
+#    the frozen plan.
+# 1. :func:`repositories` (dependencies, vendor repository), :func:`packages`
+#    (``varnish`` plus the optional VMOD package), :func:`configure` (the unit
+#    directory and the rendered files with their metadata companions) and
+#    :func:`services` (the started/enabled loop) -- all in the role's own order,
+#    closed by ``checkpoint("configure done")``. No read sits between the four
+#    stages on Ubuntu, so they share one wave: the driver applies each request
 #    before pulling the next, which is what lets the repository precede the
-#    package install inside a single wave.
+#    package install inside a single wave. On RedHat only, :func:`repositories` is
+#    closed by its own ``checkpoint("repository setup done")`` and the following
+#    wave opens with the conditional ``dnf.makecache`` that read authorizes (D9).
 # 2. :func:`~reemote.handlers.restart_handler` -- one ``Restart varnish
 #    (handler)`` request per host a notifying request changed, carrying
 #    ``daemon_reload=True`` so the state-gated ``daemon-reload`` behind
@@ -90,9 +100,38 @@
 #   the port numbers, the non-empty names, the absolute ``config_path`` and the
 #   tuple-normalized sequences all raise ``ValidationError`` (a ``ValueError``)
 #   before any host is contacted.
+# * D8: the RedHat ``yum_repository`` task sets eleven keys. :func:`dnf.repo` writes
+#   eight of them -- ``description``, ``baseurl``, ``enabled``, ``gpgcheck``,
+#   ``gpgkey``, ``repo_gpgcheck``, ``module_hotfixes`` and the role's
+#   ``varnish_packagecloud_repo_yum_repository_priority`` as ``priority`` -- under
+#   the section id its ``src`` gives the file, and leaves out ``sslverify: 1`` and
+#   ``sslcacert: /etc/pki/tls/certs/ca-bundle.crt``, which are already dnf's own
+#   behaviour. The two keys that needed issue #84 are the ones that matter:
+#   ``module_hotfixes=1`` stops EL8's modular solver from filtering the repo down
+#   to the platform package, and the ``priority=`` line rides upstream's value
+#   even though only ``dnf-plugin-priorities`` readers consult it.
+# * D9: upstream refreshes the vendor metadata with a ``command: yum -q makecache``
+#   task gated on the repository task's ``changed`` flag, because
+#   :func:`dnf.makecache` is stateless and always reports a change. A barrier can
+#   read that flag legitimately, so RedHat closes :func:`repositories` with
+#   ``checkpoint("repository setup done")`` and emits the refresh only for a host
+#   whose ``.repo`` file actually moved -- the :mod:`reemote.roles.kubernetes`
+#   precedent (its D14). Ubuntu keeps its chained ``update_cache=True`` refresh
+#   (D2) and needs no second checkpoint, so its wave count is unchanged.
+# * D10: the xenial-only service task -- the loop again with ``use: "service"``,
+#   forcing the sysvinit backend -- is **not** reproduced. reemote's
+#   ``systemd.service`` has no backend override, and the role's main loop is
+#   already one request per name for every family (D5), so a 16.04 host gets the
+#   systemd request. Its two template gates *are* honored, since they are plain
+#   file writes the distribution read already decides.
+# * D11: because the role already needs the distribution read for its repository
+#   URL, the family and release gates are **fact** gates here rather than the
+#   overridable variables the :mod:`reemote.roles.security` widening had to
+#   invent: ``major`` decides the EL7/EL8 branches, ``VERSION_CODENAME`` the xenial
+#   ones. An inventory declares a family, and this role reads the release anyway.
 # * ``set_fact: varnish_packagecloud_repo`` becomes the pure
 #   :func:`packagecloud_repo` helper, and the two ``include_vars`` OS dispatch
-#   files become :data:`SYSVINIT_CONFIG_PATH` / :data:`SYSTEMD_UNIT_DIR`.
+#   files become :data:`SYSVINIT_CONFIG_PATHS` / :data:`SYSTEMD_UNIT_DIR`.
 # """
 
 from collections.abc import Callable, Generator
@@ -105,15 +144,20 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator
 from ..core import op
 from ..handlers import changed_hosts, restart_handler
 from ..hosts import Host
-from ..modules import apt, files, systemd
+from ..modules import apt, dnf, files, systemd
 from ..modules.server import LinuxDistribution
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, checkpoint, fact
 
-# --- role constants (defaults/main.yml + vars/Debian.yml, Ubuntu path only) ---
+# --- role constants (defaults/main.yml + vars/*.yml, both shipped families) ---
+
+#: The families upstream ships for: ``tasks/setup-Debian.yml`` and
+#: ``tasks/setup-RedHat.yml``, each with its ``vars/<family>.yml``.
+TARGET_FAMILIES = ("Ubuntu", "RedHat")
 
 #: The vendor root of both derived URLs. ``varnish_apt_repo`` adds the
-#: ``/<distribution>/`` segment and the release's ``gpgkey`` does not carry it.
+#: ``/<distribution>/`` segment, ``varnish_yum_repo_baseurl`` the
+#: ``/el/<major>/$basearch`` one, and the release's ``gpgkey`` carries neither.
 PACKAGECLOUD_BASE_URL = "https://packagecloud.io/varnishcache"
 
 #: ``setup-Debian.yml``'s ``apt: name=[apt-transport-https, gnupg2]``. Kept even
@@ -121,16 +165,32 @@ PACKAGECLOUD_BASE_URL = "https://packagecloud.io/varnishcache"
 #: role's post-state (the docker precedent).
 DEPENDENCY_PACKAGES = ("apt-transport-https", "gnupg2")
 
-#: ``vars/Debian.yml``, frozen to the single Ubuntu target: the sysvinit
-#: fragment's directory and the directory the unit override is written into.
-SYSVINIT_CONFIG_PATH = "/etc/default"
+#: ``setup-RedHat.yml``'s two ``yum`` dependency tasks. The second is the one
+#: gated ``distribution_major_version | int < 8``, so it only reaches EL7 hosts.
+REDHAT_DEPENDENCY_PACKAGES = ("yum-utils",)
+EL7_DEPENDENCY_PACKAGES = ("pygpgme",)
+
+#: The ``description:`` -- the ``name=`` line -- of the RedHat ``.repo`` file.
+REPO_DESCRIPTION = "Varnish Cache packagecloud.io repository."
+
+#: ``vars/Debian.yml`` and ``vars/RedHat.yml``: the sysvinit fragment's directory
+#: per family. The systemd override directory is identical in both files, so it
+#: stays a single constant.
+SYSVINIT_CONFIG_PATHS = {"Ubuntu": "/etc/default", "RedHat": "/etc/sysconfig"}
 SYSTEMD_UNIT_DIR = "/etc/systemd/system"
 
-#: The two derived destinations the role's two always-running template tasks
-#: write to: ``{{ varnish_sysvinit_config_path }}/varnish`` and
-#: ``{{ varnish_systemd_override_path }}/varnish.service``.
-SYSVINIT_PATH = f"{SYSVINIT_CONFIG_PATH}/varnish"
+#: The destinations of the two always-derivable template tasks: the sysvinit
+#: fragment under the family's own directory and the unit override in
+#: ``{{ varnish_systemd_override_path }}``. ``varnish.params``, ``default.vcl`` and
+#: ``secret`` hang off :attr:`VarnishVars.config_path` and so are plan fields.
+SYSVINIT_PATHS = {family: f"{path}/varnish" for family, path in SYSVINIT_CONFIG_PATHS.items()}
+SYSVINIT_PATH = SYSVINIT_PATHS["Ubuntu"]
+REDHAT_SYSVINIT_PATH = SYSVINIT_PATHS["RedHat"]
 UNIT_PATH = f"{SYSTEMD_UNIT_DIR}/varnish.service"
+
+#: The file name of the ``varnish.params`` task -- ``{{ varnish_config_path }}/``
+#: plus this.
+PARAMS_FILENAME = "varnish.params"
 
 #: The unit name both the service loop and the handler act on. Upstream's
 #: ``restart varnish`` handler names it literally, whatever
@@ -142,9 +202,10 @@ SERVICE = "varnish"
 BUNDLED_VCL_TEMPLATE = "default.vcl.j2"
 
 #: The request names that queue the role's handlers (``handlers/main.yml``). The
-#: four ``template`` tasks notify; the directory, the packages, the repository
-#: and the service loop do not, so their names are deliberately absent from
-#: :func:`notifying_names`.
+#: ``template`` tasks notify; the directory, the packages, the repository,
+#: ``varnish.params`` and the service loop do not, so their names are deliberately
+#: absent from :func:`notifying_names` -- which also drops the sysvinit pair, or the
+#: unit pair, wherever the task's ``when:`` gate is closed.
 NOTIFY_SYSVINIT = "Copy Varnish configuration (sysvinit)"
 NOTIFY_SYSVINIT_ATTRS = "Set Varnish configuration attributes (sysvinit)"
 NOTIFY_UNIT = "Copy override for systemd unit"
@@ -153,6 +214,18 @@ NOTIFY_VCL = "Copy Varnish default VCL"
 NOTIFY_VCL_ATTRS = "Set Varnish default VCL attributes"
 NOTIFY_SECRET = "Copy varnish secret"
 NOTIFY_SECRET_ATTRS = "Set varnish secret attributes"
+
+#: ``tasks/main.yml``'s ``varnish.params`` pair, written on RedHat 7+ (and on
+#: xenial). Upstream gives that task no ``notify``, so neither name queues the
+#: restart even though the file is a daemon setting.
+PARAMS = "Copy Varnish configuration (systemd)"
+PARAMS_ATTRS = "Set Varnish configuration attributes (systemd)"
+
+#: The RedHat setup requests, named after their upstream tasks. None notifies.
+REDHAT_DEPS = "Ensure Varnish dependency is installed"
+REDHAT_LEGACY_DEPS = "Ensure extra Varnish dependency on older RHEL versions is installed"
+ADD_YUM_REPO = "Add Varnish packagecloud.io yum repo"
+REFRESH_YUM_CACHE = "Refresh yum metadata cache if repo changed"
 
 #: ``templates/varnish.j2``, verbatim. Rendered control-side by
 #: :func:`render_sysvinit` -- reemote has no template operation. It uses the
@@ -321,6 +394,50 @@ Restart=on-failure
 WantedBy=multi-user.target
 """
 
+#: ``templates/varnish.params.j2``, verbatim -- the systemd environment file the
+#: ``Copy Varnish configuration (systemd)`` task writes on RedHat 7+ and on xenial,
+#: where the sysvinit fragment is not written instead. Reads the same daemon
+#: variables as :data:`UNIT_TEMPLATE`, so :func:`render_params` passes the same
+#: context. Upstream's task carries no ``notify``.
+PARAMS_TEMPLATE = r"""# Varnish environment configuration description. This was derived from
+# the old style sysconfig/defaults settings
+
+# Set this to 1 to make systemd reload try to switch vcl without restart.
+RELOAD_VCL=1
+
+# Main configuration file. You probably want to change it.
+VARNISH_VCL_CONF={{ varnish_config_path }}/default.vcl
+
+# Default address and port to bind to. Blank address means all IPv4
+# and IPv6 interfaces, otherwise specify a host name, an IPv4 dotted
+# quad, or an IPv6 address in brackets.
+VARNISH_LISTEN_ADDRESS={{ varnish_listen_address }}
+VARNISH_LISTEN_PORT={{ varnish_listen_port }}
+
+# Admin interface listen address and port
+VARNISH_ADMIN_LISTEN_ADDRESS={{ varnish_admin_listen_host }}
+VARNISH_ADMIN_LISTEN_PORT={{ varnish_admin_listen_port }}
+
+# Shared secret file for admin interface
+VARNISH_SECRET_FILE={{ varnish_config_path }}/secret
+
+# Backend storage specification, see Storage Types in the varnishd(5)
+# man page for details.
+VARNISH_STORAGE="{{ varnish_storage }}"
+
+# Default TTL used when the backend does not specify one
+VARNISH_TTL=120
+
+# User and group for the varnishd worker processes
+VARNISH_USER=varnish
+VARNISH_GROUP=varnish
+
+# Other options, see the man page varnishd(1)
+{% if varnishd_extra_options %}
+DAEMON_OPTS="{{ varnishd_extra_options }}"
+{% endif %}
+"""
+
 #: ``templates/default.vcl.j2``, verbatim. Reads the ``varnish_backends`` and
 #: ``varnish_vhosts`` mappings, which the role leaves *undefined* by default --
 #: :func:`render_default_vcl` therefore omits those context keys entirely rather
@@ -439,10 +556,9 @@ class VarnishVars(BaseModel):
 
     Field names are bare -- :func:`~reemote.rolevars.resolve_vars` binds the
     inventory entry's ``varnish`` role mapping, so ``listen_port`` there sets
-    :attr:`listen_port`. Every Ubuntu-path default is carried over, including the
-    two RedHat-only variables' absence (:attr:`yum_repo_baseurl` and
-    :attr:`packagecloud_repo_yum_priority` are deliberately not modelled --
-    the yum branch is out of scope).
+    :attr:`listen_port`. Every default of ``defaults/main.yml`` is carried over,
+    repository URLs and the yum ``priority=`` value alike -- the latter needed
+    issue #84 before :func:`dnf.repo` could write the line (D8).
 
     Sequences are ``tuple``, never ``list``: the model is frozen and every value
     that reaches :func:`~reemote.core.op` must hash (design doc section 8.1).
@@ -509,7 +625,9 @@ class VarnishVars(BaseModel):
     #: ``varnish_enabled_services``: started *and* enabled (see D5).
     enabled_services: tuple[str, ...] = ("varnish",)
     #: ``varnish_apt_use_packagecloud``: when false, neither the dependencies
-    #: nor the repository are managed and the distro's own package is used.
+    #: nor the repository are managed and the distro's own package is used. The
+    #: variable is Debian-family-only upstream -- the RedHat repository is
+    #: unconditional.
     apt_use_packagecloud: bool = True
     #: ``varnish_packagecloud_repo``: ``None`` derives ``varnish<flattened>``,
     #: as the role's ``set_fact`` does.
@@ -520,6 +638,14 @@ class VarnishVars(BaseModel):
     #: The armored key URL: ``None`` derives ``<base>/<repo>/gpgkey`` -- no
     #: distribution segment, exactly as upstream's ``get_url`` builds it.
     apt_gpg_key: str | None = None
+    #: ``varnish_yum_repo_baseurl`` (the RedHat path): ``None`` derives
+    #: ``<base>/<repo>/el/<major>/$basearch`` from the read major version, as
+    #: upstream's own default does.
+    yum_repo_baseurl: str | None = None
+    #: ``varnish_packagecloud_repo_yum_repository_priority`` (the RedHat path):
+    #: the ``priority=`` line of the ``.repo`` file, which only
+    #: ``dnf-plugin-priorities`` readers consult; upstream's default is ``"1"``.
+    packagecloud_repo_yum_repository_priority: int = 1
 
     @field_validator("enabled_services", mode="before")
     @classmethod
@@ -573,6 +699,14 @@ class VarnishVars(BaseModel):
             raise ValueError("limit_nofile must be positive")
         return value
 
+    @field_validator("packagecloud_repo_yum_repository_priority")
+    @classmethod
+    def _non_negative(cls, value: int) -> int:
+        """dnf's own bound for a repository priority (D8)."""
+        if value < 0:
+            raise ValueError("packagecloud_repo_yum_repository_priority must be non-negative")
+        return value
+
     @field_validator("backends", "vhosts")
     @classmethod
     def _keys_non_empty(cls, value: dict[str, Any]) -> dict[str, Any]:
@@ -585,24 +719,33 @@ class VarnishVars(BaseModel):
 class VarnishPlan:
     """One host's resolved targets, built by :func:`varnish_plan`.
 
-    Everything except the release codename and the distribution segment is
-    decided from the resolved variables; those two arrive from the
-    ``LinuxDistribution`` barrier and the plan is frozen right after, so every
-    deploy below is a pure function of this one object. The four rendered files
-    are already ``str`` here -- the render happens once, inside the body, before
-    the wave is built.
+    Everything except the distribution read -- Ubuntu's codename and URL segment,
+    both families' major version -- is decided from the resolved variables, and the
+    plan is frozen right after, so every deploy below is a pure function of this
+    one object. Each of the three gated rendered files is ``None`` when its task's
+    ``when:`` is closed, which is what lets :func:`notifying_names` enumerate the
+    notification set from the same fields the requests are built from. The texts
+    that are wanted are already ``str`` here -- the render happens once, inside the
+    body, before the wave is built.
     """
 
+    family: str
+    major: int
     codename: str
     repo_name: str
     repo_url: str
+    yum_repo_baseurl: str
+    yum_repository_priority: int
     gpg_key_url: str
     sources_filename: str
     use_packagecloud: bool
     package_name: str
     modules_package_name: str
-    sysvinit_content: str
-    unit_content: str
+    sysvinit_path: str
+    sysvinit_content: str | None
+    unit_content: str | None
+    params_path: str
+    params_content: str | None
     vcl_content: str | None
     secret_content: str
     vcl_path: str
@@ -625,7 +768,8 @@ def distribution_codename(info: dict[str, Any]) -> str:
     Ubuntu's ``/etc/os-release`` carries ``VERSION_CODENAME`` (e.g. ``noble``);
     the fact upper-cases the os-release keys into ``release_meta``. A missing
     codename is a hard error -- the repository's ``Suites`` would be empty and
-    apt would reject the source.
+    apt would reject the source. Only the Ubuntu path calls it: RedHat's
+    ``os-release`` has no such key and its base URL needs no codename.
     """
     codename = (info.get("release_meta") or {}).get("VERSION_CODENAME")
     if not codename:
@@ -640,6 +784,28 @@ def distribution_codename(info: dict[str, Any]) -> str:
 def distribution_segment(info: dict[str, Any]) -> str:
     """``ansible_facts.distribution | lower`` -- the URL's OS segment."""
     return str(info.get("name") or "").lower() or "ubuntu"
+
+
+def distribution_major(info: dict[str, Any]) -> int:
+    """``ansible_facts.distribution_major_version | int`` from a read.
+
+    The fact reports ``major`` as the ``VERSION_ID``'s leading component, and an
+    inventory fixture may carry it as either a string or a number; every gate that
+    uses it -- the EL7/EL8 setup tasks, the three template ``when:``, Ubuntu's
+    ``>= 16`` unit clause -- compares it numerically, so the plan freezes an ``int``.
+
+    Raises:
+        ValueError: The read carries no numeric major version, which would leave
+            the base URL and every release gate undecidable.
+    """
+    text = str(info.get("major") or "").split(".")[0]
+    if not text.isdigit():
+        raise ValueError(
+            f"cannot read a numeric major version from the distribution facts "
+            f"(major={info.get('major')!r}); the Varnish role needs it for the "
+            "repository base URL and its release gates"
+        )
+    return int(text)
 
 
 def version_operands(text: Any) -> tuple[int, ...]:
@@ -731,6 +897,15 @@ def render_unit(v: VarnishVars) -> str:
     return _environment().from_string(UNIT_TEMPLATE).render(**_daemon_context(v))
 
 
+def render_params(v: VarnishVars) -> str:
+    """``templates/varnish.params.j2``, pre-rendered control-side.
+
+    The same daemon context as the unit -- the two templates read an overlapping
+    set of variables, and this one adds no gate of its own.
+    """
+    return _environment().from_string(PARAMS_TEMPLATE).render(**_daemon_context(v))
+
+
 def render_default_vcl(v: VarnishVars) -> str:
     """``templates/{{ varnish_default_vcl_template_path }}``, control-side.
 
@@ -771,49 +946,90 @@ def notifying_names(plan_fields: dict[str, Any]) -> tuple[str, ...]:
     """Every request name that queues ``restart varnish`` for one host.
 
     Enumerated from the same frozen inputs the deploys were built from, so the
-    notification set matches the requests exactly. The default VCL pair joins the
-    set only when :attr:`VarnishVars.use_default_vcl` writes the file at all --
-    the role's own ``when:``.
+    notification set matches the requests exactly: a pair joins only when its
+    template's ``when:`` is open, and the closed gate is the ``None`` content -- so
+    the sysvinit pair is absent on RedHat 7 and later, the unit pair on an EL6 host,
+    and the VCL pair only when :attr:`VarnishVars.use_default_vcl` writes the file
+    at all. The ``varnish.params`` pair is never here, because upstream notifies no
+    handler from that task.
     """
-    names = [NOTIFY_SYSVINIT, NOTIFY_SYSVINIT_ATTRS, NOTIFY_UNIT, NOTIFY_UNIT_ATTRS]
+    names: list[str] = []
+    if plan_fields["sysvinit_content"] is not None:
+        names.extend((NOTIFY_SYSVINIT, NOTIFY_SYSVINIT_ATTRS))
+    if plan_fields["unit_content"] is not None:
+        names.extend((NOTIFY_UNIT, NOTIFY_UNIT_ATTRS))
     if plan_fields["vcl_content"] is not None:
         names.extend((NOTIFY_VCL, NOTIFY_VCL_ATTRS))
     names.extend((NOTIFY_SECRET, NOTIFY_SECRET_ATTRS))
     return tuple(names)
 
 
-def varnish_plan(hv: VarnishVars, info: dict[str, Any]) -> VarnishPlan:
-    """Freeze the per-host targets from the resolved vars and the distribution.
+def varnish_plan(hv: VarnishVars, info: dict[str, Any], family: str) -> VarnishPlan:
+    """Freeze the per-host targets from the vars, the distribution and the family.
 
     Reproduces the role's variable derivations: ``varnish_packagecloud_repo``
     from ``varnish_version``, the repository URL from that repo name plus the
-    lower-cased distribution, the key URL from the repo name alone, and the three
-    Jinja2 renders plus the secret.
+    lower-cased distribution (Ubuntu) or the major version (RedHat), the key URL
+    from the repo name alone, and the four template renders plus the secret.
+    ``tasks/main.yml``'s three template ``when:`` clauses are evaluated here, off
+    the facts Ansible read them off (D11), and a closed gate is recorded as that
+    file's content being ``None``.
 
     Raises:
-        ValueError: The distribution read carries no ``VERSION_CODENAME``.
+        ValueError: The distribution read carries no ``VERSION_CODENAME`` (Ubuntu
+            only) or no numeric major version.
         ImportError: The ``reemote[templates]`` extra is missing -- the render
             happens here, inside the body, before the first request is built.
     """
-    codename = distribution_codename(info)
     repo_name = hv.packagecloud_repo or packagecloud_repo(hv.version)
-    segment = distribution_segment(info)
-    repo_url = hv.apt_repo_url or f"{PACKAGECLOUD_BASE_URL}/{repo_name}/{segment}"
     gpg_key_url = hv.apt_gpg_key or f"{PACKAGECLOUD_BASE_URL}/{repo_name}/gpgkey"
-    vcl_content = render_default_vcl(hv) if hv.use_default_vcl else None
-    fields = {"vcl_content": vcl_content}
+    if family == "RedHat":
+        # ``varnish_yum_repo_baseurl``, with ``$basearch`` left for dnf to expand;
+        # RedHat's os-release carries no codename and the deb822 fields go unused.
+        codename = ""
+        repo_url = ""
+        major = distribution_major(info)
+        yum_repo_baseurl = hv.yum_repo_baseurl or (
+            f"{PACKAGECLOUD_BASE_URL}/{repo_name}/el/{major}/$basearch"
+        )
+    else:
+        codename = distribution_codename(info)
+        segment = distribution_segment(info)
+        repo_url = hv.apt_repo_url or f"{PACKAGECLOUD_BASE_URL}/{repo_name}/{segment}"
+        major = distribution_major(info)
+        yum_repo_baseurl = ""
+
+    # The sysvinit fragment and the systemd environment file are alternatives --
+    # one or the other on every host -- while the unit override needs a systemd new
+    # enough to take an override of a packaged unit.
+    write_sysvinit = major < 7 if family == "RedHat" else codename != "xenial"
+    write_unit = major >= 7 if family == "RedHat" else major >= 16
+    write_params = major >= 7 if family == "RedHat" else codename == "xenial"
+
+    fields = {
+        "sysvinit_content": render_sysvinit(hv) if write_sysvinit else None,
+        "unit_content": render_unit(hv) if write_unit else None,
+        "vcl_content": render_default_vcl(hv) if hv.use_default_vcl else None,
+    }
     return VarnishPlan(
+        family=family,
+        major=major,
         codename=codename,
         repo_name=repo_name,
         repo_url=repo_url,
+        yum_repo_baseurl=yum_repo_baseurl,
+        yum_repository_priority=hv.packagecloud_repo_yum_repository_priority,
         gpg_key_url=gpg_key_url,
         sources_filename=f"varnishcache_{repo_name}",
         use_packagecloud=hv.apt_use_packagecloud,
         package_name=hv.package_name,
         modules_package_name=hv.modules_package_name,
-        sysvinit_content=render_sysvinit(hv),
-        unit_content=render_unit(hv),
-        vcl_content=vcl_content,
+        sysvinit_path=SYSVINIT_PATHS[family],
+        sysvinit_content=fields["sysvinit_content"],
+        unit_content=fields["unit_content"],
+        params_path=f"{hv.config_path}/{PARAMS_FILENAME}",
+        params_content=render_params(hv) if write_params else None,
+        vcl_content=fields["vcl_content"],
         secret_content=render_secret(hv),
         vcl_path=f"{hv.config_path}/default.vcl",
         secret_path=f"{hv.config_path}/secret",
@@ -825,18 +1041,53 @@ def varnish_plan(hv: VarnishVars, info: dict[str, Any]) -> VarnishPlan:
 # --- deploys -----------------------------------------------------------------
 
 
-def setup(plan: VarnishPlan) -> Deploy:
-    """``tasks/setup-Debian.yml``: dependencies, repository, packages.
+def repositories(plan: VarnishPlan) -> Deploy:
+    """The vendor repository and the packages that make it usable, per family.
 
-    The key and the repository are one ``apt.sources_file`` request whose URL
-    ``signed_by`` installs the repo-named keyring itself (D1) and whose
-    ``update_cache`` chains the index refresh onto a real change (D2) -- the
-    refresh must precede the package install, and it does, because the driver
-    applies each request before pulling the next. Both blocks are gated on
+    Ubuntu: ``tasks/setup-Debian.yml``'s dependency pair, then the key and the
+    repository as **one** ``apt.sources_file`` request whose URL ``signed_by``
+    installs the repo-named keyring itself (D1) and whose ``update_cache`` chains
+    the index refresh onto a real sources change (D2). Both blocks are gated on
     ``varnish_apt_use_packagecloud`` as the role's own ``when:`` is.
+
+    RedHat: ``setup-RedHat.yml``'s two ``yum`` dependency tasks -- the second only
+    below EL8, exactly as its ``when:`` says -- and its ``yum_repository`` as one
+    ``dnf.repo`` request, unconditional because upstream has no
+    ``varnish_yum_use_packagecloud`` equivalent. ``dnf.repo`` writes eight of the
+    task's eleven keys, the packagecloud pair ``module_hotfixes`` and
+    ``priority`` included (D8).
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
+        if plan.family == "RedHat":
+            yield op(
+                dnf.packages,
+                name=REDHAT_DEPS,
+                packages=REDHAT_DEPENDENCY_PACKAGES,
+                sudo=True,
+            )
+            if plan.major < 8:
+                yield op(
+                    dnf.packages,
+                    name=REDHAT_LEGACY_DEPS,
+                    packages=EL7_DEPENDENCY_PACKAGES,
+                    sudo=True,
+                )
+            yield op(
+                dnf.repo,
+                name=ADD_YUM_REPO,
+                src=plan.sources_filename,
+                description=REPO_DESCRIPTION,
+                baseurl=plan.yum_repo_baseurl,
+                enabled=True,
+                gpgcheck=False,
+                gpgkey=plan.gpg_key_url,
+                repo_gpgcheck=False,
+                module_hotfixes=True,
+                priority=plan.yum_repository_priority,
+                sudo=True,
+            )
+            return
         if plan.use_packagecloud:
             yield op(
                 apt.packages,
@@ -856,15 +1107,32 @@ def setup(plan: VarnishPlan) -> Deploy:
                 update_cache=True,
                 sudo=True,
             )
+
+    return deploy
+
+
+def packages(plan: VarnishPlan) -> Deploy:
+    """The two install tasks of the host's family, through its own manager.
+
+    ``varnish`` and the optional VMOD package -- the two setup files carry the same
+    pair, one ``apt``/``yum`` task each. Neither notifies: no package task in the
+    role has a ``notify``, so a reinstall changes a request without queueing the
+    restart. The refresh that made the vendor's packages resolvable is already done
+    -- chained on Ubuntu (D2), checkpoint-gated on RedHat (D9) -- and the driver
+    applies each request before pulling the next.
+    """
+
+    def deploy(host: Host) -> Generator[StageItem, Any]:
+        installer = dnf.packages if plan.family == "RedHat" else apt.packages
         yield op(
-            apt.packages,
+            installer,
             name="Ensure Varnish is installed",
             packages=(plan.package_name,),
             sudo=True,
         )
         if plan.modules_package_name:
             yield op(
-                apt.packages,
+                installer,
                 name="Ensure Varnish VMODs are installed",
                 packages=(plan.modules_package_name,),
                 sudo=True,
@@ -874,15 +1142,16 @@ def setup(plan: VarnishPlan) -> Deploy:
 
 
 def configure(plan: VarnishPlan) -> Deploy:
-    """``tasks/main.yml``'s directory and four template tasks, in the role's order.
+    """``tasks/main.yml``'s directory and template tasks, in the role's order.
 
-    Branch-free with respect to facts -- the codename it needed is already frozen
-    into the plan -- so it is one pure request stage (the kibana/redis shape).
-    Each notifying request carries a stable ``name=`` enumerated by
-    :func:`notifying_names`; each ``files.install`` is paired with the
-    ``files.file`` that converges the ``root:root 0644`` the Ansible template
-    enforces (D6). The ``varnish.params`` task is absent: its ``when:`` selects
-    xenial and RedHat 7 only, out of this migration's scope.
+    Branch-free with respect to facts -- the codename, the major version and the
+    three ``when:`` gates are already frozen into the plan -- so it is one pure
+    request stage (the kibana/redis shape). Each notifying request carries a stable
+    ``name=`` enumerated by :func:`notifying_names`; each ``files.install`` is
+    paired with the ``files.file`` that converges the ``root:root 0644`` the Ansible
+    template enforces (D6). A task whose gate closed in :func:`varnish_plan` emits
+    neither half, which is why the sysvinit pair is absent on a current RedHat host
+    and the ``varnish.params`` pair on a current Ubuntu one.
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
@@ -893,44 +1162,68 @@ def configure(plan: VarnishPlan) -> Deploy:
             mode="0755",
             sudo=True,
         )
-        yield op(
-            files.install,
-            name=NOTIFY_SYSVINIT,
-            content=plan.sysvinit_content,
-            dest=SYSVINIT_PATH,
-            user="root",
-            group="root",
-            mode="0644",
-            sudo=True,
-        )
-        yield op(
-            files.file,
-            name=NOTIFY_SYSVINIT_ATTRS,
-            path=SYSVINIT_PATH,
-            user="root",
-            group="root",
-            mode="0644",
-            sudo=True,
-        )
-        yield op(
-            files.install,
-            name=NOTIFY_UNIT,
-            content=plan.unit_content,
-            dest=UNIT_PATH,
-            user="root",
-            group="root",
-            mode="0644",
-            sudo=True,
-        )
-        yield op(
-            files.file,
-            name=NOTIFY_UNIT_ATTRS,
-            path=UNIT_PATH,
-            user="root",
-            group="root",
-            mode="0644",
-            sudo=True,
-        )
+        if plan.sysvinit_content is not None:
+            yield op(
+                files.install,
+                name=NOTIFY_SYSVINIT,
+                content=plan.sysvinit_content,
+                dest=plan.sysvinit_path,
+                user="root",
+                group="root",
+                mode="0644",
+                sudo=True,
+            )
+            yield op(
+                files.file,
+                name=NOTIFY_SYSVINIT_ATTRS,
+                path=plan.sysvinit_path,
+                user="root",
+                group="root",
+                mode="0644",
+                sudo=True,
+            )
+        if plan.unit_content is not None:
+            yield op(
+                files.install,
+                name=NOTIFY_UNIT,
+                content=plan.unit_content,
+                dest=UNIT_PATH,
+                user="root",
+                group="root",
+                mode="0644",
+                sudo=True,
+            )
+            yield op(
+                files.file,
+                name=NOTIFY_UNIT_ATTRS,
+                path=UNIT_PATH,
+                user="root",
+                group="root",
+                mode="0644",
+                sudo=True,
+            )
+        if plan.params_content is not None:
+            # No notifying name on either half: upstream's task has no ``notify``,
+            # so a params change reaches the daemon only through the loop below.
+            yield op(
+                files.install,
+                name=PARAMS,
+                content=plan.params_content,
+                dest=plan.params_path,
+                user="root",
+                group="root",
+                mode="0644",
+                sudo=True,
+            )
+            yield op(
+                files.file,
+                name=PARAMS_ATTRS,
+                path=plan.params_path,
+                user="root",
+                group="root",
+                mode="0644",
+                sudo=True,
+            )
         if plan.vcl_content is not None:
             yield op(
                 files.install,
@@ -1001,7 +1294,7 @@ def services(plan: VarnishPlan) -> Deploy:
 
 
 def varnish(v: VarsSet[VarnishVars]) -> Deploy:
-    """Install and configure Varnish on Ubuntu hosts, and run the role's handler.
+    """Install and configure Varnish on Ubuntu and RedHat hosts, and run the handler.
 
     Args:
         v: The role's resolved variables, one :class:`VarnishVars` per host
@@ -1013,8 +1306,9 @@ def varnish(v: VarsSet[VarnishVars]) -> Deploy:
         including the family guard's early return.
 
     Raises:
-        ValueError: The distribution read carries no ``VERSION_CODENAME``, or a
-            role variable is invalid. The variable errors arrive during
+        ValueError: The distribution read carries no ``VERSION_CODENAME`` (Ubuntu)
+            or no numeric major version, or a role variable is invalid. The
+            variable errors arrive during
             :func:`~reemote.rolevars.resolve_vars`, before any host is contacted.
         ImportError: The ``reemote[templates]`` extra is missing. The render
             happens inside the body, right after the distribution barrier, so the
@@ -1023,21 +1317,39 @@ def varnish(v: VarsSet[VarnishVars]) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        if host.family not in TARGET_FAMILIES:
             return
 
-        # Wave 0: the release codename for the repository's Suites and the
-        # lower-cased distribution for its URL segment. The barrier closes
-        # before the request wave is built, so every request below is a pure
-        # function of the frozen plan.
+        # Wave 0: on Ubuntu the release codename for the repository's Suites and
+        # the lower-cased distribution for its URL segment; on RedHat the major
+        # version for the ``el/<major>`` base URL and every ``when:`` gate. The
+        # barrier closes before any request is built, so the whole stream below is a
+        # pure function of the frozen plan.
         info = yield fact(LinuxDistribution)
-        plan = varnish_plan(hv, info)
+        plan = varnish_plan(hv, info, host.family)
 
-        # Wave 1: the role's whole task list, in its own order -- the vendor
-        # repository and the packages, the unit directory and the four rendered
-        # files, then the enabled services. No read sits between the stages, so
-        # they share one wave in yield order.
-        yield from setup(plan)(host)
+        # Wave 1: the vendor repository and its dependencies. On Ubuntu nothing else
+        # is needed before the next stage -- the refresh chains onto the sources
+        # change (D2) -- so the stages share one wave, in the role's own order.
+        yield from repositories(plan)(host)
+        if plan.family == "RedHat":
+            # Upstream's ``when: varnish_packagecloud_repo_addition.changed`` on the
+            # makecache task: ``dnf.makecache`` is stateless and always reports a
+            # change, so only the checkpoint's read of the wave can tell the body
+            # whether the ``.repo`` file moved (D9). The checkpoint immediately
+            # follows the stage it reports on.
+            repo_report = yield checkpoint("repository setup done")
+            if host.name in changed_hosts(repo_report, (ADD_YUM_REPO,)):
+                yield op(
+                    dnf.makecache,
+                    name=REFRESH_YUM_CACHE,
+                    repos=(plan.sources_filename,),
+                    sudo=True,
+                )
+
+        # The packages, the unit directory and the rendered files, then the enabled
+        # services -- all closed by the single checkpoint the handler reads.
+        yield from packages(plan)(host)
         yield from configure(plan)(host)
         yield from services(plan)(host)
         configure_report = yield checkpoint("configure done")
