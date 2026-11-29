@@ -82,6 +82,7 @@ from .node_exporter import NodeExporterVars, node_exporter
 from .nodejs import NodejsVars, NpmGlobalPackage, nodejs
 from .ntp import NtpVars, ntp
 from .php import PhpOutputs, PhpVars, php
+from .php_memcached import PhpMemcachedVars, php_memcached
 from .php_mysql import PhpMySqlVars, php_mysql
 from .php_versions import PhpVersionsOutputs, PhpVersionsVars, php_versions
 from .php_xdebug import PhpXdebugVars, php_xdebug
@@ -150,6 +151,7 @@ __all__: list[str] = [
     "NodejsVars",
     "NpmGlobalPackage",
     "NtpVars",
+    "PhpMemcachedVars",
     "PhpMySqlVars",
     "PhpOutputs",
     "PhpVars",
@@ -205,6 +207,7 @@ __all__: list[str] = [
     "nodejs",
     "ntp",
     "php",
+    "php_memcached",
     "php_mysql",
     "php_versions",
     "php_xdebug",
