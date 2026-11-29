@@ -16,8 +16,8 @@
 `GemPackages` reports the installed RubyGems packages as `GemPackageInfo`
 entries — the gem name exactly as `gem list` spells it plus one installed
 `version` — parsed from the `name (versions)` rows of `gem list --local`, or of
-`GEM_HOME="$(gem env user_gemhome)" GEM_PATH="$(gem env user_gemhome)" gem list
---local` when the user scope is named. It mirrors the baseline's
+the user-scope listing that pins `GEM_HOME`/`GEM_PATH` to the resolved user gem
+directory when that scope is named. It mirrors the baseline's
 `gem.GemPackages` fact but widens its reader: the baseline parses each line with
 `^([a-zA-Z0-9\-\+\_]+)\s\(([0-9\.]+)\)$`, a regex that matches only a *single*
 bare-numeric version, so a multi-version row (`json (2.6.3, 2.6.1)`), a
@@ -47,13 +47,23 @@ share.
 
 `user_install` cannot ride on the listing as a flag: `gem list` has no
 `--user-install` option (`gem install`/`uninstall`/`update` do, `gem uninstall`
-even defaults it on). The user store is therefore addressed the way gem itself
-exposes it — `gem env user_gemhome` prints "the path where gems are installed
-when --user-install is given" — pinned into both `GEM_HOME` and `GEM_PATH` so
-the listing reads exactly the tree a `--user-install` command writes. An
-explicit `gem_home`/`gem_path` override wins: it relocates the whole store, user
-flag or not, and `gem_bin` names a non-default executable (an rbenv/rvm shim),
-the `NPM_CONFIG_PREFIX`-style environment rendering npm uses.
+even defaults it on). The user store is therefore addressed by path, pinned into
+both `GEM_HOME` and `GEM_PATH` so the listing reads exactly the tree a
+`--user-install` command writes. Which path to pin is the version-dependent
+part: the machine verb `gem env user_gemhome` ("the path where gems are
+installed when --user-install is given") only exists from RubyGems 3.3 on, so a
+3.2.x gem — CentOS Stream 9 ships 3.2.33 — rejects it with exit 1 and nothing on
+stdout. Substituted verbatim, that empty answer pinned an empty `GEM_HOME`,
+which reads the *system* store: the user gem never appeared in the listing and
+every run re-installed it, silently and without an error. So the verb is asked
+first and, when it answers nothing, the directory is read out of the `USER
+INSTALLATION DIRECTORY` line every `gem env` prints — with `sed` stripping the
+label rather than a field split, so a directory carrying a space stays whole.
+The label is prose rather than an interface, which is why it is the fallback
+and never the primary read. An explicit `gem_home`/`gem_path` override wins: it
+relocates the whole store, user flag or not, and `gem_bin` names a non-default
+executable (an rbenv/rvm shim), the `NPM_CONFIG_PREFIX`-style environment
+rendering npm uses.
 
 `gem.packages` is the operation counterpart of the baseline's `gem.packages`,
 extended to the surface the Ansible `gem` module needs (issue #57). It installs,

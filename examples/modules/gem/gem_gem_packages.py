@@ -51,9 +51,11 @@ names are case-sensitive, so there is no normalization to share, unlike pip's PE
 The fact takes optional arguments this script leaves at their defaults because
 the demo host keeps one system tree: ``user_install`` reads the invoking user's
 gem directory instead (``gem list`` has no ``--user-install`` flag, so the fact
-pins ``GEM_HOME``/``GEM_PATH`` to ``gem env user_gemhome`` -- the tree a
-``--user-install`` install writes), and ``gem_home``/``gem_path``/``gem_bin``
-relocate the store or name a non-default ``gem`` (an rbenv/rvm shim). These are
+pins ``GEM_HOME``/``GEM_PATH`` to the user tree a ``--user-install`` install
+writes -- resolved through ``gem env user_gemhome``, or, on a RubyGems too old
+to know that verb (before 3.3), through the ``USER INSTALLATION DIRECTORY`` line
+of plain ``gem env``), and ``gem_home``/``gem_path``/``gem_bin`` relocate the
+store or name a non-default ``gem`` (an rbenv/rvm shim). These are
 the same arguments ``gem.packages`` passes when it reads the fact, so an
 operation and this gather always describe the same store.
 

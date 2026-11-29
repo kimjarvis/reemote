@@ -168,6 +168,16 @@ def _scope_key(
     return "user-install" if user_install else "system"
 
 
+#: The ``sed`` program that reads the user gem directory out of a plain
+#: ``gem env`` listing: everything up to and including the ``USER INSTALLATION
+#: DIRECTORY`` label's colon and its blanks is stripped, so the remainder is
+#: the path whole -- a path carrying a space survives, unlike a last-field
+#: split. Used by ``GemPackages.command`` as the fallback for a RubyGems that
+#: has no ``gem env user_gemhome`` verb (before 3.3), where the label is the
+#: only portable read of the tree ``--user-install`` writes.
+_USER_DIR_SED = r"s/^[^:]*USER INSTALLATION DIRECTORY:[[:space:]]*//p"
+
+
 # --- Facts -------------------------------------------------------------------
 
 
@@ -203,7 +213,7 @@ class GemPackages:
 
     ```bash
     gem list --local
-    GEM_HOME="$(gem env user_gemhome)" GEM_PATH="$(gem env user_gemhome)" gem list --local
+    GEM_USER_DIR="$(gem env user_gemhome 2>/dev/null)"; [ -z "$GEM_USER_DIR" ] && GEM_USER_DIR="$(gem env | sed -n 's/^[^:]*USER INSTALLATION DIRECTORY:[[:space:]]*//p')"; GEM_HOME="$GEM_USER_DIR" GEM_PATH="$GEM_USER_DIR" gem list --local
     ```
 
     **Returns:**
@@ -250,12 +260,22 @@ class GemPackages:
     # ``user_install`` cannot ride on the listing as a flag: ``gem list`` has
     # no ``--user-install`` option (``gem install``/``uninstall``/``update``
     # do, ``gem uninstall`` even defaults it on). The user store is therefore
-    # addressed the way gem itself exposes it -- ``gem env user_gemhome``
-    # prints "the path where gems are installed when --user-install is
-    # given" -- pinned into both ``GEM_HOME`` and ``GEM_PATH`` so the listing
-    # reads exactly the tree a ``--user-install`` command writes. An explicit
-    # ``gem_home``/``gem_path`` override wins: it relocates the whole store,
-    # user flag or not (``gem.packages`` refuses the ambiguous combination).
+    # addressed by path -- pinned into both ``GEM_HOME`` and ``GEM_PATH`` so
+    # the listing reads exactly the tree a ``--user-install`` command writes.
+    # Which path to pin is the version-dependent part: the machine verb
+    # ``gem env user_gemhome`` ("the path where gems are installed when
+    # --user-install is given") only exists from RubyGems 3.3 on, so a 3.2.x
+    # gem -- CentOS Stream 9 ships 3.2.33 -- rejects it with exit 1 and
+    # nothing on stdout. Substituted verbatim, that empty answer made
+    # ``GEM_HOME=`` fall back to the *system* store, the user gem never
+    # appeared in the listing and every run re-installed it. So the verb is
+    # tried first and, when it yields nothing, the path is read out of plain
+    # ``gem env``, whose ``USER INSTALLATION DIRECTORY`` label every version
+    # prints (verified live on 3.2.33 and 3.4.20). The label is prose rather
+    # than an interface, which is why it is the fallback and never the
+    # primary read. An explicit ``gem_home``/``gem_path`` override wins: it
+    # relocates the whole store, user flag or not (``gem.packages`` refuses
+    # the ambiguous combination).
 
     #: One ``gem list`` row: ``name (version[, version]...)``, the name over
     #: the characters RubyGems allows in a gem name (letters, digits and the
@@ -279,20 +299,29 @@ class GemPackages:
         """Shell listing one gem store over SSH.
 
         ``gem list --local`` prints the ``name (versions)`` rows ``parse``
-        reads. The ``user_install`` scope pins ``GEM_HOME``/``GEM_PATH`` to
-        ``gem env user_gemhome`` -- the user tree a ``--user-install``
-        install writes -- unless an explicit ``gem_home``/``gem_path``
-        override relocates the store instead. The executable and every
-        override are ``shlex``-quoted, so a path carrying a metacharacter
-        cannot break out of the argument.
+        reads. The ``user_install`` scope pins ``GEM_HOME``/``GEM_PATH`` to the
+        user tree a ``--user-install`` install writes, resolved by asking gem
+        itself: ``gem env user_gemhome`` first, and only when that verb answers
+        nothing (RubyGems before 3.3 does not know it) the ``USER INSTALLATION
+        DIRECTORY`` line of plain ``gem env`` -- the ``BINDIR`` fallback idiom
+        ``GoPackages.command`` uses. An empty ``gem env user_gemhome`` on such
+        a gem used to pin an empty ``GEM_HOME``, which silently reads the
+        system store and re-installs the user gem on every run. An explicit
+        ``gem_home``/``gem_path`` override relocates the store instead. The
+        executable and every override are ``shlex``-quoted, so a path carrying
+        a metacharacter cannot break out of the argument.
         """
         binary = shlex.quote(gem_bin)
         if user_install and gem_home is None and gem_path is None:
-            user_dir = f"$({binary} env user_gemhome)"
-            env = f'GEM_HOME="{user_dir}" GEM_PATH="{user_dir}" '
-        else:
-            env = _gem_env(gem_home, gem_path)
-        return f"{env}{binary} list --local"
+            sed = shlex.quote(_USER_DIR_SED)
+            return (
+                f'GEM_USER_DIR="$({binary} env user_gemhome 2>/dev/null)"; '
+                f'[ -z "$GEM_USER_DIR" ] && '
+                f'GEM_USER_DIR="$({binary} env | sed -n {sed})"; '
+                f'GEM_HOME="$GEM_USER_DIR" GEM_PATH="$GEM_USER_DIR" '
+                f"{binary} list --local"
+            )
+        return f"{_gem_env(gem_home, gem_path)}{binary} list --local"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[GemPackageInfo]:

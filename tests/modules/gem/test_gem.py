@@ -12,6 +12,11 @@ carrying a ``.``) and through the ``SimulatedHost`` seam, plus the
 ``user_install``/``gem_home``/``gem_path``/``gem_bin`` arguments threading the
 gem scope and the ``gather_fact`` fan-out.
 
+The user-scope pin is a command substitution, so it is additionally executed
+against a ``gem`` shim placed first on ``PATH``: what decides idempotence on a
+RubyGems that has no ``gem env user_gemhome`` verb is the value the shell
+resolves, not the spelling of the command.
+
 The ``gem.packages`` operation -- a pyinfra port reading ``GemPackages``,
 extended to the surface the Ansible ``gem`` module needs (issue #57) -- is
 exercised over its three command descriptors (``GemInstallCommand`` /
@@ -30,7 +35,9 @@ fresh-cache no-ops, and a dry run).
 ``asyncio_mode = "auto"`` lets the async tests run without decorators.
 """
 
+import os
 import shlex
+import subprocess
 
 import pytest
 
@@ -144,12 +151,17 @@ def test_gem_packages_command_is_the_local_listing():
 
 def test_gem_packages_command_pins_the_user_store():
     """``gem list`` has no ``--user-install`` flag, so the user scope is
-    addressed the way gem exposes it: ``gem env user_gemhome`` pinned into both
+    addressed by path: the resolved user gem directory pinned into both
     ``GEM_HOME`` and ``GEM_PATH``, so the listing reads exactly the tree a
-    ``--user-install`` command writes."""
+    ``--user-install`` command writes. ``gem env user_gemhome`` is asked first
+    and the ``gem env`` label read is the fallback, because the verb does not
+    exist before RubyGems 3.3."""
     assert GemPackages.command(user_install=True) == (
-        'GEM_HOME="$(gem env user_gemhome)" '
-        'GEM_PATH="$(gem env user_gemhome)" gem list --local'
+        'GEM_USER_DIR="$(gem env user_gemhome 2>/dev/null)"; '
+        '[ -z "$GEM_USER_DIR" ] && '
+        "GEM_USER_DIR=\"$(gem env | sed -n "
+        "'s/^[^:]*USER INSTALLATION DIRECTORY:[[:space:]]*//p')\"; "
+        'GEM_HOME="$GEM_USER_DIR" GEM_PATH="$GEM_USER_DIR" gem list --local'
     )
 
 
@@ -179,6 +191,133 @@ def test_gem_packages_command_quotes_a_hostile_override():
     assert GemPackages.command(gem_home=hostile) == (
         f"GEM_HOME={shlex.quote(hostile)} gem list --local"
     )
+
+
+# --- Fact: the user-store pin really resolves (shell execution) ---------------
+
+# The pin is a command *substitution*, so no string assertion can prove it
+# resolves: what decides idempotence on a real host is the value the remote
+# shell substitutes. These tests therefore run the rendered command against a
+# ``gem`` shim placed first on ``PATH``, the way the ``BINDIR`` read of
+# ``GoPackages.command`` is a shell fallback of exactly this shape. The shim
+# records the ``GEM_HOME`` the listing saw in ``PIN_FILE`` and can be told
+# whether the machine verb ``gem env user_gemhome`` exists (RubyGems 3.3+, the
+# Ubuntu demo host's 3.4.20) or is rejected with an empty stdout (CentOS
+# Stream 9's 3.2.33).
+GEM_SHIM = """\
+#!/bin/sh
+case "$*" in
+    "env user_gemhome")
+        if [ "$VERB_KNOWN" = yes ]; then
+            echo "$VERB_DIR"
+            exit 0
+        fi
+        echo "ERROR:  While executing gem ... (Gem::CommandLineError)" >&2
+        echo "    Unknown environment option [user_gemhome]" >&2
+        exit 1
+        ;;
+    "env")
+        echo "RubyGems Environment:"
+        echo "  - RUBYGEMS VERSION: 3.2.33"
+        echo "  - INSTALLATION DIRECTORY: /usr/share/gems"
+        echo "  - USER INSTALLATION DIRECTORY: $LABEL_DIR"
+        exit 0
+        ;;
+    "list --local")
+        printf '%s' "$GEM_HOME" > "$PIN_FILE"
+        echo "colorize (1.1.0)"
+        exit 0
+        ;;
+esac
+exit 0
+"""
+
+
+def _user_listing_through_shim(
+    tmp_path,
+    *,
+    verb_known: bool,
+    verb_dir: str = "",
+    label_dir: str = "/home/dev/.local/share/gem/ruby",
+    command: str | None = None,
+) -> tuple[str, str]:
+    """Run one user-scope listing command against the ``gem`` shim.
+
+    Returns the ``GEM_HOME`` the shim's ``gem list`` actually saw together with
+    its stdout, so a test can assert both that the pin resolved and that the
+    answer parses.
+    """
+    shim = tmp_path / "gem"
+    shim.write_text(GEM_SHIM, encoding="utf-8")
+    shim.chmod(0o755)
+    pin_file = tmp_path / "pin"
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "VERB_KNOWN": "yes" if verb_known else "no",
+        "VERB_DIR": verb_dir,
+        "LABEL_DIR": label_dir,
+        "PIN_FILE": str(pin_file),
+    }
+    completed = subprocess.run(
+        ["sh", "-c", command or GemPackages.command(user_install=True)],
+        env=env,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    return pin_file.read_text(encoding="utf-8"), completed.stdout
+
+
+def test_gem_packages_user_pin_falls_back_to_the_env_label(tmp_path):
+    """Regression for the RubyGems 3.2.33 shape CentOS Stream 9 ships: the
+    ``user_gemhome`` verb exits 1 with nothing on stdout, so the pin must come
+    from the ``USER INSTALLATION DIRECTORY`` line of plain ``gem env``. An
+    empty pin is not a harmless default -- ``GEM_HOME=`` reads the *system*
+    store, the user gem never appears and ``gem.packages`` re-installs it on
+    every single run."""
+    seen, stdout = _user_listing_through_shim(tmp_path, verb_known=False)
+    assert seen == "/home/dev/.local/share/gem/ruby"
+    assert GemPackages.parse(stdout.splitlines()) == [_entry("colorize", "1.1.0")]
+
+
+def test_gem_packages_user_pin_prefers_the_verb(tmp_path):
+    """Where the verb exists (RubyGems 3.3+, the Ubuntu host's 3.4.20) it is
+    the answer: the label read is a fallback, never a second opinion, so a
+    host that reports both uses the machine-readable one."""
+    seen, _stdout = _user_listing_through_shim(
+        tmp_path,
+        verb_known=True,
+        verb_dir="/home/dev/.local/share/gem/ruby/3.2.0",
+        label_dir="/wrong/store",
+    )
+    assert seen == "/home/dev/.local/share/gem/ruby/3.2.0"
+
+
+def test_gem_packages_user_pin_keeps_a_spaced_path(tmp_path):
+    """The fallback strips the label and its blanks and keeps the rest of the
+    line, so a user directory carrying a space pins whole -- a last-field
+    split would silently truncate it back to the empty-pin bug."""
+    seen, _stdout = _user_listing_through_shim(
+        tmp_path,
+        verb_known=False,
+        label_dir="/home/dev/My Gems/.local/share/gem/ruby",
+    )
+    assert seen == "/home/dev/My Gems/.local/share/gem/ruby"
+
+
+def test_gem_packages_empty_verb_pin_reads_the_system_store(tmp_path):
+    """The pre-fix render, kept as the counter-example that gives the fallback
+    its reason: asked bare, ``gem env user_gemhome`` exits 1 on 3.2.33 and the
+    substitution collapses to an empty ``GEM_HOME`` -- no error anywhere, just
+    a listing of the wrong tree."""
+    stale = (
+        'GEM_HOME="$(gem env user_gemhome 2>/dev/null)" '
+        'GEM_PATH="$(gem env user_gemhome 2>/dev/null)" gem list --local'
+    )
+    seen, _stdout = _user_listing_through_shim(tmp_path, verb_known=False, command=stale)
+    assert seen == ""
 
 
 # --- Fact: real-transport parsing (live gem shapes) ---------------------------
