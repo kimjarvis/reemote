@@ -221,3 +221,28 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Linked git worktrees of this repository. Each one is a separate checkout of a
+# role-migration or landing branch, never part of the tracked tree; without this
+# `git add -A` records them as submodule-style gitlinks.
+/wt-*/
+
+# Scratch probe dumps that gate and verification runs write to the repository
+# root. Anchored to the top level, so a .txt under docs/ or tests/ still tracks.
+# The two committed root .txt files stay tracked explicitly.
+/*.txt
+!/dist_ls.txt
+!/epl-header.txt
+
+# The same root scratch habit in the other extensions probes get saved with —
+# dot-prefixed by convention (`.solr_ref.py`, `.key_rabbitmq.asc`) plus the
+# extensionless docker-context marker. Anchored and dot-prefixed, so the tracked
+# root files (README.md, inventory.json, run_examples.py, .gitignore) stay
+# tracked and would still need `git add -f` to be staged from here.
+/.*.json
+/.*.asc
+/.*.md
+/.*.py
+/.*.diff
+/.*.out
+/h-chroot-jailq
