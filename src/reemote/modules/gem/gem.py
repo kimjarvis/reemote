@@ -22,6 +22,7 @@ import re
 import shlex
 from collections.abc import AsyncGenerator, Iterable
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from typing import Any, ClassVar, TypedDict
 
 from ...commands import Command
@@ -69,6 +70,56 @@ def _gem_split_spec(token: str) -> tuple[str, str | None]:
     if not sep or not name:
         return token, None
     return name, version
+
+
+# The glob metacharacters a pinned version may carry (``rake=13.*``, the
+# wildcard reemote's one user-facing pin spelling accepts, exactly as the
+# ``apt``/``dnf``/``pip`` pins do). None of them can appear in a version
+# ``gem list`` printed (digits, letters and the ``.``/``-``/``_``
+# punctuation), so a pin containing one is a pattern, never a literal version
+# to compare (the ``apt.packages`` helpers for #41, ``dnf.packages``' for #80
+# and ``pip.packages``/``apk.packages``' for #81, mirrored here for issue #81's
+# deferred language-manager follow-up).
+_VERSION_GLOB_CHARS = "*?["
+
+
+def _is_version_glob(pin: str) -> bool:
+    """Whether a pinned version is a glob pattern (``13.*``) rather than a
+    literal version.
+
+    Bracket classes count as glob too, so ``13.[0-9]`` is read as the pattern
+    it spells; a version gem printed carries none of the three characters.
+    """
+    return any(char in pin for char in _VERSION_GLOB_CHARS)
+
+
+def _pin_satisfied_by(pin: str, version: str) -> bool:
+    """Whether one installed ``version`` satisfies a pinned ``pin``.
+
+    A literal pin must appear verbatim (gem's original exact-match rule, the
+    ``apt.packages`` one before issue #41); a glob pin is matched with
+    :func:`fnmatch.fnmatchcase`, so ``13.*`` is satisfied by ``13.0.6``.
+    Case-sensitive on purpose, since RubyGems names and versions are. The
+    wildcard is reemote's convention only -- gem resolves the (quoted)
+    ``<pkg>:13.*`` token itself -- so the gate just has to be *sufficiently*
+    conservative, exactly as ``pip.packages``' is (issue #81).
+    """
+    if _is_version_glob(pin):
+        return fnmatchcase(version, pin)
+    return version == pin
+
+
+def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
+    """Whether any of a gem's installed ``versions`` satisfies a ``pin``.
+
+    The presence test ``gem.packages`` runs against the versions
+    ``GemPackages`` reports for a name: an installed version satisfying a
+    wildcard pin makes the request present, which is what lets ``rake=13.*``
+    converge on the second pass instead of reinstalling every run (issue #81,
+    mirroring ``apt.packages`` #41, ``dnf.packages`` #80 and ``pip.packages``
+    #81).
+    """
+    return any(_pin_satisfied_by(pin, version) for version in versions)
 
 
 def _gem_env(gem_home: str | None, gem_path: str | None) -> str:
@@ -517,13 +568,16 @@ async def packages(
     # ``gem`` module needs (issue #57).
     #
     # The ``GemPackages`` fact supplies the installed versions, so a pinned
-    # ``<pkg>=<version>`` is present only when that *exact* version is
-    # installed (the ``ensure_packages`` version match, the same rule
-    # ``apt.packages``, ``npm.packages`` and ``pip.packages`` follow), and
+    # ``<pkg>=<version>`` is present when an installed version satisfies the
+    # pin -- a literal pin verbatim, a glob pin (``rake=13.*``) matched by
+    # ``fnmatch`` (``_pin_satisfied_by_any``, issue #81, mirroring
+    # ``apt.packages`` #41, ``dnf.packages`` #80 and ``pip.packages`` #81; a
+    # wildcard pin is still a pin, so ``latest`` never upgrades it) -- and
     # ``latest`` follows pyinfra's legacy behavior: every installed, unpinned
     # gem is updated with ``gem update`` without checking whether an update
     # actually exists. Removal is version-aware like pyinfra's -- a pinned
-    # request is uninstalled only when that version is the installed one, so
+    # request is uninstalled only when an installed version satisfies it (a
+    # literal pin verbatim, a glob pin by ``fnmatch``, issue #81), so
     # ``packages=("rake=13.2",)`` against rake 13.0.6 is a no-op.
     #
     # The user-facing pin is reemote's shared ``<pkg>=<version>`` spelling,
@@ -584,7 +638,7 @@ async def packages(
             versions = versions_by_name.get(name)
             if versions is None:
                 return False
-            return version is None or version in versions
+            return version is None or _pin_satisfied_by_any(version, versions)
 
         if present:
             to_install = tuple(pkg for pkg in requested if not is_installed(pkg))

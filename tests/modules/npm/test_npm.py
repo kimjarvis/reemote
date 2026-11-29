@@ -55,9 +55,12 @@ from reemote.modules.npm.npm import (
     NpmRemoveCommand,
     NpmUpdateCommand,
     _environment_key,
+    _is_version_glob,
     _npm_env,
     _npm_package_spec,
     _npm_split_spec,
+    _pin_satisfied_by,
+    _pin_satisfied_by_any,
     _split_version,
 )
 from tests.simulated_host import SimulatedHost
@@ -529,8 +532,8 @@ async def test_npm_packages_installs_only_the_missing_pin():
 
 
 async def test_npm_packages_pin_present_only_on_exact_version():
-    """A pinned ``<pkg>=<version>`` is present only when that *exact* version
-    is installed (``ensure_packages``' rule, apt's and apk's)."""
+    """A *literal* pinned ``<pkg>=<version>`` is present only when that exact
+    version is installed (``ensure_packages``' rule, apt's and apk's)."""
     host = SimulatedHost(name="h", npm_packages={"global": {"jslint": "0.9.3"}})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [c async for c in npm.packages(ctx, packages=("jslint=0.9.3",))]
@@ -599,6 +602,172 @@ async def test_npm_packages_compares_names_verbatim():
     commands = [c async for c in npm.packages(ctx, packages=("React",))]
     assert ctx.changed
     assert commands == [NpmInstallCommand(packages=("React",))]
+
+
+# --- Operation: wildcard version pins (issue #81) --------------------------------
+
+
+async def test_npm_packages_glob_pin_matches_an_installed_version():
+    """Issue #81: ``jslint=0.9.*`` is satisfied by an installed ``0.9.3`` -- the
+    gate compares a wildcard pin with ``fnmatch``, so the request converges
+    instead of reinstalling every run."""
+    host = SimulatedHost(name="h", npm_packages={"global": {"jslint": "0.9.3"}})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in npm.packages(ctx, packages=("jslint=0.9.*",))]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_npm_packages_glob_pin_installs_when_no_version_matches():
+    """The same request on a package at another line -- or absent -- is a
+    change; the ``@0.9.*`` token needs no translation beyond the ``=``/``@``
+    swap (npm resolves the quoted range itself)."""
+    host = SimulatedHost(name="h", npm_packages={"global": {"jslint": "0.8.0"}})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in npm.packages(ctx, packages=("jslint=0.9.*",))]
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to install"
+    assert commands == [NpmInstallCommand(packages=("jslint@0.9.*",))]
+    assert commands[0].shell() == "npm install -g 'jslint@0.9.*'"
+
+    absent = SimulatedHost(name="h")
+    ctx2 = OpContext(host=absent, facts=FactCache(absent, phase="prepare"))
+    commands2 = [c async for c in npm.packages(ctx2, packages=("jslint=0.9.*",))]
+    assert commands2 == [NpmInstallCommand(packages=("jslint@0.9.*",))]
+
+
+async def test_npm_packages_literal_pin_stays_exact():
+    """Issue #81 leaves the exact-match path untouched: ``0.9`` carries no glob
+    metacharacter, so it is a literal pin that does not match the installed
+    ``0.9.3`` and installs."""
+    host = SimulatedHost(name="h", npm_packages={"global": {"jslint": "0.9.3"}})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in npm.packages(ctx, packages=("jslint=0.9",))]
+    assert ctx.changed
+    assert commands == [NpmInstallCommand(packages=("jslint@0.9",))]
+
+
+def test_npm_version_glob_pin_helpers():
+    """The pure comparison behind the gate: only ``*``, ``?`` and ``[`` mark a
+    pattern (none can occur in a version ``npm ls`` printed), the match is a
+    case-sensitive ``fnmatch`` of the whole string, and a pattern is tested
+    against every recorded version."""
+    assert _is_version_glob("0.9.*")
+    assert _is_version_glob("0.9.?")
+    assert _is_version_glob("0.[0-9].3")
+    assert not _is_version_glob("0.9.3")
+    assert not _is_version_glob("1.0.0-beta.2")
+    assert _pin_satisfied_by("0.9.*", "0.9.3")
+    assert not _pin_satisfied_by("0.9.*", "0.10.0")
+    assert _pin_satisfied_by("0.9.?", "0.9.3")
+    assert _pin_satisfied_by("0.[0-9].3", "0.9.3")
+    assert _pin_satisfied_by("0.9.3", "0.9.3")
+    assert not _pin_satisfied_by("0.9", "0.9.3")
+    assert not _pin_satisfied_by("0.9.*", "0.9")
+    assert _pin_satisfied_by_any("0.9.*", ["0.8.0", "0.9.3"])
+    assert not _pin_satisfied_by_any("0.9.*", ["0.8.0", "0.10.0"])
+    assert not _pin_satisfied_by_any("0.9.*", [])
+
+
+async def test_npm_packages_removal_matches_a_glob_pin():
+    """The removal gate shares the pin comparison, so ``jslint=0.9.*`` removes a
+    package holding a matching 0.9.x (as its ``@0.9.*`` token) and leaves one at
+    another line alone -- though npm then drops the whole name, pin included."""
+    host = SimulatedHost(name="h", npm_packages={"global": {"jslint": "0.9.3"}})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in npm.packages(
+            ctx, packages=("jslint=0.9.*",), present=False
+        )
+    ]
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to remove"
+    assert commands == [NpmRemoveCommand(packages=("jslint@0.9.*",))]
+
+    other = SimulatedHost(name="h", npm_packages={"global": {"jslint": "0.8.0"}})
+    ctx2 = OpContext(host=other, facts=FactCache(other, phase="prepare"))
+    commands2 = [
+        c
+        async for c in npm.packages(
+            ctx2, packages=("jslint=0.9.*",), present=False
+        )
+    ]
+    assert not ctx2.changed
+    assert ctx2.reason == "no packages to remove"
+    assert commands2 == []
+
+
+async def test_npm_packages_latest_skips_a_glob_pinned_name():
+    """A wildcard pin still declares a version, so the package is *pinned* and
+    never joins the ``latest`` upgrade set -- even though the presence gate now
+    matches its installed 0.9.x."""
+    host = SimulatedHost(name="h", npm_packages={"global": {"jslint": "0.9.3"}})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in npm.packages(
+            ctx, packages=("jslint=0.9.*",), latest=True
+        )
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_npm_install_seam_glob_pin_resolves_a_matching_version():
+    """Issue #81's seam: a wildcard install records the already-recorded version
+    when the pattern matches it (what real npm resolves the range to); otherwise
+    it records the pattern verbatim -- which satisfies its own pin on the next
+    pass. npm keeps one version per name, so it replaces rather than joins."""
+    host = SimulatedHost(name="h", npm_packages={"global": {"jslint": "0.9.3"}})
+    await send_command(host, NpmInstallCommand(packages=("jslint@0.9.*",)))
+    assert host.npm_packages == {"global": {"jslint": "0.9.3"}}
+    await send_command(host, NpmInstallCommand(packages=("jslint@0.8.*",)))
+    assert host.npm_packages == {"global": {"jslint": "0.8.*"}}
+
+
+async def test_npm_remove_seam_glob_pin_drops_the_name():
+    """The removal token carries the glob, but npm's uninstall drops the whole
+    package whatever selector rode with it, so the seam pops the name (the
+    operation's version-aware gate already decided the pin matched)."""
+    host = SimulatedHost(name="h", npm_packages={"global": {"jslint": "0.9.3"}})
+    await send_command(host, NpmRemoveCommand(packages=("jslint@0.9.*",)))
+    assert host.npm_packages == {"global": {}}
+
+
+async def test_npm_packages_glob_pin_end_to_end_converges():
+    """Issue #81's acceptance, end to end: a wildcard pin on a host already at a
+    matching 0.9.x is a no-op from the first pass, and on a host at another line
+    the install lands once and the next prepare converges."""
+
+    def glob_deploy(host):
+        yield op(
+            npm.packages,
+            name="Install any jslint 0.9.x",
+            packages=("jslint=0.9.*",),
+            sudo=True,
+        )
+
+    satisfied = SimulatedHost(
+        name="h", npm_packages={"global": {"jslint": "0.9.3"}}
+    )
+    _runtimes, plans = await run_prepare([satisfied], glob_deploy)
+    assert not plans["h"][0].changed
+    assert plans["h"][0].reason == "all packages present"
+
+    other = SimulatedHost(name="h", npm_packages={"global": {"jslint": "0.8.0"}})
+    runtimes2, plans2 = await run_prepare([other], glob_deploy)
+    assert plans2["h"][0].changed
+    report = await run_apply(runtimes2, plans=plans2)
+    (entry,) = report.log
+    assert entry.changed
+    assert entry.commands == (NpmInstallCommand(packages=("jslint@0.9.*",)),)
+    assert other.npm_packages == {"global": {"jslint": "0.9.*"}}
+    _runtimes, plans3 = await run_prepare([other], glob_deploy)
+    assert not plans3["h"][0].changed
+    assert plans3["h"][0].reason == "all packages present"
 
 
 # --- Operation: latest ----------------------------------------------------------

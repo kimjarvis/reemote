@@ -55,6 +55,9 @@ from reemote.modules.gem.gem import (
     _gem_env,
     _gem_package_spec,
     _gem_split_spec,
+    _is_version_glob,
+    _pin_satisfied_by,
+    _pin_satisfied_by_any,
     _scope_key,
     _split_version,
 )
@@ -449,8 +452,8 @@ async def test_gem_packages_installs_only_the_missing_pin():
 
 
 async def test_gem_packages_pin_present_only_on_exact_version():
-    """A pinned ``<pkg>=<version>`` is present only when that *exact* version
-    is installed (``ensure_packages``' rule, apt's/apk's/npm's)."""
+    """A *literal* pinned ``<pkg>=<version>`` is present only when that exact
+    version is installed (``ensure_packages``' rule, apt's/apk's/npm's)."""
     host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.1.0"]}})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [c async for c in gem.packages(ctx, packages=("rails=7.1.0",))]
@@ -469,6 +472,180 @@ async def test_gem_packages_present_when_any_installed_version_matches():
     commands = [c async for c in gem.packages(ctx, packages=("rails=7.0.0",))]
     assert not ctx.changed
     assert commands == []
+
+
+# --- Operation: wildcard version pins (issue #81) --------------------------------
+
+
+async def test_gem_packages_glob_pin_matches_an_installed_version():
+    """Issue #81: ``rails=7.1.*`` is satisfied by an installed ``7.1.0`` -- the
+    gate compares a wildcard pin with ``fnmatch``, so the request converges
+    instead of reinstalling every run."""
+    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.1.0"]}})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in gem.packages(ctx, packages=("rails=7.1.*",))]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_gem_packages_glob_pin_installs_when_no_version_matches():
+    """The same request on a gem at another line -- or absent -- is a change;
+    the ``:7.1.*`` token needs no translation beyond gem's ``:`` join (gem
+    resolves the quoted glob itself)."""
+    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.0.0"]}})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in gem.packages(ctx, packages=("rails=7.1.*",))]
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to install"
+    assert commands == [GemInstallCommand(packages=("rails:7.1.*",))]
+    assert commands[0].shell() == "gem install --no-user-install 'rails:7.1.*'"
+
+    absent = SimulatedHost(name="h")
+    ctx2 = OpContext(host=absent, facts=FactCache(absent, phase="prepare"))
+    commands2 = [c async for c in gem.packages(ctx2, packages=("rails=7.1.*",))]
+    assert commands2 == [GemInstallCommand(packages=("rails:7.1.*",))]
+
+
+async def test_gem_packages_literal_pin_stays_exact():
+    """Issue #81 leaves the exact-match path untouched: ``7.1`` carries no glob
+    metacharacter, so it is a literal pin that does not match the installed
+    ``7.1.0`` and installs."""
+    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.1.0"]}})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in gem.packages(ctx, packages=("rails=7.1",))]
+    assert ctx.changed
+    assert commands == [GemInstallCommand(packages=("rails:7.1",))]
+
+
+def test_gem_version_glob_pin_helpers():
+    """The pure comparison behind the gate: only ``*``, ``?`` and ``[`` mark a
+    pattern (none can occur in a version ``gem list`` printed), the match is a
+    case-sensitive ``fnmatch`` of the whole string, and a pattern is tested
+    against every recorded version."""
+    assert _is_version_glob("7.1.*")
+    assert _is_version_glob("7.1.?")
+    assert _is_version_glob("7.[0-9].0")
+    assert not _is_version_glob("7.1.0")
+    assert not _is_version_glob("1.1.0.beta4")
+    assert _pin_satisfied_by("7.1.*", "7.1.0")
+    assert not _pin_satisfied_by("7.1.*", "8.0.0")
+    assert _pin_satisfied_by("7.1.?", "7.1.0")
+    assert _pin_satisfied_by("7.[0-9].0", "7.1.0")
+    assert _pin_satisfied_by("7.1.0", "7.1.0")
+    assert not _pin_satisfied_by("7.1", "7.1.0")
+    assert not _pin_satisfied_by("7.1.*", "7.1")
+    assert _pin_satisfied_by_any("7.1.*", ["7.0.0", "7.1.0"])
+    assert not _pin_satisfied_by_any("7.1.*", ["7.0.0", "8.0.0"])
+    assert not _pin_satisfied_by_any("7.1.*", [])
+
+
+async def test_gem_packages_removal_matches_a_glob_pin():
+    """The removal gate shares the pin comparison, so ``rails=7.1.*`` removes a
+    gem holding a matching 7.1.x (as its own ``--version`` command) and leaves
+    one at another line alone."""
+    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.1.0"]}})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in gem.packages(
+            ctx, packages=("rails=7.1.*",), present=False
+        )
+    ]
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to remove"
+    assert commands == [GemRemoveCommand(names=("rails",), version="7.1.*")]
+
+    other = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.0.0"]}})
+    ctx2 = OpContext(host=other, facts=FactCache(other, phase="prepare"))
+    commands2 = [
+        c
+        async for c in gem.packages(
+            ctx2, packages=("rails=7.1.*",), present=False
+        )
+    ]
+    assert not ctx2.changed
+    assert ctx2.reason == "no packages to remove"
+    assert commands2 == []
+
+
+async def test_gem_packages_latest_skips_a_glob_pinned_name():
+    """A wildcard pin still declares a version, so the gem is *pinned* and never
+    joins the ``latest`` upgrade set -- even though the presence gate now matches
+    its installed 7.1.x."""
+    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.1.0"]}})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in gem.packages(
+            ctx, packages=("rails=7.1.*",), latest=True
+        )
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_gem_install_seam_glob_pin_resolves_a_matching_version():
+    """Issue #81's seam: a wildcard install records the already-recorded version
+    when the pattern matches it (what real gem resolves the requirement to) and
+    the pattern itself otherwise -- which satisfies its own pin on the next
+    pass."""
+    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.1.0"]}})
+    await send_command(host, GemInstallCommand(packages=("rails:7.1.*",)))
+    assert host.gem_packages == {"system": {"rails": ["7.1.0"]}}
+    await send_command(host, GemInstallCommand(packages=("rails:8.*",)))
+    assert host.gem_packages == {"system": {"rails": ["7.1.0", "8.*"]}}
+
+
+async def test_gem_remove_seam_glob_pin_drops_a_matching_version():
+    """A pinned removal token drops every version the pin satisfies, wildcard
+    included (issue #81) -- the same comparison the operation's gate makes."""
+    host = SimulatedHost(
+        name="h",
+        gem_packages={"system": {"rails": ["7.0.0", "7.1.0", "7.1.1"]}},
+    )
+    await send_command(host, GemRemoveCommand(names=("rails",), version="7.2.*"))
+    assert host.gem_packages == {
+        "system": {"rails": ["7.0.0", "7.1.0", "7.1.1"]}
+    }
+    await send_command(host, GemRemoveCommand(names=("rails",), version="7.1.*"))
+    assert host.gem_packages == {"system": {"rails": ["7.0.0"]}}
+
+
+async def test_gem_packages_glob_pin_end_to_end_converges():
+    """Issue #81's acceptance, end to end: a wildcard pin on a host already at a
+    matching 7.1.x is a no-op from the first pass, and on a host at another line
+    the install lands once and the next prepare converges."""
+
+    def glob_deploy(host):
+        yield op(
+            gem.packages,
+            name="Install any rails 7.1.x",
+            packages=("rails=7.1.*",),
+            sudo=True,
+        )
+
+    satisfied = SimulatedHost(
+        name="h", gem_packages={"system": {"rails": ["7.1.0"]}}
+    )
+    _runtimes, plans = await run_prepare([satisfied], glob_deploy)
+    assert not plans["h"][0].changed
+    assert plans["h"][0].reason == "all packages present"
+
+    other = SimulatedHost(
+        name="h", gem_packages={"system": {"rails": ["7.0.0"]}}
+    )
+    runtimes2, plans2 = await run_prepare([other], glob_deploy)
+    assert plans2["h"][0].changed
+    report = await run_apply(runtimes2, plans=plans2)
+    (entry,) = report.log
+    assert entry.changed
+    assert entry.commands == (GemInstallCommand(packages=("rails:7.1.*",)),)
+    assert other.gem_packages == {"system": {"rails": ["7.0.0", "7.1.*"]}}
+    _runtimes, plans3 = await run_prepare([other], glob_deploy)
+    assert not plans3["h"][0].changed
+    assert plans3["h"][0].reason == "all packages present"
 
 
 # --- Operation: latest --------------------------------------------------------

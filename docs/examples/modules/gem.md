@@ -42,9 +42,10 @@ named in a `== Skipped (when guard is_ubuntu): ... ==` line and never connected.
 The package operation: `gem.packages` installs (or with `present=False` removes)
 RubyGems packages by bare name or `<pkg>=<version>` pin, reading the
 [`GemPackages`][reemote.modules.gem.gem.GemPackages] fact (`gem list --local`) —
-a pinned request is present only when that *exact* version is one of the
-installed ones and an unpinned one when the name is installed at any version, so
-re-running is a no-op. The script installs one pinned gem (`rainbow=3.1.1`)
+a pinned request is present when one of its installed versions satisfies it —
+verbatim for a literal pin, or by `fnmatch` for a wildcard pin like
+`rainbow=3.1.*` (issue #81) — and an unpinned one when the name is installed at
+any version, so re-running is a no-op. The script installs one pinned gem (`rainbow=3.1.1`)
 beside one unpinned one (`paint`), then removes both again — a self-restoring
 cycle that leaves the host's system store as it found it — yielding each request
 twice so the second of each pair is a guaranteed no-op in the apply phase

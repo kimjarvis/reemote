@@ -31,9 +31,12 @@ to the surface the Ansible ``gem`` module needs (issue #57): it installs, update
 or removes RubyGems packages given as bare names or ``<pkg>=<version>`` pins,
 system-wide (the default) or into the invoking user's gem directory
 (``user_install=True``). The operation is idempotent on the ``GemPackages`` fact
-(``gem list --local``): a pinned request is present only when that *exact*
-version is installed and an unpinned one when the name is installed at any
-version, so re-running is a no-op. The script yields the *same* install request
+(``gem list --local``): a pinned request is present when one of its installed
+versions satisfies the pin -- verbatim for a literal one, or by ``fnmatch`` for
+a wildcard such as ``rainbow=3.1.*`` (issue #81, mirroring ``apt.packages``' #41
+and ``dnf.packages``' #80) -- and an unpinned one when the name is installed at
+any version, so re-running is a no-op. The script yields the *same* install
+request
 twice and the *same* removal request twice to show that idempotence across the
 two phases: the prepare phase plans both halves of each pair as changes (nothing
 is sent yet), while the apply phase runs the first and reports the second as a
@@ -50,11 +53,14 @@ through to the install shell translated into gem's own grammar as
 not accepted); ``paint`` is unpinned, so it is installed once and considered
 present at whatever version gem reports afterwards. Both are pure Ruby with no
 native extension, so the install is a registry fetch and a file write rather than
-a C build. Removal is version-aware: ``rainbow=3.1.1`` is uninstalled with
-``--version 3.1.1`` (``gem uninstall`` has no ``name:version`` token, so a pinned
-removal is its own command) and ``paint`` with the bare-name ``-a`` (all versions)
--- both rendered non-interactively with ``-x`` (drop executables) and ``-I``
-(ignore dependents) so an unattended deploy never stops at a prompt.
+a C build. Removal is version-aware: ``rainbow=3.1.1`` fires for an installed
+version it satisfies -- verbatim for a literal pin, by ``fnmatch`` for a wildcard
+one (issue #81, the same comparison the presence gate makes) -- and is
+uninstalled with ``--version 3.1.1`` (``gem uninstall`` has no ``name:version``
+token, so a pinned removal is its own command); ``paint`` goes with the bare-name
+``-a`` (all versions) -- both rendered non-interactively with ``-x`` (drop
+executables) and ``-I`` (ignore dependents) so an unattended deploy never stops
+at a prompt.
 
 Every request flags ``sudo=True``, because a system-wide install writes into
 gem's root-owned ``GEM_HOME`` (``/var/lib/gems`` on Ubuntu) and the driver

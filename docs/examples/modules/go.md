@@ -132,9 +132,11 @@ or non-Go binary reads `None`. Same shared fact-script flow.
 The package operation: `go.packages` installs (or with `present=False` removes)
 `go install` binaries by bare import path or `<pkg>=<version>` pin, reading the
 [`GoPackages`][reemote.modules.go.go.GoPackages] fact (the `go version -m`
-listing of the go bin directory) — a pinned request is present only when that
-*exact* version is installed and an unpinned one (or one pinned to the special
-`latest`) when the path is installed at any version, so re-running is a no-op.
+listing of the go bin directory) — a pinned request is present when an installed
+version satisfies it — verbatim for a literal pin, or by `fnmatch` for a wildcard
+pin like `staticcheck=v0.4.*` (issue #81) — and an unpinned one (or one pinned to
+the special `latest`) when the path is installed at any version, so re-running is
+a no-op.
 The script installs one pinned tool (`staticcheck=v0.4.5`) beside one unpinned
 one (`mvdan.cc/gofumpt`), then removes both again — a self-restoring cycle that
 leaves the host's go bin directory as it found it — yielding each request twice
@@ -144,7 +146,8 @@ shared with apt, dnf, apk and npm; it rides through to the install shell
 translated into go's own grammar as `staticcheck@v0.4.5`, while the unpinned
 request renders `@latest` exactly as the baseline emits it. Removal is
 name-based — a compiled binary carries no per-version state, so `rm -f` cannot
-select or spare a version: the command resolves the bin directory (`GOBIN`,
+select or spare a version (issue #81's `fnmatch` gate is presence-only, so even
+a wildcard pin requests the path): the command resolves the bin directory (`GOBIN`,
 else `$GOPATH/bin`) in the shell and drops `"$BINDIR"/<binary>`, the binary name
 stripping a trailing Semantic-Import-Versioning `/vN` segment. No request is
 elevated: both commands work on the connecting user's go tree, and `sudo` would

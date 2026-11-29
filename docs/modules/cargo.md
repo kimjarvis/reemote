@@ -70,10 +70,15 @@ configuration to compare against", never a crash mid-gather.
 `cargo.packages` is the operation counterpart of the baseline's `cargo.packages`.
 It installs, upgrades or removes `cargo install` crates given as bare crate names
 or `<pkg>=<version>` pins. Its idempotence reads `CargoPackages` once: a pinned
-request is present only when that *exact* version is installed (the
-`ensure_packages` rule `apt.packages` and `npm.packages` also follow), while an
+request is present when an installed version satisfies the pin — verbatim for a
+literal pin (the `ensure_packages` rule `apt.packages` follows), or by `fnmatch`
+for a wildcard pin like `ripgrep=14.1.*` (issue #81, mirroring the
+`apt.packages` fix for #41, the `dnf.packages` one for #80 and the
+`pip.packages`/`apk.packages` ones for #81), while an
 unpinned one — and one pinned to the special `latest` — is present when the
-crate is installed at any version. The pin spelling is reemote's one
+crate is installed at any version. Unlike apk, a wildcard pin needs no token
+translation: it rides through in the quoted `<pkg>@14.1.*` token and cargo
+resolves the glob itself, so fixing the gate alone converges. The pin spelling is reemote's one
 user-facing format, `<pkg>=<version>`, translated for the shell by
 `_cargo_package_spec` into cargo's own `<pkg>@<version>` token (npm's
 `=`-to-`@` precedent); the baseline's `@` input spelling is therefore not
@@ -95,11 +100,13 @@ upgrade candidate.
 
 Removal is version-aware, the baseline verbatim and deliberately unlike go's
 name-based one: cargo tracks its global installs, so a bare name removes the
-crate when it is installed at any version while a pin fires only for that
-*exact* installed version — the baseline's own `remove_packages` fixture leaves
-a `git@1.1` request untouched while git sits at 1.0 — and each token keeps its
-pin in the command (`cargo uninstall react test@1.1 ansible`), cargo selecting
-the version through its package-ID spec. Exact duplicate tokens collapse to
+crate when it is installed at any version while a pin fires for an installed
+version it satisfies — verbatim for a literal pin, by `fnmatch` for a wildcard
+one (issue #81, the same comparison the presence gate makes) — the baseline's
+own `remove_packages` fixture leaves a `git@1.1` request untouched while git
+sits at 1.0 — and each token keeps its pin in the command (`cargo uninstall
+react test@1.1 ansible`), cargo selecting the version through its package-ID
+spec. Exact duplicate tokens collapse to
 one, in request order, keeping the request sequence deterministic.
 
 Both commands act on the connecting user's cargo tree, so the operation runs

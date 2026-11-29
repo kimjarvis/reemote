@@ -30,9 +30,12 @@ it there to target your machines.
 installs, upgrades or removes the ``cargo install`` crates on a host, given as
 bare crate names or ``<pkg>=<version>`` pins. The operation is idempotent on
 the ``CargoPackages`` fact (the ``cargo install --list`` header rows): a
-pinned request is present only when that *exact* version is installed, while an
-unpinned one -- and one pinned to the special ``latest`` -- is present when the
-crate is installed at any version, so re-running is a no-op. The script yields
+pinned request is present when an installed version satisfies the pin --
+verbatim for a literal one, or by ``fnmatch`` for a wildcard such as
+``ripgrep=14.1.*`` (issue #81, mirroring ``apt.packages``' #41 and
+``dnf.packages``' #80) -- while an unpinned one -- and one pinned to the
+special ``latest`` -- is present when the crate is installed at any version, so
+re-running is a no-op. The script yields
 the *same* install request twice and the *same* removal request twice to show
 that idempotence across the two phases: the prepare phase plans both halves of
 each pair as changes (nothing is sent yet), while the apply phase runs the first
@@ -53,10 +56,12 @@ version to name (deliberately unlike go, whose shell demands ``@latest``).
 
 Removal is version-aware, the baseline verbatim and deliberately unlike go's
 name-based one: cargo tracks its global installs, so a bare name removes the
-crate at any version while a pin fires only for that *exact* installed version,
-and each token keeps its pin in the command -- the unpinned ``ripgrep`` leaves
-nothing behind and ``cargo-edit=0.11.6`` uninstalls as ``cargo-edit@0.11.6``,
-cargo selecting the version through its own package-ID spec.
+crate at any version while a pin fires for an installed version it satisfies --
+verbatim for a literal pin, by ``fnmatch`` for a wildcard one (issue #81, the
+same comparison the presence gate makes) -- and each token keeps its pin in the
+command -- the unpinned ``ripgrep`` leaves nothing behind and
+``cargo-edit=0.11.6`` uninstalls as ``cargo-edit@0.11.6``, cargo selecting the
+version through its own package-ID spec.
 
 No request flags ``sudo``: ``cargo install`` and ``cargo uninstall`` both act
 on the *connecting user's* ``~/.cargo`` tree, and elevating them would install

@@ -42,9 +42,10 @@ has no `when` parameter of its own — so the other demo hosts are named in a
 The package operation: `npm.packages` installs (or with `present=False`
 removes) Node.js packages by bare name or `<pkg>=<version>` pin, reading the
 [`NpmPackages`][reemote.modules.npm.npm.NpmPackages] fact
-(`npm ls -g --depth=0 --json`) — a pinned request is present only when that
-*exact* version is listed and an unpinned one when the name is installed at any
-version, so re-running is a no-op. The script installs one pinned package
+(`npm ls -g --depth=0 --json`) — a pinned request is present when an installed
+version satisfies it — verbatim for a literal pin, or by `fnmatch` for a
+wildcard pin like `minimist=1.2.*` (issue #81) — and an unpinned one when the
+name is installed at any version, so re-running is a no-op. The script installs one pinned package
 (`minimist=1.2.8`) beside one unpinned one (`ms`), then removes both again — a
 self-restoring cycle that leaves the host's global tree as it found it —
 yielding each request twice so the second of each pair is a guaranteed no-op in

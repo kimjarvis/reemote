@@ -59,16 +59,22 @@ the `NPM_CONFIG_PREFIX`-style environment rendering npm uses.
 extended to the surface the Ansible `gem` module needs (issue #57). It installs,
 updates or removes gems given as bare names or `<pkg>=<version>` pins,
 system-wide or into the invoking user's gem directory. Its idempotence reads
-`GemPackages` once, so a pinned gem is present only when that *exact* version is
-one of the installed ones (the `ensure_packages` rule `apt.packages`,
-`apk.packages`, `npm.packages` and `pip.packages` also follow) and an unpinned
-one when the name is installed at any version. `latest=True` follows the
+`GemPackages` once, so a pinned gem is present when one of its installed
+versions satisfies the pin — verbatim for a literal pin (the `ensure_packages`
+rule `apt.packages` and `pip.packages` follow), or by `fnmatch` for a wildcard
+pin like `rake=13.*` (issue #81, mirroring the `apt.packages` fix for #41, the
+`dnf.packages` one for #80 and the `pip.packages`/`apk.packages` ones for #81) —
+and an unpinned one when the name is installed at any version. Unlike apk, a
+wildcard needs no token translation: it rides through in the quoted `rake:13.*`
+token and gem resolves the glob itself. `latest=True` follows the
 baseline's legacy behavior and updates every installed, unpinned gem with
 `gem update` (gem's own verb) without checking that an update exists; a pinned
 request is never an upgrade candidate. Removal is version-aware like the
-baseline — a pinned request is uninstalled only when that version is installed,
-so `packages=("rake=13.2",)` against rake 13.0.6 is a no-op — and a bare name
-removes *all* versions of that name, so it subsumes a pin on the same name.
+baseline — a pinned request is uninstalled when an installed version satisfies
+it, verbatim for a literal pin or by `fnmatch` for a wildcard one (issue #81,
+the same comparison the presence gate makes), so `packages=("rake=13.2",)`
+against rake 13.0.6 is a no-op — and a bare name removes *all* versions of that
+name, so it subsumes a pin on the same name.
 
 The pin spelling is reemote's one user-facing format, `<pkg>=<version>`, shared
 with apt/dnf/apk/npm and translated for the shell by `_gem_package_spec` into

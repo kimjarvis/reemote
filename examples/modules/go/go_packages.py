@@ -30,9 +30,12 @@ it there to target your machines.
 upgrades or removes the ``go install`` binaries on a host, given as bare import
 paths or ``<pkg>=<version>`` pins. The operation is idempotent on the
 ``GoPackages`` fact (the ``go version -m`` listing of the go bin directory): a
-pinned request is present only when that *exact* version is installed, while an
-unpinned one -- and one pinned to the special ``latest`` -- is present when the
-path is installed at any version, so re-running is a no-op. The script yields
+pinned request is present when an installed version satisfies the pin --
+verbatim for a literal one, or by ``fnmatch`` for a wildcard such as
+``staticcheck=v0.4.*`` (issue #81, mirroring ``apt.packages``' #41 and
+``dnf.packages``' #80) -- while an unpinned one -- and one pinned to the special
+``latest`` -- is present when the path is installed at any version, so
+re-running is a no-op. The script yields
 the *same* install request twice and the *same* removal request twice to show
 that idempotence across the two phases: the prepare phase plans both halves of
 each pair as changes (nothing is sent yet), while the apply phase runs the first
@@ -53,11 +56,12 @@ install shell translated into go's own grammar as ``staticcheck@v0.4.5``
 
 Removal is name-based, the baseline verbatim and deliberately unlike the
 version-aware removal of ``apt``/``gem``: a compiled binary carries no
-per-version state, so ``rm -f`` cannot select or spare a version. The removal
-command resolves the bin directory in the shell (``GOBIN``, else
-``$GOPATH/bin`` -- the fact's own guard) and drops ``"$BINDIR"/<binary>`` for
-each path, where the binary name strips a trailing Semantic-Import-Versioning
-``/vN`` segment.
+per-version state, so ``rm -f`` cannot select or spare a version, and issue
+#81's ``fnmatch`` gate is presence-only -- a wildcard pin requests the path on
+removal exactly as a literal one does. The removal command resolves the bin
+directory in the shell (``GOBIN``, else ``$GOPATH/bin`` -- the fact's own guard)
+and drops ``"$BINDIR"/<binary>`` for each path, where the binary name strips a
+trailing Semantic-Import-Versioning ``/vN`` segment.
 
 No request flags ``sudo``: ``go install`` and the removal both act on the
 *connecting user's* go tree, and elevating them would install into root's

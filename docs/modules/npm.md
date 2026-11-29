@@ -58,20 +58,27 @@ the registry.
 extended to the surface the Ansible `npm` module needs. It installs, upgrades
 or removes packages given as bare names or `<pkg>=<version>` pins, globally or
 inside one project directory, and can apply a `package.json` manifest. Its
-idempotence reads `NpmPackages` once, so a pinned package is present only when
-that *exact* version is installed (the `ensure_packages` rule `apt.packages`,
-`apk.packages` and `pip.packages` also follow) and an unpinned one when the
-name is installed at any version; no other semver range (`^1.2.0`, `~1.2`,
-`>=17`) is interpreted — reemote carries no semver dependency — and such a
-token degrades to whatever the `=` parser reads out of it. `latest=True`
+idempotence reads `NpmPackages` once, so a pinned package is present when an
+installed version satisfies the pin — verbatim for a literal pin (the
+`ensure_packages` rule `apt.packages` and `pip.packages` follow), or by `fnmatch`
+for a wildcard pin like `react=18.2.*` (issue #81, mirroring the `apt.packages`
+fix for #41, the `dnf.packages` one for #80 and the `pip.packages`/`apk.packages`
+ones for #81) — and an unpinned one when the name is installed at any version.
+Only the shell-glob characters `*`, `?` and `[` mark a wildcard; npm's own semver
+ranges (`^1.2.0`, `~1.2`, `>=17`) are still not interpreted — reemote carries no
+semver dependency — and such a token degrades to whatever the `=` parser reads
+out of it. As with the other language managers no token translation is needed:
+the `<pkg>@18.2.*` query rides shell-quoted and npm resolves the glob itself. `latest=True`
 follows the baseline's legacy behavior and updates every installed, unpinned
 package with `npm update` (npm's own verb, not pip's `install --upgrade`, and
 the one that respects a manifest's ranges) without checking that an update
 exists; a pinned request is never an upgrade candidate. Removal is
-version-aware like the baseline — a pinned request is uninstalled only when
-that version is the installed one, so `packages=("git=1.1",)` against git 1.0
-is a no-op — and contributes one token per package *name*, since npm drops the
-whole package whatever selector rode with it.
+version-aware like the baseline — a pinned request is uninstalled when an
+installed version satisfies it, verbatim for a literal pin or by `fnmatch` for a
+wildcard one (issue #81, the same comparison the presence gate makes), so
+`packages=("git=1.1",)` against git 1.0 is a no-op — and contributes one token
+per package *name*, since npm drops the whole package whatever selector rode
+with it.
 
 The pin spelling is reemote's one user-facing format, `<pkg>=<version>`, shared
 with apt/dnf/apk and translated for the shell by `_npm_package_spec` into

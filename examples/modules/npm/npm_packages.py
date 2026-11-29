@@ -31,9 +31,12 @@ upgrades or removes Node.js packages given as bare names or ``<pkg>=<version>``
 pins, globally (the default, npm's ``-g``) or inside one project directory, and
 can apply a ``package.json`` manifest. The operation is idempotent on the
 ``NpmPackages`` fact (``npm ls -g --depth=0 --json``): a pinned request is
-present only when that *exact* version is installed and an unpinned one when the
-name is installed at any version, so re-running is a no-op. The script yields
-the *same* install request twice and the *same* removal request twice to show
+present when an installed version satisfies the pin -- verbatim for a literal
+one, or by ``fnmatch`` for a wildcard such as ``minimist=1.2.*`` (issue #81,
+mirroring ``apt.packages``' #41 and ``dnf.packages``' #80) -- and an unpinned
+one when the name is installed at any version, so re-running is a no-op. The
+script yields the *same* install request twice and the *same* removal request
+twice to show
 that idempotence across the two phases: the prepare phase plans both halves of
 each pair as changes (nothing is sent yet), while the apply phase runs the
 first and reports the second as a no-op, because the fresh per-step fact cache
@@ -50,8 +53,10 @@ the shell translated into npm's own grammar as ``minimist@1.2.8`` (pyinfra's
 unpinned, so it is installed once and considered present at whatever version npm
 reports afterwards. Removal feeds npm the tokens verbatim -- ``npm uninstall -g
 minimist@1.2.8 ms`` -- because, unlike ``pip uninstall``, npm accepts a versioned
-token. Both are pure JavaScript with no lifecycle scripts, so the install is a
-registry fetch and a file write rather than a native build.
+token; the pin is matched version-aware (verbatim for a literal pin, by
+``fnmatch`` for a wildcard one, issue #81), though the command drops the whole
+package by name. Both are pure JavaScript with no lifecycle scripts, so the
+install is a registry fetch and a file write rather than a native build.
 
 Every request flags ``sudo=True``, because a global install writes into npm's
 prefix -- ``/usr/local/lib/node_modules``, root-owned on Ubuntu -- and the

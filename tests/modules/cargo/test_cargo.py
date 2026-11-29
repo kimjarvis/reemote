@@ -56,6 +56,9 @@ from reemote.modules.cargo.cargo import (
     CargoRemoveCommand,
     _cargo_package_spec,
     _cargo_split_spec,
+    _is_version_glob,
+    _pin_satisfied_by,
+    _pin_satisfied_by_any,
     _split_version,
 )
 from tests.simulated_host import SimulatedHost
@@ -479,7 +482,7 @@ async def test_cargo_packages_latest_pin_counts_as_unpinned():
 
 
 async def test_cargo_packages_pin_present_only_on_exact_version():
-    """A pinned ``<pkg>=<version>`` is present only when that *exact*
+    """A *literal* pinned ``<pkg>=<version>`` is present only when that exact
     version is installed (the ``ensure_packages`` rule apt/npm/gem follow);
     the other pin installs as its own token, with ``--force`` because it
     moves the crate already installed at 14.1.0 onto another binary."""
@@ -496,6 +499,188 @@ async def test_cargo_packages_pin_present_only_on_exact_version():
     assert commands == [
         CargoInstallCommand(packages=("ripgrep@15.0.0",), force=True)
     ]
+
+
+# --- Operation: wildcard version pins (issue #81) --------------------------------
+
+
+async def test_cargo_packages_glob_pin_matches_an_installed_version():
+    """Issue #81: ``ripgrep=14.1.*`` is satisfied by an installed ``14.1.0`` --
+    the gate compares a wildcard pin with ``fnmatch``, so the request converges
+    instead of reinstalling every run."""
+    host = SimulatedHost(name="h", cargo_packages={"ripgrep": ["14.1.0"]})
+    ctx = _ctx(host)
+    commands = [
+        c async for c in cargo.packages(ctx, packages=("ripgrep=14.1.*",))
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_cargo_packages_glob_pin_installs_when_no_version_matches():
+    """The same request on a crate at another line -- or absent -- is a change;
+    the ``@14.1.*`` token needs no translation (cargo resolves the quoted glob
+    itself), and ``--force`` only rides when the name is already installed."""
+    host = SimulatedHost(name="h", cargo_packages={"ripgrep": ["13.0.0"]})
+    ctx = _ctx(host)
+    commands = [
+        c async for c in cargo.packages(ctx, packages=("ripgrep=14.1.*",))
+    ]
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to install"
+    assert commands == [
+        CargoInstallCommand(packages=("ripgrep@14.1.*",), force=True)
+    ]
+    assert commands[0].shell() == "cargo install --force 'ripgrep@14.1.*'"
+
+    absent = SimulatedHost(name="h")
+    ctx2 = _ctx(absent)
+    commands2 = [
+        c async for c in cargo.packages(ctx2, packages=("ripgrep=14.1.*",))
+    ]
+    assert commands2 == [CargoInstallCommand(packages=("ripgrep@14.1.*",))]
+
+
+async def test_cargo_packages_literal_pin_stays_exact():
+    """Issue #81 leaves the exact-match path untouched: ``14.1`` carries no glob
+    metacharacter, so it is a literal pin that does not match the installed
+    ``14.1.0`` and installs."""
+    host = SimulatedHost(name="h", cargo_packages={"ripgrep": ["14.1.0"]})
+    ctx = _ctx(host)
+    commands = [
+        c async for c in cargo.packages(ctx, packages=("ripgrep=14.1",))
+    ]
+    assert ctx.changed
+    assert commands == [
+        CargoInstallCommand(packages=("ripgrep@14.1",), force=True)
+    ]
+
+
+def test_cargo_version_glob_pin_helpers():
+    """The pure comparison behind the gate: only ``*``, ``?`` and ``[`` mark a
+    pattern (none can occur in a version ``cargo install --list`` printed), the
+    match is a case-sensitive ``fnmatch`` of the whole string, and a pattern is
+    tested against every recorded version."""
+    assert _is_version_glob("14.1.*")
+    assert _is_version_glob("14.1.?")
+    assert _is_version_glob("14.[0-9].0")
+    assert not _is_version_glob("14.1.0")
+    assert not _is_version_glob("1.0.0-beta.2")
+    assert _pin_satisfied_by("14.1.*", "14.1.0")
+    assert not _pin_satisfied_by("14.1.*", "15.0.0")
+    assert _pin_satisfied_by("14.1.?", "14.1.0")
+    assert _pin_satisfied_by("1.0.0-[0-9]", "1.0.0-1")
+    assert _pin_satisfied_by("14.1.0", "14.1.0")
+    assert not _pin_satisfied_by("14.1", "14.1.0")
+    assert not _pin_satisfied_by("14.1.*", "14.1")
+    assert _pin_satisfied_by_any("14.1.*", ["13.0.0", "14.1.0"])
+    assert not _pin_satisfied_by_any("14.1.*", ["13.0.0", "15.0.0"])
+    assert not _pin_satisfied_by_any("14.1.*", [])
+
+
+async def test_cargo_packages_removal_matches_a_glob_pin():
+    """The removal gate shares the pin comparison, so ``ripgrep=14.1.*``
+    removes a crate holding a matching 14.1.x (fed to cargo as the ``@14.1.*``
+    token) and leaves one at another line alone."""
+    host = SimulatedHost(name="h", cargo_packages={"ripgrep": ["14.1.0"]})
+    ctx = _ctx(host)
+    commands = [
+        c
+        async for c in cargo.packages(
+            ctx, packages=("ripgrep=14.1.*",), present=False
+        )
+    ]
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to remove"
+    assert commands == [CargoRemoveCommand(packages=("ripgrep@14.1.*",))]
+
+    other = SimulatedHost(name="h", cargo_packages={"ripgrep": ["13.0.0"]})
+    ctx2 = _ctx(other)
+    commands2 = [
+        c
+        async for c in cargo.packages(
+            ctx2, packages=("ripgrep=14.1.*",), present=False
+        )
+    ]
+    assert not ctx2.changed
+    assert ctx2.reason == "no packages to remove"
+    assert commands2 == []
+
+
+async def test_cargo_packages_latest_skips_a_glob_pinned_name():
+    """A wildcard pin still declares a version, so the crate is *pinned* and
+    never joins the ``latest`` upgrade set -- even though the presence gate now
+    matches its installed 14.1.x."""
+    host = SimulatedHost(name="h", cargo_packages={"ripgrep": ["14.1.0"]})
+    ctx = _ctx(host)
+    commands = [
+        c
+        async for c in cargo.packages(
+            ctx, packages=("ripgrep=14.1.*",), latest=True
+        )
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_cargo_install_seam_glob_pin_resolves_a_matching_version():
+    """Issue #81's seam: a wildcard install records the already-recorded version
+    when the pattern matches it (what real cargo resolves the glob to) and the
+    pattern itself otherwise -- which satisfies its own pin on the next pass."""
+    host = SimulatedHost(name="h", cargo_packages={"ripgrep": ["14.1.0"]})
+    await send_command(host, CargoInstallCommand(packages=("ripgrep@14.1.*",)))
+    assert host.cargo_packages == {"ripgrep": ["14.1.0"]}
+    await send_command(host, CargoInstallCommand(packages=("ripgrep@15.*",)))
+    assert host.cargo_packages == {"ripgrep": ["15.*"]}
+
+
+async def test_cargo_remove_seam_glob_pin_drops_a_matching_version():
+    """A pinned removal token drops every version the pin satisfies, wildcard
+    included (issue #81) -- the same comparison the operation's gate makes."""
+    host = SimulatedHost(
+        name="h",
+        cargo_packages={"ripgrep": ["14.1.0", "14.1.1", "13.0.0"]},
+    )
+    await send_command(host, CargoRemoveCommand(packages=("ripgrep@14.2.*",)))
+    assert host.cargo_packages == {
+        "ripgrep": ["14.1.0", "14.1.1", "13.0.0"]
+    }
+    await send_command(host, CargoRemoveCommand(packages=("ripgrep@14.1.*",)))
+    assert host.cargo_packages == {"ripgrep": ["13.0.0"]}
+
+
+async def test_cargo_packages_glob_pin_end_to_end_converges():
+    """Issue #81's acceptance, end to end: a wildcard pin on a host already at a
+    matching 14.1.x is a no-op from the first pass, and on a host at another
+    line the install lands once and the next prepare converges."""
+
+    def glob_deploy(host):
+        yield op(
+            cargo.packages,
+            name="Install any ripgrep 14.1.x",
+            packages=("ripgrep=14.1.*",),
+        )
+
+    satisfied = SimulatedHost(name="h", cargo_packages={"ripgrep": ["14.1.0"]})
+    _runtimes, plans = await run_prepare([satisfied], glob_deploy)
+    assert not plans["h"][0].changed
+    assert plans["h"][0].reason == "all packages present"
+
+    other = SimulatedHost(name="h", cargo_packages={"ripgrep": ["13.0.0"]})
+    runtimes2, plans2 = await run_prepare([other], glob_deploy)
+    assert plans2["h"][0].changed
+    report = await run_apply(runtimes2, plans=plans2)
+    (entry,) = report.log
+    assert entry.changed
+    assert entry.commands == (
+        CargoInstallCommand(packages=("ripgrep@14.1.*",), force=True),
+    )
+    assert other.cargo_packages == {"ripgrep": ["14.1.*"]}
+    _runtimes, plans3 = await run_prepare([other], glob_deploy)
+    assert not plans3["h"][0].changed
+    assert plans3["h"][0].reason == "all packages present"
 
 
 async def test_cargo_packages_fresh_batch_needs_no_force():

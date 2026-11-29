@@ -31,6 +31,7 @@ import re
 import shlex
 from collections.abc import AsyncGenerator, Iterable, Sequence
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from typing import Any, TypedDict
 
 from ...commands import Command
@@ -79,6 +80,56 @@ def _go_split_spec(token: str) -> tuple[str, str | None]:
     """
     name, sep, version = token.partition("@")
     return (name, version) if sep else (token, None)
+
+
+# The glob metacharacters a pinned version may carry (``v0.9.*``, the
+# wildcard reemote's one user-facing pin spelling accepts, exactly as the
+# ``apt``/``dnf``/``pip`` pins do). None of them can appear in a module
+# version ``go version -m`` printed (a ``v`` and then digits, letters and the
+# ``.``/``-``/``+`` punctuation), so a pin containing one is a pattern, never
+# a literal version to compare (the ``apt.packages`` helpers for #41,
+# ``dnf.packages``' for #80 and ``pip.packages``/``apk.packages``' for #81,
+# mirrored here for issue #81's deferred language-manager follow-up).
+_VERSION_GLOB_CHARS = "*?["
+
+
+def _is_version_glob(pin: str) -> bool:
+    """Whether a pinned version is a glob pattern (``v0.9.*``) rather than a
+    literal version.
+
+    Bracket classes count as glob too, so ``v0.9.[0-9]`` is read as the
+    pattern it spells; a module version go printed carries none of the three.
+    """
+    return any(char in pin for char in _VERSION_GLOB_CHARS)
+
+
+def _pin_satisfied_by(pin: str, version: str) -> bool:
+    """Whether one installed ``version`` satisfies a pinned ``pin``.
+
+    A literal pin must appear verbatim (go's original exact-match rule, the
+    ``apt.packages`` one before issue #41); a glob pin is matched with
+    :func:`fnmatch.fnmatchcase`, so ``v0.9.*`` is satisfied by ``v0.9.0``.
+    Case-sensitive on purpose, since go import paths and versions are. The
+    wildcard is reemote's convention only -- go resolves the (quoted)
+    ``<pkg>@v0.9.*`` token itself -- so the gate just has to be *sufficiently*
+    conservative, exactly as ``pip.packages``' is (issue #81).
+    """
+    if _is_version_glob(pin):
+        return fnmatchcase(version, pin)
+    return version == pin
+
+
+def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
+    """Whether any of a path's installed ``versions`` satisfies a ``pin``.
+
+    The presence test ``go.packages`` runs against the versions
+    ``GoPackages`` reports for an import path: an installed version
+    satisfying a wildcard pin makes the request present, which is what lets
+    ``github.com/x/y=v0.9.*`` converge on the second pass instead of
+    reinstalling every run (issue #81, mirroring ``apt.packages`` #41,
+    ``dnf.packages`` #80 and ``pip.packages`` #81).
+    """
+    return any(_pin_satisfied_by(pin, version) for version in versions)
 
 
 def _binary_name(pkg_path: str) -> str:
@@ -970,15 +1021,17 @@ async def packages(
     # The ``GoPackages`` fact supplies the installed versions, so an unpinned
     # request is present when the import path has *any* installed version
     # (there is no requested version to compare -- pyinfra installs
-    # ``<pkg>@latest``) and a pinned ``<pkg>=<version>`` is present only when
-    # that *exact* version is installed (the ``ensure_packages`` rule
-    # ``apt.packages``, ``npm.packages`` and ``gem.packages`` follow). The
-    # user-facing pin is reemote's shared ``<pkg>=<version>`` spelling,
-    # translated to go's own ``<pkg>@<version>`` token by
-    # ``_go_package_spec`` -- the npm precedent -- so pyinfra's ``@`` input
-    # spelling is not accepted; its special ``@latest`` survives as the
-    # ``=latest`` pin, treated exactly like no version at all in both the
-    # comparison and the token.
+    # ``<pkg>@latest``) and a pinned ``<pkg>=<version>`` is present when an
+    # installed version satisfies the pin -- a literal pin verbatim, a glob
+    # pin (``github.com/x/y=v0.9.*``) matched by ``fnmatch``
+    # (``_pin_satisfied_by_any``, issue #81, mirroring ``apt.packages`` #41,
+    # ``dnf.packages`` #80 and ``pip.packages`` #81; a wildcard pin is still a
+    # pin, so ``latest`` never upgrades it). The user-facing pin is reemote's
+    # shared ``<pkg>=<version>`` spelling, translated to go's own
+    # ``<pkg>@<version>`` token by ``_go_package_spec`` -- the npm precedent
+    # -- so pyinfra's ``@`` input spelling is not accepted; its special
+    # ``@latest`` survives as the ``=latest`` pin, treated exactly like no
+    # version at all in both the comparison and the token.
     #
     # ``latest`` keeps pyinfra's documented non-idempotence (unlike apt, go
     # has no pending-upgrade view to gate on): every installed, unversioned
@@ -1026,7 +1079,11 @@ async def packages(
                 return False
             # An unpinned request -- and go's special ``latest`` pin -- has
             # no version to compare: any installed version satisfies it.
-            return version is None or version == "latest" or version in versions
+            return (
+                version is None
+                or version == "latest"
+                or _pin_satisfied_by_any(version, versions)
+            )
 
         if present:
             to_install = tuple(pkg for pkg in requested if not is_installed(pkg))

@@ -26,6 +26,7 @@ import shlex
 import tomllib
 from collections.abc import AsyncGenerator, Iterable, Sequence
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from typing import Any, ClassVar, TypedDict
 
 from ...commands import Command
@@ -76,6 +77,57 @@ def _cargo_split_spec(token: str) -> tuple[str, str | None]:
     """
     name, sep, version = token.partition("@")
     return (name, version) if sep else (token, None)
+
+
+# The glob metacharacters a pinned version may carry (``ripgrep=1.16.*``, the
+# wildcard reemote's one user-facing pin spelling accepts, exactly as the
+# ``apt``/``dnf``/``pip`` pins do). None of them can appear in a version
+# ``cargo install --list`` printed (digits, letters and the ``.``/``-``/``+``
+# punctuation), so a pin containing one is a pattern, never a literal version
+# to compare (the ``apt.packages`` helpers for #41, ``dnf.packages``' for #80
+# and ``pip.packages``/``apk.packages``' for #81, mirrored here for issue #81's
+# deferred language-manager follow-up).
+_VERSION_GLOB_CHARS = "*?["
+
+
+def _is_version_glob(pin: str) -> bool:
+    """Whether a pinned version is a glob pattern (``1.16.*``) rather than a
+    literal version.
+
+    Bracket classes count as glob too, so ``1.16.[0-9]`` is read as the pattern
+    it spells; a version cargo printed carries none of the three characters.
+    """
+    return any(char in pin for char in _VERSION_GLOB_CHARS)
+
+
+def _pin_satisfied_by(pin: str, version: str) -> bool:
+    """Whether one installed ``version`` satisfies a pinned ``pin``.
+
+    A literal pin must appear verbatim (cargo's original exact-match rule, the
+    ``apt.packages`` one before issue #41); a glob pin is matched with
+    :func:`fnmatch.fnmatchcase`, so ``1.16.*`` is satisfied by ``1.16.0``.
+    Case-sensitive on purpose, so the comparison never inherits the
+    controller's path-case conventions. The wildcard is reemote's convention
+    only -- cargo resolves the (quoted) ``<crate>@1.16.*`` token itself -- so
+    the gate just has to be *sufficiently* conservative, exactly as
+    ``pip.packages``' is (issue #81).
+    """
+    if _is_version_glob(pin):
+        return fnmatchcase(version, pin)
+    return version == pin
+
+
+def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
+    """Whether any of a crate's installed ``versions`` satisfies a ``pin``.
+
+    The presence test ``cargo.packages`` runs against the versions
+    ``CargoPackages`` reports for a name: an installed version satisfying a
+    wildcard pin makes the request present, which is what lets
+    ``ripgrep=1.16.*`` converge on the second pass instead of reinstalling
+    every run (issue #81, mirroring ``apt.packages`` #41, ``dnf.packages`` #80
+    and ``pip.packages`` #81).
+    """
+    return any(_pin_satisfied_by(pin, version) for version in versions)
 
 
 # --- Facts -------------------------------------------------------------------
@@ -576,9 +628,12 @@ async def packages(
     # The ``CargoPackages`` fact supplies the installed versions, so an
     # unpinned request is present when the crate has *any* installed version
     # (there is no requested version to compare -- cargo resolves the newest
-    # from the registry) and a pinned ``<pkg>=<version>`` is present only when
-    # that *exact* version is installed (the ``ensure_packages`` rule
-    # ``apt.packages``, ``npm.packages`` and ``gem.packages`` follow). The
+    # from the registry). A pinned ``<pkg>=<version>`` is present when an
+    # installed version satisfies the pin -- a literal pin verbatim, a glob pin
+    # (``ripgrep=1.16.*``) matched by ``fnmatch`` (``_pin_satisfied_by_any``,
+    # issue #81, mirroring ``apt.packages`` #41, ``dnf.packages`` #80 and
+    # ``pip.packages`` #81; a wildcard pin is still a pin, so ``latest`` never
+    # upgrades it). The
     # user-facing pin is reemote's shared ``<pkg>=<version>`` spelling,
     # translated to cargo's own ``<pkg>@<version>`` token by
     # ``_cargo_package_spec`` -- pyinfra spells its pins with the ``@`` joiner
@@ -628,7 +683,8 @@ async def packages(
     #
     # Removal is version-aware, exactly pyinfra's and like apt/gem (deliberately
     # *not* go's name-based removal): a bare name is removed when the crate has
-    # any installed version, a pin only when that exact version is installed --
+    # any installed version, a pin only when an installed version satisfies it
+    # (a literal pin verbatim, a glob pin by ``fnmatch``, issue #81) --
     # pyinfra's ``add_packages``-fixture twin ``remove_packages`` leaves a
     # ``git@1.1`` request untouched while git sits at 1.0 -- and each token
     # keeps its pin in the command (``cargo uninstall react test@1.1``), cargo
@@ -735,8 +791,14 @@ async def packages(
             if not versions:
                 return False
             # An unpinned request -- and cargo's special ``latest`` pin -- has
-            # no version to compare: any installed version satisfies it.
-            return version is None or version == "latest" or version in versions
+            # no version to compare: any installed version satisfies it. A
+            # pinned request is satisfied verbatim (literal) or by ``fnmatch``
+            # (glob, issue #81).
+            return (
+                version is None
+                or version == "latest"
+                or _pin_satisfied_by_any(version, versions)
+            )
 
         if present:
             to_install = tuple(pkg for pkg in requested if not is_installed(pkg))

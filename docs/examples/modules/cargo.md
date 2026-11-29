@@ -46,10 +46,11 @@ The package operation: `cargo.packages` installs (or with `present=False`
 removes) `cargo install` crates by bare crate name or `<pkg>=<version>` pin,
 reading the
 [`CargoPackages`][reemote.modules.cargo.cargo.CargoPackages] fact (the
-`cargo install --list` header rows) — a pinned request is present only when
-that *exact* version is installed and an unpinned one (or one pinned to the
-special `latest`) when the crate is installed at any version, so re-running is
-a no-op. The script installs one pinned crate (`cargo-edit=0.11.6`) beside one
+`cargo install --list` header rows) — a pinned request is present when an
+installed version satisfies it — verbatim for a literal pin, or by `fnmatch` for
+a wildcard pin like `ripgrep=14.1.*` (issue #81) — and an unpinned one (or one
+pinned to the special `latest`) when the crate is installed at any version, so
+re-running is a no-op. The script installs one pinned crate (`cargo-edit=0.11.6`) beside one
 unpinned one (`ripgrep`), then removes both again — a self-restoring cycle that
 leaves the host's `~/.cargo` tree as it found it — yielding each request twice
 so the second of each pair is a guaranteed no-op in the apply phase through the
@@ -59,8 +60,9 @@ translated into cargo's own grammar as `cargo-edit@0.11.6`, while the unpinned
 request renders as the bare crate name — cargo resolves the newest version and
 crates.io has no `latest` version to name (deliberately unlike go, whose shell
 demands `@latest`). Removal is version-aware: a bare name removes the crate at
-any version, a pin only fires for that *exact* installed version, and each
-token keeps its pin in `cargo uninstall` — `cargo-edit=0.11.6` uninstalls as
+any version, a pin fires for an installed version it satisfies — literal
+verbatim, wildcard by `fnmatch` (issue #81) — and each token keeps its pin in
+`cargo uninstall` — `cargo-edit=0.11.6` uninstalls as
 `cargo-edit@0.11.6`, cargo selecting the version through its package-ID spec.
 No request is elevated: both commands work on the connecting user's cargo
 tree, and `sudo` would install into root's `~/.cargo`, a tree the

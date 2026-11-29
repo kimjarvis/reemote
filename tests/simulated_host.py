@@ -268,6 +268,8 @@ from reemote.modules.cargo.cargo import (
     CargoRemoveCommand,
     _cargo_split_spec,
 )
+from reemote.modules.cargo.cargo import _is_version_glob as _is_cargo_version_glob
+from reemote.modules.cargo.cargo import _pin_satisfied_by as _cargo_pin_satisfied_by
 from reemote.modules.crontab.crontab import (
     CrontabInstallCommand,
     CrontabUploadCommand,
@@ -355,6 +357,8 @@ from reemote.modules.gem.gem import (
     _gem_split_spec,
     _scope_key,
 )
+from reemote.modules.gem.gem import _is_version_glob as _is_gem_version_glob
+from reemote.modules.gem.gem import _pin_satisfied_by as _gem_pin_satisfied_by
 from reemote.modules.git.git import (
     GitCheckoutCommand,
     GitCloneCommand,
@@ -382,6 +386,8 @@ from reemote.modules.go.go import (
     GoVersionInfo,
     _go_split_spec,
 )
+from reemote.modules.go.go import _is_version_glob as _is_go_version_glob
+from reemote.modules.go.go import _pin_satisfied_by as _go_pin_satisfied_by
 from reemote.modules.gpg.gpg import (
     GpgDearmorCommand,
     GpgDeleteKeyCommand,
@@ -496,6 +502,8 @@ from reemote.modules.npm.npm import (
     _environment_key,
     _npm_split_spec,
 )
+from reemote.modules.npm.npm import _is_version_glob as _is_npm_version_glob
+from reemote.modules.npm.npm import _pin_satisfied_by as _npm_pin_satisfied_by
 from reemote.modules.openrc.openrc import (
     OpenrcConfigInstallCommand,
     OpenrcConfigUploadCommand,
@@ -8771,6 +8779,25 @@ class SimulatedHost(Host):
         """
         self.uv_venvs.discard(path)
 
+    def _resolve_npm_pin(
+        self, store: dict[str, str], name: str, version: str
+    ) -> str:
+        """The version a pinned npm install records for ``name``.
+
+        A literal pin is stored verbatim. A *wildcard* pin (``4.18.*``, issue
+        #81) names no concrete version, so it resolves from the state the
+        simulation does hold: the recorded version of the name the pattern
+        matches (what real npm resolves the range to), otherwise the pattern
+        verbatim -- which satisfies its own pin on the next pass. npm keeps
+        one version per name, so a match replaces rather than joins a list.
+        """
+        if not _is_npm_version_glob(version):
+            return version
+        found = store.get(name)
+        if found is not None and _npm_pin_satisfied_by(version, found):
+            return found
+        return version
+
     def install_npm_packages(
         self, packages: tuple[str, ...], directory: str | None, prefix: str | None
     ) -> None:
@@ -8794,7 +8821,7 @@ class SimulatedHost(Host):
             if version is None:
                 store.setdefault(name, "")
             else:
-                store[name] = version
+                store[name] = self._resolve_npm_pin(store, name, version)
 
     def remove_npm_packages(
         self, packages: tuple[str, ...], directory: str | None, prefix: str | None
@@ -8850,6 +8877,24 @@ class SimulatedHost(Host):
                 declared.extend(str(name) for name in dependencies)
         self.install_npm_packages(tuple(declared), posixpath.dirname(path), None)
 
+    def _resolve_gem_pin(
+        self, store: dict[str, list[str]], name: str, version: str
+    ) -> str:
+        """The version a pinned gem install records for ``name``.
+
+        A literal pin is stored verbatim. A *wildcard* pin (``13.*``, issue
+        #81) names no concrete version, so it resolves from the state the
+        simulation does hold: a recorded version of the name the pattern
+        matches (what real gem resolves the requirement to), otherwise the
+        pattern verbatim -- which satisfies its own pin on the next pass.
+        """
+        if not _is_gem_version_glob(version):
+            return version
+        for found in store.get(name) or []:
+            if _gem_pin_satisfied_by(version, found):
+                return found
+        return version
+
     def install_gem_packages(
         self,
         packages: tuple[str, ...],
@@ -8881,8 +8926,10 @@ class SimulatedHost(Host):
             if version is None:
                 if not versions:
                     versions.append("")
-            elif version not in versions:
-                versions.append(version)
+            else:
+                resolved = self._resolve_gem_pin(store, name, version)
+                if resolved not in versions:
+                    versions.append(resolved)
 
     def remove_gem_packages(
         self,
@@ -8899,11 +8946,13 @@ class SimulatedHost(Host):
         ``version`` flag (``gem uninstall`` has no ``name:version`` token, so
         a pinned removal is its own command). A version-less removal models
         gem's ``-a`` (all installed versions): the name's whole entry leaves
-        the addressed scope's store. A pinned removal drops only that version,
-        popping the name once no versions remain, so ``GemPackages`` no longer
-        reports it. An absent name or version, or a scope the simulation holds
-        no tree for, is tolerated (the real command would exit non-zero, but
-        the operation's fact check never yields that removal).
+        the addressed scope's store. A pinned removal drops every version the
+        pin satisfies (a literal pin verbatim, a wildcard pin by ``fnmatch``,
+        issue #81), popping the name once no versions remain, so
+        ``GemPackages`` no longer reports it. An absent name or version, or a
+        scope the simulation holds no tree for, is tolerated (the real command
+        would exit non-zero, but the operation's fact check never yields that
+        removal).
         """
         store = self.gem_packages.get(_scope_key(user_install, gem_home, gem_path))
         if store is None:
@@ -8915,10 +8964,33 @@ class SimulatedHost(Host):
             versions = store.get(name)
             if versions is None:
                 continue
-            if version in versions:
-                versions.remove(version)
+            # A pinned removal drops every version the pin satisfies --
+            # verbatim for a literal pin, every match for a wildcard pin
+            # (issue #81), the same ``_pin_satisfied_by`` comparison the
+            # operation's presence gate makes.
+            versions[:] = [
+                found
+                for found in versions
+                if not _gem_pin_satisfied_by(version, found)
+            ]
             if not versions:
                 store.pop(name, None)
+
+    def _resolve_go_pin(self, name: str, version: str) -> str:
+        """The version a pinned go install records for ``name``.
+
+        A literal pin is stored verbatim. A *wildcard* pin (``v0.9.*``, issue
+        #81) names no concrete version, so it resolves from the state the
+        simulation does hold: a recorded version of the path the pattern
+        matches (what real go resolves the query to), otherwise the pattern
+        verbatim -- which satisfies its own pin on the next pass.
+        """
+        if not _is_go_version_glob(version):
+            return version
+        for found in self.go_packages.get(name) or []:
+            if _go_pin_satisfied_by(version, found):
+                return found
+        return version
 
     def install_go_packages(self, packages: tuple[str, ...]) -> None:
         """Record a simulated ``go install``: mark the binaries installed.
@@ -8939,7 +9011,7 @@ class SimulatedHost(Host):
             if version is None or version == "latest":
                 self.go_packages.setdefault(name, [""])
             else:
-                self.go_packages[name] = [version]
+                self.go_packages[name] = [self._resolve_go_pin(name, version)]
 
     def remove_go_packages(self, packages: tuple[str, ...]) -> None:
         """Record a simulated go bin directory ``rm -f``: drop the paths.
@@ -8998,6 +9070,22 @@ class SimulatedHost(Host):
             "settings": {},
         }
 
+    def _resolve_cargo_pin(self, name: str, version: str) -> str:
+        """The version a pinned cargo install records for ``name``.
+
+        A literal pin is stored verbatim. A *wildcard* pin (``1.16.*``, issue
+        #81) names no concrete version, so it resolves from the state the
+        simulation does hold: a recorded version of the name the pattern
+        matches (what real cargo resolves the glob to), otherwise the pattern
+        verbatim -- which satisfies its own pin on the next pass.
+        """
+        if not _is_cargo_version_glob(version):
+            return version
+        for found in self.cargo_packages.get(name) or []:
+            if _cargo_pin_satisfied_by(version, found):
+                return found
+        return version
+
     def install_cargo_packages(self, packages: tuple[str, ...]) -> None:
         """Record a simulated ``cargo install``: mark the crates installed.
 
@@ -9018,7 +9106,7 @@ class SimulatedHost(Host):
             if version is None:
                 self.cargo_packages.setdefault(name, [""])
             else:
-                self.cargo_packages[name] = [version]
+                self.cargo_packages[name] = [self._resolve_cargo_pin(name, version)]
 
     def remove_cargo_packages(self, packages: tuple[str, ...]) -> None:
         """Record a simulated ``cargo uninstall``: drop the crates.
@@ -9040,8 +9128,15 @@ class SimulatedHost(Host):
             versions = self.cargo_packages.get(name)
             if versions is None:
                 continue
-            if version in versions:
-                versions.remove(version)
+            # A pinned removal drops every version the pin satisfies --
+            # verbatim for a literal pin, every match for a wildcard pin
+            # (issue #81), the same ``_pin_satisfied_by`` comparison the
+            # operation's presence gate makes.
+            versions[:] = [
+                found
+                for found in versions
+                if not _cargo_pin_satisfied_by(version, found)
+            ]
             if not versions:
                 self.cargo_packages.pop(name, None)
 

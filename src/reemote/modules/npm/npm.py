@@ -26,6 +26,7 @@ import posixpath
 import shlex
 from collections.abc import AsyncGenerator, Iterable
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from typing import Any, TypedDict
 
 from ...commands import Command
@@ -77,6 +78,56 @@ def _npm_split_spec(token: str) -> tuple[str, str | None]:
     if not sep or not name:
         return token, None
     return name, version
+
+
+# The glob metacharacters a pinned version may carry (``1.16.*``, the
+# wildcard reemote's one user-facing pin spelling accepts, exactly as the
+# ``apt``/``dnf``/``pip`` pins do). None of them can appear in a version npm
+# reports (digits, letters and the ``.``/``-``/``+`` punctuation of a semver
+# token), so a pin containing one is a pattern, never a literal version to
+# compare (the ``apt.packages`` helpers for #41, ``dnf.packages``' for #80 and
+# ``pip.packages``/``apk.packages``' for #81, mirrored here for issue #81's
+# deferred language-manager follow-up).
+_VERSION_GLOB_CHARS = "*?["
+
+
+def _is_version_glob(pin: str) -> bool:
+    """Whether a pinned version is a glob pattern (``1.16.*``) rather than a
+    literal version.
+
+    Bracket classes count as glob too, so ``1.16.[0-9]`` is read as the
+    pattern it spells; a version npm reported carries none of the three.
+    """
+    return any(char in pin for char in _VERSION_GLOB_CHARS)
+
+
+def _pin_satisfied_by(pin: str, version: str) -> bool:
+    """Whether one installed ``version`` satisfies a pinned ``pin``.
+
+    A literal pin must appear verbatim (npm's original exact-match rule, the
+    ``apt.packages`` one before issue #41); a glob pin is matched with
+    :func:`fnmatch.fnmatchcase`, so ``1.16.*`` is satisfied by ``1.16.0``.
+    Case-sensitive on purpose, since npm names and versions are. The wildcard
+    is reemote's convention only -- npm resolves the (quoted) ``<pkg>@1.16.*``
+    token as a semver range itself -- so the gate just has to be
+    *sufficiently* conservative, exactly as ``pip.packages``' is (issue #81).
+    """
+    if _is_version_glob(pin):
+        return fnmatchcase(version, pin)
+    return version == pin
+
+
+def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
+    """Whether any of a package's installed ``versions`` satisfies a ``pin``.
+
+    The presence test ``npm.packages`` runs against the versions
+    ``NpmPackages`` reports for a name: an installed version satisfying a
+    wildcard pin makes the request present, which is what lets
+    ``express=4.18.*`` converge on the second pass instead of reinstalling
+    every run (issue #81, mirroring ``apt.packages`` #41, ``dnf.packages`` #80
+    and ``pip.packages`` #81).
+    """
+    return any(_pin_satisfied_by(pin, version) for version in versions)
 
 
 def _npm_env(prefix: str | None, unsafe_perm: bool) -> str:
@@ -540,15 +591,18 @@ async def packages(
     # ``npm`` module needs (issue #40).
     #
     # The ``NpmPackages`` fact supplies the installed versions, so a pinned
-    # ``<pkg>=<version>`` is present only when that *exact* version is
-    # installed (the ``ensure_packages`` version match, the same rule
-    # ``apt.packages``, ``apk.packages`` and ``pip.packages`` follow), and
+    # ``<pkg>=<version>`` is present when an installed version satisfies the
+    # pin -- a literal pin verbatim, a glob pin (``express=4.18.*``) matched
+    # by ``fnmatch`` (``_pin_satisfied_by_any``, issue #81, mirroring
+    # ``apt.packages`` #41, ``dnf.packages`` #80 and ``pip.packages`` #81; a
+    # wildcard pin is still a pin, so ``latest`` never upgrades it) -- and
     # ``latest`` follows pyinfra's legacy behavior: every installed, unpinned
     # package is updated with ``npm update`` without checking whether an
     # update actually exists. Removal is version-aware like pyinfra's -- a
-    # pinned request is uninstalled only when that version is the installed
-    # one, so ``packages=("git@1.1",)`` against git 1.0 is a no-op -- and the
-    # matched tokens pass through to ``npm uninstall`` verbatim.
+    # pinned request is uninstalled only when an installed version satisfies
+    # it (a literal pin verbatim, a glob pin by ``fnmatch``, issue #81), so
+    # ``packages=("git@1.1",)`` against git 1.0 is a no-op -- and the matched
+    # tokens pass through to ``npm uninstall`` verbatim.
     #
     # The user-facing pin is reemote's shared ``<pkg>=<version>`` spelling,
     # translated to npm's ``<pkg>@<version>`` for the shell and for the
@@ -632,7 +686,7 @@ async def packages(
             versions = versions_by_name.get(name)
             if versions is None:
                 return False
-            return version is None or version in versions
+            return version is None or _pin_satisfied_by_any(version, versions)
 
         if present:
             to_install = tuple(pkg for pkg in requested if not is_installed(pkg))
