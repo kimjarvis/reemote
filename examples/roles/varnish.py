@@ -23,8 +23,11 @@ no framework:
 3. Build the deploy -- ``varnish(vars_set)`` is the role's whole task list, one
    per-host generator -- and drive it with ``run_waves``, the barrier-aware
    driver a role needs: its ``fact`` barrier (the ``LinuxDistribution`` release
-   read that feeds the repository URL and its ``Suites``), its one checkpoint and
-   the ``restart varnish`` handler sit *inside* the body, not in separate
+   read that feeds the repository URL -- the deb822 ``Suites`` on Ubuntu, the
+   ``el/<major>`` baseurl on RedHat), its checkpoint -- a second one on RedHat,
+   because that family's cache refresh is gated on the repository task's own
+   ``changed`` flag -- and the ``restart varnish``
+   handler sit *inside* the body, not in separate
    ``run()`` calls. ``run_waves`` owns the host connections and closes them
    itself.
 
@@ -37,8 +40,9 @@ machines.
 
 ``run_waves`` is a coroutine, so ``main`` is async and driven by ``asyncio.run``.
 The factory itself is a plain (non-``async``) function -- the release read is a
-``fact`` barrier and the signing key is fetched by ``apt.sources_file`` itself --
-so ``varnish(vars_set)`` is *called*, not awaited.
+``fact`` barrier and the signing key is fetched by ``apt.sources_file`` itself, or
+named in the RedHat ``dnf.repo`` file's ``gpgkey=`` line -- so ``varnish(vars_set)``
+is *called*, not awaited.
 
 What the overrides demonstrate
 ------------------------------
@@ -51,14 +55,17 @@ necessities on a current Ubuntu release, not decoration:
   packagecloud repository publishes ``varnish66`` for ``focal`` only. The repo
   name is derived from the version (``varnish66``, ``varnish76``, ...), so a
   modern release needs a version it ships; the run fails with an apt error on a
-  404 repository otherwise.
+  404 repository otherwise. The same derivation names RedHat's
+  ``varnishcache_varnish76`` section, whose baseurl takes ``el/<major>`` from the
+  read major version instead of a codename.
 * ``listen_port=6081`` -- upstream binds the front end to ``80``, which a host
   already running a web server has taken. ``6081`` is Varnish's own convention,
   so the accelerator sits in front of the server on ``default_backend_port``.
 
 The remaining entries (``backends``/``vhosts``) make the optional loops of
 ``default.vcl`` render, so the demonstration covers the whole config set: the
-sysvinit fragment, the systemd unit override, the VCL and the admin secret -- and
+sysvinit fragment, the systemd unit override, the VCL and the admin secret --
+plus the ``varnish.params`` environment file on the releases that get it, and
 therefore the ``restart varnish`` handler that carries upstream's ``reload
 systemd`` folded into it. Overrides and the inventory mapping both use the model's
 bare field names -- there is no key prefix anywhere. Precedence is model defaults <
@@ -77,22 +84,29 @@ The role renders four Jinja2 templates, so it needs the optional extra:
 ``dry=True`` preview first, then the real apply. The dry pass is one wave deep --
 ``run_waves`` parks on the ``LinuxDistribution`` fact barrier and stops
 (``barrier: LinuxDistribution -> unknown until run``), reading no further state
-and applying nothing, because without the release codename neither the
-repository URL nor its ``Suites`` can be built. A converged rerun is the honest
+and applying nothing, because without the read release neither the repository URL
+nor its family's segment -- the deb822 ``Suites`` on Ubuntu, ``el/<major>`` on
+RedHat -- can be built. A converged rerun is the honest
 preview: run the whole program a second time and it reports no change and queues
 no restart, because the repository, keyring and package are in place, all four
 rendered files are byte-identical with their ``root:root 0644`` metadata, and the
 unit is running and enabled -- so the single checkpoint notifies nobody and the
-handler wave disappears.
+handler wave disappears. On RedHat the same claim covers one more wave: the
+``checkpoint("repository setup done")`` reports no change to the ``.repo`` file,
+so the gated ``dnf.makecache`` is not even issued and the converged stream is
+three waves, not four.
 
 One real-host note: the repository is packagecloud's, so the first pass downloads
 the Varnish packages from it. If your network cannot reach
 ``packagecloud.io``, set ``apt_use_packagecloud=False`` in the inventory's
 ``varnish`` mapping and the role installs the distribution's own ``varnish``
-package instead, leaving the vendor repository unmanaged.
+package instead, leaving the vendor repository unmanaged -- that switch is
+upstream's Debian-side ``when:``, so the RedHat repository is managed
+unconditionally, as ``setup-RedHat.yml`` has it.
 
-Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's family
-guard is its body's opening ``if``, so such a host returns before its first
+Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
+the role's family guard is its body's opening ``if``, so such a host (there is
+no Alpine ``vars``/``setup`` file upstream) returns before its first
 ``yield`` and appears in no wave.
 """
 
@@ -154,8 +168,9 @@ async def main() -> None:
         print(report.tree())
 
         # Real run: every wave, planned and applied in lockstep across hosts
-        # over SSH -- the release read, the vendor repository and packages, the
-        # rendered sysvinit fragment, unit override, VCL and secret with their
+        # over SSH -- the release read, the vendor repository and packages (on
+        # RedHat followed by the change-gated cache refresh), the rendered
+        # sysvinit fragment, unit override, VCL and secret with their
         # metadata, the enabled services, then the checkpoint and the
         # daemon-reload + restart handler it notifies.
         report, _hosts = await run_waves(inventory, deploy)
@@ -176,9 +191,10 @@ async def main() -> None:
     except (ValueError, TypeError) as exc:
         # A rejected role variable (pydantic's ValidationError is a ValueError)
         # or the role body's own hard error: the gathered distribution carries no
-        # VERSION_CODENAME, so the packagecloud repository would get empty
-        # ``Suites``. It is raised at the distribution barrier, before any
-        # request is built, so nothing is half-applied.
+        # VERSION_CODENAME (Ubuntu) or no numeric major version (RedHat), so the
+        # packagecloud repository URL would be built from an empty segment. It is
+        # raised at the distribution barrier, before any request is built, so
+        # nothing is half-applied.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
