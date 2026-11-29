@@ -42,6 +42,7 @@ and outputs.
 | [apache](apache.md) | Apache httpd — apt or dnf install, ports, mods (Debian symlinks, RedHat `LoadModule` stubs), rendered vhosts, service state, one restart handler |
 | [apache_php_fpm](apache_php_fpm.md) | Apache PHP-FPM — the `proxy.load`/`proxy_fcgi.load` enable symlinks and the gated `restart apache` handler |
 | [nginx](nginx.md) | nginx — the optional official PPA, vhosts, a `nginx -t`-validated `nginx.conf`, service state, two handler channels |
+| [haproxy](haproxy.md) | HAProxy — the one `haproxy` package (apt or dnf), the Debian `ENABLED=1` line behind a `FileExists` gate, a `haproxy -c`-validated `haproxy.cfg` with its mode companion, service state, one restart handler |
 | [php](php.md) | PHP — packages, `php.ini` in every conf path, FPM pools, the `restart webserver` → `restart php-fpm` handler chain |
 | [php_mysql](php_mysql.md) | PHP MySQL — the family's extension package (`php<version>-mysql` via apt, `php-mysqlnd` via dnf with its `enablerepo`), and the dependency role's carried `restart webserver` → `restart php-fpm` handlers |
 | [php_versions](php_versions.md) | PHP versions — the Sury repository, the purge of every other version, and the version-keyed paths the `php` role installs from |
@@ -188,6 +189,7 @@ and outputs.
 | [github_users](github_users.md) | [`geerlingguy.github-users`](https://github.com/geerlingguy/ansible-role-github-users) | Ubuntu, RedHat, Alpine | 2 (`1` when `users` is empty, since there is nothing to fetch) | none | no | 1 |
 | [ssh_chroot_jail](ssh_chroot_jail.md) | [`geerlingguy.ssh-chroot-jail`](https://github.com/geerlingguy/ansible-role-ssh-chroot-jail) | Ubuntu, RedHat | 7 fresh / 3 converged (the `mknod` and skeleton waves each drop out when their own gate is met; the `readlink` resolver runs on every pass) | none | no | 1 |
 | [dotfiles](dotfiles.md) | [`geerlingguy.dotfiles`](https://github.com/geerlingguy/ansible-role-dotfiles) | Ubuntu, RedHat | exactly 2 (both families) | none | no | 1 |
+| [haproxy](haproxy.md) | [`geerlingguy.haproxy`](https://github.com/geerlingguy/ansible-role-haproxy) | Ubuntu, RedHat | 4 fresh / 3 converged; RedHat 3 fresh / 2 converged | none | **yes** | 1 |
 
 ## Reading the columns
 
@@ -207,6 +209,7 @@ and outputs.
 - **`reemote[templates]`** is needed by the nineteen roles that render configuration
   through Jinja2 or PyYAML — `apache`, `datadog`, `elasticsearch`, `firewall`,
   `fluentd`, `gitlab`, `kibana`, `kubernetes`, `logstash`,
+  `gitlab`, `haproxy`, `kibana`, `kubernetes`, `logstash`,
   `memcached`, `minio`, `nginx`, `ntp`, `postgresql`, `redis`, `supervisor`,
   `systemd`, `varnish` and
   `zabbix_agent`, the list
@@ -591,6 +594,15 @@ role: one barrier, one request wave, no checkpoint.
   one `files.link` per name make the second, and no request ever needs root —
   the corpus's only fully unprivileged role, and byte-identical across both
   families.
+- **[haproxy](haproxy.md)** — the one `haproxy` package (apt on Ubuntu, dnf on
+  RedHat), the Debian `ENABLED=1` line gated on a `fact(FileExists)` read because
+  `lineinfile` defaulted to `create: no`, the `haproxy -v` version probe as an
+  `act` barrier feeding the bundled Jinja2 template, that template installed
+  behind `haproxy -c` with its `0644` mode companion, the started and enabled
+  unit, and one restart handler. Four waves on a fresh Ubuntu host and three once
+  converged; RedHat is one shorter on both passes because it never takes the
+  `/etc/default` read. The role that keeps `haproxy_template`, and so needs
+  `reemote[templates]`.
 
 ## Running one
 

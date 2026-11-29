@@ -24,7 +24,8 @@ module is aliased (``from reemote.modules
 import postgresql as pg``). ``tests/roles/test_exports.py`` pins both facts.
 
 The template-rendering roles (``apache``, ``datadog``, ``elasticsearch``,
-``firewall``, ``gitlab``, ``kibana``, ``kubernetes``, ``logstash``, ``memcached``, ``minio``, ``nginx``, ``ntp``,
+``firewall``, ``gitlab``, ``haproxy``, ``kibana``, ``kubernetes``, ``logstash``,
+``memcached``, ``minio``, ``nginx``, ``ntp``,
 ``postgresql``, ``redis``, ``supervisor``, ``systemd``, ``varnish``,
 ``zabbix_agent``) import
 jinja2 and PyYAML only through :mod:`reemote.roles._render`, the single import
@@ -61,6 +62,7 @@ from .git import GitVars, git
 from .github_users import GithubUserSpec, GithubUsersVars, github_users
 from .gitlab import GitlabVars, gitlab
 from .glusterfs import GlusterfsVars, glusterfs
+from .haproxy import HaproxyVars, haproxy
 from .helm import HelmChecksum, HelmVars, helm
 from .hosts import HostsEntry, HostsVars, hosts
 from .htpasswd import HtpasswdCredential, HtpasswdVars, htpasswd
@@ -131,6 +133,7 @@ __all__: list[str] = [
     "GitlabVars",
     "GlusterfsVars",
     "GroupSpec",
+    "HaproxyVars",
     "HelmChecksum",
     "HelmVars",
     "HostsEntry",
@@ -198,6 +201,7 @@ __all__: list[str] = [
     "github_users",
     "gitlab",
     "glusterfs",
+    "haproxy",
     "helm",
     "hosts",
     "htpasswd",

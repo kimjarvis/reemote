@@ -187,6 +187,7 @@ nav:
           - github_users: roles/github_users.md
           - gitlab: roles/gitlab.md
           - glusterfs: roles/glusterfs.md
+          - haproxy: roles/haproxy.md
           - helm: roles/helm.md
           - hosts: roles/hosts.md
           - htpasswd: roles/htpasswd.md

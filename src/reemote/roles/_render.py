@@ -8,6 +8,10 @@ use Jinja2 (``apache``, ``elasticsearch``, ``firewall``, ``fluentd``, ``gitlab``
 ``kibana``, ``kubernetes``, ``logstash``, ``memcached``, ``minio``, ``nginx``, ``ntp``,
 ``postgresql``, ``redis``, ``supervisor``, ``systemd``, ``varnish``, ``zabbix_agent``)
 and ``datadog`` dumps YAML with PyYAML. As scripts they
+use Jinja2 (``apache``, ``elasticsearch``, ``firewall``, ``gitlab``, ``haproxy``,
+``kibana``, ``kubernetes``, ``logstash``, ``memcached``, ``minio``, ``nginx``,
+``ntp``, ``postgresql``, ``redis``, ``supervisor``, ``systemd``, ``varnish``,
+``zabbix_agent``) and ``datadog`` dumps YAML with PyYAML. As scripts they
 each did a lazy
 ``try: import jinja2`` with an ``except ImportError`` branch printing
 ``uv run --with jinja2 python ...``. That advice is a script's privilege, not a
