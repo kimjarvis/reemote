@@ -1,6 +1,6 @@
 # Roles
 
-reemote ships forty-nine configuration roles as **library code**. Each one is the
+reemote ships fifty configuration roles as **library code**. Each one is the
 migration of a published Ansible role — the same tasks, the same variables, the
 same handlers — expressed in the library's own wave/barrier model instead of a
 YAML play. A role is a factory under `reemote.roles` that takes a typed variables
@@ -31,7 +31,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The forty-nine roles group by what they configure. The [catalogue](#the-catalogue)
+The fifty roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -42,6 +42,7 @@ and outputs.
 | [apache](apache.md) | Apache httpd — apt or dnf install, ports, mods (Debian symlinks, RedHat `LoadModule` stubs), rendered vhosts, service state, one restart handler |
 | [apache_php_fpm](apache_php_fpm.md) | Apache PHP-FPM — the `proxy.load`/`proxy_fcgi.load` enable symlinks and the gated `restart apache` handler |
 | [nginx](nginx.md) | nginx — the optional official PPA, vhosts, a `nginx -t`-validated `nginx.conf`, service state, two handler channels |
+| [passenger](passenger.md) | Passenger — the Phusion key and apt repository, `nginx` plus `libnginx-mod-http-passenger`, the module enable symlink, the CPU-count-fed `nginx.conf` and one application vhost, one restart handler |
 | [php](php.md) | PHP — packages, `php.ini` in every conf path, FPM pools, the `restart webserver` → `restart php-fpm` handler chain |
 | [php_mysql](php_mysql.md) | PHP MySQL — the family's extension package (`php<version>-mysql` via apt, `php-mysqlnd` via dnf with its `enablerepo`), and the dependency role's carried `restart webserver` → `restart php-fpm` handlers |
 | [php_versions](php_versions.md) | PHP versions — the Sury repository, the purge of every other version, and the version-keyed paths the `php` role installs from |
@@ -182,6 +183,7 @@ and outputs.
 | [aws_inspector](aws_inspector.md) | [`geerlingguy.aws-inspector`](https://github.com/geerlingguy/ansible-role-aws-inspector) | Ubuntu, RedHat | 4 fresh / 3 converged (1 under `role_test_mode`) | none | no | 1 |
 | [logstash](logstash.md) | [`geerlingguy.logstash`](https://github.com/geerlingguy/ansible-role-logstash) | Ubuntu, RedHat | 3 changed / 3 converged (Ubuntu: requests+checkpoint, list `act`, tail; +1 wave per missing plugin); RedHat 4 / 4 (the control key fetch shifts each by one) | none | **yes** | 1 |
 | [github_users](github_users.md) | [`geerlingguy.github-users`](https://github.com/geerlingguy/ansible-role-github-users) | Ubuntu, RedHat, Alpine | 2 (`1` when `users` is empty, since there is nothing to fetch) | none | no | 1 |
+| [passenger](passenger.md) | [`geerlingguy.passenger`](https://github.com/geerlingguy/ansible-role-passenger) | Ubuntu | 5 fresh / 4 converged | none | **yes** | 1 |
 
 ## Reading the columns
 
@@ -198,11 +200,11 @@ and outputs.
   `PhpOutputs` — the PHP version and extension paths it used to carry as a copied
   constant. Every other role returns `None`, and does so on its family-guard's
   early return too.
-- **`reemote[templates]`** is needed by the eighteen roles that render configuration
+- **`reemote[templates]`** is needed by the nineteen roles that render configuration
   through Jinja2 or PyYAML — `apache`, `datadog`, `elasticsearch`, `firewall`,
   `gitlab`, `kibana`, `kubernetes`, `logstash`,
-  `memcached`, `minio`, `nginx`, `ntp`, `postgresql`, `redis`, `supervisor`,
-  `systemd`, `varnish` and
+  `memcached`, `minio`, `nginx`, `ntp`, `passenger`, `postgresql`, `redis`,
+  `supervisor`, `systemd`, `varnish` and
   `zabbix_agent`, the list
   [`reemote.roles._render`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/_render.py)
   exists to carry. The others render in plain Python — `json.dumps`, an f-string, a
@@ -520,6 +522,17 @@ role: one barrier, one request wave, no checkpoint.
   report record, so the body unions the host's own name into the notified set
   (D7). Alpine is the family the upstream role never supported, and the guard
   says so.
+- **[passenger](passenger.md)** — the Phusion signing key fetched control-side into
+  its own `trusted.gpg.d` keyring, the vendor apt repository whose suite comes
+  from the read release codename, `nginx` plus `libnginx-mod-http-passenger`, the
+  module enable symlink, the rendered `nginx.conf` whose `worker_processes` is the
+  host's own CPU count, one application vhost with its `sites-enabled` link, the
+  gated default-site removal and `restart nginx`. The three-read template role: the
+  `LinuxDistribution` barrier feeds both the repository line *and* which arm of the
+  template renders — so a Debian host declared `Ubuntu` still gets Debian's file —
+  a `control` barrier covers `apt.key`'s missing keyserver form, and the CPU
+  barrier supplies a number no static inventory could know. Five waves fresh, four
+  once converged, because the single checkpoint notifies nobody on a settled host.
 
 ## Running one
 
@@ -543,8 +556,9 @@ The inventory entry's `family` decides what happens. Each role's body opens with
 the OS guard — `if host.family != "Ubuntu": return …` — so a host on another
 family emits no requests, no barriers and no report lines at all rather than
 failing on the first `apt` call. The `family` field is a declaration the role
-trusts. Eleven roles read `fact(LinuxDistribution)` for their own reasons —
-`certbot`, `docker`, `java`, `ntp`, `php`, `php_mysql`, `php_versions`, `postgresql`,
+trusts. Twelve roles read `fact(LinuxDistribution)` for their own reasons —
+`certbot`, `docker`, `java`, `ntp`, `passenger`, `php`, `php_mysql`,
+`php_versions`, `postgresql`,
 `repo_epel`, `repo_remi`, `varnish` — and
 `certbot`, `docker`, `java`, `ntp`, `postgresql`, `repo_epel` and `repo_remi`
 treat that read as the check

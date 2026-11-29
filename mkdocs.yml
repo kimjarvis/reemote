@@ -201,6 +201,7 @@ nav:
           - node_exporter: roles/node_exporter.md
           - nodejs: roles/nodejs.md
           - ntp: roles/ntp.md
+          - passenger: roles/passenger.md
           - php: roles/php.md
           - php_mysql: roles/php_mysql.md
           - php_versions: roles/php_versions.md

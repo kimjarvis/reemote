@@ -24,8 +24,9 @@ module is aliased (``from reemote.modules
 import postgresql as pg``). ``tests/roles/test_exports.py`` pins both facts.
 
 The template-rendering roles (``apache``, ``datadog``, ``elasticsearch``,
-``firewall``, ``gitlab``, ``kibana``, ``kubernetes``, ``logstash``, ``memcached``, ``minio``, ``nginx``, ``ntp``,
-``postgresql``, ``redis``, ``supervisor``, ``systemd``, ``varnish``,
+``firewall``, ``gitlab``, ``kibana``, ``kubernetes``, ``logstash``, ``memcached``,
+``minio``, ``nginx``, ``ntp``, ``passenger``, ``postgresql``, ``redis``,
+``supervisor``, ``systemd``, ``varnish``,
 ``zabbix_agent``) import
 jinja2 and PyYAML only through :mod:`reemote.roles._render`, the single import
 site for them, which needs the ``reemote[templates]`` extra (§17.4). Nothing in
@@ -81,6 +82,7 @@ from .nginx import NginxVars, nginx
 from .node_exporter import NodeExporterVars, node_exporter
 from .nodejs import NodejsVars, NpmGlobalPackage, nodejs
 from .ntp import NtpVars, ntp
+from .passenger import PassengerVars, passenger
 from .php import PhpOutputs, PhpVars, php
 from .php_mysql import PhpMySqlVars, php_mysql
 from .php_versions import PhpVersionsOutputs, PhpVersionsVars, php_versions
@@ -150,6 +152,7 @@ __all__: list[str] = [
     "NodejsVars",
     "NpmGlobalPackage",
     "NtpVars",
+    "PassengerVars",
     "PhpMySqlVars",
     "PhpOutputs",
     "PhpVars",
@@ -204,6 +207,7 @@ __all__: list[str] = [
     "node_exporter",
     "nodejs",
     "ntp",
+    "passenger",
     "php",
     "php_mysql",
     "php_versions",
