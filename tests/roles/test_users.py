@@ -596,7 +596,7 @@ FIRST_PASS_TREE = """(root)
         $ sudo chmod 600 /home/alice/.ssh/authorized_keys
         $ sudo chown alice:alice /home/alice/.ssh/authorized_keys
         $ scp <authorized keys> -> /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341/authorized_keys
-        $ sudo sh -c 'mkdir -p /home/alice/.ssh && cp /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341/authorized_keys /home/alice/.ssh/authorized_keys && chmod 600 /home/alice/.ssh/authorized_keys && rm -rf /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341'
+        $ sudo sh -c 'mkdir -p /home/alice/.ssh && cp /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341/authorized_keys /home/alice/.ssh/authorized_keys && chown alice:alice /home/alice/.ssh/authorized_keys && chmod 600 /home/alice/.ssh/authorized_keys && rm -rf /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341'
     ubuntu: Setup user profiles (alice) [changed: content /home/alice/.profile is absent, will install]
         $ scp <files install> -> /tmp/reemote-install-3ee8d38b246cc725/content
         $ sudo sh -c 'mkdir -p /home/alice && cp /tmp/reemote-install-3ee8d38b246cc725/content /home/alice/.profile && chown alice:alice /home/alice/.profile && chmod 644 /home/alice/.profile && rm -rf /tmp/reemote-install-3ee8d38b246cc725'

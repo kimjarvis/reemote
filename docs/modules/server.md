@@ -804,11 +804,19 @@ request writes a lone newline, the baseline's own quirk. The transformed text
 rides an unprivileged scp upload to a `/tmp` spool named after the managed
 path (`/tmp/reemote-server-user-authorized-keys-<sha1(dest)[:16]>/authorized_keys`, so two
 requests targeting different key files never share one), then an
-`AuthorizedKeysInstallCommand` — `sh -c 'mkdir -p … && cp … && chmod 600 …
-&& rm -rf …'` — installs it over the key file and removes the spool. The
+`AuthorizedKeysInstallCommand` — `sh -c 'mkdir -p … && cp … && chown …
+&& chmod 600 … && rm -rf …'` — installs it over the key file and removes the
+spool. The
 `sh -c` wrapper matters: a bare `sudo` prefix would elevate only the first
-command of the chain. No chown rides the install — the state block above
-already set the owner and `cp` over an existing file preserves it. Writing
+command of the chain. The chown inside the install is not redundant with the
+state block's own chown above it: a BusyBox `cp` — Alpine's `/bin/cp`,
+measured on v1.37.0 — replaces the destination inode instead of truncating
+it, so the file that comes out of the copy is owned by whoever ran the chain
+(`root`, under `sudo`/`doas`) and an earlier chown is undone. GNU coreutils
+`cp` (measured on 9.4) truncates in place and does preserve the owner, which
+is why the drift only shows on BusyBox targets. The owner step sits after the
+`cp` and before the `chmod`, exactly as `files.install`'s install chain does
+it — a chown clears setuid/setgid bits, so the mode goes on last. Writing
 into another user's `~/.ssh` needs root, so flag the request `sudo=True`;
 the log then shows two privilege levels in one request, the unprivileged
 `$ scp …` line followed by `$ sudo sh -c '…'`, by design — transfers never

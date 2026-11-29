@@ -241,7 +241,7 @@ first pass:
         $ sudo chmod 600 /home/alice/.ssh/authorized_keys
         $ sudo chown alice:alice /home/alice/.ssh/authorized_keys
         $ scp <authorized keys> -> /tmp/reemote-server-user-authorized-keys-…/authorized_keys
-        $ sudo sh -c 'mkdir -p /home/alice/.ssh && cp /tmp/…/authorized_keys /home/alice/.ssh/authorized_keys && chmod 600 /home/alice/.ssh/authorized_keys && rm -rf /tmp/…'
+        $ sudo sh -c 'mkdir -p /home/alice/.ssh && cp /tmp/…/authorized_keys /home/alice/.ssh/authorized_keys && chown alice:alice /home/alice/.ssh/authorized_keys && chmod 600 /home/alice/.ssh/authorized_keys && rm -rf /tmp/…'
     ubuntu: GitHub authorized keys (bob) [changed: …]
         $ … the same six-command pair for /home/bob
     ubuntu: GitHub user absent (carol) [changed: user carol present, will remove]

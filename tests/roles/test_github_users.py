@@ -839,7 +839,7 @@ FIRST_PASS_TREE = """(root)
         $ sudo chmod 600 /home/alice/.ssh/authorized_keys
         $ sudo chown alice:alice /home/alice/.ssh/authorized_keys
         $ scp <authorized keys> -> /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341/authorized_keys
-        $ sudo sh -c 'mkdir -p /home/alice/.ssh && cp /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341/authorized_keys /home/alice/.ssh/authorized_keys && chmod 600 /home/alice/.ssh/authorized_keys && rm -rf /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341'
+        $ sudo sh -c 'mkdir -p /home/alice/.ssh && cp /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341/authorized_keys /home/alice/.ssh/authorized_keys && chown alice:alice /home/alice/.ssh/authorized_keys && chmod 600 /home/alice/.ssh/authorized_keys && rm -rf /tmp/reemote-server-user-authorized-keys-878a0ffff73c2341'
     ubuntu: GitHub authorized keys (bob) [changed: /home/bob/.ssh missing, will create; /home/bob/.ssh/authorized_keys missing, will create; keys differ, will rewrite /home/bob/.ssh/authorized_keys]
         $ sudo mkdir -p /home/bob/.ssh
         $ sudo chmod 700 /home/bob/.ssh
@@ -848,7 +848,7 @@ FIRST_PASS_TREE = """(root)
         $ sudo chmod 600 /home/bob/.ssh/authorized_keys
         $ sudo chown bob:bob /home/bob/.ssh/authorized_keys
         $ scp <authorized keys> -> /tmp/reemote-server-user-authorized-keys-ba865432d9fd97d9/authorized_keys
-        $ sudo sh -c 'mkdir -p /home/bob/.ssh && cp /tmp/reemote-server-user-authorized-keys-ba865432d9fd97d9/authorized_keys /home/bob/.ssh/authorized_keys && chmod 600 /home/bob/.ssh/authorized_keys && rm -rf /tmp/reemote-server-user-authorized-keys-ba865432d9fd97d9'
+        $ sudo sh -c 'mkdir -p /home/bob/.ssh && cp /tmp/reemote-server-user-authorized-keys-ba865432d9fd97d9/authorized_keys /home/bob/.ssh/authorized_keys && chown bob:bob /home/bob/.ssh/authorized_keys && chmod 600 /home/bob/.ssh/authorized_keys && rm -rf /tmp/reemote-server-user-authorized-keys-ba865432d9fd97d9'
     ubuntu: GitHub user absent (carol) [changed: user carol present, will remove]
         $ sudo userdel carol"""
 

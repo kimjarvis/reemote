@@ -254,8 +254,11 @@ before the write. The write itself is a **spool-and-install** pair: the
 operation reads the file's current text through the `AuthorizedKeysFile`
 raw-content fact, appends the missing keys controller-side (comments and
 ordering preserved), scps the result to a `/tmp` spool named after the key
-file, then installs it with `sh -c 'mkdir -p … && cp … && chmod 600 … &&
-rm -f …'`. The scp half stays unprivileged even under `sudo=True` — transfers
+file, then installs it with `sh -c 'mkdir -p … && cp … && chown … &&
+chmod 600 … && rm -f …'` — the chown rides the install rather than trusting
+the earlier one, because a BusyBox `cp` (Alpine) replaces the destination
+inode and would hand the file to root. The scp half stays unprivileged even
+under `sudo=True` — transfers
 never elevate — so the log shows two privilege levels in one request. Here
 the keys are managed for the login user themselves, so no `sudo` is needed;
 managing another user's keys would flag `sudo=True`. The baseline's `delete_keys`

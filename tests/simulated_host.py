@@ -2719,12 +2719,14 @@ class SimulatedHost(Host):
                 self.chown_path(path, user, group)
             case AuthorizedKeysUploadCommand(content=content, dest=dest):
                 self.put_file(io.BytesIO(content.encode()), dest)
-            case AuthorizedKeysInstallCommand(spool=spool, dest=dest):
+            case AuthorizedKeysInstallCommand(
+                spool=spool, dest=dest, user=user, group=group
+            ):
                 # server.user_authorized_keys's install mutation updates the
                 # key-file content, its existence/metadata seams and the
                 # AuthorizedKeys fact seam in one place, so a repeat run
                 # reads the keys as already written.
-                self.install_authorized_keys_file(spool, dest)
+                self.install_authorized_keys_file(spool, dest, user, group)
             case SshKeyPairGenerateCommand(
                 user=user,
                 private_path=private_path,
@@ -4748,7 +4750,13 @@ class SimulatedHost(Host):
             )
         }
 
-    def install_authorized_keys_file(self, spool: str, dest: str) -> None:
+    def install_authorized_keys_file(
+        self,
+        spool: str,
+        dest: str,
+        user: str | None = None,
+        group: str | None = None,
+    ) -> None:
         """Record a simulated ``user_authorized_keys`` install of the spooled text.
 
         ``server.user_authorized_keys`` first uploads the transformed
@@ -4760,12 +4768,19 @@ class SimulatedHost(Host):
         ``dest`` -- the same store ``AuthorizedKeysFile`` reads back -- so a
         repeat request with identical arguments is a no-op, since the fresh
         per-step fact cache sees these bytes and the content matches.
-        ``cp`` over an existing file preserves its owner, so an existing
-        ``file_stats`` row keeps its user/group while the mode resets to
+        The install chain re-applies the owner *after* the ``cp`` -- a
+        BusyBox ``cp`` replaces the destination inode instead of truncating
+        it, so the ``_HomeChownCommand`` the operation's state block
+        rendered earlier would not survive the write -- so an existing
+        ``file_stats`` row takes the descriptor's ``user``/``group`` when it
+        carries them (the shape ``server.user_authorized_keys`` always
+        yields) and keeps its user/group when it does not (a descriptor-only
+        construction), mirroring ``install_file``. The mode always resets to
         600 (the real command's ``chmod 600``) and the size refreshes; a
         descriptor-only test with no prior row (the paired
-        ``_KeysTouchCommand`` never ran) gets a minimal root-owned mode-600
-        one, and the path joins ``existing_files``. The parsed
+        ``_KeysTouchCommand`` never ran) gets a minimal mode-600 one owned by
+        the given ``user``/``group`` or root, and the path joins
+        ``existing_files``. The parsed
         ``authorized_keys`` seam is recomputed from the installed text
         through ``AuthorizedKeys.parse`` under the caller-supplied ``path``
         key, so ``AuthorizedKeys(user, path=...)`` -- the shape this
@@ -4781,12 +4796,16 @@ class SimulatedHost(Host):
         self.existing_files.add(dest)
         stats = self.file_stats.get(dest)
         if isinstance(stats, dict):
+            if user:
+                stats["user"] = user
+            if group:
+                stats["group"] = group
             stats["mode"] = 600
             stats["size"] = len(data)
         else:
             self.file_stats[dest] = {
-                "user": "root",
-                "group": "root",
+                "user": user or "root",
+                "group": group or "root",
                 "mode": 600,
                 "size": len(data),
             }
@@ -4853,7 +4872,9 @@ class SimulatedHost(Host):
         parses directly, so no separate parsed seam exists to refresh and a
         repeat request with identical arguments is a no-op, since the fresh
         per-step fact cache sees these bytes and the entry matches.
-        ``cp`` over an existing file preserves its owner, so an existing
+        ``cp`` over an existing root-owned file and a BusyBox ``cp`` that
+        replaces the destination inode both leave the file root-owned here --
+        the whole chain runs elevated -- so an existing
         ``file_stats`` row keeps its user/group while the mode resets to
         644 (the real command's ``chmod 0644``) and the size refreshes; a
         descriptor-only test with no prior row gets a minimal root-owned
@@ -4890,8 +4911,10 @@ class SimulatedHost(Host):
         ``AuthorizedKeysFile`` reads back and ``Fstab`` parses directly, so
         no separate parsed seam exists to refresh and a repeat request with
         identical arguments is a no-op, since the fresh per-step fact cache
-        sees these bytes and the entry matches. ``cp`` over an existing
-        file preserves its owner, so an existing ``file_stats`` row keeps
+        sees these bytes and the entry matches. A BusyBox ``cp`` replaces
+        the destination inode and GNU ``cp`` truncates it in place, but the
+        chain runs elevated over a root-owned file either way, so an existing
+        ``file_stats`` row keeps
         its user/group while the mode resets to 644 (the real command's
         ``chmod 0644``) and the size refreshes; a descriptor-only test with
         no prior row gets a minimal root-owned mode-644 one, and the path
@@ -4927,8 +4950,10 @@ class SimulatedHost(Host):
         ``remote_files`` and stored at ``dest`` -- the same store
         ``AuthorizedKeysFile`` reads back -- so a repeat request with
         identical arguments is a no-op, since the fresh per-step fact cache
-        sees these bytes and the definition line matches. ``cp`` over an
-        existing file preserves its owner, so an existing ``file_stats``
+        sees these bytes and the definition line matches. A BusyBox ``cp``
+        replaces the destination inode and GNU ``cp`` truncates it in place,
+        but the chain runs elevated over a root-owned file either way, so an
+        existing ``file_stats``
         row keeps its user/group while the mode resets to 644 (the real
         command's ``chmod 0644``) and the size refreshes; a descriptor-only
         test with no prior row gets a minimal root-owned mode-644 one, and
@@ -4979,7 +5004,9 @@ class SimulatedHost(Host):
         the same store ``AuthorizedKeysFile`` reads back -- so a repeat
         request with identical arguments is a no-op, since the fresh
         per-step fact cache sees these bytes and the limit line matches.
-        ``cp`` over an existing file preserves its owner, so an existing
+        ``cp`` over an existing root-owned file and a BusyBox ``cp`` that
+        replaces the destination inode both leave the file root-owned here --
+        the whole chain runs elevated -- so an existing
         ``file_stats`` row keeps its user/group while the mode resets to 644
         (the real command's ``chmod 0644``) and the size refreshes; a
         descriptor-only test with no prior row gets a minimal root-owned

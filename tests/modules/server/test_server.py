@@ -7033,10 +7033,13 @@ def test_authorized_keys_upload_command_rendering():
 
 
 def test_authorized_keys_install_command_shell_rendering():
+    # No owner on the descriptor -> no owner step, the historical rendering
+    # byte for byte (every seam-level and descriptor-level construction here
+    # relies on it).
     install = AuthorizedKeysInstallCommand(spool=UA_SPOOL, dest=UA_KEYS_FILE)
     assert install.shell() == f"sh -c {shlex.quote(UA_INSTALL_INNER)}"
     # Sudo elevates the whole sh -c, so every step of the && chain -- cp,
-    # chmod and the spool cleanup -- runs as the elevated shell.
+    # chown, chmod and the spool cleanup -- runs as the elevated shell.
     assert command_shell(install, sudo=True) == f"sudo {install.shell()}"
     assert command_shell(install, su=True) == f"su -c {shlex.quote(install.shell())}"
     # Quoting proof: a space in the DIRECTORY (shlex.quote leaves space-free
@@ -7050,6 +7053,57 @@ def test_authorized_keys_install_command_shell_rendering():
     )[2]
     assert inner.startswith("mkdir -p '/home/some user/.s sh' && ")
     assert inner.endswith(f"&& rm -rf {spool_dir}")
+
+
+def test_authorized_keys_install_command_chowns_after_the_cp():
+    # The BusyBox ``cp`` fix. Alpine's ``/bin/cp`` (measured on BusyBox
+    # v1.37.0) replaces the destination inode instead of truncating it, so
+    # the ``_HomeChownCommand`` the state block rendered earlier in the same
+    # request does not survive the copy and the key file lands on whoever ran
+    # the chain -- root, under sudo/doas. GNU coreutils ``cp`` (9.4) truncates
+    # in place and preserves the owner, which is why the drift never showed
+    # on the Debian/Ubuntu demo hosts. The install therefore re-applies the
+    # owner itself, *after* the ``cp`` (the ``files.InstallCommand`` shape)
+    # and before the ``chmod``, which a chown would strip of setuid/setgid
+    # bits.
+    inner = shlex.split(
+        AuthorizedKeysInstallCommand(
+            spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group="sshusers"
+        ).shell()
+    )[2]
+    assert inner == (
+        f"mkdir -p {UA_SSH_DIR} && cp {UA_SPOOL} {UA_KEYS_FILE} && "
+        f"chown {UA_USER}:sshusers {UA_KEYS_FILE} && "
+        f"chmod 600 {UA_KEYS_FILE} && rm -rf {UA_SPOOL_DIR}"
+    )
+    # The InstallCommand/ChownCommand three-way: a user alone renders chown, a
+    # group alone switches to chgrp.
+    user_only = shlex.split(
+        AuthorizedKeysInstallCommand(spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER).shell()
+    )[2]
+    assert f"chown {UA_USER} {UA_KEYS_FILE}" in user_only
+    group_only = shlex.split(
+        AuthorizedKeysInstallCommand(
+            spool=UA_SPOOL, dest=UA_KEYS_FILE, group="sshusers"
+        ).shell()
+    )[2]
+    assert f"chgrp sshusers {UA_KEYS_FILE}" in group_only
+    # Ordering proof, not just membership: the owner step sits between the cp
+    # and the chmod, so it can neither be undone by the copy nor strip the
+    # mode.
+    assert user_only.index(f"cp {UA_SPOOL}") < user_only.index("chown ")
+    assert user_only.index("chown ") < user_only.index("chmod 600")
+
+
+def test_authorized_keys_install_command_quotes_the_owner_spec():
+    # The ``user:group`` pair is quoted as one word, so a name with a space
+    # (or a shell metacharacter) can never split into two chown arguments.
+    inner = shlex.split(
+        AuthorizedKeysInstallCommand(
+            spool=UA_SPOOL, dest=UA_KEYS_FILE, user="some user", group="a group"
+        ).shell()
+    )[2]
+    assert f"chown 'some user:a group' {UA_KEYS_FILE}" in inner
 
 
 def test_keys_spool_path_is_dest_derived_and_deterministic():
@@ -7290,7 +7344,9 @@ def test_rewrite_keys_transform_is_baseline_whole_file_semantics():
                 AuthorizedKeysUploadCommand(
                     content=f"{UA_KEY_A}\n{UA_KEY_B}\n", dest=UA_SPOOL
                 ),
-                AuthorizedKeysInstallCommand(spool=UA_SPOOL, dest=UA_KEYS_FILE),
+                AuthorizedKeysInstallCommand(
+                    spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group=UA_USER
+                ),
             ],
         ),
         # The baseline's long_inline_key_not_a_file.yaml: an inline key longer
@@ -7308,7 +7364,9 @@ def test_rewrite_keys_transform_is_baseline_whole_file_semantics():
                 AuthorizedKeysUploadCommand(
                     content="ssh-rsa " + "A" * 2000 + " bob\n", dest=UA_SPOOL
                 ),
-                AuthorizedKeysInstallCommand(spool=UA_SPOOL, dest=UA_KEYS_FILE),
+                AuthorizedKeysInstallCommand(
+                    spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group=UA_USER
+                ),
             ],
         ),
     ],
@@ -7355,7 +7413,9 @@ async def test_user_authorized_keys_creates_missing_dir_and_file_and_appends():
         AuthorizedKeysUploadCommand(
             content=f"{UA_KEY_A}\n{UA_KEY_B}\n", dest=UA_SPOOL
         ),
-        AuthorizedKeysInstallCommand(spool=UA_SPOOL, dest=UA_KEYS_FILE),
+        AuthorizedKeysInstallCommand(
+            spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group=UA_USER
+        ),
     ]
 
 
@@ -7462,7 +7522,9 @@ async def test_user_authorized_keys_fixes_file_mode_and_appends():
     assert commands == [
         _KeysChmodCommand(path=UA_KEYS_FILE, mode=600),
         AuthorizedKeysUploadCommand(content=f"{UA_KEY_A}\n", dest=UA_SPOOL),
-        AuthorizedKeysInstallCommand(spool=UA_SPOOL, dest=UA_KEYS_FILE),
+        AuthorizedKeysInstallCommand(
+            spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group=UA_USER
+        ),
     ]
 
 
@@ -7532,7 +7594,10 @@ async def test_user_authorized_keys_honours_custom_directory_and_filename():
             content=f"{UA_KEY_A}\n", dest=_keys_spool_path("/etc/ssh/keys/alice")
         ),
         AuthorizedKeysInstallCommand(
-            spool=_keys_spool_path("/etc/ssh/keys/alice"), dest="/etc/ssh/keys/alice"
+            spool=_keys_spool_path("/etc/ssh/keys/alice"),
+            dest="/etc/ssh/keys/alice",
+            user=UA_USER,
+            group=UA_USER,
         ),
     ]
 
@@ -7588,7 +7653,9 @@ async def test_user_authorized_keys_delete_keys_rewrites_to_exactly_the_request(
     )
     assert commands == [
         AuthorizedKeysUploadCommand(content=f"{UA_KEY_B}\n", dest=UA_SPOOL),
-        AuthorizedKeysInstallCommand(spool=UA_SPOOL, dest=UA_KEYS_FILE),
+        AuthorizedKeysInstallCommand(
+            spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group=UA_USER
+        ),
     ]
 
 
@@ -7641,7 +7708,9 @@ async def test_user_authorized_keys_delete_keys_is_order_sensitive():
         AuthorizedKeysUploadCommand(
             content=f"{UA_KEY_B}\n{UA_KEY_A}\n", dest=UA_SPOOL
         ),
-        AuthorizedKeysInstallCommand(spool=UA_SPOOL, dest=UA_KEYS_FILE),
+        AuthorizedKeysInstallCommand(
+            spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group=UA_USER
+        ),
     ]
 
 
@@ -7668,7 +7737,9 @@ async def test_user_authorized_keys_delete_keys_empty_request_writes_lone_newlin
     assert ctx.changed
     assert commands == [
         AuthorizedKeysUploadCommand(content="\n", dest=UA_SPOOL),
-        AuthorizedKeysInstallCommand(spool=UA_SPOOL, dest=UA_KEYS_FILE),
+        AuthorizedKeysInstallCommand(
+            spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group=UA_USER
+        ),
     ]
 
 
@@ -7690,7 +7761,9 @@ async def test_user_authorized_keys_delete_keys_creates_from_scratch():
     )
     assert commands[-2:] == [
         AuthorizedKeysUploadCommand(content=f"{UA_KEY_A}\n", dest=UA_SPOOL),
-        AuthorizedKeysInstallCommand(spool=UA_SPOOL, dest=UA_KEYS_FILE),
+        AuthorizedKeysInstallCommand(
+            spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group=UA_USER
+        ),
     ]
 
 
@@ -7777,7 +7850,9 @@ async def test_keys_install_seam_updates_every_store():
     # The spool is consumed; the dest holds the new bytes.
     assert host.remote_files == {UA_KEYS_FILE: f"{UA_KEY_A}\n".encode()}
     assert UA_KEYS_FILE in host.existing_files
-    # cp over an existing file preserves its owner; chmod 600 + size refresh.
+    # The install re-applies the owner after the cp (a BusyBox cp replaces the
+    # destination inode), so the row keeps the account's user/group; the mode
+    # resets to 600 and the size refreshes.
     assert host.file_stats[UA_KEYS_FILE] == {
         "user": UA_USER,
         "group": UA_USER,
@@ -7813,6 +7888,48 @@ async def test_keys_install_seam_without_prior_stats_seeds_root_row():
         "size": len(f"{UA_KEY_A}\n"),
     }
     assert host.authorized_keys[UA_KEYS_FILE] == [UA_KEY_A]
+
+
+async def test_keys_install_seam_applies_the_descriptor_owner():
+    # The BusyBox-cp drift at the seam level: a key file the elevated install
+    # left root-owned is re-owned by the descriptor's owner step, so the next
+    # pass's ``_KeysPathStat`` read matches instead of re-planning a chown
+    # that the next cp would undo again.
+    host = SimulatedHost(
+        name="h",
+        file_stats={UA_KEYS_FILE: {"user": "root", "group": "root", "mode": 600}},
+        remote_files={UA_KEYS_FILE: f"{UA_KEY_B}\n".encode()},
+        authorized_keys={UA_KEYS_FILE: [UA_KEY_B]},
+    )
+    await send_command(
+        host, AuthorizedKeysUploadCommand(content=f"{UA_KEY_A}\n", dest=UA_SPOOL)
+    )
+    await send_command(
+        host,
+        AuthorizedKeysInstallCommand(
+            spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group="sshusers"
+        ),
+    )
+    assert host.file_stats[UA_KEYS_FILE] == {
+        "user": UA_USER,
+        "group": "sshusers",
+        "mode": 600,
+        "size": len(f"{UA_KEY_A}\n"),
+    }
+    # A descriptor with no owner leaves the row's user/group alone -- the
+    # descriptor-only construction keeps its historical behaviour.
+    bare = SimulatedHost(
+        name="h",
+        file_stats={UA_KEYS_FILE: {"user": "root", "group": "root", "mode": 644}},
+    )
+    await send_command(
+        bare, AuthorizedKeysUploadCommand(content=f"{UA_KEY_A}\n", dest=UA_SPOOL)
+    )
+    await send_command(
+        bare, AuthorizedKeysInstallCommand(spool=UA_SPOOL, dest=UA_KEYS_FILE)
+    )
+    assert bare.file_stats[UA_KEYS_FILE]["user"] == "root"
+    assert bare.file_stats[UA_KEYS_FILE]["group"] == "root"
 
 
 async def test_keys_chmod_and_touch_seam_rides_files_mutators():
@@ -7869,7 +7986,9 @@ async def test_user_authorized_keys_end_to_end_creates_then_noops():
     # even under sudo=True, only the install shell elevates. The key text
     # rides the scp payload, so it never appears in the shell log.
     assert f"    $ scp <authorized keys> -> {UA_SPOOL}" in log
-    install = AuthorizedKeysInstallCommand(spool=UA_SPOOL, dest=UA_KEYS_FILE)
+    install = AuthorizedKeysInstallCommand(
+        spool=UA_SPOOL, dest=UA_KEYS_FILE, user=UA_USER, group=UA_USER
+    )
     assert f"    $ sudo {install.shell()}" in log
     assert UA_KEY_A not in log
     for host in hosts:
@@ -7899,6 +8018,24 @@ async def test_user_authorized_keys_second_run_on_same_hosts_is_noop():
         host_factory=lambda entry: hosts_by_name[entry["host"]],
     )
     assert [p.changed for p in plans2["web1"]] == [False]
+
+
+async def test_user_authorized_keys_leaves_the_key_file_account_owned():
+    # The regression the live Alpine run caught: the install used to run the
+    # cp last, so on a BusyBox target the key file came out root:root while
+    # the account was uid 1002, and every later pass re-planned a chown the
+    # next cp undid again. The install now carries the owner itself, so the
+    # installed file is account-owned and the host stays converged.
+    host = SimulatedHost(name="h", home_directories={UA_USER: UA_HOME})
+    runtimes, plans = await run_prepare([host], keys_deploy)
+    await run_apply(runtimes, plans=plans)
+    assert host.file_stats[UA_KEYS_FILE]["user"] == UA_USER
+    assert host.file_stats[UA_KEYS_FILE]["group"] == UA_USER
+    assert host.file_stats[UA_KEYS_FILE]["mode"] == 600
+    # Ownership is part of convergence, not just content: a second pass over
+    # the same host plans nothing at all.
+    runtimes2, plans2 = await run_prepare([host], keys_deploy)
+    assert [p.changed for p in plans2["h"]] == [False]
 
 
 async def test_user_authorized_keys_repeat_request_is_noop_in_apply():
@@ -9135,7 +9272,9 @@ async def test_hosts_install_seam_updates_every_store():
     # The spool is consumed; the dest holds the new bytes.
     assert host.remote_files == {EH_PATH: b"192.168.1.10 db.internal db\n"}
     assert EH_PATH in host.existing_files
-    # cp over an existing file preserves its owner; chmod 0644 + size refresh.
+    # The chain runs elevated over a root-owned file, so a BusyBox cp that
+    # replaces the destination inode and a GNU cp that truncates it in place
+    # both leave it root:root; chmod 0644 + size refresh.
     assert host.file_stats[EH_PATH] == {
         "user": "root",
         "group": "root",
@@ -9767,7 +9906,9 @@ async def test_fstab_install_seam_updates_every_store():
     # The spool is consumed; the dest holds the new bytes.
     assert host.remote_files == {FT_PATH: b"/swapfile none swap sw 0 0\n"}
     assert FT_PATH in host.existing_files
-    # cp over an existing file preserves its owner; chmod 0644 + size refresh.
+    # The chain runs elevated over a root-owned file, so a BusyBox cp that
+    # replaces the destination inode and a GNU cp that truncates it in place
+    # both leave it root:root; chmod 0644 + size refresh.
     assert host.file_stats[FT_PATH] == {
         "user": "root",
         "group": "root",
@@ -10169,7 +10310,9 @@ async def test_locale_install_seam_moves_spool_and_refreshes_stats():
     # The spool is consumed; the dest holds the new bytes.
     assert host.remote_files == {LG_PATH: LG_FILE.encode()}
     assert LG_PATH in host.existing_files
-    # cp over an existing file preserves its owner; chmod 0644 + size refresh.
+    # The chain runs elevated over a root-owned file, so a BusyBox cp that
+    # replaces the destination inode and a GNU cp that truncates it in place
+    # both leave it root:root; chmod 0644 + size refresh.
     assert host.file_stats[LG_PATH] == {
         "user": "root",
         "group": "root",
@@ -10612,7 +10755,9 @@ async def test_security_limit_install_seam_moves_spool_and_refreshes_stats():
     # The spool is consumed; the dest holds the new bytes.
     assert host.remote_files == {SL_PATH: SL_DESIRED.encode()}
     assert SL_PATH in host.existing_files
-    # cp over an existing file preserves its owner; chmod 0644 + size refresh.
+    # The chain runs elevated over a root-owned file, so a BusyBox cp that
+    # replaces the destination inode and a GNU cp that truncates it in place
+    # both leave it root:root; chmod 0644 + size refresh.
     assert host.file_stats[SL_PATH] == {
         "user": "root",
         "group": "root",

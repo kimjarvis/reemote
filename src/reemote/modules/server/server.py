@@ -5429,7 +5429,8 @@ class AuthorizedKeysUploadCommand(TransferCommand):
 
 @dataclass(frozen=True)
 class AuthorizedKeysInstallCommand(Command):
-    """Install the spooled key file ``600``, then remove the spool file.
+    """Install the spooled key file account-owned and ``600``, then remove
+    the spool file.
 
     The second half of ``user_authorized_keys``' write and the elevated one
     when the keys belong to another user: the whole sequence is wrapped in
@@ -5437,18 +5438,33 @@ class AuthorizedKeysInstallCommand(Command):
     of the ``&&`` chain and leave the cleanup running as the login user,
     whereas ``sudo sh -c '...'`` runs every step elevated, which can always
     remove the login-user spool file. The sequence ensures the destination
-    directory, copies the spooled content over the key file, chmods it
-    ``600`` (this operation's fixed mode, the ``AptRepoInstallCommand``
-    pattern with apt's ``0644`` replaced) and removes the spool. No chown is
-    needed: the operation's state block has already touched/chowned the key
-    file earlier in the same request, and ``cp`` over an existing file
-    preserves its owner -- the ``user``/``group`` ownership stays with the
-    ``_HomeChownCommand`` that set it. For the login user's own keys the
-    whole chain also runs unprivileged. All paths are shell-quoted.
+    directory, copies the spooled content over the key file, chowns it to
+    the managed account, chmods it ``600`` (this operation's fixed mode, the
+    ``AptRepoInstallCommand`` pattern with apt's ``0644`` replaced) and
+    removes the spool.
+
+    The chown sits *after* the ``cp`` and inside this chain, exactly as
+    ``InstallCommand`` does it. The operation's state block has already
+    touched/chowned the key file earlier in the same request, but that is not
+    enough: a BusyBox ``cp`` -- Alpine's ``/bin/cp``, measured on v1.37.0 --
+    replaces the destination inode instead of truncating it, so the installed
+    file comes out owned by whoever ran the chain (``root`` under
+    ``sudo``/``doas``) and the earlier ``_HomeChownCommand`` is undone.
+    GNU coreutils ``cp`` (measured on 9.4) truncates in place and does
+    preserve the owner, which is why the drift only shows on BusyBox
+    targets. The chown precedes the chmod on purpose: a ``chown`` clears a
+    file's setuid/setgid bits, so the mode must be applied last to stick.
+    The owner step mirrors ``InstallCommand`` -- a user alone or a
+    ``user:group`` pair render ``chown``, a group alone switches to
+    ``chgrp``, and neither set skips the step entirely, leaving the original
+    owner-less rendering. For the login user's own keys the whole chain also
+    runs unprivileged. All paths and the owner spec are shell-quoted.
     """
 
     spool: str  # where AuthorizedKeysUploadCommand wrote the content
     dest: str  # the authorized_keys path being managed
+    user: str | None = None  # owner to chown to (None leaves the file as cp made it)
+    group: str | None = None  # group to chown/chgrp to (None ditto)
 
     def shell(self) -> str:
         spool = shlex.quote(self.spool)
@@ -5457,11 +5473,17 @@ class AuthorizedKeysInstallCommand(Command):
         spool_dir = shlex.quote(str(PurePosixPath(self.spool).parent))
         dest = shlex.quote(self.dest)
         parent = shlex.quote(str(PurePosixPath(self.dest).parent))
-        inner = (
-            f"mkdir -p {parent} && "
-            f"cp {spool} {dest} && "
-            f"chmod {_AUTHORIZED_KEYS_MODE} {dest} && rm -rf {spool_dir}"
-        )
+        steps = [f"mkdir -p {parent}", f"cp {spool} {dest}"]
+        if self.user and self.group:
+            spec = shlex.quote(f"{self.user}:{self.group}")
+            steps.append(f"chown {spec} {dest}")
+        elif self.user:
+            steps.append(f"chown {shlex.quote(self.user)} {dest}")
+        elif self.group:
+            steps.append(f"chgrp {shlex.quote(self.group)} {dest}")
+        steps.append(f"chmod {_AUTHORIZED_KEYS_MODE} {dest}")
+        steps.append(f"rm -rf {spool_dir}")
+        inner = " && ".join(steps)
         return f"sh -c {shlex.quote(inner)}"
 
 
@@ -5591,7 +5613,10 @@ async def user_authorized_keys(
     # that text to a ``/tmp`` spool whose name is derived from the managed
     # path (so two requests targeting different key files never share one
     # spool), then one ``AuthorizedKeysInstallCommand`` overlays the key
-    # file with it under ``sh -c``. The transfer stays unprivileged
+    # file with it under ``sh -c``, re-applying ``user``/``key_group`` after
+    # the ``cp`` -- a BusyBox ``cp`` replaces the destination inode, so the
+    # chown the state block rendered above would not survive the write on
+    # Alpine (see the descriptor). The transfer stays unprivileged
     # regardless of ``sudo`` -- only the install elevates -- which is the
     # two-privilege-level signature of the family. The old in-place
     # ``echo <key> >>`` append descriptor (the baseline's ``files.line`` idiom
@@ -5711,7 +5736,7 @@ async def user_authorized_keys(
         else f"{len(missing)} key(s) missing, will append"
     )
     yield AuthorizedKeysUploadCommand(content=new, dest=spool)
-    yield AuthorizedKeysInstallCommand(spool=spool, dest=key_file)
+    yield AuthorizedKeysInstallCommand(spool=spool, dest=key_file, user=user, group=key_group)
 
     ctx.reason = "; ".join(reasons)
 
@@ -6175,8 +6200,11 @@ class EtcHostsInstallCommand(Command):
     the destination directory, copies the spooled content over the hosts
     file, chmods it ``0644`` (the ``AptRepoInstallCommand`` pattern) and
     removes the spool. No chown is needed: ``/etc/hosts`` is root-owned and
-    ``cp`` over an existing file preserves its owner; a freshly created file
-    is root-owned already because the whole chain runs under ``sudo``. An
+    the whole chain runs under ``sudo``, so a freshly created file is
+    root-owned already and a BusyBox ``cp`` -- which replaces the destination
+    inode rather than truncating it, and so hands the file to whoever ran the
+    chain -- also lands it on root (the ``AuthorizedKeysInstallCommand``
+    account-owned case is where that distinction bites). An
     empty ``content`` upstream is a legitimate payload (a removal that
     empties the file), so nothing here special-cases it. All paths are
     shell-quoted.
@@ -6539,9 +6567,11 @@ class LocaleInstallCommand(Command):
     the destination directory, copies the spooled content over the
     definitions file, chmods it ``0644`` (the ``EtcHostsInstallCommand``
     pattern) and removes the spool. No chown is needed: ``/etc/locale.gen``
-    is root-owned and ``cp`` over an existing file preserves its owner; a
-    freshly created file is root-owned already because the whole chain runs
-    under ``sudo``. All paths are shell-quoted.
+    is root-owned and the whole chain runs under ``sudo``, so a freshly
+    created file is root-owned already and a BusyBox ``cp`` -- which replaces
+    the destination inode rather than truncating it -- also lands it on root
+    (the ``AuthorizedKeysInstallCommand`` account-owned case is where that
+    distinction bites). All paths are shell-quoted.
     """
 
     spool: str  # where LocaleUploadCommand wrote the content
@@ -6818,9 +6848,12 @@ class SecurityLimitInstallCommand(Command):
     sequence ensures the destination directory, copies the spooled content
     over the limits file, chmods it ``0644`` (the ``LocaleInstallCommand``
     pattern) and removes the spool. No chown is needed:
-    ``/etc/security/limits.conf`` is root-owned and ``cp`` over an existing
-    file preserves its owner; a freshly created file is root-owned already
-    because the whole chain runs under ``sudo``. The mode reset matters:
+    ``/etc/security/limits.conf`` is root-owned and the whole chain runs
+    under ``sudo``, so a freshly created file is root-owned already and a
+    BusyBox ``cp`` -- which replaces the destination inode rather than
+    truncating it -- also lands it on root (the
+    ``AuthorizedKeysInstallCommand`` account-owned case is where that
+    distinction bites). The mode reset matters:
     ``pam_limits`` reads the file as every user, so a login-user mode would
     silently stop the limits applying. All paths are shell-quoted.
     """
@@ -7362,9 +7395,11 @@ class FstabInstallCommand(Command):
     the destination directory, copies the spooled content over the fstab
     file, chmods it ``0644`` (the ``EtcHostsInstallCommand`` pattern) and
     removes the spool directory. No chown is needed: ``/etc/fstab`` is
-    root-owned and ``cp`` over an existing file preserves its owner; a
-    freshly created file is root-owned already because the whole chain runs
-    under ``sudo``. All paths are shell-quoted.
+    root-owned and the whole chain runs under ``sudo``, so a freshly created
+    file is root-owned already and a BusyBox ``cp`` -- which replaces the
+    destination inode rather than truncating it -- also lands it on root (the
+    ``AuthorizedKeysInstallCommand`` account-owned case is where that
+    distinction bites). All paths are shell-quoted.
     """
 
     spool: str  # where FstabUploadCommand wrote the content
