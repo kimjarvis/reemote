@@ -1,6 +1,6 @@
 # Roles
 
-reemote ships forty-nine configuration roles as **library code**. Each one is the
+reemote ships fifty configuration roles as **library code**. Each one is the
 migration of a published Ansible role — the same tasks, the same variables, the
 same handlers — expressed in the library's own wave/barrier model instead of a
 YAML play. A role is a factory under `reemote.roles` that takes a typed variables
@@ -31,7 +31,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The forty-nine roles group by what they configure. The [catalogue](#the-catalogue)
+The fifty roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -111,6 +111,7 @@ and outputs.
 | Role | Purpose |
 | --- | --- |
 | [security](security.md) | SSH and host hardening — the `sshd_config` directives and access lists, the sudoers loops, Fail2Ban and unattended-upgrades |
+| [ssh_chroot_jail](ssh_chroot_jail.md) | SSH chroot jail — the nine jail directories, the four device nodes behind a `DirectoryEntries` gate and one `mknod` act, the tmpfiles config, the `l2chroot` script, the 33 binaries and their shared libraries, the jailed group and accounts, the fenced `Match group` block, and one restart handler |
 | [clamav](clamav.md) | ClamAV — the family's packages (apt trio or dnf quartet), the install-gated `freshclam` run, the daemon-config edits, both units, RedHat's `clamd-freshclam.service` unit with its gated reload, and one restart handler |
 | [firewall](firewall.md) | iptables firewall — the once-per-machine flush gate, the rendered `/etc/firewall.bash` script and its unit, service state, one restart handler |
 | [certbot](certbot.md) | Certbot — the family's package install (apt by release, or dnf behind the RedHat `crb` setup), the configured certificates (standalone or webroot) and the renewal cron entry |
@@ -182,6 +183,7 @@ and outputs.
 | [aws_inspector](aws_inspector.md) | [`geerlingguy.aws-inspector`](https://github.com/geerlingguy/ansible-role-aws-inspector) | Ubuntu, RedHat | 4 fresh / 3 converged (1 under `role_test_mode`) | none | no | 1 |
 | [logstash](logstash.md) | [`geerlingguy.logstash`](https://github.com/geerlingguy/ansible-role-logstash) | Ubuntu, RedHat | 3 changed / 3 converged (Ubuntu: requests+checkpoint, list `act`, tail; +1 wave per missing plugin); RedHat 4 / 4 (the control key fetch shifts each by one) | none | **yes** | 1 |
 | [github_users](github_users.md) | [`geerlingguy.github-users`](https://github.com/geerlingguy/ansible-role-github-users) | Ubuntu, RedHat, Alpine | 2 (`1` when `users` is empty, since there is nothing to fetch) | none | no | 1 |
+| [ssh_chroot_jail](ssh_chroot_jail.md) | [`geerlingguy.ssh-chroot-jail`](https://github.com/geerlingguy/ansible-role-ssh-chroot-jail) | Ubuntu, RedHat | 7 fresh / 3 converged (the `mknod` and skeleton waves each drop out when their own gate is met; the `readlink` resolver runs on every pass) | none | no | 1 |
 
 ## Reading the columns
 
@@ -520,6 +522,19 @@ role: one barrier, one request wave, no checkpoint.
   report record, so the body unions the host's own name into the notified set
   (D7). Alpine is the family the upstream role never supported, and the guard
   says so.
+- **[ssh_chroot_jail](ssh_chroot_jail.md)** — the jail's nine base directories and
+  the packages its binary list needs, the four device nodes (one
+  `fact(DirectoryEntries)` answers all four `creates:` gates, one `act(Shell)`
+  `&&`-chain makes what is missing), the tmpfiles config and the `l2chroot`
+  script, the 33 binary copies — their sources read through one `act(Shell)`
+  `readlink -f` barrier, since the operation takes a file and five of the defaults
+  are distro symlinks (D17) — the jailed group, the fenced `Match group` block
+  and the accounts with their in-jail homes. The one-checkpoint, three-gate case:
+  a single `checkpoint("jail tasks done")` report is read for the binary loop's
+  three handlers, the config's restart, and each account's own skeleton `act` —
+  and both templates render in plain Python, so no `templates` extra (D4).
+  Upstream's live `vars/RedHat.yml` is migrated as a second family profile; the
+  Alpine it never had a vars file for is dropped by the guard.
 
 ## Running one
 

@@ -212,6 +212,7 @@ nav:
           - repo_remi: roles/repo_remi.md
           - ruby: roles/ruby.md
           - security: roles/security.md
+          - ssh_chroot_jail: roles/ssh_chroot_jail.md
           - supervisor: roles/supervisor.md
           - swap: roles/swap.md
           - systemd: roles/systemd.md
