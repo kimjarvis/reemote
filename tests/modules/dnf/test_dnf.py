@@ -59,6 +59,7 @@ from reemote.modules.dnf.dnf import (
     DnfDowngradeCommand,
     DnfEnabledModules,
     DnfGroupInstallCommand,
+    DnfGroupMarkRemoveCommand,
     DnfGroupRemoveCommand,
     DnfGroups,
     DnfInstallCommand,
@@ -5333,21 +5334,34 @@ def test_dnf_group_types_normalizer():
 
 
 async def test_dnf_group_remove_installed_yields_command():
-    """present=False with an installed group yields ``dnf group remove``, carrying
-    ``remove_packages`` as dnf's own flag."""
+    """present=False with an installed group yields ``dnf group remove`` by
+    default -- the verb that takes the group's members with it, since dnf 4 has no
+    ``--remove-packages`` flag to add."""
+    host = SimulatedHost(name="h", installed_groups={GROUP_NAME})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in dnf.group(ctx, group=GROUP_NAME, present=False)]
+    assert ctx.changed
+    assert ctx.reason == f"dnf group {GROUP_NAME} installed, will remove"
+    assert commands == [DnfGroupRemoveCommand(group=GROUP_NAME)]
+
+
+async def test_dnf_group_record_only_yields_mark_command():
+    """``remove_packages=False`` selects dnf 4's other verb, and the reason names
+    the difference: the record goes, the packages stay."""
     host = SimulatedHost(name="h", installed_groups={GROUP_NAME})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [
         c
         async for c in dnf.group(
-            ctx, group=GROUP_NAME, present=False, remove_packages=True
+            ctx, group=GROUP_NAME, present=False, remove_packages=False
         )
     ]
     assert ctx.changed
-    assert ctx.reason == f"dnf group {GROUP_NAME} installed, will remove"
-    assert commands == [
-        DnfGroupRemoveCommand(group=GROUP_NAME, remove_packages=True)
-    ]
+    assert ctx.reason == (
+        f"dnf group {GROUP_NAME} installed, will mark removed "
+        "(packages stay installed)"
+    )
+    assert commands == [DnfGroupMarkRemoveCommand(group=GROUP_NAME)]
 
 
 async def test_dnf_group_remove_absent_is_noop():
@@ -5388,13 +5402,23 @@ def test_dnf_group_install_command_shell_and_elevation():
 
 
 def test_dnf_group_remove_command_shell_and_elevation():
-    """The remove descriptor omits ``--remove-packages`` unless asked, elevates
-    under sudo, and shell-quotes the name."""
+    """The remove descriptor renders dnf 4's own verb and elevates as one command,
+    shell-quoting a name that carries a space. Crucially it never renders
+    ``--remove-packages``, the dnf 5 option that made dnf 4 abort the step
+    (issue #85)."""
     cmd = DnfGroupRemoveCommand(group=GROUP_NAME)
     assert cmd.shell() == f"dnf group remove -y '{GROUP_NAME}'"
     assert command_shell(cmd, sudo=True) == f"sudo dnf group remove -y '{GROUP_NAME}'"
-    assert DnfGroupRemoveCommand(group="my group", remove_packages=True).shell() == (
-        "dnf group remove -y --remove-packages 'my group'"
+    assert "--remove-packages" not in DnfGroupRemoveCommand(group="my group").shell()
+
+
+def test_dnf_group_mark_remove_command_shell_and_elevation():
+    """The record-only descriptor renders ``dnf group mark remove``, elevates
+    under sudo and quotes the whole group name."""
+    cmd = DnfGroupMarkRemoveCommand(group=GROUP_NAME)
+    assert cmd.shell() == f"dnf group mark remove -y '{GROUP_NAME}'"
+    assert command_shell(cmd, sudo=True) == (
+        f"sudo dnf group mark remove -y '{GROUP_NAME}'"
     )
 
 
@@ -5408,15 +5432,51 @@ async def test_dnf_group_install_simulated_seam_mutates_state():
     assert host.available_groups == set()
 
 
+async def test_dnf_group_install_seam_seeds_group_packages():
+    """``group_packages`` is the membership the removal verbs act on: the install
+    puts those names in the package store, leaving an already-installed version
+    alone, so the difference between the two removals is observable."""
+    host = SimulatedHost(
+        name="h",
+        available_groups={GROUP_NAME},
+        group_packages={GROUP_NAME: ("gcc", "make")},
+        packages={"bash": ["5.1.8"]},
+    )
+    await send_command(host, DnfGroupInstallCommand(group=GROUP_NAME))
+    assert host.installed_groups == {GROUP_NAME}
+    assert host.packages == {"bash": ["5.1.8"], "gcc": [""], "make": [""]}
+
+
 async def test_dnf_group_remove_simulated_seam_mutates_state():
     """``send_command`` maps the remove descriptor the other way: the name leaves
-    ``installed_groups`` and is available again."""
-    host = SimulatedHost(name="h", installed_groups={GROUP_NAME})
-    await send_command(
-        host, DnfGroupRemoveCommand(group=GROUP_NAME, remove_packages=True)
+    ``installed_groups``, is available again, and the group's members go from the
+    package store -- what ``dnf group remove`` does."""
+    host = SimulatedHost(
+        name="h",
+        installed_groups={GROUP_NAME},
+        group_packages={GROUP_NAME: ("gcc", "make")},
+        packages={"gcc": [""], "make": [""], "bash": ["5.1.8"]},
     )
+    await send_command(host, DnfGroupRemoveCommand(group=GROUP_NAME))
     assert host.installed_groups == set()
     assert host.available_groups == {GROUP_NAME}
+    assert host.packages == {"bash": ["5.1.8"]}
+
+
+async def test_dnf_group_mark_remove_simulated_seam_keeps_packages():
+    """The seam does not reuse the removal mutator: ``dnf group mark remove`` drops
+    the record and touches no package, which is the entire content of
+    ``remove_packages=False`` and what the shared mutator hid before (issue #85)."""
+    host = SimulatedHost(
+        name="h",
+        installed_groups={GROUP_NAME},
+        group_packages={GROUP_NAME: ("gcc", "make")},
+        packages={"gcc": [""], "make": [""], "bash": ["5.1.8"]},
+    )
+    await send_command(host, DnfGroupMarkRemoveCommand(group=GROUP_NAME))
+    assert host.installed_groups == set()
+    assert host.available_groups == {GROUP_NAME}
+    assert host.packages == {"gcc": [""], "make": [""], "bash": ["5.1.8"]}
 
 
 async def test_dnf_group_end_to_end_install_then_noop():
@@ -5502,6 +5562,89 @@ async def test_dnf_group_install_then_remove_in_one_deploy():
     assert second.commands == (DnfGroupRemoveCommand(group=GROUP_NAME),)
     assert host.installed_groups == set()
     assert host.available_groups == {GROUP_NAME}
+
+
+async def test_dnf_group_end_to_end_remove_drops_group_packages():
+    """Through run(): the default removal erases the group and its members, which
+    ``DnfPackages`` then stops reporting; the second run converges."""
+
+    def remove_deploy(host):
+        yield op(
+            dnf.group,
+            name=f"Remove {GROUP_NAME}",
+            group=GROUP_NAME,
+            present=False,
+            sudo=True,
+        )
+
+    host = SimulatedHost(
+        name="h",
+        installed_groups={GROUP_NAME},
+        group_packages={GROUP_NAME: ("gcc", "make")},
+        packages={"gcc": [""], "make": [""], "bash": ["5.1.8"]},
+    )
+
+    def factory(entry):
+        return host
+
+    _plans, report, _hosts = await run(
+        [{"host": "h", "family": "RedHat", "connection": {}}],
+        remove_deploy,
+        host_factory=factory,
+    )
+    (entry,) = report.log
+    assert entry.changed
+    assert entry.commands == (DnfGroupRemoveCommand(group=GROUP_NAME),)
+    assert f"sudo dnf group remove -y '{GROUP_NAME}'" in format_log(report)
+    assert host.installed_groups == set()
+    assert await DnfPackages.process(host) == [{"name": "bash", "versions": ["5.1.8"]}]
+
+    _plans2, report2, _hosts2 = await run(
+        [{"host": "h", "family": "RedHat", "connection": {}}],
+        remove_deploy,
+        host_factory=factory,
+    )
+    (entry2,) = report2.log
+    assert not entry2.changed
+    assert entry2.reason == f"dnf group {GROUP_NAME} is not installed"
+
+
+async def test_dnf_group_end_to_end_mark_remove_keeps_group_packages():
+    """Through run(): the record-only direction uninstalls nothing -- the group
+    leaves ``DnfGroups`` while ``DnfPackages`` still carries every member, so the
+    two verbs are distinguishable offline, not just in the command text."""
+
+    def mark_deploy(host):
+        yield op(
+            dnf.group,
+            name=f"Unmark {GROUP_NAME}",
+            group=GROUP_NAME,
+            present=False,
+            remove_packages=False,
+            sudo=True,
+        )
+
+    host = SimulatedHost(
+        name="h",
+        installed_groups={GROUP_NAME},
+        group_packages={GROUP_NAME: ("gcc", "make")},
+        packages={"gcc": [""], "make": [""], "bash": ["5.1.8"]},
+    )
+    _plans, report, _hosts = await run(
+        [{"host": "h", "family": "RedHat", "connection": {}}],
+        mark_deploy,
+        host_factory=lambda entry: host,
+    )
+    (entry,) = report.log
+    assert entry.changed
+    assert entry.commands == (DnfGroupMarkRemoveCommand(group=GROUP_NAME),)
+    assert f"sudo dnf group mark remove -y '{GROUP_NAME}'" in format_log(report)
+    assert host.installed_groups == set()
+    assert await DnfPackages.process(host) == [
+        {"name": "bash", "versions": ["5.1.8"]},
+        {"name": "gcc", "versions": [""]},
+        {"name": "make", "versions": [""]},
+    ]
 
 
 # --- dnf.update operation (baseline parity) -----------------------------------

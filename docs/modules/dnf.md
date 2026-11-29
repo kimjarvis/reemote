@@ -106,6 +106,14 @@ installed rpm database, so a request still converges after the artifact is
 cleaned up and `present=False` still removes the package. `version` is rpm's
 `VERSION-RELEASE` compared verbatim (`8.1-1.el9`); a bare `package` accepts any
 installed version, and `version` without `package` raises `ValueError`.
+`dnf.group` installs a package group (`dnf group install -y
+--setopt=group_package_types=<types>`) and removes one through the verb
+`remove_packages` selects, because dnf 4 splits removal into two commands rather
+than one flag: `dnf group remove` (the default) erases the group together with
+the members no other installed group needs and that were not installed
+explicitly, and `dnf group mark remove` drops only the group record and keeps
+every package installed. `--remove-packages` is dnf 5 spelling and makes dnf 4
+abort the step (issue #85).
 
 ## Facts
 

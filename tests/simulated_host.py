@@ -41,7 +41,7 @@ a real asyncssh transport is missing:
   ``find_results`` / ``found_files`` / ``grep_lines`` / ``grep_files`` /
   ``remote_files`` / ``archive_members`` /
   ``repositories`` / ``repo_list`` / ``enabled_modules`` / ``disabled_modules``
-  / ``installed_modules`` / ``installed_groups`` / ``available_groups``
+  / ``installed_modules`` / ``installed_groups`` / ``available_groups`` / ``group_packages``
   / ``rpm_files`` / ``rpm_packages`` / ``rpm_provides`` / ``rpm_gpg_keys`` / ``services`` / ``enabled_services``
   / ``apk_autoremovable`` / ``apk_explicit_packages`` / ``apk_held_packages`` / ``apk_package_info`` / ``apk_packages`` / ``apk_repositories`` / ``apt_autoremovable`` / ``apt_held_packages`` / ``apt_keys`` / ``apt_packages`` / ``apt_policy`` / ``apt_simulations`` / ``apt_sources`` / ``apt_update_stamp`` / ``apt_upgradable`` / ``arch`` / ``authorized_keys`` / ``block_devices`` / ``cargo_config`` / ``cargo_packages`` / ``cpu_info`` / ``cpus`` / ``crontab_text`` / ``deb_files``
   / ``date`` / ``default_ipv4_addr`` / ``disk_stats`` / ``dmi_info`` / ``os_env``
@@ -278,6 +278,7 @@ from reemote.modules.dnf.dnf import (
     DnfCleanCommand,
     DnfDowngradeCommand,
     DnfGroupInstallCommand,
+    DnfGroupMarkRemoveCommand,
     DnfGroupRemoveCommand,
     DnfInstallCommand,
     DnfKeyImportCommand,
@@ -853,11 +854,18 @@ class SimulatedHost(Host):
     # ``DnfGroups``/``DnfAvailableGroups`` -- name stores the facts project
     # into sorted ``DnfGroup`` entries, and ``dnf.group`` mutates them:
     # ``install_dnf_group`` moves a name out of ``available_groups`` into
-    # ``installed_groups``, ``remove_dnf_group`` moves it back, so a repeat
-    # request reads as already converged. Named distinctly from
+    # ``installed_groups``, ``remove_dnf_group``/``mark_remove_dnf_group`` move it
+    # back, so a repeat request reads as already converged. Named distinctly from
     # ``Host.group`` (the inventory classifier) so the two are never confused.
     installed_groups: set[str] = field(default_factory=set)
     available_groups: set[str] = field(default_factory=set)
+    # Which packages a group brings in (group name -> package names), the seam
+    # that makes dnf 4's two removal verbs observable: ``remove_dnf_group`` erases
+    # these names from ``packages`` the way ``dnf group remove`` does, while
+    # ``mark_remove_dnf_group`` leaves them installed. Seed it next to
+    # ``packages`` when a test needs the difference; unset means the group carries
+    # no modelled members, and every group verb then only moves the record.
+    group_packages: dict[str, tuple[str, ...]] = field(default_factory=dict)
     # ``.rpm`` files present on the host (path -> ``RpmPackageInfo``) and the
     # packages installed from them (name -> version), backing ``RpmPackage``.
     # ``dnf.rpm`` installs the file's package: ``install_rpm`` copies the file's
@@ -2705,6 +2713,8 @@ class SimulatedHost(Host):
                 self.install_dnf_group(dnf_group)
             case DnfGroupRemoveCommand(group=dnf_group):
                 self.remove_dnf_group(dnf_group)
+            case DnfGroupMarkRemoveCommand(group=dnf_group):
+                self.mark_remove_dnf_group(dnf_group)
             case LinkCommand(path=path, target=None):
                 self.remove_link(path)
             case LinkCommand(path=path, target=target, symbolic=symbolic):
@@ -4545,21 +4555,43 @@ class SimulatedHost(Host):
         The name moves from ``available_groups`` (where the group is listed as
         installable) into ``installed_groups`` -- the store ``DnfGroups`` reads,
         which ``dnf.group`` gates its idempotence on -- so the same request a
-        second time is a no-op. The simulation models no group-to-package
-        membership, so no name is added to ``packages``: only the group listing
-        the fact answers from changes.
+        second time is a no-op. Whatever ``group_packages`` lists for the group is
+        installed alongside it (an unpinned version, the ``install_packages``
+        form), which is how the group's compiler set reaches ``DnfPackages``; an
+        already-installed name keeps its version, and a group with no modelled
+        members changes only the listing the fact answers from.
         """
         self.available_groups.discard(group)
         self.installed_groups.add(group)
+        for name in self.group_packages.get(group, ()):
+            self.packages.setdefault(name, [""])
 
     def remove_dnf_group(self, group: str) -> None:
-        """Record a simulated ``dnf group remove``: the group stops being installed.
+        """Record a simulated ``dnf group remove``: the group and its packages go.
 
-        The mirror of ``install_dnf_group`` -- the name goes back to
+        The mirror of ``install_dnf_group`` -- the name returns to
         ``available_groups`` (dnf can still install it after removal) and leaves
-        ``installed_groups``, so a repeat removal is a no-op. ``--remove-packages``
-        changes only which packages dnf erases alongside the group, and package
-        membership is not modelled here, so the move is the same either way.
+        ``installed_groups``, so a repeat removal is a no-op -- and the group's
+        ``group_packages`` names are erased from ``packages`` through
+        ``remove_packages``, because that is what the verb does: it takes the
+        members no other installed group needs with it. ``mark_remove_dnf_group``
+        is the record-only companion that keeps them, and the two must not share a
+        mutator, or the ``remove_packages`` parameter goes back to being inert in
+        simulation (issue #85).
+        """
+        self.installed_groups.discard(group)
+        self.available_groups.add(group)
+        self.remove_packages(tuple(self.group_packages.get(group, ())))
+
+    def mark_remove_dnf_group(self, group: str) -> None:
+        """Record a simulated ``dnf group mark remove``: only the record goes.
+
+        dnf 4's record-only verb ("no packages will be removed by this command"):
+        the name moves back to ``available_groups`` exactly as ``remove_dnf_group``
+        puts it, but no ``group_packages`` name is touched, so ``DnfPackages``
+        still reports every member the group installed and a later
+        ``dnf.group(present=True)`` re-installs nothing. The group listing the fact
+        reads still changes, so the operation's own idempotence converges.
         """
         self.installed_groups.discard(group)
         self.available_groups.add(group)

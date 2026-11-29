@@ -37,7 +37,8 @@
 # ``DnfKeyUploadCommand``/``DnfKeyImportCommand``/``DnfKeyRemoveCommand``/
 # ``DnfModuleEnableCommand``/
 # ``DnfModuleDisableCommand``/
-# ``DnfGroupInstallCommand``/``DnfGroupRemoveCommand``). Operations are
+# ``DnfGroupInstallCommand``/``DnfGroupRemoveCommand``/
+# ``DnfGroupMarkRemoveCommand``). Operations are
 # async generators that receive an ``OpContext``, await facts, set
 # ``ctx.changed``/``ctx.reason``, and yield command descriptors; they never touch
 # the host directly.
@@ -105,9 +106,13 @@
 # ``dnf.group`` is the group-side companion (the reason ``DnfGroups`` exists): it
 # reads ``DnfGroups`` and yields ``dnf group install -y
 # --setopt=group_package_types=<types> '<name>'`` only when the named group is
-# absent, or ``dnf group remove -y [--remove-packages] '<name>'`` when
-# ``present=False`` and the group is installed -- a group is not a package, so
-# ``dnf.packages`` can neither see nor install one.
+# absent -- a group is not a package, so ``dnf.packages`` can neither see nor
+# install one. Removal is two commands on dnf 4 and ``remove_packages`` picks
+# between them: ``dnf group remove -y '<name>'`` (the default) erases the group
+# and the packages that came with it, ``dnf group mark remove -y '<name>'``
+# erases only the group record and leaves every package installed. There is no
+# ``--remove-packages`` flag to render; dnf 4's ``group`` subcommand rejects it
+# as an unrecognized argument (issue #85).
 # """
 
 import hashlib
@@ -3269,21 +3274,40 @@ class DnfGroupInstallCommand(Command):
 
 @dataclass(frozen=True)
 class DnfGroupRemoveCommand(Command):
-    """``dnf group remove -y [--remove-packages] '<group>'``.
+    """``dnf group remove -y '<group>'``.
 
-    ``group`` is shell-quoted whole, as in the install. dnf drops the group
-    membership either way; ``remove_packages=True`` adds ``--remove-packages``,
-    so the packages that only this group brought in are erased as well instead of
-    being orphaned. Removing writes the rpm database, so the request is flagged
+    ``group`` is shell-quoted whole, as in the install. dnf erases the group
+    together with the packages that belong to no other installed group and were
+    not installed explicitly by the user -- that is what ``dnf group remove``
+    means, and the subcommand takes no flag to switch it off: ``--remove-packages``
+    is dnf 5 spelling and dnf 4 fails the step with ``unrecognized arguments``
+    (issue #85). ``DnfGroupMarkRemoveCommand`` is the companion that keeps the
+    packages. Removing writes the rpm database, so the request is flagged
     ``sudo=True`` (or ``su=True``) and the driver elevates it.
     """
 
     group: str
-    remove_packages: bool = False
 
     def shell(self) -> str:
-        flag = " --remove-packages" if self.remove_packages else ""
-        return f"dnf group remove -y{flag} {shlex.quote(self.group)}"
+        return f"dnf group remove -y {shlex.quote(self.group)}"
+
+
+@dataclass(frozen=True)
+class DnfGroupMarkRemoveCommand(Command):
+    """``dnf group mark remove -y '<group>'``.
+
+    The record-only half of dnf 4's two group verbs: it marks the group removed
+    and removes no packages at all, so a compiler set the group brought in stays
+    installed. ``group`` is shell-quoted whole, as in the install. The group
+    leaves ``dnf group list --installed`` -- what ``DnfGroups`` reads -- so the
+    operation still converges. Marking writes the rpm database, so the request is
+    flagged ``sudo=True`` (or ``su=True``) and the driver elevates it.
+    """
+
+    group: str
+
+    def shell(self) -> str:
+        return f"dnf group mark remove -y {shlex.quote(self.group)}"
 
 
 async def group(
@@ -3291,7 +3315,7 @@ async def group(
     group: str,
     present: bool = True,
     groups: str | tuple[str, ...] = "mandatory",
-    remove_packages: bool = False,
+    remove_packages: bool = True,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Install or remove a dnf package group.
@@ -3308,14 +3332,18 @@ async def group(
             Ignored when ``present=False``. Prefer tuples when building requests
             via ``op()``, since ``OperationRequest`` kwargs must stay hashable.
             Defaults to "mandatory".
-        remove_packages (bool, optional): With ``present=False``, add
-            ``--remove-packages`` so the packages the group installed go with it.
-            Defaults to False.
+        remove_packages (bool, optional): With ``present=False``, how much dnf
+            takes with the group -- dnf 4 splits this into two commands, so the
+            flag selects the command rather than adding an argument. ``True``
+            (the default) runs ``dnf group remove``, which erases the group and
+            the packages that came with it. ``False`` runs ``dnf group mark
+            remove``, which erases only the group record and leaves every package
+            installed. Defaults to True.
         **kwargs: Additional keyword arguments.
 
     Yields:
-        Command: The group install/remove command, only while the host differs
-            from the wanted state.
+        Command: The group install, remove or mark-remove command, only while the
+            host differs from the wanted state.
 
     **Raises:**
 
@@ -3345,13 +3373,24 @@ async def group(
             sudo=True,
         )
 
-        # Remove the group and its packages  ->  dnf group remove -y --remove-packages ...
+        # Remove the group and the packages it brought in (the default)
+        #  ->  dnf group remove -y 'Development Tools'
         yield op(
             dnf.group,
             name="Remove the Development Tools group",
             group="Development Tools",
             present=False,
-            remove_packages=True,
+            sudo=True,
+        )
+
+        # Forget the group but keep every package installed
+        #  ->  dnf group mark remove -y 'Development Tools'
+        yield op(
+            dnf.group,
+            name="Unmark the Development Tools group",
+            group="Development Tools",
+            present=False,
+            remove_packages=False,
             sudo=True,
         )
         ```
@@ -3380,6 +3419,15 @@ async def group(
     # pre-checked against ``DnfAvailableGroups``, which would cost a second
     # listing on every install. ``**kwargs`` absorbs any further global arguments
     # (``op()`` already strips ``name``/``sudo``/``su``).
+    #
+    # Removal is where dnf 4 differs from a flag-shaped API: it offers two verbs,
+    # not one verb plus a switch. ``dnf group remove`` always takes the group's
+    # packages with it -- only the ones no other installed group needs and that
+    # the user never installed explicitly, which is why a hand-installed toolchain
+    # can survive the erase -- and ``dnf group mark remove`` drops the record and
+    # keeps every package. ``remove_packages`` therefore selects the descriptor
+    # instead of appending an argument: rendering ``--remove-packages`` asks dnf 4
+    # for a dnf 5 option and fails the whole step.
     if present:
         types = _normalize_group_types(groups)
     installed = await ctx.facts.get(DnfGroups)
@@ -3395,8 +3443,14 @@ async def group(
         ctx.reason = f"dnf group {group} is not installed"
         return
     ctx.changed = True
-    ctx.reason = f"dnf group {group} installed, will remove"
-    yield DnfGroupRemoveCommand(group=group, remove_packages=remove_packages)
+    if remove_packages:
+        ctx.reason = f"dnf group {group} installed, will remove"
+        yield DnfGroupRemoveCommand(group=group)
+        return
+    ctx.reason = (
+        f"dnf group {group} installed, will mark removed (packages stay installed)"
+    )
+    yield DnfGroupMarkRemoveCommand(group=group)
 
 
 __all__ = [
@@ -3406,6 +3460,7 @@ __all__ = [
     "DnfEnabledModules",
     "DnfGroup",
     "DnfGroupInstallCommand",
+    "DnfGroupMarkRemoveCommand",
     "DnfGroupRemoveCommand",
     "DnfGroups",
     "DnfInstallCommand",

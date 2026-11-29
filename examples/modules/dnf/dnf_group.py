@@ -30,8 +30,11 @@ driven by ``asyncio.run``.
 ``dnf.group`` manages a dnf *package group*: with ``present=True`` (the default)
 it installs the group (``dnf group install -y
 --setopt=group_package_types=mandatory 'Development Tools'``), and with
-``present=False`` it removes it (``dnf group remove -y '<name>'``, plus
-``--remove-packages`` when ``remove_packages=True``). A group is not a package,
+``present=False`` it removes it. Removal is dnf 4's *two* commands, picked by
+``remove_packages``: ``dnf group remove -y '<name>'`` (the default) erases the
+group and the members that came with it, ``dnf group mark remove -y '<name>'``
+(``remove_packages=False``) drops only the group record and leaves every package
+installed. A group is not a package,
 so this is the operation a role needs where ``dnf.packages`` cannot reach: the
 geerlingguy.ruby role's ``vars/RedHat.yml`` lists ``"Development Tools"``
 alongside plain package names, and its single ``ansible.builtin.yum`` task is
@@ -58,7 +61,10 @@ Installing or removing a group writes the rpm database, so the request is
 flagged ``sudo=True`` and the driver elevates its ``dnf group`` command. Note the
 residue this leaves on the shared hosts, unlike the self-restoring ``dnf.rpm``
 example: the group stays installed after the run, which is the point of an
-ensured group.
+ensured group. Nothing in this script removes one, and the two removal verbs
+matter when it does -- only ``dnf group mark remove`` keeps the compiler set
+this install pulls in, and dnf 4 accepts no ``--remove-packages`` flag at all
+(issue #85).
 
 Every request also carries ``when=is_redhat``, the declarative eligibility
 guard (see ``examples/demonstrations/composition/composed_when_guard.py``).

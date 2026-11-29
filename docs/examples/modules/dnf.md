@@ -294,8 +294,12 @@ them (or `dnf module reset`) first.
 
 The package-group operation: `dnf.group` installs a group (`dnf group install
 -y --setopt=group_package_types=mandatory 'Development Tools'`) or, with
-`present=False`, removes one (`dnf group remove -y '<name>'`, plus
-`--remove-packages` when `remove_packages=True`). A group is not a package, so
+`present=False`, removes one through whichever of dnf 4's two verbs
+`remove_packages` picks — `dnf group remove -y '<name>'` by default, which also
+erases the members no other installed group needs and that the user never
+installed explicitly, or `dnf group mark remove -y '<name>'` when
+`remove_packages=False` wants the record gone and every package left installed
+(dnf 4 has no `--remove-packages` flag; issue #85). A group is not a package, so
 this is the piece `dnf.packages` cannot express: the geerlingguy.ruby role's
 `vars/RedHat.yml` lists `"Development Tools"` among plain package names and its
 single `ansible.builtin.yum` task is exactly this install — the compiler set
