@@ -26,16 +26,20 @@ real, and ``run`` closes those connections when it finishes. The inventory is re
 machines.
 
 ``pip.packages`` is reemote's port of the baseline's ``pip.packages``: it
-installs, upgrades or removes Python packages given as bare names or
-``<pkg>==<version>`` pins, or applies a ``requirements`` file. The operation
-is idempotent on the ``PipPackages`` fact (``<pip> freeze --all``): a pinned
-request is present only when that *exact* version is installed, an unpinned
-one when the name is installed at any version. The script yields the *same*
-install request twice and the *same* removal request twice to show that
-idempotence across the two phases: the prepare phase plans both halves of
-each pair as changes (nothing is sent yet), while the apply phase runs the
-first and reports the second as a no-op, because the fresh per-step fact
-cache re-reads the freeze against the updated state. Installing and then
+installs, upgrades, force-reinstalls or removes Python packages given as
+bare names or ``<pkg>==<version>`` pins, or applies a ``requirements`` file.
+The operation is idempotent on the ``PipPackages`` fact (``<pip> freeze
+--all``): a pinned request is present only when that *exact* version is
+installed, an unpinned one when the name is installed at any version. The
+script yields the *same* install request twice and the *same* removal request
+twice to show that idempotence across the two phases: the prepare phase plans
+both halves of each pair as changes (nothing is sent yet), while the apply
+phase runs the first and reports the second as a no-op, because the fresh
+per-step fact cache re-reads the freeze against the updated state. Between
+them sits one ``forcereinstall=True`` request -- Ansible's
+``state=forcereinstall`` parity -- which is *stateless*: it reads no fact,
+re-runs ``pip install --force-reinstall`` on the already-exact pin and
+reports changed on every phase. Installing and then
 removing the same package makes the example *self-restoring*: it leaves the
 environment as it found it (as long as the package was not installed
 beforehand), which matters because ``run_examples.py`` sweeps every example
@@ -55,8 +59,8 @@ dropped (venv creation belongs to the sibling ``pip.virtualenv``/``pip.venv``
 operations, which a deploy expresses as its own request), and a venv is
 targeted by passing its interpreter as
 ``pip=<venv>/bin/pip`` instead -- the deviation ``provision_pip.py``
-provisions up front. A venv lives in the SSH user's own writable /tmp path, so all four
-requests stay unprivileged; installing into a *system* interpreter's
+provisions up front. A venv lives in the SSH user's own writable /tmp path, so all
+five requests stay unprivileged; installing into a *system* interpreter's
 site-packages would need root (``sudo=True``) and, on modern Ubuntu, a
 ``--break-system-packages`` extra argument, since PEP 668 marks that
 interpreter externally managed. Like the other pip-facing examples, every
@@ -143,14 +147,18 @@ def is_ubuntu(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Install the package -- twice, to show idempotence -- then remove it.
+    """Install the package -- twice, to show idempotence -- force-reinstall
+    it, then remove it.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
     The first request installs whatever pin the ``PipPackages`` freeze does
     not carry yet; the second carries the same arguments and is a no-op in
-    the apply phase once the first install froze it. The third removes the
-    package again (``present=False``) and the fourth is its no-op repeat,
+    the apply phase once the first install froze it. The third
+    (``forcereinstall=True``) is stateless -- it always re-runs
+    ``pip install --force-reinstall`` and always reports changed, exactly
+    like Ansible's ``state=forcereinstall``. The fourth removes the
+    package again (``present=False``) and the fifth is its no-op repeat,
     leaving the venv as found so the shared-host example sweep is not
     polluted.
 
@@ -169,6 +177,14 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         pip.packages,
         name="Re-run install (no-op)",
         packages=PACKAGES,
+        pip=PIP_EXECUTABLE,
+        when=is_ubuntu,
+    )
+    yield op(
+        pip.packages,
+        name="Force-reinstall six",
+        packages=PACKAGES,
+        forcereinstall=True,
         pip=PIP_EXECUTABLE,
         when=is_ubuntu,
     )

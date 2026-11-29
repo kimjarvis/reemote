@@ -16,11 +16,15 @@ removes) Python packages by bare name or `<pkg>==<version>` pin, reading the
 [`PipPackages`][reemote.modules.pip.pip.PipPackages] fact
 (`<pip> freeze --all`) — a pinned request is present only when that *exact*
 version is frozen and an unpinned one when the name is installed at any
-version, so re-running is a no-op. The script installs one pinned package,
+version, so re-running is a no-op; `forcereinstall=True` is the stateless
+exception — Ansible's `state=forcereinstall` parity, one
+`pip install --force-reinstall` that reads no fact and reports changed on
+every run. The script installs one pinned package,
 then removes it again — a self-restoring cycle that leaves the environment
-as it found it — yielding each request twice so the second of each pair is
-a guaranteed no-op in the apply phase through the fresh per-step fact
-cache. Every command targets the interpreter named by `pip`, here the
+as it found it — yielding each install/removal request twice so the second
+of each pair is a guaranteed no-op in the apply phase through the fresh
+per-step fact cache, with one force-reinstall request between the pairs.
+Every command targets the interpreter named by `pip`, here the
 virtualenv the sibling `provision_pip.py` provisions up front: the baseline's
 `virtualenv` option is deliberately dropped, and a venv is its documented
 replacement — which also keeps the whole example unprivileged, since a

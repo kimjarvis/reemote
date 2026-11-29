@@ -8,13 +8,15 @@ returning its ``pip.PipPackageInfo`` entry type), the ``pip.packages``
 operation and the ``pip.virtualenv``/``pip.venv`` virtualenv operations, with
 their typed command descriptors
 (``pip.PipInstallCommand``, ``pip.PipUpgradeCommand``,
-``pip.PipRemoveCommand``, ``pip.PipRequirementsCommand``,
+``pip.PipForceReinstallCommand``, ``pip.PipRemoveCommand``,
+``pip.PipRequirementsCommand``,
 ``pip.PipVenvCreateCommand``, ``pip.PipVenvRemoveCommand``) are reachable
 through the package name alone.
 """
 
 from . import pip
 from .pip import (
+    PipForceReinstallCommand,
     PipInstallCommand,
     PipPackageInfo,
     PipPackages,
@@ -29,6 +31,7 @@ from .pip import (
 )
 
 __all__ = [
+    "PipForceReinstallCommand",
     "PipInstallCommand",
     "PipPackageInfo",
     "PipPackages",

@@ -493,6 +493,7 @@ from reemote.modules.openrc.openrc import (
     RunlevelCommand,
 )
 from reemote.modules.pip.pip import (
+    PipForceReinstallCommand,
     PipInstallCommand,
     PipRemoveCommand,
     PipRequirementsCommand,
@@ -3155,6 +3156,10 @@ class SimulatedHost(Host):
             ):
                 self.remove_rustup_components(components, toolchain)
             case PipInstallCommand(packages=packages):
+                self.install_pip_packages(packages)
+            case PipForceReinstallCommand(packages=packages):
+                # pip install --force-reinstall mutates like a plain install:
+                # a pin records that version, a bare name the placeholder.
                 self.install_pip_packages(packages)
             case PipUpgradeCommand():
                 pass  # the simulation tracks no newer versions to upgrade to
@@ -8335,7 +8340,9 @@ class SimulatedHost(Host):
     def install_pip_packages(self, packages: tuple[str, ...]) -> None:
         """Record a simulated ``pip install``: mark the packages installed.
 
-        ``pip.packages``' install mutation. A ``<pkg>==<version>`` pin (split
+        ``pip.packages``' install mutation. ``PipForceReinstallCommand``
+        routes here too -- a ``--force-reinstall`` of a pin records the same
+        version the command installs. A ``<pkg>==<version>`` pin (split
         with the operation's own ``_split_pin``) records exactly that version
         in ``pip_packages`` (the normalized-name -> version store
         ``PipPackages`` reads), OVERWRITING any version already there -- pip

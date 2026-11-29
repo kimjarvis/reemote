@@ -36,8 +36,9 @@ normalized. The `pip` argument selects the environment — a bare `pip`/`pip3`
 on the PATH or a virtualenv's `bin/pip` — and defaults to `"pip"`.
 
 `pip.packages` is the operation counterpart of the baseline's
-`pip.packages`: it installs, upgrades or removes packages given as bare
-names or `<pkg>==<version>` pins, or applies a `requirements` file. Its
+`pip.packages`: it installs, upgrades, force-reinstalls or removes packages
+given as bare names or `<pkg>==<version>` pins, or applies a `requirements`
+file. Its
 idempotence reads `PipPackages` once, so a pinned package is present only
 when that *exact* version is installed (the `ensure_packages` rule
 `apt.packages` and `apk.packages` also follow) and an unpinned one when the
@@ -45,12 +46,19 @@ name is installed at any version; other PEP 508 specifiers (`>=`, `~=`) are
 not interpreted — reemote carries no `packaging` dependency — and degrade to
 that name-only presence. `latest=True` follows the baseline's legacy
 behavior and upgrades every installed, unpinned package with `pip install
---upgrade`. The `requirements` direction is stateless: the file's command is
+--upgrade`. `forcereinstall=True` is Ansible's `state=forcereinstall` parity
+(issue #79, beyond the baseline): the whole requested set rides one
+`pip install --force-reinstall` even when every exact pin is installed, and
+the direction is stateless — it reads no fact at all, supersedes `latest`,
+is ignored on the removal side and reports changed on every run. The
+`requirements` direction is stateless: the file's command is
 yielded on every run, before any package command, as in the baseline. The
-four commands render through the `PipInstallCommand`/`PipUpgradeCommand`/
-`PipRemoveCommand`/`PipRequirementsCommand` descriptors in the baseline's
+five commands render through the `PipInstallCommand`/`PipUpgradeCommand`/
+`PipForceReinstallCommand`/`PipRemoveCommand`/`PipRequirementsCommand`
+descriptors in the baseline's
 own verb order (`pip install [extra] <packages>`, `pip install [extra]
---upgrade <packages>`, `pip uninstall --yes <names>`, `... -r <file>`);
+--upgrade <packages>`, `pip install [extra] --force-reinstall <packages>`,
+`pip uninstall --yes <names>`, `... -r <file>`);
 removal is version-aware but fed to pip as *bare names*, since `pip
 uninstall` rejects `==` requirement tokens. The baseline's `virtualenv` and
 `virtualenv_kwargs` options are deliberately dropped (a dict kwarg would

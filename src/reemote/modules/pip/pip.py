@@ -9,10 +9,11 @@
 # ``<pip> freeze --all``, one entry per installed name. Like every fact it is
 # phase-unaware: its ``process`` coroutine just gathers the raw value.
 #
-# Operation side: ``pip.packages`` installs, upgrades or removes pip
-# packages -- bare names, ``<pkg>==<version>`` pins or a requirements file --
-# through its ``PipInstallCommand``/``PipUpgradeCommand``/
-# ``PipRemoveCommand``/``PipRequirementsCommand`` descriptors, and
+# Operation side: ``pip.packages`` installs, upgrades, force-reinstalls or
+# removes pip packages -- bare names, ``<pkg>==<version>`` pins or a
+# requirements file -- through its ``PipInstallCommand``/
+# ``PipUpgradeCommand``/``PipForceReinstallCommand``/``PipRemoveCommand``/
+# ``PipRequirementsCommand`` descriptors, and
 # ``pip.virtualenv``/``pip.venv`` create, reconcile or remove Python
 # virtualenvs through the ``PipVenvCreateCommand``/``PipVenvRemoveCommand``
 # descriptors, reading the private ``_VirtualenvPython`` probe and the
@@ -318,6 +319,33 @@ class PipUpgradeCommand(Command):
 
 
 @dataclass(frozen=True)
+class PipForceReinstallCommand(Command):
+    """``<pip> install [extra_args] --force-reinstall <packages>``: reinstall packages.
+
+    The ``forcereinstall`` direction of ``pip.packages`` -- Ansible's
+    ``state=forcereinstall`` (there is no pyinfra counterpart): pip
+    re-resolves and reinstalls every named package even when the requested
+    version is already present. Built as the install command plus
+    ``--force-reinstall``, mirroring ``PipUpgradeCommand``'s token order so
+    the flag sits between the extra arguments and the package names. Names
+    are shell-quoted and ``extra_args`` is appended unquoted exactly as on
+    ``PipInstallCommand``.
+    """
+
+    pip: str
+    packages: tuple[str, ...]
+    extra_args: str | None = None
+
+    def shell(self) -> str:
+        parts = [shlex.quote(self.pip), "install"]
+        if self.extra_args:
+            parts.append(self.extra_args)
+        parts.append("--force-reinstall")
+        parts.extend(shlex.quote(package) for package in self.packages)
+        return " ".join(parts)
+
+
+@dataclass(frozen=True)
 class PipRemoveCommand(Command):
     """``<pip> uninstall --yes <packages>``: remove packages.
 
@@ -373,12 +401,13 @@ async def packages(
     packages: str | list[str] | tuple[str, ...] | None = None,
     present: bool = True,
     latest: bool = False,
+    forcereinstall: bool = False,
     requirements: str | None = None,
     pip: str = "pip",
     extra_install_args: str | None = None,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Install, upgrade or remove pip packages.
+    """Install, upgrade, force-reinstall or remove pip packages.
 
     Args:
         ctx (OpContext): Execution context for the operation.
@@ -390,6 +419,13 @@ async def packages(
             Defaults to True.
         latest (bool, optional): Whether to upgrade installed packages without
             a pinned version. Defaults to False.
+        forcereinstall (bool, optional): Whether to run
+            ``pip install --force-reinstall`` on every requested package even
+            when its exact pinned version is already installed -- Ansible's
+            ``state=forcereinstall``. Stateless like ``requirements``: it
+            reads no fact, supersedes ``latest`` and always reports a change;
+            it is ignored when ``present=False`` and does not affect the
+            ``requirements`` file. Defaults to False.
         requirements (str | None, optional): Path of a requirements file to
             install (or remove when ``present=False``); the file is applied on
             every run, the operation is stateless for it. Defaults to None.
@@ -442,6 +478,17 @@ async def packages(
             sudo=True,
         )
 
+        # Force-reinstall a package already installed at exactly that pin (pip
+        # install --force-reinstall six==1.16.0); stateless like the
+        # requirements direction, so this request reports changed on every run.
+        yield op(
+            pip.packages,
+            name="Force-reinstall the pinned six",
+            packages=("six==1.16.0",),
+            forcereinstall=True,
+            sudo=True,
+        )
+
         # Remove packages (present=False feeds pip bare names with uninstall --yes)
         yield op(
             pip.packages,
@@ -486,6 +533,17 @@ async def packages(
     # the ``<pkg>==<version>`` tokens pyinfra passes to ``pip uninstall``,
     # which pip rejects.
     #
+    # ``forcereinstall`` is Ansible's ``state=forcereinstall`` parity (issue
+    # #79; pyinfra has no such direction): the whole requested set rides one
+    # ``PipForceReinstallCommand`` even when each exact pin is already
+    # installed. Like ``requirements`` the direction is stateless -- taken
+    # further, since no ``PipPackages`` read happens at all -- so it always
+    # reports changed, which is also what the Ansible module does. It
+    # supersedes ``latest`` (there is nothing left to upgrade past a forced
+    # reinstall), is ignored on the removal side (Ansible's ``state`` is one
+    # value; an uninstall does not reinstall) and deliberately does not touch
+    # the ``requirements`` command, which the role's loop never builds.
+    #
     # Installing into a system interpreter's site-packages needs root, so
     # flag such requests ``sudo=True``; a per-user or virtualenv pip does not.
     # ``**kwargs`` absorbs pyinfra's global arguments (``op()`` already strips
@@ -516,7 +574,15 @@ async def packages(
     else:
         requested = tuple(packages)
 
-    if requested:
+    if requested and present and forcereinstall:
+        # The stateless force-reinstall: no fact read, every requested token
+        # -- pin or bare name -- rides one --force-reinstall command.
+        ctx.changed = True
+        reasons.append(f"{len(requested)} package(s) to force-reinstall")
+        yield PipForceReinstallCommand(
+            pip=pip, packages=requested, extra_args=extra_install_args
+        )
+    elif requested:
         installed = await ctx.facts.get(PipPackages, pip)
         # The fact reports one entry per installed name; group the versions
         # by (normalized) name so the lookups below read as the version-list
@@ -913,6 +979,7 @@ async def venv(
 
 
 __all__ = [
+    "PipForceReinstallCommand",
     "PipInstallCommand",
     "PipPackageInfo",
     "PipPackages",

@@ -341,6 +341,36 @@ async def test_state_partitions_into_present_latest_absent():
     assert "dropped" not in hosts["web1"].pip_packages
 
 
+async def test_forcereinstall_item_never_converges():
+    """D6 retired (issue #79): ``state=forcereinstall`` rides
+    ``pip.packages(forcereinstall=True)``, and -- like the Ansible module --
+    reports changed on every pass even against the exact installed pin."""
+    inventory = make_inventory(
+        install_packages=[
+            {"name": "six", "version": "1.16.0", "state": "forcereinstall"}
+        ]
+    )
+    hosts = make_hosts(
+        inventory,
+        pip_package_installed=True,
+        marker_present=False,
+        packages_installed=True,
+        venv_present=True,
+    )
+    hosts["web1"].pip_packages = {"six": "1.16.0"}
+
+    first = await run_role(inventory, hosts)
+    entry = entry_named(first, "Ensure pip package six is reinstalled.")
+    assert entry.changed
+    assert entry.commands[0].shell() == "pip3 install --force-reinstall six==1.16.0"
+
+    second = await run_role(inventory, hosts)
+    assert entry_named(second, "Ensure pip package six is reinstalled.").changed
+    # The rerun changed nothing on the host -- the request stateless by
+    # design, its changed flag reports the re-run, not a delta.
+    assert hosts["web1"].pip_packages == {"six": "1.16.0"}
+
+
 async def test_virtualenv_item_creates_the_tree_and_targets_its_pip():
     """A virtualenv item is a create request then an install via ``<venv>/bin/pip`` (D4)."""
     inventory = make_inventory(install_packages=[{"name": "six", "virtualenv": VENV}])
@@ -409,10 +439,13 @@ def test_vars_reject_bad_values():
         PipPackage(name="six", version="")
 
 
-def test_package_state_rejects_forcereinstall():
-    """D6: a state beyond present/absent/latest is rejected up front."""
+def test_package_state_rejects_unknown_states():
+    """A state beyond present/absent/latest/forcereinstall is rejected up
+    front; ``forcereinstall`` itself maps onto the operation's direction
+    since issue #79 retired the rejection."""
     with pytest.raises(ValidationError, match="state"):
-        PipPackage(name="six", state="forcereinstall")
+        PipPackage(name="six", state="force_install")
+    assert PipPackage(name="six", state="forcereinstall").state == "forcereinstall"
 
 
 def test_bare_string_item_is_coerced_to_a_name():

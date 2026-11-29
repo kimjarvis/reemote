@@ -50,7 +50,7 @@ The role's tasks map onto reemote operations and one barrier:
 | `pip: name=…` looped over `pip_install_packages` | **one `pip.packages` request per item**, partitioned by the item's `state` (D3) | recipe (D3) |
 | `pip: virtualenv=…` (the module's auto-created venv) | `pip.venv` create request, then `pip.packages(pip=<venv>/bin/pip)` (D4) | recipe (D4) |
 | `pip_executable` default via `ternary`/`startswith('python3')` | `derive_executable` — a pure helper, overridden by an explicit `pip_executable` (D5) | covered (D5) |
-| `state=forcereinstall` (README option only, never a default) | rejected by pydantic before any host is contacted (D6) | scoped out (D6) |
+| `state=forcereinstall` | `pip.packages(forcereinstall=True)` — `pip install --force-reinstall`, stateless and changed on every run (D6) | covered (D6) |
 
 No library gap blocks this migration — both audit tickets are now shipped: the
 `pip` module (#26) and `server.PythonVersion` (#65). Zero new tickets.
@@ -76,8 +76,8 @@ Precedence is `model defaults < inventory role mapping < overrides`.
 
 Validation is fail-fast, before any host is contacted: an empty `package` or
 `executable`, an empty `name`, `version` or `extra_args` in an entry, and any
-`state` beyond `present`/`absent`/`latest` all raise pydantic `ValidationError`
-(a `ValueError`); a key naming no field in the role mapping, such as `packge`,
+`state` beyond `present`/`absent`/`latest`/`forcereinstall` all raise pydantic
+`ValidationError` (a `ValueError`); a key naming no field in the role mapping, such as `packge`,
 raises `RoleVarsError` naming the valid keys. A bare string entry (`- colorama`) is
 coerced to `{"name": "colorama"}` by the `install_packages` before-validator,
 exactly as the role's `item.name | default(item)` reads it.
@@ -107,7 +107,7 @@ exactly as the role's `item.name | default(item)` reads it.
 | `name` | `str` | required, non-empty | `item.name \| default(item)` |
 | `version` | `str \| None` | `null` — rendered as pip's `<pkg>==<version>` spec | `item.version \| default(omit)` |
 | `virtualenv` | `str \| None` | `null` — selects the `pip=<venv>/bin/pip` target and triggers a `pip.venv` create (D4) | `item.virtualenv \| default(omit)` |
-| `state` | `"present" \| "absent" \| "latest"` | `"present"` — mapped onto the operation's `present`/`latest` flags | `item.state \| default('present')` |
+| `state` | `"present" \| "absent" \| "latest" \| "forcereinstall"` | `"present"` — mapped onto the operation's `present`/`latest`/`forcereinstall` flags | `item.state \| default('present')` |
 | `extra_args` | `str \| None` | `null` — appended to the install command as `extra_install_args` | `item.extra_args \| default(omit)` |
 
 <!---
@@ -173,7 +173,7 @@ appended — so the shape below is what the test pins:
 | Wave | Item | Why |
 | --- | --- | --- |
 | 0 | `fact(PythonVersion)` | the interpreter `minor` the `EXTERNALLY-MANAGED` path interpolates — the only read a request needs before it can be built (D2) |
-| 1 | `install`: `apt.packages((package,))`, `files.file(marker, present=False)`, and per loop item an optional `pip.venv` create then one `pip.packages` request (present/latest/absent by state) | every other value is frozen from the resolved variables, so the rest of the task list is one pure request wave |
+| 1 | `install`: `apt.packages((package,))`, `files.file(marker, present=False)`, and per loop item an optional `pip.venv` create then one `pip.packages` request (present/latest/forcereinstall/absent by state) | every other value is frozen from the resolved variables, so the rest of the task list is one pure request wave |
 
 Four rules are load-bearing:
 
@@ -249,7 +249,7 @@ appears in neither tree: no barrier record, no request line.
 | D3 | The `pip_install_packages` loop runs as **one `pip.packages` request per item** rather than batching | the per-item knobs (`version`, `virtualenv`, `extra_args`, `state`) differ across items, and reemote's `pip.packages` takes them as call-level scalars; one request per item mirrors the role exactly and keeps each item's log line distinct |
 | D4 | `item.virtualenv` becomes two requests — a `pip.venv` create, then `pip.packages(pip=<venv>/bin/pip)` | Ansible's `pip` module auto-created the virtualenv as a hidden side effect; reemote splits venv creation into its own idempotent operation. `state=absent` items skip the create — the role would not build a tree just to uninstall from it |
 | D5 | The `pip3 if pip_package.startswith('python3') else pip` autodetect becomes `derive_executable`, overridden by an explicit `pip_executable` | the role's `defaults/main.yml` Jinja expression restated in Python; a virtualenv item ignores both and names `<venv>/bin/pip`, what the role's `ternary(omit, pip_executable)` implied |
-| D6 | `state=forcereinstall` (and any state beyond present/absent/latest) is rejected up front | `pip.packages` has no native forced-reinstall direction; the README lists it only as an option, never a default, and a bad entry raises before any host is contacted |
+| D6 | `state=forcereinstall` becomes `pip.packages(forcereinstall=True)` | renders `pip install --force-reinstall` exactly as the Ansible module does (issue #79); like the module the direction is stateless — changed on every run — so an item carrying it never converges; a state beyond present/absent/latest/forcereinstall still raises before any host is contacted |
 | D7 | Every request carries `sudo=True` | the role relied on play-level `become`; reemote has no such thing, so each request elevates explicitly — always safe for a root-owned tree, and faithful for a venv outside the login user's home |
 | D8 | The family guard is the body's opening `if`, variable checks become pydantic validation, and the marker read is an in-body barrier | wave-model shape changes (§17): an off-target host emits nothing at all; bad values raise before any host is contacted; no gather → snapshot → factory split survives |
 
@@ -263,5 +263,4 @@ appears in neither tree: no barrier record, no request line.
   (`apt: update_cache`, the CentOS-only `pip_package` overrides): the
   pre_tasks are not part of the role, and modern Ubuntu ships `python3-pip` in
   the main archive — the frozen default needs no repository prerequisite.
-* **`state=forcereinstall`**: see D6.
 --->

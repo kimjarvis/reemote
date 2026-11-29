@@ -12,13 +12,16 @@ through the ``SimulatedHost`` seam, plus the ``pip`` executable argument
 threading and the ``gather_fact`` fan-out.
 
 The ``pip.packages`` operation -- a pyinfra port reading ``PipPackages`` --
-is exercised over its four command descriptors (``PipInstallCommand`` /
-``PipUpgradeCommand`` / ``PipRemoveCommand`` / ``PipRequirementsCommand``),
+is exercised over its five command descriptors (``PipInstallCommand`` /
+``PipUpgradeCommand`` / ``PipForceReinstallCommand`` /
+``PipRemoveCommand`` / ``PipRequirementsCommand``),
 their rendering (pyinfra's own command builders verbatim: ``pip install``,
 ``pip install ... --upgrade``, ``pip uninstall --yes``, ``... -r <file>``),
 elevation and shell quoting, the version-aware idempotence (exact ``==``
 pins, PEP 503-normalized comparison, other specifiers degrading to
 name-only presence), the ``latest`` upgrade path, the stateless
+``forcereinstall`` direction (Ansible's ``state=forcereinstall``: always
+yielded, never fact-gated), the stateless
 ``requirements`` direction yielded before any package command, the
 dropped ``virtualenv``/``virtualenv_kwargs`` absorbed by ``**kwargs``, the
 ``SimulatedHost`` seam dispatch (including the requirements file read from
@@ -54,6 +57,7 @@ from reemote.drivers import (
 from reemote.hosts import Host
 from reemote.modules import pip
 from reemote.modules.pip.pip import (
+    PipForceReinstallCommand,
     PipInstallCommand,
     PipPackageInfo,
     PipPackages,
@@ -268,6 +272,23 @@ def test_pip_upgrade_command_renders_install_with_upgrade():
     assert extra.shell() == "pip3 install --user --upgrade six"
 
 
+def test_pip_force_reinstall_command_renders_install_with_force_reinstall():
+    """Ansible's ``state=forcereinstall`` shape: the install command plus
+    ``--force-reinstall``, the flag after any extra install arguments (the
+    ``PipUpgradeCommand`` token order)."""
+    cmd = PipForceReinstallCommand(pip="pip", packages=("six==1.16.0",))
+    assert cmd.shell() == "pip install --force-reinstall six==1.16.0"
+    extra = PipForceReinstallCommand(
+        pip="pip3", packages=("six",), extra_args="--user"
+    )
+    assert extra.shell() == "pip3 install --user --force-reinstall six"
+    hostile = "six;rm"
+    assert (
+        PipForceReinstallCommand(pip="pip", packages=(hostile,)).shell()
+        == f"pip install --force-reinstall {shlex.quote(hostile)}"
+    )
+
+
 def test_pip_remove_command_renders_uninstall_yes():
     """The ``--yes`` flag answers pip's confirmation prompt, the baseline's
     uninstall builder."""
@@ -453,6 +474,90 @@ async def test_pip_packages_latest_skips_version_pins():
     assert not ctx.changed
     assert ctx.reason == "all packages present"
     assert commands == []
+
+
+# --- Operation: forcereinstall (Ansible state=forcereinstall parity) -------------
+
+
+async def test_pip_packages_forcereinstall_yields_even_when_installed():
+    """The presence gate is bypassed: the exact pin being installed does not
+    no-op the request -- pip re-runs, changed, exactly as the Ansible
+    module."""
+    host = SimulatedHost(name="h", pip_packages={"six": "1.16.0"})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in pip.packages(
+            ctx, packages=("six==1.16.0",), forcereinstall=True
+        )
+    ]
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to force-reinstall"
+    assert commands == [
+        PipForceReinstallCommand(pip="pip", packages=("six==1.16.0",))
+    ]
+    assert commands[0].shell() == "pip install --force-reinstall six==1.16.0"
+
+
+async def test_pip_packages_forcereinstall_reads_no_facts():
+    """The direction is stateless even beyond ``requirements``: no
+    ``pip freeze`` read happens at all."""
+    host = CannedShellHost("six==1.16.0\n")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in pip.packages(ctx, packages=("six",), forcereinstall=True)
+    ]
+    assert commands == [PipForceReinstallCommand(pip="pip", packages=("six",))]
+    assert host.last_shell is None
+
+
+async def test_pip_packages_forcereinstall_supersedes_latest():
+    """A forced reinstall leaves nothing to upgrade: the one force command
+    covers installed and missing names alike."""
+    host = SimulatedHost(name="h", pip_packages={"six": "1.16.0"})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in pip.packages(
+            ctx, packages=("six", "pyinfra"), latest=True, forcereinstall=True
+        )
+    ]
+    assert commands == [
+        PipForceReinstallCommand(pip="pip", packages=("six", "pyinfra"))
+    ]
+    assert ctx.reason == "2 package(s) to force-reinstall"
+
+
+async def test_pip_packages_forcereinstall_ignored_on_removal():
+    """Ansible's ``state`` is one value: ``present=False`` still removes and
+    never force-reinstalls."""
+    host = SimulatedHost(name="h", pip_packages={"six": "1.16.0"})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in pip.packages(
+            ctx, packages=("six",), present=False, forcereinstall=True
+        )
+    ]
+    assert commands == [PipRemoveCommand(pip="pip", packages=("six",))]
+    assert ctx.reason == "1 package(s) to remove"
+
+
+async def test_pip_packages_forcereinstall_does_not_touch_requirements():
+    """The ``requirements`` command keeps its baseline shape: the file
+    direction renders no ``--force-reinstall``."""
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in pip.packages(
+            ctx, requirements="/tmp/reqs.txt", forcereinstall=True
+        )
+    ]
+    assert commands == [
+        PipRequirementsCommand(pip="pip", path="/tmp/reqs.txt", present=True)
+    ]
+    assert commands[0].shell() == "pip install -r /tmp/reqs.txt"
 
 
 # --- Operation: removal -------------------------------------------------------------
@@ -656,6 +761,18 @@ async def test_pip_upgrade_seam_leaves_versions():
     assert host.pip_packages == {"six": "1.16.0"}
 
 
+async def test_pip_force_reinstall_seam_records_versions():
+    """``send_command`` maps ``PipForceReinstallCommand`` onto the install
+    mutation: a pin records exactly that version (overwriting an older
+    one), an unpinned new name the ``""`` placeholder."""
+    host = SimulatedHost(name="h", pip_packages={"six": "1.15.0"})
+    await send_command(
+        host,
+        PipForceReinstallCommand(pip="pip", packages=("six==1.16.0", "pyinfra")),
+    )
+    assert host.pip_packages == {"six": "1.16.0", "pyinfra": ""}
+
+
 async def test_pip_remove_seam_drops_the_name():
     """Removal pops the normalized entry so ``PipPackages`` no longer
     reports it; an absent name is tolerated."""
@@ -754,6 +871,30 @@ async def test_pip_packages_end_to_end_install_then_remove_cycle():
     # The removal re-materializes against the mutated state and does run.
     assert "$ pip uninstall --yes six" in log
     assert host.pip_packages == {}
+
+
+async def test_pip_packages_forcereinstall_end_to_end_always_changes():
+    """Through run_prepare/run_apply: the force command runs and renders,
+    and a rerun against the still-exact pin plans a change again -- the
+    stateless direction never converges, by design (Ansible parity)."""
+
+    def force_deploy(host):
+        yield op(
+            pip.packages,
+            name="Force-reinstall six",
+            packages=("six==1.16.0",),
+            forcereinstall=True,
+        )
+
+    host = SimulatedHost(name="h", pip_packages={"six": "1.16.0"})
+    runtimes, plans = await run_prepare([host], force_deploy)
+    assert plans["h"][0].changed
+    report = await run_apply(runtimes, plans=plans)
+    assert "$ pip install --force-reinstall six==1.16.0" in format_log(report)
+    assert host.pip_packages == {"six": "1.16.0"}
+    _runtimes, plans2 = await run_prepare([host], force_deploy)
+    assert plans2["h"][0].changed
+    assert plans2["h"][0].reason == "1 package(s) to force-reinstall"
 
 
 async def test_pip_packages_dry_run_plans_without_sending():

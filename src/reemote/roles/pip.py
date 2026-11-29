@@ -71,10 +71,13 @@
 #   is what the role's ``ternary(omit, pip_executable)`` spelled). The
 #   autodetection ``pip3 if pip_package.startswith('python3') else pip`` is
 #   :func:`derive_executable`, overridden by an explicit ``pip_executable``.
-# * D6: ``state=forcereinstall`` (and any state beyond present/absent/latest) is
-#   out of scope -- ``pip.packages`` has no native forced-reinstall direction. A
-#   ``PipPackage`` carrying it is rejected by pydantic before any host is
-#   contacted; the role's README lists it only as an option, never a default.
+# * D6: ``state=forcereinstall`` maps to ``pip.packages(forcereinstall=True)``
+#   (issue #79), rendering ``pip install --force-reinstall`` exactly as the
+#   Ansible module does. The direction is stateless -- like the module it
+#   reports changed on every run -- so an inventory item carrying it never
+#   converges, unlike every other state. A state beyond
+#   present/absent/latest/forcereinstall is still rejected by pydantic before
+#   any host is contacted.
 # * every request carries ``sudo=True`` -- the role relied on play-level
 #   ``become``; reemote has no such thing, so each request elevates explicitly.
 #   A virtualenv under the login user's own home would not strictly need it, but
@@ -142,8 +145,8 @@ class PipPackage(BaseModel):
     #: ``pip.venv`` create (D4).
     virtualenv: str | None = None
     #: ``item.state | default('present')``: the pip module's state, mapped onto
-    #: the operation's ``present``/``latest`` flags (D3/D6).
-    state: Literal["present", "absent", "latest"] = "present"
+    #: the operation's ``present``/``latest``/``forcereinstall`` flags (D3/D6).
+    state: Literal["present", "absent", "latest", "forcereinstall"] = "present"
     #: ``item.extra_args | default(omit)``: free-form arguments appended to the
     #: install command (``extra_install_args``).
     extra_args: str | None = None
@@ -363,6 +366,19 @@ def install(plan: PipPlan) -> Deploy:
                     packages=(pip_spec(item),),
                     pip=pip_executable_for(item, plan.executable),
                     latest=True,
+                    extra_install_args=item.extra_args,
+                    sudo=True,
+                )
+            elif item.state == "forcereinstall":
+                # D6 (issue #79): the stateless direction -- pip
+                # --force-reinstall even at the exact pin, changed on every
+                # run, mirroring the Ansible module.
+                yield op(
+                    pip_mod.packages,
+                    name=f"Ensure pip package {item.name} is reinstalled.",
+                    packages=(pip_spec(item),),
+                    pip=pip_executable_for(item, plan.executable),
+                    forcereinstall=True,
                     extra_install_args=item.extra_args,
                     sudo=True,
                 )

@@ -94,7 +94,8 @@ yield,
 ``modules/pip/pip.py`` holds the ``PipPackages`` fact (with its
 ``PipPackageInfo`` entry type) beside the ``packages``, ``virtualenv`` and
 ``venv`` operations and the
-``PipInstallCommand``/``PipUpgradeCommand``/``PipRemoveCommand``/
+``PipInstallCommand``/``PipUpgradeCommand``/``PipForceReinstallCommand``/
+``PipRemoveCommand``/
 ``PipRequirementsCommand``/``PipVenvCreateCommand``/``PipVenvRemoveCommand``
 descriptors they yield,
 ``modules/postgresql/postgresql.py`` holds the ``PostgresqlConnections``,

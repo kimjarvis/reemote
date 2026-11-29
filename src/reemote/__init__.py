@@ -549,6 +549,7 @@ from .modules.openrc.openrc import (
     RunlevelCommand,
 )
 from .modules.pip.pip import (
+    PipForceReinstallCommand,
     PipInstallCommand,
     PipPackageInfo,
     PipPackages,
@@ -1275,6 +1276,7 @@ __all__ = [
     "PackageInfo",
     "Packages",
     "PermissiveDomains",
+    "PipForceReinstallCommand",
     "PipInstallCommand",
     "PipPackageInfo",
     "PipPackages",
