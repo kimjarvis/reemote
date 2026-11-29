@@ -1,6 +1,6 @@
 # Roles
 
-reemote ships forty-nine configuration roles as **library code**. Each one is the
+reemote ships fifty configuration roles as **library code**. Each one is the
 migration of a published Ansible role — the same tasks, the same variables, the
 same handlers — expressed in the library's own wave/barrier model instead of a
 YAML play. A role is a factory under `reemote.roles` that takes a typed variables
@@ -31,7 +31,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The forty-nine roles group by what they configure. The [catalogue](#the-catalogue)
+The fifty roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -92,6 +92,7 @@ and outputs.
 | [zabbix_agent](zabbix_agent.md) | Zabbix agent — the vendor keyring and repository lines with their stale-source purge, the agent packages, the rendered `zabbix_agentd.conf`, the service, one restart handler |
 | [kibana](kibana.md) | Kibana — the Elasticsearch signing key and Elastic repository (apt or yum), the `kibana` package, the service, the rendered `kibana.yml`, one restart handler |
 | [elasticsearch](elasticsearch.md) | Elasticsearch — the dependencies, the Elastic signing key and repository (apt, or the rpm keyring and `dnf.repo` on RedHat), the `elasticsearch` package, the rendered config and version-appropriate heap file, the service and port wait, one restart handler |
+| [elasticsearch_curator](elasticsearch_curator.md) | Elasticsearch Curator — the distribution's pip package (apt, or dnf with `--enablerepo=epel`), the two pip installs behind a `fact(LinuxDistribution)` wheel gate, the rendered `curator.yml` and `action.yml` in the elevated user's `~/.curator` with their metadata companions, and one cron entry per job |
 | [logstash](logstash.md) | Logstash — the dependencies, the Elastic signing key and repository (apt, or the rpm keyring and `dnf.repo` on RedHat), the `logstash` package, the Debian-only adm-group user, the rendered beats/syslog/output and filter config files, the optional SSL key pair, the plugin `list`/`install` command pair, the service and one restart handler |
 | [kubernetes](kubernetes.md) | Kubernetes — the pkgs.k8s.io repository and version pin (the deb822 URL-signed keyring, or the `dnf.key` and `dnf.repo` pair behind a control-side key fetch and a checkpoint-gated makecache), the node packages, `br_netfilter`/bridge-sysctl tuning, then either `kubeadm init` + a CNI apply + the join token (control plane) or the `kubelet.conf`-gated join (node) |
 | [node_exporter](node_exporter.md) | node_exporter — the release tarball unpacked and the binary moved into place, the service group and account, the rendered systemd unit, the running/enabled unit, the restart handler and the metrics-endpoint check |
@@ -182,6 +183,7 @@ and outputs.
 | [aws_inspector](aws_inspector.md) | [`geerlingguy.aws-inspector`](https://github.com/geerlingguy/ansible-role-aws-inspector) | Ubuntu, RedHat | 4 fresh / 3 converged (1 under `role_test_mode`) | none | no | 1 |
 | [logstash](logstash.md) | [`geerlingguy.logstash`](https://github.com/geerlingguy/ansible-role-logstash) | Ubuntu, RedHat | 3 changed / 3 converged (Ubuntu: requests+checkpoint, list `act`, tail; +1 wave per missing plugin); RedHat 4 / 4 (the control key fetch shifts each by one) | none | **yes** | 1 |
 | [github_users](github_users.md) | [`geerlingguy.github-users`](https://github.com/geerlingguy/ansible-role-github-users) | Ubuntu, RedHat, Alpine | 2 (`1` when `users` is empty, since there is nothing to fetch) | none | no | 1 |
+| [elasticsearch_curator](elasticsearch_curator.md) | [`geerlingguy.elasticsearch-curator`](https://github.com/geerlingguy/ansible-role-elasticsearch-curator) | Ubuntu, RedHat | exactly 3 (both families, every pass) | none | **yes** | 1 |
 
 ## Reading the columns
 
@@ -198,8 +200,9 @@ and outputs.
   `PhpOutputs` — the PHP version and extension paths it used to carry as a copied
   constant. Every other role returns `None`, and does so on its family-guard's
   early return too.
-- **`reemote[templates]`** is needed by the eighteen roles that render configuration
-  through Jinja2 or PyYAML — `apache`, `datadog`, `elasticsearch`, `firewall`,
+- **`reemote[templates]`** is needed by the nineteen roles that render configuration
+  through Jinja2 or PyYAML — `apache`, `datadog`, `elasticsearch`,
+  `elasticsearch_curator`, `firewall`,
   `gitlab`, `kibana`, `kubernetes`, `logstash`,
   `memcached`, `minio`, `nginx`, `ntp`, `postgresql`, `redis`, `supervisor`,
   `systemd`, `varnish` and
@@ -520,6 +523,19 @@ role: one barrier, one request wave, no checkpoint.
   report record, so the body unions the host's own name into the notified set
   (D7). Alpine is the family the upstream role never supported, and the guard
   says so.
+- **[elasticsearch_curator](elasticsearch_curator.md)** — the distribution's pip
+  package (`apt.packages` on Ubuntu, `dnf.packages` carrying the additive
+  `--enablerepo=epel` on RedHat), then two `pip.packages` installs into the same
+  interpreter: the version-pinned `elasticsearch-curator` spec with its
+  `executable`/`extra_args`, and the role's `argparse` companion. The
+  `fact(LinuxDistribution)` barrier reproduces the role's `when:` pair, so
+  `python3-wheel` is requested only on Ubuntu 20.04, and `fact(server.Home)`
+  expands `~/.curator` in the elevated account's home before the directory, the
+  two rendered files and their `files.file` metadata companions land; one
+  `crontab.crontab` per job closes the stream. The fixed-shape role: exactly three
+  waves on either family and on every pass, because both reads sit ahead of
+  requests that always exist and `cron_jobs` adds requests, not waves. Alpine is
+  the family the upstream role never supported, and the guard says so.
 
 ## Running one
 

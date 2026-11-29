@@ -24,7 +24,8 @@ module is aliased (``from reemote.modules
 import postgresql as pg``). ``tests/roles/test_exports.py`` pins both facts.
 
 The template-rendering roles (``apache``, ``datadog``, ``elasticsearch``,
-``firewall``, ``gitlab``, ``kibana``, ``kubernetes``, ``logstash``, ``memcached``, ``minio``, ``nginx``, ``ntp``,
+``elasticsearch_curator``, ``firewall``, ``gitlab``, ``kibana``, ``kubernetes``,
+``logstash``, ``memcached``, ``minio``, ``nginx``, ``ntp``,
 ``postgresql``, ``redis``, ``supervisor``, ``systemd``, ``varnish``,
 ``zabbix_agent``) import
 jinja2 and PyYAML only through :mod:`reemote.roles._render`, the single import
@@ -54,6 +55,11 @@ from .datadog import DatadogVars, datadog
 from .docker import DockerVars, docker
 from .drush import DrushVars, drush
 from .elasticsearch import ElasticsearchVars, elasticsearch
+from .elasticsearch_curator import (
+    CuratorCronJob,
+    ElasticsearchCuratorVars,
+    elasticsearch_curator,
+)
 from .firewall import FirewallVars, ForwardedPort, firewall
 from .git import GitVars, git
 from .github_users import GithubUserSpec, GithubUsersVars, github_users
@@ -109,11 +115,13 @@ __all__: list[str] = [
     "ClamavVars",
     "ComposerVars",
     "ConfigChange",
+    "CuratorCronJob",
     "DaemonizeVars",
     "DatadogVars",
     "DeletedUserSpec",
     "DockerVars",
     "DrushVars",
+    "ElasticsearchCuratorVars",
     "ElasticsearchVars",
     "EpelVars",
     "FirewallVars",
@@ -183,6 +191,7 @@ __all__: list[str] = [
     "docker",
     "drush",
     "elasticsearch",
+    "elasticsearch_curator",
     "firewall",
     "git",
     "github_users",

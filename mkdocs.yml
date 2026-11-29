@@ -180,6 +180,7 @@ nav:
           - docker: roles/docker.md
           - drush: roles/drush.md
           - elasticsearch: roles/elasticsearch.md
+          - elasticsearch_curator: roles/elasticsearch_curator.md
           - firewall: roles/firewall.md
           - git: roles/git.md
           - github_users: roles/github_users.md
