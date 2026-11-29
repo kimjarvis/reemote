@@ -483,6 +483,9 @@ async def package(
     to_install: list[str] = []
     to_remove: list[str] = []
     to_refresh: list[str] = []
+    # Intentionally not a <pkg>=<version> version-pin gate (cf. #81's fnmatch
+    # family): snap keys presence on the installed row and re-channels on an
+    # exact channel-name compare, so there is no glob-matchable version here.
     for package_name in requested:
         info = await ctx.facts.get(SnapPackage, package_name)
         if present:

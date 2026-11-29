@@ -736,6 +736,9 @@ async def toolchains(
     )
 
     if present:
+        # Intentionally not a <pkg>=<version> version-pin gate (cf. #81's fnmatch
+        # family): rustup toolchain aliases are selected by _toolchain_matches
+        # (whole leading field + host-triple boundary), not a glob-matched pin.
         missing = [
             name
             for name in requested

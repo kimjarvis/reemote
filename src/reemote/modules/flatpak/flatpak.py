@@ -408,6 +408,9 @@ async def packages(
 
     to_install: list[str] = []
     to_remove: list[str] = []
+    # Intentionally not a <pkg>=<version> version-pin gate (cf. #81's fnmatch
+    # family): flatpak application IDs carry no version to compare, so presence
+    # is a bare name-only membership test.
     for package_name in requested:
         if present:
             if package_name not in installed:
