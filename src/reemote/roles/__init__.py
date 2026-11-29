@@ -88,6 +88,7 @@ from .ntp import NtpVars, ntp
 from .packer import PackerVars, packer
 from .php import PhpOutputs, PhpVars, php
 from .php_mysql import PhpMySqlVars, php_mysql
+from .php_pecl import PhpPeclVars, php_pecl
 from .php_versions import PhpVersionsOutputs, PhpVersionsVars, php_versions
 from .php_xdebug import PhpXdebugVars, php_xdebug
 from .pip import PipPackage, PipVars, pip
@@ -163,6 +164,7 @@ __all__: list[str] = [
     "PackerVars",
     "PhpMySqlVars",
     "PhpOutputs",
+    "PhpPeclVars",
     "PhpVars",
     "PhpVersionsOutputs",
     "PhpVersionsVars",
@@ -223,6 +225,7 @@ __all__: list[str] = [
     "packer",
     "php",
     "php_mysql",
+    "php_pecl",
     "php_versions",
     "php_xdebug",
     "pip",

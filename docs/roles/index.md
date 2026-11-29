@@ -45,6 +45,7 @@ and outputs.
 | [haproxy](haproxy.md) | HAProxy — the one `haproxy` package (apt or dnf), the Debian `ENABLED=1` line behind a `FileExists` gate, a `haproxy -c`-validated `haproxy.cfg` with its mode companion, service state, one restart handler |
 | [php](php.md) | PHP — packages, `php.ini` in every conf path, FPM pools, the `restart webserver` → `restart php-fpm` handler chain |
 | [php_mysql](php_mysql.md) | PHP MySQL — the family's extension package (`php<version>-mysql` via apt, `php-mysqlnd` via dnf with its `enablerepo`), and the dependency role's carried `restart webserver` → `restart php-fpm` handlers |
+| [php_pecl](php_pecl.md) | PHP PECL — the gated `php-pear` package install and one `yes '' \| pecl install <ext>` `act(Shell)` barrier per extension, its success read from the stdout markers; no handler |
 | [php_versions](php_versions.md) | PHP versions — the Sury repository, the purge of every other version, and the version-keyed paths the `php` role installs from |
 | [php_xdebug](php_xdebug.md) | Xdebug — built from source and loaded into PHP, composing the `php` role inside its own body |
 
@@ -184,6 +185,7 @@ and outputs.
 | [htpasswd](htpasswd.md) | [`geerlingguy.htpasswd`](https://github.com/geerlingguy/ansible-role-htpasswd) | Ubuntu, RedHat | `1 + P` (`P` credential paths, both families); 1 install-only | none | no | 1 |
 | [gitlab](gitlab.md) | [`geerlingguy.gitlab`](https://github.com/geerlingguy/ansible-role-gitlab) | Ubuntu, RedHat | 8 fresh / 4 converged (both families) | none | **yes** | 1 |
 | [php_mysql](php_mysql.md) | [`geerlingguy.php-mysql`](https://github.com/geerlingguy/ansible-role-php-mysql) | Ubuntu, RedHat | 3 changed / 2 converged (both families) | none | no | 1 |
+| [php_pecl](php_pecl.md) | [`geerlingguy.php-pecl`](https://github.com/geerlingguy/ansible-role-php-pecl) | Ubuntu, RedHat | 1–2 (request + first act close wave 0; +1 wave per remaining extension) | none | no | 1 |
 | [aws_inspector](aws_inspector.md) | [`geerlingguy.aws-inspector`](https://github.com/geerlingguy/ansible-role-aws-inspector) | Ubuntu, RedHat | 4 fresh / 3 converged (1 under `role_test_mode`) | none | no | 1 |
 | [logstash](logstash.md) | [`geerlingguy.logstash`](https://github.com/geerlingguy/ansible-role-logstash) | Ubuntu, RedHat | 3 changed / 3 converged (Ubuntu: requests+checkpoint, list `act`, tail; +1 wave per missing plugin); RedHat 4 / 4 (the control key fetch shifts each by one) | none | **yes** | 1 |
 | [fluentd](fluentd.md) | [`geerlingguy.fluentd`](https://github.com/geerlingguy/ansible-role-fluentd) | Ubuntu, RedHat | 4 fresh / 3 converged (both families; the `fluent-gem` existence gate, D13, separates the package wave from the config/plugin/service tail) | none | **yes** | 1 |
@@ -553,6 +555,14 @@ role: one barrier, one request wave, no checkpoint.
   daemon defaults live inside this role, and it cannot simply
   `yield from php(v)(host)` because the shipped `php` role is Ubuntu-only
   while this one's RedHat half must run too.
+- **[php_pecl](php_pecl.md)** — the gated `php-pear` package install and one
+  `yes '' \| pecl install <ext>` `act(Shell)` barrier per extension, the body
+  reading the `already installed`/`install ok:` stdout markers to decide success
+  and raising its own `CommandError` otherwise. The shortest role in the PHP
+  family: upstream ships no `handlers/main.yml`, so there is no checkpoint and no
+  notification set — the request plus the extension acts are the whole stream,
+  and the acts re-run on a converged host because `pecl` itself answers
+  `already installed`.
 - **[aws_inspector](aws_inspector.md)** — the AWS Inspector agent: the vendor
   installer fetched control-side into `/tmp`, run behind its `creates:` gate, the
   optional `awsagent.env` proxy fragment and its `restart awsagent` handler, and
