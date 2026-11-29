@@ -3,12 +3,12 @@
 
 """The single jinja2 / PyYAML import site for the template-rendering roles (§17.4).
 
-Twenty roles render a control-side template while building their deploys: nineteen
-use Jinja2 (``apache``, ``elasticsearch``, ``firewall``, ``fluentd``, ``gitlab``,
-``haproxy``, ``kibana``, ``kubernetes``, ``logstash``, ``memcached``, ``minio``,
-``nginx``, ``ntp``, ``postgresql``, ``redis``, ``supervisor``, ``systemd``,
-``varnish``, ``zabbix_agent``) and ``datadog`` dumps YAML with PyYAML. As scripts
-they each did a lazy
+PLACEHOLDER_TOTAL roles render a control-side template while building their deploys:
+PLACEHOLDER_JINJA2 use Jinja2 (``apache``, ``elasticsearch``, ``elasticsearch_curator``,
+``firewall``, ``fluentd``, ``gitlab``, ``haproxy``, ``kibana``, ``kubernetes``,
+``logstash``, ``memcached``, ``minio``, ``nginx``, ``ntp``, ``postgresql``, ``redis``,
+``supervisor``, ``systemd``, ``varnish``, ``zabbix_agent``) and ``datadog`` dumps YAML
+with PyYAML. As scripts they each did a lazy
 ``try: import jinja2`` with an ``except ImportError`` branch printing
 ``uv run --with jinja2 python ...``. That advice is a script's privilege, not a
 library's: a consumer who installed the base ``reemote`` cannot be told to

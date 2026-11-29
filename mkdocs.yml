@@ -182,6 +182,7 @@ nav:
           - dotfiles: roles/dotfiles.md
           - drush: roles/drush.md
           - elasticsearch: roles/elasticsearch.md
+          - elasticsearch_curator: roles/elasticsearch_curator.md
           - firewall: roles/firewall.md
           - fluentd: roles/fluentd.md
           - git: roles/git.md

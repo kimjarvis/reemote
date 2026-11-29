@@ -7,12 +7,19 @@ back to an operation; [`FactCache`][reemote.core.FactCache] is the boundary
 that gives generator-body fact reads their sequential semantics.
 
 Alongside the `changed`/`reason` an operation reports back, `OpContext` carries
-one input: `planning`, set by the driver for a materialization that can never be
-sent — the prepare of a `dry=True` `run`, a `dry=True` step of
+two kinds of input. `planning` is set by the driver for a materialization that
+can never be sent — the prepare of a `dry=True` `run`, a `dry=True` step of
 `run_waves` — so an operation whose input a later request of the same deploy
 stages can report a plan line instead of raising on state that only the apply
 creates (see
-[Phase awareness](drivers.md#phase-awareness)).
+[Phase awareness](drivers.md#phase-awareness)). The `sudo`/`su`/`doas` flags are
+the request's *resolved privilege*, filled by the driver from the same
+tri-states that decide how its commands get prefixed, so an operation whose read
+is identity-bound — [`crontab.crontab`](modules/crontab.md) manages the table of
+whoever runs `crontab` — can ask for the table its write will edit
+([issue #86](https://github.com/kimjarvis/reemote/issues/86)). All four default
+to `False`, so a hand-built context behaves as an unprivileged, non-dry
+materialization.
 
 [`sub_deploy`][reemote.core.sub_deploy] and [`compose`][reemote.core.compose]
 are the composition helpers: pure request-stream transforms that wrap

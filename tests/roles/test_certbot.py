@@ -426,12 +426,17 @@ async def test_auto_renew_false_skips_the_cron():
 
 
 async def test_renew_user_root_targets_the_privileged_table():
-    """user="root" maps to sudo=True (D6); the login user stays unprivileged."""
+    """user="root" maps to sudo=True (D6); the login user stays unprivileged.
+
+    The read follows the write, so an elevated request manages root's table and
+    leaves the connecting user's entries alone (#86).
+    """
     inventory = make_inventory(auto_renew_user="root")
     hosts = make_hosts(inventory)
     await run_role(inventory, hosts)
     host = hosts["ubuntu"]
-    assert f"{SCRIPT} renew --quiet" in host.crontab_text
+    assert f"{SCRIPT} renew --quiet" in host.elevated_crontab_text
+    assert host.crontab_text == ""
     # The default (empty user) targets the connecting user's table instead.
     plain = make_inventory()
     plain_hosts = make_hosts(plain)

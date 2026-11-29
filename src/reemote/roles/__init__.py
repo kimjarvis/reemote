@@ -24,8 +24,8 @@ module is aliased (``from reemote.modules
 import postgresql as pg``). ``tests/roles/test_exports.py`` pins both facts.
 
 The template-rendering roles (``apache``, ``datadog``, ``elasticsearch``,
-``firewall``, ``gitlab``, ``haproxy``, ``kibana``, ``kubernetes``, ``logstash``,
-``memcached``, ``minio``, ``nginx``, ``ntp``,
+``elasticsearch_curator``, ``firewall``, ``gitlab``, ``haproxy``, ``kibana``,
+``kubernetes``, ``logstash``, ``memcached``, ``minio``, ``nginx``, ``ntp``,
 ``postgresql``, ``redis``, ``supervisor``, ``systemd``, ``varnish``,
 ``zabbix_agent``) import
 jinja2 and PyYAML only through :mod:`reemote.roles._render`, the single import
@@ -57,6 +57,11 @@ from .docker import DockerVars, docker
 from .dotfiles import DotfilesPlan, DotfilesVars, dotfiles, dotfiles_plan
 from .drush import DrushVars, drush
 from .elasticsearch import ElasticsearchVars, elasticsearch
+from .elasticsearch_curator import (
+    CuratorCronJob,
+    ElasticsearchCuratorVars,
+    elasticsearch_curator,
+)
 from .firewall import FirewallVars, ForwardedPort, firewall
 from .fluentd import FluentdVars, fluentd
 from .git import GitVars, git
@@ -121,6 +126,7 @@ __all__: list[str] = [
     "ComposerVars",
     "ConfigChange",
     "ContainerdVars",
+    "CuratorCronJob",
     "DaemonizeVars",
     "DatadogVars",
     "DeletedUserSpec",
@@ -128,6 +134,7 @@ __all__: list[str] = [
     "DotfilesPlan",
     "DotfilesVars",
     "DrushVars",
+    "ElasticsearchCuratorVars",
     "ElasticsearchVars",
     "EpelVars",
     "FirewallVars",
@@ -208,6 +215,7 @@ __all__: list[str] = [
     "dotfiles_plan",
     "drush",
     "elasticsearch",
+    "elasticsearch_curator",
     "firewall",
     "fluentd",
     "git",

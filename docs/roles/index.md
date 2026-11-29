@@ -99,6 +99,7 @@ and outputs.
 | [kibana](kibana.md) | Kibana — the Elasticsearch signing key and Elastic repository (apt or yum), the `kibana` package, the service, the rendered `kibana.yml`, one restart handler |
 | [elasticsearch](elasticsearch.md) | Elasticsearch — the dependencies, the Elastic signing key and repository (apt, or the rpm keyring and `dnf.repo` on RedHat), the `elasticsearch` package, the rendered config and version-appropriate heap file, the service and port wait, one restart handler |
 | [solr](solr.md) | Solr — the `lsof`/`acl`/`sudo` dependencies and the family's service-wrapper packages, the release tarball fetched into the workspace behind a `FileExists` gate, the `install_solr_service.sh` run, the started/enabled service, the five config `lineinfile` edits folded into one `files.transform`, the on-target core loop and one restart handler |
+| [elasticsearch_curator](elasticsearch_curator.md) | Elasticsearch Curator — the distribution's pip package (apt, or dnf with `--enablerepo=epel`), the two pip installs behind a `fact(LinuxDistribution)` wheel gate, the rendered `curator.yml` and `action.yml` in the elevated user's `~/.curator` with their metadata companions, and one cron entry per job |
 | [logstash](logstash.md) | Logstash — the dependencies, the Elastic signing key and repository (apt, or the rpm keyring and `dnf.repo` on RedHat), the `logstash` package, the Debian-only adm-group user, the rendered beats/syslog/output and filter config files, the optional SSL key pair, the plugin `list`/`install` command pair, the service and one restart handler |
 | [fluentd](fluentd.md) | Fluentd — the td-agent vendor key and repository (the apt URL-signed `.sources` drop-in, or the `dnf.key`/`dnf.repo` pair behind a control-side key fetch), the `td-agent` package, the rendered `td-agent.conf`, the `fluent-gem`-gated plugin loop, the service and one restart handler |
 | [kubernetes](kubernetes.md) | Kubernetes — the pkgs.k8s.io repository and version pin (the deb822 URL-signed keyring, or the `dnf.key` and `dnf.repo` pair behind a control-side key fetch and a checkpoint-gated makecache), the node packages, `br_netfilter`/bridge-sysctl tuning, then either `kubeadm init` + a CNI apply + the join token (control plane) or the `kubelet.conf`-gated join (node) |
@@ -202,6 +203,7 @@ and outputs.
 | [rabbitmq](rabbitmq.md) | [`geerlingguy.rabbitmq`](https://github.com/geerlingguy/ansible-role-rabbitmq) | Ubuntu, RedHat | 2 changed / 2 converged (Ubuntu — the cache refresh always reports); RedHat 3 fresh / 3 converged | none | no | 1 |
 | [solr](solr.md) | [`geerlingguy.solr`](https://github.com/geerlingguy/ansible-role-solr) | Ubuntu, RedHat | 7 fresh / 5 converged (RedHat 8 fresh, same converged) | none | no | 1 |
 | [containerd](containerd.md) | [`geerlingguy.containerd`](https://github.com/geerlingguy/ansible-role-containerd) | Ubuntu, RedHat | 4 fresh / 3 converged; RedHat 6 fresh / 5 converged (the two `control` fetches stay) | none | no | 1 |
+| [elasticsearch_curator](elasticsearch_curator.md) | [`geerlingguy.elasticsearch-curator`](https://github.com/geerlingguy/ansible-role-elasticsearch-curator) | Ubuntu, RedHat | exactly 3 (both families, every pass) | none | **yes** | 1 |
 
 ## Reading the columns
 
@@ -218,9 +220,10 @@ and outputs.
   `PhpOutputs` — the PHP version and extension paths it used to carry as a copied
   constant. Every other role returns `None`, and does so on its family-guard's
   early return too.
-- **`reemote[templates]`** is needed by the twenty roles that render configuration
-  through Jinja2 or PyYAML — `apache`, `datadog`, `elasticsearch`, `firewall`,
-  `fluentd`, `gitlab`, `haproxy`, `kibana`, `kubernetes`, `logstash`,
+- **`reemote[templates]`** is needed by the PLACEHOLDER_TEMPLATES roles that render configuration
+  through Jinja2 or PyYAML — `apache`, `datadog`, `elasticsearch`,
+  `elasticsearch_curator`, `firewall`, `fluentd`, `gitlab`, `haproxy`, `kibana`,
+  `kubernetes`, `logstash`,
   `memcached`, `minio`, `nginx`, `ntp`, `postgresql`, `redis`, `supervisor`,
   `systemd`, `varnish` and
   `zabbix_agent`, the list
@@ -669,6 +672,19 @@ role: one barrier, one request wave, no checkpoint.
   `get_url` + `ini_file` into one content-gated write fixes an idempotence defect
   upstream actually has (D5/D6). Four waves on a fresh Ubuntu host, six on
   RedHat, one fewer once converged on either.
+- **[elasticsearch_curator](elasticsearch_curator.md)** — the distribution's pip
+  package (`apt.packages` on Ubuntu, `dnf.packages` carrying the additive
+  `--enablerepo=epel` on RedHat), then two `pip.packages` installs into the same
+  interpreter: the version-pinned `elasticsearch-curator` spec with its
+  `executable`/`extra_args`, and the role's `argparse` companion. The
+  `fact(LinuxDistribution)` barrier reproduces the role's `when:` pair, so
+  `python3-wheel` is requested only on Ubuntu 20.04, and `fact(server.Home)`
+  expands `~/.curator` in the elevated account's home before the directory, the
+  two rendered files and their `files.file` metadata companions land; one
+  `crontab.crontab` per job closes the stream. The fixed-shape role: exactly three
+  waves on either family and on every pass, because both reads sit ahead of
+  requests that always exist and `cron_jobs` adds requests, not waves. Alpine is
+  the family the upstream role never supported, and the guard says so.
 
 ## Running one
 

@@ -7,16 +7,20 @@ reading and managing one entry in a user's crontab table. It migrates
 pyinfra's `crontab.crontab` operation and its `crontab.Crontab` fact (the
 structured read, as `CrontabEntries`).
 
-The `Crontab` fact dumps the invoking user's whole table
-(`crontab -l 2>/dev/null || true`, the empty string when they have none) as
-raw text, mirroring `sysctl.SysctlFile`'s raw-content model: the operation
+The `Crontab` fact dumps the invoking identity's whole table (`crontab -l
+2>/dev/null || true`, or the same command behind the request's `sudo`/`su`/`doas`
+prefix when it elevates; the empty string when there is none) as raw text,
+mirroring `sysctl.SysctlFile`'s raw-content model: the operation
 parses the text itself, so environment lines, comments and unrelated entries
 round-trip untouched and an unpreservable reformat is impossible. The
 `CrontabEntries` companion answers pyinfra's structured question instead —
 one `CrontabEntry` per table line, the shape of pyinfra's `CrontabFile
 .to_json()` — reading through the same command and seam via the raw-text
 fact, so it issues no second shell of its own and a simulated install reads
-back structured immediately.
+back structured immediately. The `SimulatedHost` seam is two stores —
+`crontab_text` for the login user's table, `elevated_crontab_text` for the one
+an elevated request manages — and the fact picks by the flags it is read with,
+so a simulation can show a table being edited as the identity that owns it.
 
 The single `crontab` operation adds, updates or removes **one** scheduled
 entry, keyed either by its command or by a `cron_name` marker comment
@@ -49,6 +53,17 @@ privilege — the inventory run-as user or `sudo`, never an operation parameter:
 `crontab` writes the invoking user's own table, so `sudo` is only needed to
 manage another user's crontab; the spool transfer itself is always
 unprivileged.
+
+The **read follows the write** ([issue #86](https://github.com/kimjarvis/reemote/issues/86)):
+the driver hands the request's resolved privilege to the operation, which fetches
+the `Crontab` fact with it, so an elevated request compares against and rewrites
+root's table while an unprivileged one stays in the connecting user's. Before
+that fix the read was always unprivileged, so an elevated request judged the
+desired state against the wrong table — never converging, and reinstalling the
+login user's entries into the elevated one. Because the fact's command guards
+itself with `|| true`, a rejected credential is swallowed by the *read* (the
+table simply looks empty) and surfaces on the install command, which is not
+guarded: `PrivilegeError`.
 
 --->
 
