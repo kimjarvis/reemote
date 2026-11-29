@@ -178,6 +178,7 @@ nav:
           - daemonize: roles/daemonize.md
           - datadog: roles/datadog.md
           - docker: roles/docker.md
+          - dotfiles: roles/dotfiles.md
           - drush: roles/drush.md
           - elasticsearch: roles/elasticsearch.md
           - firewall: roles/firewall.md

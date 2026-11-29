@@ -123,6 +123,7 @@ and outputs.
 | --- | --- |
 | [users](users.md) | Accounts — the groups, per-user primary groups, users with shell/comment/home/membership, generated key pairs, authorized keys, profile blocks, and the deletions last |
 | [github_users](github_users.md) | GitHub accounts — the accounts named in `github_users` created with their homes and shells, each `~/.ssh/authorized_keys` filled from the login's `<url>/<user>.keys` body fetched control-side, and the `absent` accounts removed last |
+| [dotfiles](dotfiles.md) | Dotfiles — the repo cloned into `~/Documents/dotfiles` and each name in `files` symlinked into place with `force=`, all under the unprivileged run user |
 
 ### Time synchronisation
 
@@ -184,6 +185,7 @@ and outputs.
 | [logstash](logstash.md) | [`geerlingguy.logstash`](https://github.com/geerlingguy/ansible-role-logstash) | Ubuntu, RedHat | 3 changed / 3 converged (Ubuntu: requests+checkpoint, list `act`, tail; +1 wave per missing plugin); RedHat 4 / 4 (the control key fetch shifts each by one) | none | **yes** | 1 |
 | [github_users](github_users.md) | [`geerlingguy.github-users`](https://github.com/geerlingguy/ansible-role-github-users) | Ubuntu, RedHat, Alpine | 2 (`1` when `users` is empty, since there is nothing to fetch) | none | no | 1 |
 | [ssh_chroot_jail](ssh_chroot_jail.md) | [`geerlingguy.ssh-chroot-jail`](https://github.com/geerlingguy/ansible-role-ssh-chroot-jail) | Ubuntu, RedHat | 7 fresh / 3 converged (the `mknod` and skeleton waves each drop out when their own gate is met; the `readlink` resolver runs on every pass) | none | no | 1 |
+| [dotfiles](dotfiles.md) | [`geerlingguy.dotfiles`](https://github.com/geerlingguy/ansible-role-dotfiles) | Ubuntu, RedHat | exactly 2 (both families) | none | no | 1 |
 
 ## Reading the columns
 
@@ -569,6 +571,14 @@ role: one barrier, one request wave, no checkpoint.
   and both templates render in plain Python, so no `templates` extra (D4).
   Upstream's live `vars/RedHat.yml` is migrated as a second family profile; the
   Alpine it never had a vars file for is dropped by the guard.
+- **[dotfiles](dotfiles.md)** — clones the dotfiles repository into
+  `~/Documents/dotfiles` and symlinks each name in `files` (`.zshrc`,
+  `.gitignore`, `.inputrc`, `.vimrc`) into the home, with `force=` replacing
+  anything that is not already the right link. The unprivileged role: one
+  `fact(server.Home)` barrier closes the first wave, the `git.repo` clone and
+  one `files.link` per name make the second, and no request ever needs root —
+  the corpus's only fully unprivileged role, and byte-identical across both
+  families.
 
 ## Running one
 

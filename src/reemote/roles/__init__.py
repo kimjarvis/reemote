@@ -52,6 +52,7 @@ from .composer import ComposerVars, composer
 from .daemonize import DaemonizeVars, daemonize
 from .datadog import DatadogVars, datadog
 from .docker import DockerVars, docker
+from .dotfiles import DotfilesPlan, DotfilesVars, dotfiles, dotfiles_plan
 from .drush import DrushVars, drush
 from .elasticsearch import ElasticsearchVars, elasticsearch
 from .firewall import FirewallVars, ForwardedPort, firewall
@@ -114,6 +115,8 @@ __all__: list[str] = [
     "DatadogVars",
     "DeletedUserSpec",
     "DockerVars",
+    "DotfilesPlan",
+    "DotfilesVars",
     "DrushVars",
     "ElasticsearchVars",
     "EpelVars",
@@ -183,6 +186,8 @@ __all__: list[str] = [
     "daemonize",
     "datadog",
     "docker",
+    "dotfiles",
+    "dotfiles_plan",
     "drush",
     "elasticsearch",
     "firewall",
