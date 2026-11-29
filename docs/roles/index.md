@@ -1,6 +1,6 @@
 # Roles
 
-reemote ships sixty-three configuration roles as **library code**. Each one is the
+reemote ships sixty-five configuration roles as **library code**. Each one is the
 migration of a published Ansible role — the same tasks, the same variables, the
 same handlers — expressed in the library's own wave/barrier model instead of a
 YAML play. A role is a factory under `reemote.roles` that takes a typed variables
@@ -31,7 +31,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The sixty-three roles group by what they configure. The [catalogue](#the-catalogue)
+The sixty-five roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -230,12 +230,12 @@ and outputs.
   `PhpOutputs` — the PHP version and extension paths it used to carry as a copied
   constant. Every other role returns `None`, and does so on its family-guard's
   early return too.
-- **`reemote[templates]`** is needed by the twenty-two roles that render configuration
+- **`reemote[templates]`** is needed by the twenty-three roles that render configuration
   through Jinja2 or PyYAML — `apache`, `datadog`, `elasticsearch`,
   `elasticsearch_curator`, `firewall`, `fluentd`, `gitlab`, `haproxy`, `kibana`,
   `kubernetes`, `logstash`,
-  `memcached`, `minio`, `nginx`, `ntp`, `passenger`, `postgresql`, `redis`,
-  `supervisor`, `systemd`, `varnish` and
+  `memcached`, `minio`, `munin_node`, `nginx`, `ntp`, `passenger`, `postgresql`,
+  `redis`, `supervisor`, `systemd`, `varnish` and
   `zabbix_agent`, the list
   [`reemote.roles._render`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/_render.py)
   exists to carry. The others render in plain Python — `json.dumps`, an f-string, a
