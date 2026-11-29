@@ -5,7 +5,7 @@
 
 Re-exports everything from ``dnf.py`` so both the operations (``dnf.packages``,
 ``dnf.update``, ``dnf.makecache``, ``dnf.clean``, ``dnf.repo``, ``dnf.rpm``,
-``dnf.key`` and ``dnf.module``) and
+``dnf.key``, ``dnf.module`` and ``dnf.group``) and
 ``dnf.DnfPackages`` & friends (the facts) are reachable through the package
 name alone.
 """
@@ -18,6 +18,8 @@ from .dnf import (
     DnfDowngradeCommand,
     DnfEnabledModules,
     DnfGroup,
+    DnfGroupInstallCommand,
+    DnfGroupRemoveCommand,
     DnfGroups,
     DnfInstallCommand,
     DnfInstalledModules,
@@ -48,6 +50,7 @@ from .dnf import (
     RpmProvide,
     RpmProvides,
     clean,
+    group,
     key,
     makecache,
     module,
@@ -64,6 +67,8 @@ __all__ = [
     "DnfDowngradeCommand",
     "DnfEnabledModules",
     "DnfGroup",
+    "DnfGroupInstallCommand",
+    "DnfGroupRemoveCommand",
     "DnfGroups",
     "DnfInstallCommand",
     "DnfInstalledModules",
@@ -95,6 +100,7 @@ __all__ = [
     "RpmProvides",
     "clean",
     "dnf",
+    "group",
     "key",
     "makecache",
     "module",

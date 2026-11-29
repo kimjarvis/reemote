@@ -28,14 +28,16 @@
 #
 # Operation side (design doc section 6): ``dnf.packages``, ``dnf.update``,
 # ``dnf.makecache``, ``dnf.clean``, ``dnf.repo``,
-# ``dnf.rpm``, ``dnf.key`` and ``dnf.module`` plus the typed command descriptors
+# ``dnf.rpm``, ``dnf.key``, ``dnf.module`` and ``dnf.group`` plus the typed
+# command descriptors
 # they yield (``DnfInstallCommand``/``DnfDowngradeCommand``/``DnfRemoveCommand``/
 # ``DnfUpdateCommand``/
 # ``DnfCleanCommand``/``DnfMakecacheCommand``/``DnfRepoUploadCommand``/``DnfRepoInstallCommand``/
 # ``DnfRepoRemoveCommand``/``RpmInstallCommand``/
 # ``DnfKeyUploadCommand``/``DnfKeyImportCommand``/``DnfKeyRemoveCommand``/
 # ``DnfModuleEnableCommand``/
-# ``DnfModuleDisableCommand``). Operations are
+# ``DnfModuleDisableCommand``/
+# ``DnfGroupInstallCommand``/``DnfGroupRemoveCommand``). Operations are
 # async generators that receive an ``OpContext``, await facts, set
 # ``ctx.changed``/``ctx.reason``, and yield command descriptors; they never touch
 # the host directly.
@@ -100,6 +102,12 @@
 # named key's ``gpg-pubkey`` pseudo-package with an elevated ``rpm -e`` only
 # when the key is present. ``dnf.update`` is non-idempotent:
 # it reads no fact and always runs ``dnf update -y`` over every package.
+# ``dnf.group`` is the group-side companion (the reason ``DnfGroups`` exists): it
+# reads ``DnfGroups`` and yields ``dnf group install -y
+# --setopt=group_package_types=<types> '<name>'`` only when the named group is
+# absent, or ``dnf group remove -y [--remove-packages] '<name>'`` when
+# ``present=False`` and the group is installed -- a group is not a package, so
+# ``dnf.packages`` can neither see nor install one.
 # """
 
 import hashlib
@@ -3204,12 +3212,201 @@ async def module(
     yield DnfModuleDisableCommand(module=module)
 
 
+# --- dnf.group ---------------------------------------------------------------
+
+# dnf's own ``group_package_types`` values -- which members of a group an
+# install pulls in. ``dnf.group`` validates against this tuple (the
+# ``_CLEAN_KINDS`` precedent above).
+_GROUP_PACKAGE_TYPES = ("all", "default", "mandatory", "optional")
+
+
+def _normalize_group_types(groups: str | tuple[str, ...]) -> tuple[str, ...]:
+    """Normalise ``dnf.group``'s ``groups`` argument into a validated tuple.
+
+    One string names a single type, a tuple several (the ``_normalize_repos``
+    normalisation, and the spelling an ``op()`` request can hash); every token is
+    stripped, lower-cased and checked against ``_GROUP_PACKAGE_TYPES`` (the
+    ``dnf.clean`` ``what=`` validation), since dnf rejects any other value of
+    ``group_package_types``. An empty request raises too -- a bare
+    ``--setopt=group_package_types=`` is not a valid transaction.
+    """
+    tokens = (groups,) if isinstance(groups, str) else tuple(groups)
+    kinds = tuple(token.strip().lower() for token in tokens if token.strip())
+    if not kinds:
+        raise ValueError("groups must name at least one package type")
+    for kind in kinds:
+        if kind not in _GROUP_PACKAGE_TYPES:
+            raise ValueError(
+                f"groups must each be one of {', '.join(_GROUP_PACKAGE_TYPES)}, "
+                f"got: {kind}"
+            )
+    return kinds
+
+
+@dataclass(frozen=True)
+class DnfGroupInstallCommand(Command):
+    """``dnf group install -y --setopt=group_package_types=<types> '<group>'``.
+
+    ``group`` is shell-quoted whole because both environment and regular group
+    names carry spaces (``Development Tools``, ``Server with GUI``), so a name
+    stays one argument instead of a name plus stray operands. ``groups`` renders
+    as dnf's own comma-separated ``group_package_types`` value, so the default
+    ``("mandatory",)`` installs only the group's mandatory members. Installing
+    writes the rpm database, so the request is flagged ``sudo=True`` (or
+    ``su=True``) and the driver elevates it.
+    """
+
+    group: str
+    groups: tuple[str, ...] = ("mandatory",)
+
+    def shell(self) -> str:
+        types = ",".join(self.groups)
+        return (
+            f"dnf group install -y --setopt=group_package_types={types} "
+            f"{shlex.quote(self.group)}"
+        )
+
+
+@dataclass(frozen=True)
+class DnfGroupRemoveCommand(Command):
+    """``dnf group remove -y [--remove-packages] '<group>'``.
+
+    ``group`` is shell-quoted whole, as in the install. dnf drops the group
+    membership either way; ``remove_packages=True`` adds ``--remove-packages``,
+    so the packages that only this group brought in are erased as well instead of
+    being orphaned. Removing writes the rpm database, so the request is flagged
+    ``sudo=True`` (or ``su=True``) and the driver elevates it.
+    """
+
+    group: str
+    remove_packages: bool = False
+
+    def shell(self) -> str:
+        flag = " --remove-packages" if self.remove_packages else ""
+        return f"dnf group remove -y{flag} {shlex.quote(self.group)}"
+
+
+async def group(
+    ctx: OpContext,
+    group: str,
+    present: bool = True,
+    groups: str | tuple[str, ...] = "mandatory",
+    remove_packages: bool = False,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Install or remove a dnf package group.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        group (str): The package-group name, exactly as ``dnf group list``
+            prints it (``"Development Tools"``, ``"Server with GUI"``).
+        present (bool, optional): ``True`` installs the group, ``False`` removes
+            it. Defaults to True.
+        groups (str | tuple[str, ...], optional): Which members of the group to
+            install -- ``mandatory``, ``default``, ``optional`` or ``all`` --
+            rendered as dnf's comma-separated ``group_package_types`` value.
+            Ignored when ``present=False``. Prefer tuples when building requests
+            via ``op()``, since ``OperationRequest`` kwargs must stay hashable.
+            Defaults to "mandatory".
+        remove_packages (bool, optional): With ``present=False``, add
+            ``--remove-packages`` so the packages the group installed go with it.
+            Defaults to False.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: The group install/remove command, only while the host differs
+            from the wanted state.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, ValueError
+    ```
+
+    Examples:
+        ```python
+        from reemote import op, dnf
+
+        # Install the group's mandatory members (needs root)
+        #  ->  dnf group install -y --setopt=group_package_types=mandatory 'Development Tools'
+        yield op(
+            dnf.group,
+            name="Install the Development Tools group",
+            group="Development Tools",
+            sudo=True,
+        )
+
+        # Install every member of the group  ->  ... --setopt=group_package_types=all ...
+        yield op(
+            dnf.group,
+            name="Install the whole Container Management group",
+            group="Container Management",
+            groups="all",
+            sudo=True,
+        )
+
+        # Remove the group and its packages  ->  dnf group remove -y --remove-packages ...
+        yield op(
+            dnf.group,
+            name="Remove the Development Tools group",
+            group="Development Tools",
+            present=False,
+            remove_packages=True,
+            sudo=True,
+        )
+        ```
+
+        Examples can be found in ``examples/modules/dnf/dnf_group.py``.
+    """
+
+    # ``dnf.group``: install or remove a package group -- the operation the
+    # ``DnfGroups``/``DnfAvailableGroups`` facts were added for, and the Ansible
+    # ``yum: name="<Group Name>"`` shape ``dnf.packages`` cannot express. A group
+    # is not a package: ``DnfPackages`` reports installed package *names* (plus
+    # ``rpm -q --whatprovides`` for a virtual name), so a group never counts as
+    # present there and ``dnf install`` does not resolve one either -- the request
+    # re-fires on every run and then fails. This operation asks the right fact:
+    # both directions compare against ``DnfGroups``, so a converged host yields no
+    # command at all -- the property the group facts exist to enable.
+    #
+    # ``groups`` is validated ahead of the fact read (the ``dnf.module``
+    # ``stream`` precedent), so a bad call raises on a converged host too.
+    # Installing or removing writes the rpm database, so flag the request
+    # ``sudo=True`` (or ``su=True``). Two caveats stay dnf's own: the name must be
+    # the one ``dnf group list`` prints, because dnf also accepts a group *id*
+    # (``development-tools``, with or without the ``@``) that the installed-names
+    # fact cannot see, and an id would be re-installed every run; and a name no
+    # repo carries fails at apply with ``CommandError`` rather than being
+    # pre-checked against ``DnfAvailableGroups``, which would cost a second
+    # listing on every install. ``**kwargs`` absorbs any further global arguments
+    # (``op()`` already strips ``name``/``sudo``/``su``).
+    if present:
+        types = _normalize_group_types(groups)
+    installed = await ctx.facts.get(DnfGroups)
+    if present:
+        if any(entry["name"] == group for entry in installed):
+            ctx.reason = f"dnf group {group} is already installed"
+            return
+        ctx.changed = True
+        ctx.reason = f"dnf group {group} not installed, will install"
+        yield DnfGroupInstallCommand(group=group, groups=types)
+        return
+    if not any(entry["name"] == group for entry in installed):
+        ctx.reason = f"dnf group {group} is not installed"
+        return
+    ctx.changed = True
+    ctx.reason = f"dnf group {group} installed, will remove"
+    yield DnfGroupRemoveCommand(group=group, remove_packages=remove_packages)
+
+
 __all__ = [
     "DnfAvailableGroups",
     "DnfCleanCommand",
     "DnfDisabledModules",
     "DnfEnabledModules",
     "DnfGroup",
+    "DnfGroupInstallCommand",
+    "DnfGroupRemoveCommand",
     "DnfGroups",
     "DnfInstallCommand",
     "DnfInstalledModules",
@@ -3240,6 +3437,7 @@ __all__ = [
     "RpmProvide",
     "RpmProvides",
     "clean",
+    "group",
     "key",
     "makecache",
     "module",

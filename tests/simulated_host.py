@@ -277,6 +277,8 @@ from reemote.modules.crontab.crontab import (
 from reemote.modules.dnf.dnf import (
     DnfCleanCommand,
     DnfDowngradeCommand,
+    DnfGroupInstallCommand,
+    DnfGroupRemoveCommand,
     DnfInstallCommand,
     DnfKeyImportCommand,
     DnfKeyRemoveCommand,
@@ -849,8 +851,11 @@ class SimulatedHost(Host):
     installed_modules: dict[str, str] = field(default_factory=dict)  # name -> stream
     # Installed/available package-group names (``dnf group list``), backing
     # ``DnfGroups``/``DnfAvailableGroups`` -- name stores the facts project
-    # into sorted ``DnfGroup`` entries. Named distinctly from ``Host.group``
-    # (the inventory classifier) so the two are never confused.
+    # into sorted ``DnfGroup`` entries, and ``dnf.group`` mutates them:
+    # ``install_dnf_group`` moves a name out of ``available_groups`` into
+    # ``installed_groups``, ``remove_dnf_group`` moves it back, so a repeat
+    # request reads as already converged. Named distinctly from
+    # ``Host.group`` (the inventory classifier) so the two are never confused.
     installed_groups: set[str] = field(default_factory=set)
     available_groups: set[str] = field(default_factory=set)
     # ``.rpm`` files present on the host (path -> ``RpmPackageInfo``) and the
@@ -2696,6 +2701,10 @@ class SimulatedHost(Host):
                 self.enable_module(module, stream)
             case DnfModuleDisableCommand(module=module):
                 self.disable_module(module)
+            case DnfGroupInstallCommand(group=dnf_group):
+                self.install_dnf_group(dnf_group)
+            case DnfGroupRemoveCommand(group=dnf_group):
+                self.remove_dnf_group(dnf_group)
             case LinkCommand(path=path, target=None):
                 self.remove_link(path)
             case LinkCommand(path=path, target=target, symbolic=symbolic):
@@ -4529,6 +4538,31 @@ class SimulatedHost(Host):
         if module not in self.disabled_modules:
             self.disabled_modules.append(module)
         self.disabled_modules.sort()
+
+    def install_dnf_group(self, group: str) -> None:
+        """Record a simulated ``dnf group install``: the group becomes installed.
+
+        The name moves from ``available_groups`` (where the group is listed as
+        installable) into ``installed_groups`` -- the store ``DnfGroups`` reads,
+        which ``dnf.group`` gates its idempotence on -- so the same request a
+        second time is a no-op. The simulation models no group-to-package
+        membership, so no name is added to ``packages``: only the group listing
+        the fact answers from changes.
+        """
+        self.available_groups.discard(group)
+        self.installed_groups.add(group)
+
+    def remove_dnf_group(self, group: str) -> None:
+        """Record a simulated ``dnf group remove``: the group stops being installed.
+
+        The mirror of ``install_dnf_group`` -- the name goes back to
+        ``available_groups`` (dnf can still install it after removal) and leaves
+        ``installed_groups``, so a repeat removal is a no-op. ``--remove-packages``
+        changes only which packages dnf erases alongside the group, and package
+        membership is not modelled here, so the move is the same either way.
+        """
+        self.installed_groups.discard(group)
+        self.available_groups.add(group)
 
     def make_link(self, path: str, target: str, symbolic: bool = True) -> None:
         """Record a simulated ``ln [-s] target path``.

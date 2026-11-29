@@ -289,3 +289,32 @@ them (or `dnf module reset`) first.
 ::: dnf_module
     options:
       members: []
+
+## Installing a package group with idempotence
+
+The package-group operation: `dnf.group` installs a group (`dnf group install
+-y --setopt=group_package_types=mandatory 'Development Tools'`) or, with
+`present=False`, removes one (`dnf group remove -y '<name>'`, plus
+`--remove-packages` when `remove_packages=True`). A group is not a package, so
+this is the piece `dnf.packages` cannot express: the geerlingguy.ruby role's
+`vars/RedHat.yml` lists `"Development Tools"` among plain package names and its
+single `ansible.builtin.yum` task is exactly this install — the compiler set
+every native-extension gem needs. Install compares against the
+[`DnfGroups`][reemote.modules.dnf.dnf.DnfGroups] fact (`dnf group list
+--installed`), so a converged host yields no command at all; the name must be
+the one that listing prints, since dnf also accepts a group *id*
+(`development-tools`) but the installed listing reports only names. `groups`
+widens which members are pulled in (`mandatory`, `default`, `optional`, `all` —
+one value or a tuple joined into dnf's comma-separated `group_package_types`;
+anything else raises `ValueError`), and the group name is shell-quoted whole
+because EL group names contain spaces. Installing or removing writes the rpm
+database, so the request is flagged `sudo=True`. The script yields the same
+install request twice — the second is a guaranteed no-op in the apply phase,
+because the first install is visible to it through the fresh per-step fact
+cache (in the prepare phase, where nothing is sent, both plan as changes). Unlike
+the self-restoring `dnf.rpm` example, the group stays installed afterwards:
+that is the point of an ensured group.
+
+::: dnf_group
+    options:
+      members: []

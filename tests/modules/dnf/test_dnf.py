@@ -58,6 +58,8 @@ from reemote.modules.dnf.dnf import (
     DnfDisabledModules,
     DnfDowngradeCommand,
     DnfEnabledModules,
+    DnfGroupInstallCommand,
+    DnfGroupRemoveCommand,
     DnfGroups,
     DnfInstallCommand,
     DnfInstalledModules,
@@ -82,6 +84,7 @@ from reemote.modules.dnf.dnf import (
     RpmProvides,
     _is_version_glob,
     _key_spool_path,
+    _normalize_group_types,
     _pin_satisfied_by,
     _pin_satisfied_by_any,
     _repo_spool_path,
@@ -5231,6 +5234,274 @@ async def test_dnf_module_enable_then_noop_in_one_deploy():
     assert not second.changed
     assert second.reason == f"dnf module {MODULE_NAME}:{MODULE_STREAM} is already enabled"
     assert host.enabled_modules == {MODULE_NAME: MODULE_STREAM}
+
+
+# --- dnf.group operation ------------------------------------------------------
+
+# The group the geerlingguy.ruby role's RedHat branch installs through
+# ``ansible.builtin.yum`` (issue #83's trigger) -- a real EL group name that
+# carries a space, which is what the quoting tests below exercise.
+GROUP_NAME = "Development Tools"
+OTHER_GROUP_NAME = "Container Management"
+
+
+async def test_dnf_group_install_new_yields_command():
+    """present=True with a group the installed listing misses yields the
+    ``dnf group install`` command."""
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in dnf.group(ctx, group=GROUP_NAME)]
+    assert ctx.changed
+    assert ctx.reason == f"dnf group {GROUP_NAME} not installed, will install"
+    assert commands == [DnfGroupInstallCommand(group=GROUP_NAME)]
+
+
+async def test_dnf_group_install_already_present_noop():
+    """The property the group facts were added for: an installed group yields no
+    command at all, which is what ``dnf.packages`` cannot do for a group name."""
+    host = SimulatedHost(name="h", installed_groups={GROUP_NAME})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in dnf.group(ctx, group=GROUP_NAME)]
+    assert not ctx.changed
+    assert ctx.reason == f"dnf group {GROUP_NAME} is already installed"
+    assert commands == []
+
+
+async def test_dnf_group_install_available_group_is_not_installed():
+    """A name listed only as *available* is not installed: the gate reads
+    ``DnfGroups``, so the install is still planned."""
+    host = SimulatedHost(name="h", available_groups={GROUP_NAME})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in dnf.group(ctx, group=GROUP_NAME)]
+    assert ctx.changed
+    assert commands == [DnfGroupInstallCommand(group=GROUP_NAME)]
+
+
+async def test_dnf_group_install_renders_group_package_types():
+    """``groups`` becomes dnf's comma-separated ``group_package_types`` value --
+    a tuple of types, or one bare string."""
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in dnf.group(
+            ctx, group=GROUP_NAME, groups=("mandatory", "default", "optional")
+        )
+    ]
+    assert commands == [
+        DnfGroupInstallCommand(
+            group=GROUP_NAME, groups=("mandatory", "default", "optional")
+        )
+    ]
+    assert commands[0].shell() == (
+        "dnf group install -y --setopt=group_package_types=mandatory,default,optional"
+        f" '{GROUP_NAME}'"
+    )
+    host2 = SimulatedHost(name="h")
+    ctx2 = OpContext(host=host2, facts=FactCache(host2, phase="prepare"))
+    commands2 = [c async for c in dnf.group(ctx2, group=OTHER_GROUP_NAME, groups="all")]
+    assert commands2 == [DnfGroupInstallCommand(group=OTHER_GROUP_NAME, groups=("all",))]
+
+
+async def test_dnf_group_install_rejects_unknown_type():
+    """A type dnf itself would reject raises here instead -- the ``dnf.clean``
+    ``what=`` validation precedent."""
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    with pytest.raises(ValueError, match="groups must each be one of"):
+        _ = [c async for c in dnf.group(ctx, group=GROUP_NAME, groups=("recommended",))]
+
+
+async def test_dnf_group_install_rejects_empty_types():
+    """An empty ``groups`` would render a valueless ``--setopt``, so it raises --
+    and it raises before the fact read, i.e. on a converged host too."""
+    host = SimulatedHost(name="h", installed_groups={GROUP_NAME})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    with pytest.raises(ValueError, match="groups must name at least one package type"):
+        _ = [c async for c in dnf.group(ctx, group=GROUP_NAME, groups=())]
+
+
+def test_dnf_group_types_normalizer():
+    """The helper accepts either spelling, strips and lower-cases tokens, and
+    keeps them in the given order."""
+    assert _normalize_group_types("mandatory") == ("mandatory",)
+    assert _normalize_group_types(("All", " default ")) == ("all", "default")
+    with pytest.raises(ValueError, match="groups must name at least one"):
+        _normalize_group_types((" ",))
+    with pytest.raises(ValueError, match="groups must each be one of"):
+        _normalize_group_types("everything")
+
+
+async def test_dnf_group_remove_installed_yields_command():
+    """present=False with an installed group yields ``dnf group remove``, carrying
+    ``remove_packages`` as dnf's own flag."""
+    host = SimulatedHost(name="h", installed_groups={GROUP_NAME})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in dnf.group(
+            ctx, group=GROUP_NAME, present=False, remove_packages=True
+        )
+    ]
+    assert ctx.changed
+    assert ctx.reason == f"dnf group {GROUP_NAME} installed, will remove"
+    assert commands == [
+        DnfGroupRemoveCommand(group=GROUP_NAME, remove_packages=True)
+    ]
+
+
+async def test_dnf_group_remove_absent_is_noop():
+    """A group that is not installed has nothing to remove."""
+    host = SimulatedHost(name="h", available_groups={GROUP_NAME})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in dnf.group(ctx, group=GROUP_NAME, present=False)]
+    assert not ctx.changed
+    assert ctx.reason == f"dnf group {GROUP_NAME} is not installed"
+    assert commands == []
+
+
+async def test_dnf_group_absorbs_unknown_kwargs():
+    """``**kwargs`` mirrors the sibling operations' global-arguments slot; op()
+    already strips the name/sudo meta-parameters, the rest is ignored."""
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in dnf.group(ctx, GROUP_NAME, future_flag=True)]
+    assert commands == [DnfGroupInstallCommand(group=GROUP_NAME)]
+
+
+def test_dnf_group_install_command_shell_and_elevation():
+    """The install descriptor renders the setopt and elevates as one command,
+    shell-quoting a group name that carries spaces."""
+    cmd = DnfGroupInstallCommand(group=GROUP_NAME)
+    assert cmd.shell() == (
+        "dnf group install -y --setopt=group_package_types=mandatory "
+        f"'{GROUP_NAME}'"
+    )
+    assert command_shell(cmd, sudo=True) == (
+        "sudo dnf group install -y --setopt=group_package_types=mandatory "
+        f"'{GROUP_NAME}'"
+    )
+    assert DnfGroupInstallCommand(group=OTHER_GROUP_NAME, groups=("all",)).shell() == (
+        "dnf group install -y --setopt=group_package_types=all "
+        f"'{OTHER_GROUP_NAME}'"
+    )
+
+
+def test_dnf_group_remove_command_shell_and_elevation():
+    """The remove descriptor omits ``--remove-packages`` unless asked, elevates
+    under sudo, and shell-quotes the name."""
+    cmd = DnfGroupRemoveCommand(group=GROUP_NAME)
+    assert cmd.shell() == f"dnf group remove -y '{GROUP_NAME}'"
+    assert command_shell(cmd, sudo=True) == f"sudo dnf group remove -y '{GROUP_NAME}'"
+    assert DnfGroupRemoveCommand(group="my group", remove_packages=True).shell() == (
+        "dnf group remove -y --remove-packages 'my group'"
+    )
+
+
+async def test_dnf_group_install_simulated_seam_mutates_state():
+    """``send_command`` maps the install descriptor onto the group stores: the
+    name moves from ``available_groups`` into ``installed_groups``, the store the
+    gate re-reads, so a repeat run converges."""
+    host = SimulatedHost(name="h", available_groups={GROUP_NAME})
+    await send_command(host, DnfGroupInstallCommand(group=GROUP_NAME))
+    assert host.installed_groups == {GROUP_NAME}
+    assert host.available_groups == set()
+
+
+async def test_dnf_group_remove_simulated_seam_mutates_state():
+    """``send_command`` maps the remove descriptor the other way: the name leaves
+    ``installed_groups`` and is available again."""
+    host = SimulatedHost(name="h", installed_groups={GROUP_NAME})
+    await send_command(
+        host, DnfGroupRemoveCommand(group=GROUP_NAME, remove_packages=True)
+    )
+    assert host.installed_groups == set()
+    assert host.available_groups == {GROUP_NAME}
+
+
+async def test_dnf_group_end_to_end_install_then_noop():
+    """Through run(): the first apply installs the group into the simulated state
+    (elevated, per the sudo flag); a second run sees it installed and is a
+    no-op."""
+
+    def group_deploy(host):
+        yield op(
+            dnf.group,
+            name=f"Install {GROUP_NAME}",
+            group=GROUP_NAME,
+            sudo=True,
+        )
+
+    host = SimulatedHost(name="h", available_groups={GROUP_NAME})
+
+    def factory(entry):
+        return host  # reuse ONE host so the second run sees the first's install
+
+    _plans, report, _hosts = await run(
+        [{"host": "h", "family": "RedHat", "connection": {}}],
+        group_deploy,
+        host_factory=factory,
+    )
+    (entry,) = report.log
+    assert entry.changed
+    assert entry.commands == (DnfGroupInstallCommand(group=GROUP_NAME),)
+    assert host.installed_groups == {GROUP_NAME}
+    assert (
+        "sudo dnf group install -y --setopt=group_package_types=mandatory "
+        f"'{GROUP_NAME}'" in format_log(report)
+    )
+
+    _plans2, report2, _hosts2 = await run(
+        [{"host": "h", "family": "RedHat", "connection": {}}],
+        group_deploy,
+        host_factory=factory,
+    )
+    (entry2,) = report2.log
+    assert not entry2.changed
+    assert entry2.reason == f"dnf group {GROUP_NAME} is already installed"
+
+
+async def test_dnf_group_install_then_noop_in_one_deploy():
+    """The apply phase's fresh per-step fact cache sees the first install, so a
+    second identical request in the same deploy is a no-op -- while the prepare
+    plan (which never sends) shows both as changes against the empty state."""
+
+    def group_deploy(host):
+        yield op(dnf.group, name="install", group=GROUP_NAME)
+        yield op(dnf.group, name="re-install", group=GROUP_NAME)
+
+    host = SimulatedHost(name="h")
+    runtimes, plans = await run_prepare([host], group_deploy)
+    assert plans["h"][0].changed  # install: empty state -> not installed
+    assert plans["h"][1].changed  # prepare never sends, so still not installed
+    report = await run_apply(runtimes, plans=plans)
+    first, second = report.log
+    assert first.changed
+    assert not second.changed
+    assert second.reason == f"dnf group {GROUP_NAME} is already installed"
+    assert host.installed_groups == {GROUP_NAME}
+
+
+async def test_dnf_group_install_then_remove_in_one_deploy():
+    """One deploy can install and then remove the group: the removal reads the
+    state the install wrote, so it is planned as a change rather than skipped as
+    "not installed"."""
+
+    def group_deploy(host):
+        yield op(dnf.group, name="install", group=GROUP_NAME)
+        yield op(dnf.group, name="remove", group=GROUP_NAME, present=False)
+
+    host = SimulatedHost(name="h", available_groups={GROUP_NAME})
+    runtimes, plans = await run_prepare([host], group_deploy)
+    assert plans["h"][0].changed
+    assert not plans["h"][1].changed  # prepare sees only the pre-deploy state
+    report = await run_apply(runtimes, plans=plans)
+    first, second = report.log
+    assert first.changed
+    assert second.changed
+    assert second.commands == (DnfGroupRemoveCommand(group=GROUP_NAME),)
+    assert host.installed_groups == set()
+    assert host.available_groups == {GROUP_NAME}
 
 
 # --- dnf.update operation (baseline parity) -----------------------------------

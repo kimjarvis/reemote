@@ -25,6 +25,7 @@
         - RpmProvide
         - RpmProvides
         - clean
+        - group
         - key
         - makecache
         - module
@@ -38,9 +39,9 @@
 
 `reemote.modules.dnf.dnf` combines the dnf facts and the dnf operations in a
 single source, so the read side (`DnfPackages` and friends) sits beside the
-`dnf.packages`, `dnf.repo`, `dnf.rpm` and `dnf.module` operations that consume
-it, plus the non-idempotent `dnf.update`, which reads no fact and runs
-`dnf update -y` over every package. `dnf.packages` reads the `DnfPackages`
+`dnf.packages`, `dnf.repo`, `dnf.rpm`, `dnf.module` and `dnf.group` operations
+that consume it, plus the non-idempotent `dnf.update`, which reads no fact and
+runs `dnf update -y` over every package. `dnf.packages` reads the `DnfPackages`
 fact's per-name version lists, so a pinned `<pkg>=<version>` is present only
 when an installed version satisfies the pin — verbatim for a literal pin, or
 by `fnmatch` for a wildcard pin such as `nodejs=16.*` (Ansible's `nodejs-16*`
