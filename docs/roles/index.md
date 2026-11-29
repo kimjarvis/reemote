@@ -1,6 +1,6 @@
 # Roles
 
-reemote ships forty-six configuration roles as **library code**. Each one is the
+reemote ships forty-seven configuration roles as **library code**. Each one is the
 migration of a published Ansible role — the same tasks, the same variables, the
 same handlers — expressed in the library's own wave/barrier model instead of a
 YAML play. A role is a factory under `reemote.roles` that takes a typed variables
@@ -31,7 +31,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The forty-six roles group by what they configure. The [catalogue](#the-catalogue)
+The forty-seven roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -92,6 +92,7 @@ and outputs.
 | [zabbix_agent](zabbix_agent.md) | Zabbix agent — the vendor keyring and repository lines with their stale-source purge, the agent packages, the rendered `zabbix_agentd.conf`, the service, one restart handler |
 | [kibana](kibana.md) | Kibana — the Elasticsearch signing key and Elastic repository (apt or yum), the `kibana` package, the service, the rendered `kibana.yml`, one restart handler |
 | [elasticsearch](elasticsearch.md) | Elasticsearch — the dependencies, the Elastic signing key and repository (apt, or the rpm keyring and `dnf.repo` on RedHat), the `elasticsearch` package, the rendered config and version-appropriate heap file, the service and port wait, one restart handler |
+| [kubernetes](kubernetes.md) | Kubernetes — the pkgs.k8s.io repository and version pin (the deb822 URL-signed keyring, or the `dnf.key` and `dnf.repo` pair behind a control-side key fetch and a checkpoint-gated makecache), the node packages, `br_netfilter`/bridge-sysctl tuning, then either `kubeadm init` + a CNI apply + the join token (control plane) or the `kubelet.conf`-gated join (node) |
 | [node_exporter](node_exporter.md) | node_exporter — the release tarball unpacked and the binary moved into place, the service group and account, the rendered systemd unit, the running/enabled unit, the restart handler and the metrics-endpoint check |
 | [gitlab](gitlab.md) | GitLab CE — the dependencies and the vendor repository run through its own `script.deb.sh`/`script.rpm.sh` (apt or dnf by family), the optional version pin, the fact-gated bootstrap reconfigure, the optional self-signed certificate, the rendered `/etc/gitlab/gitlab.rb` and one command handler |
 | [aws_inspector](aws_inspector.md) | AWS Inspector — the vendor installer fetched control-side and run behind its own `creates:` gate, the opt-in `/etc/init.d/awsagent.env` proxy fragment with its restart handler, and the unit's running/enabled state |
@@ -164,6 +165,7 @@ and outputs.
 | [kibana](kibana.md) | [`geerlingguy.kibana`](https://github.com/geerlingguy/ansible-role-kibana) | Ubuntu, RedHat | 2 changed / 1 converged; RedHat 3 fresh / 2 converged | none | **yes** | 1 |
 | [repo_remi](repo_remi.md) | [`geerlingguy.repo-remi`](https://github.com/geerlingguy/ansible-role-repo-remi) | RedHat | 3–4 | none | no | 1 |
 | [elasticsearch](elasticsearch.md) | [`geerlingguy.elasticsearch`](https://github.com/geerlingguy/ansible-role-elasticsearch) | Ubuntu, RedHat | 2 changed / 2 converged (the wait always reports); RedHat 3 fresh / 3 converged | none | **yes** | 1 |
+| [kubernetes](kubernetes.md) | [`geerlingguy.kubernetes`](https://github.com/geerlingguy/ansible-role-kubernetes) | Ubuntu, RedHat | control plane 8 fresh / 6 converged; RedHat control plane 10 / 8 (the `control` key fetch and the checkpoint-gated makecache); node 4 fresh / 3 converged | `KubernetesOutputs(join_command, initialized)` | **yes** | 1 |
 | [node_exporter](node_exporter.md) | [`geerlingguy.node_exporter`](https://github.com/geerlingguy/ansible-role-node_exporter) | Ubuntu | 3 fresh (4 resolving `latest`) / 3 converged | none | no | 1 |
 | [ruby](ruby.md) | [`geerlingguy.ruby`](https://github.com/geerlingguy/ansible-role-ruby) | Ubuntu | 2 | none | no | 1 |
 | [apache_php_fpm](apache_php_fpm.md) | [`geerlingguy.apache-php-fpm`](https://github.com/geerlingguy/ansible-role-apache-php-fpm) | Ubuntu | 2 fresh / 1 converged | none | no | 1 |
@@ -185,15 +187,16 @@ and outputs.
   requires, whether a handler fired at all. "Converged" is the count on a rerun
   against a host that already matches — the interesting number, because a role
   whose wave count *grows* on the second pass has a request that never settles.
-- **Outputs** names the dataclass the deploy returns to a composing role. Four
-  roles publish one: `apache`, `php`, `php_versions` and `minio`. `php_xdebug`
+- **Outputs** names the dataclass the deploy returns to a composing role. Five
+  roles publish one: `apache`, `php`, `php_versions`, `minio` and `kubernetes`
+  (whose control plane hands its join command to the nodes). `php_xdebug`
   exists to consume
   `PhpOutputs` — the PHP version and extension paths it used to carry as a copied
   constant. Every other role returns `None`, and does so on its family-guard's
   early return too.
-- **`reemote[templates]`** is needed by the sixteen roles that render configuration
+- **`reemote[templates]`** is needed by the seventeen roles that render configuration
   through Jinja2 or PyYAML — `apache`, `datadog`, `elasticsearch`, `firewall`,
-  `gitlab`, `kibana`,
+  `gitlab`, `kibana`, `kubernetes`,
   `memcached`, `minio`, `nginx`, `ntp`, `postgresql`, `redis`, `supervisor`,
   `systemd`, `varnish` and
   `zabbix_agent`, the list
@@ -379,6 +382,17 @@ role: one barrier, one request wave, no checkpoint.
   service and the port wait. The `flush_handlers` tail role: the post-checkpoint
   wave never disappears, and the stateless wait — never a notifier — is its one
   honest always-changed line (D6).
+- **[kubernetes](kubernetes.md)** — the pkgs.k8s.io repository and version pin
+  (the deb822 URL-signed keyring plus apt pin on Ubuntu, or the control-side key
+  fetch feeding `dnf.repo`/`dnf.key` and a checkpoint-gated `makecache` on
+  RedHat), the node package quartet, the `br_netfilter`/bridge-sysctl tuning
+  behind a `/.dockerenv` probe, the started/enabled `kubelet` and its restart
+  handler; then the control plane (`kubeadm init` behind an `admin.conf`
+  `FileExists` read, the `DefaultIpv4Address` advertise address, the CNI apply
+  retry loop, the join-token read) or the node join (`kubelet.conf` gate, the
+  command from the vars). The composition role: its
+  `KubernetesOutputs.join_command` is what a node host's `join_command` variable
+  is bound from — the play's cross-host `set_fact` fan has no per-host analogue.
 - **[node_exporter](node_exporter.md)** — the release tarball unpacked in
   `/tmp` and the binary moved to `/usr/local/bin`, the service group and
   account with their optional fixed ids, the rendered `node_exporter.service`

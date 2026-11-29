@@ -24,7 +24,7 @@ module is aliased (``from reemote.modules
 import postgresql as pg``). ``tests/roles/test_exports.py`` pins both facts.
 
 The template-rendering roles (``apache``, ``datadog``, ``elasticsearch``,
-``firewall``, ``gitlab``, ``kibana``, ``memcached``, ``minio``, ``nginx``, ``ntp``,
+``firewall``, ``gitlab``, ``kibana``, ``kubernetes``, ``memcached``, ``minio``, ``nginx``, ``ntp``,
 ``postgresql``, ``redis``, ``supervisor``, ``systemd``, ``varnish``,
 ``zabbix_agent``) import
 jinja2 and PyYAML only through :mod:`reemote.roles._render`, the single import
@@ -64,6 +64,13 @@ from .htpasswd import HtpasswdCredential, HtpasswdVars, htpasswd
 from .java import JavaVars, java
 from .kibana import KibanaVars, kibana
 from .kubectl import KubectlChecksum, KubectlVars, kubectl
+from .kubernetes import (
+    KubernetesOutputs,
+    KubernetesPackage,
+    KubernetesPodNetwork,
+    KubernetesVars,
+    kubernetes,
+)
 from .mailhog import MailhogVars, mailhog
 from .memcached import MemcachedVars, memcached
 from .minio import MinioOutputs, MinioVars, minio
@@ -124,6 +131,10 @@ __all__: list[str] = [
     "KibanaVars",
     "KubectlChecksum",
     "KubectlVars",
+    "KubernetesOutputs",
+    "KubernetesPackage",
+    "KubernetesPodNetwork",
+    "KubernetesVars",
     "MailhogVars",
     "MemcachedVars",
     "MinioOutputs",
@@ -177,6 +188,7 @@ __all__: list[str] = [
     "java",
     "kibana",
     "kubectl",
+    "kubernetes",
     "mailhog",
     "memcached",
     "minio",

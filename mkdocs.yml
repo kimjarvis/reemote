@@ -190,6 +190,7 @@ nav:
           - java: roles/java.md
           - kibana: roles/kibana.md
           - kubectl: roles/kubectl.md
+          - kubernetes: roles/kubernetes.md
           - mailhog: roles/mailhog.md
           - memcached: roles/memcached.md
           - minio: roles/minio.md
