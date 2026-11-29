@@ -22,8 +22,10 @@
 #
 # Operation side: ``apk.packages`` plus the typed command descriptors it
 # yields (``ApkInstallCommand``/``ApkRemoveCommand``/``ApkUpgradeCommand``).
-# ``apk.packages`` adds and removes packages with version pins and
-# ``latest`` upgrades, reading ``ApkInstalledPackages``, and
+# ``apk.packages`` adds and removes packages with version pins -- a wildcard
+# pin such as ``nodejs=16.*`` satisfies any installed version matching the
+# pattern, and is emitted in apk's own prefix grammar (``apk add 'nodejs~16.'``,
+# issue #81) -- and ``latest`` upgrades, reading ``ApkInstalledPackages``, and
 # exposes two apk-native install modifiers -- ``no_cache``
 # (``apk add --no-cache``, bypass the package cache) and ``no_scripts``
 # (``apk add --no-scripts``, skip post-install triggers) -- which apt and
@@ -64,6 +66,7 @@ import re
 import shlex
 from collections.abc import AsyncGenerator, Iterable
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
 from typing import Any, ClassVar, TypedDict
 
@@ -1121,13 +1124,108 @@ def _split_version(package: str) -> tuple[str, str | None]:
     return (name, version) if sep else (package, None)
 
 
+# The glob metacharacters a pinned version may carry (``nodejs=16.*``, the
+# wildcard spelling Ansible's ``apt``/``dnf`` modules document and an Alpine
+# role inherits). None of them can appear in an apk version-and-release --
+# the format allows alphanumerics plus ``.+_~`` and the ``-r<release>`` tail
+# (``1.6.20-r0``, ``9.7_p1-r4``) -- so a pin containing one is a pattern,
+# never a literal version to compare (the ``apt.packages`` helpers for issue
+# #41 and ``dnf.packages``' for #80, mirrored here for issue #81).
+_VERSION_GLOB_CHARS = "*?["
+
+
+def _is_version_glob(pin: str) -> bool:
+    """Whether a pinned version is a glob pattern (``16.*``) rather than a
+    literal version.
+
+    Bracket classes count as glob too, so ``16.[0-9]`` is read as the pattern
+    it spells; a literal apk version carries none of the three characters.
+    """
+    return any(char in pin for char in _VERSION_GLOB_CHARS)
+
+
+def _pin_satisfied_by(pin: str, version: str) -> bool:
+    """Whether one installed ``version`` satisfies a pinned ``pin``.
+
+    A literal pin must appear verbatim (apk's original exact-match rule, the
+    ``apt.packages`` one before issue #41); a glob pin is matched with
+    :func:`fnmatch.fnmatchcase`, so ``16.*`` is satisfied by ``16.20.2-r0``.
+    Case-sensitive on purpose, so the comparison never inherits the
+    controller's path-case conventions.
+    """
+    if _is_version_glob(pin):
+        return fnmatchcase(version, pin)
+    return version == pin
+
+
+def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
+    """Whether any of a package's installed ``versions`` satisfies a ``pin``.
+
+    The presence test ``apk.packages`` runs against the versions
+    ``ApkInstalledPackages`` reports for a name: an installed version
+    satisfying a wildcard pin makes the request present, which is what lets
+    ``nodejs=16.*`` converge on the second pass instead of reinstalling every
+    run (issue #81, mirroring ``apt.packages`` #41 and ``dnf.packages`` #80).
+    """
+    return any(_pin_satisfied_by(pin, version) for version in versions)
+
+
+# A wildcard tail -- one or more ``*``, ``?`` or bracket classes, anchored to
+# the end of the pin. Only this shape says "anything may follow here", which
+# is exactly what apk's ``~`` prefix operator means; a pattern with a literal
+# segment after a wildcard (``16.*.1``) matches nothing in that position and
+# has no apk equivalent.
+_GLOB_TAIL_REGEX = re.compile(r"(?:\[[^\]]*\]|[*?])+$")
+
+
+def _apk_package_spec(package: str) -> str:
+    """Render a ``pkg=version`` pin as an apk package constraint.
+
+    reemote spells a version pin ``pkg=version`` across every package module
+    (the ``apt.packages`` convention), and apk spells an *exact* bound the
+    same way, so a literal pin and an unpinned name pass through unchanged.
+    apk has no glob syntax -- ``apk-world(5)`` documents only ``=``, ``<``,
+    ``>``, ``>=``, ``~`` (prefix match), ``>~``, ``<~`` and ``><`` -- so
+    ``apk add 'nodejs=16.*'`` would be an equality constraint against the
+    literal string ``16.*``: unsatisfiable on a real host, and worse, apk
+    persists the constraint in ``/etc/apk/world``, where the bad token
+    outlives the run. A wildcard pin is therefore rewritten into apk's own
+    prefix operator -- ``nodejs=16.*`` renders ``nodejs~16.`` and
+    ``nodejs=16.20.?`` renders ``nodejs~16.20.`` -- keeping the ``=`` spelling
+    internal (the invariant ``dnf.packages`` established for issue #80). A
+    ``*`` alone declares no prefix, so it reduces to the bare name; a pattern
+    that is not a plain prefix raises ``ValueError`` instead of emitting a
+    constraint apk can never satisfy.
+
+    A ``?``/bracket tail is the one deliberate approximation: it says "exactly
+    one character here", which apk's prefix operator cannot, so the emitted
+    constraint keeps only the literal prefix and lets apk pick any later
+    version in it -- a looser bound than the gate applies, never an
+    unsatisfiable one.
+    """
+    name, version = _split_version(package)
+    if version is None or not _is_version_glob(version):
+        return package
+    prefix = _GLOB_TAIL_REGEX.sub("", version)
+    if any(char in prefix for char in _VERSION_GLOB_CHARS):
+        raise ValueError(
+            f"apk cannot express the version pattern {package!r}: only a "
+            f"trailing wildcard maps to apk's '~' prefix operator"
+        )
+    return f"{name}~{prefix}" if prefix else name
+
+
 @dataclass(frozen=True)
 class ApkInstallCommand(Command):
     """``apk add <packages>``: install (or upgrade) packages.
 
     The ``present=True`` direction of ``apk.packages``. apk never prompts,
-    so the shell is a bare ``apk add`` (no ``-y``) plus the
-    shell-quoted package names, ``<pkg>=<version>`` pins included.
+    so the shell is a bare ``apk add`` (no ``-y``) plus the shell-quoted
+    package names, ``<pkg>=<version>`` pins included. A *wildcard* pin is
+    rendered through ``_apk_package_spec``, so ``nodejs=16.*`` reaches apk as
+    the satisfiable constraint ``nodejs~16.`` rather than a literal ``=16.*``
+    equality bound (issue #81).
+
     ``no_cache`` adds apk's ``--no-cache`` flag (bypass the package cache
     entirely -- neither read from nor write to ``/var/cache/apk``), and
     ``no_scripts`` adds ``--no-scripts`` (skip post-install triggers and
@@ -1147,7 +1245,9 @@ class ApkInstallCommand(Command):
             command += " --no-cache"
         if self.no_scripts:
             command += " --no-scripts"
-        names = " ".join(shlex.quote(package) for package in self.packages)
+        names = " ".join(
+            shlex.quote(_apk_package_spec(package)) for package in self.packages
+        )
         return f"apk {command} {names}"
 
 
@@ -1156,14 +1256,17 @@ class ApkRemoveCommand(Command):
     """``apk del <packages>``: remove packages.
 
     The ``present=False`` direction of ``apk.packages`` (the bare
-    ``apk del`` uninstall command); names are shell-quoted, ``<pkg>=<version>``
-    pins included.
+    ``apk del`` uninstall command); names are shell-quoted,
+    ``<pkg>=<version>`` pins included, a wildcard pin rendered in apk's own
+    prefix grammar by ``_apk_package_spec``.
     """
 
     packages: tuple[str, ...]
 
     def shell(self) -> str:
-        names = " ".join(shlex.quote(package) for package in self.packages)
+        names = " ".join(
+            shlex.quote(_apk_package_spec(package)) for package in self.packages
+        )
         return f"apk del {names}"
 
 
@@ -1172,10 +1275,13 @@ class ApkUpgradeCommand(Command):
     """``apk upgrade <packages>``: upgrade the named packages.
 
     The ``latest`` upgrade path of ``apk.packages`` (the
-    ``upgrade_command``); names are shell-quoted. ``no_cache`` and
-    ``no_scripts`` behave exactly as on ``ApkInstallCommand`` -- apk's
-    ``upgrade`` accepts the same flags -- so the ``latest`` path honours
-    the same install modifiers the ``present=True`` path does.
+    ``upgrade_command``); names are shell-quoted, and rendered through
+    ``_apk_package_spec`` like the other two descriptors -- the operation
+    never pins an upgrade, so no constraint is emitted in practice.
+    ``no_cache`` and ``no_scripts`` behave exactly as on
+    ``ApkInstallCommand`` -- apk's ``upgrade`` accepts the same flags -- so the
+    ``latest`` path honours the same install modifiers the ``present=True`` path
+    does.
     """
 
     packages: tuple[str, ...]
@@ -1188,8 +1294,11 @@ class ApkUpgradeCommand(Command):
             command += " --no-cache"
         if self.no_scripts:
             command += " --no-scripts"
-        names = " ".join(shlex.quote(package) for package in self.packages)
+        names = " ".join(
+            shlex.quote(_apk_package_spec(package)) for package in self.packages
+        )
         return f"apk {command} {names}"
+
 
 async def packages(
         ctx: OpContext,
@@ -1207,7 +1316,10 @@ async def packages(
         packages (str | list[str] | tuple[str, ...] | None, optional): Packages
             to ensure. Prefer tuples when building requests via ``op()``, since
             ``OperationRequest`` kwargs must stay hashable. Versions can be
-            pinned as ``<pkg>=<version>``. Defaults to None.
+            pinned as ``<pkg>=<version>`` -- and a pinned version may be a glob
+            (``nodejs=16.*``), present when any installed version matches it by
+            ``fnmatch``; apk's own CLI has no glob syntax, so such a pin is
+            emitted as apk's ``~`` prefix constraint. Defaults to None.
         present (bool, optional): Whether the packages should be installed.
             Defaults to True.
         latest (bool, optional): Whether to upgrade installed packages without a
@@ -1226,7 +1338,7 @@ async def packages(
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandNotFoundError, HostConnectionError, ValueError
     ```
 
     Examples:
@@ -1252,6 +1364,15 @@ async def packages(
             doas=True,
         )
 
+        # Pin to a version range -- the gate converges on any installed 16.x,
+        # and apk receives a constraint it can satisfy: apk add 'nodejs~16.'
+        yield op(
+            apk.packages,
+            name="Stay on Node 16",
+            packages=("nodejs=16.*",),
+            doas=True,
+        )
+
         # Remove packages
         yield op(
             apk.packages,
@@ -1262,16 +1383,25 @@ async def packages(
         )
         ```
 
-        Examples can be found in ``examples/modules/apk/apk_apk_packages.py``.
+        Examples can be found in ``examples/modules/apk/apk_packages.py``.
     """
 
-    # The ``ApkInstalledPackages`` fact supplies the installed versions, so a
-    # pinned
-    # ``<pkg>=<version>`` is present only when that *exact* version is
-    # installed (the ``ensure_packages`` version match, the same rule
-    # ``apt.packages`` follows), and ``latest`` follows the legacy
-    # behavior: every installed, unpinned package is upgraded with
-    # ``apk upgrade`` without checking whether an upgrade actually exists.
+    # The ``ApkInstalledPackages`` fact reports each name's installed versions,
+    # so the comparison is version-aware (the ``apt.packages`` precedent): a
+    # pinned ``<pkg>=<version>`` is present only when an installed version
+    # satisfies the pin -- verbatim for a literal pin, or by ``fnmatch`` for a
+    # wildcard pin such as ``nodejs=16.*`` (issue #81, mirroring the
+    # ``apt.packages`` fix for #41 and the ``dnf.packages`` fix for #80), so
+    # "any 16.x" converges instead of reinstalling every run. apk's CLI has no
+    # glob syntax, so a wildcard pin is emitted in apk's own ``~`` prefix
+    # grammar by ``_apk_package_spec`` -- the internal ``=`` spelling never
+    # reaches the shell, and a pattern that is not a plain prefix raises
+    # ``ValueError`` when it would have to be. ``latest`` still only
+    # upgrades unpinned names (every installed, unpinned package is upgraded
+    # with ``apk upgrade`` without checking whether an upgrade actually exists,
+    # the same blind behavior as before; a wildcard pin is still a pin, so it is
+    # never an upgrade candidate).
+    #
     # Installing, removing and upgrading all need root, so flag the request
     # ``sudo=True``, ``doas=True`` or ``su=True``. Stock Alpine ships no
     # ``sudo``, so on an apk host ``doas`` is usually the escalator to reach
@@ -1320,7 +1450,9 @@ async def packages(
             versions = versions_by_name.get(name)
             if versions is None:
                 return False
-            return version is None or version in versions
+            # A literal pin must appear verbatim; a glob pin (``16.*``) is
+            # satisfied by any installed version ``fnmatch`` matches (issue #81).
+            return version is None or _pin_satisfied_by_any(version, versions)
 
         if present:
             to_install = tuple(pkg for pkg in requested if not is_installed(pkg))

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install packages by name with exact-version idempotence.
+"""Install packages by name with version-pin idempotence.
 
 This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
@@ -33,10 +33,17 @@ name -- here two small CLI utilities, the kind of baseline tooling a deploy
 ensures on every Alpine machine. It reads the installed versions through the
 ``ApkInstalledPackages`` fact and installs only what is missing with ``apk add``, so
 re-running is a no-op. A name can be pinned as ``<pkg>=<version>``: a pin
-counts as present only when that *exact* version is installed, the baseline's
-``ensure_packages`` version match. ``latest=True`` would additionally upgrade
-every installed, unpinned name with ``apk upgrade`` (the baseline's legacy blind
-upgrade). apk never prompts, so the commands carry no ``-y`` flag -- unlike
+counts as present when an installed version satisfies it -- verbatim for a
+literal pin (the baseline's ``ensure_packages`` version match), or by
+``fnmatch`` for a wildcard pin such as ``nodejs=16.*``, so "any 16.x"
+converges on the second pass instead of reinstalling every run (issue #81,
+mirroring ``apt.packages``' #41 and ``dnf.packages``' #80). apk's own CLI has
+no glob syntax, so such a pin is emitted in apk's prefix grammar --
+``apk add 'nodejs~16.'`` -- while the request keeps the ``<pkg>=<version>``
+spelling. ``latest=True`` would additionally upgrade every installed,
+unpinned name with ``apk upgrade`` (the baseline's legacy blind upgrade; a
+wildcard pin is still a pin, so it stays out of that set). apk never prompts,
+so the commands carry no ``-y`` flag -- unlike
 the apt and dnf examples. Where the baseline's ``apk.packages`` also takes
 ``update`` and ``upgrade`` options that prefix the operation with a
 whole-system ``apk update`` / ``apk upgrade``, reemote deliberately drops

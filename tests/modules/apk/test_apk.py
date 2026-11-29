@@ -123,6 +123,10 @@ from reemote.modules.apk.apk import (
     ApkUpgradeCommand,
     ApkVirtualCommand,
     _add_repo_line,
+    _apk_package_spec,
+    _is_version_glob,
+    _pin_satisfied_by,
+    _pin_satisfied_by_any,
     _remove_repo_line,
     _repo_spool_path,
 )
@@ -1104,9 +1108,9 @@ async def test_apk_packages_remove_noop_when_absent():
 
 
 async def test_apk_packages_version_pin_present_only_on_exact_version():
-    """``ApkInstalledPackages`` reports versions, so a pinned ``<pkg>=<version>`` is
-    present only when that exact version is installed (apt's rule, not dnf's
-    name-only match)."""
+    """``ApkInstalledPackages`` reports versions, so a *literal* pinned
+    ``<pkg>=<version>`` is present only when that exact version is installed
+    (apk's rule for a pin with no glob character, not dnf's name-only match)."""
     host = SimulatedHost(name="h", apk_packages={"nginx": ["1.23.0-r0"]})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [c async for c in apk.packages(ctx, packages=("nginx=1.23.0-r0",))]
@@ -1134,6 +1138,221 @@ async def test_apk_packages_version_pin_splits_on_the_last_equals():
     assert not ctx.changed
     assert ctx.reason == "all packages present"
     assert commands == []
+
+
+# --- apk.packages: wildcard version pins (issue #81) -------------------------
+
+
+async def test_apk_packages_glob_pin_matches_an_installed_version():
+    """Issue #81: ``nodejs=16.*`` is satisfied by an installed
+    ``16.20.2-r0`` -- the gate compares a wildcard pin with ``fnmatch``, so the
+    request converges instead of reinstalling every run."""
+    host = SimulatedHost(name="h", apk_packages={"nodejs": ["16.20.2-r0"]})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in apk.packages(ctx, packages=("nodejs=16.*",), sudo=True)
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_apk_packages_glob_pin_installs_when_no_version_matches():
+    """The same request on a host at another major line -- or with nothing
+    installed at all -- is a change, and apk receives a constraint it can
+    actually satisfy: the wildcard pin is rewritten into apk's ``~`` prefix
+    operator, quoted, so no literal ``=16.*`` bound ever lands in the shell (or
+    in ``/etc/apk/world``)."""
+    host = SimulatedHost(name="h", apk_packages={"nodejs": ["18.20.4-r0"]})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in apk.packages(ctx, packages=("nodejs=16.*",))]
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to install"
+    assert commands == [ApkInstallCommand(packages=("nodejs=16.*",))]
+    assert commands[0].shell() == "apk add 'nodejs~16.'"
+
+    absent = SimulatedHost(name="h")
+    ctx2 = OpContext(host=absent, facts=FactCache(absent, phase="prepare"))
+    commands2 = [c async for c in apk.packages(ctx2, packages=("nodejs=16.*",))]
+    assert ctx2.changed
+    assert commands2 == [ApkInstallCommand(packages=("nodejs=16.*",))]
+
+
+async def test_apk_packages_literal_pin_stays_exact():
+    """Issue #81 leaves the exact-match path untouched: a partial version with
+    no glob metacharacter is still a literal pin, so ``nodejs=16`` does not
+    match the installed ``16.20.2-r0`` and installs."""
+    host = SimulatedHost(name="h", apk_packages={"nodejs": ["16.20.2-r0"]})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in apk.packages(ctx, packages=("nodejs=16",))]
+    assert ctx.changed
+    assert commands == [ApkInstallCommand(packages=("nodejs=16",))]
+    assert commands[0].shell() == "apk add nodejs=16"
+
+
+def test_apk_version_glob_pin_helpers():
+    """The pure comparison behind the gate: only ``*``, ``?`` and ``[`` mark a
+    pattern (none can occur in an apk version-and-release -- the ``_`` of
+    ``9.7_p1-r4`` and the ``-r`` tail do not either), the match is a
+    case-sensitive ``fnmatch`` of the whole string, and a pattern is tested
+    against every installed version."""
+    assert _is_version_glob("16.*")
+    assert _is_version_glob("16.20.?")
+    assert _is_version_glob("16.[0-9]")
+    assert not _is_version_glob("16.20.2-r0")
+    assert not _is_version_glob("9.7_p1-r4")
+    assert _pin_satisfied_by("16.*", "16.20.2-r0")
+    assert not _pin_satisfied_by("16.*", "18.20.4-r0")
+    assert _pin_satisfied_by("16.20.?", "16.20.2")
+    assert _pin_satisfied_by("16.[0-9].0", "16.2.0")
+    # A literal pin is plain equality, never a prefix match.
+    assert _pin_satisfied_by("16.20.2-r0", "16.20.2-r0")
+    assert not _pin_satisfied_by("16", "1.6.20-r0")
+    assert _pin_satisfied_by_any("16.*", ["15.14.0-r0", "16.20.2-r0"])
+    assert not _pin_satisfied_by_any("16.*", ["15.14.0-r0", "18.20.4-r0"])
+    assert not _pin_satisfied_by_any("16.*", [])
+
+
+def test_apk_package_spec_translates_a_glob_pin():
+    """``_apk_package_spec`` keeps the internal ``<pkg>=<version>`` grammar and
+    translates only the emitted string: a trailing wildcard becomes apk's ``~``
+    prefix constraint, a lone ``*`` declares no prefix at all, and anything else
+    passes through verbatim."""
+    assert _apk_package_spec("nodejs=16.*") == "nodejs~16."
+    assert _apk_package_spec("nodejs=16.20.?") == "nodejs~16.20."
+    assert _apk_package_spec("nodejs=16.[0-9]") == "nodejs~16."
+    assert _apk_package_spec("nodejs=*") == "nodejs"
+    assert _apk_package_spec("nodejs=16.20.2-r0") == "nodejs=16.20.2-r0"
+    assert _apk_package_spec("htop") == "htop"
+
+
+def test_apk_package_spec_rejects_a_pattern_that_is_no_prefix():
+    """A wildcard with a literal segment after it (``16.*.1``) has no apk
+    equivalent, so the translator raises ``ValueError`` rather than emit a
+    constraint apk could never satisfy -- and the operation carries the
+    failure out at shell-rendering time."""
+    with pytest.raises(ValueError, match="only a trailing wildcard"):
+        _apk_package_spec("nodejs=16.*.1")
+    command = ApkInstallCommand(packages=("nodejs=16.*.1",))
+    with pytest.raises(ValueError):
+        command.shell()
+
+
+async def test_apk_packages_removal_matches_a_glob_pin():
+    """The removal gate shares the pin comparison, so ``nodejs=16.*`` removes a
+    host that has a matching 16.x installed -- rendering apk's own prefix
+    constraint -- and leaves a host that only has another line alone."""
+    host = SimulatedHost(name="h", apk_packages={"nodejs": ["16.20.2-r0"]})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in apk.packages(ctx, packages=("nodejs=16.*",), present=False)
+    ]
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to remove"
+    assert commands == [ApkRemoveCommand(packages=("nodejs=16.*",))]
+    assert commands[0].shell() == "apk del 'nodejs~16.'"
+
+    other = SimulatedHost(name="h", apk_packages={"nodejs": ["18.20.4-r0"]})
+    ctx2 = OpContext(host=other, facts=FactCache(other, phase="prepare"))
+    commands2 = [
+        c
+        async for c in apk.packages(ctx2, packages=("nodejs=16.*",), present=False)
+    ]
+    assert not ctx2.changed
+    assert ctx2.reason == "no packages to remove"
+    assert commands2 == []
+
+
+async def test_apk_packages_latest_skips_a_glob_pinned_name():
+    """A wildcard pin still declares a version, so the name is *pinned* and
+    never joins the ``latest`` upgrade set -- even though the presence gate now
+    matches its installed 16.x and reports the request present."""
+    host = SimulatedHost(name="h", apk_packages={"nodejs": ["16.19.0-r0"]})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in apk.packages(ctx, packages=("nodejs=16.*",), latest=True)
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_apk_install_seam_glob_pin_resolves_a_matching_version():
+    """Issue #81's seam: a wildcard install records a matching already-recorded
+    version of the name when one exists (what real apk resolves the ``~``
+    constraint to) and the pattern itself otherwise -- which satisfies its own
+    pin on the next pass."""
+    host = SimulatedHost(name="h", apk_packages={"nodejs": ["16.20.2-r0"]})
+    await send_command(host, ApkInstallCommand(packages=("nodejs=16.*",)))
+    assert host.apk_packages == {"nodejs": ["16.20.2-r0"]}
+
+    await send_command(host, ApkInstallCommand(packages=("nodejs=18.*",)))
+    assert host.apk_packages == {"nodejs": ["18.*"]}
+
+
+async def test_apk_remove_seam_glob_pin_drops_matching_versions():
+    """A wildcard removal drops every version the pattern matches -- the same
+    ``_pin_satisfied_by`` comparison the operation's presence gate makes --
+    and leaves the rest of the name's versions installed."""
+    host = SimulatedHost(
+        name="h", apk_packages={"nodejs": ["16.19.0-r0", "16.20.2-r0", "18.19.0-r0"]}
+    )
+    await send_command(host, ApkRemoveCommand(packages=("nodejs=16.*",)))
+    assert host.apk_packages == {"nodejs": ["18.19.0-r0"]}
+    await send_command(host, ApkRemoveCommand(packages=("nodejs=18.*",)))
+    assert host.apk_packages == {}
+
+
+async def test_apk_packages_glob_pin_end_to_end_converges():
+    """Issue #81's acceptance, end to end: a wildcard pin on a host already at a
+    matching 16.x is a no-op from the first pass, and on a host at another line
+    the install lands once and the second run converges -- a pinned
+    ``nodejs=16.*`` request neither churns nor re-fires its handler."""
+
+    def glob_deploy(host):
+        yield op(
+            apk.packages,
+            name="Install any Node 16.x",
+            packages=("nodejs=16.*",),
+            sudo=True,
+        )
+
+    satisfied = SimulatedHost(name="h", apk_packages={"nodejs": ["16.20.2-r0"]})
+    _plans, report, _hosts = await run(
+        [{"host": "h", "family": "Alpine", "connection": {}}],
+        glob_deploy,
+        host_factory=lambda entry: satisfied,
+    )
+    (entry,) = report.log
+    assert not entry.changed
+    assert entry.reason == "all packages present"
+    assert entry.commands == ()
+
+    other = SimulatedHost(name="h", apk_packages={"nodejs": ["18.20.4-r0"]})
+
+    def factory(entry):
+        return other
+
+    _plans2, report2, _hosts2 = await run(
+        [{"host": "h", "family": "Alpine", "connection": {}}],
+        glob_deploy,
+        host_factory=factory,
+    )
+    (entry2,) = report2.log
+    assert entry2.changed
+    assert entry2.commands == (ApkInstallCommand(packages=("nodejs=16.*",)),)
+    log = format_log(report2)
+    assert "sudo apk add 'nodejs~16.'" in log
+
+    _plans3, report3, _hosts3 = await run(
+        [{"host": "h", "family": "Alpine", "connection": {}}],
+        glob_deploy,
+        host_factory=factory,
+    )
+    (entry3,) = report3.log
+    assert not entry3.changed
+    assert entry3.reason == "all packages present"
+    assert entry3.commands == ()
 
 
 # --- apk.packages: latest ----------------------------------------------------

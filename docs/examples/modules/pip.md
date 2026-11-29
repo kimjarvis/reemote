@@ -14,8 +14,13 @@ per-operation demonstration.
 The package operation: `pip.packages` installs (or with `present=False`
 removes) Python packages by bare name or `<pkg>==<version>` pin, reading the
 [`PipPackages`][reemote.modules.pip.pip.PipPackages] fact
-(`<pip> freeze --all`) — a pinned request is present only when that *exact*
-version is frozen and an unpinned one when the name is installed at any
+(`<pip> freeze --all`) — a pinned request is present when a frozen version
+satisfies the pin, verbatim for a literal pin or by `fnmatch` for a wildcard
+pin such as `six==1.16.*` (issue #81, mirroring the
+[`apt.packages`][reemote.modules.apt.apt.packages] fix for #41 and the
+[`dnf.packages`][reemote.modules.dnf.dnf.packages] one for #80; the token needs
+no translation, since `==1.16.*` is PEP 440's own prefix spelling) — and an
+unpinned one when the name is installed at any
 version, so re-running is a no-op; `forcereinstall=True` is the stateless
 exception — Ansible's `state=forcereinstall` parity, one
 `pip install --force-reinstall` that reads no fact and reports changed on

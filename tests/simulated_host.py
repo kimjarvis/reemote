@@ -220,6 +220,8 @@ from reemote.modules.apk.apk import (
     ApkVirtualCommand,
     _split_constraint,
 )
+from reemote.modules.apk.apk import _is_version_glob as _is_apk_version_glob
+from reemote.modules.apk.apk import _pin_satisfied_by as _apk_pin_satisfied_by
 from reemote.modules.apt.apt import (
     AptAutoRemoveCommand,
     AptDistUpgradeCommand,
@@ -503,6 +505,8 @@ from reemote.modules.pip.pip import (
     _normalize_name,
     _split_pin,
 )
+from reemote.modules.pip.pip import _is_version_glob as _is_pip_version_glob
+from reemote.modules.pip.pip import _pin_satisfied_by as _pip_pin_satisfied_by
 from reemote.modules.postgresql.postgresql import (
     _PRIVILEGE_ALIASES,
     PostgresqlConnection,
@@ -3224,13 +3228,31 @@ class SimulatedHost(Host):
 
     # State mutations, invoked only via execute_command.
 
+    def _resolve_apk_pin(self, name: str, version: str) -> str:
+        """The version a pinned apk install records for ``name``.
+
+        A literal pin is stored verbatim. A *wildcard* pin (``16.*``, issue
+        #81) names no concrete version, so it resolves from the state the
+        simulation does hold: a recorded version of the name the pattern
+        matches (what real apk resolves its ``~`` prefix constraint to),
+        otherwise the pattern verbatim -- which satisfies its own pin on the
+        next pass, the convergence a real resolved ``16.20.2-r0`` gives.
+        """
+        if not _is_apk_version_glob(version):
+            return version
+        for found in self.apk_packages.get(name) or []:
+            if _apk_pin_satisfied_by(version, found):
+                return found
+        return version
+
     def install_apk_packages(self, packages: tuple[str, ...]) -> None:
         """Record a simulated ``apk add``: mark the names installed.
 
         ``apk.packages``' install mutation. A version pin (``pkg=version``)
         records exactly that version in ``apk_packages`` (the name -> sorted
         version list ``ApkInstalledPackages`` reads), so a repeat pinned install is a
-        no-op; an unpinned name carries no repository metadata to resolve a
+        no-op; a *wildcard* pin resolves through ``_resolve_apk_pin`` (issue
+        #81); an unpinned name carries no repository metadata to resolve a
         version from, so it gets the ``[""]`` placeholder -- and an
         already-installed name keeps its versions. Kept separate from
         ``packages``/``apt_packages`` (the dnf-/apt-side state) so apk, apt
@@ -3239,7 +3261,7 @@ class SimulatedHost(Host):
         for package in packages:
             name, sep, version = package.rpartition("=")
             if sep:
-                self.apk_packages[name] = [version]
+                self.apk_packages[name] = [self._resolve_apk_pin(name, version)]
             else:
                 self.apk_packages.setdefault(package, [""])
 
@@ -3249,10 +3271,12 @@ class SimulatedHost(Host):
         The ``present=False`` direction of ``apk.packages``. A bare name pops
         the whole entry from ``apk_packages`` so ``ApkInstalledPackages`` no longer
         reports it; a version pin (``pkg=version``, which ``apk.packages``
-        passes through verbatim) drops only that version, popping the name
-        once no versions remain. An absent name/version is tolerated (the
-        real command would exit non-zero, but the operation's fact check
-        never yields the removal in that case).
+        passes through verbatim) drops only the versions the pin satisfies --
+        verbatim for a literal pin, every match for a wildcard pin (issue #81),
+        the same ``_pin_satisfied_by`` comparison the operation's presence gate
+        makes -- popping the name once no versions remain. An absent
+        name/version is tolerated (the real command would exit non-zero, but
+        the operation's fact check never yields the removal in that case).
         """
         for package in packages:
             name, sep, version = package.rpartition("=")
@@ -3262,8 +3286,11 @@ class SimulatedHost(Host):
             versions = self.apk_packages.get(name)
             if versions is None:
                 continue
-            if version in versions:
-                versions.remove(version)
+            versions[:] = [
+                found
+                for found in versions
+                if not _apk_pin_satisfied_by(version, found)
+            ]
             if not versions:
                 self.apk_packages.pop(name, None)
 
@@ -8364,6 +8391,24 @@ class SimulatedHost(Host):
         for package in packages:
             self.flatpak_package_info.pop(package, None)
 
+    def _resolve_pip_pin(self, name: str, version: str) -> str:
+        """The version a pinned pip install records for ``name``.
+
+        ``name`` is already the normalized key. A literal pin is stored
+        verbatim. A *wildcard* pin (``1.16.*``, issue #81) names no concrete
+        version, so it resolves from the state the simulation does hold: the
+        recorded version when the pattern matches it (what real pip resolves
+        the PEP 440 prefix to), otherwise the pattern verbatim -- which
+        satisfies its own pin on the next pass, the convergence a real
+        resolved ``1.16.0`` gives.
+        """
+        if not _is_pip_version_glob(version):
+            return version
+        found = self.pip_packages.get(name)
+        if found is not None and _pip_pin_satisfied_by(version, found):
+            return found
+        return version
+
     def install_pip_packages(self, packages: tuple[str, ...]) -> None:
         """Record a simulated ``pip install``: mark the packages installed.
 
@@ -8374,7 +8419,8 @@ class SimulatedHost(Host):
         in ``pip_packages`` (the normalized-name -> version store
         ``PipPackages`` reads), OVERWRITING any version already there -- pip
         replaces the distribution on a re-pin -- so a repeat pinned install
-        is a no-op; an unpinned name carries no index metadata to resolve a
+        is a no-op; a *wildcard* pin resolves through ``_resolve_pip_pin``
+        (issue #81). An unpinned name carries no index metadata to resolve a
         version from, so a new name gets the ``""`` placeholder (apk's
         precedent) and an installed name keeps its recorded version. Names
         are stored ``_normalize_name``-normalized, as the fact normalizes.
@@ -8385,19 +8431,31 @@ class SimulatedHost(Host):
             if version is None:
                 self.pip_packages.setdefault(key, "")
             else:
-                self.pip_packages[key] = version
+                self.pip_packages[key] = self._resolve_pip_pin(key, version)
 
     def remove_pip_packages(self, packages: tuple[str, ...]) -> None:
         """Record a simulated ``pip uninstall``: drop the packages.
 
-        The ``present=False`` direction of ``pip.packages``. Each name (which
-        the operation feeds bare, normalized on lookup like the fact) pops
-        its entry from ``pip_packages``, so ``PipPackages`` no longer reports
-        it. An absent name is tolerated (the real command would exit
+        The ``present=False`` direction of ``pip.packages``. Each token (which
+        the operation feeds bare, normalized on lookup like the fact) pops its
+        entry from ``pip_packages``, so ``PipPackages`` no longer reports it. A
+        ``==`` pin token -- which only a requirements line or a direct caller
+        can bring here, since pip's uninstall rejects it and the operation
+        strips it -- drops the name only when the recorded version satisfies
+        the pin, verbatim for a literal pin or by ``fnmatch`` for a wildcard
+        one (issue #81), the same comparison the operation's presence gate
+        makes. An absent name is tolerated (the real command would exit
         non-zero, but the operation's fact check never yields that removal).
         """
         for package in packages:
-            self.pip_packages.pop(_normalize_name(package), None)
+            name, version = _split_pin(package)
+            key = _normalize_name(name)
+            if version is None:
+                self.pip_packages.pop(key, None)
+                continue
+            found = self.pip_packages.get(key)
+            if found is not None and _pip_pin_satisfied_by(version, found):
+                self.pip_packages.pop(key, None)
 
     def apply_pip_requirements(self, path: str, present: bool) -> None:
         """Record a simulated ``pip install -r`` / ``pip uninstall -r``.

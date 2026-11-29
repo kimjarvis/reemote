@@ -10,7 +10,9 @@
 # phase-unaware: its ``process`` coroutine just gathers the raw value.
 #
 # Operation side: ``pip.packages`` installs, upgrades, force-reinstalls or
-# removes pip packages -- bare names, ``<pkg>==<version>`` pins or a
+# removes pip packages -- bare names, ``<pkg>==<version>`` pins (a wildcard pin
+# such as ``six==1.16.*`` satisfies any installed version matching the pattern,
+# and reaches pip quoted intact, issue #81) or a
 # requirements file -- through its ``PipInstallCommand``/
 # ``PipUpgradeCommand``/``PipForceReinstallCommand``/``PipRemoveCommand``/
 # ``PipRequirementsCommand`` descriptors, and
@@ -27,6 +29,7 @@ import re
 import shlex
 from collections.abc import AsyncGenerator, Iterable
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from typing import Any, ClassVar, TypedDict
 
 from ...commands import Command
@@ -73,6 +76,60 @@ def _split_pin(spec: str) -> tuple[str, str | None]:
         return name, version
     match = _NAME_TOKEN_REGEX.match(spec)
     return (match.group(), None) if match else (spec, None)
+
+
+# The glob metacharacters a pinned version may carry (``six==1.16.*``, the
+# wildcard PEP 440 defines for ``==`` and Ansible's ``pip`` module documents).
+# None of them can appear in an installed version -- ``pip freeze`` prints the
+# normalized form, which allows only alphanumerics plus ``.`` and ``-`` -- so a
+# pin containing one is a pattern, never a literal version to compare (the
+# ``apt.packages`` helpers for issue #41 and ``dnf.packages``' for #80, mirrored
+# here for issue #81).
+_VERSION_GLOB_CHARS = "*?["
+
+
+def _is_version_glob(pin: str) -> bool:
+    """Whether a pinned version is a glob pattern (``1.16.*``) rather than a
+    literal version.
+
+    Bracket classes count as glob too, so ``1.16.[0-9]`` is read as the pattern
+    it spells; a version ``pip freeze`` printed carries none of the three
+    characters.
+    """
+    return any(char in pin for char in _VERSION_GLOB_CHARS)
+
+
+def _pin_satisfied_by(pin: str, version: str) -> bool:
+    """Whether one installed ``version`` satisfies a pinned ``pin``.
+
+    A literal pin must appear verbatim (pip's original exact-match rule, the
+    ``apt.packages`` one before issue #41); a glob pin is matched with
+    :func:`fnmatch.fnmatchcase`, so ``1.16.*`` is satisfied by ``1.16.0``.
+    Case-sensitive on purpose, so the comparison never inherits the
+    controller's path-case conventions.
+
+    Two mismatches with PEP 440's own prefix semantics are accepted on purpose,
+    because the gate only has to be *sufficiently* conservative -- pip resolves
+    the very same token in the shell. fnmatch's ``1.16.*`` requires the dot and
+    at least one character after it, where PEP 440's ``==1.16.*`` also matches a
+    bare ``1.16``; and the wildcard is only meaningful with ``==``, so
+    ``_split_pin`` still ignores ``~=``/``>=``/``!=`` as name-only specs.
+    """
+    if _is_version_glob(pin):
+        return fnmatchcase(version, pin)
+    return version == pin
+
+
+def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
+    """Whether any of a package's installed ``versions`` satisfies a ``pin``.
+
+    The presence test ``pip.packages`` runs against the versions
+    ``PipPackages`` reports for a (normalized) name: an installed version
+    satisfying a wildcard pin makes the request present, which is what lets
+    ``six==1.16.*`` converge on the second pass instead of reinstalling every
+    run (issue #81, mirroring ``apt.packages`` #41 and ``dnf.packages`` #80).
+    """
+    return any(_pin_satisfied_by(pin, version) for version in versions)
 
 
 # --- Facts -------------------------------------------------------------------
@@ -272,7 +329,8 @@ class PipInstallCommand(Command):
     """``<pip> install [extra_args] <packages>``: install packages.
 
     The ``present=True`` direction of ``pip.packages``. The pip executable and
-    every package token -- bare names and ``<pkg>==<version>`` pins alike --
+    every package token -- bare names, ``<pkg>==<version>`` pins and wildcard
+    pins (``six==1.16.*``, whose ``*`` PEP 440 resolves itself) alike --
     are shell-quoted, so a metacharacter can never reach the remote shell
     unescaped. ``extra_args`` is pyinfra's ``extra_install_args``: free-form
     arguments for the install command, appended *unquoted* right after the
@@ -414,7 +472,10 @@ async def packages(
         packages (str | list[str] | tuple[str, ...] | None, optional): Packages
             to ensure. Prefer tuples when building requests via ``op()``, since
             ``OperationRequest`` kwargs must stay hashable. Versions can be
-            pinned as ``<pkg>==<version>``. Defaults to None.
+            pinned as ``<pkg>==<version>``, and the pin may be a wildcard
+            pattern (``six==1.16.*``, PEP 440's own prefix spelling) -- any
+            installed version matching the pattern satisfies the request, and
+            the token reaches pip quoted intact. Defaults to None.
         present (bool, optional): Whether the packages should be installed.
             Defaults to True.
         latest (bool, optional): Whether to upgrade installed packages without
@@ -455,6 +516,15 @@ async def packages(
             pip.packages,
             name="Install app dependencies",
             packages=("flask", "requests==2.31.0"),
+            sudo=True,
+        )
+
+        # Pin a version range -- a wildcard pin converges on any installed
+        # 1.16.x (pip install 'six==1.16.*', PEP 440's prefix spelling)
+        yield op(
+            pip.packages,
+            name="Stay on six 1.16.x",
+            packages=("six==1.16.*",),
             sudo=True,
         )
 
@@ -504,13 +574,21 @@ async def packages(
 
     # pyinfra ``pip.packages`` parity.
     #
-    # The ``PipPackages`` fact supplies the installed versions, so a pinned
-    # ``<pkg>==<version>`` is present only when that *exact* version is
-    # installed (the ``ensure_packages`` version match, the same rule
-    # ``apt.packages`` and ``apk.packages`` follow), and ``latest`` follows
+    # The ``PipPackages`` fact reports the installed version per name, so the
+    # comparison is version-aware (the ``apt.packages`` precedent): a pinned
+    # ``<pkg>==<version>`` is present only when an installed version satisfies
+    # the pin -- verbatim for a literal pin (the ``ensure_packages`` version
+    # match), or by ``fnmatch`` for a wildcard pin such as ``six==1.16.*``
+    # (PEP 440's own prefix spelling, issue #81, mirroring the ``apt.packages``
+    # fix for #41 and the ``dnf.packages`` fix for #80), so "any 1.16.x"
+    # converges instead of reinstalling every run. Unlike apk, pip needs no
+    # translation: ``==1.16.*`` is a requirement specifier pip resolves itself,
+    # so the token keeps riding through to the shell quoted, exactly as apt and
+    # dnf pass their wildcard pins. ``latest`` follows
     # pyinfra's legacy behavior: every installed, unpinned package is
     # upgraded with ``--upgrade`` without checking whether an upgrade
-    # actually exists. Requests and fact entries meet at the PEP 503
+    # actually exists -- and a wildcard pin is still a pin, so it is never an
+    # upgrade candidate. Requests and fact entries meet at the PEP 503
     # normalized name, so ``Zope-Interface`` and ``zope.interface`` are one
     # package -- pyinfra lowercases only, which a ``_``/``.`` spelling would
     # miss.
@@ -596,7 +674,9 @@ async def packages(
             versions = versions_by_name.get(_normalize_name(name))
             if versions is None:
                 return False
-            return version is None or version in versions
+            # A literal pin must appear verbatim; a glob pin (``1.16.*``) is
+            # satisfied by any installed version ``fnmatch`` matches (issue #81).
+            return version is None or _pin_satisfied_by_any(version, versions)
 
         if present:
             to_install = tuple(pkg for pkg in requested if not is_installed(pkg))
@@ -625,8 +705,9 @@ async def packages(
             if not to_install and not to_upgrade:
                 reasons.append("all packages present")
         else:
-            # Version-aware like pyinfra (a pin is removed only when that
-            # version is installed), but fed to pip as bare names, since
+            # Version-aware like pyinfra (a pin is removed only when an
+            # installed version satisfies it, wildcard pins by ``fnmatch``,
+            # issue #81), but fed to pip as bare names, since
             # ``pip uninstall`` rejects ``==`` requirement tokens.
             to_remove = tuple(
                 dict.fromkeys(

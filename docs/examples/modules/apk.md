@@ -19,10 +19,18 @@ The package operation: `apk.packages` installs (or with `present=False`
 removes) packages by name, reading the
 [`ApkInstalledPackages`][reemote.modules.apk.apk.ApkInstalledPackages] fact
 (a list of `ApkPackageVersion` entries, grouped by `name` and compared on the
-entries' `version`s) for exact-version idempotence — a `<pkg>=<version>` pin
-counts as present only when that exact version is installed, so re-running is
-a no-op. `latest=True` additionally upgrades every installed, *unpinned* name
-with `apk upgrade` (the baseline's legacy blind upgrade). apk never prompts, so the
+entries' `version`s) for version-pin idempotence — a `<pkg>=<version>` pin
+counts as present when an installed version satisfies it, verbatim for a
+literal pin (the baseline's `ensure_packages` version match) or by `fnmatch`
+for a wildcard pin such as `nodejs=16.*` (issue #81, mirroring the
+[`apt.packages`][reemote.modules.apt.apt.packages] fix for #41 and the
+[`dnf.packages`][reemote.modules.dnf.dnf.packages] one for #80; never a
+name-only match), so re-running is a no-op. apk's CLI has no glob syntax, so a
+wildcard pin is emitted in apk's own prefix grammar — `nodejs=16.*` reaches the
+host as `apk add 'nodejs~16.'` — while the request keeps the internal
+`<pkg>=<version>` spelling. `latest=True` additionally upgrades every installed,
+*unpinned* name with `apk upgrade` (the baseline's legacy blind upgrade; a
+wildcard pin is still a pin, so it stays out of that set). apk never prompts, so the
 commands carry no `-y` flag, unlike the apt and dnf package examples. Where
 the baseline's `apk.packages` also takes
 `update`/`upgrade` options that prefix a whole-system `apk update` /

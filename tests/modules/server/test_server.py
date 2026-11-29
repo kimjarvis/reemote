@@ -8034,7 +8034,7 @@ async def test_user_authorized_keys_leaves_the_key_file_account_owned():
     assert host.file_stats[UA_KEYS_FILE]["mode"] == 600
     # Ownership is part of convergence, not just content: a second pass over
     # the same host plans nothing at all.
-    runtimes2, plans2 = await run_prepare([host], keys_deploy)
+    _runtimes2, plans2 = await run_prepare([host], keys_deploy)
     assert [p.changed for p in plans2["h"]] == [False]
 
 

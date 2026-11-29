@@ -66,6 +66,9 @@ from reemote.modules.pip.pip import (
     PipUpgradeCommand,
     PipVenvCreateCommand,
     PipVenvRemoveCommand,
+    _is_version_glob,
+    _pin_satisfied_by,
+    _pin_satisfied_by_any,
     _VirtualenvPython,
 )
 from reemote.modules.server.server import PythonVersion
@@ -388,8 +391,9 @@ async def test_pip_packages_none_is_a_noop():
 
 
 async def test_pip_packages_version_pin_present_only_on_exact_version():
-    """A pinned ``<pkg>==<version>`` is present only when that *exact*
-    version is installed (``ensure_packages``' rule, apt's and apk's)."""
+    """A *literal* pinned ``<pkg>==<version>`` is present only when that exact
+    version is installed (``ensure_packages``' rule for a pin carrying no glob
+    character, apt's and apk's likewise)."""
     host = SimulatedHost(name="h", pip_packages={"six": "1.16.0"})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [c async for c in pip.packages(ctx, packages=("six==1.16.0",))]
@@ -442,6 +446,206 @@ async def test_pip_packages_other_specifiers_are_name_only():
     ]
     assert not ctx.changed
     assert commands == []
+
+
+# --- Operation: wildcard version pins (issue #81) ---------------------------------
+
+
+async def test_pip_packages_glob_pin_matches_an_installed_version():
+    """Issue #81: ``six==1.16.*`` is satisfied by an installed ``1.16.0`` -- the
+    gate compares a wildcard pin with ``fnmatch``, so the request converges
+    instead of reinstalling every run."""
+    host = SimulatedHost(name="h", pip_packages={"six": "1.16.0"})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in pip.packages(ctx, packages=("six==1.16.*",), sudo=True)
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_pip_packages_glob_pin_installs_when_no_version_matches():
+    """The same request on an environment at another line -- or without the
+    package -- is a change, and the token needs no translation: ``==1.16.*`` is
+    PEP 440's own prefix spelling, so it rides through to the shell quoted and
+    pip resolves it."""
+    host = SimulatedHost(name="h", pip_packages={"six": "2.0.0"})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in pip.packages(ctx, packages=("six==1.16.*",))]
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to install"
+    assert commands == [PipInstallCommand(pip="pip", packages=("six==1.16.*",))]
+    assert commands[0].shell() == "pip install 'six==1.16.*'"
+
+    absent = SimulatedHost(name="h")
+    ctx2 = OpContext(host=absent, facts=FactCache(absent, phase="prepare"))
+    commands2 = [c async for c in pip.packages(ctx2, packages=("six==1.16.*",))]
+    assert ctx2.changed
+    assert commands2 == [PipInstallCommand(pip="pip", packages=("six==1.16.*",))]
+
+
+async def test_pip_packages_literal_pin_stays_exact():
+    """Issue #81 leaves the exact-match path untouched: ``1.16`` carries no glob
+    metacharacter, so it is a literal pin that does not match the installed
+    ``1.16.0`` and installs."""
+    host = SimulatedHost(name="h", pip_packages={"six": "1.16.0"})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in pip.packages(ctx, packages=("six==1.16",))]
+    assert ctx.changed
+    assert commands == [PipInstallCommand(pip="pip", packages=("six==1.16",))]
+    assert commands[0].shell() == "pip install six==1.16"
+
+
+def test_pip_version_glob_pin_helpers():
+    """The pure comparison behind the gate: only ``*``, ``?`` and ``[`` mark a
+    pattern (none can occur in a version ``pip freeze`` printed), the match is a
+    case-sensitive ``fnmatch`` of the whole string, and a pattern is tested
+    against every recorded version."""
+    assert _is_version_glob("1.16.*")
+    assert _is_version_glob("1.16.?")
+    assert _is_version_glob("1.16.[0-9]")
+    assert not _is_version_glob("1.16.0")
+    assert not _is_version_glob("1.0.0.post1")
+    assert _pin_satisfied_by("1.16.*", "1.16.0")
+    assert not _pin_satisfied_by("1.16.*", "2.0.0")
+    assert _pin_satisfied_by("1.16.?", "1.16.0")
+    assert _pin_satisfied_by("6.[0-9]", "6.1")
+    # A literal pin is plain equality, never a prefix match -- and fnmatch's
+    # ``1.16.*`` needs the dot plus one character, where PEP 440's ``==1.16.*``
+    # would also take a bare ``1.16`` (the documented mismatch).
+    assert _pin_satisfied_by("1.16.0", "1.16.0")
+    assert not _pin_satisfied_by("1.16", "1.16.0")
+    assert not _pin_satisfied_by("1.16.*", "1.16")
+    assert _pin_satisfied_by_any("1.16.*", ["1.15.0", "1.16.0"])
+    assert not _pin_satisfied_by_any("1.16.*", ["1.15.0", "2.0.0"])
+    assert not _pin_satisfied_by_any("1.16.*", [])
+
+
+async def test_pip_packages_glob_pin_compares_at_normalized_names():
+    """The wildcard rides the normalized-name comparison unchanged, so
+    ``Zope_Interface==6.*`` is present as the freeze's ``Zope.Interface`` at
+    ``6.1``."""
+    host = SimulatedHost(name="h", pip_packages={"zope-interface": "6.1"})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in pip.packages(ctx, packages=("Zope_Interface==6.*",))
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_pip_packages_removal_matches_a_glob_pin():
+    """The removal gate shares the pin comparison, so ``six==1.16.*`` removes an
+    environment holding a matching 1.16.x -- fed to pip as the bare name, as a
+    literal pin is -- and leaves one holding only another line alone."""
+    host = SimulatedHost(name="h", pip_packages={"six": "1.16.0"})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in pip.packages(ctx, packages=("six==1.16.*",), present=False)
+    ]
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to remove"
+    assert commands == [PipRemoveCommand(pip="pip", packages=("six",))]
+    assert commands[0].shell() == "pip uninstall --yes six"
+
+    other = SimulatedHost(name="h", pip_packages={"six": "2.0.0"})
+    ctx2 = OpContext(host=other, facts=FactCache(other, phase="prepare"))
+    commands2 = [
+        c
+        async for c in pip.packages(ctx2, packages=("six==1.16.*",), present=False)
+    ]
+    assert not ctx2.changed
+    assert ctx2.reason == "no packages to remove"
+    assert commands2 == []
+
+
+async def test_pip_packages_latest_skips_a_glob_pinned_name():
+    """A wildcard pin still declares a version, so the package is *pinned* and
+    never joins the ``latest`` upgrade set -- even though the presence gate now
+    matches its installed 1.16.x."""
+    host = SimulatedHost(name="h", pip_packages={"six": "1.16.0"})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in pip.packages(ctx, packages=("six==1.16.*",), latest=True)
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_pip_packages_forcereinstall_stays_stateless_with_a_glob_pin():
+    """Issue #79's stateless direction is untouched by the gate fix: a wildcard
+    pin already satisfied still force-reinstalls, the token quoted intact."""
+    host = SimulatedHost(name="h", pip_packages={"six": "1.16.0"})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in pip.packages(
+            ctx, packages=("six==1.16.*",), forcereinstall=True
+        )
+    ]
+    assert ctx.changed
+    assert commands == [
+        PipForceReinstallCommand(pip="pip", packages=("six==1.16.*",))
+    ]
+    assert commands[0].shell() == "pip install --force-reinstall 'six==1.16.*'"
+
+
+async def test_pip_install_seam_glob_pin_resolves_a_matching_version():
+    """Issue #81's seam: a wildcard install records the already-recorded version
+    when the pattern matches it (what real pip resolves the prefix to) and the
+    pattern itself otherwise -- which satisfies its own pin on the next pass."""
+    host = SimulatedHost(name="h", pip_packages={"six": "1.16.0"})
+    await send_command(host, PipInstallCommand(pip="pip", packages=("six==1.16.*",)))
+    assert host.pip_packages == {"six": "1.16.0"}
+    await send_command(host, PipInstallCommand(pip="pip", packages=("six==2.*",)))
+    assert host.pip_packages == {"six": "2.*"}
+
+
+async def test_pip_remove_seam_glob_pin_drops_a_matching_version():
+    """A pinned removal token -- which only a requirements line or a direct
+    caller brings here -- drops the entry only when the recorded version
+    satisfies the pin, wildcard included (issue #81)."""
+    host = SimulatedHost(name="h", pip_packages={"six": "1.16.0"})
+    await send_command(host, PipRemoveCommand(pip="pip", packages=("six==1.17.*",)))
+    assert host.pip_packages == {"six": "1.16.0"}
+    await send_command(host, PipRemoveCommand(pip="pip", packages=("six==1.16.*",)))
+    assert host.pip_packages == {}
+
+
+async def test_pip_packages_glob_pin_end_to_end_converges():
+    """Issue #81's acceptance, end to end: a wildcard pin on a host already at a
+    matching 1.16.x is a no-op from the first pass, and on a host at another
+    line the install lands once and the next prepare converges."""
+
+    def glob_deploy(host):
+        yield op(
+            pip.packages,
+            name="Install any six 1.16.x",
+            packages=("six==1.16.*",),
+            sudo=True,
+        )
+
+    satisfied = SimulatedHost(name="h", pip_packages={"six": "1.16.0"})
+    _runtimes, plans = await run_prepare([satisfied], glob_deploy)
+    assert not plans["h"][0].changed
+    assert plans["h"][0].reason == "all packages present"
+
+    other = SimulatedHost(name="h", pip_packages={"six": "2.0.0"})
+    runtimes2, plans2 = await run_prepare([other], glob_deploy)
+    assert plans2["h"][0].changed
+    report = await run_apply(runtimes2, plans=plans2)
+    (entry,) = report.log
+    assert entry.changed
+    assert entry.commands == (PipInstallCommand(pip="pip", packages=("six==1.16.*",)),)
+    assert "$ sudo pip install 'six==1.16.*'" in format_log(report)
+    assert other.pip_packages == {"six": "1.16.*"}
+    _runtimes, plans3 = await run_prepare([other], glob_deploy)
+    assert not plans3["h"][0].changed
+    assert plans3["h"][0].reason == "all packages present"
 
 
 # --- Operation: latest ------------------------------------------------------------

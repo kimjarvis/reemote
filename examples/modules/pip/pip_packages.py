@@ -29,8 +29,13 @@ machines.
 installs, upgrades, force-reinstalls or removes Python packages given as
 bare names or ``<pkg>==<version>`` pins, or applies a ``requirements`` file.
 The operation is idempotent on the ``PipPackages`` fact (``<pip> freeze
---all``): a pinned request is present only when that *exact* version is
-installed, an unpinned one when the name is installed at any version. The
+--all``): a pinned request is present when a frozen version satisfies the pin
+-- verbatim for a literal one, or by ``fnmatch`` for a wildcard such as
+``six==1.16.*`` (issue #81, mirroring ``apt.packages``' #41 and
+``dnf.packages``' #80) -- and an unpinned one when the name is installed at any
+version. Unlike apk, pip needs no translation: ``==1.16.*`` is PEP 440's own
+prefix spelling, so the token reaches the shell quoted and pip resolves the
+candidate. The
 script yields the *same* install request twice and the *same* removal request
 twice to show that idempotence across the two phases: the prepare phase plans
 both halves of each pair as changes (nothing is sent yet), while the apply
@@ -48,7 +53,9 @@ over the same shared hosts.
 The pinned ``six==1.16.0`` rides through to the shell exactly as spelled
 (``pip install six==1.16.0``, then ``pip uninstall --yes six`` -- removal
 feeds pip bare names, since ``pip uninstall`` rejects ``==`` requirement
-tokens), and every command -- the ``PipPackages`` freeze read included --
+tokens; a wildcard pin rides through quoted the same way, as
+``pip install 'six==1.16.*'``), and every command -- the ``PipPackages``
+freeze read included --
 runs against the interpreter named by ``pip``. Here that is
 ``/tmp/reemote-pip-example-venv/bin/pip``, the virtualenv the sibling
 ``provision_pip.py`` provisions.

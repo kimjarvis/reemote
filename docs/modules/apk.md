@@ -49,7 +49,10 @@ facts lives the
 `apk.autoremove` operation, which removes the orphaned packages
 `ApkAutoremovablePackages` names with `apk add --purge`, the
 `apk.packages` operation, which installs, upgrades or removes packages by
-name, reading `ApkInstalledPackages` for exact-version idempotence, and the
+name, reading `ApkInstalledPackages` so a pinned `<pkg>=<version>` is present
+only when an installed version satisfies it — verbatim for a literal pin, or by
+`fnmatch` for a wildcard pin such as `nodejs=16.*` (translated to apk's own `~`
+prefix constraint on the command), and the
 `apk.virtual` operation, a reemote original that manages an apk *virtual
 package* group (`apk add -t <tag>` to create it, `apk del <tag>` to remove
 it) with world-name idempotence against `ApkExplicitPackages`' entries, and the
@@ -320,9 +323,24 @@ effect.
 `apk.packages` installs, upgrades or removes packages by name (the baseline's
 `apk.packages` parity). `packages` accepts a single name, a list/tuple or
 `None`; a name can be pinned as `<pkg>=<version>`, and the `ApkInstalledPackages`
-fact supplies the installed versions, so a pin counts as present only when
-that *exact* version is installed (the baseline's `ensure_packages` version
-match, the same rule `apt.packages` follows). `present=True` installs only
+fact supplies the installed versions, so a pin counts as present only when an
+installed version satisfies it — verbatim for a literal pin (the baseline's
+`ensure_packages` version match), or by `fnmatch` for a wildcard pin like
+`nodejs=16.*` (the `apt.packages` fix for #41 and the `dnf.packages` fix for #80
+mirrored here for issue #81): any installed `16.x` satisfies that request, so it
+converges on the second pass instead of reinstalling on every run. Unlike apt and
+dnf, apk has no glob syntax of its own — `apk-world(5)` documents only `=`, `<`,
+`>`, `>=`, `~` (prefix match), `>~`, `<~` and `><` — so a wildcard pin is
+*translated* on the way out: `nodejs=16.*` is emitted as `apk add 'nodejs~16.'`
+rather than an equality bound against the literal string `16.*`, which apk could
+never satisfy and would persist in `/etc/apk/world` past the run. Only the
+emitted string is translated; the internal grammar stays `<pkg>=<version>`
+everywhere, as in `dnf.packages`. A pattern that is not a trailing wildcard
+(`nodejs=16.*.1`) has no apk equivalent and raises `ValueError`, and a `?` or
+bracket tail keeps only its literal prefix — a looser bound than the gate
+applies, never an unsatisfiable one. A pin with no glob metacharacter keeps the
+exact-match rule (`nodejs=16` installs over a `16.20.2-r0`), and a wildcard pin
+is still a pin — `latest` never upgrades it. `present=True` installs only
 what is missing with `apk add`; `latest=True` additionally upgrades every
 installed, *unpinned* name with `apk upgrade` — the baseline's legacy behavior,
 which upgrades blindly without checking whether a newer version exists.
@@ -468,9 +486,10 @@ since `gather_fact` takes no `when` parameter of its own. They gather
 JSON.
 
 The `apk_packages.py` script beside them demonstrates the `apk.packages`
-operation: it installs packages by name with exact-version idempotence,
-yielding the same request twice so the second is a guaranteed no-op in the
-apply phase. The `apk_autoremove.py` script demonstrates `apk.autoremove`
+operation: it installs packages by name with version-pin idempotence — verbatim
+for a literal pin, `fnmatch` for a wildcard one — yielding the same request
+twice so the second is a guaranteed no-op in the apply phase. The
+`apk_autoremove.py` script demonstrates `apk.autoremove`
 the same way — it yields the purge request twice so the second is a
 guaranteed no-op once the first cleanup left nothing purgable. The
 `apk_repository.py` script demonstrates `apk.repository`: it ensures the

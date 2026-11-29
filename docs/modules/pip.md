@@ -39,10 +39,18 @@ on the PATH or a virtualenv's `bin/pip` — and defaults to `"pip"`.
 `pip.packages`: it installs, upgrades, force-reinstalls or removes packages
 given as bare names or `<pkg>==<version>` pins, or applies a `requirements`
 file. Its
-idempotence reads `PipPackages` once, so a pinned package is present only
-when that *exact* version is installed (the `ensure_packages` rule
-`apt.packages` and `apk.packages` also follow) and an unpinned one when the
-name is installed at any version; other PEP 508 specifiers (`>=`, `~=`) are
+idempotence reads `PipPackages` once, so a pinned package is present only when
+an installed version satisfies the pin — verbatim for a literal pin (the
+`ensure_packages` rule `apt.packages` follows), or by `fnmatch` for a wildcard
+pin like `six==1.16.*` (issue #81, mirroring the `apt.packages` fix for #41 and
+the `dnf.packages` one for #80) — and an unpinned one when the
+name is installed at any version. Unlike apk, pip needs no translation:
+`==1.16.*` is PEP 440's own prefix spelling, so the token rides through to the
+command shell-quoted and pip resolves the candidate itself. Two mismatches with
+PEP 440's prefix semantics are accepted on purpose, because the gate only has to
+be *sufficiently* conservative: `fnmatch`'s `1.16.*` needs the dot plus one
+character where PEP 440 would also take a bare `1.16`, and a wildcard is only
+meaningful with `==` — other PEP 508 specifiers (`>=`, `~=`) are
 not interpreted — reemote carries no `packaging` dependency — and degrade to
 that name-only presence. `latest=True` follows the baseline's legacy
 behavior and upgrades every installed, unpinned package with `pip install
