@@ -220,6 +220,7 @@ nav:
           - ruby: roles/ruby.md
           - security: roles/security.md
           - ssh_chroot_jail: roles/ssh_chroot_jail.md
+          - solr: roles/solr.md
           - supervisor: roles/supervisor.md
           - swap: roles/swap.md
           - systemd: roles/systemd.md

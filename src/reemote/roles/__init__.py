@@ -101,6 +101,7 @@ from .repo_remi import RemiVars, repo_remi
 from .ruby import GemSpec, RubyVars, ruby
 from .security import SecurityVars, security
 from .ssh_chroot_jail import SshChrootJailVars, ssh_chroot_jail
+from .solr import SolrVars, solr
 from .supervisor import Program, SupervisorVars, supervisor
 from .swap import SwapVars, swap
 from .systemd import SystemdVars, UnitSpec, systemd
@@ -182,6 +183,7 @@ __all__: list[str] = [
     "RubyVars",
     "SecurityVars",
     "SshChrootJailVars",
+    "SolrVars",
     "SupervisorVars",
     "SwapVars",
     "SystemdVars",
@@ -243,6 +245,7 @@ __all__: list[str] = [
     "ruby",
     "security",
     "ssh_chroot_jail",
+    "solr",
     "supervisor",
     "swap",
     "systemd",

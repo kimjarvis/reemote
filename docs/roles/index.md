@@ -97,6 +97,7 @@ and outputs.
 | [zabbix_agent](zabbix_agent.md) | Zabbix agent — the vendor keyring and repository lines with their stale-source purge (apt), or the two `/etc/yum.repos.d` files and their change-gated clean (dnf), the agent packages, the SELinux gate, the rendered `zabbix_agentd.conf`, the service, one restart handler |
 | [kibana](kibana.md) | Kibana — the Elasticsearch signing key and Elastic repository (apt or yum), the `kibana` package, the service, the rendered `kibana.yml`, one restart handler |
 | [elasticsearch](elasticsearch.md) | Elasticsearch — the dependencies, the Elastic signing key and repository (apt, or the rpm keyring and `dnf.repo` on RedHat), the `elasticsearch` package, the rendered config and version-appropriate heap file, the service and port wait, one restart handler |
+| [solr](solr.md) | Solr — the `lsof`/`acl`/`sudo` dependencies and the family's service-wrapper packages, the release tarball fetched into the workspace behind a `FileExists` gate, the `install_solr_service.sh` run, the started/enabled service, the five config `lineinfile` edits folded into one `files.transform`, the on-target core loop and one restart handler |
 | [logstash](logstash.md) | Logstash — the dependencies, the Elastic signing key and repository (apt, or the rpm keyring and `dnf.repo` on RedHat), the `logstash` package, the Debian-only adm-group user, the rendered beats/syslog/output and filter config files, the optional SSL key pair, the plugin `list`/`install` command pair, the service and one restart handler |
 | [fluentd](fluentd.md) | Fluentd — the td-agent vendor key and repository (the apt URL-signed `.sources` drop-in, or the `dnf.key`/`dnf.repo` pair behind a control-side key fetch), the `td-agent` package, the rendered `td-agent.conf`, the `fluent-gem`-gated plugin loop, the service and one restart handler |
 | [kubernetes](kubernetes.md) | Kubernetes — the pkgs.k8s.io repository and version pin (the deb822 URL-signed keyring, or the `dnf.key` and `dnf.repo` pair behind a control-side key fetch and a checkpoint-gated makecache), the node packages, `br_netfilter`/bridge-sysctl tuning, then either `kubeadm init` + a CNI apply + the join token (control plane) or the `kubelet.conf`-gated join (node) |
@@ -198,6 +199,7 @@ and outputs.
 | [packer](packer.md) | [`geerlingguy.packer`](https://github.com/geerlingguy/ansible-role-packer) | Ubuntu | exactly 1 (fresh, converged and dry) | none | no | 1 |
 | [postfix](postfix.md) | [`geerlingguy.postfix`](https://github.com/geerlingguy/ansible-role-postfix) | Ubuntu, RedHat | 2 fresh / 1 converged (both families) | none | no | 1 |
 | [rabbitmq](rabbitmq.md) | [`geerlingguy.rabbitmq`](https://github.com/geerlingguy/ansible-role-rabbitmq) | Ubuntu, RedHat | 2 changed / 2 converged (Ubuntu — the cache refresh always reports); RedHat 3 fresh / 3 converged | none | no | 1 |
+| [solr](solr.md) | [`geerlingguy.solr`](https://github.com/geerlingguy/ansible-role-solr) | Ubuntu, RedHat | 7 fresh / 5 converged (RedHat 8 fresh, same converged) | none | no | 1 |
 
 ## Reading the columns
 
@@ -639,6 +641,17 @@ role: one barrier, one request wave, no checkpoint.
   is upstream's, not a porting artefact. Upstream's RedHat `inet_protocols:
   ipv4` was a CI `set_fact` rather than a role default (D8), and Alpine appears
   nowhere in the role, so the guard drops it.
+- **[solr](solr.md)** — the `lsof`/`acl`/`sudo`/`curl` dependencies and the
+  family's service-wrapper packages, the release tarball downloaded and
+  extracted into the workspace, the upstream `install_solr_service.sh` run, the
+  started/enabled service, the five `configure.yml` `lineinfile` edits folded
+  into one `files.transform` (plus its mode companion), the on-target core loop
+  behind a `curl` probe and one sleep-5 restart handler. The merged-gate role: a
+  single `fact(FileExists)` on `bin/solr` gates the whole download/extract/
+  script/cleanup branch — the `/root` workspace is unreadable to the login user,
+  so that barrier is what lets a converged host emit neither fetch (D2) — and the
+  handler is flushed *before* the core loop so the probe addresses the
+  just-configured port (D8).
 
 ## Running one
 
@@ -665,6 +678,8 @@ failing on the first `apt` call. The `family` field is a declaration the role
 trusts. Twelve roles read `fact(LinuxDistribution)` for their own reasons —
 `certbot`, `docker`, `fluentd`, `java`, `ntp`, `php`, `php_mysql`, `php_versions`, `postgresql`,
 `repo_epel`, `repo_remi`, `varnish` — and
+`certbot`, `docker`, `java`, `ntp`, `php`, `php_mysql`, `php_versions`, `postgresql`,
+`repo_epel`, `repo_remi`, `solr`, `varnish` — and
 `certbot`, `docker`, `java`, `ntp`, `postgresql`, `repo_epel` and `repo_remi`
 treat that read as the check
 `certbot`, `docker`, `java`, `ntp`, `php`, `php_mysql`, `php_versions`, `postgresql`,
