@@ -1,6 +1,6 @@
 # Roles
 
-reemote ships forty-nine configuration roles as **library code**. Each one is the
+reemote ships fifty configuration roles as **library code**. Each one is the
 migration of a published Ansible role — the same tasks, the same variables, the
 same handlers — expressed in the library's own wave/barrier model instead of a
 YAML play. A role is a factory under `reemote.roles` that takes a typed variables
@@ -31,7 +31,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The forty-nine roles group by what they configure. The [catalogue](#the-catalogue)
+The fifty roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -63,6 +63,7 @@ and outputs.
 | [nfs](nfs.md) | NFS — the packages, the export directories, `/etc/exports`, the gated service and an `exportfs -ra` command handler |
 | [glusterfs](glusterfs.md) | GlusterFS — the optional Gluster PPA with its reinstall split, the server/client packages and the `glusterd` unit started and enabled |
 | [minio](minio.md) | MinIO — the service user and directories, the unpacked `minio`/`mc` bundle, the rendered env and unit, the restart → port-wait handler chain, opt-in buckets, users and mirror units |
+| [samba](samba.md) | Samba — the family's server packages (`samba`/`samba-common` via apt, the four-package list via dnf) and the `smbd`/`smb` unit started and enabled |
 
 ### Language runtimes and tooling
 
@@ -182,6 +183,7 @@ and outputs.
 | [aws_inspector](aws_inspector.md) | [`geerlingguy.aws-inspector`](https://github.com/geerlingguy/ansible-role-aws-inspector) | Ubuntu, RedHat | 4 fresh / 3 converged (1 under `role_test_mode`) | none | no | 1 |
 | [logstash](logstash.md) | [`geerlingguy.logstash`](https://github.com/geerlingguy/ansible-role-logstash) | Ubuntu, RedHat | 3 changed / 3 converged (Ubuntu: requests+checkpoint, list `act`, tail; +1 wave per missing plugin); RedHat 4 / 4 (the control key fetch shifts each by one) | none | **yes** | 1 |
 | [github_users](github_users.md) | [`geerlingguy.github-users`](https://github.com/geerlingguy/ansible-role-github-users) | Ubuntu, RedHat, Alpine | 2 (`1` when `users` is empty, since there is nothing to fetch) | none | no | 1 |
+| [samba](samba.md) | [`geerlingguy.samba`](https://github.com/geerlingguy/ansible-role-samba) | Ubuntu, RedHat | `1` on every pass, both families — no barrier at all | none | no | 1 |
 
 ## Reading the columns
 
@@ -520,6 +522,15 @@ role: one barrier, one request wave, no checkpoint.
   report record, so the body unions the host's own name into the notified set
   (D7). Alpine is the family the upstream role never supported, and the guard
   says so.
+- **[samba](samba.md)** — the Samba server packages (`samba` and `samba-common`
+  via apt, the four-package list `samba`, `samba-client`, `samba-common`,
+  `cifs-utils` via dnf) and the family's unit — `smbd` on Debian, `smb` on RedHat —
+  started and enabled. The **barrier-free** role: one wave on both families, on the
+  installing pass and the converged one, because nothing is read between the two
+  tasks and `handlers/main.yml`'s `restart smb` is notified by no task upstream —
+  so there is no checkpoint that could report it (D3). Upstream's third branch,
+  `Suse`, is the one thing this migration cannot express at all: reemote's
+  inventory has no such family and the corpus ships no zypper modules (D2).
 
 ## Running one
 

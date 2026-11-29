@@ -211,6 +211,7 @@ nav:
           - repo_epel: roles/repo_epel.md
           - repo_remi: roles/repo_remi.md
           - ruby: roles/ruby.md
+          - samba: roles/samba.md
           - security: roles/security.md
           - supervisor: roles/supervisor.md
           - swap: roles/swap.md

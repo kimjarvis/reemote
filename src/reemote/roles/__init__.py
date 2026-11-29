@@ -91,6 +91,7 @@ from .redis import RedisVars, redis
 from .repo_epel import EpelVars, repo_epel
 from .repo_remi import RemiVars, repo_remi
 from .ruby import GemSpec, RubyVars, ruby
+from .samba import SambaVars, samba
 from .security import SecurityVars, security
 from .supervisor import Program, SupervisorVars, supervisor
 from .swap import SwapVars, swap
@@ -163,6 +164,7 @@ __all__: list[str] = [
     "RedisVars",
     "RemiVars",
     "RubyVars",
+    "SambaVars",
     "SecurityVars",
     "SupervisorVars",
     "SwapVars",
@@ -215,6 +217,7 @@ __all__: list[str] = [
     "repo_epel",
     "repo_remi",
     "ruby",
+    "samba",
     "security",
     "supervisor",
     "swap",
