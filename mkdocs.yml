@@ -106,7 +106,7 @@ plugins:
 nav:
   - Home: index.md
   - Guide: guide.md
-  - Migrating: migrating.md
+#  - Migrating: migrating.md
 #  - Articles:
 #      - Tutorials:
 #        - Website: articles/website.md
@@ -126,37 +126,47 @@ nav:
 #      - Commands: commands.md
 #      - Hosts: hosts.md
 #      - Exceptions: exceptions.md
+      # Groups mirror the categories in docs/modules/index.md.
       - Modules:
           - Overview: modules/index.md
-          - apk: modules/apk.md
-          - apt: modules/apt.md
-          - cargo: modules/cargo.md
-          - crontab: modules/crontab.md
-          - dnf: modules/dnf.md
-          - files: modules/files.md
-          - firewalld: modules/firewalld.md
-          - flatpak: modules/flatpak.md
-          - gem: modules/gem.md
-          - git: modules/git.md
-          - go: modules/go.md
-          - gpg: modules/gpg.md
-          - hardware: modules/hardware.md
-          - iptables: modules/iptables.md
-          - lxd: modules/lxd.md
-          - mysql: modules/mysql.md
-          - npm: modules/npm.md
-          - openrc: modules/openrc.md
-          - pip: modules/pip.md
-          - postgresql: modules/postgresql.md
-          - rustup: modules/rustup.md
-          - selinux: modules/selinux.md
-          - server: modules/server.md
-          - snap: modules/snap.md
-          - sysctl: modules/sysctl.md
-          - systemd: modules/systemd.md
-          - ufw: modules/ufw.md
-          - uv: modules/uv.md
-          - zabbix: modules/zabbix.md
+          - Package Managers:
+            - apk: modules/apk.md
+            - apt: modules/apt.md
+            - cargo: modules/cargo.md
+            - dnf: modules/dnf.md
+            - flatpak: modules/flatpak.md
+            - gem: modules/gem.md
+            - go: modules/go.md
+            - npm: modules/npm.md
+            - pip: modules/pip.md
+            - rustup: modules/rustup.md
+            - snap: modules/snap.md
+            - uv: modules/uv.md
+          - Files and Version Control:
+            - files: modules/files.md
+            - git: modules/git.md
+          - Services:
+            - openrc: modules/openrc.md
+            - systemd: modules/systemd.md
+          - Firewalls:
+            - firewalld: modules/firewalld.md
+            - iptables: modules/iptables.md
+            - ufw: modules/ufw.md
+          - System Configuration:
+            - crontab: modules/crontab.md
+            - hardware: modules/hardware.md
+            - selinux: modules/selinux.md
+            - server: modules/server.md
+            - sysctl: modules/sysctl.md
+          - Security and Keys:
+            - gpg: modules/gpg.md
+          - Databases:
+            - mysql: modules/mysql.md
+            - postgresql: modules/postgresql.md
+          - Containers:
+            - lxd: modules/lxd.md
+          - Monitoring:
+            - zabbix: modules/zabbix.md
       - Actions: actions/actions.md
       - Connectors:
           - docker: connectors/docker.md
@@ -167,73 +177,83 @@ nav:
   # Migrated Ansible roles, now first-class library citizens: one page per role
   # under docs/roles/, fronted by the docs/roles/index.md catalogue. The legacy
   # Examples -> Roles pages and their examples/roles/* monoliths are retired.
+  # Groups mirror the "Roles by type" categories in docs/roles/index.md.
       - Roles:
           - Overview: roles/index.md
-          - apache: roles/apache.md
-          - apache_php_fpm: roles/apache_php_fpm.md
-          - aws_inspector: roles/aws_inspector.md
-          - certbot: roles/certbot.md
-          - clamav: roles/clamav.md
-          - composer: roles/composer.md
-          - containerd: roles/containerd.md
-          - daemonize: roles/daemonize.md
-          - datadog: roles/datadog.md
-          - docker: roles/docker.md
-          - dotfiles: roles/dotfiles.md
-          - drush: roles/drush.md
-          - elasticsearch: roles/elasticsearch.md
-          - elasticsearch_curator: roles/elasticsearch_curator.md
-          - firewall: roles/firewall.md
-          - fluentd: roles/fluentd.md
-          - git: roles/git.md
-          - github_users: roles/github_users.md
-          - gitlab: roles/gitlab.md
-          - glusterfs: roles/glusterfs.md
-          - haproxy: roles/haproxy.md
-          - helm: roles/helm.md
-          - hosts: roles/hosts.md
-          - htpasswd: roles/htpasswd.md
-          - java: roles/java.md
-          - kibana: roles/kibana.md
-          - kubectl: roles/kubectl.md
-          - kubernetes: roles/kubernetes.md
-          - logstash: roles/logstash.md
-          - mailhog: roles/mailhog.md
-          - memcached: roles/memcached.md
-          - minio: roles/minio.md
-          - munin_node: roles/munin_node.md
-          - nfs: roles/nfs.md
-          - nginx: roles/nginx.md
-          - node_exporter: roles/node_exporter.md
-          - nodejs: roles/nodejs.md
-          - ntp: roles/ntp.md
-          - packer: roles/packer.md
-          - passenger: roles/passenger.md
-          - php: roles/php.md
-          - php_memcached: roles/php_memcached.md
-          - php_mysql: roles/php_mysql.md
-          - php_pecl: roles/php_pecl.md
-          - php_redis: roles/php_redis.md
-          - php_versions: roles/php_versions.md
-          - php_xdebug: roles/php_xdebug.md
-          - pip: roles/pip.md
-          - postfix: roles/postfix.md
-          - postgresql: roles/postgresql.md
-          - rabbitmq: roles/rabbitmq.md
-          - redis: roles/redis.md
-          - repo_epel: roles/repo_epel.md
-          - repo_remi: roles/repo_remi.md
-          - ruby: roles/ruby.md
-          - samba: roles/samba.md
-          - security: roles/security.md
-          - ssh_chroot_jail: roles/ssh_chroot_jail.md
-          - solr: roles/solr.md
-          - supervisor: roles/supervisor.md
-          - swap: roles/swap.md
-          - systemd: roles/systemd.md
-          - users: roles/users.md
-          - varnish: roles/varnish.md
-          - zabbix_agent: roles/zabbix_agent.md
+          - Web Servers:
+            - apache: roles/apache.md
+            - apache_php_fpm: roles/apache_php_fpm.md
+            - nginx: roles/nginx.md
+            - haproxy: roles/haproxy.md
+            - passenger: roles/passenger.md
+            - php: roles/php.md
+            - php_memcached: roles/php_memcached.md
+            - php_mysql: roles/php_mysql.md
+            - php_pecl: roles/php_pecl.md
+            - php_redis: roles/php_redis.md
+            - php_versions: roles/php_versions.md
+            - php_xdebug: roles/php_xdebug.md
+          - Databases:
+            - postgresql: roles/postgresql.md
+          - Caches and Shared Storage:
+            - memcached: roles/memcached.md
+            - redis: roles/redis.md
+            - varnish: roles/varnish.md
+            - nfs: roles/nfs.md
+            - glusterfs: roles/glusterfs.md
+            - minio: roles/minio.md
+            - samba: roles/samba.md
+          - Language Runtimes and Tooling:
+            - java: roles/java.md
+            - nodejs: roles/nodejs.md
+            - pip: roles/pip.md
+            - ruby: roles/ruby.md
+            - composer: roles/composer.md
+            - drush: roles/drush.md
+            - git: roles/git.md
+            - kubectl: roles/kubectl.md
+            - helm: roles/helm.md
+            - mailhog: roles/mailhog.md
+            - packer: roles/packer.md
+            - postfix: roles/postfix.md
+            - supervisor: roles/supervisor.md
+            - daemonize: roles/daemonize.md
+          - Vendor Repositories and Platforms:
+            - repo_epel: roles/repo_epel.md
+            - repo_remi: roles/repo_remi.md
+            - docker: roles/docker.md
+            - rabbitmq: roles/rabbitmq.md
+            - containerd: roles/containerd.md
+            - datadog: roles/datadog.md
+            - zabbix_agent: roles/zabbix_agent.md
+            - kibana: roles/kibana.md
+            - elasticsearch: roles/elasticsearch.md
+            - solr: roles/solr.md
+            - elasticsearch_curator: roles/elasticsearch_curator.md
+            - logstash: roles/logstash.md
+            - fluentd: roles/fluentd.md
+            - kubernetes: roles/kubernetes.md
+            - node_exporter: roles/node_exporter.md
+            - gitlab: roles/gitlab.md
+            - aws_inspector: roles/aws_inspector.md
+            - munin_node: roles/munin_node.md
+          - Base System:
+            - hosts: roles/hosts.md
+            - swap: roles/swap.md
+            - systemd: roles/systemd.md
+          - Security and Certificates:
+            - security: roles/security.md
+            - ssh_chroot_jail: roles/ssh_chroot_jail.md
+            - clamav: roles/clamav.md
+            - firewall: roles/firewall.md
+            - certbot: roles/certbot.md
+            - htpasswd: roles/htpasswd.md
+          - Accounts:
+            - users: roles/users.md
+            - github_users: roles/github_users.md
+            - dotfiles: roles/dotfiles.md
+          - Time Synchronisation:
+            - ntp: roles/ntp.md
 #  - Examples:
 #      - Overview: examples.md
 #      - Actions: examples/actions.md
