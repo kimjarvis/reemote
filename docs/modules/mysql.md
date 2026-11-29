@@ -65,10 +65,13 @@ through operation arguments, plans or logs.
 
 Fact reads ride the login user first; a read the server denies
 (`Access denied for user` — an `auth_socket` server admits only root) is
-re-read elevated with `sudo` (the `FileContents` fallback precedent), so
+re-read elevated (the `FileContents` fallback precedent), so
 the facts stay idempotent under the same socket authentication the
-operations use. The run-as user and any password come from the inventory
-`privilege` data, never from an operation.
+operations use. The tool, the run-as user and any password come from the
+inventory `privilege` data, never from an operation — see
+[The host-chosen elevated read](../hosts.md#the-host-chosen-elevated-read).
+A host with nothing to elevate with is not an error either: the server is
+unobservable rather than refused, so the facts read as empty.
 
 ## Facts
 

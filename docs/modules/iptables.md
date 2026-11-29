@@ -60,12 +60,18 @@ passwordless sudoers. A nonzero first attempt is classified from its error
 signature, never from emptiness (an empty ruleset is real state): a refusal
 (`permission denied`, `must be root`, `a password is required`, …) re-reads
 the command elevated — through the inventory's configured run-as user and
-password, never a hard-coded `sudo -n` — and the elevated answer is what
-parses. A login the elevation still cannot satisfy fails loud with
+password, with the tool itself chosen per host rather than hard-coded — and
+the elevated answer is what parses. A login the elevation still cannot
+satisfy fails loud with
 [`PrivilegeError`][reemote.hosts.PrivilegeError] rather than silently
 reading the empty default, and a missing binary surfaces as
-[`CommandNotFoundError`][reemote.hosts.CommandNotFoundError]. The
-`IptablesTables` siblings read world-readable `/proc` files and
+[`CommandNotFoundError`][reemote.hosts.CommandNotFoundError]. A host with
+*nothing* to elevate with is neither: the table is unobservable rather than
+refused, so the facts answer the unconfigured shape (`{}`, `[]`) and
+`IptablesPersistence` answers "drifted", because a snapshot reemote cannot
+read is not one it can trust as matching — see
+[The host-chosen elevated read](../hosts.md#the-host-chosen-elevated-read).
+The `IptablesTables` siblings read world-readable `/proc` files and
 `IptablesModules` reads `lsmod`, so they need no elevation; the
 `IptablesVersion` siblings run an unguarded `--version` (no privilege
 needed). Every mutating operation needs root: flag the request `sudo=True`.

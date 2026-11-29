@@ -69,7 +69,7 @@ from typing import IO, Any, Literal, TypedDict
 
 from ...commands import Command, TransferCommand
 from ...core import OpContext
-from ...hosts import Host
+from ...hosts import Host, PrivilegeUnavailableError
 
 # --- Facts -------------------------------------------------------------------
 
@@ -212,9 +212,10 @@ class FileExists:
     """Whether a regular file exists at the path.
 
     A path the login user cannot see -- because a directory above it denies
-    traversal -- is re-probed elevated with ``sudo``, so a hidden file is never
-    reported as missing; the run-as user and any password come from the
-    inventory ``privilege`` data, never from an operation.
+    traversal -- is re-probed elevated with the host's own escalation tool, so
+    a hidden file is never reported as missing; the run-as user and any
+    password come from the inventory ``privilege`` data, never from an
+    operation.
 
     **Commands:**
 
@@ -261,9 +262,12 @@ class FileExists:
     async def process(cls, host: Host, path: str) -> bool:
         answer = await cls._read(host, path, privileged=False)
         if answer is _HIDDEN:
-            # The probe was refused, not answered: ask again as root, whose
+            # The probe was refused, not answered: ask again elevated, whose
             # traversal of any directory is unrestricted (issue #70).
             answer = await cls._read(host, path, privileged=True)
+        # ``is True`` also absorbs a leftover sentinel: a host with no
+        # escalation tool at all could not re-probe, and a path nobody was
+        # allowed to name is not proven present, so it reads as missing.
         return answer is True
 
     @classmethod
@@ -285,9 +289,15 @@ class FileExists:
         # to False just like the simulated absent-file case.
         command = cls.command(path)
         if privileged:
-            stdout = await host.run_shell_privileged(
-                f"sh -c {shlex.quote(f'{command} || true')}", sudo=True
-            )
+            try:
+                stdout = await host.run_shell_privileged_auto(
+                    f"sh -c {shlex.quote(f'{command} || true')}"
+                )
+            except PrivilegeUnavailableError:
+                # The host offers no escalation tool at all, so the re-probe
+                # is unobservable rather than refused; ``process`` reads the
+                # leftover sentinel as "not proven present", i.e. False.
+                return _HIDDEN
         else:
             stdout = await host.run_shell(command)
         if stdout.strip() == "yes":
@@ -574,12 +584,12 @@ class FileContents:
     """The text content of a file on the remote host, or None when absent.
 
     A file the login user cannot read (eg a ``0640`` service-account config)
-    is re-read elevated with ``sudo``, so restrictive modes keep content
-    idempotence; the run-as user and any password come from the inventory
-    ``privilege`` data, never from an operation. A file the login user cannot
-    even *see* -- because a directory above it denies traversal -- is
-    re-probed the same way, so an ``EACCES`` that the shell reports as "no such
-    file" never reads as absence.
+    is re-read elevated with the host's own escalation tool, so restrictive
+    modes keep content idempotence; the run-as user and any password come from
+    the inventory ``privilege`` data, never from an operation. A file the login
+    user cannot even *see* -- because a directory above it denies traversal --
+    is re-probed the same way, so an ``EACCES`` that the shell reports as "no
+    such file" never reads as absence.
 
     **Commands:**
 
@@ -659,8 +669,8 @@ class FileContents:
 
         The read-back is carried by an explicit ``sh -c`` composite (the
         firewalld fact idiom). ``process`` re-reads an unreadable file through
-        ``run_shell_privileged(..., sudo=True)``, and ``sudo``/``doas`` exec
-        their command directly rather than through a shell, so a bare
+        ``run_shell_privileged_auto``, and ``sudo``/``doas`` exec their command
+        directly rather than through a shell, so a bare
         ``test -e ... && { ...; }`` would elevate only the leading ``test`` and
         run the ``cat`` -- the entire point of the fallback -- as the login
         user, failing on exactly the file the tier exists to read. Wrapping the
@@ -731,14 +741,20 @@ class FileContents:
         # missing file (no marker) reads as None rather than empty content.
         command = cls.command(path)
         if privileged:
-            stdout = await host.run_shell_privileged(command, sudo=True)
+            try:
+                stdout = await host.run_shell_privileged_auto(command)
+            except PrivilegeUnavailableError:
+                # No escalation tool at all, so the re-read is unobservable
+                # rather than refused: ``process`` maps the sentinel to None,
+                # reporting the file as absent rather than leaking it.
+                return _UNREADABLE
         else:
             stdout = await host.run_shell(command)
         prefix = f"{cls.MARKER}\n"
         if not stdout.startswith(prefix):
             return None
         # The marker is detected on either tier: the compound prints it under
-        # ``sudo`` too when the run-as user cannot read the file either.
+        # the escalation tool too when the run-as user cannot read the file.
         if stdout == prefix + f"{cls.UNREADABLE}\n":
             return _UNREADABLE
         return stdout[len(prefix) :]
@@ -912,10 +928,10 @@ class File:
     """Metadata for a regular file, False for a non-file path, None if absent.
 
     A path the login user cannot see -- because a directory above it denies
-    traversal -- is re-probed elevated with ``sudo``, so an ``EACCES`` that the
-    shell reports as "no such file" never reads as absence; the run-as user and
-    any password come from the inventory ``privilege`` data, never from an
-    operation.
+    traversal -- is re-probed elevated with the host's own escalation tool, so
+    an ``EACCES`` that the shell reports as "no such file" never reads as
+    absence; the run-as user and any password come from the inventory
+    ``privilege`` data, never from an operation.
 
     **Commands:**
 
@@ -1050,6 +1066,12 @@ class File:
             # printed nothing at all. Only the elevated probe can answer, and it
             # reads the path as root (issue #70).
             value = await cls._read(host, path, privileged=True)
+            if value is _HIDDEN:
+                # The host offers no escalation tool at all, so the re-probe
+                # was unobservable rather than refused. Reporting the path as
+                # absent is the honest answer of a probe nobody could make --
+                # and the sentinel must never reach a caller.
+                return None
         return value
 
     @classmethod
@@ -1080,16 +1102,21 @@ class File:
             return result
         command = cls.command(path)
         if privileged:
-            # ``sudo`` execs its argument directly rather than through a shell,
-            # so the compound chain needs the ``sh -c`` wrapper to be elevated
-            # whole (the ``FileContents`` precedent). The chain always exits
-            # zero -- the leading ``!`` guard short-circuits on a missing path,
-            # and ``stat`` falls back to ``ls`` -- so an elevated probe of a
-            # genuinely absent path reads as absent instead of raising
-            # ``CommandError``.
-            stdout = await host.run_shell_privileged(
-                f"sh -c {shlex.quote(command)}", sudo=True
-            )
+            # ``sudo``/``doas`` exec their argument directly rather than
+            # through a shell, so the compound chain needs the ``sh -c``
+            # wrapper to be elevated whole (the ``FileContents`` precedent).
+            # The chain always exits zero -- the leading ``!`` guard
+            # short-circuits on a missing path, and ``stat`` falls back to
+            # ``ls`` -- so an elevated probe of a genuinely absent path reads
+            # as absent instead of raising ``CommandError``.
+            try:
+                stdout = await host.run_shell_privileged_auto(
+                    f"sh -c {shlex.quote(command)}"
+                )
+            except PrivilegeUnavailableError:
+                # No escalation tool at all, so the re-probe is unobservable
+                # rather than refused; ``process`` maps the sentinel to None.
+                return _HIDDEN
         else:
             # Real transport: stat/ls over asyncssh. A missing path produces
             # empty stdout (the guard short-circuits), which parses to None.
@@ -3325,9 +3352,9 @@ async def install(
     # references. An empty/whitespace-only template raises ``ValueError``.
     # The text read-back is two-tier: ``FileContents`` cats unprivileged
     # first and, when the login user cannot read the file (eg a ``0640``
-    # config owned by a service account), re-reads it elevated with ``sudo``
-    # -- so content idempotence holds for restrictive modes too, and the
-    # re-read's run-as user and any password come from the inventory
+    # config owned by a service account), re-reads it elevated with the host's
+    # own tool -- so content idempotence holds for restrictive modes too, and
+    # the re-read's run-as user and any password come from the inventory
     # ``privilege`` data. There is deliberately no ``present=False`` removal
     # branch -- ``files.file(present=False)`` already owns removal.
     # ``**kwargs`` absorbs any further global arguments (``op()`` already

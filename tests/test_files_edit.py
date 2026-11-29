@@ -33,7 +33,7 @@ from reemote.drivers import (
     run,
     send_command,
 )
-from reemote.hosts import Host
+from reemote.hosts import Host, PrivilegeToolState
 from reemote.modules import files
 from reemote.modules.files.files import (
     FileContents,
@@ -70,6 +70,8 @@ class CannedFallbackHost(Host):
     ``run_shell`` answers the unprivileged read and ``run_shell_privileged``
     the fallback re-read, so a test can prove both that the fallback fires
     for an unreadable file and that it never fires for a readable one.
+    ``privilege_tool_probe`` models an ordinary sudo fleet, so the elevated
+    tier's tool choice (issue #78) needs no transport of its own.
     """
 
     def __init__(self, stdout: str, privileged_stdout: str):
@@ -86,6 +88,9 @@ class CannedFallbackHost(Host):
     ) -> str:
         self.privileged_calls.append((shell, sudo))
         return self._privileged_stdout
+
+    async def privilege_tool_probe(self, tool: str) -> PrivilegeToolState:
+        return "usable" if tool == "sudo" else "absent"
 
 
 # --- Module-level transforms (stable, hashable identity across phases) --------

@@ -26,6 +26,15 @@ a real asyncssh transport is missing:
   unseeded command raises ``UnseededShellResult`` rather than silently
   succeeding. Without the override the same call reaches the real transport
   (``Host._run_shell`` -> ``connect()`` -> asyncssh).
+- ``privilege_tool_probe(tool)``: the escalation-tool seam
+  ``run_shell_privileged_auto`` reaches through ``privilege_method``. The
+  override below answers from ``privilege_tools`` (tool name -> the
+  ``PrivilegeToolState`` the probe would have observed over SSH), so a test
+  pins which tool an elevated read picks -- a usable sudo, the sudo-less
+  doas-only target issue #78 is about, or nothing at all -- without the
+  simulation running a probe shell it has no answer for. Without the
+  override the same call reaches the real transport (``sudo -n true`` /
+  ``doas -n true`` over asyncssh).
 - ``packages`` / ``links`` / ``existing_files`` / ``file_stats`` /
   ``file_flags`` / ``directory_stats`` / ``directory_entries`` /
   ``link_stats`` / ``socket_stats`` / ``same_files`` /
@@ -204,7 +213,7 @@ from typing import Any
 
 from reemote.actions import Result
 from reemote.commands import Command, StringCommand, WaitTimeoutError
-from reemote.hosts import CommandError, Host
+from reemote.hosts import CommandError, Host, PrivilegeToolState
 from reemote.modules.apk.apk import (
     ApkHoldCommand,
     ApkInstallCommand,
@@ -2495,6 +2504,17 @@ class SimulatedHost(Host):
     # fires. A recorder, not state: only the test reads it back.
     ran_shells: list[str] = field(default_factory=list)
 
+    # The escalation tools this simulated host ships, in the shape
+    # ``Host.privilege_tool_probe`` answers them: ``{"sudo": "usable"}`` is the
+    # ordinary passwordless-sudo fleet, ``{"doas": "usable"}`` the sudo-less
+    # Alpine target issue #78 is about, ``{"sudo": "present"}`` a sudo that
+    # wants a password the inventory may still carry, and ``{}`` a host with
+    # nothing to elevate with at all. Defaults to a usable sudo so an unseeded
+    # host picks the tool every pre-issue-78 test assumed.
+    privilege_tools: dict[str, PrivilegeToolState] = field(
+        default_factory=lambda: {"sudo": "usable"}
+    )
+
     # Action transport seam: ``reemote.actions.gather_action``'s
     # ``Shell``/``Script`` fan-out reaches it through
     # ``run_shell_result``/``run_shell_privileged_result``. The command seam
@@ -2524,6 +2544,20 @@ class SimulatedHost(Host):
             stdout=record["stdout"],
             stderr=record["stderr"],
         )
+
+    async def privilege_tool_probe(self, tool: str) -> PrivilegeToolState:
+        """Answer the escalation-tool probe from the ``privilege_tools`` seam.
+
+        Overrides the inherited probe -- which runs ``sudo -n true`` over the
+        real transport and would raise ``UnseededShellResult`` here -- so the
+        tool an elevated read picks is pinned offline rather than inferred
+        from a shell the simulation cannot run. A test seeds the seam to model
+        its target's fleet, and ``run_shell_privileged_auto`` renders from
+        that answer: a doas-only host elevates through ``doas -n``, and a host
+        shipping nothing raises ``PrivilegeUnavailableError`` so a fact can
+        degrade to its documented "reports as absent" answer.
+        """
+        return self.privilege_tools.get(tool, "absent")
 
     # Command seam: reemote.drivers.send_command forwards here. The match
     # on the typed descriptors lives in the test framework, not the library.

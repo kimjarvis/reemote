@@ -34,7 +34,7 @@ absence. These tests pin all of that offline:
 import shlex
 from datetime import datetime
 
-from reemote.hosts import Host
+from reemote.hosts import Host, PrivilegeToolState
 from reemote.modules.files.files import (
     _HIDDEN,
     _PATH_HIDDEN,
@@ -110,6 +110,16 @@ class ScriptedShellHost(Host):
     ) -> str:
         self.privileged_calls.append((shell, sudo))
         return self._privileged_stdout
+
+    async def privilege_tool_probe(self, tool: str) -> PrivilegeToolState:
+        """Models an ordinary sudo fleet.
+
+        Answering the availability probe from that model instead of running it
+        keeps :attr:`shells` to the two tiers these tests pin -- the tool
+        choice is ``privilege_method``'s own business (issue #78), not the
+        traversal gate's.
+        """
+        return "usable" if tool == "sudo" else "absent"
 
 
 def scripted(

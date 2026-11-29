@@ -74,7 +74,7 @@ from typing import Any, TypedDict, cast
 
 from ...commands import Command
 from ...core import OpContext, OperationError
-from ...hosts import CommandNotFoundError, Host
+from ...hosts import CommandNotFoundError, Host, PrivilegeUnavailableError
 
 
 def _psql_base(
@@ -288,7 +288,17 @@ class _PostgresqlFact:
             # The login user cannot authenticate: re-read elevated, the
             # _MysqlFact._run precedent. With privilege.sudo_user =
             # "postgres" this reproduces become_user: postgres for reads.
-            stdout = await host.run_shell_privileged(shell, sudo=True)
+            # The tool is the host's own (``privilege_method``), not a
+            # literal sudo, so a doas-only target reads the cluster too --
+            # its run-as user is ``privilege.doas_user`` (issue #78).
+            try:
+                stdout = await host.run_shell_privileged_auto(shell)
+            except PrivilegeUnavailableError:
+                # Nothing on this host elevates at all: the cluster is
+                # unobservable rather than refused, so the login tier's
+                # own output stands -- empty for a denied read, which
+                # every parser reads as an empty cluster.
+                stdout = result.stdout or ""
         else:
             stdout = result.stdout or ""
         return cls.parse(stdout.splitlines())  # type: ignore[attr-defined]

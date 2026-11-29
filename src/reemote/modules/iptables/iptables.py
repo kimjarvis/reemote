@@ -89,7 +89,7 @@ from typing import Any, NotRequired, TypedDict
 
 from ...commands import Command
 from ...core import OpContext
-from ...hosts import CommandNotFoundError, Host
+from ...hosts import CommandNotFoundError, Host, PrivilegeUnavailableError
 
 # --- Shared helpers ----------------------------------------------------------
 
@@ -220,7 +220,14 @@ def _binary(version: int) -> str:
 
 
 class _ReadDenied:
-    """Sentinel type: a root read the login user (and ``sudo -n``) were denied."""
+    """Sentinel type: a root read the login user could not make.
+
+    Answered both by a refusal (the login user and the in-shell
+    ``sudo -n`` retry were denied) and by an escalation tier with no
+    usable tool at all -- in both cases the state is not observable
+    from where the fact stands, and the caller decides what that reads
+    as.
+    """
 
 
 #: The single sentinel instance ``_root_read`` returns when the probe failed
@@ -243,6 +250,22 @@ _DENIAL_MARKERS = (
     "a password is required",
 )
 
+#: The escalation tool the cheap probe tier retries through. It stays
+#: ``sudo`` -- the overwhelmingly common passwordless tool, and the one
+#: every documented ``COMMAND`` shell shows -- because a host without it
+#: is handled by ``_root_read``'s classification below rather than by
+#: re-rendering the probe (issue #78).
+_PROBE_TOOL = "sudo"
+
+#: The signatures of the probe tool *itself* being absent, as a stock
+#: Alpine image (doas-only, no sudo) reports them. That failure says
+#: nothing about the target command, so it must not read as the target's
+#: absence.
+_PROBE_TOOL_MISSING = (
+    f"{_PROBE_TOOL}: not found",
+    f"{_PROBE_TOOL}: command not found",
+)
+
 
 def _root_read_shell(command: str) -> str:
     """Wrap a root-read command with the cheap passwordless ``sudo -n`` tier.
@@ -252,9 +275,26 @@ def _root_read_shell(command: str) -> str:
     touching the elevation layer (facts stay side-effect free and
     prompt-free). Nothing is masked: the denial text and the exit
     status survive for ``_root_read`` to classify, and a missing binary
-    is no longer hidden behind ``|| true``.
+    is no longer hidden behind ``|| true``. A host with no ``sudo`` at
+    all fails this tier with exit 127, which ``_root_read`` reads as a
+    denial so the elevated tier can pick the host's own tool.
     """
-    return f"{command} || sudo -n {command}"
+    return f"{command} || {_PROBE_TOOL} -n {command}"
+
+
+def _drop_probe_tool_noise(text: str) -> str:
+    """The lowercased failure text with the probe tool's own complaint removed.
+
+    Returned unchanged when the tool did not complain, so a caller tells
+    "the retry tier could not run at all" from "the target binary is
+    missing" by comparing the two.
+    """
+    kept = [
+        line
+        for line in text.splitlines()
+        if not any(marker in line for marker in _PROBE_TOOL_MISSING)
+    ]
+    return "\n".join(kept)
 
 
 async def _root_read(host: Host, command: str) -> str | _ReadDenied:
@@ -267,21 +307,28 @@ async def _root_read(host: Host, command: str) -> str | _ReadDenied:
     one elevated re-read through ``run_shell_privileged``. Every other
     outcome, including a successful read of genuinely empty state and
     an ordinary non-zero failure without a denial signature, returns
-    the stdout for the fact's parser to handle as before.
+    the stdout for the fact's parser to handle as before. A host
+    shipping no ``sudo`` makes the retry tier itself fail with 127;
+    that is a missing *escalation tool*, not a missing target binary,
+    so it also reads as ``_DENIED`` and the elevated re-read picks the
+    host's own tool (issue #78).
     """
     shell = _root_read_shell(command)
     result = await host.run_shell_result(shell)
     if result.exit_status != 0:
         combined = f"{result.stdout or ''}\n{result.stderr or ''}".lower()
-        if (
-            result.exit_status == 127
-            or "command not found" in combined
-            or ": not found" in combined
-        ):
+        # What is left of the failure once the retry tier's own complaint
+        # is set aside: the target command's answer on its own.
+        target = _drop_probe_tool_noise(combined)
+        target_missing = "command not found" in target or ": not found" in target
+        if target_missing or (result.exit_status == 127 and target == combined):
+            # The target binary is absent -- it said so, or the probe tool
+            # ran fine and the 127 is the target's own. A 127 from a
+            # missing probe tool is deliberately not this branch.
             raise CommandNotFoundError(
                 host.name, shell, result.exit_status, result.stderr
             )
-        if any(marker in combined for marker in _DENIAL_MARKERS):
+        if target != combined or any(marker in combined for marker in _DENIAL_MARKERS):
             return _DENIED
     return result.stdout or ""
 
@@ -523,6 +570,11 @@ class IptablesChains:
             # elevated. The run-as user and any password come from the
             # inventory privilege data, never from the fact.
             chains = await cls._read(host, table, privileged=True)
+            if chains is _DENIED:
+                # Nothing on this host elevates at all: the table is
+                # unobservable rather than refused, so answer the empty
+                # listing an unconfigured table would give.
+                return {}
         return chains
 
     @classmethod
@@ -542,7 +594,10 @@ class IptablesChains:
         # sudo -n; a denial surfaces the sentinel for the elevated re-read.
         command = f"{cls.BINARY} -t {shlex.quote(table)}"
         if privileged:
-            stdout = await host.run_shell_privileged(command, sudo=True)
+            try:
+                stdout = await host.run_shell_privileged_auto(command)
+            except PrivilegeUnavailableError:
+                return _DENIED
         else:
             stdout = await _root_read(host, command)
             if stdout is _DENIED:
@@ -715,6 +770,11 @@ class IptablesRules:
             # Denied as the login user and by passwordless sudo -n: re-read
             # elevated from the inventory privilege data.
             rules = await cls._read(host, table, privileged=True)
+            if rules is _DENIED:
+                # Nothing on this host elevates at all: the table is
+                # unobservable rather than refused, so answer the empty
+                # rule list an unconfigured table would give.
+                return []
         return rules
 
     @classmethod
@@ -735,7 +795,10 @@ class IptablesRules:
         # sudo -n; a denial surfaces the sentinel for the elevated re-read.
         command = f"{cls.BINARY} -t {shlex.quote(table)}"
         if privileged:
-            stdout = await host.run_shell_privileged(command, sudo=True)
+            try:
+                stdout = await host.run_shell_privileged_auto(command)
+            except PrivilegeUnavailableError:
+                return _DENIED
         else:
             stdout = await _root_read(host, command)
             if stdout is _DENIED:
@@ -945,6 +1008,11 @@ class IptablesRulesOrdered:
             # Denied as the login user and by passwordless sudo -n: re-read
             # elevated from the inventory privilege data.
             rules = await cls._read(host, table, chain, privileged=True)
+            if rules is _DENIED:
+                # Nothing on this host elevates at all: the listing is
+                # unobservable rather than refused, so answer the empty
+                # rule list an unconfigured chain would give.
+                return []
         return rules
 
     @classmethod
@@ -970,7 +1038,10 @@ class IptablesRulesOrdered:
         target = f" {shlex.quote(chain)}" if chain is not None else ""
         command = f"{cls.BINARY} -t {shlex.quote(table)} -L{target} -n -v -x --line-numbers"
         if privileged:
-            stdout = await host.run_shell_privileged(command, sudo=True)
+            try:
+                stdout = await host.run_shell_privileged_auto(command)
+            except PrivilegeUnavailableError:
+                return _DENIED
         else:
             stdout = await _root_read(host, command)
             if stdout is _DENIED:
@@ -1460,6 +1531,11 @@ class IpSets:
             # Denied as the login user and by passwordless sudo -n: re-read
             # elevated from the inventory privilege data.
             sets = await cls._read(host, privileged=True)
+            if sets is _DENIED:
+                # Nothing on this host elevates at all: the set listing is
+                # unobservable rather than refused, so answer the empty
+                # mapping a host with no sets would give.
+                return {}
         return sets
 
     @classmethod
@@ -1482,7 +1558,10 @@ class IpSets:
         # Real transport: the probe reads directly or through passwordless
         # sudo -n; a denial surfaces the sentinel for the elevated re-read.
         if privileged:
-            stdout = await host.run_shell_privileged("ipset list", sudo=True)
+            try:
+                stdout = await host.run_shell_privileged_auto("ipset list")
+            except PrivilegeUnavailableError:
+                return _DENIED
         else:
             stdout = await _root_read(host, "ipset list")
             if stdout is _DENIED:
@@ -1560,6 +1639,12 @@ class IptablesPersistence:
             # the whole comparison elevated from the inventory privilege
             # data.
             synced = await cls._read(host, path, privileged=True)
+            if synced is _DENIED:
+                # Nothing on this host elevates at all: the comparison is
+                # unobservable rather than refused, so answer "drifted" --
+                # the snapshot cannot be trusted as matching what reemote
+                # cannot read.
+                return False
         return synced
 
     @classmethod
@@ -1579,7 +1664,10 @@ class IptablesPersistence:
         # read for classification; the elevated tier re-runs it whole.
         command = _persistence_command(cls.BINARY, path)
         if privileged:
-            stdout = await host.run_shell_privileged(command, sudo=True)
+            try:
+                stdout = await host.run_shell_privileged_auto(command)
+            except PrivilegeUnavailableError:
+                return _DENIED
         else:
             stdout = await _root_read(host, command)
             if stdout is _DENIED:

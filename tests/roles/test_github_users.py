@@ -519,10 +519,13 @@ async def test_alpine_host_runs_the_same_stream(canned_keys):
     installed; the sibling test below covers the BusyBox default instead
     (deviation D8, resolved by issue #77).
 
-    The no-change rerun below is the case the live sudo-less host cannot reach:
-    ``SimulatedHost`` answers an operation's elevated fallback read from its
-    seeded stats instead of running a tool, so the sudo-only probe of issue #78
-    (deviation D10) is invisible offline by construction.
+    ``privilege_tools`` models the sudo-less image the live run used -- no
+    ``sudo`` at all, only a passwordless ``doas`` -- and the rerun below is its
+    second pass. What it cannot show is the tool the elevated *read* picks:
+    :class:`~tests.simulated_host.SimulatedHost` answers that read from its
+    seeded stats instead of running anything, so the choice itself (deviation
+    D10, resolved by issue #78) is pinned by ``tests/test_privilege_auto.py``,
+    which drives the real ``Host.privilege_method`` selection.
     """
     inventory = make_family_inventory(
         "Alpine",
@@ -531,6 +534,8 @@ async def test_alpine_host_runs_the_same_stream(canned_keys):
         absent=["carol"],
     )
     hosts = make_hosts(inventory)
+    # A stock Alpine image: no sudo at all, only a passwordless doas (D10).
+    hosts["alpine"].privilege_tools = {"doas": "usable"}
     report = await run_role(inventory, hosts)
 
     assert _barrier_shape(report, "alpine") == [
@@ -543,6 +548,9 @@ async def test_alpine_host_runs_the_same_stream(canned_keys):
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
+    # The host that just re-verified itself elevates with doas, the only tool
+    # the image ships -- the choice issue #78 moved host-side.
+    assert await hosts["alpine"].privilege_method() == "doas"
 
 
 async def test_alpine_busybox_host_needs_no_shadow(canned_keys):

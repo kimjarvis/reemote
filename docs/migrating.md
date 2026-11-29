@@ -963,10 +963,10 @@ twice to prove the second is a no-op — is the
   module level (or once in `main()`) and pass that one function.
 - **A file the login user cannot read is re-read elevated.**
   `FileContents` cats *unprivileged* first; when the login user cannot read
-  the target (a `0640` service-account config), it re-reads it with `sudo`, so
-  a restrictive mode keeps content idempotence instead of re-installing every
-  deploy. The re-read's run-as user and any password come from the inventory
-  `privilege` data.
+  the target (a `0640` service-account config), it re-reads it elevated — with
+  the host's own escalation tool — so a restrictive mode keeps content
+  idempotence instead of re-installing every deploy. The re-read's tool, run-as
+  user and any password come from the inventory `privilege` data.
 - **`sudo=True` elevates the install, not the transfer.** The scp spool copy
   always rides as the login user into world-writable `/tmp`; only the
   `sh -c` install that overlays the protected file elevates. The predictable
@@ -1204,10 +1204,11 @@ program* rather than installed at a path (Ansible's `uri` with
 - **A text file the login user cannot read is re-read elevated.** Text
   idempotence is `files.install`'s content-equality against the
   [`FileContents`][reemote.modules.files.files.FileContents] read, which cats
-  unprivileged first and re-reads with `sudo` when the login user cannot read
-  the target (a `0640` secret) — so a restrictive mode keeps content idempotence
-  instead of re-downloading every deploy. A **binary** install compares
-  [`RemoteFileSha1`][reemote.modules.files.files.RemoteFileSha1] instead, whose
+  unprivileged first and re-reads elevated — with the host's own escalation
+  tool — when the login user cannot read the target (a `0640` secret), so a
+  restrictive mode keeps content idempotence instead of re-downloading every
+  deploy. A **binary** install instead compares
+  [`RemoteFileSha1`][reemote.modules.files.files.RemoteFileSha1], whose
   `sha1sum` read-back stays **unprivileged**: give the destination a
   login-readable mode (a `0755` launcher) or it re-installs every deploy.
 - **`sudo=True` elevates the install, not the transfer.** The scp spool copy

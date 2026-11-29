@@ -198,7 +198,7 @@ is simply unused. See [Role variables](rolevars.md) for how resolution works.
 ## Privilege: sudo, su and doas
 
 An entry may carry an optional `privilege` mapping holding elevation settings.
-Five keys are recognised:
+Six keys are recognised:
 
 - `sudo_user` — the run-as user the driver passes to `sudo -u` (since `sudo`
   defaults to `root`, a `sudo_user` of `root` collapses to a bare `sudo`) — and
@@ -216,6 +216,12 @@ Five keys are recognised:
   asyncssh channels offer no TTY, so reemote always runs `doas -n`
   (non-interactive — it fails rather than prompts) and the host must grant the
   login user a `permit nopass` rule in `/etc/doas.conf`.
+- `method` — the one key that names a *tool* rather than a target: `sudo`,
+  `doas` or `su`. It selects the escalation the host-chosen elevated reads use
+  ([the host-chosen elevated read](#the-host-chosen-elevated-read) below), and
+  applies to no operation flag — an operation still escalates with whatever
+  `sudo=True`/`doas=True`/`su=True` its request carried. Omit it to have the
+  host probed instead, which is what a fleet of mixed images wants.
 
 ```python
 {
@@ -268,6 +274,44 @@ Because [`gather_fact`][reemote.drivers.gather_fact] reads hosts concurrently,
 it merges the per-host errors into one aggregate naming *every* host missing
 the command — the same treatment `run_prepare` gives `HostConnectionError` —
 so a whole fleet without `lsb_release` is reported in a single message.
+
+### The host-chosen elevated read
+
+An operation's *write* side escalates with the flag its request carried, but a
+fact that re-reads a path the login user cannot see has no request to read a
+flag from: `process()` runs inside the fact, and `op`'s meta-parameters
+deliberately provide no channel into it. Those elevated re-reads pick their own
+tool instead, once per host per run, through
+[`run_shell_privileged_auto`][reemote.hosts.Host.run_shell_privileged_auto]:
+
+- an explicit `method` wins outright and is never probed — naming a tool is an
+  instruction, and a host that cannot honour it says so when the command runs
+  rather than being silently second-guessed;
+- otherwise the host is asked which tool it can actually elevate with, in the
+  preference order `sudo` then `doas` then `su` (the order
+  `_build_privileged_command` already combines them in), by
+  [`privilege_tool_probe`][reemote.hosts.Host.privilege_tool_probe]: `sudo -n true`
+  and `doas -n true` for the two non-interactive tools, and a configured
+  `su_password` for `su`, which has no non-interactive form to probe at all. A
+  `sudo_password` short-circuits its probe too, because `sudo -n` reports the
+  passwordless refusal of a sudo that works fine through the askpass path.
+
+The answer — positive or negative — is cached on the host, so a run that
+performs hundreds of elevated reads pays for the probe once. A stock Alpine
+image ships no `sudo` at all, only a passwordless `doas`, and it is exactly
+this probe that lets such a host re-verify itself on a second pass rather than
+aborting it with `exit 127 / sh: sudo: not found`.
+
+A host that can elevate with *nothing* is not a failure: `run_shell_privileged_auto`
+raises [`PrivilegeUnavailableError`][reemote.hosts.PrivilegeUnavailableError],
+which every fallback answers as "unobservable" rather than "refused" — a path
+reports as absent, a firewall or a database listing as empty — so a target with
+no escalation at all still converges on what it *can* read. A host whose sudo is
+merely installed but wants a password the inventory does not carry is the
+opposite case and still raises
+[`PrivilegeError`][reemote.hosts.PrivilegeError]: that is a credential problem,
+not a missing tool, and reading it as unobservable would silently degrade a
+host the inventory could still supply a password for.
 
 ### A rejected credential
 
@@ -331,5 +375,6 @@ asyncssh type reaches the public API.
         - InventoryEntry
         - InventoryError
         - PrivilegeError
+        - PrivilegeUnavailableError
         - validate_inventory
 

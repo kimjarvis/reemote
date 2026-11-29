@@ -396,7 +396,7 @@ passes the explicit path, since it knows the key type. A `test -e` guard
 plus a marker line keeps an absent pair (`None`) distinguishable from a
 present one, and the read is two-tier (the `files.FileContents` precedent):
 a key inside another user's `700` `.ssh` is unreadable as the login user,
-so the fact re-reads it elevated through `run_shell_privileged` and only
+so the fact re-reads it elevated through `run_shell_privileged_auto` and only
 then reports a fingerprint — restrictive `.ssh` modes therefore keep key
 idempotence rather than forcing a regeneration. The guard failing for a
 different reason is the second signal (issue

@@ -83,14 +83,19 @@
 #   ``ansible_become_method``; a stock Alpine image ships no sudo at all -- only
 #   a passwordless ``doas`` -- so the sudo-only spelling the other roles use
 #   cannot elevate there.
-# * **D10** on a **sudo-less** Alpine host only the first pass runs, because the
-#   operations' elevated fallback *read* asks for ``sudo`` whatever the request
-#   asked for (issue #78): ``useradd -m``'s ``0750`` home hides the key file
-#   from the login user on every later pass, so the read-back needs root and
-#   reaches for a tool the image does not have. Until #78 lands, a repeat run
-#   on such a host needs ``sudo`` installed. The offline suite cannot see the
-#   defect: :class:`~tests.simulated_host.SimulatedHost` answers the elevated
-#   probe from its seeded stats, tool-free.
+# * **D10** the elevated *read* an operation falls back to when the login user
+#   cannot see a path picks its own escalation tool per host -- an explicit
+#   inventory ``privilege.method``, else a ``sudo`` then ``doas`` then ``su``
+#   probe -- instead of inheriting the request's ``become_method``. ``useradd
+#   -m``'s ``0750`` home (BusyBox ``adduser -D``'s ``2755``) hides the key file
+#   from the login user on every later pass, so the read-back needs root, and a
+#   fact's ``process()`` has no request to read a flag from: ``op``'s
+#   meta-parameters deliberately provide no channel into it. Issue #78 gave
+#   every elevated read that host-side choice, so a sudo-less Alpine
+#   re-verifies through ``doas`` and converges on a repeat run, and a host that
+#   can elevate with nothing reads the path as absent rather than aborting.
+#   The two choices agree on a stock Alpine image, which ships only ``doas``,
+#   and can differ on a host carrying both tools.
 # """
 
 from collections.abc import Generator, Mapping
@@ -370,8 +375,9 @@ def privilege_kwargs(method: str) -> dict[str, bool]:
     section, where the driver reads them.
 
     This reaches the request's own commands only. The elevated *read* an
-    operation falls back to when the login user cannot see a path is chosen
-    inside the operation and is sudo-only (deviation D10, issue #78).
+    operation falls back to when the login user cannot see a path chooses its
+    own tool host-side -- the inventory's ``privilege.method``, else a
+    ``sudo``/``doas``/``su`` probe (deviation D10).
     """
     if method == "none":
         return {}

@@ -178,7 +178,7 @@ from reemote.drivers import (
     run_prepare,
     send_command,
 )
-from reemote.hosts import CommandError, CommandNotFoundError, Host
+from reemote.hosts import CommandError, CommandNotFoundError, Host, PrivilegeToolState
 from reemote.modules import server
 from reemote.modules.files.files import File, FileContents
 from reemote.modules.server.server import (
@@ -395,6 +395,8 @@ class TieredShellHost(Host):
     generalised to every #71 fact: it records each unprivileged shell, and each
     privileged shell with its ``sudo`` flag, so a test can say exactly which tier
     ran -- including that a plainly absent path never triggers the elevated one.
+    ``privilege_tool_probe`` models an ordinary sudo fleet, so the elevated
+    tier's tool choice (issue #78) needs no transport of its own.
     """
 
     def __init__(self, unprivileged: str, privileged: str):
@@ -413,6 +415,9 @@ class TieredShellHost(Host):
     ) -> str:
         self.privileged_calls.append((shell, sudo))
         return self._privileged
+
+    async def privilege_tool_probe(self, tool: str) -> PrivilegeToolState:
+        return "usable" if tool == "sudo" else "absent"
 
 
 @dataclass

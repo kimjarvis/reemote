@@ -82,13 +82,18 @@ its error signature, never from emptiness: a stopped daemon (`--state`
 exit 1) and a negative `--query-*` are real state the wrappers gate to a
 zero exit, while a refusal (`permission denied`, `must be root`, `a
 password is required`, `not authorized`, …) re-reads the command elevated —
-through the inventory's configured run-as user and password — and the
-elevated answer is what parses. A login the elevation still cannot satisfy
+through the inventory's configured run-as user and password, with the tool
+itself chosen per host rather than hard-coded — and the elevated answer is
+what parses. A login the elevation still cannot satisfy
 fails loud with [`PrivilegeError`][reemote.hosts.PrivilegeError] rather
 than silently reading the empty default, and a host without firewalld
 surfaces a missing binary as
-[`CommandNotFoundError`][reemote.hosts.CommandNotFoundError]. Every
-mutating operation needs root: flag the request `sudo=True`.
+[`CommandNotFoundError`][reemote.hosts.CommandNotFoundError]. A host with
+*nothing* to elevate with is neither: the state is unobservable rather than
+refused, so the facts read as unconfigured (`{}`, a stopped daemon) instead
+of aborting the run — see
+[The host-chosen elevated read](../hosts.md#the-host-chosen-elevated-read).
+Every mutating operation needs root: flag the request `sudo=True`.
 
 Version handling is a read, not a raise: `FirewalldStatus` keeps the
 daemon `version` beside `running` (the capability probe), and

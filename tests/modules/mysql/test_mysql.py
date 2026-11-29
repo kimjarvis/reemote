@@ -501,7 +501,9 @@ ACCESS_DENIED_STDERR = (
 async def test_mysql_databases_denied_read_rereads_elevated():
     # The auth_socket shape: the login user is denied (empty stdout), so
     # the fact re-reads elevated -- the FileContents fallback precedent --
-    # and parses the sudo read instead of an empty server.
+    # and parses the sudo read instead of an empty server. The elevated
+    # tier first asks the host which tool it has (issue #78), which is the
+    # ``sudo -n true`` probe between the two reads.
     host = CannedShellHost(
         "",
         exit_status=1,
@@ -511,6 +513,7 @@ async def test_mysql_databases_denied_read_rereads_elevated():
     assert await MysqlDatabases.process(host) == DATABASES_FACT
     assert host.shells == [
         "mysql -Be 'SELECT * FROM information_schema.SCHEMATA'",
+        "sudo -n true",
         "sudo mysql -Be 'SELECT * FROM information_schema.SCHEMATA'",
     ]
 
@@ -524,6 +527,7 @@ async def test_mysql_user_grants_denied_guarded_read_rereads_elevated():
     assert await MysqlUserGrants.process(host, "someuser") == GRANTS_FACT
     assert host.shells == [
         'mysql -Be \'SHOW GRANTS FOR "someuser"@"localhost"\' || true',
+        "sudo -n true",
         'sudo mysql -Be \'SHOW GRANTS FOR "someuser"@"localhost"\' || true',
     ]
 
@@ -583,6 +587,7 @@ async def test_database_creates_when_elevated_read_lacks_database():
     assert [cmd.shell() for cmd in commands] == ["mysql -Be 'CREATE DATABASE `shop`'"]
     assert host.shells == [
         "mysql -Be 'SELECT * FROM information_schema.SCHEMATA'",
+        "sudo -n true",
         "sudo mysql -Be 'SELECT * FROM information_schema.SCHEMATA'",
     ]
 

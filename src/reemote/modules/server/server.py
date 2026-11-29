@@ -182,7 +182,7 @@ import distro
 
 from ...commands import Command, TransferCommand, WaitCommand, WaitTimeoutError
 from ...core import OpContext, OperationError
-from ...hosts import CommandNotFoundError, Host
+from ...hosts import CommandNotFoundError, Host, PrivilegeUnavailableError
 from ..systemd.systemd import (
     SystemctlCommand,
     SystemdServiceEnabled,
@@ -274,9 +274,9 @@ def _check_tilde_username(user: str) -> None:
 # traversal gate: when the probe's guard finds nothing, the *same* shell walks the
 # path's directories outward to the nearest one the login can see and, if that one
 # withholds its ``x`` bit, prints the hidden marker. A hidden answer is never
-# trusted as absence -- the shell re-runs elevated with ``sudo``, where traversal
-# is unrestricted; the run-as user and any password come from the inventory
-# ``privilege`` data, never from a fact or an operation.
+# trusted as absence -- the shell re-runs elevated with the host's own escalation
+# tool, where traversal is unrestricted; the run-as user and any password come
+# from the inventory ``privilege`` data, never from a fact or an operation.
 #
 # This is the gate ``files`` established for the same bug in issue #70, inlined
 # into the probe instead of issued as a follow-up shell: the answer then arrives
@@ -285,8 +285,8 @@ def _check_tilde_username(user: str) -> None:
 # zero-cross-module-import invariant (see ``_KeysChmodCommand``) keeps this a
 # server-local twin of that helper rather than an import from ``files``.
 # Emptiness alone never elevates -- an absent path is real state that legitimately
-# prints nothing, and a ``sudo`` round-trip on every ordinary first run would fail
-# outright on a host whose login has no sudo at all.
+# prints nothing, and an elevated round-trip on every ordinary first run would
+# fail outright on a host whose login can escalate with no tool at all.
 
 #: Marker the traversal gate prints when the nearest existing directory above a
 #: probed path denies the login user search, which is what makes a probe of the
@@ -416,9 +416,10 @@ class AuthorizedKeys:
     """The SSH public keys listed in a user's ``~/.ssh/authorized_keys`` file.
 
     A key file the login user cannot see -- because a directory above it denies
-    traversal -- is re-probed elevated with ``sudo``, so a hidden file is never
-    reported as a file with no keys; the run-as user and any password come from
-    the inventory ``privilege`` data, never from a fact or an operation.
+    traversal -- is re-probed elevated with the host's own escalation tool, so a
+    hidden file is never reported as a file with no keys; the run-as user and
+    any password come from the inventory ``privilege`` data, never from a fact
+    or an operation.
 
     **Commands:**
 
@@ -560,7 +561,14 @@ class AuthorizedKeys:
         # empty stdout, which parses to []; a path the login could not name says
         # so on its own line, which is the only thing telling the two apart.
         if privileged:
-            stdout = await host.run_shell_privileged(shell, sudo=True)
+            try:
+                stdout = await host.run_shell_privileged_auto(shell)
+            except PrivilegeUnavailableError:
+                # The host offers no escalation tool at all, so the re-read is
+                # unobservable rather than refused -- the same answer a run-as
+                # user who is not root leaves, which ``process`` reports as a
+                # key file holding no keys.
+                return _HIDDEN
         else:
             stdout = await host.run_shell(shell)
         # The gate's line is read on either tier: a run-as user who is not root
@@ -580,10 +588,10 @@ class AuthorizedKeysFile:
     ``server.security_limit`` for ``/etc/security/limits.conf``.
 
     A file the login user cannot see -- because a directory above it denies
-    traversal -- is re-probed elevated with ``sudo``, so a hidden file is never
-    reported as an absent one, nor as the empty file an operation would rewrite
-    from scratch; the run-as user and any password come from the inventory
-    ``privilege`` data, never from an operation.
+    traversal -- is re-probed elevated with the host's own escalation tool, so a
+    hidden file is never reported as an absent one, nor as the empty file an
+    operation would rewrite from scratch; the run-as user and any password come
+    from the inventory ``privilege`` data, never from an operation.
 
     **Commands:**
 
@@ -656,7 +664,7 @@ class AuthorizedKeysFile:
 
         The whole read rides an explicit ``sh -c`` composite (the
         ``FileContents``/issue #69 rule): ``process`` re-reads through
-        ``run_shell_privileged(..., sudo=True)``, and ``sudo`` execs its command
+        ``run_shell_privileged_auto``, and ``sudo``/``doas`` exec their command
         rather than running a shell, so an unwrapped ``if``/``&&`` chain would
         elevate nothing. The ``printf`` formats are double-quoted to keep the
         composite free of nested single-quote escaping, and every arm ends in a
@@ -714,7 +722,13 @@ class AuthorizedKeysFile:
         # missing file (no marker) reads as None rather than empty content.
         command = cls.command(path)
         if privileged:
-            stdout = await host.run_shell_privileged(command, sudo=True)
+            try:
+                stdout = await host.run_shell_privileged_auto(command)
+            except PrivilegeUnavailableError:
+                # No escalation tool at all, so the re-read is unobservable
+                # rather than refused: the same answer a run-as user who is not
+                # root leaves, which ``process`` reports as an absent file.
+                return _HIDDEN
         else:
             stdout = await host.run_shell(command)
         # The gate's line is read on either tier: a run-as user who is not root
@@ -3523,11 +3537,11 @@ class SshKeyPair:
     Reads the public half of the pair with ``ssh-keygen -lf`` and reports
     its ``SHA256:...`` fingerprint. A key the login user cannot see -- because a
     directory above it denies traversal, as under Ubuntu's ``0750``
-    ``useradd -m`` home -- or cannot read is re-probed elevated with ``sudo``, so
-    restrictive modes keep key-pair idempotence instead of planning a
-    regeneration over the key that is really there; the run-as user and any
-    password come from the inventory ``privilege`` data, never from a fact or
-    operation.
+    ``useradd -m`` home -- or cannot read is re-probed elevated with the host's
+    own escalation tool, so restrictive modes keep key-pair idempotence instead
+    of planning a regeneration over the key that is really there; the run-as
+    user and any password come from the inventory ``privilege`` data, never
+    from a fact or operation.
 
     **Commands:**
 
@@ -3562,7 +3576,7 @@ class SshKeyPair:
     # human-readable identity a deployer diffuses or verifies. The read is
     # two-tier (the ``files.FileContents`` precedent): the first read rides
     # unprivileged, and a file that is present but unreadable -- another
-    # user's ``700`` ``.ssh`` directory, the normal case under ``sudo`` --
+    # user's ``700`` ``.ssh`` directory, the normal case for an elevated read --
     # prints the ``UNREADABLE`` marker line instead of the row, which
     # ``process`` turns into one elevated re-read. A missing file produces
     # no output at all and reads as ``None`` -- never the empty string --
@@ -3690,7 +3704,13 @@ class SshKeyPair:
             # like a missing file. str is immutable, so no copy is needed.
             return key_pairs.get(user if path is None else path)
         if privileged:
-            stdout = await host.run_shell_privileged(command, sudo=True)
+            try:
+                stdout = await host.run_shell_privileged_auto(command)
+            except PrivilegeUnavailableError:
+                # No escalation tool at all, so the re-read is unobservable
+                # rather than refused: the same answer a run-as user who is not
+                # root leaves, which ``process`` reports as an absent pair.
+                return _HIDDEN
         else:
             stdout = await host.run_shell(command)
         if _answer_hidden(stdout):
@@ -5171,10 +5191,10 @@ class _KeysPathStat:
 
     A path the login user cannot even name -- every entry under a home that
     withholds its ``x`` bit, as Ubuntu's ``0750`` ``useradd -m`` homes do --
-    re-probes elevated with ``sudo``, so a ``.ssh`` directory that exists but
-    cannot be seen is not chmod'd and chown'd again on every pass; the run-as
-    user and any password come from the inventory ``privilege`` data, never
-    from a fact or an operation.
+    re-probes elevated with the host's own escalation tool, so a ``.ssh``
+    directory that exists but cannot be seen is not chmod'd and chown'd again
+    on every pass; the run-as user and any password come from the inventory
+    ``privilege`` data, never from a fact or an operation.
     """
 
     # GNU stat owner/mode format. ``%a`` prints the mode as its octal digits
@@ -5281,7 +5301,13 @@ class _KeysPathStat:
         # an absent path.
         command = cls.command(path, directory)
         if privileged:
-            stdout = await host.run_shell_privileged(command, sudo=True)
+            try:
+                stdout = await host.run_shell_privileged_auto(command)
+            except PrivilegeUnavailableError:
+                # No escalation tool at all, so the re-probe is unobservable
+                # rather than refused: the same answer a run-as user who is not
+                # root leaves, which ``process`` reports as an absent path.
+                return _HIDDEN
         else:
             stdout = await host.run_shell(command)
         if _answer_hidden(stdout):

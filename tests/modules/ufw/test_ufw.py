@@ -423,7 +423,8 @@ async def test_denied_status_read_reloads_elevated():
 
 async def test_denied_rules_read_reloads_elevated():
     """The numbered ruleset fact rides the same two tiers -- a denied login
-    still ends up with the full parsed rule list."""
+    still ends up with the full parsed rule list, and the elevated tier
+    picks its tool with a once-per-host availability probe (issue #78)."""
     host = CannedShellHost(
         "",
         exit_status=1,
@@ -432,7 +433,8 @@ async def test_denied_rules_read_reloads_elevated():
     )
     rules = await UfwRules.process(host)
     assert [r["number"] for r in rules] == list(range(1, 10))
-    assert len(host.shells) == 2
+    assert len(host.shells) == 3
+    assert host.shells[1] == "sudo -n true"
     assert host.shells[-1].startswith("sudo ")
 
 

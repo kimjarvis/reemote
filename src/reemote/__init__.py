@@ -86,6 +86,7 @@ from .hosts import (
     InventoryEntry,
     InventoryError,
     PrivilegeError,
+    PrivilegeUnavailableError,
     validate_inventory,
 )
 from .modules import (
@@ -1335,6 +1336,7 @@ __all__ = [
     "PostgresqlTablespaces",
     "Privilege",
     "PrivilegeError",
+    "PrivilegeUnavailableError",
     "Processes",
     "PutCommand",
     "PythonInfo",

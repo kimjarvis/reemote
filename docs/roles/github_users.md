@@ -44,15 +44,16 @@ The three tasks map onto reemote operations and one barrier:
 | `meta/main.yml` platforms (Ubuntu, Debian, Fedora, openSUSE, SLES, GenericUNIX/BSD/Linux, FreeBSD) | `TARGET_FAMILIES` = the three families the inventory schema allows | deviation (D1) |
 | `molecule/default/converge.yml` pre_tasks (the `apt` cache update, the per-family `github_users` fixtures, the throwaway accounts to delete) | outside `tasks/main.yml` upstream, so outside the role body here | scoped out |
 
-The migration surfaced **two new library gaps**, both Alpine-only, and one of
-them has since landed: `server.user` now detects the `busybox` binary through
-the `Which` fact and renders BusyBox's own `adduser`/`deluser` there (issue
-#77, deviation D8), so a stock Alpine target needs no `shadow` package. The
-other is still open: every operation's elevated fallback *read* asks for `sudo`
-regardless of the request, so a sudo-less host cannot be re-verified (issue
-#78, surfaced by the live run). It is worked around as deviation D10 rather than
-by narrowing the family list; everything else the role does was already
-shipped.
+The migration surfaced **two new library gaps**, both Alpine-only, and both
+have since landed: `server.user` now detects the `busybox` binary through the
+`Which` fact and renders BusyBox's own `adduser`/`deluser` there (issue #77,
+deviation D8), so a stock Alpine target needs no `shadow` package; and every
+fact's elevated fallback *read* now picks its escalation tool per host — an
+inventory `privilege.method`, else a `sudo`/`doas`/`su` probe — instead of
+asking for `sudo` whatever the request asked for (issue #78, surfaced by the
+live run and recorded as deviation D10), so a sudo-less host re-verifies itself
+on a repeat run instead of aborting it. Everything else the role does was
+already shipped.
 
 ## 2. Install
 
@@ -80,14 +81,13 @@ On **Alpine** nothing has to be installed: the account tooling is detected, not
 assumed. Because BusyBox ships `adduser`/`deluser` on every stock image,
 `server.user` renders those applets when the `busybox` binary is on `PATH` and
 the shadow tools otherwise (issue #77, D8). `bash` is not needed either, because
-the role's per-family default shell is `/bin/sh` there (D2). One more Alpine
-caveat, and it is a library defect rather than a role choice: the operations'
-elevated *read* fallback asks for `sudo` whatever the request asked for (issue
-#78), and the account tool leaves the key file `0600` inside a home the login
-user cannot read (`useradd -m` mode `0750`, BusyBox `adduser -D` mode `2755`),
-so from the second pass on the re-probe needs root. On a sudo-less image that
-means installing `sudo` for repeat runs, or waiting for #78 — the first pass,
-which is where all the writing happens, needs neither (D10).
+the role's per-family default shell is `/bin/sh` there (D2). Neither is `sudo`:
+the account tool leaves the key file `0600` inside a home the login user cannot
+read (`useradd -m` mode `0750`, BusyBox `adduser -D` mode `2755`), so from the
+second pass on the re-probe needs root — and that read chooses its own tool,
+probing `sudo` then `doas` then `su` unless the inventory names one with
+`privilege.method` (issue #78, D10). On a stock image that is the same
+`permit nopass` `doas` rule the write side already needed, and nothing more.
 
 Convergence reads back through the elevated probes, so a home `useradd` created
 `0750` is no obstacle: `server.user_authorized_keys` re-probes with root when
@@ -185,10 +185,9 @@ because the key requests take the fetched bodies as their input.
 exists with its shell, home and groups, each key file already holds exactly the
 published keys, and the deleted account is already gone. That is the
 migration's idempotence claim, and the offline suite asserts it — including that
-the converged pass fetches every body again to make the comparison (D3). On a
-**sudo-less** Alpine host the rerun hits issue #78 instead (D10), so the live
-convergence proof covers the `sudo` families; the Alpine write path and its
-`doas` prefix are what the live run demonstrates there.
+the converged pass fetches every body again to make the comparison (D3), and
+including it on the **sudo-less** Alpine host, whose re-verification rides
+`doas` because the elevated read picks the tool per host (D10).
 
 ## 6. What it does
 
@@ -286,8 +285,10 @@ GitHub user present (kimjarvis)` under `$ doas -n useradd -d /home/kimjarvis -s
 /bin/sh -m kimjarvis`, the same request prefixed `$ sudo` on `web1`, `web2` and
 `ubuntu`, and `$ scp <authorized keys> -> /tmp/reemote-server-user-authorized-
 keys-…` unprivileged on all four. Rerunning against the three `sudo` hosts
-reported every line as `no change` with no `$` line at all; the Alpine rerun is
-what surfaced issue #78 (D10).
+reported every line as `no change` with no `$` line at all. The Alpine rerun
+first aborted with `exit 127 / sh: sudo: not found` from that read-back, which
+is what surfaced issue #78; the read now probes the host and takes `doas` there
+(D10), a choice `tests/test_privilege_auto.py` pins offline.
 
 ## 8. Deliberate deviations from the Ansible role
 
@@ -301,8 +302,8 @@ what surfaced issue #78 (D10).
 | D6 | `createhome: true` maps to `create_home=True`, and reemote's `ensure_home` (on by default) additionally re-creates and re-owns a *missing* home for an already existing user | the operation's contract is to reconcile the home, not only to create it at account creation |
 | D7 | The play's `become: true` becomes an escalation meta-parameter on every request | reemote has no play-level privilege; the run-as identity comes from the inventory `privilege` section, never from an operation argument. *Which* tool is asked for is D9 |
 | D8 | Alpine account management runs BusyBox's own tools (`adduser -D`/`deluser`, membership through the two-argument `adduser`/`delgroup`) when the `busybox` binary is on `PATH`, and the shadow tools otherwise | issue #77 gave `server.user`/`server.group` a BusyBox backend, detected through the `Which` fact and overridable with `busybox=` — the same switch Ansible's `user` module makes, so a stock Alpine host needs no `shadow` package. Changes BusyBox cannot express (`usermod`-style edits, a drifted gid, `force`) raise `OperationError`; the role's tasks never ask for them |
-| D9 | The escalation tool defaults **per family** (`DEFAULT_BECOME_METHODS`: `sudo` on Ubuntu and RedHat, `doas` on Alpine) and is overridable with the `become_method` variable (`sudo`, `doas`, `su` or `none`) | Ansible picked the tool with the inventory's `ansible_become_method`; a stock Alpine image ships no sudo at all, only a passwordless `doas`, so a sudo-only spelling cannot elevate there. reemote's inventory `privilege` section carries users and passwords but no method, so the role supplies the method as `privilege_kwargs` flags — exactly one per request, since `op` combines them in the fixed order doas, sudo, su |
-| D10 | On a **sudo-less** Alpine host the role converges on the first pass only: a repeat run needs `sudo` on the target | Every operation's elevated fallback *read* hard-codes `sudo` (`server.py` L553, L707, L3683, L5012 and 21 more sites in 6 other modules), ignoring the method the request chose. `useradd -m`'s `0750` home hides `~/.ssh/authorized_keys` from the login user from pass 2 on, so the read-back asks for a tool the image does not have and the run aborts with exit 127 (issue #78). Surfaced by the live Alpine run; the offline suite cannot see it, because `SimulatedHost` answers the elevated probe from its seeded stats, tool-free |
+| D9 | The escalation tool defaults **per family** (`DEFAULT_BECOME_METHODS`: `sudo` on Ubuntu and RedHat, `doas` on Alpine) and is overridable with the `become_method` variable (`sudo`, `doas`, `su` or `none`) | Ansible picked the tool with the inventory's `ansible_become_method`; a stock Alpine image ships no sudo at all, only a passwordless `doas`, so a sudo-only spelling cannot elevate there. reemote's inventory `privilege` section carries users and passwords, and its `method` key reaches only the host-chosen elevated *reads* (D10), so the role supplies the method as `privilege_kwargs` flags — exactly one per request, since `op` combines them in the fixed order doas, sudo, su |
+| D10 | The elevated *read* an operation falls back to when the login user cannot see a path picks its own escalation tool per host — an explicit inventory `privilege.method`, else a `sudo` → `doas` → `su` probe — instead of inheriting the request's `become_method` | `useradd -m`'s `0750` home (BusyBox `adduser -D`'s `2755`) hides `~/.ssh/authorized_keys` from the login user from pass 2 on, so the read-back needs root, and a fact's `process()` has no request to read a flag from — `op`'s meta-parameters deliberately provide no channel into it. Issue #78 gave every elevated read that host-side choice, so a sudo-less Alpine re-verifies through `doas` and converges on a repeat run, and a host that can elevate with nothing reads the path as absent rather than aborting. The two choices agree on a stock Alpine image, which ships only `doas`, and can differ on a host carrying both tools: there the write takes the family default and the read takes sudo, the preference order's first usable answer |
 
 ## 9. Scoped out
 

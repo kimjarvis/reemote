@@ -37,14 +37,19 @@ nonzero first attempt is classified from its error signature, never from
 emptiness (an inactive firewall is real state): a refusal
 (`permission denied`, `must be root`, `a password is required`, …)
 re-reads the command elevated — through the inventory's configured run-as
-user and password — and the elevated answer is what parses, so a login
+user and password, with the tool itself chosen per host rather than
+hard-coded — and the elevated answer is what parses, so a login
 that once read a false-inactive status now reads the truth. A login the
 elevation still cannot satisfy fails loud with
 [`PrivilegeError`][reemote.hosts.PrivilegeError] rather than silently
 reading the inactive-shaped default, and a host without ufw surfaces a
 missing binary as
-[`CommandNotFoundError`][reemote.hosts.CommandNotFoundError]. Every
-mutating operation needs root: flag the request `sudo=True`.
+[`CommandNotFoundError`][reemote.hosts.CommandNotFoundError]. A host with
+*nothing* to elevate with is neither: the state is unobservable rather than
+refused, so the facts answer the inactive shape (`active: False`, no rules,
+no profiles) instead of aborting the run — see
+[The host-chosen elevated read](../hosts.md#the-host-chosen-elevated-read).
+Every mutating operation needs root: flag the request `sudo=True`.
 
 Deliberately shaped, with the resolution recorded: the Discussion
 proposal's `ufw.DefaultPolicy` fact is folded into `UfwStatus` — the

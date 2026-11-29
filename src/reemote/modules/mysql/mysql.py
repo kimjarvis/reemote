@@ -69,7 +69,7 @@ from typing import Any, TypedDict, cast
 
 from ...commands import Command
 from ...core import OpContext, OperationError
-from ...hosts import CommandNotFoundError, Host
+from ...hosts import CommandNotFoundError, Host, PrivilegeUnavailableError
 
 
 def _mysql_base(
@@ -266,8 +266,17 @@ class _MysqlFact:
         if _ACCESS_DENIED_MARKER in (result.stderr or "").lower():
             # The login user cannot authenticate: re-read elevated, the
             # FileContents fallback precedent. A guarded fact's || true
-            # keeps the re-read's own statement errors tolerated.
-            stdout = await host.run_shell_privileged(shell, sudo=True)
+            # keeps the re-read's own statement errors tolerated. The
+            # tool is the host's own (``privilege_method``), not a literal
+            # sudo, so a doas-only target reads the server too (issue #78).
+            try:
+                stdout = await host.run_shell_privileged_auto(shell)
+            except PrivilegeUnavailableError:
+                # Nothing on this host elevates at all: the server is
+                # unobservable rather than refused, so the login tier's
+                # own output stands -- empty for a denied read, which
+                # every parser reads as an empty server.
+                stdout = result.stdout or ""
         else:
             stdout = result.stdout or ""
         return cls.parse(stdout.splitlines())  # type: ignore[attr-defined]

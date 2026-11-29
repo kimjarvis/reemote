@@ -30,12 +30,18 @@
 # prompts, creates no askpass file, safe under the across-host
 # fan-out) whose failures are classified, not masked, and an elevated
 # re-read through the privilege layer when the probe was denied. The
-# contract: full data for a root login, a NOPASSWD sudoers rule or an
-# elevation-configured host; a stopped daemon and a genuinely empty
-# listing are real state, never elevation triggers; a missing
-# ``firewall-cmd`` raises ``CommandNotFoundError``; and a refusal at
-# the elevated tier propagates (``PrivilegeError``/``CommandError``)
-# rather than silently reading empty. The operations below flag their
+# elevated tier uses the host's own escalation tool
+# (``Host.privilege_method``: an explicit inventory ``privilege.method``,
+# else a sudo -> doas -> su probe), so a target shipping no sudo still
+# converges; a host with no usable tool at all reads the fact as the
+# empty state an unseeded host answers rather than aborting the run
+# (issue #78). The contract: full data for a root login, a NOPASSWD
+# sudoers rule or an elevation-configured host; a stopped daemon and a
+# genuinely empty listing are real state, never elevation triggers; a
+# missing ``firewall-cmd`` raises ``CommandNotFoundError``; and a
+# refusal at the elevated tier propagates
+# (``PrivilegeError``/``CommandError``) rather than silently reading
+# empty. The operations below flag their
 # commands ``sudo=True`` at the ``op()`` call site; their fact reads
 # ride the same two tiers, so idempotence reporting works on a
 # password-sudo fleet.
@@ -94,13 +100,20 @@ from typing import Any, TypedDict
 
 from ...commands import Command
 from ...core import OpContext
-from ...hosts import CommandNotFoundError, Host
+from ...hosts import CommandNotFoundError, Host, PrivilegeUnavailableError
 
 # --- Shared helpers ----------------------------------------------------------
 
 
 class _ReadDenied:
-    """Sentinel type: a root read the login user (and ``sudo -n``) were denied."""
+    """Sentinel type: a root read the login user could not make.
+
+    Answered both by a refusal (the login user and the in-shell
+    ``sudo -n`` retry were denied) and by an escalation tier with no
+    usable tool at all -- in both cases the state is not observable
+    from where the fact stands, and the caller decides what that reads
+    as.
+    """
 
 
 _DENIED = _ReadDenied()
@@ -120,6 +133,22 @@ _DENIAL_MARKERS = (
     "not authorized",
 )
 
+#: The escalation tool the cheap probe tier retries through. It stays
+#: ``sudo`` -- the overwhelmingly common passwordless tool, and the one
+#: every documented ``COMMAND`` shell shows -- because a host without it
+#: is handled by ``_root_read``'s classification below rather than by
+#: re-rendering the probe (issue #78).
+_PROBE_TOOL = "sudo"
+
+#: The signatures of the probe tool *itself* being absent, as a stock
+#: Alpine image (doas-only, no sudo) reports them. That failure says
+#: nothing about the target command, so it must not read as the target's
+#: absence.
+_PROBE_TOOL_MISSING = (
+    f"{_PROBE_TOOL}: not found",
+    f"{_PROBE_TOOL}: command not found",
+)
+
 
 def _root_read_shell(command: str) -> str:
     """Wrap a root-read command with the passwordless ``sudo -n`` retry.
@@ -129,9 +158,26 @@ def _root_read_shell(command: str) -> str:
     ``sudo -n``, and let the nonzero exit and its stderr reach
     ``_root_read`` for classification -- only the ``firewall-cmd``
     shells below additionally gate legitimate nonzero answers in
-    (``_failure_gate``).
+    (``_failure_gate``). A host with no ``sudo`` at all fails this tier
+    with exit 127, which ``_root_read`` reads as a denial so the
+    elevated tier can pick the host's own tool.
     """
-    return f"{command} || sudo -n {command}"
+    return f"{command} || {_PROBE_TOOL} -n {command}"
+
+
+def _drop_probe_tool_noise(text: str) -> str:
+    """The lowercased failure text with the probe tool's own complaint removed.
+
+    Returned unchanged when the tool did not complain, so a caller tells
+    "the retry tier could not run at all" from "the target binary is
+    missing" by comparing the two.
+    """
+    kept = [
+        line
+        for line in text.splitlines()
+        if not any(marker in line for marker in _PROBE_TOOL_MISSING)
+    ]
+    return "\n".join(kept)
 
 
 async def _root_read(host: Host, command: str) -> str | _ReadDenied:
@@ -144,17 +190,23 @@ async def _root_read(host: Host, command: str) -> str | _ReadDenied:
     as the (empty) stdout, a denial marker returns the ``_DENIED``
     sentinel so the caller re-reads elevated, and anything else keeps
     the old ``|| true`` tolerance -- the answer plus stderr on a
-    zero-exiting wrapper.
+    zero-exiting wrapper. A host shipping no ``sudo`` makes the retry
+    tier itself fail with 127; that is a missing *escalation tool*, not
+    a missing target binary, so it also reads as ``_DENIED`` and the
+    elevated re-read picks the host's own tool (issue #78).
     """
     shell = _root_read_shell(command)
     result = await host.run_shell_result(shell)
     if result.exit_status != 0:
         combined = f"{result.stdout or ''}\n{result.stderr or ''}".lower()
-        if (
-            result.exit_status == 127
-            or "command not found" in combined
-            or ": not found" in combined
-        ):
+        # What is left of the failure once the retry tier's own complaint
+        # is set aside: the target command's answer on its own.
+        target = _drop_probe_tool_noise(combined)
+        target_missing = "command not found" in target or ": not found" in target
+        if target_missing or (result.exit_status == 127 and target == combined):
+            # The target binary is absent -- it said so, or the probe tool
+            # ran fine and the 127 is the target's own. A 127 from a
+            # missing probe tool is deliberately not this branch.
             raise CommandNotFoundError(
                 host.name, shell, result.exit_status, result.stderr
             )
@@ -162,7 +214,7 @@ async def _root_read(host: Host, command: str) -> str | _ReadDenied:
             # A stopped daemon answers every login the same way; it is
             # state, not a refusal, and never elevates.
             return result.stdout or ""
-        if any(marker in combined for marker in _DENIAL_MARKERS):
+        if target != combined or any(marker in combined for marker in _DENIAL_MARKERS):
             return _DENIED
     return result.stdout or ""
 
@@ -464,6 +516,11 @@ class FirewalldStatus:
             # elevated. The run-as user and any password come from the
             # inventory privilege data, never from the fact.
             status = await cls._read(host, privileged=True)
+            if status is _DENIED:
+                # The host offers no escalation tool at all, so the state is
+                # unobservable rather than refused: the same empty record an
+                # unseeded host reads, and a sentinel no caller ever sees.
+                return cls.parse([])
         return status
 
     @classmethod
@@ -483,7 +540,10 @@ class FirewalldStatus:
         # passwordless sudo -n; a denial surfaces the sentinel for the
         # elevated re-read.
         if privileged:
-            stdout = await host.run_shell_privileged(cls.COMMAND, sudo=True)
+            try:
+                stdout = await host.run_shell_privileged_auto(cls.COMMAND)
+            except PrivilegeUnavailableError:
+                return _DENIED
         else:
             stdout = await _root_read(host, cls.COMMAND)
             if stdout is _DENIED:
@@ -558,6 +618,11 @@ class FirewalldDefaultZone:
             # elevated. The run-as user and any password come from the
             # inventory privilege data, never from the fact.
             zone = await cls._read(host, privileged=True)
+            if zone is _DENIED:
+                # No escalation tool at all: the zone is unobservable rather
+                # than refused, and reads as the empty default an unseeded
+                # host answers.
+                return cls.parse([])
         return zone
 
     @classmethod
@@ -576,7 +641,10 @@ class FirewalldDefaultZone:
         # elevated re-read.
         command = "firewall-cmd --get-default-zone"
         if privileged:
-            stdout = await host.run_shell_privileged(command, sudo=True)
+            try:
+                stdout = await host.run_shell_privileged_auto(command)
+            except PrivilegeUnavailableError:
+                return _DENIED
         else:
             stdout = await _root_read(host, command)
             if stdout is _DENIED:
@@ -749,6 +817,11 @@ class FirewalldZones:
             # elevated. The run-as user and any password come from the
             # inventory privilege data, never from the fact.
             zones = await cls._read(host, permanent, privileged=True)
+            if zones is _DENIED:
+                # No escalation tool at all: the zone table is unobservable
+                # rather than refused, and reads as the empty map an
+                # unseeded host answers.
+                return cls.parse([])
         return zones
 
     @classmethod
@@ -774,7 +847,10 @@ class FirewalldZones:
         # elevated re-read.
         command = f"firewall-cmd {_permanent_flag(permanent)}--list-all-zones"
         if privileged:
-            stdout = await host.run_shell_privileged(command, sudo=True)
+            try:
+                stdout = await host.run_shell_privileged_auto(command)
+            except PrivilegeUnavailableError:
+                return _DENIED
         else:
             stdout = await _root_read(host, command)
             if stdout is _DENIED:
@@ -893,6 +969,11 @@ class FirewalldServices:
             # elevated. The run-as user and any password come from the
             # inventory privilege data, never from the fact.
             services = await cls._read(host, privileged=True)
+            if services is _DENIED:
+                # No escalation tool at all: the definitions are
+                # unobservable rather than refused, and read as the empty
+                # map an unseeded host answers.
+                return cls.parse([])
         return services
 
     @classmethod
@@ -916,7 +997,10 @@ class FirewalldServices:
         # through passwordless sudo -n; a denial surfaces the sentinel
         # for the elevated re-read.
         if privileged:
-            stdout = await host.run_shell_privileged(cls.COMMAND, sudo=True)
+            try:
+                stdout = await host.run_shell_privileged_auto(cls.COMMAND)
+            except PrivilegeUnavailableError:
+                return _DENIED
         else:
             stdout = await _root_read(host, cls.COMMAND)
             if stdout is _DENIED:
@@ -1032,6 +1116,11 @@ class FirewalldIpSets:
             # elevated. The run-as user and any password come from the
             # inventory privilege data, never from the fact.
             ipsets = await cls._read(host, permanent, privileged=True)
+            if ipsets is _DENIED:
+                # No escalation tool at all: the containers are
+                # unobservable rather than refused, and read as the empty
+                # map an unseeded host answers.
+                return cls.parse([])
         return ipsets
 
     @classmethod
@@ -1057,7 +1146,10 @@ class FirewalldIpSets:
         # for the elevated re-read.
         command = cls.command(permanent)
         if privileged:
-            stdout = await host.run_shell_privileged(command, sudo=True)
+            try:
+                stdout = await host.run_shell_privileged_auto(command)
+            except PrivilegeUnavailableError:
+                return _DENIED
         else:
             stdout = await _root_read(host, command)
             if stdout is _DENIED:
@@ -1189,6 +1281,11 @@ class FirewalldPolicies:
             # elevated. The run-as user and any password come from the
             # inventory privilege data, never from the fact.
             policies = await cls._read(host, permanent, privileged=True)
+            if policies is _DENIED:
+                # No escalation tool at all: the policies are unobservable
+                # rather than refused, and read as the empty map an
+                # unseeded host answers.
+                return cls.parse([])
         return policies
 
     @classmethod
@@ -1214,7 +1311,10 @@ class FirewalldPolicies:
         # for the elevated re-read.
         command = cls.command(permanent)
         if privileged:
-            stdout = await host.run_shell_privileged(command, sudo=True)
+            try:
+                stdout = await host.run_shell_privileged_auto(command)
+            except PrivilegeUnavailableError:
+                return _DENIED
         else:
             stdout = await _root_read(host, command)
             if stdout is _DENIED:
@@ -1254,6 +1354,11 @@ class _FirewalldLockdown:
             # elevated. The run-as user and any password come from the
             # inventory privilege data, never from the fact.
             lockdown = await cls._read(host, privileged=True)
+            if lockdown is _DENIED:
+                # No escalation tool at all: the switch is unobservable
+                # rather than refused, and reads as the off an unseeded
+                # host answers.
+                return cls.parse([])
         return lockdown
 
     @classmethod
@@ -1272,7 +1377,10 @@ class _FirewalldLockdown:
         # passwordless sudo -n; a denial surfaces the sentinel for the
         # elevated re-read.
         if privileged:
-            stdout = await host.run_shell_privileged(cls.COMMAND, sudo=True)
+            try:
+                stdout = await host.run_shell_privileged_auto(cls.COMMAND)
+            except PrivilegeUnavailableError:
+                return _DENIED
         else:
             stdout = await _root_read(host, cls.COMMAND)
             if stdout is _DENIED:
@@ -1312,6 +1420,11 @@ class _FirewalldPanicMode:
             # elevated. The run-as user and any password come from the
             # inventory privilege data, never from the fact.
             panic = await cls._read(host, privileged=True)
+            if panic is _DENIED:
+                # No escalation tool at all: the switch is unobservable
+                # rather than refused, and reads as the off an unseeded
+                # host answers.
+                return cls.parse([])
         return panic
 
     @classmethod
@@ -1330,7 +1443,10 @@ class _FirewalldPanicMode:
         # passwordless sudo -n; a denial surfaces the sentinel for the
         # elevated re-read.
         if privileged:
-            stdout = await host.run_shell_privileged(cls.COMMAND, sudo=True)
+            try:
+                stdout = await host.run_shell_privileged_auto(cls.COMMAND)
+            except PrivilegeUnavailableError:
+                return _DENIED
         else:
             stdout = await _root_read(host, cls.COMMAND)
             if stdout is _DENIED:

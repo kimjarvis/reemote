@@ -353,7 +353,8 @@ async def test_denied_save_read_reloads_elevated():
 
 
 async def test_denied_chains_read_reloads_elevated():
-    """The mangle chains fact rides the same two tiers."""
+    """The mangle chains fact rides the same two tiers, and the elevated one
+    picks its tool with a once-per-host availability probe (issue #78)."""
     host = CannedShellHost(
         "",
         exit_status=1,
@@ -361,7 +362,9 @@ async def test_denied_chains_read_reloads_elevated():
         elevated_stdout=MANGLE_SAVE_OUTPUT,
     )
     assert await IptablesChains.process(host, "mangle") == CHAINS_FACT
-    assert len(host.shells) == 2
+    assert len(host.shells) == 3
+    assert host.shells[1] == "sudo -n true"
+    assert host.shells[-1].startswith("sudo ")
 
 
 async def test_missing_binary_raises_command_not_found():

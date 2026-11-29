@@ -1023,12 +1023,15 @@ async def test_roles_peer_auth_read_rereads_elevated():
     # The geerlingguy.postgresql shape: peer auth denies the login user
     # (empty stdout), so the fact re-reads elevated -- the _MysqlFact._run
     # precedent -- and parses the sudo read instead of an empty cluster.
+    # The elevated tier first asks the host which tool it has (issue #78),
+    # which is the ``sudo -n true`` probe between the two reads.
     host = CannedShellHost(
         "", exit_status=2, stderr=PEER_AUTH_STDERR, elevated_stdout=ROLES_OUTPUT
     )
     assert await PostgresqlRoles.process(host) == ROLES_FACT
     assert host.shells == [
         "psql -Ac 'SELECT * FROM pg_catalog.pg_roles'",
+        "sudo -n true",
         "sudo psql -Ac 'SELECT * FROM pg_catalog.pg_roles'",
     ]
 
@@ -1044,7 +1047,7 @@ async def test_databases_no_hba_entry_read_rereads_elevated():
         == DATABASES_FACT
     )
     shell = PostgresqlDatabases.command(psql_host="127.0.0.1")
-    assert host.shells == [shell, f"sudo {shell}"]
+    assert host.shells == [shell, "sudo -n true", f"sudo {shell}"]
 
 
 async def test_roles_missing_client_raises_without_elevation():
@@ -1096,7 +1099,7 @@ async def test_database_creates_when_elevated_read_lacks_database():
         "psql -Ac 'CREATE DATABASE \"shop\"'"
     ]
     shell = PostgresqlDatabases.command()
-    assert host.shells == [shell, f"sudo {shell}"]
+    assert host.shells == [shell, "sudo -n true", f"sudo {shell}"]
 
 
 # --- operation helpers -------------------------------------------------------

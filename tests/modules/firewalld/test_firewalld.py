@@ -580,7 +580,8 @@ async def test_denied_status_read_reloads_elevated():
 
 
 async def test_denied_zones_read_reloads_elevated():
-    """The zone listing fact rides the same two tiers."""
+    """The zone listing fact rides the same two tiers, and the elevated one
+    picks its tool with a once-per-host availability probe (issue #78)."""
     host = CannedShellHost(
         "",
         exit_status=1,
@@ -588,7 +589,11 @@ async def test_denied_zones_read_reloads_elevated():
         elevated_stdout=ZONES_OUTPUT,
     )
     assert await FirewalldZones.process(host) == ZONES_FACT
-    assert len(host.shells) == 2
+    # Three shells: the denied probe, ``privilege_method``'s availability probe
+    # (which this host answers "installed but wants a password", so sudo is
+    # still the tool the elevated read uses), and the elevated re-read itself.
+    assert len(host.shells) == 3
+    assert host.shells[1] == "sudo -n true"
     assert host.shells[-1].startswith("sudo ")
 
 

@@ -379,6 +379,39 @@ def _is_privilege_failure(*outputs: str) -> bool:
     return any(marker in lowered for marker in markers)
 
 
+# The escalation tools ``Host.privilege_method`` picks between, in preference
+# order. ``sudo`` first, because it is the most common and the only one reemote
+# can drive with a password (``sudo -A`` and its askpass helper); ``doas``
+# next, because a stock Alpine image ships it -- and only it -- with a
+# ``permit nopass`` rule for the login user; ``su`` last, because it has no
+# non-interactive mode and is therefore a candidate only when the inventory
+# supplies an ``su_password`` to pipe in. The order is a default rather than a
+# constraint: an explicit ``privilege.method`` overrides it without probing.
+PRIVILEGE_METHODS: tuple[str, ...] = ("sudo", "doas", "su")
+
+# The non-interactive availability probe for each tool
+# ``Host.privilege_tool_probe`` can actually run. ``-n`` makes both sudo and
+# doas fail instead of prompting, so exit 0 means the tool is installed *and*
+# the login user may elevate with it, exit 127 means the target does not ship
+# it, and any other non-zero means it is installed but refused. su has no such
+# flag -- a bare ``su -c true`` would block on a password prompt an asyncssh
+# channel can never answer -- so it is not probed at all and is judged on
+# whether an ``su_password`` is configured.
+_PRIVILEGE_PROBES: dict[str, str] = {
+    "sudo": "sudo -n true",
+    "doas": "doas -n true",
+}
+
+#: The three answers ``Host.privilege_tool_probe`` gives for one escalation
+#: tool: ``"usable"`` elevates non-interactively right now, ``"present"`` is
+#: installed but refused the non-interactive probe (a password the inventory
+#: may still supply, or a rule that does not cover ``true``), and ``"absent"``
+#: is not installed on the target at all. The middle state matters: a
+#: password-sudo host with no password configured is a credential problem the
+#: elevated read should report, not a host with nothing to elevate with.
+PrivilegeToolState = Literal["usable", "present", "absent"]
+
+
 class InventoryError(ValueError):
     """Raised when an inventory or one of its entries fails validation.
 
@@ -589,6 +622,41 @@ class PrivilegeError(RuntimeError):
         return merged
 
 
+class PrivilegeUnavailableError(RuntimeError):
+    """Raised when a host ships no escalation tool an elevated read can use.
+
+    ``Host.run_shell_privileged_auto`` raises this when ``privilege_method``
+    finds nothing to elevate with: every tool in ``PRIVILEGE_METHODS`` was
+    probed and none is even installed on the target, and the inventory names no
+    explicit ``privilege.method`` to override the probe. A tool that *is*
+    installed but refuses the login user is not this case -- it is selected
+    anyway, so its own refusal reaches the caller as ``PrivilegeError``.
+
+    It is deliberately *not* a ``CommandError``: nothing was run, so there is
+    no exit status or stderr to report. The distinction is what lets the
+    two-tier reads degrade instead of aborting -- a fact whose login-user probe
+    could not see a path asks for one elevated re-read, and on a host with no
+    escalation tool at all that re-read is simply *unobservable*. Callers catch
+    this and answer with their own "absent" sentinel (``server``/``files``'
+    ``_HIDDEN``, the firewall modules' ``_DENIED``) so the fact reports the
+    path as not there. A literal ``sudo=True`` could not: on a sudo-less target
+    the missing tool surfaced as exit 127, which ``run_shell_privileged``
+    reports as ``CommandError``, aborting an otherwise converging run on its
+    second pass.
+
+    ``host`` is the affected host's name; ``tried`` is the tuple of tools that
+    were considered, in preference order.
+    """
+
+    def __init__(self, host: str, tried: Iterable[str]) -> None:
+        self.host = host
+        self.tried: tuple[str, ...] = tuple(tried)
+        super().__init__(
+            f"no privilege escalation available on {host}: "
+            f"none of {', '.join(self.tried)} is installed"
+        )
+
+
 class InventoryEntry(BaseModel):
     """Pydantic schema for one inventory entry.
 
@@ -684,9 +752,15 @@ class Host:
     ``permit nopass`` rule). When several flags are set the escalations combine
     in the fixed order ``doas`` then ``sudo`` then ``su``. Privilege parameters
     come from here, the inventory, and never from an operation: a deploy script
-    can ask to elevate but cannot choose the run-as user. ``family`` (one of
-    ``"RedHat"``, ``"Ubuntu"`` or ``"Alpine"``), ``group`` (an optional
-    single label)
+    can ask to elevate but cannot choose the run-as user. ``method`` is the one
+    key that names a *tool* rather than a target: it selects the escalation the
+    host-chosen elevated reads use (``run_shell_privileged_auto``, and so every
+    fact's elevated re-read) and must be ``"sudo"``, ``"doas"`` or ``"su"``
+    (``PRIVILEGE_METHODS``). With no ``method`` the tool is probed for instead
+    -- sudo, then doas, then su -- once per host per run, so a target shipping
+    no sudo still converges.
+    ``family`` (one of ``"RedHat"``, ``"Ubuntu"`` or ``"Alpine"``), ``group``
+    (an optional single label)
     and ``tags`` (an optional unordered list of string labels) are static,
     inventory-supplied classifiers a deploy script reads to branch per host --
     e.g. ``if host.family == "Alpine":`` or ``if "web" in host.tags:``.
@@ -1124,6 +1198,125 @@ class Host:
         """
         return await self.run_shell_privileged(shell, doas=True)
 
+    async def privilege_tool_probe(self, tool: str) -> PrivilegeToolState:
+        """How ``tool`` answered a non-interactive availability probe.
+
+        The per-tool check ``privilege_method`` runs when the inventory names
+        no explicit ``method``. ``sudo`` and ``doas`` are probed with their
+        non-interactive form (see ``_PRIVILEGE_PROBES``): exit 0 means the
+        tool is installed *and* the login user may elevate with it, exit 127
+        -- or a ``not found`` diagnostic -- means the target does not ship it
+        at all (the sudo-less Alpine case), and any other non-zero means it is
+        installed but refused. The probe rides ``_run_shell`` rather than
+        ``run_shell`` precisely so that the 127 reads as ``"absent"`` here
+        instead of raising ``CommandNotFoundError``.
+
+        Two cases skip the probe because it would answer wrongly. With a
+        ``sudo_password`` configured, ``sudo -n true`` reports the passwordless
+        refusal of a sudo that works fine through the askpass path, so sudo is
+        taken as usable. And ``su`` has no non-interactive form at all, so it
+        is usable exactly when an ``su_password`` is configured to pipe in --
+        and otherwise not even present, since probing it would hang.
+
+        A subclass may override this to answer from its own model of the target
+        instead of running a shell -- the test framework's ``SimulatedHost``
+        does, so the choice is pinned offline.
+        """
+        if tool == "su":
+            return "usable" if self.privilege.get("su_password") else "absent"
+        if tool == "sudo" and self.privilege.get("sudo_password"):
+            return "usable"
+        result = await self._run_shell(_PRIVILEGE_PROBES[tool])
+        if result.exit_status == 0:
+            return "usable"
+        combined = f"{result.stdout or ''}\n{result.stderr or ''}".lower()
+        if result.exit_status == 127 or "not found" in combined:
+            return "absent"
+        return "present"
+
+    async def privilege_method(self) -> str:
+        """The escalation tool this host's elevated reads should use.
+
+        Answers with one of ``PRIVILEGE_METHODS``. An explicit
+        ``privilege.method`` from the inventory wins outright and is never
+        probed -- naming a tool is an instruction, so a host that cannot honour
+        it says so when the command actually runs rather than being silently
+        second-guessed. Otherwise each tool is probed in preference order with
+        ``privilege_tool_probe`` and the first usable one is chosen; when none
+        is usable but one is at least installed, that one is chosen anyway, so
+        a host whose sudo merely wants a password the inventory does not carry
+        still reports ``PrivilegeError`` from the elevated read instead of
+        reading as a host with nothing to elevate with.
+
+        The answer is cached on the instance (a non-field attribute, like
+        ``_conn``), so a run probes each host at most once however many
+        elevated reads it performs; a *negative* answer is cached too, so a
+        host with nothing to elevate with reports that consistently instead of
+        re-probing on every fact.
+
+        Raises ``InventoryError`` for a ``method`` outside
+        ``PRIVILEGE_METHODS``, and ``PrivilegeUnavailableError`` when no tool
+        is installed and none was named.
+        """
+        cached = getattr(self, "_privilege_method", None)
+        if cached is not None:
+            if not cached:
+                raise PrivilegeUnavailableError(self.name, PRIVILEGE_METHODS)
+            return cached
+        explicit = self.privilege.get("method")
+        if explicit is not None:
+            if explicit not in PRIVILEGE_METHODS:
+                raise InventoryError(
+                    f"unknown privilege method {explicit!r} on {self.name}: "
+                    f"expected one of {', '.join(PRIVILEGE_METHODS)}"
+                )
+            tool = explicit
+        else:
+            tool = ""
+            present = ""
+            for candidate in PRIVILEGE_METHODS:
+                state = await self.privilege_tool_probe(candidate)
+                if state == "usable":
+                    tool = candidate
+                    break
+                if state == "present" and not present:
+                    present = candidate
+            else:
+                # Nothing elevates without a prompt. An installed tool still
+                # beats giving up: its own refusal surfaces from the elevated
+                # read as ``PrivilegeError``, and an inventory password or an
+                # askpass helper may yet satisfy it.
+                tool = present
+        self._privilege_method = tool
+        if not tool:
+            raise PrivilegeUnavailableError(self.name, PRIVILEGE_METHODS)
+        return tool
+
+    async def run_shell_privileged_auto(self, shell: str) -> str:
+        """Run one shell command elevated with the tool this host has.
+
+        The host-chosen counterpart of ``run_shell_privileged``, and the one
+        every fact's elevated re-read rides: rather than a literal
+        ``sudo=True`` -- which aborts with exit 127 on a target shipping no
+        sudo -- the tool comes from ``privilege_method``, so an explicit
+        inventory ``privilege.method`` wins and otherwise the host is probed
+        once for sudo, then doas, then su. Everything past that selection is
+        ``run_shell_privileged``'s own behaviour: the run-as user and any
+        password come from the inventory, a non-zero exit raises
+        ``CommandError`` with the credential-free rendering, and a rejected
+        credential raises ``PrivilegeError``.
+
+        Raises ``PrivilegeUnavailableError`` when the host can elevate with
+        none of the tools, so a caller treating the elevated read as optional
+        can answer "unobservable" instead of failing the run.
+        """
+        tool = await self.privilege_method()
+        if tool == "sudo":
+            return await self.run_shell_privileged(shell, sudo=True)
+        if tool == "doas":
+            return await self.run_shell_privileged(shell, doas=True)
+        return await self.run_shell_privileged(shell, su=True)
+
     async def upload_file(self, src: IO[Any], remote: str) -> None:
         """Copy an IO-like source to ``remote`` on this host via asyncssh's scp.
 
@@ -1288,5 +1481,6 @@ __all__ = [
     "InventoryEntry",
     "InventoryError",
     "PrivilegeError",
+    "PrivilegeUnavailableError",
     "validate_inventory",
 ]

@@ -71,13 +71,16 @@ never travel through operation arguments, plans or logs.
 
 Fact reads ride the login user first; a read the server denies
 (`Peer authentication failed` / `no pg_hba.conf entry` — a peer-auth
-`pg_hba.conf` admits only the matching OS user) is re-read elevated with
-`sudo` (the `_MysqlFact._run` fallback precedent), so the facts stay
+`pg_hba.conf` admits only the matching OS user) is re-read elevated
+(the `_MysqlFact._run` fallback precedent), so the facts stay
 idempotent under the same peer authentication the operations use. With
 `privilege.sudo_user = "postgres"` in the inventory this reproduces
-Ansible's `become_user: postgres` for reads. The run-as user and any
-password come from the inventory `privilege` data, never from an
-operation.
+Ansible's `become_user: postgres` for reads. The tool, the run-as user and
+any password come from the inventory `privilege` data, never from an
+operation — see
+[The host-chosen elevated read](../hosts.md#the-host-chosen-elevated-read).
+A host with nothing to elevate with is not an error either: the cluster is
+unobservable rather than refused, so the facts read as empty.
 
 ## Facts
 
