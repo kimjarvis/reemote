@@ -16,7 +16,11 @@ step of the
 without a library operation. The typed descriptors exist so the test framework's
 `SimulatedHost` (in `tests/simulated_host.py`) can dispatch on them in its
 `execute_command` and apply the equivalent mutation; the library's
-[`send_command`][reemote.drivers.send_command] forwards to that seam. On the
+[`send_command`][reemote.drivers.send_command] forwards to that seam, and since
+it also forwards the request's `sudo`/`su`/`doas` flags, a descriptor whose
+effect depends on *who* runs it — a crontab install edits the invoking
+identity's table — mutates the matching store
+([issue #86](https://github.com/kimjarvis/reemote/issues/86)). On the
 real transport a `TransferCommand` is dispatched on its base —
 `send_command` hands the host to its `transfer`, which copies over the
 connection's own protocol (asyncssh's scp) rather than through a shell, so

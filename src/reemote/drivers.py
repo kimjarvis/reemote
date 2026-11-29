@@ -278,6 +278,14 @@ async def materialize(
     ``send_command``: only a preview may trade a ``ValueError`` for a plan line
     naming the input it could not see.
 
+    The request's resolved escalation decisions ride along (issue #86), because
+    the identity a *read* must run as is a property of the request and not of
+    the operation: ``crontab.crontab`` edits the invoking user's table, so an
+    elevated request has to read the same table its ``crontab <spool>`` install
+    writes. ``Privilege.elevates()`` is the very projection ``send_command``,
+    ``command_shell`` and ``LogEntry`` are handed, so an operation's read and
+    the write it guards can never disagree about who runs.
+
     An operation must be an async generator function. Anything else -- e.g.
     an action class passed to ``op()`` -- raises ``OperationError`` here rather
     than failing obscurely in the ``async for``: actions execute immediately
@@ -289,7 +297,14 @@ async def materialize(
             "async-generator operation; actions cannot run inside a deploy "
             "(call gather_action before, between or after deploys instead)"
         )
-    ctx = OpContext(host=host, facts=cache, planning=planning)
+    ctx = OpContext(
+        host=host,
+        facts=cache,
+        planning=planning,
+        sudo=request.sudo.elevates(),
+        su=request.su.elevates(),
+        doas=request.doas.elevates(),
+    )
     commands = [cmd async for cmd in request.func(ctx, *request.args, **request.kwargs)]
     return ctx, commands
 
@@ -497,10 +512,14 @@ async def send_command(
     - The test framework's ``SimulatedHost`` exposes an ``execute_command``
       seam; when present it applies the command's simulated effect (so
       subsequent fact reads observe the change) and nothing is sent anywhere.
-      ``sudo``/``su``/``doas`` are irrelevant here -- privilege has no
-      in-memory effect -- so they are not forwarded, and ``env`` is no
-      different: the simulation runs no shell, so there is no environment to
-      set. This is the path pytest always takes.
+      ``env`` is irrelevant here -- the simulation runs no shell, so there is no
+      environment to set -- but ``sudo``/``su``/``doas`` *are* forwarded
+      (issue #86): a descriptor that acts on the *invoking identity* has to
+      mutate the state that identity owns, and the simulator is the only place
+      that state lives. ``CrontabInstallCommand`` is exactly that descriptor --
+      unforwarded flags are what let an elevated crontab write and a
+      login-user crontab read agree in the simulation while both diverged on a
+      real host. This is the path pytest always takes.
     - Any other host -- a plain library ``Host`` built from a real inventory
       entry -- dispatches on the descriptor kind. A ``TransferCommand`` (e.g.
       ``files.put``'s ``PutCommand``, ``files.get``'s ``GetCommand``) copies
@@ -539,7 +558,7 @@ async def send_command(
     """
     execute = getattr(host, "execute_command", None)
     if execute is not None:
-        execute(cmd)
+        execute(cmd, sudo=sudo, su=su, doas=doas)
         return
     if isinstance(cmd, TransferCommand):
         await cmd.transfer(host)

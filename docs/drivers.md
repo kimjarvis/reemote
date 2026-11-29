@@ -86,6 +86,22 @@ predicate, not the request — a third outcome beside *changed* and
 *no change*. See [Deploy scripts](guide.md#deploy-scripts) for the guard's
 static-data and stable-predicate rules.
 
+The request's resolved privilege rides on the same
+[`OpContext`][reemote.core.OpContext] as three booleans — `sudo`, `su`, `doas`
+([issue #86](https://github.com/kimjarvis/reemote/issues/86)) — filled by
+[`materialize`][reemote.drivers.materialize] from the very request whose
+tri-states [`command_shell`][reemote.drivers.command_shell] prefixes and
+[`send_command`][reemote.drivers.send_command] elevates. It exists so a fact read
+inside an operation addresses the same identity its commands will run as —
+[`crontab.crontab`](modules/crontab.md) manages *whose* table depends on it — and
+because both halves are projections of one request they cannot disagree. They are
+deliberately the driver's copy, not a re-derivation: an operation must never pick
+a run-as user or a credential, only ask which identity it is being sent as. All
+three default to `False`, so a hand-built context reads the unprivileged tier.
+[`send_command`][reemote.drivers.send_command] forwards the same flags to the
+`SimulatedHost` seam, which is what lets a simulation model two crontab tables at
+all.
+
 ## Phase awareness
 
 Only the drivers know which phase they are running in. Facts, operations and
@@ -94,7 +110,7 @@ between *prepare* and *apply* entirely through the lifetime of the
 [`FactCache`][reemote.core.FactCache] it hands out, and through whether it
 forwards a command to [`send_command`][reemote.drivers.send_command].
 
-The one thing an operation may ask about is the `planning` field of
+What an operation may ask about the *phase* is the `planning` field of
 [`OpContext`][reemote.core.OpContext] (issue #73) — a flag the driver
 sets for the two materializations that can never be sent, the prepare of
 `run(dry=True)` and a `dry=True` step of

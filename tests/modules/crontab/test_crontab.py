@@ -86,9 +86,43 @@ class CannedShellHost(Host):
         return self._stdout
 
 
+class CannedPrivilegedHost(Host):
+    """Returns fixed stdout from ``run_shell_privileged`` instead of connecting.
+
+    Records the flags each elevated read carried and refuses the unprivileged
+    tier outright, so a test proves a flagged read never silently falls back to
+    the login user's table (issue #86).
+    """
+
+    def __init__(self, stdout: str):
+        super().__init__(name="canned")
+        self._stdout = stdout
+        self.privileged: list[dict[str, bool]] = []
+
+    async def run_shell(self, shell: str, *, check: bool = False) -> str:
+        raise AssertionError("a flagged crontab read must not use the login tier")
+
+    async def run_shell_privileged(
+        self, shell: str, *, sudo: bool = False, su: bool = False, doas: bool = False
+    ) -> str:
+        self.privileged.append({"sudo": sudo, "su": su, "doas": doas})
+        return self._stdout
+
+
 async def materialize(host: Host, request: OperationRequest):
-    """Run an operation against a fresh cache; return ``(ctx, commands)``."""
-    ctx = OpContext(host=host, facts=FactCache(host, phase="test"))
+    """Run an operation against a fresh cache; return ``(ctx, commands)``.
+
+    Mirrors ``reemote.drivers.materialize``, escalation flags included: an
+    ``op(..., sudo=True)`` under test reads the same table the driver would have
+    it install into.
+    """
+    ctx = OpContext(
+        host=host,
+        facts=FactCache(host, phase="test"),
+        sudo=request.sudo.elevates(),
+        su=request.su.elevates(),
+        doas=request.doas.elevates(),
+    )
     commands = [cmd async for cmd in request.func(ctx, **request.kwargs)]
     return ctx, commands
 
@@ -351,6 +385,51 @@ async def test_crontab_falls_back_to_the_shell_without_the_seam():
     assert host.shells == ["crontab -l 2>/dev/null || true"]
 
 
+async def test_crontab_flagged_read_uses_the_privileged_tier():
+    # The guard command is reused verbatim -- ``|| true`` keeps the exit at 0 so
+    # an elevated read of a table that does not exist answers "" instead of
+    # raising -- only the tier changes.
+    host = CannedPrivilegedHost("0 1 * * 0 /bin/tar cf /tmp/etc_bup.tar /etc\n")
+    assert (
+        await Crontab.process(host, sudo=True)
+        == "0 1 * * 0 /bin/tar cf /tmp/etc_bup.tar /etc\n"
+    )
+    assert host.privileged == [{"sudo": True, "su": False, "doas": False}]
+
+
+async def test_crontab_su_and_doas_also_flag_the_read():
+    # ``su``/``doas`` elevate to their own inventory run-as user, and all three
+    # combine the way the install does.
+    for kwargs, expected in (
+        ({"su": True}, {"sudo": False, "su": True, "doas": False}),
+        ({"doas": True}, {"sudo": False, "su": False, "doas": True}),
+        (
+            {"sudo": True, "su": True},
+            {"sudo": True, "su": True, "doas": False},
+        ),
+    ):
+        host = CannedPrivilegedHost("@reboot cmd\n")
+        assert await Crontab.process(host, **kwargs) == "@reboot cmd\n"
+        assert host.privileged == [expected]
+
+
+async def test_crontab_read_picks_the_store_the_flags_address():
+    # Two identities, two stores: the flagged read answers from the elevated
+    # table, the plain read from the login user's -- so an idempotence compare
+    # never edits one table on the strength of another's contents (issue #86).
+    host = SimulatedHost(
+        name="h",
+        crontab_text="* * * * * login_user_entry\n",
+        elevated_crontab_text="0 1 * * 0 root_entry\n",
+    )
+    assert await Crontab.process(host, sudo=True) == "0 1 * * 0 root_entry\n"
+    assert await Crontab.process(host) == "* * * * * login_user_entry\n"
+    # Each default is "" -- a fresh host has no table for either identity.
+    plain = SimulatedHost(name="h")
+    assert await Crontab.process(plain, sudo=True) == ""
+    assert await Crontab.process(plain) == ""
+
+
 # --- CrontabEntries fact ---------------------------------------------------------
 
 
@@ -519,6 +598,33 @@ async def test_crontab_entries_falls_back_to_the_shell_without_the_seam():
         }
     ]
     assert host.shells == ["crontab -l 2>/dev/null || true"]
+
+
+async def test_crontab_entries_forwards_the_flags_to_the_raw_fact():
+    # No second transport path and no second seam: the structured fact delegates
+    # to ``Crontab``, identity included.
+    host = CannedPrivilegedHost("* * * * * this_is_a_command\n")
+    assert await CrontabEntries.process(host, doas=True) == [
+        {
+            "command": "this_is_a_command",
+            "env": "",
+            "minute": "*",
+            "hour": "*",
+            "day_of_month": "*",
+            "month": "*",
+            "day_of_week": "*",
+            "special_time": "",
+            "comments": [],
+        }
+    ]
+    assert host.privileged == [{"sudo": False, "su": False, "doas": True}]
+    seam_host = SimulatedHost(
+        name="h", crontab_text="* * * * * login\n", elevated_crontab_text="@daily root\n"
+    )
+    assert [e["command"] for e in await CrontabEntries.process(seam_host, sudo=True)] == [
+        "root"
+    ]
+    assert [e["command"] for e in await CrontabEntries.process(seam_host)] == ["login"]
 
 
 async def test_crontab_entries_is_cached_by_the_fact_cache():
@@ -740,6 +846,53 @@ async def test_send_command_mutates_the_crontab_text_seam():
     assert commands == []
 
 
+async def test_send_command_mutates_the_elevated_seam_the_read_used():
+    # The issue #86 round trip offline: an elevated request that finds its own
+    # table empty installs into that table, leaving the login user's entries
+    # where they are -- so the second pass converges and no entry migrates.
+    host = SimulatedHost(name="h", crontab_text="* * * * * login_user_entry\n")
+    ctx, commands = await materialize(
+        host, op(crontab.crontab, command="this_is_a_command", sudo=True)
+    )
+    assert ctx.changed
+    assert ctx.reason == "crontab entry this_is_a_command absent, will add"
+    for cmd in commands:
+        await send_command(host, cmd, sudo=True)
+    assert host.elevated_crontab_text == "* * * * * this_is_a_command\n"
+    assert host.crontab_text == "* * * * * login_user_entry\n"
+    assert _SPOOL not in host.remote_files
+    # The second pass reads back the table it wrote: converged.
+    ctx, commands = await materialize(
+        host, op(crontab.crontab, command="this_is_a_command", sudo=True)
+    )
+    assert not ctx.changed
+    assert ctx.reason == "crontab entry this_is_a_command already up to date"
+    assert commands == []
+    # The login user's unprivileged request still sees only their own table.
+    ctx, commands = await materialize(
+        host, op(crontab.crontab, command="this_is_a_command")
+    )
+    assert ctx.changed
+
+
+async def test_send_command_elevated_removal_targets_the_elevated_table():
+    # ``present=False`` needs the same symmetry: an elevated removal compares
+    # against, and rewrites, the elevated table.
+    host = SimulatedHost(
+        name="h",
+        crontab_text="* * * * * login_user_entry\n",
+        elevated_crontab_text="* * * * * this_is_a_command\n",
+    )
+    ctx, commands = await materialize(
+        host, op(crontab.crontab, command="this_is_a_command", present=False, sudo=True)
+    )
+    assert ctx.changed
+    for cmd in commands:
+        await send_command(host, cmd, sudo=True)
+    assert host.elevated_crontab_text == ""
+    assert host.crontab_text == "* * * * * login_user_entry\n"
+
+
 # --- End-to-end: plan / apply / dry / lockstep / determinism -------------------
 
 
@@ -777,10 +930,16 @@ async def test_runs_across_hosts_in_lockstep():
     assert log.count(f"scp <crontab> -> {spool}") == 2
     assert log.count(f"$ sudo sh -c 'crontab {spool} && rm -rf ") == 2
     for host in hosts:
-        assert host.crontab_text == (
+        # The request is elevated, so both the read and the install addressed
+        # root's table -- the login user's ``crontab_text`` stays untouched
+        # (issue #86: an elevated install that wrote the same table an
+        # unprivileged read had edited is what let entries migrate between
+        # identities).
+        assert host.elevated_crontab_text == (
             "# reemote-name=backup_etc\n"
             "0 1 * * 0 /bin/tar cf /tmp/etc_bup.tar /etc\n"
         )
+        assert host.crontab_text == ""
         assert spool not in host.remote_files
     # A fresh prepare against the now-converged hosts plans no change.
     for host in hosts:
@@ -801,7 +960,7 @@ async def test_dry_run_sends_nothing():
 def branching_on_live_state(host: Host) -> Generator[OperationRequest]:
     """An illegal deploy: the second request branches on state the first writes."""
     yield op(crontab.crontab, name="First", command="this_is_a_command", sudo=True)
-    if "this_is_a_command" in host.crontab_text:
+    if "this_is_a_command" in host.elevated_crontab_text:
         yield op(crontab.crontab, name="Second", command="/usr/bin/ping", sudo=True)
 
 

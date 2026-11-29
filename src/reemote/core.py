@@ -361,6 +361,20 @@ class OpContext:
     followed by ``send_command``. An operation whose *input* a request later
     in the same deploy produces uses it to report a plan line instead of
     raising on state that does not exist yet; see ``files.unarchive``.
+
+    ``sudo``/``su``/``doas`` are the request's *resolved* escalation decisions
+    (``Privilege.elevates()`` -- ``OFF`` and ``UNSET`` both read ``False``),
+    which the driver copies off the ``OperationRequest`` when it materializes
+    the context. An operation's commands are sent with them by
+    ``send_command``; they exist on the context so a *read* the operation
+    performs can target the same identity its writes will elevate to.
+    ``crontab.crontab`` is the case that needs it: ``crontab`` acts on the
+    invoking identity, so an elevated request installs into root's table and
+    must therefore *read* root's table -- reading the login user's table
+    instead would never converge and would copy that user's entries into
+    root's table (issue #86). An operation whose read is identity-blind (the
+    overwhelming majority: package lists, file stats) simply ignores these
+    fields.
     """
 
     host: Host
@@ -368,6 +382,10 @@ class OpContext:
     changed: bool = False
     reason: str = ""
     planning: bool = False
+    # meta-parameters, resolved from the request: which identity a read runs as
+    sudo: bool = False
+    su: bool = False
+    doas: bool = False
 
 
 class FactCache:

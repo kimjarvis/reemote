@@ -11,9 +11,11 @@ inject it via ``run``'s ``host_factory`` argument (or hand it to
 The library relies only on the seams this class provides at the points where
 a real asyncssh transport is missing:
 
-- ``execute_command(cmd)``: applies the simulated effect of a command
-  descriptor to the in-memory state. ``reemote.drivers.send_command``
-  forwards to it when the host provides it. Without the seam the same call
+- ``execute_command(cmd, *, sudo, su, doas)``: applies the simulated effect of
+  a command descriptor to the in-memory state. ``reemote.drivers.send_command``
+  forwards to it (with the request's resolved escalation flags, so a descriptor
+  that acts on the invoking identity mutates that identity's store) when the
+  host provides it. Without the seam the same call
   takes the real-transport path instead, dispatching on the descriptor kind:
   ``transfer`` for a ``TransferCommand``, ``wait`` for a ``WaitCommand``, and
   the rendered shell over asyncssh for anything else.
@@ -35,7 +37,7 @@ a real asyncssh transport is missing:
   / ``installed_modules`` / ``installed_groups`` / ``available_groups``
   / ``rpm_files`` / ``rpm_packages`` / ``rpm_provides`` / ``rpm_gpg_keys`` / ``services`` / ``enabled_services``
   / ``apk_autoremovable`` / ``apk_explicit_packages`` / ``apk_held_packages`` / ``apk_package_info`` / ``apk_packages`` / ``apk_repositories`` / ``apt_autoremovable`` / ``apt_held_packages`` / ``apt_keys`` / ``apt_packages`` / ``apt_policy`` / ``apt_simulations`` / ``apt_sources`` / ``apt_update_stamp`` / ``apt_upgradable`` / ``arch`` / ``authorized_keys`` / ``block_devices`` / ``cargo_config`` / ``cargo_packages`` / ``cpu_info`` / ``cpus`` / ``crontab_text`` / ``deb_files``
-  / ``date`` / ``default_ipv4_addr`` / ``disk_stats`` / ``dmi_info`` / ``os_env``
+  / ``date`` / ``default_ipv4_addr`` / ``disk_stats`` / ``dmi_info`` / ``elevated_crontab_text`` / ``os_env``
   / ``firewall_reads_denied`` / ``firewalld_default_zone``
   / ``firewalld_ipsets`` / ``firewalld_lockdown`` / ``firewalld_panic_mode``
   / ``firewalld_permanent_ipsets`` / ``firewalld_permanent_policies``
@@ -107,7 +109,7 @@ a real asyncssh transport is missing:
   ``DnfEnabledModules``, ``DnfDisabledModules``, ``DnfInstalledModules``,
   ``DnfGroups``, ``DnfAvailableGroups``, ``RpmPackage``, ``RpmProvides``, ``RpmGpgKeys``,
   ``SystemdServiceState``, ``SystemdServiceEnabled``, ``SystemdNeedDaemonReload``, ``SystemdStatus``, ``SystemdEnabled``, ``SystemdUnitProperties``, ``SystemdFailedUnits``, ``SystemdTimers``, ``SystemdUnitFiles``, ``SystemdVersion``, ``SystemdSystemState``, ``SystemdDependencies``, ``ApkAutoremovablePackages``, ``ApkExplicitPackages``, ``ApkHeldPackages``, ``ApkInstalledPackages``, ``ApkPackage``, ``ApkRepositories``, ``ApkRepositoriesFile``, ``AptAutoremovable``, ``AptHeldPackages``, ``AptKeys``, ``AptPackages``, ``AptPolicy``, ``AptSources``, ``AptSourcesFile``, ``AptUpdateStamp``, ``AptUpgradable``, ``Arch``,
-  ``AuthorizedKeys``, ``AuthorizedKeysFile``, ``BlockDevices``, ``CargoConfig``, ``CargoPackages``, ``CpuInfo``, ``Cpus``, ``Crontab`` (reads the whole-table ``crontab_text`` seam), ``Date``, ``DebPackage``,
+  ``AuthorizedKeys``, ``AuthorizedKeysFile``, ``BlockDevices``, ``CargoConfig``, ``CargoPackages``, ``CpuInfo``, ``Cpus``, ``Crontab`` (reads the whole-table ``crontab_text`` seam, or ``elevated_crontab_text`` for a flagged read), ``Date``, ``DebPackage``,
   ``DefaultIpv4Address``, ``DiskStats``, ``DmiInfo``, ``Env``, ``EtcHosts`` (parses the shared
   ``remote_files`` seam at the hosts-file path), ``FirewalldStatus``, ``FirewalldDefaultZone``,
   ``FirewalldZones``, ``FirewalldServices``, ``FirewalldIpSets``,
@@ -791,9 +793,19 @@ class SimulatedHost(Host):
     # like empty ``crontab -l`` output). ``crontab.crontab`` spools the edited
     # text into ``remote_files`` (a ``CrontabUploadCommand``) and its
     # ``CrontabInstallCommand`` mutator ``install_crontab`` pops that spool and
-    # stores its text here, so a repeat with the entry already in state is a
+    # stores its text here (or in ``elevated_crontab_text`` for an elevated
+    # request), so a repeat with the entry already in state is a
     # no-op -- the whole-table model of ``sysctl``'s content seams.
     crontab_text: str = ""
+    # The table an *elevated* request manages (``crontab`` as root, or as the
+    # inventory run-as user) -- the store ``Crontab.process`` reads when the
+    # read carries a ``sudo``/``su``/``doas`` flag and ``install_crontab`` writes
+    # when the install does (issue #86). The simulator models two identities, the
+    # login user and the elevated target, because *which* user the escalation
+    # names is inventory data the simulation does not resolve; a test that wants a
+    # specific run-as table seeds this store. Its default ``""`` is root with no
+    # crontab, the state a fresh host reports for ``sudo crontab -l``.
+    elevated_crontab_text: str = ""
     # Archive path -> the member names a simulated extraction materializes,
     # backing the ``UnarchiveCommand`` seam of ``files.unarchive`` (no fact
     # reads it directly). A test seeds the archive's listing -- relative
@@ -2528,13 +2540,28 @@ class SimulatedHost(Host):
     # Command seam: reemote.drivers.send_command forwards here. The match
     # on the typed descriptors lives in the test framework, not the library.
 
-    def execute_command(self, cmd: Command) -> None:
+    def execute_command(
+        self,
+        cmd: Command,
+        *,
+        sudo: bool = False,
+        su: bool = False,
+        doas: bool = False,
+    ) -> None:
         """Apply the simulated effect of a command descriptor.
 
         A raw ``StringCommand`` is accepted but has no simulated effect; an
         unknown descriptor is a hard error so new command types cannot be
         silently ignored.
+
+        ``sudo``/``su``/``doas`` are the request's resolved escalation flags,
+        which ``send_command`` forwards (issue #86). Almost every mutator is
+        identity-blind -- an installed package is installed for everyone -- but a
+        descriptor that acts on the *invoking* user has to mutate the state that
+        user owns, and ``CrontabInstallCommand`` is the one such descriptor: it
+        picks which crontab store the spool lands in.
         """
+        elevated = sudo or su or doas
         match cmd:
             case ApkHoldCommand(packages=packages, present=False):
                 self.unhold_apk_packages(packages)
@@ -2903,7 +2930,7 @@ class SimulatedHost(Host):
             case CrontabUploadCommand(content=content, dest=dest):
                 self.put_file(io.BytesIO(content.encode()), dest)
             case CrontabInstallCommand(spool=spool):
-                self.install_crontab(spool)
+                self.install_crontab(spool, elevated=elevated)
             case SystemdTmpfilesCommand():
                 pass  # the simulation models no runtime files/dirs to create
             case SystemdSysusersCommand():
@@ -5292,13 +5319,15 @@ class SimulatedHost(Host):
         for key, value in _parse_conf(data.decode("utf-8")).items():
             self.set_sysctl(key, value)
 
-    def install_crontab(self, spool: str) -> None:
+    def install_crontab(self, spool: str, *, elevated: bool = False) -> None:
         """Record a simulated ``crontab <spool>``: replace the whole table.
 
         The ``crontab.crontab`` write direction: the paired
         ``CrontabUploadCommand`` spools the edited text into ``remote_files``
         (through ``put_file``), then this install pops the spool and stores its
-        text in ``crontab_text`` -- the store ``Crontab`` reads back -- so a
+        text in the table the request's identity owns -- ``elevated_crontab_text``
+        for a ``sudo``/``su``/``doas`` request, ``crontab_text`` otherwise, the
+        two stores ``Crontab`` reads back by the same rule (issue #86) -- so a
         repeat with the entry already in state is a no-op. ``crontab`` installs
         into the user's table, not a file path, so nothing lands in
         ``existing_files``/``file_stats``. An absent spool installs nothing.
@@ -5306,7 +5335,11 @@ class SimulatedHost(Host):
         data = self.remote_files.pop(spool, None)
         if data is None:
             return
-        self.crontab_text = data.decode("utf-8")
+        text = data.decode("utf-8")
+        if elevated:
+            self.elevated_crontab_text = text
+        else:
+            self.crontab_text = text
 
     def _set_systemd_unit_file_state(self, unit: str, state: str) -> None:
         """Set a unit's boot state in both stores the systemd facts consult.

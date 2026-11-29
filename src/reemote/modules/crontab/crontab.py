@@ -20,9 +20,14 @@
 # the spool.
 #
 # Like every namespace this one imports nothing from its siblings: the facts
-# read the same ``crontab_text`` SimulatedHost seam the operations' install
-# mutator writes, so a simulated install reads back immediately -- as raw
-# text through ``Crontab``, structured through ``CrontabEntries``.
+# read the same SimulatedHost crontab stores the operation's install mutator
+# writes -- ``crontab_text`` for the login user's table,
+# ``elevated_crontab_text`` for the table an elevated request manages -- so a
+# simulated install reads back immediately, as raw text through ``Crontab``,
+# structured through ``CrontabEntries``. Two stores rather than one is what
+# makes the simulator faithful: ``crontab`` edits the *invoking* user's table,
+# so a single store let an elevated write and a login-user read agree offline
+# while both diverged on a real host (issue #86).
 
 import hashlib
 import io
@@ -283,6 +288,7 @@ class Crontab:
 
     ```bash
     crontab -l 2>/dev/null || true
+    sudo crontab -l 2>/dev/null || true    # flagged sudo/su/doas
     ```
 
     **Returns:**
@@ -294,7 +300,7 @@ class Crontab:
     **Raises:**
 
     ```python
-    HostConnectionError
+    HostConnectionError, PrivilegeError
     ```
 
     Examples:
@@ -308,12 +314,27 @@ class Crontab:
     # true`` swallows both a missing crontab (``crontab -l`` exits 1 and prints
     # to stderr) and a missing binary, so an empty table reads as ``""``.
     #
-    # The ``crontab_text`` SimulatedHost seam is the whole-table store: the
-    # fact reads it, the ``crontab`` operation's install mutator writes it, so
-    # a simulated install reads back immediately and a repeat is a no-op.
+    # Which table that is follows the *caller's* identity, so the read takes the
+    # request's escalation flags (issue #86): an elevated request installs into
+    # root's table with ``sudo crontab <spool>`` and must therefore read root's
+    # table, the same ``run_shell_privileged`` channel the firewall, ufw and
+    # ``files.FileContents`` elevated reads ride. The flags are not a ``user=``
+    # parameter in disguise -- the run-as user still comes only from the
+    # inventory ``privilege`` data. Because ``sudo`` execs its command directly,
+    # the trailing ``2>/dev/null || true`` stays in the *login* shell and only
+    # ``crontab -l`` is elevated, which is exactly the split wanted here (the
+    # ``files.FileContents`` self-wrap is needed for a compound whose payload
+    # must run elevated; this one's payload is a single simple command).
+    #
+    # The ``crontab_text``/``elevated_crontab_text`` SimulatedHost seams are
+    # those two whole-table stores: the matching fact reads one, the
+    # ``crontab`` operation's install mutator writes the one its request
+    # elevates to, so a simulated install reads back immediately and a repeat is
+    # a no-op -- offline as well as over SSH.
 
     #: Shell listing the invoking user's crontab over SSH (empty output for a
-    #: user with no crontab, since the exit is swallowed).
+    #: user with no crontab, since the exit is swallowed). Wrapped by
+    #: ``run_shell_privileged`` when the read is flagged.
     COMMAND = "crontab -l 2>/dev/null || true"
 
     @classmethod
@@ -331,13 +352,27 @@ class Crontab:
         return _join(lines)
 
     @classmethod
-    async def process(cls, host: Host) -> str:
-        text = getattr(host, "crontab_text", None)
+    async def process(
+        cls, host: Host, sudo: bool = False, su: bool = False, doas: bool = False
+    ) -> str:
+        # One identity per flag set: an elevated read answers from (or runs as)
+        # the table the matching install will write, never the login user's.
+        elevated = sudo or su or doas
+        seam = "elevated_crontab_text" if elevated else "crontab_text"
+        text = getattr(host, seam, None)
         if text is not None:
             # SimulatedHost seam: the whole-table text as a plain str.
             return text
-        # Real transport: the crontab listing over asyncssh.
-        stdout = await host.run_shell(cls.COMMAND)
+        # Real transport: the crontab listing over asyncssh, as the identity the
+        # request will install as. ``|| true`` keeps the exit at 0, so a user
+        # with no crontab still reads ""; a rejected credential therefore
+        # surfaces on the install command, which is not swallowed.
+        if elevated:
+            stdout = await host.run_shell_privileged(
+                cls.COMMAND, sudo=sudo, su=su, doas=doas
+            )
+        else:
+            stdout = await host.run_shell(cls.COMMAND)
         return stdout
 
 
@@ -406,6 +441,7 @@ class CrontabEntries:
 
     ```bash
     crontab -l 2>/dev/null || true
+    sudo crontab -l 2>/dev/null || true    # flagged sudo/su/doas
     ```
 
     **Returns:**
@@ -417,7 +453,7 @@ class CrontabEntries:
     **Raises:**
 
     ```python
-    HostConnectionError
+    HostConnectionError, PrivilegeError
     ```
 
     Examples:
@@ -435,11 +471,12 @@ class CrontabEntries:
     # pyinfra's structured fact this one issues no second command: it reads
     # through the ``Crontab`` raw-text fact -- the
     # ``DefaultIpv4Address``/``NetworkDevices`` composition precedent -- so
-    # the same ``crontab_text`` SimulatedHost seam serves both facts and a
-    # simulated install reads back structured immediately. pyinfra's
-    # ``user=`` argument is deliberately dropped, following the operation:
-    # which table is read follows the request's privilege, never a fact
-    # parameter.
+    # the same ``crontab_text``/``elevated_crontab_text`` SimulatedHost seams
+    # serve both facts and a simulated install reads back structured
+    # immediately. pyinfra's ``user=`` argument is deliberately dropped,
+    # following the operation: which table is read follows the request's
+    # privilege, never a fact parameter -- and the flags therefore forward to
+    # the raw-text fact rather than being dropped here (issue #86).
     #
     # A malformed short line (fewer than five fields plus a command, no
     # ``@``/env shape) is skipped where pyinfra's unpack would raise;
@@ -500,11 +537,14 @@ class CrontabEntries:
         return entries
 
     @classmethod
-    async def process(cls, host: Host) -> list[CrontabEntry]:
-        # Read the whole table through the raw-text fact: its seam and its
+    async def process(
+        cls, host: Host, sudo: bool = False, su: bool = False, doas: bool = False
+    ) -> list[CrontabEntry]:
+        # Read the whole table through the raw-text fact: its seams and its
         # ``crontab -l 2>/dev/null || true`` transport both serve this fact
-        # unchanged, so there is no second command and no second seam here.
-        return cls.parse(await Crontab.process(host))
+        # unchanged, so there is no second command and no second seam here --
+        # only the identity, which the flags carry on to ``Crontab``.
+        return cls.parse(await Crontab.process(host, sudo=sudo, su=su, doas=doas))
 
 
 # --- Operations --------------------------------------------------------------
@@ -597,6 +637,13 @@ async def crontab(
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Add, update or remove one crontab entry.
+
+    The entry is managed in the *invoking* user's table, so the request's
+    privilege picks which table: unprivileged edits the login user's crontab,
+    ``sudo=True`` (or ``su``/``doas``, with the run-as user from the inventory
+    ``privilege`` section) edits that user's. The idempotence read follows the
+    same identity, so an elevated request converges against the table it writes
+    (issue #86).
 
     Args:
         ctx (OpContext): Execution context for the operation.
@@ -696,10 +743,13 @@ async def crontab(
     #
     # The command does not touch a root-owned file; ``crontab`` writes the
     # invoking user's own table, so ``sudo`` is only needed to manage another
-    # user's crontab. The spool transfer itself is always unprivileged.
+    # user's crontab. The spool transfer itself is always unprivileged. Because
+    # the *table* is chosen by the request's privilege, the idempotence read is
+    # too (issue #86): the fact is fetched with the context's resolved flags, so
+    # an elevated request compares against the table its install will write.
     # ``**kwargs`` absorbs pyinfra's global arguments (``op()`` already strips
     # ``name``/``sudo``/``su``).
-    current = await ctx.facts.get(Crontab)
+    current = await ctx.facts.get(Crontab, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas)
     desired = _desired_fields(
         minute, hour, day_of_month, month, day_of_week, special_time
     )
