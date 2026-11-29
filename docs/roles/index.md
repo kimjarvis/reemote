@@ -1,6 +1,6 @@
 # Roles
 
-reemote ships fifty configuration roles as **library code**. Each one is the
+reemote ships fifty-eight configuration roles as **library code**. Each one is the
 migration of a published Ansible role — the same tasks, the same variables, the
 same handlers — expressed in the library's own wave/barrier model instead of a
 YAML play. A role is a factory under `reemote.roles` that takes a typed variables
@@ -31,7 +31,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The fifty roles group by what they configure. The [catalogue](#the-catalogue)
+The fifty-eight roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -216,10 +216,9 @@ and outputs.
   `PhpOutputs` — the PHP version and extension paths it used to carry as a copied
   constant. Every other role returns `None`, and does so on its family-guard's
   early return too.
-- **`reemote[templates]`** is needed by the nineteen roles that render configuration
+- **`reemote[templates]`** is needed by the twenty roles that render configuration
   through Jinja2 or PyYAML — `apache`, `datadog`, `elasticsearch`, `firewall`,
-  `fluentd`, `gitlab`, `kibana`, `kubernetes`, `logstash`,
-  `gitlab`, `haproxy`, `kibana`, `kubernetes`, `logstash`,
+  `fluentd`, `gitlab`, `haproxy`, `kibana`, `kubernetes`, `logstash`,
   `memcached`, `minio`, `nginx`, `ntp`, `postgresql`, `redis`, `supervisor`,
   `systemd`, `varnish` and
   `zabbix_agent`, the list
@@ -675,15 +674,9 @@ The inventory entry's `family` decides what happens. Each role's body opens with
 the OS guard — `if host.family != "Ubuntu": return …` — so a host on another
 family emits no requests, no barriers and no report lines at all rather than
 failing on the first `apt` call. The `family` field is a declaration the role
-trusts. Twelve roles read `fact(LinuxDistribution)` for their own reasons —
+trusts. Fourteen roles read `fact(LinuxDistribution)` for their own reasons —
 `certbot`, `docker`, `fluentd`, `java`, `ntp`, `php`, `php_mysql`, `php_versions`, `postgresql`,
-`repo_epel`, `repo_remi`, `varnish` — and
-`certbot`, `docker`, `java`, `ntp`, `php`, `php_mysql`, `php_versions`, `postgresql`,
-`repo_epel`, `repo_remi`, `solr`, `varnish` — and
-`certbot`, `docker`, `java`, `ntp`, `postgresql`, `repo_epel` and `repo_remi`
-treat that read as the check
-`certbot`, `docker`, `java`, `ntp`, `php`, `php_mysql`, `php_versions`, `postgresql`,
-`rabbitmq`, `repo_epel`, `repo_remi`, `varnish` — and
+`rabbitmq`, `repo_epel`, `repo_remi`, `solr`, `varnish` — and
 `certbot`, `docker`, `java`, `ntp`, `postgresql`, `rabbitmq`, `repo_epel` and
 `repo_remi` treat that read as the check
 that the machine matches the declaration, raising before any request is built
