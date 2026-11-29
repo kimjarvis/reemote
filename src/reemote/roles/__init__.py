@@ -56,6 +56,7 @@ from .drush import DrushVars, drush
 from .elasticsearch import ElasticsearchVars, elasticsearch
 from .firewall import FirewallVars, ForwardedPort, firewall
 from .git import GitVars, git
+from .github_users import GithubUserSpec, GithubUsersVars, github_users
 from .gitlab import GitlabVars, gitlab
 from .glusterfs import GlusterfsVars, glusterfs
 from .helm import HelmChecksum, HelmVars, helm
@@ -118,6 +119,8 @@ __all__: list[str] = [
     "ForwardedPort",
     "GemSpec",
     "GitVars",
+    "GithubUserSpec",
+    "GithubUsersVars",
     "GitlabVars",
     "GlusterfsVars",
     "GroupSpec",
@@ -180,6 +183,7 @@ __all__: list[str] = [
     "elasticsearch",
     "firewall",
     "git",
+    "github_users",
     "gitlab",
     "glusterfs",
     "helm",

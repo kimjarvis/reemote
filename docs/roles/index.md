@@ -1,6 +1,6 @@
 # Roles
 
-reemote ships forty-seven configuration roles as **library code**. Each one is the
+reemote ships forty-eight configuration roles as **library code**. Each one is the
 migration of a published Ansible role — the same tasks, the same variables, the
 same handlers — expressed in the library's own wave/barrier model instead of a
 YAML play. A role is a factory under `reemote.roles` that takes a typed variables
@@ -31,7 +31,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The forty-seven roles group by what they configure. The [catalogue](#the-catalogue)
+The forty-eight roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -120,6 +120,7 @@ and outputs.
 | Role | Purpose |
 | --- | --- |
 | [users](users.md) | Accounts — the groups, per-user primary groups, users with shell/comment/home/membership, generated key pairs, authorized keys, profile blocks, and the deletions last |
+| [github_users](github_users.md) | GitHub accounts — the accounts named in `github_users` created with their homes and shells, each `~/.ssh/authorized_keys` filled from the login's `<url>/<user>.keys` body fetched control-side, and the `absent` accounts removed last |
 
 ### Time synchronisation
 
@@ -178,6 +179,7 @@ and outputs.
 | [gitlab](gitlab.md) | [`geerlingguy.gitlab`](https://github.com/geerlingguy/ansible-role-gitlab) | Ubuntu, RedHat | 8 fresh / 4 converged (both families) | none | **yes** | 1 |
 | [php_mysql](php_mysql.md) | [`geerlingguy.php-mysql`](https://github.com/geerlingguy/ansible-role-php-mysql) | Ubuntu, RedHat | 3 changed / 2 converged (both families) | none | no | 1 |
 | [aws_inspector](aws_inspector.md) | [`geerlingguy.aws-inspector`](https://github.com/geerlingguy/ansible-role-aws-inspector) | Ubuntu, RedHat | 4 fresh / 3 converged (1 under `role_test_mode`) | none | no | 1 |
+| [github_users](github_users.md) | [`geerlingguy.github-users`](https://github.com/geerlingguy/ansible-role-github-users) | Ubuntu, RedHat, Alpine | 2 (`1` when `users` is empty, since there is nothing to fetch) | none | no | 1 |
 
 ## Reading the columns
 
@@ -301,6 +303,15 @@ role: one barrier, one request wave, no checkpoint.
   task list is one wave with zero barriers on the default path — even a dry
   pass plans it entire — and the one `fact(Users)` snapshot appears only under
   the `update_password: on_create` gate.
+- **[github_users](github_users.md)** — creates the accounts named in
+  `github_users`, fills each one's `~/.ssh/authorized_keys` from the keys GitHub
+  publishes for that login, and removes the `absent` accounts last. The
+  control-fetch role: Ansible's `authorized_key` read the `<url>/<user>.keys`
+  body itself, so one `control` barrier carries every body of the host between
+  the creation wave and the key-write wave — and the removals ride that second
+  wave rather than needing a third, because the driver applies each request
+  before pulling the next. The corpus's third Alpine role, with a per-family
+  default shell (`/bin/sh` on Alpine) and no Jinja2.
 - **[hosts](hosts.md)** — renders `/etc/hostname` and `/etc/hosts` from the vars
   and one `DefaultIpv4Address` barrier, installing each file with a metadata
   companion. The template role without Jinja2: the render is plain Python,

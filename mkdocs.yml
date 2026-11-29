@@ -182,6 +182,7 @@ nav:
           - elasticsearch: roles/elasticsearch.md
           - firewall: roles/firewall.md
           - git: roles/git.md
+          - github_users: roles/github_users.md
           - gitlab: roles/gitlab.md
           - glusterfs: roles/glusterfs.md
           - helm: roles/helm.md
