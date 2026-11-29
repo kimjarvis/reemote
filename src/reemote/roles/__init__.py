@@ -24,7 +24,7 @@ module is aliased (``from reemote.modules
 import postgresql as pg``). ``tests/roles/test_exports.py`` pins both facts.
 
 The template-rendering roles (``apache``, ``datadog``, ``elasticsearch``,
-``firewall``, ``gitlab``, ``kibana``, ``kubernetes``, ``memcached``, ``minio``, ``nginx``, ``ntp``,
+``firewall``, ``gitlab``, ``kibana``, ``kubernetes``, ``logstash``, ``memcached``, ``minio``, ``nginx``, ``ntp``,
 ``postgresql``, ``redis``, ``supervisor``, ``systemd``, ``varnish``,
 ``zabbix_agent``) import
 jinja2 and PyYAML only through :mod:`reemote.roles._render`, the single import
@@ -72,6 +72,7 @@ from .kubernetes import (
     KubernetesVars,
     kubernetes,
 )
+from .logstash import LogstashVars, logstash
 from .mailhog import MailhogVars, mailhog
 from .memcached import MemcachedVars, memcached
 from .minio import MinioOutputs, MinioVars, minio
@@ -138,6 +139,7 @@ __all__: list[str] = [
     "KubernetesPackage",
     "KubernetesPodNetwork",
     "KubernetesVars",
+    "LogstashVars",
     "MailhogVars",
     "MemcachedVars",
     "MinioOutputs",
@@ -193,6 +195,7 @@ __all__: list[str] = [
     "kibana",
     "kubectl",
     "kubernetes",
+    "logstash",
     "mailhog",
     "memcached",
     "minio",

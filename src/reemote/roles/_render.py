@@ -3,10 +3,10 @@
 
 """The single jinja2 / PyYAML import site for the template-rendering roles (§17.4).
 
-Seventeen roles render a control-side template while building their deploys: sixteen
-use Jinja2 (``apache``, ``elasticsearch``, ``firewall``, ``gitlab``, ``kibana``, ``kubernetes``,
-``memcached``, ``minio``, ``nginx``, ``ntp``, ``postgresql``, ``redis``,
-``supervisor``, ``systemd``, ``varnish``, ``zabbix_agent``) and ``datadog``
+Eighteen roles render a control-side template while building their deploys: seventeen
+use Jinja2 (``apache``, ``elasticsearch``, ``firewall``, ``gitlab``, ``kibana``,
+``kubernetes``, ``logstash``, ``memcached``, ``minio``, ``nginx``, ``ntp``, ``postgresql``,
+``redis``, ``supervisor``, ``systemd``, ``varnish``, ``zabbix_agent``) and ``datadog``
 dumps YAML with PyYAML. As scripts they
 each did a lazy
 ``try: import jinja2`` with an ``except ImportError`` branch printing
