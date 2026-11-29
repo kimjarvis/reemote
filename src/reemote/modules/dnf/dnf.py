@@ -105,6 +105,7 @@ import re
 import shlex
 from collections.abc import AsyncGenerator, Iterable
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
 from typing import IO, Any, NotRequired, TypedDict
 from urllib.parse import urlparse
@@ -1335,6 +1336,50 @@ def _split_version(package: str) -> tuple[str, str | None]:
     return (name, version) if sep else (package, None)
 
 
+# The glob metacharacters a pinned version may carry (``nodejs=16.*``, the
+# wildcard spelling Ansible's ``yum``/``dnf`` modules document). None of them
+# can appear in an RPM version or release -- the format allows only
+# alphanumerics and ``.+_~`` -- so a pin containing one is a pattern, never a
+# literal version to compare (the ``apt.packages`` helpers for issue #41,
+# mirrored here for issue #80).
+_VERSION_GLOB_CHARS = "*?["
+
+
+def _is_version_glob(pin: str) -> bool:
+    """Whether a pinned version is a glob pattern (``16.*``) rather than a
+    literal version.
+
+    Bracket classes count as glob too, so ``16.[0-9]`` is read as the pattern
+    it spells; a literal RPM version contains none of the three characters.
+    """
+    return any(char in pin for char in _VERSION_GLOB_CHARS)
+
+
+def _pin_satisfied_by(pin: str, version: str) -> bool:
+    """Whether one installed ``version`` satisfies a pinned ``pin``.
+
+    A literal pin must appear verbatim (issue #5's exact-match rule); a glob
+    pin is matched with :func:`fnmatch.fnmatchcase`, so ``16.*`` is satisfied
+    by ``16.20.2-1.el9``. Case-sensitive on purpose, so the comparison never
+    inherits the controller's path-case conventions.
+    """
+    if _is_version_glob(pin):
+        return fnmatchcase(version, pin)
+    return version == pin
+
+
+def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
+    """Whether any of a package's installed ``versions`` satisfies a ``pin``.
+
+    The presence test ``dnf.packages`` runs against the per-name version lists
+    of the ``DnfPackages`` fact: an installed version satisfying a wildcard pin
+    makes the request present, which is what lets ``nodejs=16.*`` converge on
+    the second pass instead of reinstalling every run (issue #80, mirroring
+    the ``apt.packages`` fix for #41).
+    """
+    return any(_pin_satisfied_by(pin, version) for version in versions)
+
+
 def _dnf_package_spec(package: str) -> str:
     """Render a ``pkg=version`` pin as dnf's native ``pkg-version`` NEVRA spec.
 
@@ -1343,7 +1388,10 @@ def _dnf_package_spec(package: str) -> str:
     ``pkg=version``); dnf's CLI has no ``=`` form and takes
     ``name-[epoch:]version[-release]`` instead, so the pin is rewritten to a
     dash-joined spec before it reaches the shell. An unpinned name passes
-    through unchanged.
+    through unchanged. A wildcard pin (``nodejs=16.*``) renders as
+    ``nodejs-16.*`` -- dnf's own glob spec -- and the caller shell-quotes the
+    whole spec, so the ``*`` reaches dnf intact and dnf resolves the pattern
+    against its repo metadata (issue #80).
     """
     name, version = _split_version(package)
     return package if version is None else f"{name}-{version}"
@@ -1540,7 +1588,10 @@ async def packages(
         packages (str | list[str] | tuple[str, ...] | None, optional): Packages
             to ensure. Prefer tuples when building requests via ``op()``, since
             ``OperationRequest`` kwargs must stay hashable. Versions can be
-            pinned as ``<pkg>=<version>``. A name that is not itself an
+            pinned as ``<pkg>=<version>``, and the pin may be a wildcard
+            pattern (``nodejs=16.*``, the glob spelling Ansible's ``yum``/``dnf``
+            modules document) -- any installed version matching the pattern
+            satisfies the request. A name that is not itself an
             installed package still counts as present when an installed package
             *provides* it (resolved with ``rpm -q --whatprovides``), so a
             distro's renamed subpackage kept alive as a virtual name -- EPEL9's
@@ -1676,6 +1727,15 @@ async def packages(
             sudo=True,
         )
 
+        # Pin a version range -- a wildcard pin converges on any installed 16.x
+        # (Ansible's ``nodejs-16*`` glob spelling, normalized to the ``=`` form)
+        yield op(
+            dnf.packages,
+            name="Install Node.js 16.x",
+            packages=("nodejs=16.*",),
+            sudo=True,
+        )
+
         # Scope to named repos and exclude a dependency side effect
         #  ->  dnf install ... --disablerepo='*' --enablerepo=pgdg16 --exclude=python-unversioned-command
         yield op(
@@ -1715,7 +1775,11 @@ async def packages(
     # whatever metadata the caller asked for. The ``DnfPackages`` fact reports
     # each name's installed versions, so the comparison is version-aware (the
     # ``apt.packages`` precedent): a pinned ``<pkg>=<version>`` is present
-    # only when that *exact* version is installed, and ``latest`` still only
+    # only when an installed version satisfies the pin -- verbatim for a
+    # literal pin, or by ``fnmatch`` for a wildcard pin such as
+    # ``nodejs=16.*`` (Ansible's ``nodejs-16*`` glob spelling, issue #80), so
+    # "any 16.x" converges instead of reinstalling every run; and ``latest``
+    # still only
     # upgrades unpinned names (every installed, unpinned package is upgraded
     # without checking whether an upgrade actually exists, the same blind
     # behavior as before). ``allow_downgrade`` decides what a version mismatch
@@ -1798,7 +1862,9 @@ async def packages(
             """Whether the names-only ``DnfPackages`` index settles ``package``."""
             name, version = _split_version(package)
             versions = versions_by_name.get(name)
-            return versions is not None and (version is None or version in versions)
+            return versions is not None and (
+                version is None or _pin_satisfied_by_any(version, versions)
+            )
 
         # Virtual-provides fallback (issue #76): ``rpm -qa`` reports real RPM
         # names only, while dnf resolves an install spec against ``Provides:``.
@@ -1827,14 +1893,17 @@ async def packages(
         def is_installed(package: str) -> bool:
             name, version = _split_version(package)
             if name in versions_by_name:
-                return version is None or version in versions_by_name[name]
+                return version is None or _pin_satisfied_by_any(
+                    version, versions_by_name[name]
+                )
             providers = providers_by_capability.get(name, ())
             if version is None:
                 return bool(providers)
             # A pinned virtual spec pins the *capability's* version, which rpm
             # records as the providing package's ``VERSION-RELEASE`` (the
-            # ``RpmPackage`` spelling).
-            return any(entry["version"] == version for entry in providers)
+            # ``RpmPackage`` spelling); a wildcard pin matches it the same
+            # ``fnmatch`` way a real name's version is matched (issue #80).
+            return any(_pin_satisfied_by(version, entry["version"]) for entry in providers)
 
         def removal_specs(package: str) -> tuple[str, ...]:
             """The names to hand ``dnf remove`` for a settled package.
@@ -1851,7 +1920,7 @@ async def packages(
             return tuple(
                 f"{entry['name']}={version}" if version is not None else entry["name"]
                 for entry in providers_by_capability.get(name, ())
-                if version is None or entry["version"] == version
+                if version is None or _pin_satisfied_by(version, entry["version"])
             )
 
         if present:

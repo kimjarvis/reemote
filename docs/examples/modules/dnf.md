@@ -33,9 +33,12 @@ The starting point for everything below: a single flat deploy generator
 installing httpd and removing the welcome configuration the package drops,
 run end to end over SSH in both phases. `dnf.packages` reads the
 [`DnfPackages`][reemote.modules.dnf.dnf.DnfPackages] fact for the installed
-versions, so a `<pkg>=<version>` pin counts as present only when that exact
-version is installed (the [`apt.packages`][reemote.modules.apt.apt.packages]
-precedent, not a name-only match) — `present=True` installs only what is
+versions, so a `<pkg>=<version>` pin counts as present when an installed
+version satisfies it — verbatim for a literal pin, or by `fnmatch` for a
+wildcard pin such as `nodejs=16.*` (Ansible's `nodejs-16*` glob spelling,
+issue #80 mirroring the [`apt.packages`][reemote.modules.apt.apt.packages]
+fix for #41; never a name-only match) —
+`present=True` installs only what is
 missing or mismatched, `latest=True` additionally upgrades installed unpinned
 names, and `present=False` removes only what is installed. `allow_downgrade=True`
 renders `dnf downgrade --allowerasing` for a pinned package whose name is

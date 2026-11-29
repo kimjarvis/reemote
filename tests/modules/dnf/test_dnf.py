@@ -80,7 +80,10 @@ from reemote.modules.dnf.dnf import (
     RpmInstallCommand,
     RpmPackage,
     RpmProvides,
+    _is_version_glob,
     _key_spool_path,
+    _pin_satisfied_by,
+    _pin_satisfied_by_any,
     _repo_spool_path,
 )
 from reemote.modules.files.files import FileCommand, FileLink, LinkCommand
@@ -2594,6 +2597,211 @@ async def test_dnf_packages_version_pin_present_requires_an_exact_version_match(
     assert not ctx.changed
     assert ctx.reason == "all packages present"
     assert commands == []
+
+
+async def test_dnf_packages_glob_pin_matches_an_installed_version():
+    """Issue #80: ``nodejs=16.*`` is satisfied by an installed
+    ``16.20.2-1.el9`` -- the gate compares a wildcard pin with ``fnmatch``,
+    so the request converges instead of reinstalling every run."""
+    host = SimulatedHost(name="h", packages={"nodejs": ["16.20.2-1.el9"]})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in dnf.packages(ctx, packages=("nodejs=16.*",), sudo=True)
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_dnf_packages_glob_pin_installs_when_no_version_matches():
+    """The same request on a host at another major line -- or with nothing
+    installed at all -- is a change, and the pin reaches dnf as its native
+    glob spec: quoted, so the remote shell cannot expand the ``*`` and dnf
+    resolves the pattern against its repo metadata."""
+    host = SimulatedHost(name="h", packages={"nodejs": ["18.20.4-1.el9"]})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in dnf.packages(ctx, packages=("nodejs=16.*",))]
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to install"
+    assert commands == [DnfInstallCommand(packages=("nodejs=16.*",))]
+    assert commands[0].shell() == "dnf install -y 'nodejs-16.*'"
+
+    absent = SimulatedHost(name="h")
+    ctx2 = OpContext(host=absent, facts=FactCache(absent, phase="prepare"))
+    commands2 = [c async for c in dnf.packages(ctx2, packages=("nodejs=16.*",))]
+    assert ctx2.changed
+    assert commands2 == [DnfInstallCommand(packages=("nodejs=16.*",))]
+
+
+async def test_dnf_packages_literal_pin_stays_exact():
+    """Issue #80 leaves the exact-match path untouched: a partial version with
+    no glob metacharacter is still a literal pin, so ``nodejs=16`` does not
+    match the installed ``16.20.2-1.el9`` and installs."""
+    host = SimulatedHost(name="h", packages={"nodejs": ["16.20.2-1.el9"]})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in dnf.packages(ctx, packages=("nodejs=16",))]
+    assert ctx.changed
+    assert commands == [DnfInstallCommand(packages=("nodejs=16",))]
+
+
+def test_dnf_version_glob_pin_helpers():
+    """The pure comparison behind the gate: only ``*``, ``?`` and ``[`` mark a
+    pattern (none can occur in an RPM version or release -- an epoch colon
+    does not either), the match is a case-sensitive ``fnmatch`` of the whole
+    string, and a pattern is tested against every installed version."""
+    assert _is_version_glob("16.*")
+    assert _is_version_glob("16.20.?")
+    assert _is_version_glob("16.[0-9]")
+    assert not _is_version_glob("16.20.2-1.el9")
+    assert not _is_version_glob("2:9.1-1.el9")
+    assert _pin_satisfied_by("16.*", "16.20.2-1.el9")
+    assert not _pin_satisfied_by("16.*", "18.20.4-1.el9")
+    assert _pin_satisfied_by("16.20.?", "16.20.2")
+    assert _pin_satisfied_by("16.[0-9].0", "16.2.0")
+    # A literal pin is plain equality, never a prefix match.
+    assert _pin_satisfied_by("16.20.2", "16.20.2")
+    assert not _pin_satisfied_by("16.20", "16.20.2")
+    assert _pin_satisfied_by_any("16.*", ["15.14.0", "16.20.2"])
+    assert not _pin_satisfied_by_any("16.*", ["15.14.0", "18.20.4"])
+    assert not _pin_satisfied_by_any("16.*", [])
+
+
+async def test_dnf_packages_removal_matches_a_glob_pin():
+    """The removal gate shares the pin comparison, so ``nodejs=16.*`` removes a
+    host that has a matching 16.x installed -- passing the pattern through
+    verbatim, exactly as a literal pin does -- and leaves a host that only
+    has another line alone."""
+    host = SimulatedHost(name="h", packages={"nodejs": ["16.20.2-1.el9"]})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in dnf.packages(ctx, packages=("nodejs=16.*",), present=False)
+    ]
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to remove"
+    assert commands == [DnfRemoveCommand(packages=("nodejs=16.*",))]
+    assert commands[0].shell() == "dnf remove -y 'nodejs-16.*'"
+
+    other = SimulatedHost(name="h", packages={"nodejs": ["18.20.4-1.el9"]})
+    ctx2 = OpContext(host=other, facts=FactCache(other, phase="prepare"))
+    commands2 = [
+        c
+        async for c in dnf.packages(ctx2, packages=("nodejs=16.*",), present=False)
+    ]
+    assert not ctx2.changed
+    assert ctx2.reason == "no packages to remove"
+    assert commands2 == []
+
+
+async def test_dnf_packages_latest_skips_a_glob_pinned_name():
+    """A wildcard pin still declares a version, so the name is *pinned* and
+    never joins the ``latest`` upgrade set -- even though the presence gate
+    now matches its installed 16.x and reports the request present."""
+    host = SimulatedHost(name="h", packages={"nodejs": ["16.19.0-1.el9"]})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in dnf.packages(ctx, packages=("nodejs=16.*",), latest=True)
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_dnf_packages_allow_downgrade_routes_a_glob_mismatch_to_downgrade():
+    """A wildcard pin whose name is installed at a *non-matching* version is a
+    mismatch like any other: ``allow_downgrade=True`` sends it to
+    ``DnfDowngradeCommand``, rendering dnf's own glob spec."""
+    host = SimulatedHost(name="h", packages={"nodejs": ["18.20.4-1.el9"]})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in dnf.packages(
+            ctx, packages=("nodejs=16.*",), allow_downgrade=True
+        )
+    ]
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to downgrade"
+    assert commands == [DnfDowngradeCommand(packages=("nodejs=16.*",))]
+    assert commands[0].shell() == "dnf downgrade -y --allowerasing 'nodejs-16.*'"
+
+
+async def test_dnf_install_seam_glob_pin_resolves_a_matching_version():
+    """Issue #80's seam: a wildcard install records a matching already-recorded
+    version of the name when one exists (what real dnf resolves the glob to)
+    and the pattern itself otherwise -- which satisfies its own pin on the
+    next pass."""
+    host = SimulatedHost(name="h", packages={"nodejs": ["16.20.2-1.el9"]})
+    await send_command(host, DnfInstallCommand(packages=("nodejs=16.*",)))
+    assert host.packages == {"nodejs": ["16.20.2-1.el9"]}
+
+    await send_command(host, DnfInstallCommand(packages=("nodejs=18.*",)))
+    assert host.packages == {"nodejs": ["18.*"]}
+
+
+async def test_dnf_remove_seam_glob_pin_drops_matching_versions():
+    """A wildcard removal drops every version the pattern matches -- the same
+    ``_pin_satisfied_by`` comparison the operation's presence gate makes --
+    and leaves the rest of the name's versions installed."""
+    host = SimulatedHost(
+        name="h", packages={"nodejs": ["16.19.0", "16.20.2", "18.19.0"]}
+    )
+    await send_command(host, DnfRemoveCommand(packages=("nodejs=16.*",)))
+    assert host.packages == {"nodejs": ["18.19.0"]}
+    await send_command(host, DnfRemoveCommand(packages=("nodejs=18.*",)))
+    assert host.packages == {}
+
+
+async def test_dnf_packages_glob_pin_end_to_end_converges():
+    """Issue #80's acceptance, end to end: a wildcard pin on a host already at
+    a matching 16.x is a no-op from the first pass, and on a host at another
+    line the install lands once and the second run converges -- a pinned
+    ``nodejs=16.*`` request (geerlingguy.nodejs's ``nodejs-16*`` glob) neither
+    churns nor re-fires its handler."""
+
+    def glob_deploy(host):
+        yield op(
+            dnf.packages,
+            name="Install any Node 16.x",
+            packages=("nodejs=16.*",),
+            sudo=True,
+        )
+
+    satisfied = SimulatedHost(name="h", packages={"nodejs": ["16.20.2-1.el9"]})
+    _plans, report, _hosts = await run(
+        [{"host": "h", "family": "RedHat", "connection": {}}],
+        glob_deploy,
+        host_factory=lambda entry: satisfied,
+    )
+    (entry,) = report.log
+    assert not entry.changed
+    assert entry.reason == "all packages present"
+    assert entry.commands == ()
+
+    other = SimulatedHost(name="h", packages={"nodejs": ["18.20.4-1.el9"]})
+
+    def factory(entry):
+        return other
+
+    _plans2, report2, _hosts2 = await run(
+        [{"host": "h", "family": "RedHat", "connection": {}}],
+        glob_deploy,
+        host_factory=factory,
+    )
+    (entry2,) = report2.log
+    assert entry2.changed
+    assert entry2.commands == (DnfInstallCommand(packages=("nodejs=16.*",)),)
+    log = format_log(report2)
+    assert "sudo dnf install -y 'nodejs-16.*'" in log
+
+    _plans3, report3, _hosts3 = await run(
+        [{"host": "h", "family": "RedHat", "connection": {}}],
+        glob_deploy,
+        host_factory=factory,
+    )
+    (entry3,) = report3.log
+    assert not entry3.changed
+    assert entry3.reason == "all packages present"
+    assert entry3.commands == ()
 
 
 async def test_dnf_packages_version_pin_mismatch_is_not_present_without_downgrade():

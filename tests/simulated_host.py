@@ -283,6 +283,8 @@ from reemote.modules.dnf.dnf import (
     RpmPackageInfo,
     RpmProvide,
 )
+from reemote.modules.dnf.dnf import _is_version_glob as _is_dnf_version_glob
+from reemote.modules.dnf.dnf import _pin_satisfied_by as _dnf_pin_satisfied_by
 from reemote.modules.files.files import (
     ChattrCommand,
     ChmodCommand,
@@ -3535,18 +3537,36 @@ class SimulatedHost(Host):
             "size": len(data),
         }
 
+    def _resolve_dnf_pin(self, name: str, version: str) -> str:
+        """The version a pinned dnf install/downgrade records for ``name``.
+
+        A literal pin is stored verbatim. A *wildcard* pin (``16.*``, issue
+        #80) names no concrete version, so it resolves from the state the
+        simulation does hold: a recorded version of the name the pattern
+        matches (what real dnf resolves the glob to), otherwise the pattern
+        verbatim -- which satisfies its own pin on the next pass, the
+        convergence a real resolved ``16.20.2-1.el9`` gives.
+        """
+        if not _is_dnf_version_glob(version):
+            return version
+        for found in self.packages.get(name) or []:
+            if _dnf_pin_satisfied_by(version, found):
+                return found
+        return version
+
     def install_packages(self, packages: tuple[str, ...]) -> None:
         for package in packages:
             # A version pin (``pkg=version``) records exactly that version in
             # the name -> versions store, overwriting whatever was there
             # before (the ``install_apt_packages`` precedent), so a pinned
             # install converges even when the name was already present at a
-            # different version; an unpinned name carries no repository
-            # metadata to resolve a version from, so it gets the [""]
-            # placeholder and never overwrites an existing entry.
+            # different version; a *wildcard* pin resolves through
+            # ``_resolve_dnf_pin`` (issue #80); an unpinned name carries no
+            # repository metadata to resolve a version from, so it gets the
+            # [""] placeholder and never overwrites an existing entry.
             name, sep, version = package.rpartition("=")
             if sep:
-                self.packages[name] = [version]
+                self.packages[name] = [self._resolve_dnf_pin(name, version)]
             else:
                 name = package
                 self.packages.setdefault(name, [""])
@@ -3582,13 +3602,16 @@ class SimulatedHost(Host):
         ``dnf.packages(allow_downgrade=True)``'s mutation for a pinned
         ``<pkg>=<version>`` whose name is already installed at a different
         version. Always overwrites the name's versions with exactly the
-        requested one and re-applies the same package side effects (dropped
+        requested one (a wildcard pin resolved through ``_resolve_dnf_pin``,
+        issue #80) and re-applies the same package side effects (dropped
         links/files) as ``install_packages``, keyed on the bare name.
         """
         for package in packages:
             name, sep, version = package.rpartition("=")
             if not sep:
                 name, version = package, ""
+            else:
+                version = self._resolve_dnf_pin(name, version)
             self.packages[name] = [version]
             for src, target in self.installs_links.get(name, {}).items():
                 self.links[src] = target
@@ -3609,12 +3632,28 @@ class SimulatedHost(Host):
 
     def remove_packages(self, packages: tuple[str, ...]) -> None:
         for package in packages:
-            name = package.rpartition("=")[0] or package
-            self.packages.pop(name, None)
+            name, sep, version = package.rpartition("=")
+            if not sep:
+                self.packages.pop(package, None)
+            else:
+                # A pinned removal drops only the versions the pin satisfies --
+                # verbatim for a literal pin, every match for a wildcard pin
+                # (issue #80), the same ``_pin_satisfied_by`` comparison the
+                # operation's presence gate makes -- and pops the name once no
+                # versions remain, so a removal the gate promised always lands.
+                versions = self.packages.get(name)
+                if versions is not None:
+                    versions[:] = [
+                        found
+                        for found in versions
+                        if not _dnf_pin_satisfied_by(version, found)
+                    ]
+                    if not versions:
+                        self.packages.pop(name, None)
             # A package installed from a ``.rpm`` (``dnf.rpm`` ``present=False``
             # reuses DnfRemoveCommand) must also leave ``rpm_packages``, or
             # ``RpmPackage`` would still report it installed.
-            self.rpm_packages.pop(name, None)
+            self.rpm_packages.pop(name if sep else package, None)
 
     def install_rpm(self, src: str) -> None:
         """Record a simulated ``rpm -i``: mark the file's package installed.

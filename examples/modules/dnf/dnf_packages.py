@@ -34,8 +34,10 @@ the default welcome configuration the package drops in
 file over SSH and removes it.
 
 ``dnf.packages`` reads the installed versions through the ``DnfPackages``
-fact, so a name pinned as ``<pkg>=<version>`` counts as present only when
-that *exact* version is installed (the ``apt.packages`` precedent, not a
+fact, so a name pinned as ``<pkg>=<version>`` counts as present when an
+installed version satisfies the pin -- verbatim for a literal pin, or by
+``fnmatch`` for a wildcard pin such as ``nodejs=16.*`` (Ansible's
+``nodejs-16*`` glob spelling, issue #80 mirroring apt's #41; never a
 name-only match). ``allow_downgrade=True`` would render ``dnf downgrade
 --allowerasing`` for a pinned package whose name is already installed at a
 different version -- dnf's dedicated verb for crossing that boundary, since
