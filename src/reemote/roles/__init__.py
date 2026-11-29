@@ -83,6 +83,7 @@ from .nodejs import NodejsVars, NpmGlobalPackage, nodejs
 from .ntp import NtpVars, ntp
 from .php import PhpOutputs, PhpVars, php
 from .php_mysql import PhpMySqlVars, php_mysql
+from .php_redis import PhpRedisVars, php_redis
 from .php_versions import PhpVersionsOutputs, PhpVersionsVars, php_versions
 from .php_xdebug import PhpXdebugVars, php_xdebug
 from .pip import PipPackage, PipVars, pip
@@ -152,6 +153,7 @@ __all__: list[str] = [
     "NtpVars",
     "PhpMySqlVars",
     "PhpOutputs",
+    "PhpRedisVars",
     "PhpVars",
     "PhpVersionsOutputs",
     "PhpVersionsVars",
@@ -206,6 +208,7 @@ __all__: list[str] = [
     "ntp",
     "php",
     "php_mysql",
+    "php_redis",
     "php_versions",
     "php_xdebug",
     "pip",
