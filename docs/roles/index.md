@@ -654,6 +654,19 @@ role: one barrier, one request wave, no checkpoint.
   is upstream's, not a porting artefact. Upstream's RedHat `inet_protocols:
   ipv4` was a CI `set_fact` rather than a role default (D8), and Alpine appears
   nowhere in the role, so the guard drops it.
+- **[packer](packer.md)** — the `unzip` prerequisite with the CI provisioner's
+  cache refresh folded into the same request, then the release zip extracted
+  straight into `bin_path`: the control-side fetch (D4), the unprivileged `/tmp`
+  spool, the elevated `unzip -o`. The two-request twin of `git`: **exactly one
+  wave on every pass** — fresh, converged and dry alike, because nothing between
+  the tasks reads remote state and a dry pass plans the whole wave rather than
+  parking. Convergence lives inside the operations, and the `creates` gate
+  short-circuits *before* the fetch, so a settled host issues no command at all
+  and raising `version` does not upgrade an installed binary (D7); the task's
+  `mode: 0755` is deliberately not carried, because `files.unarchive` renders it
+  as a recursive `chmod` over a shared bin directory (D5). No checkpoint and no
+  handler — Packer is a command you run, not a daemon — and no
+  `reemote[templates]`.
 - **[solr](solr.md)** — the `lsof`/`acl`/`sudo`/`curl` dependencies and the
   family's service-wrapper packages, the release tarball downloaded and
   extracted into the workspace, the upstream `install_solr_service.sh` run, the
@@ -713,6 +726,9 @@ role: one barrier, one request wave, no checkpoint.
   CRB is off, three once it is on, and the enable notifies nothing because an
   action leaves no report record. Like `php_mysql` the role ships **no** handlers
   — the play leaned on `geerlingguy.php` for them — so the two gates and the
+  per-family daemon defaults live inside this role, and it cannot simply
+  `yield from php(v)(host)` because the shipped `php` role is Ubuntu-only while
+  this one's RedHat half must run too.
 - **[php_redis](php_redis.md)** — the family's PhpRedis extension package
   (`php-redis` via apt, `php-pecl-redis5` via dnf) and the dependency role's
   `restart webserver` → `restart php-fpm` handler chain, run from the role's own
