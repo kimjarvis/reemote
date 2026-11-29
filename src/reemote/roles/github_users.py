@@ -68,11 +68,14 @@
 #   every request; reemote has no play-level privilege, and the run-as identity
 #   and its password come from the inventory ``privilege`` section, never from
 #   an operation argument. *Which* tool is asked for is D9.
-# * **D8** Alpine account management runs the shadow tooling
-#   (``useradd``/``usermod``/``userdel``), because reemote has no BusyBox
-#   ``adduser``/``deluser`` backend yet (issue #77). A stock Alpine host needs
-#   the ``shadow`` package installed; upstream's ``user`` module does not, since
-#   Ansible switches to BusyBox's own tools.
+# * **D8** Alpine account management runs BusyBox's own tools, as upstream's
+#   ``user`` module does: :func:`~reemote.modules.server.user` probes for the
+#   ``busybox`` binary through the ``Which`` fact and renders
+#   ``adduser -D``/``deluser`` (issue #77), so a stock Alpine host needs no
+#   ``shadow`` package. Secondary membership lands as the two-argument
+#   ``adduser``/``delgroup`` forms; the change the role never asks for
+#   (``usermod``-style edits, forced removal) raises ``OperationError`` there
+#   rather than being silently dropped.
 # * **D9** the escalation tool defaults **per family**
 #   (:data:`DEFAULT_BECOME_METHODS`: ``sudo`` on Ubuntu and RedHat, ``doas`` on
 #   Alpine) and is overridable with ``become_method`` (``sudo``, ``doas``,

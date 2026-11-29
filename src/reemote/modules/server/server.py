@@ -61,7 +61,8 @@
 # ``SecurityLimitInstallCommand`` spool-and-install pair it yields,
 # ``server.timezone`` plus the ``SetTimezoneCommand`` descriptor it yields,
 # ``server.user`` plus the ``UserAddCommand``/``UserModCommand``/
-# ``UserDelCommand`` descriptors it yields (with the private
+# ``UserDelCommand``/``GroupMemberAddCommand``/``GroupMemberDelCommand``/
+# ``ChPasswdCommand`` descriptors it yields (with the private
 # ``_HomeMkdirCommand``/``_HomeChownCommand`` home-directory pair),
 # ``server.user_authorized_keys`` plus the ``AuthorizedKeysUploadCommand``/
 # ``AuthorizedKeysInstallCommand`` spool-and-install pair it yields (with
@@ -72,6 +73,10 @@
 # ``server.wait_service`` plus the ``WaitForFactCommand`` descriptor it yields.
 # ``server.group`` mirrors the baseline's ``server.group`` for ``group``,
 # ``present``, ``system`` and ``gid``: it yields ``groupadd``/``groupdel``.
+# A BusyBox host (detected once through the ``Which`` fact, overridable
+# with ``busybox=``) renders ``addgroup``/``delgroup`` instead (issue #77);
+# a drifted ``gid`` raises ``OperationError`` there, BusyBox having no
+# ``groupmod``.
 # ``server.hostname`` mirrors the baseline's ``server.hostname`` for the hostname
 # itself: the ``Which`` fact picks ``hostnamectl set-hostname`` when
 # ``hostnamectl`` is available and the bare ``hostname`` command otherwise;
@@ -122,7 +127,12 @@
 # ``create_home``, ``system``, ``uid``, ``comment``, ``unique`` and
 # ``password``: the requested state is compared against the ``Users`` fact
 # and one ``useradd``/``usermod``/``userdel`` is yielded only where they
-# differ; the
+# differ; a BusyBox host (the same ``Which``-fact detection and
+# ``busybox=`` override as ``server.group``) renders ``adduser -D`` and
+# ``deluser`` instead, pipes encrypted hashes through ``chpasswd -e`` and
+# reconciles secondary membership with the two-argument
+# ``adduser``/``delgroup`` forms, raising ``OperationError`` for the
+# changes BusyBox cannot express (issue #77); the
 # ``ensure_home`` branch reads a private ``_HomeDirectory`` stand-in for
 # ``files.Directory`` and yields the ``mkdir -p``/``chown`` pair. The baseline's
 # ``public_keys``/``delete_keys`` branch and its ``Which``
@@ -4114,18 +4124,45 @@ class Which:
 # --- Operations --------------------------------------------------------------
 
 
+async def _busybox_backend(ctx: OpContext, busybox: bool | None) -> bool:
+    """Decide which account tooling ``server.group``/``server.user`` render.
+
+    An explicit ``busybox`` argument from the caller always wins; ``None``
+    falls back to one ``Which`` fact lookup for the ``busybox`` binary --
+    the same dispatch precedent as ``Processes`` and ``Port`` (issue #77).
+    The operations call this only on branches that actually change
+    something, so a converged host never pays for the probe.
+    """
+    if busybox is not None:
+        return busybox
+    return bool(await ctx.facts.get(Which, "busybox"))
+
+
 @dataclass(frozen=True)
 class GroupAddCommand(Command):
-    """One ``groupadd`` invocation.
+    """One ``groupadd`` (or BusyBox ``addgroup``) invocation.
 
-    ``system`` renders ``-r`` and ``gid`` renders ``--gid``.
+    ``system`` renders ``-r`` and ``gid`` renders ``--gid``. With
+    ``busybox=True`` the same fields render the BusyBox applet instead:
+    ``-S`` for a system group and ``-g`` for the gid, before the group
+    name (issue #77).
     """
 
     group: str
     system: bool = False
     gid: int | str | None = None
+    busybox: bool = False
 
     def shell(self) -> str:
+        if self.busybox:
+            parts = ["addgroup"]
+            if self.system:
+                parts.append("-S")
+            # The same truthiness skip: a gid of 0 is not rendered.
+            if self.gid:
+                parts.extend(["-g", shlex.quote(str(self.gid))])
+            parts.append(shlex.quote(self.group))
+            return " ".join(parts)
         parts = ["groupadd"]
         if self.system:
             parts.append("-r")
@@ -4138,11 +4175,18 @@ class GroupAddCommand(Command):
 
 @dataclass(frozen=True)
 class GroupDelCommand(Command):
-    """One ``groupdel`` invocation."""
+    """One ``groupdel`` (or BusyBox ``delgroup``) invocation.
+
+    ``busybox=True`` renders the BusyBox applet name over the same single
+    group argument (issue #77).
+    """
 
     group: str
+    busybox: bool = False
 
     def shell(self) -> str:
+        if self.busybox:
+            return f"delgroup {shlex.quote(self.group)}"
         return f"groupdel {shlex.quote(self.group)}"
 
 
@@ -4168,6 +4212,7 @@ async def group(
     present: bool = True,
     system: bool = False,
     gid: int | str | None = None,
+    busybox: bool | None = None,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Add/remove/reconcile a system group.
@@ -4186,6 +4231,13 @@ async def group(
             a different one; a group whose current gid is unknown (a fact read
             predating the gid dimension, or a malformed ``/etc/group`` row)
             is left alone rather than guessed at. Defaults to None.
+        busybox (bool | None, optional): Force the BusyBox
+            (``addgroup``/``delgroup``) or shadow (``groupadd``/
+            ``groupdel``) command backend; ``None`` (the default) probes
+            once with the ``Which`` fact for the ``busybox`` binary and
+            only when there is a change to make. BusyBox has no
+            ``groupmod``, so reconciling a drifted ``gid`` there raises
+            ``OperationError``. Defaults to None.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -4194,7 +4246,7 @@ async def group(
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandNotFoundError, HostConnectionError, OperationError
     ```
 
     Examples:
@@ -4225,6 +4277,17 @@ async def group(
             name="Pin the developers gid",
             group="developers",
             gid=10000,
+            sudo=True,
+        )
+
+        # On a BusyBox (e.g. Alpine) host the backend is probed
+        # automatically and renders addgroup/delgroup; the explicit
+        # argument pins it without the probe
+        yield op(
+            server.group,
+            name="Ensure the developers group (BusyBox)",
+            group="developers",
+            busybox=True,
             sudo=True,
         )
 
@@ -4268,11 +4331,18 @@ async def group(
     if not present and is_present:
         ctx.changed = True
         ctx.reason = f"group {group} present, will remove"
-        yield GroupDelCommand(group=group)
+        yield GroupDelCommand(
+            group=group, busybox=await _busybox_backend(ctx, busybox)
+        )
     elif present and not is_present:
         ctx.changed = True
         ctx.reason = f"group {group} absent, will create"
-        yield GroupAddCommand(group=group, system=system, gid=gid)
+        yield GroupAddCommand(
+            group=group,
+            system=system,
+            gid=gid,
+            busybox=await _busybox_backend(ctx, busybox),
+        )
     elif present and is_present and gid:
         # Ansible-parity gid reconciliation: compare the requested id against
         # the present group's own id, as reported by the ``GroupDetails``
@@ -4292,6 +4362,13 @@ async def group(
             and current_gid is not None
             and current_gid != requested_gid
         ):
+            if await _busybox_backend(ctx, busybox):
+                # BusyBox has no groupmod: name the gap rather than
+                # silently dropping the reconciliation (issue #77).
+                raise OperationError(
+                    f"group {group} gid {current_gid} differs from "
+                    f"requested {gid} but BusyBox has no groupmod"
+                )
             ctx.changed = True
             ctx.reason = (
                 f"group {group} gid {current_gid} differs from requested {gid}, will modify"
@@ -4443,7 +4520,14 @@ class UserAddCommand(Command):
     system account, ``--uid`` for the uid, ``-c`` comment, ``-o`` for a
     non-unique uid, then ``-m``/``-M`` for ``create_home`` and ``-p`` for the
     encrypted password. Falsy ``uid`` renders nothing (the baseline's
-    ``if uid:`` truthiness check).
+    ``if uid:`` truthiness check). With ``busybox=True`` the same fields
+    render the BusyBox ``adduser`` applet in Ansible's argument order:
+    ``-D`` (no password), ``-u``, ``-G`` group, ``-g`` GECOS comment,
+    ``-h`` home, ``-s`` shell, ``-S`` system, then ``-H`` when the home
+    must *not* be created. Secondary ``groups`` and a ``password`` never
+    ride the BusyBox creation -- the operation emits separate
+    ``adduser USER GROUP`` and ``chpasswd`` descriptors for them
+    (issue #77).
     """
 
     user: str
@@ -4457,8 +4541,26 @@ class UserAddCommand(Command):
     unique: bool = True
     create_home: bool = False
     password: str | None = None
+    busybox: bool = False
 
     def shell(self) -> str:
+        if self.busybox:
+            bb_args: list[str] = ["-D"]
+            if self.uid:
+                bb_args.extend(["-u", shlex.quote(str(self.uid))])
+            if self.group:
+                bb_args.extend(["-G", shlex.quote(self.group)])
+            if self.comment:
+                bb_args.extend(["-g", shlex.quote(self.comment)])
+            if self.home:
+                bb_args.extend(["-h", shlex.quote(self.home)])
+            if self.shell_path:
+                bb_args.extend(["-s", shlex.quote(self.shell_path)])
+            if self.system:
+                bb_args.append("-S")
+            if not self.create_home:
+                bb_args.append("-H")
+            return " ".join(["adduser", *bb_args, shlex.quote(self.user)])
         args: list[str] = []
         if self.home:
             args.extend(["-d", shlex.quote(self.home)])
@@ -4543,14 +4645,21 @@ class UserDelCommand(Command):
     mail spool) and ``force`` renders ``-f`` (force removal even while the
     user is logged in); the flags combine into one short-option cluster in
     ``userdel(8)`` order (``-rf``). Both default ``False``, and with neither
-    set the rendering is a byte-identical bare ``userdel <user>``.
+    set the rendering is a byte-identical bare ``userdel <user>``. With
+    ``busybox=True`` the removal renders BusyBox ``deluser``:
+    ``remove_home`` becomes ``--remove-home`` and ``force`` is never set
+    (the applet has no ``-f``; the operation raises instead, issue #77).
     """
 
     user: str
     remove_home: bool = False
     force: bool = False
+    busybox: bool = False
 
     def shell(self) -> str:
+        if self.busybox:
+            options = " --remove-home" if self.remove_home else ""
+            return f"deluser{options} {shlex.quote(self.user)}"
         flags = "".join(
             letter
             for letter, enabled in (("r", self.remove_home), ("f", self.force))
@@ -4558,6 +4667,58 @@ class UserDelCommand(Command):
         )
         options = f" -{flags}" if flags else ""
         return f"userdel{options} {shlex.quote(self.user)}"
+
+
+@dataclass(frozen=True)
+class GroupMemberAddCommand(Command):
+    """One BusyBox ``adduser <user> <group>`` membership invocation.
+
+    BusyBox has no ``usermod -G``: adding a user to a secondary group is
+    the two-argument ``adduser`` form, exactly as Ansible's BusyBox
+    backend does it (issue #77).
+    """
+
+    user: str
+    group: str
+
+    def shell(self) -> str:
+        return f"adduser {shlex.quote(self.user)} {shlex.quote(self.group)}"
+
+
+@dataclass(frozen=True)
+class GroupMemberDelCommand(Command):
+    """One BusyBox ``delgroup <user> <group>`` membership invocation.
+
+    The two-argument ``delgroup`` form removes one user from one group
+    without deleting the group itself (issue #77).
+    """
+
+    user: str
+    group: str
+
+    def shell(self) -> str:
+        return f"delgroup {shlex.quote(self.user)} {shlex.quote(self.group)}"
+
+
+@dataclass(frozen=True)
+class ChPasswdCommand(Command):
+    """One BusyBox ``chpasswd -e`` invocation, fed through stdin.
+
+    BusyBox ``adduser``/``deluser`` carry no password-hash option (no
+    ``useradd -p`` equivalent), so the *encrypted* hash is piped to
+    ``chpasswd -e`` -- wrapped in ``sh -c`` so the request's elevation
+    covers the whole pipeline rather than just the ``echo``
+    (issue #77).
+    """
+
+    user: str
+    password: str
+
+    def shell(self) -> str:
+        inner = (
+            f"echo {shlex.quote(f'{self.user}:{self.password}')} | chpasswd -e"
+        )
+        return f"sh -c {shlex.quote(inner)}"
 
 
 async def user(
@@ -4578,6 +4739,7 @@ async def user(
     comment: str | None = None,
     unique: bool = True,
     password: str | None = None,
+    busybox: bool | None = None,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Add, update, or remove a system user.
@@ -4632,6 +4794,17 @@ async def user(
             a duplicate UID (``False`` renders ``-o``). Defaults to True.
         password (str | None, optional): The *encrypted* password hash to
             set. Defaults to None.
+        busybox (bool | None, optional): Force the BusyBox (``adduser``/
+            ``deluser``/``delgroup``/``chpasswd``) or shadow (``useradd``/
+            ``usermod``/``userdel``) command backend; ``None`` (the
+            default) probes once with the ``Which`` fact for the
+            ``busybox`` binary and only when there is a change to make.
+            BusyBox cannot express every shadow option: forcing a
+            removal (``force``), pinning a non-unique ``uid``
+            (``unique=False``) and changing ``home``/``shell``/``group``/
+            ``comment`` on a present user each raise ``OperationError``
+            there; secondary groups and the password hash are covered
+            with their own commands. Defaults to None.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -4700,6 +4873,22 @@ async def user(
             force=True,
             sudo=True,
         )
+
+        # On a BusyBox (e.g. Alpine) host the backend is probed
+        # automatically: this renders ``adduser -D``, one
+        # ``adduser deploy GROUP`` membership command and a piped
+        # ``chpasswd -e``; the explicit argument pins the backend without
+        # the probe
+        yield op(
+            server.user,
+            name="Ensure deploy user (BusyBox)",
+            user="deploy",
+            shell="/bin/sh",
+            groups=("wheel",),
+            password="$6$abcdefghijklmnop",
+            busybox=True,
+            sudo=True,
+        )
         ```
 
         Examples can be found in ``examples/modules/server/server_op_user.py``.
@@ -4730,7 +4919,9 @@ async def user(
     # The baseline's plan-time ``Which`` guards ("useradd is not installed", with
     # the Alpine shadow-package note) are deliberately dropped too: a missing
     # binary surfaces at apply as ``CommandNotFoundError`` (exit 127), the
-    # convention every other reemote operation follows. ``**kwargs``
+    # convention every other reemote operation follows. The BusyBox backend
+    # dispatch (issue #77) is a different use of ``Which``: it probes for the
+    # ``busybox`` binary itself, never for the shadow tools. ``**kwargs``
     # absorbs any further global arguments (``op()`` already strips
     # ``name``/``sudo``/``su``).
     # ``groups``/``comment`` distinguish "unset" (``None``, leave alone) from
@@ -4756,9 +4947,22 @@ async def user(
     # bare deletion never touches the home directory or keys.
     if not present:
         if existing_user:
+            busybox_backend = await _busybox_backend(ctx, busybox)
+            if busybox_backend and force:
+                # BusyBox deluser has no -f: name the gap instead of
+                # silently dropping the force (issue #77).
+                raise OperationError(
+                    f"cannot force removal of user {user}: "
+                    "BusyBox deluser has no -f"
+                )
             ctx.changed = True
             reasons.append(f"user {user} present, will remove")
-            yield UserDelCommand(user=user, remove_home=remove_home, force=force)
+            yield UserDelCommand(
+                user=user,
+                remove_home=remove_home,
+                force=force,
+                busybox=busybox_backend,
+            )
         else:
             reasons.append(f"user {user} already absent")
         ctx.reason = "; ".join(reasons)
@@ -4769,21 +4973,54 @@ async def user(
         # exists: tell useradd to use it rather than failing (the baseline).
         if not group and user in existing_groups:
             group = user
+        busybox_backend = await _busybox_backend(ctx, busybox)
+        if busybox_backend and not unique:
+            # BusyBox adduser has no -o: a duplicate-uid request cannot
+            # be expressed (issue #77).
+            raise OperationError(
+                f"cannot create user {user} with a non-unique uid: "
+                "BusyBox adduser has no -o"
+            )
         ctx.changed = True
         reasons.append(f"user {user} absent, will create")
-        yield UserAddCommand(
-            user=user,
-            home=home,
-            shell_path=shell,
-            group=group,
-            groups=requested_groups if requested_groups is not None else (),
-            system=system,
-            uid=uid,
-            comment=comment,
-            unique=unique,
-            create_home=create_home,
-            password=password,
-        )
+        if busybox_backend:
+            # BusyBox adduser accepts neither a password hash nor secondary
+            # groups at creation: emit the bare ``adduser -D`` line, then
+            # pipe the hash through ``chpasswd -e`` and add each
+            # secondary membership with the two-argument ``adduser``
+            # form (the sequence Ansible's BusyBox backend uses).
+            yield UserAddCommand(
+                user=user,
+                home=home,
+                shell_path=shell,
+                group=group,
+                groups=(),
+                system=system,
+                uid=uid,
+                comment=comment,
+                unique=unique,
+                create_home=create_home,
+                password=None,
+                busybox=True,
+            )
+            if password:
+                yield ChPasswdCommand(user=user, password=password)
+            for secondary in requested_groups or ():
+                yield GroupMemberAddCommand(user=user, group=secondary)
+        else:
+            yield UserAddCommand(
+                user=user,
+                home=home,
+                shell_path=shell,
+                group=group,
+                groups=requested_groups if requested_groups is not None else (),
+                system=system,
+                uid=uid,
+                comment=comment,
+                unique=unique,
+                create_home=create_home,
+                password=password,
+            )
     else:
         # Update: each requested field is compared against the fact and only
         # the differing ones ride the usermod (the baseline's mod_args).
@@ -4828,10 +5065,45 @@ async def user(
         )
         if not (other_changes or password_changed):
             reasons.append(f"user {user} already as requested")
+            busybox_backend = False
         else:
+            busybox_backend = await _busybox_backend(ctx, busybox)
+            if busybox_backend and (
+                mod_home or mod_shell or mod_group or mod_comment is not None
+            ):
+                # BusyBox has no usermod: the field changes above cannot
+                # be rendered there (Ansible rewrites /etc/passwd by hand,
+                # which reemote does not do). Membership and password
+                # changes alone stay expressible, so only requests that
+                # actually carry a dropped field raise (issue #77).
+                raise OperationError(
+                    f"cannot update user {user}: BusyBox has no usermod, "
+                    "home/shell/group/comment changes are unsupported"
+                )
             ctx.changed = True
             reasons.append(f"user {user} differs, will update")
-            if other_changes or mod_password:
+            if busybox_backend:
+                # Secondary membership replaces ``usermod -G``: the
+                # missing groups through the two-argument ``adduser``
+                # form, the extra ones (never under ``append``) through
+                # the two-argument ``delgroup`` form, and a changed
+                # password is piped through ``chpasswd -e``.
+                if requested_groups is not None:
+                    for secondary in requested_groups:
+                        if secondary not in current_groups:
+                            yield GroupMemberAddCommand(
+                                user=user, group=secondary
+                            )
+                    if not append:
+                        wanted = set(requested_groups)
+                        for stale in current_groups:
+                            if stale not in wanted:
+                                yield GroupMemberDelCommand(
+                                    user=user, group=stale
+                                )
+                if mod_password:
+                    yield ChPasswdCommand(user=user, password=mod_password)
+            elif other_changes or mod_password:
                 yield UserModCommand(
                     user=user,
                     home=mod_home,

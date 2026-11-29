@@ -570,6 +570,7 @@ from reemote.modules.server.server import (
     AuthorizedKeys,
     AuthorizedKeysInstallCommand,
     AuthorizedKeysUploadCommand,
+    ChPasswdCommand,
     EtcHostsInstallCommand,
     EtcHostsUploadCommand,
     FstabInstallCommand,
@@ -577,6 +578,8 @@ from reemote.modules.server.server import (
     GroupAddCommand,
     GroupDelCommand,
     GroupEntry,
+    GroupMemberAddCommand,
+    GroupMemberDelCommand,
     GroupModCommand,
     HttpEndpoint,
     HttpEndpointInfo,
@@ -2809,6 +2812,12 @@ class SimulatedHost(Host):
                 self.modify_user(cmd)
             case UserDelCommand(user=name, remove_home=remove_home):
                 self.remove_user(name, remove_home=remove_home)
+            case GroupMemberAddCommand(user=name, group=group_name):
+                self.add_user_to_group(name, group_name)
+            case GroupMemberDelCommand(user=name, group=group_name):
+                self.remove_user_from_group(name, group_name)
+            case ChPasswdCommand(user=name, password=hashed):
+                self.set_user_password(name, hashed)
             case SetHostnameCommand(hostname=name):
                 self.set_hostname(name)
             case SetTimezoneCommand(timezone=timezone):
@@ -4611,6 +4620,61 @@ class SimulatedHost(Host):
             self.remove_tree(home)
             self._purge_subtree(home)
             self.remove_tree(f"/var/spool/mail/{name}")
+
+    def add_user_to_group(self, name: str, group_name: str) -> None:
+        """Record a simulated BusyBox ``adduser <user> <group>`` membership.
+
+        The two-argument form adds the user to the group's member list
+        (issue #77), so both stores the facts read stay consistent: the
+        ``os_users`` row gains the group in its ``groups`` list (the
+        ``Users`` fact's secondary-membership key) and the
+        ``os_group_details`` entry gains the user in its ``members``
+        tuple (``GroupDetails``); a group missing from ``os_groups``
+        (``Groups``) is appended there too. An absent user changes
+        nothing -- the real applet would exit non-zero and fail the
+        apply step.
+        """
+        info = self.os_users.get(name)
+        if info is not None:
+            current = list(info.get("groups") or [])
+            if group_name not in current:
+                current.append(group_name)
+            info["groups"] = current
+        entry = self.os_group_details.setdefault(
+            group_name, {"gid": None, "members": ()}
+        )
+        members = tuple(entry.get("members") or ())
+        if name not in members:
+            entry["members"] = members + (name,)
+        if group_name not in self.os_groups:
+            self.os_groups.append(group_name)
+
+    def remove_user_from_group(self, name: str, group_name: str) -> None:
+        """Record a simulated BusyBox ``delgroup <user> <group>`` membership: drop
+        the user from the row's ``groups`` list and the group's
+        ``os_group_details`` members, leaving the group itself in place
+        (the two-argument ``delgroup`` removes only the membership).
+        """
+        info = self.os_users.get(name)
+        if info is not None:
+            info["groups"] = [
+                g for g in (info.get("groups") or []) if g != group_name
+            ]
+        entry = self.os_group_details.get(group_name)
+        if entry is not None:
+            entry["members"] = tuple(
+                m for m in (entry.get("members") or ()) if m != name
+            )
+
+    def set_user_password(self, name: str, hashed: str) -> None:
+        """Record a simulated BusyBox ``chpasswd -e``: write the encrypted hash
+        onto the ``os_users`` row's ``password`` field -- the same key the
+        ``Users`` fact answers and the shadow ``useradd -p``/``usermod -p``
+        mutators already write (issue #77).
+        """
+        info = self.os_users.get(name)
+        if info is not None:
+            info["password"] = hashed
 
     def _purge_subtree(self, root: str) -> None:
         """Drop every store entry strictly beneath ``root`` (a ``rm -rf`` of it).

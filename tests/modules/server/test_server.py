@@ -80,14 +80,21 @@ and the ``SimulatedHost`` seam), the ``group`` operation's option set and its
 baseline's own Linux
 operation fixtures replayed over the ``SimulatedHost`` seams, idempotence,
 the Ansible-parity ``gid`` reconciliation the ``GroupDetails`` fact drives,
+the issue #77 BusyBox backend (the ``Which``-fact probe and ``busybox=``
+override, the ``addgroup``/``delgroup`` rendering and the missing
+``groupmod`` raising),
 and the end-to-end lockstep run), the ``user`` operation
-and its ``UserAddCommand``/``UserModCommand``/``UserDelCommand`` descriptors
+and its ``UserAddCommand``/``UserModCommand``/``UserDelCommand``/
+``GroupMemberAddCommand``/``GroupMemberDelCommand``/``ChPasswdCommand``
+descriptors
 with the private ``_HomeMkdirCommand``/``_HomeChownCommand`` pair (the baseline's
 own Linux operation fixtures replayed over the ``SimulatedHost`` seams minus the
 dropped ``public_keys``/``delete_keys`` and ``Which`` guard cases, per-field
 update idempotence, the
 ``directory_stats``/``link_stats`` home branch, the argument-hashability
-boundary and the end-to-end lockstep run), the ``user_authorized_keys``
+boundary, the issue #77 BusyBox backend (probe, override, rendering, raise
+cases and the apply-then-idempotent run) and the end-to-end lockstep run), the
+``user_authorized_keys``
 operation and its ``AuthorizedKeysUploadCommand``/
 ``AuthorizedKeysInstallCommand`` spool-and-install pair (the baseline's own
 operation fixtures, the in-place state verbs, the ``delete_keys``
@@ -180,6 +187,7 @@ from reemote.modules.server.server import (
     AuthorizedKeysFile,
     AuthorizedKeysInstallCommand,
     AuthorizedKeysUploadCommand,
+    ChPasswdCommand,
     Date,
     EndpointReady,
     Env,
@@ -194,6 +202,8 @@ from reemote.modules.server.server import (
     GroupDelCommand,
     GroupDetails,
     GroupEntry,
+    GroupMemberAddCommand,
+    GroupMemberDelCommand,
     GroupModCommand,
     Groups,
     HasGui,
@@ -3921,6 +3931,121 @@ async def test_group_dry_run_sends_nothing():
         assert host.os_groups == ["wheel"]
 
 
+# --- server.group: BusyBox backend (issue #77) --------------------------------
+
+
+def test_group_busybox_command_rendering():
+    assert GroupAddCommand(group="docker", busybox=True).shell() == "addgroup docker"
+    assert (
+        GroupAddCommand(group="lusers", system=True, gid=1500, busybox=True).shell()
+        == "addgroup -S -g 1500 lusers"
+    )
+    # The same gid truthiness skip as the shadow rendering: 0 renders no flag.
+    assert GroupAddCommand(group="docker", gid=0, busybox=True).shell() == (
+        "addgroup docker"
+    )
+    assert (
+        GroupAddCommand(group="my group; whoami", busybox=True).shell()
+        == "addgroup 'my group; whoami'"
+    )
+    assert GroupDelCommand(group="docker", busybox=True).shell() == "delgroup docker"
+    assert command_shell(GroupAddCommand(group="docker", busybox=True), sudo=True) == (
+        "sudo addgroup docker"
+    )
+    assert command_shell(GroupDelCommand(group="docker", busybox=True), sudo=True) == (
+        "sudo delgroup docker"
+    )
+
+
+async def test_group_busybox_probe_selects_addgroup_delgroup():
+    # The Which fact's busybox answer (the command_paths seam) dispatches
+    # the change branches onto the applets; a host without it keeps the
+    # shadow tools untouched.
+    host = SimulatedHost(name="h", command_paths={"busybox": "/bin/busybox"})
+    ctx, commands = await materialize(host, op(server.group, group="developers"))
+    assert ctx.changed
+    assert commands == [GroupAddCommand(group="developers", busybox=True)]
+    assert commands[0].shell() == "addgroup developers"
+    remove_host = SimulatedHost(
+        name="h",
+        command_paths={"busybox": "/bin/busybox"},
+        os_groups=["developers"],
+    )
+    ctx, commands = await materialize(
+        remove_host, op(server.group, group="developers", present=False)
+    )
+    assert commands == [GroupDelCommand(group="developers", busybox=True)]
+    assert commands[0].shell() == "delgroup developers"
+    # The explicit argument overrides the probe in both directions.
+    _ctx, commands = await materialize(
+        host, op(server.group, group="developers", busybox=False)
+    )
+    assert commands[0].shell() == "groupadd developers"
+    plain = SimulatedHost(name="h")
+    _ctx, commands = await materialize(
+        plain, op(server.group, group="developers", busybox=True)
+    )
+    assert commands[0].shell() == "addgroup developers"
+
+
+async def test_group_busybox_renders_system_and_gid():
+    host = SimulatedHost(name="h", command_paths={"busybox": "/bin/busybox"})
+    _ctx, commands = await materialize(
+        host, op(server.group, group="lusers", system=True, gid=1500)
+    )
+    assert commands[0].shell() == "addgroup -S -g 1500 lusers"
+
+
+async def test_group_busybox_gid_drift_raises():
+    # BusyBox has no groupmod: the reconciliation names the gap instead
+    # of silently dropping it (issue #77).
+    host = SimulatedHost(
+        name="h",
+        command_paths={"busybox": "/bin/busybox"},
+        os_groups=["developers"],
+        os_group_details={"developers": {"gid": 999, "members": ()}},
+    )
+    with pytest.raises(OperationError, match="BusyBox has no groupmod"):
+        await materialize(host, op(server.group, group="developers", gid=10000))
+
+
+async def test_group_busybox_applies_then_idempotent():
+    def ensure(host: Host) -> Generator[OperationRequest]:
+        yield op(
+            server.group,
+            name="Create developers system group",
+            group="developers",
+            system=True,
+            gid=1500,
+            sudo=True,
+        )
+        yield op(
+            server.group,
+            name="Remove wheel",
+            group="wheel",
+            present=False,
+            sudo=True,
+        )
+
+    host = SimulatedHost(
+        name="h",
+        command_paths={"busybox": "/bin/busybox"},
+        os_groups=["wheel"],
+    )
+    runtimes, plans = await run_prepare([host], ensure)
+    assert [p.changed for p in plans["h"]] == [True, True]
+    report = await run_apply(runtimes, plans=plans)
+    log = format_log(report)
+    assert "$ sudo addgroup -S -g 1500 developers" in log
+    assert "$ sudo delgroup wheel" in log
+    assert host.os_groups == ["developers"]
+    assert host.os_group_details["developers"]["gid"] == 1500
+    # The apply mutated the seams, so a fresh prepare sees both requests
+    # satisfied -- BusyBox convergence, no shadow tools planned.
+    runtimes, plans = await run_prepare([host], ensure)
+    assert [p.changed for p in plans["h"]] == [False, False]
+
+
 # --- server.user ------------------------------------------------------------
 
 
@@ -4791,6 +4916,290 @@ async def test_user_home_probe_facts_are_the_server_local_stand_ins():
     host = CannedShellHost("/srv/deploy: not a directory")
     assert await _HomeDirectory.process(host, "/srv/deploy") is False
     assert await _HomeIsLink.process(CannedShellHost("yes"), "homedir") is True
+
+
+# --- server.user: BusyBox backend (issue #77) ---------------------------------
+
+
+def test_user_busybox_command_rendering():
+    # The defaults: ``-D`` (never a password prompt) and ``-H`` (the
+    # create_home=False default); the shadow -M/-d pair is not rendered.
+    assert UserAddCommand(user="someuser", busybox=True).shell() == (
+        "adduser -D -H someuser"
+    )
+    assert (
+        UserAddCommand(
+            user="deploy",
+            home="/srv/deploy",
+            shell_path="/bin/sh",
+            group="web",
+            groups=("wheel",),
+            system=True,
+            uid=1500,
+            comment="Deploy User",
+            create_home=True,
+            password="$6$ignored",
+            busybox=True,
+        ).shell()
+        == "adduser -D -u 1500 -G web -g 'Deploy User' -h /srv/deploy "
+        "-s /bin/sh -S deploy"
+    )
+    assert UserDelCommand(user="legacy", busybox=True).shell() == "deluser legacy"
+    assert (
+        UserDelCommand(user="legacy", remove_home=True, busybox=True).shell()
+        == "deluser --remove-home legacy"
+    )
+    assert (
+        GroupMemberAddCommand(user="deploy", group="wheel").shell()
+        == "adduser deploy wheel"
+    )
+    assert (
+        GroupMemberDelCommand(user="deploy", group="wheel").shell()
+        == "delgroup deploy wheel"
+    )
+    assert ChPasswdCommand(user="deploy", password="x").shell() == (
+        "sh -c 'echo deploy:x | chpasswd -e'"
+    )
+    # A metacharacter-carrying hash is quoted at both layers, and the
+    # compound chain rides sh -c so elevation covers the whole pipeline.
+    assert ChPasswdCommand(user="deploy", password="$6$abc").shell() == (
+        "sh -c 'echo '\"'\"'deploy:$6$abc'\"'\"' | chpasswd -e'"
+    )
+    assert command_shell(
+        UserAddCommand(user="someuser", busybox=True), sudo=True
+    ) == "sudo adduser -D -H someuser"
+    assert command_shell(
+        GroupMemberAddCommand(user="deploy", group="wheel"), sudo=True
+    ) == "sudo adduser deploy wheel"
+
+
+async def test_user_busybox_creation_emits_the_applet_sequence():
+    # BusyBox adduser takes neither secondary groups nor a password hash
+    # at creation: the sequence is adduser -D, chpasswd -e, then one
+    # two-argument adduser per group (the Ansible backend's order).
+    host = SimulatedHost(
+        name="h", command_paths={"busybox": "/bin/busybox"}, os_groups=["wheel", "web"]
+    )
+    ctx, commands = await materialize(
+        host,
+        op(
+            server.user,
+            user="deploy",
+            shell="/bin/sh",
+            groups=("wheel", "web"),
+            password="$6$abc",
+            create_home=True,
+            ensure_home=False,
+        ),
+    )
+    assert ctx.changed
+    assert commands == [
+        UserAddCommand(
+            user="deploy",
+            home="/home/deploy",
+            shell_path="/bin/sh",
+            create_home=True,
+            busybox=True,
+        ),
+        ChPasswdCommand(user="deploy", password="$6$abc"),
+        GroupMemberAddCommand(user="deploy", group="wheel"),
+        GroupMemberAddCommand(user="deploy", group="web"),
+    ]
+    assert commands[0].shell() == "adduser -D -h /home/deploy -s /bin/sh deploy"
+
+
+async def test_user_busybox_removal_and_force():
+    host = SimulatedHost(
+        name="h",
+        command_paths={"busybox": "/bin/busybox"},
+        os_users={"legacy": {"home": "/home/legacy"}},
+    )
+    ctx, commands = await materialize(
+        host, op(server.user, user="legacy", present=False, remove_home=True)
+    )
+    assert ctx.changed
+    assert commands == [UserDelCommand(user="legacy", remove_home=True, busybox=True)]
+    assert commands[0].shell() == "deluser --remove-home legacy"
+    # No -f in the applet: forcing names the gap instead of dropping it.
+    with pytest.raises(OperationError, match="BusyBox deluser has no -f"):
+        await materialize(
+            host, op(server.user, user="legacy", present=False, force=True)
+        )
+
+
+async def test_user_busybox_unique_false_raises():
+    # No -o in the applet: a duplicate-uid request cannot be expressed.
+    host = SimulatedHost(name="h", command_paths={"busybox": "/bin/busybox"})
+    with pytest.raises(OperationError, match="BusyBox adduser has no -o"):
+        await materialize(
+            host,
+            op(
+                server.user,
+                user="dup",
+                uid=1000,
+                unique=False,
+                ensure_home=False,
+            ),
+        )
+
+
+async def test_user_busybox_field_update_raises():
+    # No usermod: home/shell/group/comment changes cannot be rendered;
+    # membership and password changes alone stay expressible (below).
+    host = SimulatedHost(
+        name="h",
+        command_paths={"busybox": "/bin/busybox"},
+        os_users={"deploy": {"home": "/home/deploy", "shell": "/bin/sh"}},
+    )
+    with pytest.raises(OperationError, match="BusyBox has no usermod"):
+        await materialize(
+            host,
+            op(server.user, user="deploy", shell="/bin/bash", ensure_home=False),
+        )
+
+
+async def test_user_busybox_update_reconciles_membership_and_password():
+    host = SimulatedHost(
+        name="h",
+        command_paths={"busybox": "/bin/busybox"},
+        os_users={
+            "deploy": {
+                "home": "/home/deploy",
+                "groups": ["wheel", "ftp"],
+                "password": "",
+            }
+        },
+    )
+    ctx, commands = await materialize(
+        host,
+        op(
+            server.user,
+            user="deploy",
+            groups=("wheel", "web"),
+            password="$6$abc",
+            ensure_home=False,
+        ),
+    )
+    assert ctx.changed
+    # Additions in requested order, removals (non-append) in current order,
+    # then the piped hash.
+    assert commands == [
+        GroupMemberAddCommand(user="deploy", group="web"),
+        GroupMemberDelCommand(user="deploy", group="ftp"),
+        ChPasswdCommand(user="deploy", password="$6$abc"),
+    ]
+
+
+async def test_user_busybox_append_never_removes():
+    host = SimulatedHost(
+        name="h",
+        command_paths={"busybox": "/bin/busybox"},
+        os_users={"deploy": {"home": "/home/deploy", "groups": ["ftp"]}},
+    )
+    ctx, commands = await materialize(
+        host,
+        op(
+            server.user,
+            user="deploy",
+            groups=("wheel",),
+            append=True,
+            ensure_home=False,
+        ),
+    )
+    assert ctx.changed
+    assert commands == [GroupMemberAddCommand(user="deploy", group="wheel")]
+
+
+async def test_user_busybox_override_wins_over_probe():
+    # An explicit False keeps useradd even where the probe would answer,
+    host = SimulatedHost(name="h", command_paths={"busybox": "/bin/busybox"})
+    _ctx, commands = await materialize(
+        host, op(server.user, user="deploy", busybox=False, ensure_home=False)
+    )
+    assert commands == [UserAddCommand(user="deploy", home="/home/deploy")]
+    assert commands[0].shell().startswith("useradd")
+    # ...and an explicit True renders the applets on a host without busybox.
+    plain = SimulatedHost(name="h")
+    _ctx, commands = await materialize(
+        plain, op(server.user, user="deploy", busybox=True, ensure_home=False)
+    )
+    assert commands == [
+        UserAddCommand(
+            user="deploy", home="/home/deploy", create_home=False, busybox=True
+        )
+    ]
+    assert commands[0].shell() == "adduser -D -h /home/deploy -H deploy"
+
+
+async def test_busybox_membership_commands_mutate_the_simulated_host():
+    host = SimulatedHost(
+        name="h",
+        os_groups=["wheel"],
+        os_users={"deploy": {"home": "/home/deploy", "groups": []}},
+    )
+    await send_command(host, GroupMemberAddCommand(user="deploy", group="wheel"))
+    assert host.os_users["deploy"]["groups"] == ["wheel"]
+    assert host.os_group_details["wheel"]["members"] == ("deploy",)
+    await send_command(host, ChPasswdCommand(user="deploy", password="$6$abc"))
+    assert host.os_users["deploy"]["password"] == "$6$abc"
+    await send_command(host, GroupMemberDelCommand(user="deploy", group="wheel"))
+    assert host.os_users["deploy"]["groups"] == []
+    assert host.os_group_details["wheel"]["members"] == ()
+    # The group itself survives a membership delgroup.
+    assert "wheel" in host.os_groups
+
+
+async def test_user_busybox_applies_then_idempotent():
+    def ensure(host: Host) -> Generator[OperationRequest]:
+        yield op(
+            server.user,
+            name="Ensure deploy",
+            user="deploy",
+            shell="/bin/sh",
+            groups=("wheel",),
+            password="$6$abc",
+            sudo=True,
+        )
+        yield op(
+            server.user,
+            name="Remove legacy with home",
+            user="legacy",
+            present=False,
+            remove_home=True,
+            sudo=True,
+        )
+
+    host = SimulatedHost(
+        name="h",
+        command_paths={"busybox": "/bin/busybox"},
+        os_users={"legacy": {"home": "/home/legacy"}},
+        os_groups=["wheel"],
+        directory_stats={"/home/legacy": {"user": "legacy", "mode": 755}},
+        remote_files={"/home/legacy/.bashrc": b"export FOO=1\n"},
+    )
+    runtimes, plans = await run_prepare([host], ensure)
+    assert [p.changed for p in plans["h"]] == [True, True]
+    report = await run_apply(runtimes, plans=plans)
+    log = format_log(report)
+    # create_home defaults to False, so the applet carries -H (the shadow
+    # path's -M equivalent); ensure_home then mkdirs/chowns the home.
+    assert "$ sudo adduser -D -h /home/deploy -s /bin/sh -H deploy" in log
+    assert "$ sudo sh -c 'echo '\"'\"'deploy:$6$abc'\"'\"' | chpasswd -e'" in log
+    assert "$ sudo adduser deploy wheel" in log
+    assert "$ sudo deluser --remove-home legacy" in log
+    # Not one shadow tool was planned.
+    assert "useradd" not in log
+    assert "userdel" not in log
+    row = host.os_users["deploy"]
+    assert row["shell"] == "/bin/sh"
+    assert row["groups"] == ["wheel"]
+    assert row["password"] == "$6$abc"
+    assert "legacy" not in host.os_users
+    assert "/home/legacy" not in host.remote_files
+    # The apply mutated the seams, so a fresh prepare sees both requests
+    # already satisfied -- BusyBox convergence without the shadow tools.
+    runtimes, plans = await run_prepare([host], ensure)
+    assert [p.changed for p in plans["h"]] == [False, False]
 
 
 # --- hostname operation -------------------------------------------------------

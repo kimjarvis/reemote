@@ -565,8 +565,18 @@ converged host, and a request that carries no `gid` at all, stays a no-op
 exactly like the baseline's creation-only behaviour. Repairing a gid does
 not `chown` files still owned by the old numeric id — the same limitation
 Ansible's `group` module has; that ownership pass, if needed, is separate
-work over the filesystem. The commands need root, so flag the request
-`sudo=True`.
+work over the filesystem.
+
+A BusyBox host needs no `shadow` package (issue #77). On a branch that
+actually changes something the operation probes the `Which` fact for the
+`busybox` binary — the same dispatch `Processes` uses for its `ps` columns —
+and renders `addgroup`/`delgroup` instead; pass `busybox=True` (or `False`)
+to decide for a host whose tooling the caller knows. The same two options
+map onto the applets, `system` as `-S` and `gid` as `-g`, and the removal is
+the bare `delgroup <group>`. BusyBox has no `groupmod`, so a drifted gid
+raises [`OperationError`][reemote.core.OperationError] during the prepare
+phase rather than being silently dropped. The commands need root, so flag the
+request `sudo=True`.
 
 `server.hostname` mirrors the baseline's `server.hostname` for the hostname
 itself: it compares the requested name against the `Hostname` fact and
@@ -669,7 +679,9 @@ against the `Users` fact and a descriptor is yielded only where they differ —
 a `UserDelCommand` when `present=False` finds the user, a `UserAddCommand`
 when the user is absent, and a `UserModCommand` carrying just the differing
 fields when it is present (the baseline's per-field `mod_args`). The commands
-are the shadow-suite `useradd`/`usermod`/`userdel`. `uid`, `system` and
+are the shadow-suite `useradd`/`usermod`/`userdel` — or BusyBox's own applets,
+selected the same way `server.group` selects `addgroup` (see the BusyBox
+paragraph below). `uid`, `system` and
 `unique` only apply at creation: a present user is never re-id'd or turned
 into a system account, and a falsy `uid` (`None` or `0`) renders nothing,
 exactly like the baseline's `if uid:` check. `create_home` renders `-m` and
@@ -702,6 +714,28 @@ the user is logged in; both combine into one `userdel -rf <user>` descriptor
 still lists the user, so a converged host plans nothing and the flags never turn
 an absent account into a spurious change.
 
+On a **BusyBox** host — a stock Alpine, where `useradd` does not exist unless
+the `shadow` package is installed — the operation renders BusyBox's own tools
+instead, exactly as Ansible's `user` module does (issue #77). The backend is
+chosen on a branch that changes something, by probing the `Which` fact for the
+`busybox` binary; `busybox=True`/`False` decides it without the probe.
+Creation is `adduser -D`, with `-u` for `uid`, `-G` for the primary `group`
+(BusyBox's `-G` sets the passwd GID), `-g` for `comment`, `-h` for `home`,
+`-s` for `shell`, `-S` for `system` and `-H` when `create_home=False`.
+The encrypted `password` is piped to `chpasswd -e` through
+`echo '<user>:<hash>'`, since the applet has no `-p`, and secondary `groups`
+reconcile through the two-argument membership forms `adduser <user> <group>`
+and `delgroup <user> <group>` — added in request order, removed in the order
+the fact reports, and never removed with `append=True`. Removal is `deluser`,
+plus `--remove-home` for `remove_home=True`. What BusyBox cannot express
+raises [`OperationError`][reemote.core.OperationError] during the prepare
+phase rather than being silently dropped: `force=True` (no `-f`),
+`unique=False` on creation (no `-o`), and any change to an existing user's
+`home`, `shell`, `group` or `comment` — there is no `usermod`. An existing
+user whose *membership* and password already match still plans nothing, and
+the `ensure_home` pair below is unaffected: `mkdir` and `chown` need no
+account tool at all.
+
 `ensure_home` (on by default) is the baseline's delegation to `files.directory`,
 inlined: the server-local `_HomeDirectory` and `_HomeIsLink` probes decide
 whether the home still needs work, and `_HomeMkdirCommand` and
@@ -724,7 +758,8 @@ and the `delete_keys` rewrite). The baseline's
 plan-time `Which` guards ("`useradd` is not installed", with its Alpine
 shadow-package note) are dropped as well: a missing binary surfaces at apply
 as `CommandNotFoundError` from the exit status, the convention every other
-reemote operation follows.
+reemote operation follows. `Which` is still read — but only for the BusyBox
+backend dispatch above, never to check whether the shadow tools exist.
 
 `server.user_authorized_keys` mirrors the baseline's `server.user_authorized_keys`
 for `user`, `public_keys`, `group`, `delete_keys`, `authorized_key_directory`

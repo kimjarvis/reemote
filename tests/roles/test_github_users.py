@@ -514,9 +514,10 @@ async def test_redhat_host_runs_the_same_stream(canned_keys):
 async def test_alpine_host_runs_the_same_stream(canned_keys):
     """Alpine is a target (D1), and its default shell is ``/bin/sh`` (D2).
 
-    The simulated host models the shadow tooling (``useradd``), which is what
-    a real Alpine target needs installed until issue #77 gives
-    :func:`~reemote.modules.server.user` a BusyBox backend (deviation D8).
+    The simulated host answers with the shadow tooling (``useradd``), i.e. the
+    BusyBox-free Alpine a stock image becomes once the ``shadow`` package is
+    installed; the sibling test below covers the BusyBox default instead
+    (deviation D8, resolved by issue #77).
 
     The no-change rerun below is the case the live sudo-less host cannot reach:
     ``SimulatedHost`` answers an operation's elevated fallback read from its
@@ -540,6 +541,54 @@ async def test_alpine_host_runs_the_same_stream(canned_keys):
     assert hosts["alpine"].os_users["alice"]["shell"] == DEFAULT_SHELLS["Alpine"]
     assert hosts["alpine"].os_users["bob"]["shell"] == "/bin/bash"
 
+    second = await run_role(inventory, hosts)
+    assert changed_entries(second) == []
+
+
+async def test_alpine_busybox_host_needs_no_shadow(canned_keys):
+    """A stock BusyBox Alpine converges without the ``shadow`` package (D8).
+
+    The ``busybox`` binary on ``PATH`` is the whole difference: :func:`~reemote.modules.server.user`
+    probes it once through the ``Which`` fact and renders the BusyBox applets
+    instead (issue #77), so the same two waves of the same stream deploy the
+    same end state with ``adduser``/``deluser`` and never a shadow tool.
+    """
+    inventory = make_family_inventory(
+        "Alpine",
+        "alpine",
+        users=["alice", {"name": "bob", "groups": "sudo,dev"}],
+        absent=["carol"],
+    )
+    hosts = make_hosts(inventory)
+    hosts["alpine"].command_paths = {"busybox": "/bin/busybox"}
+    report = await run_role(inventory, hosts)
+
+    assert _barrier_shape(report, "alpine") == [
+        (0, ("control", "Fetch GitHub public keys"))
+    ]
+    assert _request_waves(report, "alpine") == {0, 1}
+
+    tree = report.tree()
+    # Creation is one ``adduser -D`` per account; ``create_home=True`` means no
+    # ``-H``, and the family default shell still lands in ``-s`` (D2).
+    assert "$ doas -n adduser -D -h /home/alice -s /bin/sh alice" in tree
+    assert "$ doas -n adduser -D -h /home/bob -s /bin/sh bob" in tree
+    # Secondary membership is the two-argument applet form, in request order.
+    assert "$ doas -n adduser bob sudo" in tree
+    assert "$ doas -n adduser bob dev" in tree
+    # Removal is ``deluser``, and no shadow tool is named anywhere.
+    assert "$ doas -n deluser carol" in tree
+    for tool in ("useradd", "usermod", "userdel", "groupadd", "groupmod"):
+        assert tool not in tree
+
+    host = hosts["alpine"]
+    assert host.os_users["alice"]["shell"] == DEFAULT_SHELLS["Alpine"]
+    assert host.os_users["bob"]["groups"] == ["sudo", "dev"]
+    assert "carol" not in host.os_users
+    assert host.authorized_keys[BOB_KEYS_FILE] == list(BOB_KEYS)
+
+    # The rerun converges: the facts now answer for both accounts, so the
+    # BusyBox backend is never even consulted for a change.
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
 

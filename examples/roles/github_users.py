@@ -43,13 +43,14 @@ pair elevates only the final ``cp``.
 Three families run, because the upstream tasks carry no OS branch at all: the
 Ubuntu and RedHat hosts create the account with ``/bin/bash``, the Alpine host
 with ``/bin/sh`` (deviation D2 -- a stock Alpine image ships no bash). On
-Alpine the role drives the shadow tooling, so the ``shadow`` package has to be
-installed there; reemote has no BusyBox ``adduser``/``deluser`` backend yet
-(GitHub issue #77). One more Alpine caveat, and it is the library's rather than
-the role's: an operation's elevated *read* fallback asks for ``sudo`` whatever
-the request asked for (issue #78), so on a sudo-less image a **repeat** run needs
-``sudo`` installed -- the first pass, where all the writing happens, does not
-(deviation D10).
+Alpine the account tooling is detected rather than assumed: BusyBox's own
+``adduser``/``deluser`` are rendered when the ``busybox`` binary is on
+``PATH`` and the shadow tools otherwise, so no ``shadow`` package is needed
+(GitHub issue #77; deviation D8). One more Alpine caveat, and it is the
+library's rather than the role's: an operation's elevated *read* fallback asks
+for ``sudo`` whatever the request asked for (issue #78), so on a sudo-less image
+a **repeat** run needs ``sudo`` installed -- the first pass, where all the
+writing happens, does not (deviation D10).
 
 Installing and running
 ----------------------
@@ -158,7 +159,8 @@ async def main() -> None:
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library already reports every host-level failure as a typed
         # error whose message names the host and the failing command -- on
-        # Alpine that is often the missing ``shadow`` package's ``useradd``.
+        # a sudo-less Alpine that is often the fallback read's missing
+        # ``sudo`` (issue #78).
         # Print that message -- no traceback -- and exit non-zero.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
