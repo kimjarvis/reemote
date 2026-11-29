@@ -94,6 +94,7 @@ from .php_xdebug import PhpXdebugVars, php_xdebug
 from .pip import PipPackage, PipVars, pip
 from .postfix import PostfixVars, postfix
 from .postgresql import PostgresqlVars, postgresql, postgresql_data
+from .rabbitmq import RabbitmqVars, rabbitmq
 from .redis import RedisVars, redis
 from .repo_epel import EpelVars, repo_epel
 from .repo_remi import RemiVars, repo_remi
@@ -175,6 +176,7 @@ __all__: list[str] = [
     "PostfixVars",
     "PostgresqlVars",
     "Program",
+    "RabbitmqVars",
     "RedisVars",
     "RemiVars",
     "RubyVars",
@@ -234,6 +236,7 @@ __all__: list[str] = [
     "postfix",
     "postgresql",
     "postgresql_data",
+    "rabbitmq",
     "redis",
     "repo_epel",
     "repo_remi",

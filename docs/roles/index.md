@@ -92,6 +92,7 @@ and outputs.
 | [repo_epel](repo_epel.md) | EPEL — installs the repository package and flips `enabled=` in the `[epel]` section alone |
 | [repo_remi](repo_remi.md) | Remi — imports the vendor key and installs the release RPM; `[remi]` ships disabled for per-transaction `--enablerepo=remi` use, while the RPM itself leaves `[remi-modular]` and `[remi-safe]` enabled |
 | [docker](docker.md) | Docker CE — the vendor repository with its signing key (the apt URL-signed keyring, or the `dnf.key` and `.repo` download behind the RedHat `FileExists` guard), the edition packages, `daemon.json`, the service, the `docker_users` memberships |
+| [rabbitmq](rabbitmq.md) | RabbitMQ — the two `deb1.rabbitmq.com` deb822 repositories with their URL-signed keyrings and the version-derived Erlang pin (apt), or the distro `erlang`, the pinned vendor-key import and the staged release RPM install (dnf), the started and enabled service |
 | [datadog](datadog.md) | Datadog agent — the signing keys and repository, the package, `/etc/datadog-agent`, `conf.d` checks, two restart handlers |
 | [zabbix_agent](zabbix_agent.md) | Zabbix agent — the vendor keyring and repository lines with their stale-source purge (apt), or the two `/etc/yum.repos.d` files and their change-gated clean (dnf), the agent packages, the SELinux gate, the rendered `zabbix_agentd.conf`, the service, one restart handler |
 | [kibana](kibana.md) | Kibana — the Elasticsearch signing key and Elastic repository (apt or yum), the `kibana` package, the service, the rendered `kibana.yml`, one restart handler |
@@ -196,6 +197,7 @@ and outputs.
 | [haproxy](haproxy.md) | [`geerlingguy.haproxy`](https://github.com/geerlingguy/ansible-role-haproxy) | Ubuntu, RedHat | 4 fresh / 3 converged; RedHat 3 fresh / 2 converged | none | **yes** | 1 |
 | [packer](packer.md) | [`geerlingguy.packer`](https://github.com/geerlingguy/ansible-role-packer) | Ubuntu | exactly 1 (fresh, converged and dry) | none | no | 1 |
 | [postfix](postfix.md) | [`geerlingguy.postfix`](https://github.com/geerlingguy/ansible-role-postfix) | Ubuntu, RedHat | 2 fresh / 1 converged (both families) | none | no | 1 |
+| [rabbitmq](rabbitmq.md) | [`geerlingguy.rabbitmq`](https://github.com/geerlingguy/ansible-role-rabbitmq) | Ubuntu, RedHat | 2 changed / 2 converged (Ubuntu — the cache refresh always reports); RedHat 3 fresh / 3 converged | none | no | 1 |
 
 ## Reading the columns
 
@@ -277,6 +279,14 @@ The template role, and the one whose wave count is host-dependent.
   purge, the edition packages, `daemon.json`, an ExecStart drop-in, the service,
   the `docker_users` memberships; on RedHat also the test/nightly section edits
   and the RHEL 8 containerd block. Two checkpoints unioned into one handler.
+- **[rabbitmq](rabbitmq.md)** — the two `deb1.rabbitmq.com` repositories with
+  their URL-signed keyrings, the `apt_pin.j2` Erlang pin rendered as an
+  f-string, the cache refresh and the version-pinned installs (apt), or the
+  distro `erlang`, the pinned vendor-key import behind a `control` fetch and the
+  staged release RPM with its `dnf.rpm` identity hint (dnf), then the
+  started/enabled service. The never-notified-handler case: upstream ships a
+  `restart rabbitmq` handler no task notifies, so the role has **no
+  checkpoint** and the service rides the setup wave (D9).
 - **[java](java.md)** — the distribution's default OpenJDK (apt or dnf by
 family) and an optional `JAVA_HOME` profile script. The cheapest end-to-end
 role: one barrier, one request wave, no checkpoint.
@@ -657,6 +667,10 @@ trusts. Twelve roles read `fact(LinuxDistribution)` for their own reasons —
 `repo_epel`, `repo_remi`, `varnish` — and
 `certbot`, `docker`, `java`, `ntp`, `postgresql`, `repo_epel` and `repo_remi`
 treat that read as the check
+`certbot`, `docker`, `java`, `ntp`, `php`, `php_mysql`, `php_versions`, `postgresql`,
+`rabbitmq`, `repo_epel`, `repo_remi`, `varnish` — and
+`certbot`, `docker`, `java`, `ntp`, `postgresql`, `rabbitmq`, `repo_epel` and
+`repo_remi` treat that read as the check
 that the machine matches the declaration, raising before any request is built
 when it does not.
 

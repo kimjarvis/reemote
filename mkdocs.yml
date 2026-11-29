@@ -213,6 +213,7 @@ nav:
           - pip: roles/pip.md
           - postfix: roles/postfix.md
           - postgresql: roles/postgresql.md
+          - rabbitmq: roles/rabbitmq.md
           - redis: roles/redis.md
           - repo_epel: roles/repo_epel.md
           - repo_remi: roles/repo_remi.md
