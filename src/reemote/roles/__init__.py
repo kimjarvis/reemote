@@ -86,6 +86,12 @@ from .logstash import LogstashVars, logstash
 from .mailhog import MailhogVars, mailhog
 from .memcached import MemcachedVars, memcached
 from .minio import MinioOutputs, MinioVars, minio
+from .munin_node import (
+    MuninInstallPlugin,
+    MuninNodeVars,
+    MuninPlugin,
+    munin_node,
+)
 from .nfs import NfsVars, nfs
 from .nginx import NginxVars, nginx
 from .node_exporter import NodeExporterVars, node_exporter
@@ -171,6 +177,9 @@ __all__: list[str] = [
     "MemcachedVars",
     "MinioOutputs",
     "MinioVars",
+    "MuninInstallPlugin",
+    "MuninNodeVars",
+    "MuninPlugin",
     "NfsVars",
     "NginxVars",
     "NodeExporterVars",
@@ -242,6 +251,7 @@ __all__: list[str] = [
     "mailhog",
     "memcached",
     "minio",
+    "munin_node",
     "nfs",
     "nginx",
     "node_exporter",

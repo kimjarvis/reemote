@@ -110,6 +110,7 @@ and outputs.
 | [node_exporter](node_exporter.md) | node_exporter — the release tarball unpacked and the binary moved into place, the service group and account, the rendered systemd unit, the running/enabled unit, the restart handler and the metrics-endpoint check |
 | [gitlab](gitlab.md) | GitLab CE — the dependencies and the vendor repository run through its own `script.deb.sh`/`script.rpm.sh` (apt or dnf by family), the optional version pin, the fact-gated bootstrap reconfigure, the optional self-signed certificate, the rendered `/etc/gitlab/gitlab.rb` and one command handler |
 | [aws_inspector](aws_inspector.md) | AWS Inspector — the vendor installer fetched control-side and run behind its own `creates:` gate, the opt-in `/etc/init.d/awsagent.env` proxy fragment with its restart handler, and the unit's running/enabled state |
+| [munin_node](munin_node.md) | Munin node — the family's package (`apt`, or `dnf` scoped with `enablerepo=epel`), the two rendered files each with its metadata companion, plugins installed from a controller-side file or a control-fetched URL, one symlink per enabled plugin, the service and one restart handler |
 
 ### Base system
 
@@ -212,6 +213,7 @@ and outputs.
 | [php_memcached](php_memcached.md) | [`geerlingguy.php-memcached`](https://github.com/geerlingguy/ansible-role-php-memcached) | Ubuntu, RedHat | Ubuntu 3 changed / 2 converged; RedHat 5 changed / 3 converged (the `crb` act wave only rides a host whose CRB is off) | none | no | 1 |
 | [php_redis](php_redis.md) | [`geerlingguy.php-redis`](https://github.com/geerlingguy/ansible-role-php-redis) | Ubuntu, RedHat | 3 changed / 2 converged (both families — no repository wave to lose) | none | no | 1 |
 | [samba](samba.md) | [`geerlingguy.samba`](https://github.com/geerlingguy/ansible-role-samba) | Ubuntu, RedHat | `1` on every pass, both families — no barrier at all | none | no | 1 |
+| [munin_node](munin_node.md) | [`geerlingguy.munin-node`](https://github.com/geerlingguy/ansible-role-munin-node) | Ubuntu, RedHat | 2 changed / 1 converged (both families) | none | **yes** | 1 |
 
 ## Reading the columns
 
@@ -756,6 +758,20 @@ role: one barrier, one request wave, no checkpoint.
   so there is no checkpoint that could report it (D3). Upstream's third branch,
   `Suse`, is the one thing this migration cannot express at all: reemote's
   inventory has no such family and the corpus ships no zypper modules (D2).
+- **[munin_node](munin_node.md)** — the munin-node monitoring agent: the family's
+  package install (`apt`, or `dnf` carrying `enablerepo=epel` additively), the two
+  rendered files — `/etc/munin/munin-node.conf` and
+  `plugin-conf.d/zzz-ansible.conf`, the destination the task writes rather than the
+  one the README documents — each with its `files.file` metadata companion, the
+  extra plugins installed from a controller-side file or a URL fetched on the
+  controller, one symlink per enabled plugin (`if_eth0` → the packaged `if_`), the
+  started and enabled unit, and one restart handler. The loop role with no read at
+  all: upstream's three plugin loops are requests in the *same* wave as the config
+  writes — `files.link` never probes its target, so a plugin file and its symlink
+  converge in one pass — and the only barrier is the checkpoint that closes that
+  wave. Two waves on a fresh host, one once converged, on both families; the
+  package and service names are deliberately absent from the notifying set, as
+  upstream's `notify`-less tasks had them.
 
 ## Running one
 
