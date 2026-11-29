@@ -97,6 +97,7 @@ from .php import PhpOutputs, PhpVars, php
 from .php_memcached import PhpMemcachedVars, php_memcached
 from .php_mysql import PhpMySqlVars, php_mysql
 from .php_pecl import PhpPeclVars, php_pecl
+from .php_redis import PhpRedisVars, php_redis
 from .php_versions import PhpVersionsOutputs, PhpVersionsVars, php_versions
 from .php_xdebug import PhpXdebugVars, php_xdebug
 from .pip import PipPackage, PipVars, pip
@@ -181,6 +182,7 @@ __all__: list[str] = [
     "PhpMySqlVars",
     "PhpOutputs",
     "PhpPeclVars",
+    "PhpRedisVars",
     "PhpVars",
     "PhpVersionsOutputs",
     "PhpVersionsVars",
@@ -249,6 +251,7 @@ __all__: list[str] = [
     "php_memcached",
     "php_mysql",
     "php_pecl",
+    "php_redis",
     "php_versions",
     "php_xdebug",
     "pip",

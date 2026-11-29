@@ -48,6 +48,7 @@ and outputs.
 | [php_memcached](php_memcached.md) | PHP Memcached — the family's extension package (`php-memcached` via apt, `php-pecl-memcached` via dnf with its `enablerepo`) behind RedHat's gated `crb` enable, and the dependency role's carried `restart webserver` → `restart php-fpm` handlers |
 | [php_mysql](php_mysql.md) | PHP MySQL — the family's extension package (`php<version>-mysql` via apt, `php-mysqlnd` via dnf with its `enablerepo`), and the dependency role's carried `restart webserver` → `restart php-fpm` handlers |
 | [php_pecl](php_pecl.md) | PHP PECL — the gated `php-pear` package install and one `yes '' \| pecl install <ext>` `act(Shell)` barrier per extension, its success read from the stdout markers; no handler |
+| [php_redis](php_redis.md) | PHP Redis — the family's PhpRedis package (`php-redis` via apt, `php-pecl-redis5` via dnf with its `--enablerepo=epel` default), and the dependency role's carried `restart webserver` → `restart php-fpm` handlers |
 | [php_versions](php_versions.md) | PHP versions — the Sury repository, the purge of every other version, and the version-keyed paths the `php` role installs from |
 | [php_xdebug](php_xdebug.md) | Xdebug — built from source and loaded into PHP, composing the `php` role inside its own body |
 
@@ -208,6 +209,7 @@ and outputs.
 | [elasticsearch_curator](elasticsearch_curator.md) | [`geerlingguy.elasticsearch-curator`](https://github.com/geerlingguy/ansible-role-elasticsearch-curator) | Ubuntu, RedHat | exactly 3 (both families, every pass) | none | **yes** | 1 |
 | [passenger](passenger.md) | [`geerlingguy.passenger`](https://github.com/geerlingguy/ansible-role-passenger) | Ubuntu | 5 fresh / 4 converged | none | **yes** | 1 |
 | [php_memcached](php_memcached.md) | [`geerlingguy.php-memcached`](https://github.com/geerlingguy/ansible-role-php-memcached) | Ubuntu, RedHat | Ubuntu 3 changed / 2 converged; RedHat 5 changed / 3 converged (the `crb` act wave only rides a host whose CRB is off) | none | no | 1 |
+| [php_redis](php_redis.md) | [`geerlingguy.php-redis`](https://github.com/geerlingguy/ansible-role-php-redis) | Ubuntu, RedHat | 3 changed / 2 converged (both families — no repository wave to lose) | none | no | 1 |
 
 ## Reading the columns
 
@@ -711,6 +713,19 @@ role: one barrier, one request wave, no checkpoint.
   CRB is off, three once it is on, and the enable notifies nothing because an
   action leaves no report record. Like `php_mysql` the role ships **no** handlers
   — the play leaned on `geerlingguy.php` for them — so the two gates and the
+- **[php_redis](php_redis.md)** — the family's PhpRedis extension package
+  (`php-redis` via apt, `php-pecl-redis5` via dnf) and the dependency role's
+  `restart webserver` → `restart php-fpm` handler chain, run from the role's own
+  checkpoint. The symmetric dependency role: both families stream three waves on
+  the installing pass and two once settled, because nothing sits ahead of the
+  install — the repository scope rides *inside* the transaction as
+  `--enablerepo=epel`, which is the literal upstream `defaults/main.yml` carries
+  rather than the empty string its sibling php roles use, and `""` drops the flag
+  exactly as `default(omit, true)` did. Upstream also has a build-from-source half
+  behind a default-false flag; this migration implements the package path only and
+  **rejects** `install_from_source: true` at variable resolution rather than
+  quietly installing a package. Like `php_mysql` the role ships **no** handlers —
+  the play leaned on `geerlingguy.php` for them — so the two gates and the
   per-family daemon defaults live inside this role, and it cannot simply
   `yield from php(v)(host)` because the shipped `php` role is Ubuntu-only while
   this one's RedHat half must run too.
