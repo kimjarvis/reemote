@@ -56,6 +56,11 @@ Documentation = "https://reemote.org/index.html"
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
+# Collect only the main suite when pytest is run bare from the repo root.
+# Linked git worktrees (wt-*/) live inside this directory and would otherwise
+# be collected, colliding with tests/ on module names and aborting collection.
+testpaths = ["tests"]
+norecursedirs = ["wt-*", ".venv", "site", "dist"]
 
 [build-system]
 requires = ["uv_build>=0.9.22,<0.10.0"]
