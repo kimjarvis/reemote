@@ -112,15 +112,22 @@ progress bar into captured stdout).
 
 `uv.packages` is the `uv pip` counterpart of `pip.packages` and reads
 `Packages`: it installs, upgrades or removes bare names or `<pkg>==<version>`
-pins, or applies a `requirements` file. A pinned package is present only when
-that *exact* version is installed (the `ensure_packages` rule apt, apk and pip
-follow), an unpinned one when the name is installed at any version, and other
-PEP 508 specifiers (`>=`, `~=`) are not interpreted — reemote carries no
+pins, or applies a `requirements` file. Its idempotence reads `Packages` once,
+so a pinned package is present only when an installed version satisfies the pin
+— verbatim for a literal pin (the `ensure_packages` rule apt, apk and pip
+follow), or by `fnmatch` for a wildcard pin like `six==1.16.*` (issue #82,
+mirroring the `apt.packages` fix for #41, the `dnf.packages` one for #80 and
+`pip.packages`/`apk.packages` for #81) — and an unpinned one when the name is
+installed at any version. Like pip and unlike apk, uv needs no translation:
+`==1.16.*` is PEP 440's own prefix spelling, so the token rides through to the
+command shell-quoted and uv resolves the candidate itself. Other PEP 508
+specifiers (`>=`, `~=`) are not interpreted — reemote carries no
 `packaging` dependency — so they degrade to that name-only presence. Unlike
 `pip.packages` (which normalizes PEP 503), a request and a fact entry meet at
 the *lowercased* name alone: uv already prints each distribution's canonical
 name, so `-`/`_`/`.` folding would be wrong. `latest=True` upgrades every
-installed, unpinned package with `--upgrade`, pyinfra's legacy behavior. The
+installed, unpinned package with `--upgrade`, pyinfra's legacy behavior — and a
+wildcard pin is still a pin, so it stays out of that set. The
 `requirements` direction is stateless — the file's command is yielded on every
 run, before any package command. Removal feeds `uv pip uninstall` *bare names*,
 since a pinned requirement token is rejected there, and `extra_args` (a single
@@ -159,12 +166,16 @@ is purely the idempotence filter — `True` counts only the `managed` entries,
 `False` counts every interpreter present.
 
 `uv.tools` installs, upgrades or removes isolated CLI tools and reads `Tools`,
-one descriptor per tool. Presence is dict membership, not a truthy version: a
-tool installed from a local path or git URL carries `version=None` yet is
-installed, so a bare name matching it converges (pyinfra discarded such a
-versionless header and reinstalled forever). `latest=True` upgrades an
-installed, unpinned tool via `uv tool install --upgrade`; removal feeds the
-bare name to `uv tool uninstall`.
+one descriptor per tool. Presence is dict membership for a bare name, not a
+truthy version: a tool installed from a local path or git URL carries
+`version=None` yet is installed, so a bare name matching it converges (pyinfra
+discarded such a versionless header and reinstalled forever). A `<pkg>==<version>`
+pin is present only when an installed version satisfies it — verbatim for a
+literal pin or by `fnmatch` for a wildcard one such as `ruff==0.*` (issue #82,
+the `uv.packages` gate mirrored) — and a pin is never satisfied by a versionless
+`None` header. `latest=True` upgrades an installed, unpinned tool via `uv tool
+install --upgrade` (a pinned tool, wildcard or not, stays out of that set);
+removal feeds the bare name to `uv tool uninstall`.
 
 `python=` and `with_packages=` declare the tool's isolated environment — uv's
 `--python` interpreter and its repeatable `--with` extra runtime requirements —

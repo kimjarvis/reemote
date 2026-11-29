@@ -83,6 +83,8 @@ from reemote.modules.uv.uv import (
     UvToolUpgradeCommand,
     UvVenvCreateCommand,
     UvVenvRemoveCommand,
+    _is_version_glob,
+    _pin_satisfied_by,
     _VenvExists,
 )
 from tests.simulated_host import SimulatedHost
@@ -2090,6 +2092,214 @@ async def test_uv_venv_seam_adds_and_removes_path():
     await send_command(host, UvVenvRemoveCommand(path="/srv/app/.venv"))
     assert host.uv_venvs == set()
     await send_command(host, UvVenvRemoveCommand(path="/srv/gone"))
+
+
+# --- Operation: wildcard version pins (issue #82) ------------------------------
+
+
+def test_uv_version_glob_pin_helpers():
+    """The uv gate's own matcher: a glob pin matches by ``fnmatch``, a literal
+    pin only verbatim, with PEP 440's two accepted mismatches."""
+    assert _is_version_glob("1.16.*")
+    assert _is_version_glob("1.16.?")
+    assert _is_version_glob("1.16.[0-9]")
+    assert not _is_version_glob("1.16.0")
+    assert not _is_version_glob("1.0.0.post1")
+    assert _pin_satisfied_by("1.16.*", "1.16.0")
+    assert not _pin_satisfied_by("1.16.*", "2.0.0")
+    assert _pin_satisfied_by("1.16.?", "1.16.0")
+    assert _pin_satisfied_by("6.[0-9]", "6.1")
+    # A literal pin compares verbatim; fnmatch's ``1.16.*`` needs the dot plus
+    # one character where PEP 440's ``==1.16.*`` would also take a bare ``1.16``.
+    assert _pin_satisfied_by("1.16.0", "1.16.0")
+    assert not _pin_satisfied_by("1.16", "1.16.0")
+    assert not _pin_satisfied_by("1.16.*", "1.16")
+
+
+async def test_uv_packages_glob_pin_matches_an_installed_version():
+    """Issue #82: ``six==1.16.*`` is satisfied by an installed ``1.16.0`` -- the
+    gate compares a wildcard pin with ``fnmatch``, so the request converges."""
+    host = SimulatedHost(name="h", uv_packages={"six": "1.16.0"})
+    ctx = _prepare_ctx(host)
+    commands = [c async for c in uv.packages(ctx, packages=("six==1.16.*",))]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_uv_packages_glob_pin_installs_when_no_version_matches():
+    """A wildcard pin no installed version satisfies -- or a bare environment
+    -- is a change, and the token needs no translation: ``==1.16.*`` rides
+    through to the shell shell-quoted, exactly as ``pip.packages`` passes it."""
+    host = SimulatedHost(name="h", uv_packages={"six": "1.17.0"})
+    ctx = _prepare_ctx(host)
+    commands = [c async for c in uv.packages(ctx, packages=("six==1.16.*",))]
+    assert ctx.changed
+    assert commands == [UvPipInstallCommand(packages=("six==1.16.*",))]
+    assert commands[0].shell() == "uv pip install --no-progress 'six==1.16.*'"
+    ctx2 = _prepare_ctx(SimulatedHost(name="h"))
+    commands2 = [c async for c in uv.packages(ctx2, packages=("six==1.16.*",))]
+    assert commands2 == [UvPipInstallCommand(packages=("six==1.16.*",))]
+
+
+async def test_uv_packages_literal_pin_stays_exact_with_glob_gate():
+    """Issue #82 leaves the exact-match path untouched: ``six==1.16`` carries no
+    glob metacharacter, so it does not match an installed ``1.16.0``."""
+    host = SimulatedHost(name="h", uv_packages={"six": "1.16.0"})
+    ctx = _prepare_ctx(host)
+    commands = [c async for c in uv.packages(ctx, packages=("six==1.16",))]
+    assert ctx.changed
+    assert commands == [UvPipInstallCommand(packages=("six==1.16",))]
+
+
+async def test_uv_packages_glob_pin_compares_at_lowercased_names():
+    """The wildcard rides the lowercased-name comparison unchanged, so a
+    differently-cased request meets the stored spelling."""
+    host = SimulatedHost(name="h", uv_packages={"PyYAML": "6.0.2"})
+    ctx = _prepare_ctx(host)
+    commands = [c async for c in uv.packages(ctx, packages=("pyyaml==6.0.*",))]
+    assert not ctx.changed
+    assert commands == []
+
+
+async def test_uv_packages_removal_matches_a_glob_pin():
+    """The removal gate shares the pin comparison, so ``six==1.16.*`` removes an
+    installed ``1.16.0`` (fed to uv as a bare name) but not a ``2.0.0``."""
+    host = SimulatedHost(name="h", uv_packages={"six": "1.16.0"})
+    ctx = _prepare_ctx(host)
+    commands = [
+        c
+        async for c in uv.packages(ctx, packages=("six==1.16.*",), present=False)
+    ]
+    assert ctx.changed
+    assert commands == [UvPipRemoveCommand(packages=("six",))]
+    ctx2 = _prepare_ctx(SimulatedHost(name="h", uv_packages={"six": "2.0.0"}))
+    commands2 = [
+        c
+        async for c in uv.packages(ctx2, packages=("six==1.16.*",), present=False)
+    ]
+    assert not ctx2.changed
+    assert commands2 == []
+
+
+async def test_uv_packages_latest_skips_a_glob_pinned_name():
+    """A wildcard pin still declares a version, so the package is *pinned* and
+    ``latest`` never upgrades it -- it is simply present."""
+    host = SimulatedHost(name="h", uv_packages={"six": "1.16.0"})
+    ctx = _prepare_ctx(host)
+    commands = [
+        c async for c in uv.packages(ctx, packages=("six==1.16.*",), latest=True)
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_uv_tools_glob_pin_matches_an_installed_version():
+    """``ruff==0.*`` is satisfied by an installed ``0.8.4`` through the same
+    fnmatch gate ``uv.tools`` now shares (issue #82)."""
+    host = SimulatedHost(name="h", uv_tools={"ruff": {"version": "0.8.4"}})
+    ctx = _prepare_ctx(host)
+    commands = [c async for c in uv.tools(ctx, tools=("ruff==0.*",))]
+    assert not ctx.changed
+    assert ctx.reason == "tool ruff already installed"
+    assert commands == []
+
+
+async def test_uv_tools_glob_pin_installs_when_no_version_matches():
+    """A tool pin nothing satisfies installs, and the token rides through quoted
+    -- no translation, uv resolves the PEP 440 prefix itself."""
+    host = SimulatedHost(name="h", uv_tools={"ruff": {"version": "0.8.4"}})
+    ctx = _prepare_ctx(host)
+    commands = [c async for c in uv.tools(ctx, tools=("ruff==1.*",))]
+    assert ctx.changed
+    assert commands == [UvToolInstallCommand(tool="ruff==1.*")]
+    assert commands[0].shell() == "uv tool install --no-progress 'ruff==1.*'"
+
+
+async def test_uv_tools_pin_never_matches_a_versionless_tool():
+    """The versionless-header fix stands: a bare name converges on a
+    ``version=None`` tool, but a pin (glob or literal) never does."""
+    host = SimulatedHost(name="h", uv_tools={"localtool": {"version": None}})
+    ctx = _prepare_ctx(host)
+    assert [c async for c in uv.tools(ctx, tools=("localtool",))] == []
+    ctx2 = _prepare_ctx(SimulatedHost(name="h", uv_tools={"localtool": {"version": None}}))
+    commands = [c async for c in uv.tools(ctx2, tools=("localtool==1.*",))]
+    assert ctx2.changed
+    assert commands == [UvToolInstallCommand(tool="localtool==1.*")]
+
+
+async def test_uv_tools_latest_skips_a_glob_pinned_tool():
+    """A wildcard-pinned installed tool is *pinned*, so ``latest`` leaves it --
+    it is simply present."""
+    host = SimulatedHost(name="h", uv_tools={"ruff": {"version": "0.8.4"}})
+    ctx = _prepare_ctx(host)
+    commands = [
+        c async for c in uv.tools(ctx, tools=("ruff==0.*",), latest=True)
+    ]
+    assert not ctx.changed
+    assert commands == []
+
+
+async def test_uv_pip_install_seam_glob_pin_resolves_a_matching_version():
+    """Issue #82's seam: a wildcard install keeps an already-recorded version the
+    pattern matches, else records the pattern verbatim (which self-matches)."""
+    host = SimulatedHost(name="h", uv_packages={"six": "1.16.0"})
+    await send_command(host, UvPipInstallCommand(packages=("six==1.16.*",)))
+    assert host.uv_packages == {"six": "1.16.0"}
+    host2 = SimulatedHost(name="h")
+    await send_command(host2, UvPipInstallCommand(packages=("six==1.16.*",)))
+    assert host2.uv_packages == {"six": "1.16.*"}
+
+
+async def test_uv_pip_remove_seam_glob_pin_drops_a_matching_version():
+    """The removal seam shares the matcher: a pinned token drops the name only
+    when the recorded version satisfies the pin, wildcard included."""
+    host = SimulatedHost(name="h", uv_packages={"six": "1.16.0"})
+    await send_command(host, UvPipRemoveCommand(packages=("six==1.16.*",)))
+    assert host.uv_packages == {}
+    host2 = SimulatedHost(name="h", uv_packages={"six": "2.0.0"})
+    await send_command(host2, UvPipRemoveCommand(packages=("six==1.16.*",)))
+    assert host2.uv_packages == {"six": "2.0.0"}
+
+
+async def test_uv_tool_seam_glob_pin_resolves_a_matching_version():
+    """The tools seam resolves a wildcard against a recorded version it matches,
+    else stores the pattern verbatim."""
+    host = SimulatedHost(name="h", uv_tools={"ruff": {"version": "0.8.4"}})
+    await send_command(host, UvToolInstallCommand(tool="ruff==0.*"))
+    assert host.uv_tools["ruff"]["version"] == "0.8.4"
+    host2 = SimulatedHost(name="h")
+    await send_command(host2, UvToolInstallCommand(tool="ruff==0.*"))
+    assert host2.uv_tools["ruff"]["version"] == "0.*"
+
+
+async def test_uv_packages_glob_pin_end_to_end_converges():
+    """Issue #82's acceptance, end to end: a wildcard pin on a host already at a
+    matching version plans no change; on a bare host the install lands once and
+    the next prepare converges."""
+
+    def glob_deploy(host):
+        yield op(
+            uv.packages,
+            name="Install six",
+            packages=("six==1.16.*",),
+            sudo=True,
+        )
+
+    satisfied = SimulatedHost(name="h", uv_packages={"six": "1.16.0"})
+    _runtimes, plans = await run_prepare([satisfied], glob_deploy)
+    assert not plans["h"][0].changed
+    other = SimulatedHost(name="h")
+    runtimes2, plans2 = await run_prepare([other], glob_deploy)
+    assert plans2["h"][0].changed
+    report = await run_apply(runtimes2, plans=plans2)
+    (entry,) = report.log
+    assert entry.commands == (UvPipInstallCommand(packages=("six==1.16.*",)),)
+    assert "$ sudo uv pip install --no-progress 'six==1.16.*'" in format_log(report)
+    assert other.uv_packages == {"six": "1.16.*"}
+    _runtimes, plans3 = await run_prepare([other], glob_deploy)
+    assert not plans3["h"][0].changed
 
 
 # --- Operation: end to end -----------------------------------------------------

@@ -37,6 +37,7 @@ import re
 import shlex
 from collections.abc import AsyncGenerator, Iterable
 from dataclasses import dataclass
+from fnmatch import fnmatchcase
 from typing import Any, ClassVar, TypedDict
 
 from ...commands import Command
@@ -714,6 +715,49 @@ def _as_tuple(value: str | list[str] | tuple[str, ...] | None) -> tuple[str, ...
     return tuple(value)
 
 
+# The glob metacharacters a pinned version may carry (``six==1.16.*``, the
+# wildcard PEP 440 defines for ``==`` -- the same spelling ``pip.packages``
+# accepts). None of them can appear in a version ``uv pip list``/``uv tool
+# list`` prints (alphanumerics plus ``.``/``-``/``+``), so a pin containing one
+# is a pattern, never a literal version to compare (the ``apt.packages`` helpers
+# for #41, ``dnf.packages``' for #80 and ``pip.packages``/``apk.packages``' for
+# #81, mirrored here for issue #82). Deliberately separate from
+# ``_version_requested_matches`` below, which is uv's dotted-prefix rule for
+# interpreter requests -- a different semantic that must not be conflated.
+_VERSION_GLOB_CHARS = "*?["
+
+
+def _is_version_glob(pin: str) -> bool:
+    """Whether a pinned version is a glob pattern (``1.16.*``) rather than a
+    literal version.
+
+    Bracket classes count as glob too, so ``1.16.[0-9]`` is read as the pattern
+    it spells; a version uv printed carries none of the three characters.
+    """
+    return any(char in pin for char in _VERSION_GLOB_CHARS)
+
+
+def _pin_satisfied_by(pin: str, version: str) -> bool:
+    """Whether one installed ``version`` satisfies a pinned ``pin``.
+
+    A literal pin must appear verbatim (uv's original exact-match rule, the
+    ``apt.packages`` one before issue #41); a glob pin is matched with
+    :func:`fnmatch.fnmatchcase`, so ``1.16.*`` is satisfied by ``1.16.0``.
+    Case-sensitive on purpose, so the comparison never inherits the
+    controller's path-case conventions.
+
+    Two mismatches with PEP 440's own prefix semantics are accepted on purpose,
+    because the gate only has to be *sufficiently* conservative -- uv resolves
+    the very same token in the shell. fnmatch's ``1.16.*`` requires the dot and
+    at least one character after it, where PEP 440's ``==1.16.*`` also matches a
+    bare ``1.16``; and the wildcard is only meaningful with ``==``, so
+    ``_split_pin`` still ignores ``~=``/``>=``/``!=`` as name-only specs.
+    """
+    if _is_version_glob(pin):
+        return fnmatchcase(version, pin)
+    return version == pin
+
+
 def _version_requested_matches(requested: str, installed: str) -> bool:
     """Whether an installed interpreter version satisfies a request.
 
@@ -896,11 +940,19 @@ async def packages(
 
     # pyinfra ``uv.packages`` parity.
     #
-    # The ``Packages`` fact supplies the installed versions, so a pinned
-    # ``<pkg>==<version>`` is present only when that *exact* version is
-    # installed (``ensure_packages``' rule, apt's/apk's/pip's), and ``latest``
-    # follows pyinfra's legacy behavior: every installed, unpinned package is
-    # upgraded with ``--upgrade`` without checking whether an upgrade exists.
+    # The ``Packages`` fact supplies the installed version per (lowercased)
+    # name, so a pinned ``<pkg>==<version>`` is present only when an installed
+    # version satisfies the pin -- verbatim for a literal pin
+    # (``ensure_packages``' rule, apt's/apk's/pip's) or by ``fnmatch`` for a
+    # wildcard pin such as ``six==1.16.*`` (PEP 440's own prefix spelling, issue
+    # #82, mirroring ``apt.packages`` #41, ``dnf.packages`` #80 and
+    # ``pip.packages``/``apk.packages`` #81), so "any 1.16.x" converges instead
+    # of reinstalling every run. Like pip and unlike apk, uv needs no
+    # translation: ``==1.16.*`` is a requirement specifier uv resolves itself,
+    # so the token keeps riding through to the shell quoted. ``latest`` follows
+    # pyinfra's legacy behavior: every installed, unpinned package is upgraded
+    # with ``--upgrade`` without checking whether an upgrade exists -- and a
+    # wildcard pin is still a pin, so it is never an upgrade candidate.
     # pyinfra compares ``UvPipPackages`` keys lowercased, and the uv fact keeps
     # each distribution's printed (canonical) name verbatim with no PEP 503
     # folding, so a request and a fact entry meet at the *lowercased* name
@@ -974,7 +1026,9 @@ async def packages(
             got = versions_by_name.get(name.lower())
             if got is None:
                 return False
-            return version is None or version == got
+            # A literal pin must appear verbatim; a glob pin (``1.16.*``) is
+            # satisfied by the installed version ``fnmatch`` matches (issue #82).
+            return version is None or _pin_satisfied_by(version, got)
 
         if present:
             to_install = tuple(pkg for pkg in requested if not is_installed(pkg))
@@ -1002,8 +1056,9 @@ async def packages(
             if not to_install and not to_upgrade:
                 reasons.append("all packages present")
         else:
-            # Version-aware (a pin is removed only when that version is
-            # installed), but fed to uv as bare names.
+            # Version-aware (a pin is removed only when an installed version
+            # satisfies it, wildcard pins by ``fnmatch``, issue #82), but fed to
+            # uv as bare names.
             to_remove = tuple(
                 dict.fromkeys(
                     _split_pin(pkg)[0] for pkg in requested if is_installed(pkg)
@@ -1290,10 +1345,13 @@ async def tools(
     # pyinfra ``uv.tools`` parity.
     #
     # The ``Tools`` fact supplies the installed tool versions, so a pinned
-    # ``<pkg>==<version>`` is present only when that exact version is installed
-    # and a bare name when the tool is installed at any version -- pyinfra's
-    # ``ensure_packages`` rule. A name is matched case-insensitively, as
-    # ``uv.packages`` matches, because the fact keeps uv's printed spelling.
+    # ``<pkg>==<version>`` is present only when an installed version satisfies
+    # the pin -- verbatim for a literal pin or by ``fnmatch`` for a wildcard one
+    # such as ``ruff==0.*`` (issue #82, mirroring ``uv.packages`` in this same
+    # fix and ``pip.packages``/``apk.packages`` #81, ``apt.packages`` #41,
+    # ``dnf.packages`` #80) -- and a bare name when the tool is installed at any
+    # version. A name is matched case-insensitively, as ``uv.packages`` matches,
+    # because the fact keeps uv's printed spelling.
     # uv's ``tool install`` takes one package at a time (pyinfra's own note),
     # so one descriptor is yielded per tool rather than a batch, and
     # ``latest`` upgrades an installed, unpinned tool with ``uv tool install
@@ -1341,7 +1399,11 @@ async def tools(
             if key not in versions_by_name:
                 return False
             got = versions_by_name[key]
-            return version is None or version == got
+            if version is None:
+                return True
+            # A pin (literal verbatim or glob by ``fnmatch``, issue #82) is
+            # never satisfied by a versionless ``version=None`` header.
+            return got is not None and _pin_satisfied_by(version, got)
 
         for token in requested:
             name = _split_pin(token)[0]

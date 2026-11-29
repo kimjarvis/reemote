@@ -676,6 +676,14 @@ from reemote.modules.uv.uv import (
     UvVenvRemoveCommand,
     _version_requested_matches,
 )
+from reemote.modules.uv.uv import (
+    # Aliased because ``_is_version_glob``/``_pin_satisfied_by`` are already
+    # bound from ``pip`` above (the F811 collision the apk/dnf imports avoided).
+    _is_version_glob as _is_uv_version_glob,
+)
+from reemote.modules.uv.uv import (
+    _pin_satisfied_by as _uv_pin_satisfied_by,
+)
 
 
 class UnseededShellResult(Exception):
@@ -8519,6 +8527,25 @@ class SimulatedHost(Host):
         """
         self.virtualenv_python_versions.pop(path, None)
 
+    def _resolve_uv_pin(self, name: str, version: str) -> str:
+        """The version a pinned uv pip install records for ``name``.
+
+        ``name`` is the request's printed spelling. A literal pin is stored
+        verbatim. A *wildcard* pin (``1.16.*``, issue #82) names no concrete
+        version, so it resolves from the state the simulation does hold: a
+        recorded version the pattern matches (looked up case-insensitively -- the
+        shared rule with ``uv.packages``, which lowercases both sides), otherwise
+        the pattern verbatim -- which satisfies its own pin on the next pass, the
+        convergence a real resolved ``1.16.0`` gives.
+        """
+        if not _is_uv_version_glob(version):
+            return version
+        lowered = name.lower()
+        for key, found in self.uv_packages.items():
+            if key.lower() == lowered and _uv_pin_satisfied_by(version, found):
+                return found
+        return version
+
     def install_uv_packages(self, packages: tuple[str, ...]) -> None:
         """Record a simulated ``uv pip install``: mark the packages installed.
 
@@ -8527,7 +8554,8 @@ class SimulatedHost(Host):
         shared ``_split_pin``) records exactly that version in ``uv_packages``
         (the printed-name -> version store ``Packages`` reads), OVERWRITING any
         version already there -- uv replaces the distribution on a re-pin -- so
-        a repeat pinned install is a no-op; an unpinned name carries no index
+        a repeat pinned install is a no-op; a *wildcard* pin resolves through
+        ``_resolve_uv_pin`` (issue #82); an unpinned name carries no index
         metadata to resolve a version from, so a new name gets the empty-string
         placeholder (pip's/apk's precedent) and an installed name keeps its
         recorded version. Unlike pip, names are stored verbatim (uv prints the
@@ -8540,7 +8568,7 @@ class SimulatedHost(Host):
             if version is None:
                 self.uv_packages.setdefault(name, "")
             else:
-                self.uv_packages[name] = version
+                self.uv_packages[name] = self._resolve_uv_pin(name, version)
 
     def remove_uv_packages(self, packages: tuple[str, ...]) -> None:
         """Record a simulated ``uv pip uninstall``: drop the packages.
@@ -8548,13 +8576,22 @@ class SimulatedHost(Host):
         The ``present=False`` direction of ``uv.packages``. Each name (which
         the operation feeds bare) pops its entry from ``uv_packages`` case-
         insensitively -- the shared rule with ``uv.packages``, which lowercases
-        both sides -- so ``Packages`` no longer reports it. An absent name is
-        tolerated (the real command would exit non-zero, but the operation's
-        fact check never yields that removal).
+        both sides -- so ``Packages`` no longer reports it. A ``==`` pin token --
+        which only a direct caller can bring here, since ``uv pip uninstall``
+        rejects it and the operation strips it -- drops the name only when the
+        recorded version satisfies the pin, verbatim for a literal pin or by
+        ``fnmatch`` for a wildcard one (issue #82), the same comparison the
+        operation's presence gate makes. An absent name is tolerated (the real
+        command would exit non-zero, but the operation's fact check never yields
+        that removal).
         """
-        wanted = {package.lower() for package in packages}
-        for key in [key for key in self.uv_packages if key.lower() in wanted]:
-            self.uv_packages.pop(key, None)
+        for package in packages:
+            name, version = _split_pin(package)
+            lowered = name.lower()
+            for key in [k for k in self.uv_packages if k.lower() == lowered]:
+                found = self.uv_packages[key]
+                if version is None or _uv_pin_satisfied_by(version, found):
+                    self.uv_packages.pop(key, None)
 
     def apply_uv_requirements(self, path: str, present: bool) -> None:
         """Record a simulated ``uv pip install -r`` / ``uv pip uninstall -r``.
@@ -8630,9 +8667,21 @@ class SimulatedHost(Host):
         modeled (the simulation tracks presence, not the exposed commands), nor
         is the ``--python``/``--with`` environment the descriptor asked for --
         ``uv tool list`` reports neither, so the operation keys idempotence on
-        name and version alone and the mutator binds the same.
+        name and version alone and the mutator binds the same. A *wildcard* pin
+        (``ruff==0.*``, issue #82) keeps a recorded version it matches, else
+        stores the pattern verbatim -- which satisfies its own pin next pass.
         """
         name, version = _split_pin(tool)
+        if version is not None and _is_uv_version_glob(version):
+            for key, record in self.uv_tools.items():
+                found = record.get("version")
+                if (
+                    key.lower() == name.lower()
+                    and found is not None
+                    and _uv_pin_satisfied_by(version, found)
+                ):
+                    version = found
+                    break
         self.uv_tools[name] = {"name": name, "version": version, "entrypoints": []}
 
     def remove_uv_tool(self, name: str) -> None:

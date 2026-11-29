@@ -25,7 +25,10 @@ closes those connections when it finishes.
 upgrades or removes Python packages given as bare names or ``<pkg>==<version>``
 pins, or applies a ``requirements`` file. The operation is idempotent on the
 ``uv.Packages`` fact (``uv pip list --format json``): a pinned request is
-present only when that *exact* version is installed, an unpinned one when the
+present only when an installed version satisfies the pin -- verbatim for a
+literal one, or by ``fnmatch`` for a wildcard such as ``six==1.16.*`` (issue
+#82, mirroring ``apt.packages``' #41, ``dnf.packages``' #80 and
+``pip.packages``/``apk.packages``' #81) -- an unpinned one when the
 name is installed at any version, and a request and a fact entry meet at the
 *lowercased* name (uv prints each distribution's canonical name, so there is no
 PEP 503 folding here as ``pip.packages`` does). The script yields the *same*
@@ -41,8 +44,11 @@ hosts.
 The pinned ``six==1.16.0`` rides through to the shell exactly as spelled
 (``uv pip install --no-progress six==1.16.0``, then ``uv pip uninstall
 --no-progress six`` -- removal feeds uv *bare names*, since ``uv pip uninstall``
-rejects ``==`` requirement tokens), and every command keeps pyinfra's
-``--no-progress`` so uv never repaints a progress bar into captured stdout.
+rejects ``==`` requirement tokens); a wildcard pin such as ``six==1.16.*`` rides
+through quoted the same way (``uv pip install --no-progress 'six==1.16.*'``),
+with no translation, since PEP 440's prefix is uv's own spelling. Every command
+keeps pyinfra's ``--no-progress`` so uv never repaints a progress bar into
+captured stdout.
 
 Which environment uv manages is a choice rather than an inference: leave
 ``venv`` unset and uv applies its own resolution rule -- an active or discovered

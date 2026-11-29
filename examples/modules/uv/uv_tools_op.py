@@ -26,7 +26,11 @@ the ``uv.Tools`` fact (``uv tool list``), and -- unlike pyinfra, whose parser
 discards a versionless tool header so a local-path or git install is seen as
 absent and reinstalled forever -- reemote keeps such a tool with ``version=None``
 and treats a bare name matching an installed-but-versionless tool as *present*,
-so the operation converges. Presence is dict membership, not a truthy version.
+so the operation converges. Presence is dict membership for a bare name, not a
+truthy version; a ``<pkg>==<version>`` pin is present only when an installed
+version satisfies it -- verbatim for a literal pin or by ``fnmatch`` for a
+wildcard one such as ``ruff==0.*`` (issue #82, the ``uv.packages`` gate
+mirrored) -- and a pin is never satisfied by a versionless ``None`` header.
 The script yields the *same* install request twice and the *same* removal request
 twice to show that idempotence across the two phases: prepare plans both halves
 of each pair as changes, while apply runs the first and reports the second as a
@@ -36,8 +40,11 @@ same tool makes the example *self-restoring*.
 The pinned ``ruff==0.8.4`` rides through to the shell exactly as spelled for the
 install (``uv tool install --no-progress 'ruff==0.8.4'``), while removal feeds
 the *bare name* to ``uv tool uninstall --no-progress ruff`` (uv's uninstall takes
-a name, not a pinned requirement), and ``latest=True`` would upgrade an installed
-unpinned tool with ``uv tool install --upgrade``. Installing links the tool's
+a name, not a pinned requirement); a wildcard pin such as ``ruff==0.*`` rides
+through quoted the same way with no translation, PEP 440's prefix being uv's own
+spelling. ``latest=True`` would upgrade an installed
+unpinned tool with ``uv tool install --upgrade`` -- a pinned tool, wildcard or
+not, stays out of that set. Installing links the tool's
 executables into uv's tool bin directory, a per-user change -- no request carries
 ``sudo``. Like the sibling uv examples, every request carries ``when=is_ubuntu``,
 so the run acts only on the Ubuntu demo host and skips the rest.

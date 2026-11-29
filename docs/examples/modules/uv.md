@@ -115,8 +115,12 @@ then yields the same install of `six==1.16.0` twice and the same removal twice,
 guarded by `when=is_ubuntu`: prepare plans all four as changes, while apply runs
 the first install, reports the second as a no-op against the fresh per-step
 `Packages` cache, then removes the package and no-ops the repeat — a
-self-restoring cycle. A pinned request is present only at that exact version, an
-unpinned one at any version, and unlike `pip.packages` a request and a fact entry
+self-restoring cycle. A pinned request is present only when an installed version
+satisfies the pin — verbatim for a literal one, or by `fnmatch` for a wildcard
+like `six==1.16.*` (issue #82, mirroring `apt.packages` #41, `dnf.packages` #80
+and `pip.packages`/`apk.packages` #81), the `==1.16.*` token riding through
+shell-quoted with no translation — an unpinned one at any version, and unlike
+`pip.packages` a request and a fact entry
 meet at the lowercased name alone (uv prints canonical names, so no PEP 503
 folding); removal feeds `uv pip uninstall` bare names, and every command keeps
 `--no-progress`. uv installs into the environment it resolves when `venv` is
@@ -198,11 +202,16 @@ directory and are unprivileged.
 The operation example for [`uv.tools`](../../modules/uv.md): one `uv tool
 install`/`uv tool uninstall` command per tool. The script installs `ruff==0.8.4`
 twice and removes it twice (feeding uninstall the bare `ruff` name), awaiting
-`provision_uv.py` and guarding `when=is_ubuntu`. Presence is dict membership,
-not a truthy version: a tool installed from a local path or git URL carries
-`version=None` yet is installed, so a bare name matching it converges — where
-pyinfra discarded such a versionless header and reinstalled forever. `latest=True`
-would upgrade an installed unpinned tool with `uv tool install --upgrade`.
+`provision_uv.py` and guarding `when=is_ubuntu`. Presence is dict membership for
+a bare name, not a truthy version: a tool installed from a local path or git URL
+carries `version=None` yet is installed, so a bare name matching it converges —
+where pyinfra discarded such a versionless header and reinstalled forever. A
+`<pkg>==<version>` pin is present only when an installed version satisfies it —
+verbatim for a literal pin or by `fnmatch` for a wildcard one such as `ruff==0.*`
+(issue #82, the `uv.packages` gate mirrored) — and a pin is never satisfied by a
+versionless `None` header. `latest=True` upgrades an installed unpinned tool with
+`uv tool install --upgrade` (a pinned tool, wildcard or not, stays out of that
+set).
 `python=` and `with_packages=` declare the tool's isolated environment (uv's
 `--python` and its repeatable `--with`), riding on the install and the upgrade but
 never the uninstall; because the gathered fact reports neither, changing only
