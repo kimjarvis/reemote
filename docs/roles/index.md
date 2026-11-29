@@ -73,7 +73,7 @@ and outputs.
 | [java](java.md) | Java — the distribution's default OpenJDK packages (apt or dnf by family) and an optional `JAVA_HOME` profile script |
 | [nodejs](nodejs.md) | Node.js — the NodeSource key and deb822 repository, the version-pinned `nodejs` package, npm's global prefix and packages |
 | [pip](pip.md) | pip — the distro's pip package, the PEP 668 `EXTERNALLY-MANAGED` marker removed, then the package list |
-| [ruby](ruby.md) | Ruby — the apt ruby packages, the rubygems package, the profile-script `$PATH` entry, Bundler and the gem list |
+| [ruby](ruby.md) | Ruby — the family's ruby packages, the rubygems package, the RedHat package group, the profile-script `$PATH` entry, Bundler and the gem list |
 | [composer](composer.md) | Composer — the signature-verified installer, the phar move, an optional `auth.json`, global packages, the `$PATH` entry |
 | [drush](drush.md) | Drush — the launcher phar and its executable bit |
 | [git](git.md) | Git — the `git_packages` install as one request per host: the apt-cache refresh folded in on Ubuntu, the `enablerepo` carried additively on RedHat |
@@ -178,7 +178,7 @@ and outputs.
 | [elasticsearch](elasticsearch.md) | [`geerlingguy.elasticsearch`](https://github.com/geerlingguy/ansible-role-elasticsearch) | Ubuntu, RedHat | 2 changed / 2 converged (the wait always reports); RedHat 3 fresh / 3 converged | none | **yes** | 1 |
 | [kubernetes](kubernetes.md) | [`geerlingguy.kubernetes`](https://github.com/geerlingguy/ansible-role-kubernetes) | Ubuntu, RedHat | control plane 8 fresh / 6 converged; RedHat control plane 10 / 8 (the `control` key fetch and the checkpoint-gated makecache); node 4 fresh / 3 converged | `KubernetesOutputs(join_command, initialized)` | **yes** | 1 |
 | [node_exporter](node_exporter.md) | [`geerlingguy.node_exporter`](https://github.com/geerlingguy/ansible-role-node_exporter) | Ubuntu | 3 fresh (4 resolving `latest`) / 3 converged | none | no | 1 |
-| [ruby](ruby.md) | [`geerlingguy.ruby`](https://github.com/geerlingguy/ansible-role-ruby) | Ubuntu | 2 | none | no | 1 |
+| [ruby](ruby.md) | [`geerlingguy.ruby`](https://github.com/geerlingguy/ansible-role-ruby) | Ubuntu, RedHat | 2 (both families; the dnf half carries one more wave-0 request) | none | no | 1 |
 | [apache_php_fpm](apache_php_fpm.md) | [`geerlingguy.apache-php-fpm`](https://github.com/geerlingguy/ansible-role-apache-php-fpm) | Ubuntu | 2 fresh / 1 converged | none | no | 1 |
 | [clamav](clamav.md) | [`geerlingguy.clamav`](https://github.com/geerlingguy/ansible-role-clamav) | Ubuntu, RedHat | 4 fresh / 2 converged; RedHat 5 fresh / 3 converged (4 when the packages are already installed) | none | no | 1 |
 | [mailhog](mailhog.md) | [`geerlingguy.mailhog`](https://github.com/geerlingguy/ansible-role-mailhog) | Ubuntu, RedHat | exactly 2 (both families) | none | no | 1 |
@@ -469,14 +469,17 @@ role: one barrier, one request wave, no checkpoint.
   the `checkpoint` reads the notification, and a `fact` verifies the running
   exporter — so the wave count moves with the host and the converged pass
   carries no download request rather than an unchanged one.
-- **[ruby](ruby.md)** — the apt ruby packages with the gated cache refresh, the
-  rubygems package, the `/etc/profile.d` gem-`$PATH` script, Bundler and the
-  gem loop. The gem-loop twin of `pip`: one `fact(FileExists)` barrier, because
-  the loop's `gem list` reads need the binary apt lands, and the item's
-  `user_install` scope — not a run-as parameter — decides whether the
-  request elevates. Its RedHat branch is the one family parity this corpus could
-  not close: `vars/RedHat.yml` leads with the `"Development Tools"` package
-  group, and reemote ships group facts but no group operation (issue #83).
+- **[ruby](ruby.md)** — the family's ruby packages with the gated cache refresh
+  on the apt half, the rubygems package, the `Development Tools` group through
+  `dnf.group` on the dnf half, the `/etc/profile.d` gem-`$PATH` script, Bundler
+  and the gem loop. The gem-loop twin of `pip`: one `fact(FileExists)` barrier,
+  because the loop's `gem list` reads need the binary the rubygems package
+  lands on either family, and the item's `user_install` scope — not a run-as
+  parameter — decides whether the request elevates. Its RedHat branch was the
+  one family parity this corpus could not close — `vars/RedHat.yml` leads with a
+  package **group**, and reemote shipped group facts but no group operation —
+  until [issue #83](https://github.com/kimjarvis/reemote/issues/83) landed
+  `dnf.group`, which gates on the installed-names fact the request reads back.
 - **[apache_php_fpm](apache_php_fpm.md)** — the two `mods-available` →
   `mods-enabled` proxy symlinks and the checkpoint-gated `restart apache`
   handler. The corpus's smallest role — upstream `tasks/main.yml` is one

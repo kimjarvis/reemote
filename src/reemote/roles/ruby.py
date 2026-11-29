@@ -3,43 +3,51 @@
 
 # """The ruby role (migrated from ``geerlingguy.ruby``).
 #
-# Installs Ruby on Ubuntu hosts and then ensures a list of gems: the
-# ``ruby_packages`` apt install with its gated cache refresh, the rubygems
+# Installs Ruby on Ubuntu and RedHat hosts and then ensures a list of gems: the
+# ``ruby_packages`` install -- with its gated cache refresh on the apt half and
+# the ``Development Tools`` package group on the dnf half -- the rubygems
 # package, the ``/etc/profile.d`` script that puts the user gem ``bin``
 # directory on ``$PATH``, Bundler, and the ``ruby_install_gems`` loop.
 # :func:`ruby` is the whole task list and :class:`RubyVars` is
 # ``defaults/main.yml``, bound from the inventory entry's ``ruby`` role mapping
 # by :func:`~reemote.rolevars.resolve_vars`.
 #
-# Target: hosts in the ``"Ubuntu"`` family. A host outside it returns before its
-# first ``yield`` and emits no requests, no barriers and no log lines at all. The
+# Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` families -- the two the
+# upstream role ships ``vars/<Family>.yml`` and ``tasks/setup-<Family>.yml`` for.
+# A host outside them returns before its first ``yield`` and emits no requests,
+# no barriers and no log lines at all; Alpine is no upstream family at all (no
+# ``vars/Alpine.yml``, so its ``include_vars`` task would fail there). The
 # opt-in build-from-source branch (``install-from-source.yml``, default-false
 # ``ruby_install_from_source``) is out of scope, so the ``include_vars`` dispatch
-# collapses to the body's opening family guard and the frozen Ubuntu constants
+# collapses to the body's opening family guard and the :data:`FAMILIES` table
 # below, and a mapping that sets ``install_from_source`` is rejected before any
 # host is contacted.
 #
-# The role's RedHat branch is *not* migrated, and not for want of a guard:
-# ``vars/RedHat.yml``'s ``__ruby_packages`` leads with the ``"Development Tools"``
-# package group, installed through ``ansible.builtin.yum``. reemote ships the
-# group *facts* (:class:`~reemote.modules.dnf.DnfGroups`, added precisely so a
-# future group operation can skip what is already installed) but no group
-# operation, and :func:`~reemote.modules.dnf.packages` cannot stand in for one --
-# its presence read is the installed-packages fact, which never reports a group,
-# so a group name there would reinstall on every run and fail anyway. Dropping
-# the group would silently cost the compiler toolchain every native-extension
-# gem needs, and a raw ``act(Shell)`` would be a workaround rather than a
-# mapping. The family therefore waits on `issue #83
-# <https://github.com/kimjarvis/reemote/issues/83>`_; the rest of
-# ``setup-RedHat.yml`` (the eight plain package names) maps directly once that
-# operation exists.
+# Each half installs through its own manager -- ``apt.packages`` on Ubuntu,
+# ``dnf.packages`` on RedHat, since the generic Ansible ``yum`` task is the
+# family's package module. ``vars/RedHat.yml``'s ``__ruby_packages`` also leads
+# with ``'@development tools'``, the package *group* carrying the compiler
+# toolchain every native-extension gem needs, and that is what
+# :func:`~reemote.modules.dnf.group` installs: an idempotent request gated on
+# the ``DnfGroups`` installed-names fact, which ``dnf.packages`` cannot be (a
+# group never appears in an installed-packages read, so the name would re-fire
+# on every run and fail besides). Because that fact compares names verbatim, the
+# role spells the group the way ``dnf group list`` prints it --
+# ``"Development Tools"``, not the id ``development`` or upstream's lowercase
+# ``development tools`` -- or the install would never be recognized (D11). The
+# rest of the branch needs no extra machinery: ``ruby`` and ``ruby-devel`` are
+# AppStream packages on Enterprise Linux 9 and ``rubygems`` there is the RPM
+# that ships ``/usr/bin/gem`` -- the same path ``ruby-rubygems`` ships on
+# Ubuntu, so the barrier below probes one constant -- while the EL half gets no
+# cache refresh, exactly as ``setup-RedHat.yml`` has no ``update_cache`` task.
 #
-# The stream is **one fact barrier and up to two request waves**. Wave 0 is the
-# provisioning: the two apt installs and the profile script. The barrier then
+# The stream is **one fact barrier and up to two request waves**, the same shape
+# on both families. Wave 0 is the provisioning: the two package installs, the
+# package group on the dnf half, and the profile script. The barrier then
 # reads :class:`~reemote.modules.files.FileExists` for the ``gem`` binary, and
 # wave 1 -- only emitted when the answer is yes -- is the Bundler task and the
-# gem loop. The play relied on task order alone (``gem`` could not run before
-# ``setup-Debian.yml`` installed it); a request-only stream cannot keep that
+# gem loop. The play relied on task order alone (``gem`` could not run before the
+# ``setup-*`` task installed it); a request-only stream cannot keep that
 # order on a host that starts without ``gem``: a ``dry`` pass materializes every
 # request of the wave -- and so runs the ``GemPackages`` fact read (``gem list
 # --local``) each ``gem.packages`` performs -- before any of them is applied,
@@ -59,20 +67,24 @@
 # Deviations from the Ansible role, all deliberate:
 #
 # * D1: the ``apt: update_cache`` task (``cache_valid_time: 86400``) folds into
-#   the first ``apt.packages`` as ``update=True,
-#   cache_valid_time=APT_CACHE_VALID_TIME`` (the ``git`` precedent). The refresh
-#   is gated on the ``AptUpdateStamp`` fact, so a fresh cache skips it exactly as
-#   Ansible's ``cache_valid_time`` would.
+#   the first package request as ``update=True,
+#   cache_valid_time=APT_CACHE_VALID_TIME`` (the ``git`` precedent) -- on the apt
+#   half only, because that Debian task is the role's only cache refresh and
+#   ``setup-RedHat.yml`` has none. The refresh is gated on the ``AptUpdateStamp``
+#   fact, so a fresh cache skips it exactly as Ansible's ``cache_valid_time``
+#   would.
 # * D2: ``include_vars`` + the ``Define ruby_packages`` ``set_fact`` collapse to
-#   the frozen Ubuntu constants; ``vars/Debian.yml``'s ``__ruby_packages`` is
-#   :data:`RUBY_PACKAGES` and remains overridable through
+#   the frozen :data:`FAMILIES` table -- the dispatch the two ``vars`` files are.
+#   ``vars/Debian.yml``'s ``__ruby_packages`` is the Ubuntu profile's
+#   :attr:`~FamilyProfile.packages`, and the list stays overridable through
 #   :attr:`RubyVars.packages`.
-# * D3: the default :attr:`RubyVars.rubygems_package` is ``"ruby-rubygems"``,
-#   not the role's ``ruby_rubygems_package_name: rubygems`` -- on a current
-#   Ubuntu (verified on 24.04) the ``rubygems`` source package has no
-#   installation candidate, while ``ruby-rubygems`` is the deb that ships
-#   ``/usr/bin/gem``. The field keeps the role's override channel: an operator
-#   with a release that still carries ``rubygems`` simply sets it.
+# * D3: :attr:`RubyVars.rubygems_package` defaults to the family's own provider
+#   rather than to one role-wide ``ruby_rubygems_package_name: rubygems``. That
+#   name is correct on Enterprise Linux -- verified on CentOS Stream 9, where the
+#   ``rubygems`` RPM owns ``/usr/bin/gem`` -- but on a current Ubuntu (verified on
+#   24.04) it has no installation candidate and ``ruby-rubygems`` is the deb that
+#   ships the binary. The field keeps the role's override channel: an operator
+#   who names a package wins on either family.
 # * D4: the Ubuntu-trusty ``set_fact`` (``rubygems-integration``) is a dead
 #   branch -- 14.04 is long EOL and the default path on any supported release is
 #   what :attr:`rubygems_package` defaults to.
@@ -106,8 +118,19 @@
 #   exist by the time the loop ran; reemote plans a whole wave before applying
 #   it, so the loop's fact reads would run against a host where ``gem`` is not
 #   yet installed. The barrier's ``no`` answer defers the loop to the next
-#   invocation, where the previous invocation's apt install has landed it (the
-#   live double-run converges); nothing is silently dropped.
+#   invocation, where the previous invocation's package install has landed it
+#   (the live double-run converges); nothing is silently dropped.
+# * D11: the one ``yum: name={{ ruby_packages }}`` task becomes **two requests**
+#   on the dnf half -- ``dnf.packages`` for the plain names and ``dnf.group`` for
+#   the ``'@development tools'`` entry -- because a reemote package list cannot
+#   carry a group: ``dnf.packages`` decides ``changed`` from the installed-
+#   packages fact, which never reports one. The group is therefore its own
+#   variable, :attr:`RubyVars.development_group` (``None`` takes the family's
+#   group, an empty string drops it -- the channel an upstream ``ruby_packages``
+#   override was). Ubuntu's profile has no group, so the variable is inert on
+#   that half as apache's ``enable_repos`` is; the request names the group the way
+#   ``dnf group list`` prints it rather than in the role's lowercase ``@``
+#   spelling, because the installed-names fact is what gates it.
 # * every request that touches root-owned state carries ``sudo=True`` -- the
 #   role relied on play-level ``become``; reemote has no such thing.
 # * the host-family guard is the body's opening ``if``, not a ``when=`` on every
@@ -117,24 +140,25 @@
 #   the runner maps it -- before any host is contacted.
 # """
 
-from collections.abc import Generator
+from collections.abc import Callable, Generator
+from dataclasses import dataclass
 from typing import Any
 
 from pydantic import BaseModel, ConfigDict, field_validator
 
 from ..core import op
 from ..hosts import Host
-from ..modules import apt, files
+from ..modules import apt, dnf, files
 from ..modules import gem as gem_mod
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, fact
 
-# --- role constants (defaults/main.yml + vars/Debian.yml, Ubuntu path) ---------
+# --- role constants (defaults/main.yml + vars/<Family>.yml, both families) ------
 
 #: ``vars/Debian.yml``'s ``__ruby_packages``, the ``Define ruby_packages``
-#: default (D2). ``build-essential``/``autogen``/``autoconf``/``libtool`` are
-#: what the package path installs alongside the interpreter.
-RUBY_PACKAGES: tuple[str, ...] = (
+#: default on the apt half (D2). ``build-essential``/``autogen``/``autoconf``/
+#: ``libtool`` are what the package path installs alongside the interpreter.
+UBUNTU_RUBY_PACKAGES: tuple[str, ...] = (
     "ruby-full",
     "ruby-dev",
     "build-essential",
@@ -143,20 +167,35 @@ RUBY_PACKAGES: tuple[str, ...] = (
     "libtool",
 )
 
-#: ``setup-Debian.yml``'s ``cache_valid_time: 86400``, folded into the first
-#: apt request (D1).
+#: ``vars/RedHat.yml``'s ``__ruby_packages`` minus the two entries that are not
+#: plain package names: the ``{{ ruby_rubygems_package_name }}`` line rides
+#: :attr:`FamilyProfile.rubygems_package` and ``'@development tools'`` rides
+#: :attr:`FamilyProfile.development_group`, because a package list cannot carry a
+#: group (D11). Both names are AppStream packages on Enterprise Linux 9.
+REDHAT_RUBY_PACKAGES: tuple[str, ...] = ("ruby", "ruby-devel")
+
+#: ``setup-Debian.yml``'s ``cache_valid_time: 86400``, folded into the first apt
+#: request (D1) -- the role's only cache refresh, so the dnf profile folds none.
 APT_CACHE_VALID_TIME = 86400
 
-#: ``defaults/main.yml``'s ``ruby_rubygems_package_name``, re-defaulted (D3):
-#: on a current Ubuntu the ``rubygems`` name has no installation candidate and
-#: ``ruby-rubygems`` is the deb that ships ``/usr/bin/gem``.
-DEFAULT_RUBYGEMS_PACKAGE = "ruby-rubygems"
+#: Each family's ``gem``-providing package (D3): the role's own ``rubygems`` on
+#: Enterprise Linux, where the RPM owns ``/usr/bin/gem``, and the deb that ships
+#: it on a current Ubuntu, where ``rubygems`` has no installation candidate.
+UBUNTU_RUBYGEMS_PACKAGE = "ruby-rubygems"
+REDHAT_RUBYGEMS_PACKAGE = "rubygems"
+
+#: The ``'@development tools'`` entry of ``vars/RedHat.yml``, in the spelling
+#: ``dnf group list`` prints (its id is ``development``) -- the listing is exactly
+#: what ``dnf.group``'s installed-names gate compares against, so an id or the
+#: role's lowercase form would install again on every run (D11).
+REDHAT_DEVELOPMENT_GROUP = "Development Tools"
 
 #: Where the role's ``copy`` task lands ``files/rubygems.sh``, and what it
 #: contains (D5) -- the script that prepends ``Gem.user_dir``/bin to ``$PATH``.
 RUBYGEMS_PROFILE_PATH = "/etc/profile.d/rubygems.sh"
 
-#: The ``gem`` binary ``ruby-rubygems`` ships -- the barrier's probe path (D9).
+#: The ``gem`` binary, which both families' rubygems package ships at this path
+#: (verified on Ubuntu 24.04 and CentOS Stream 9) -- the barrier's probe (D9).
 GEM_BIN = "/usr/bin/gem"
 
 #: The frozen content of the role's ``files/rubygems.sh``, installed to
@@ -166,6 +205,46 @@ RUBYGEMS_PROFILE_SH = (
     '    PATH="$(ruby -e \'puts Gem.user_dir\')/bin:$PATH"\n'
     "fi\n"
 )
+
+
+@dataclass(frozen=True)
+class FamilyProfile:
+    """One family's frozen ``vars/<Family>.yml`` plus its package manager.
+
+    The ``include_vars`` dispatch target (D2/D11): the plain package list, the
+    name of the package providing ``gem``, the manager the two package requests
+    run through (the generic Ansible ``package``/``yum`` module's family-side
+    equivalent), whether the install folds the gated cache refresh -- only the
+    Debian task has one -- and the package *group* the branch installs, which is
+    ``None`` on the apt half because upstream's Debian list carries none and apt
+    has no group concept at all.
+    """
+
+    packages: tuple[str, ...]
+    rubygems_package: str
+    installer: Callable[..., Any]
+    refresh_cache: bool
+    development_group: str | None
+
+
+#: The two families the upstream role ships ``vars``/``setup`` files for; the
+#: Alpine entry of a shared inventory never reaches a request (D2).
+FAMILIES: dict[str, FamilyProfile] = {
+    "Ubuntu": FamilyProfile(
+        packages=UBUNTU_RUBY_PACKAGES,
+        rubygems_package=UBUNTU_RUBYGEMS_PACKAGE,
+        installer=apt.packages,
+        refresh_cache=True,
+        development_group=None,
+    ),
+    "RedHat": FamilyProfile(
+        packages=REDHAT_RUBY_PACKAGES,
+        rubygems_package=REDHAT_RUBYGEMS_PACKAGE,
+        installer=dnf.packages,
+        refresh_cache=False,
+        development_group=REDHAT_DEVELOPMENT_GROUP,
+    ),
+}
 
 
 # --- variables ---------------------------------------------------------------
@@ -220,8 +299,13 @@ class RubyVars(BaseModel):
     Field names are bare -- :func:`~reemote.rolevars.resolve_vars` binds the
     inventory entry's ``ruby`` role mapping, so ``install_bundler`` sets
     :attr:`install_bundler` and ``install_gems`` :attr:`install_gems`.
-    :attr:`rubygems_package` is ``ruby_rubygems_package_name`` re-defaulted
-    (D3). The model is frozen, so it stays hashable through the deploy body
+    :attr:`packages`, :attr:`rubygems_package` and :attr:`development_group` are
+    the three channels the family's ``__ruby_packages`` list splits into (the
+    plain names, the ``gem`` provider, the ``@`` group -- the last has no
+    counterpart on the apt half), each defaulting to ``None`` meaning "take the
+    family's :data:`FAMILIES` answer" -- the ``set_fact`` fallback the role's
+    ``include_vars`` produced (D2/D3/D11). The
+    model is frozen, so it stays hashable through the deploy body
     (:class:`~reemote.rolevars.VarsSet` is closed over by the factory), and
     :attr:`packages` / :attr:`install_gems` are ``tuple``s, never ``list``s of
     dicts (design doc section 8.1).
@@ -229,11 +313,18 @@ class RubyVars(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid")
 
-    #: ``ruby_packages``: the apt packages of the package-install path
-    #: (``vars/Debian.yml``'s ``__ruby_packages`` on Ubuntu, D2).
-    packages: tuple[str, ...] = RUBY_PACKAGES
-    #: ``ruby_rubygems_package_name``: the apt package providing ``gem`` (D3).
-    rubygems_package: str = DEFAULT_RUBYGEMS_PACKAGE
+    #: ``ruby_packages``: the plain packages of the package-install path, from the
+    #: family's ``vars/<Family>.yml`` when unset (D2).
+    packages: tuple[str, ...] | None = None
+    #: ``ruby_rubygems_package_name``: the package providing ``gem``, per family
+    #: when unset (D3).
+    rubygems_package: str | None = None
+    #: The ``'@development tools'`` entry of ``vars/RedHat.yml``, which upstream
+    #: folds into ``ruby_packages`` and a package list cannot carry (D11). Unset
+    #: takes the family's group (``"Development Tools"`` on RedHat, none on
+    #: Ubuntu); a name installs that group instead; an empty string -- the way an
+    #: operator dropped the entry from ``ruby_packages`` -- installs no group.
+    development_group: str | None = None
     #: ``ruby_install_bundler``: whether to install the Bundler gem.
     install_bundler: bool = True
     #: ``ruby_install_gems``: the gems to ensure, each a bare name or a
@@ -251,18 +342,32 @@ class RubyVars(BaseModel):
 
     @field_validator("packages")
     @classmethod
-    def _packages_non_empty(cls, value: tuple[str, ...]) -> tuple[str, ...]:
-        """Every apt package name must be a non-empty string."""
-        if any(not item for item in value):
+    def _packages_non_empty(
+        cls, value: tuple[str, ...] | None
+    ) -> tuple[str, ...] | None:
+        """Every package name must be a non-empty string; ``None`` is the table."""
+        if value is not None and any(not item for item in value):
             raise ValueError("ruby packages must be non-empty strings")
         return value
 
     @field_validator("rubygems_package")
     @classmethod
-    def _rubygems_non_empty(cls, value: str) -> str:
-        """An empty package name would render an empty apt install."""
-        if not value:
-            raise ValueError("ruby_rubygems_package_name must be a non-empty string")
+    def _rubygems_non_empty(cls, value: str | None) -> str | None:
+        """An empty package name would render an empty install of nothing."""
+        if value is not None and not value:
+            raise ValueError(
+                "ruby_rubygems_package_name must be a non-empty string or null"
+            )
+        return value
+
+    @field_validator("development_group")
+    @classmethod
+    def _development_group_usable(cls, value: str | None) -> str | None:
+        """``None`` takes the family's group and ``""`` drops it; blanks are typos."""
+        if value is not None and value and not value.strip():
+            raise ValueError(
+                "ruby_development_group must be a group name or an empty string"
+            )
         return value
 
     @field_validator("install_from_source")
@@ -272,7 +377,7 @@ class RubyVars(BaseModel):
         if value:
             raise ValueError(
                 "ruby_install_from_source is scoped out of this migration: "
-                "the role only supports the Ubuntu package-install path"
+                "the role only supports the Ubuntu and RedHat package-install paths"
             )
         return value
 
@@ -305,40 +410,82 @@ def gem_spec(gem: GemSpec) -> str:
     return gem.name
 
 
+def development_group_for(hv: RubyVars, profile: FamilyProfile) -> str | None:
+    """The package group this host's branch installs, or ``None`` for no request.
+
+    Upstream keeps ``'@development tools'`` inside ``ruby_packages`` because
+    ``yum`` took one list; the variable is the group's own channel here (D11).
+    A profile without a group answers ``None`` whatever the variable says -- the
+    apt half has no group concept, so an override is inert on Ubuntu exactly as
+    apache's ``enable_repos`` is -- and an empty override is the operator's way
+    of dropping the entry, which reads as no request.
+    """
+    if profile.development_group is None:
+        return None
+    if hv.development_group is not None:
+        return hv.development_group or None
+    return profile.development_group
+
+
 # --- the deploy --------------------------------------------------------------
 
 
-def install(hv: RubyVars) -> Deploy:
-    """The whole Ubuntu role: wave 0 provisions, wave 1 (if ``gem``) runs gems.
+def install(hv: RubyVars, profile: FamilyProfile) -> Deploy:
+    """The whole role: wave 0 provisions, wave 1 (if ``gem``) runs gems.
 
-    Every value the role read from its variables is frozen into the resolved
-    :class:`RubyVars`, so wave 0 is a pure function of the variables; the gem
+    Every value the role read from its variables or from its ``vars/<Family>.yml``
+    is frozen into the resolved :class:`RubyVars` and the host's
+    :data:`FAMILIES` profile, so wave 0 is a pure function of the two; the gem
     loop then waits for the :data:`GEM_BIN` barrier, because each
     ``gem.packages`` request reads the ``GemPackages`` fact while it is being
-    planned and ``gem list --local`` cannot run before the apt install has
+    planned and ``gem list --local`` cannot run before the package install has
     landed the binary (D9). The role has no handlers, so there is no
     notification split and no checkpoint.
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
-        # setup-Debian.yml: the cache refresh (D1) and
-        # ``apt: name={{ ruby_packages }} state=present`` (D2).
+        # setup-Debian.yml's ``apt:`` / setup-RedHat.yml's ``yum:`` over
+        # ``name={{ ruby_packages }}`` (D2), with the gated cache refresh folded
+        # in on the apt half only (D1).
+        packages = hv.packages if hv.packages is not None else profile.packages
+        refresh: dict[str, Any] = (
+            {"update": True, "cache_valid_time": APT_CACHE_VALID_TIME}
+            if profile.refresh_cache
+            else {}
+        )
         yield op(
-            apt.packages,
+            profile.installer,
             name="Install ruby and other required dependencies.",
-            packages=hv.packages,
-            update=True,
-            cache_valid_time=APT_CACHE_VALID_TIME,
+            packages=packages,
+            sudo=True,
+            **refresh,
+        )
+
+        # The rubygems provider -- its own task on the Debian half, the third
+        # entry of the RedHat list, and a per-family name either way (D3).
+        rubygems_package = (
+            hv.rubygems_package
+            if hv.rubygems_package is not None
+            else profile.rubygems_package
+        )
+        yield op(
+            profile.installer,
+            name="Install rubygems.",
+            packages=(rubygems_package,),
             sudo=True,
         )
 
-        # setup-Debian.yml: ``apt: name={{ ruby_rubygems_package_name }}`` (D3).
-        yield op(
-            apt.packages,
-            name="Install rubygems.",
-            packages=(hv.rubygems_package,),
-            sudo=True,
-        )
+        # setup-RedHat.yml's ``'@development tools'`` entry, the reason the branch
+        # needed the group operation (D11). The apt profile has no group, so the
+        # request exists on the dnf half only; it writes the rpm database.
+        group = development_group_for(hv, profile)
+        if group:
+            yield op(
+                dnf.group,
+                name=f"Install the {group} package group.",
+                group=group,
+                sudo=True,
+            )
 
         # main.yml: ``copy: src=rubygems.sh dest=/etc/profile.d mode=0644`` --
         # the file's content ships as a constant (D5).
@@ -351,7 +498,7 @@ def install(hv: RubyVars) -> Deploy:
             sudo=True,
         )
 
-        # D9: the barrier closing wave 0 -- does ``gem`` exist now that the apt
+        # D9: the barrier closing wave 0 -- does ``gem`` exist now that the
         # installs have landed? The read is deferred by design: the gem loop's
         # requests read the GemPackages fact while being planned, so they must
         # not be planned against a host that has no ``gem`` yet.
@@ -392,7 +539,11 @@ def install(hv: RubyVars) -> Deploy:
 
 
 def ruby(v: VarsSet[RubyVars]) -> Deploy:
-    """Install Ruby via apt and ensure a list of gems on Ubuntu hosts.
+    """Install Ruby from distribution packages and ensure a list of gems.
+
+    Ubuntu and RedHat hosts each take their own branch of the upstream role --
+    ``apt.packages`` there, ``dnf.packages`` plus the ``dnf.group`` install here --
+    through the same stream shape and the same request names (D2/D11).
 
     Args:
         v: The role's resolved variables, one :class:`RubyVars` per host
@@ -414,14 +565,16 @@ def ruby(v: VarsSet[RubyVars]) -> Deploy:
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
-        hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        # The include_vars dispatch: an off-target family (Alpine, which upstream
+        # ships no vars file for) returns before the vars lookup and emits nothing.
+        if host.family not in FAMILIES:
             return
 
-        # Wave 0: the apt installs and the profile script. The GEM_BIN barrier
-        # closes it; the gem loop follows in wave 1, planned only once ``gem``
-        # exists on the host (D9).
-        yield from install(hv)(host)
+        hv = v.for_host(host)
+        # Wave 0: the package installs, the group on the dnf half and the profile
+        # script. The GEM_BIN barrier closes it; the gem loop follows in wave 1,
+        # planned only once ``gem`` exists on the host (D9).
+        yield from install(hv, FAMILIES[host.family])(host)
 
     return deploy
 
