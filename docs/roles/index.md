@@ -43,6 +43,7 @@ and outputs.
 | [apache_php_fpm](apache_php_fpm.md) | Apache PHP-FPM — the `proxy.load`/`proxy_fcgi.load` enable symlinks and the gated `restart apache` handler |
 | [nginx](nginx.md) | nginx — the optional official PPA, vhosts, a `nginx -t`-validated `nginx.conf`, service state, two handler channels |
 | [haproxy](haproxy.md) | HAProxy — the one `haproxy` package (apt or dnf), the Debian `ENABLED=1` line behind a `FileExists` gate, a `haproxy -c`-validated `haproxy.cfg` with its mode companion, service state, one restart handler |
+| [passenger](passenger.md) | Passenger — the Phusion key and apt repository, `nginx` plus `libnginx-mod-http-passenger`, the module enable symlink, the CPU-count-fed `nginx.conf` and one application vhost, one restart handler |
 | [php](php.md) | PHP — packages, `php.ini` in every conf path, FPM pools, the `restart webserver` → `restart php-fpm` handler chain |
 | [php_mysql](php_mysql.md) | PHP MySQL — the family's extension package (`php<version>-mysql` via apt, `php-mysqlnd` via dnf with its `enablerepo`), and the dependency role's carried `restart webserver` → `restart php-fpm` handlers |
 | [php_pecl](php_pecl.md) | PHP PECL — the gated `php-pear` package install and one `yes '' \| pecl install <ext>` `act(Shell)` barrier per extension, its success read from the stdout markers; no handler |
@@ -204,6 +205,7 @@ and outputs.
 | [solr](solr.md) | [`geerlingguy.solr`](https://github.com/geerlingguy/ansible-role-solr) | Ubuntu, RedHat | 7 fresh / 5 converged (RedHat 8 fresh, same converged) | none | no | 1 |
 | [containerd](containerd.md) | [`geerlingguy.containerd`](https://github.com/geerlingguy/ansible-role-containerd) | Ubuntu, RedHat | 4 fresh / 3 converged; RedHat 6 fresh / 5 converged (the two `control` fetches stay) | none | no | 1 |
 | [elasticsearch_curator](elasticsearch_curator.md) | [`geerlingguy.elasticsearch-curator`](https://github.com/geerlingguy/ansible-role-elasticsearch-curator) | Ubuntu, RedHat | exactly 3 (both families, every pass) | none | **yes** | 1 |
+| [passenger](passenger.md) | [`geerlingguy.passenger`](https://github.com/geerlingguy/ansible-role-passenger) | Ubuntu | 5 fresh / 4 converged | none | **yes** | 1 |
 
 ## Reading the columns
 
@@ -224,8 +226,8 @@ and outputs.
   through Jinja2 or PyYAML — `apache`, `datadog`, `elasticsearch`,
   `elasticsearch_curator`, `firewall`, `fluentd`, `gitlab`, `haproxy`, `kibana`,
   `kubernetes`, `logstash`,
-  `memcached`, `minio`, `nginx`, `ntp`, `postgresql`, `redis`, `supervisor`,
-  `systemd`, `varnish` and
+  `memcached`, `minio`, `nginx`, `ntp`, `passenger`, `postgresql`, `redis`,
+  `supervisor`, `systemd`, `varnish` and
   `zabbix_agent`, the list
   [`reemote.roles._render`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/_render.py)
   exists to carry. The others render in plain Python — `json.dumps`, an f-string, a
@@ -685,6 +687,17 @@ role: one barrier, one request wave, no checkpoint.
   waves on either family and on every pass, because both reads sit ahead of
   requests that always exist and `cron_jobs` adds requests, not waves. Alpine is
   the family the upstream role never supported, and the guard says so.
+- **[passenger](passenger.md)** — the Phusion signing key fetched control-side into
+  its own `trusted.gpg.d` keyring, the vendor apt repository whose suite comes
+  from the read release codename, `nginx` plus `libnginx-mod-http-passenger`, the
+  module enable symlink, the rendered `nginx.conf` whose `worker_processes` is the
+  host's own CPU count, one application vhost with its `sites-enabled` link, the
+  gated default-site removal and `restart nginx`. The three-read template role: the
+  `LinuxDistribution` barrier feeds both the repository line *and* which arm of the
+  template renders — so a Debian host declared `Ubuntu` still gets Debian's file —
+  a `control` barrier covers `apt.key`'s missing keyserver form, and the CPU
+  barrier supplies a number no static inventory could know. Five waves fresh, four
+  once converged, because the single checkpoint notifies nobody on a settled host.
 
 ## Running one
 

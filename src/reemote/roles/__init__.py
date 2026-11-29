@@ -26,7 +26,7 @@ import postgresql as pg``). ``tests/roles/test_exports.py`` pins both facts.
 The template-rendering roles (``apache``, ``datadog``, ``elasticsearch``,
 ``elasticsearch_curator``, ``firewall``, ``gitlab``, ``haproxy``, ``kibana``,
 ``kubernetes``, ``logstash``, ``memcached``, ``minio``, ``nginx``, ``ntp``,
-``postgresql``, ``redis``, ``supervisor``, ``systemd``, ``varnish``,
+``passenger``, ``postgresql``, ``redis``, ``supervisor``, ``systemd``, ``varnish``,
 ``zabbix_agent``) import
 jinja2 and PyYAML only through :mod:`reemote.roles._render`, the single import
 site for them, which needs the ``reemote[templates]`` extra (§17.4). Nothing in
@@ -92,6 +92,7 @@ from .node_exporter import NodeExporterVars, node_exporter
 from .nodejs import NodejsVars, NpmGlobalPackage, nodejs
 from .ntp import NtpVars, ntp
 from .packer import PackerVars, packer
+from .passenger import PassengerVars, passenger
 from .php import PhpOutputs, PhpVars, php
 from .php_mysql import PhpMySqlVars, php_mysql
 from .php_pecl import PhpPeclVars, php_pecl
@@ -174,6 +175,7 @@ __all__: list[str] = [
     "NpmGlobalPackage",
     "NtpVars",
     "PackerVars",
+    "PassengerVars",
     "PhpMySqlVars",
     "PhpOutputs",
     "PhpPeclVars",
@@ -240,6 +242,7 @@ __all__: list[str] = [
     "nodejs",
     "ntp",
     "packer",
+    "passenger",
     "php",
     "php_mysql",
     "php_pecl",
