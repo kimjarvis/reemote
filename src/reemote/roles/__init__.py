@@ -94,6 +94,7 @@ from .ntp import NtpVars, ntp
 from .packer import PackerVars, packer
 from .passenger import PassengerVars, passenger
 from .php import PhpOutputs, PhpVars, php
+from .php_memcached import PhpMemcachedVars, php_memcached
 from .php_mysql import PhpMySqlVars, php_mysql
 from .php_pecl import PhpPeclVars, php_pecl
 from .php_versions import PhpVersionsOutputs, PhpVersionsVars, php_versions
@@ -176,6 +177,7 @@ __all__: list[str] = [
     "NtpVars",
     "PackerVars",
     "PassengerVars",
+    "PhpMemcachedVars",
     "PhpMySqlVars",
     "PhpOutputs",
     "PhpPeclVars",
@@ -244,6 +246,7 @@ __all__: list[str] = [
     "packer",
     "passenger",
     "php",
+    "php_memcached",
     "php_mysql",
     "php_pecl",
     "php_versions",

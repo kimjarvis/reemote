@@ -209,6 +209,7 @@ nav:
           - packer: roles/packer.md
           - passenger: roles/passenger.md
           - php: roles/php.md
+          - php_memcached: roles/php_memcached.md
           - php_mysql: roles/php_mysql.md
           - php_pecl: roles/php_pecl.md
           - php_versions: roles/php_versions.md

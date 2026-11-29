@@ -45,6 +45,7 @@ and outputs.
 | [haproxy](haproxy.md) | HAProxy — the one `haproxy` package (apt or dnf), the Debian `ENABLED=1` line behind a `FileExists` gate, a `haproxy -c`-validated `haproxy.cfg` with its mode companion, service state, one restart handler |
 | [passenger](passenger.md) | Passenger — the Phusion key and apt repository, `nginx` plus `libnginx-mod-http-passenger`, the module enable symlink, the CPU-count-fed `nginx.conf` and one application vhost, one restart handler |
 | [php](php.md) | PHP — packages, `php.ini` in every conf path, FPM pools, the `restart webserver` → `restart php-fpm` handler chain |
+| [php_memcached](php_memcached.md) | PHP Memcached — the family's extension package (`php-memcached` via apt, `php-pecl-memcached` via dnf with its `enablerepo`) behind RedHat's gated `crb` enable, and the dependency role's carried `restart webserver` → `restart php-fpm` handlers |
 | [php_mysql](php_mysql.md) | PHP MySQL — the family's extension package (`php<version>-mysql` via apt, `php-mysqlnd` via dnf with its `enablerepo`), and the dependency role's carried `restart webserver` → `restart php-fpm` handlers |
 | [php_pecl](php_pecl.md) | PHP PECL — the gated `php-pear` package install and one `yes '' \| pecl install <ext>` `act(Shell)` barrier per extension, its success read from the stdout markers; no handler |
 | [php_versions](php_versions.md) | PHP versions — the Sury repository, the purge of every other version, and the version-keyed paths the `php` role installs from |
@@ -206,6 +207,7 @@ and outputs.
 | [containerd](containerd.md) | [`geerlingguy.containerd`](https://github.com/geerlingguy/ansible-role-containerd) | Ubuntu, RedHat | 4 fresh / 3 converged; RedHat 6 fresh / 5 converged (the two `control` fetches stay) | none | no | 1 |
 | [elasticsearch_curator](elasticsearch_curator.md) | [`geerlingguy.elasticsearch-curator`](https://github.com/geerlingguy/ansible-role-elasticsearch-curator) | Ubuntu, RedHat | exactly 3 (both families, every pass) | none | **yes** | 1 |
 | [passenger](passenger.md) | [`geerlingguy.passenger`](https://github.com/geerlingguy/ansible-role-passenger) | Ubuntu | 5 fresh / 4 converged | none | **yes** | 1 |
+| [php_memcached](php_memcached.md) | [`geerlingguy.php-memcached`](https://github.com/geerlingguy/ansible-role-php-memcached) | Ubuntu, RedHat | Ubuntu 3 changed / 2 converged; RedHat 5 changed / 3 converged (the `crb` act wave only rides a host whose CRB is off) | none | no | 1 |
 
 ## Reading the columns
 
@@ -698,6 +700,20 @@ role: one barrier, one request wave, no checkpoint.
   a `control` barrier covers `apt.key`'s missing keyserver form, and the CPU
   barrier supplies a number no static inventory could know. Five waves fresh, four
   once converged, because the single checkpoint notifies nobody on a settled host.
+- **[php_memcached](php_memcached.md)** — the family's PHP Memcached extension
+  package (`php-memcached` via apt, `php-pecl-memcached` via dnf with
+  `enablerepo` carried as `enable_repos`), RedHat's CodeReady Builder repository
+  enabled ahead of it, and the dependency role's `restart webserver` →
+  `restart php-fpm` handler chain, run from the role's own checkpoint. The
+  gated-command dependency role: upstream's `community.general.dnf_config_manager`
+  is a state-checking module, so a `fact(dnf.DnfRepoList)` read decides whether
+  the `dnf config-manager` `act` runs at all — five waves on a Rocky host whose
+  CRB is off, three once it is on, and the enable notifies nothing because an
+  action leaves no report record. Like `php_mysql` the role ships **no** handlers
+  — the play leaned on `geerlingguy.php` for them — so the two gates and the
+  per-family daemon defaults live inside this role, and it cannot simply
+  `yield from php(v)(host)` because the shipped `php` role is Ubuntu-only while
+  this one's RedHat half must run too.
 
 ## Running one
 
