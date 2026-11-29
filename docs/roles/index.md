@@ -68,6 +68,7 @@ and outputs.
 | [nfs](nfs.md) | NFS — the packages, the export directories, `/etc/exports`, the gated service and an `exportfs -ra` command handler |
 | [glusterfs](glusterfs.md) | GlusterFS — the optional Gluster PPA with its reinstall split, the server/client packages and the `glusterd` unit started and enabled |
 | [minio](minio.md) | MinIO — the service user and directories, the unpacked `minio`/`mc` bundle, the rendered env and unit, the restart → port-wait handler chain, opt-in buckets, users and mirror units |
+| [samba](samba.md) | Samba — the family's server packages (`samba`/`samba-common` via apt, the four-package list via dnf) and the `smbd`/`smb` unit started and enabled |
 
 ### Language runtimes and tooling
 
@@ -210,6 +211,7 @@ and outputs.
 | [passenger](passenger.md) | [`geerlingguy.passenger`](https://github.com/geerlingguy/ansible-role-passenger) | Ubuntu | 5 fresh / 4 converged | none | **yes** | 1 |
 | [php_memcached](php_memcached.md) | [`geerlingguy.php-memcached`](https://github.com/geerlingguy/ansible-role-php-memcached) | Ubuntu, RedHat | Ubuntu 3 changed / 2 converged; RedHat 5 changed / 3 converged (the `crb` act wave only rides a host whose CRB is off) | none | no | 1 |
 | [php_redis](php_redis.md) | [`geerlingguy.php-redis`](https://github.com/geerlingguy/ansible-role-php-redis) | Ubuntu, RedHat | 3 changed / 2 converged (both families — no repository wave to lose) | none | no | 1 |
+| [samba](samba.md) | [`geerlingguy.samba`](https://github.com/geerlingguy/ansible-role-samba) | Ubuntu, RedHat | `1` on every pass, both families — no barrier at all | none | no | 1 |
 
 ## Reading the columns
 
@@ -745,6 +747,15 @@ role: one barrier, one request wave, no checkpoint.
   per-family daemon defaults live inside this role, and it cannot simply
   `yield from php(v)(host)` because the shipped `php` role is Ubuntu-only while
   this one's RedHat half must run too.
+- **[samba](samba.md)** — the Samba server packages (`samba` and `samba-common`
+  via apt, the four-package list `samba`, `samba-client`, `samba-common`,
+  `cifs-utils` via dnf) and the family's unit — `smbd` on Debian, `smb` on RedHat —
+  started and enabled. The **barrier-free** role: one wave on both families, on the
+  installing pass and the converged one, because nothing is read between the two
+  tasks and `handlers/main.yml`'s `restart smb` is notified by no task upstream —
+  so there is no checkpoint that could report it (D3). Upstream's third branch,
+  `Suse`, is the one thing this migration cannot express at all: reemote's
+  inventory has no such family and the corpus ships no zypper modules (D2).
 
 ## Running one
 

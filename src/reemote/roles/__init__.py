@@ -108,6 +108,7 @@ from .redis import RedisVars, redis
 from .repo_epel import EpelVars, repo_epel
 from .repo_remi import RemiVars, repo_remi
 from .ruby import GemSpec, RubyVars, ruby
+from .samba import SambaVars, samba
 from .security import SecurityVars, security
 from .solr import SolrVars, solr
 from .ssh_chroot_jail import SshChrootJailVars, ssh_chroot_jail
@@ -196,6 +197,7 @@ __all__: list[str] = [
     "RedisVars",
     "RemiVars",
     "RubyVars",
+    "SambaVars",
     "SecurityVars",
     "SolrVars",
     "SshChrootJailVars",
@@ -263,6 +265,7 @@ __all__: list[str] = [
     "repo_epel",
     "repo_remi",
     "ruby",
+    "samba",
     "security",
     "solr",
     "ssh_chroot_jail",
