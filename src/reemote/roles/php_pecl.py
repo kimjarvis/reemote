@@ -1,94 +1,94 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""The PHP PECL role (migrated from ``geerlingguy.php-pecl``).
-
-Installs PECL extensions with the ``pecl`` command already on the machine --
-the two tasks the upstream role has, and nothing else: no config file, no
-service, no handler. :func:`php_pecl` is ``tasks/main.yml`` and
-:class:`PhpPeclVars` is ``defaults/main.yml`` plus the ``php_pecl_package`` the
-``include_vars`` dispatch set, bound from the inventory entry's ``php_pecl``
-role mapping by :func:`~reemote.rolevars.resolve_vars`.
-
-Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` OS families -- exactly what
-the upstream role supports. Its dispatch files are ``vars/Ubuntu.yml``,
-``vars/Debian.yml``, ``vars/RedHat.yml`` and the EOL ``vars/Debian-8.yml``, its
-CI matrix is ``rockylinux9``, ``ubuntu2204`` and ``debian12``, and
-``meta/main.yml`` names Ubuntu, Debian, Fedora, SLES and the Generic* aliases.
-Alpine has **no upstream path at all** -- ``include_vars`` would look for a
-nonexistent ``Alpine.yml``, the ``package`` task's ``php-pear`` maps to no apk
-package, and the extension task would fail on ``command not found`` -- so it
-stays outside :data:`TARGET_FAMILIES` as parity, not scope: a host outside the
-two families returns before its first ``yield`` and emits no requests, no
-barriers and no log lines at all.
-
-The stream is short, and how short depends on two variables (design doc
-section 5.7):
-
-* the family's package request, only while :attr:`PhpPeclVars.install_pecl` is
-  on -- the default-off branch upstream guarded with ``when:``. It is the
-  stream's only *request*, hence the only log line the role produces.
-* one ``act(Shell)`` barrier per extension, run on every pass. Each barrier
-  closes the wave it sits at the end of, so the wave count grows with the
-  extension list and a host with no extensions closes nothing at all.
-
-There is no ``fact`` barrier: the upstream ``include_vars`` resolved one
-variable, the package name, and every reachable branch of it agrees (D1, D2).
-There is no ``checkpoint`` either -- the role ships no ``handlers/main.yml`` and
-notifies nothing (D4). No template engine is needed either, so this module never
-imports :mod:`reemote.roles._render` and needs no ``reemote[templates]`` extra.
-No outputs dataclass -- nothing in the corpus consumes any -- so the body returns
-``None`` on every path, guard included.
-
-Deviations from the Ansible role, all deliberate:
-
-* **D1** the ``include_vars`` ``with_first_found`` chain (``distribution``-
-  ``major``, then ``distribution``, then ``os_family``) collapses to the single
-  :data:`PECL_PACKAGE`: on both target families the first matching file is
-  ``Ubuntu.yml``/``RedHat.yml``, which both say ``php-pear``. The
-  ``Debian-8.yml`` branch's ``php-pecl`` is unreachable on any release this
-  role targets, so it is scoped out rather than translated, and the chain needs
-  no read to answer it.
-* **D2** no ``LinuxDistribution`` barrier. A role that resolved a per-version
-  package name (like :mod:`reemote.roles.php_mysql`) needs the distribution
-  facts to pick it; this one's answer is the same string everywhere, so the
-  barrier would be an action with no consequence and every host would pay a
-  round-trip for it.
-* **D3** the single unconditional ``package:`` module call becomes the family's
-  own manager -- ``apt.packages`` on Ubuntu, ``dnf.packages`` on RedHat -- under
-  the upstream task name ``Ensure pecl is installed (if configured)``, which
-  both branches share so one name covers the request on either family.
-* **D4** the extension task's ``register`` becomes the body's own read, and its
-  notification is nothing at all: the role has no handlers, so unlike
-  :mod:`reemote.roles.logstash` there is no notification set to feed and the
-  acts are simply the tail of the stream.
-* **D5** ``changed_when: pecl_result is succeeded`` is Ansible truthiness on the
-  registered *dict*, and a mapping is always truthy -- the task reported changed
-  on every run, installed or not. An ``act`` records no report entry, so nothing
-  here reports it either: the visible behaviour (the command runs on every pass,
-  converged included) is identical, and only the phantom ``changed`` flag is
-  dropped. Nothing consumed it, because nothing was notified (D4).
-* **D6** ``failed_when`` is the stdout-marker test alone, and Ansible's
-  ``failed_when`` *replaces* the return-code gate: an exit 1 whose output says
-  ``install ok:`` succeeded for the play. The body reproduces exactly that
-  predicate and raises :class:`~reemote.hosts.CommandError` otherwise, carrying
-  the real exit status and stderr -- so a failure names itself instead of being
-  reported as a success.
-* **D7** the extension name is shell-quoted where upstream interpolated it raw
-  into ``shell:``. The pipeline's ``yes ''`` half is byte-identical; quoting only
-  removes a word-splitting hazard for a name the field validator rejects anyway.
-* **D8** ``pecl`` itself must already be on the host. Upstream expresses that
-  with a Galaxy dependency on ``geerlingguy.php``, which reemote cannot install
-  here: :mod:`reemote.roles.php` is Ubuntu-only while this role must run its
-  RedHat branch too (the same conclusion :mod:`reemote.roles.php_mysql` reached).
-  Run that role first, or turn :attr:`PhpPeclVars.install_pecl` on to get the
-  ``php-pear`` package from this role's own first request.
-* **D9** the role's implicit variable assumptions become pydantic validation:
-  :attr:`PhpPeclVars.install_command` must be a single shell line and every
-  :attr:`PhpPeclVars.extensions` entry a non-blank word, so a bad value raises
-  ``ValidationError`` -- a ``ValueError``, which the runner maps -- before any
-  host is contacted rather than in the middle of a wave.
-"""
+# """The PHP PECL role (migrated from ``geerlingguy.php-pecl``).
+#
+# Installs PECL extensions with the ``pecl`` command already on the machine --
+# the two tasks the upstream role has, and nothing else: no config file, no
+# service, no handler. :func:`php_pecl` is ``tasks/main.yml`` and
+# :class:`PhpPeclVars` is ``defaults/main.yml`` plus the ``php_pecl_package`` the
+# ``include_vars`` dispatch set, bound from the inventory entry's ``php_pecl``
+# role mapping by :func:`~reemote.rolevars.resolve_vars`.
+#
+# Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` OS families -- exactly what
+# the upstream role supports. Its dispatch files are ``vars/Ubuntu.yml``,
+# ``vars/Debian.yml``, ``vars/RedHat.yml`` and the EOL ``vars/Debian-8.yml``, its
+# CI matrix is ``rockylinux9``, ``ubuntu2204`` and ``debian12``, and
+# ``meta/main.yml`` names Ubuntu, Debian, Fedora, SLES and the Generic* aliases.
+# Alpine has **no upstream path at all** -- ``include_vars`` would look for a
+# nonexistent ``Alpine.yml``, the ``package`` task's ``php-pear`` maps to no apk
+# package, and the extension task would fail on ``command not found`` -- so it
+# stays outside :data:`TARGET_FAMILIES` as parity, not scope: a host outside the
+# two families returns before its first ``yield`` and emits no requests, no
+# barriers and no log lines at all.
+#
+# The stream is short, and how short depends on two variables (design doc
+# section 5.7):
+#
+# * the family's package request, only while :attr:`PhpPeclVars.install_pecl` is
+#   on -- the default-off branch upstream guarded with ``when:``. It is the
+#   stream's only *request*, hence the only log line the role produces.
+# * one ``act(Shell)`` barrier per extension, run on every pass. Each barrier
+#   closes the wave it sits at the end of, so the wave count grows with the
+#   extension list and a host with no extensions closes nothing at all.
+#
+# There is no ``fact`` barrier: the upstream ``include_vars`` resolved one
+# variable, the package name, and every reachable branch of it agrees (D1, D2).
+# There is no ``checkpoint`` either -- the role ships no ``handlers/main.yml`` and
+# notifies nothing (D4). No template engine is needed either, so this module never
+# imports :mod:`reemote.roles._render` and needs no ``reemote[templates]`` extra.
+# No outputs dataclass -- nothing in the corpus consumes any -- so the body returns
+# ``None`` on every path, guard included.
+#
+# Deviations from the Ansible role, all deliberate:
+#
+# * **D1** the ``include_vars`` ``with_first_found`` chain (``distribution``-
+#   ``major``, then ``distribution``, then ``os_family``) collapses to the single
+#   :data:`PECL_PACKAGE`: on both target families the first matching file is
+#   ``Ubuntu.yml``/``RedHat.yml``, which both say ``php-pear``. The
+#   ``Debian-8.yml`` branch's ``php-pecl`` is unreachable on any release this
+#   role targets, so it is scoped out rather than translated, and the chain needs
+#   no read to answer it.
+# * **D2** no ``LinuxDistribution`` barrier. A role that resolved a per-version
+#   package name (like :mod:`reemote.roles.php_mysql`) needs the distribution
+#   facts to pick it; this one's answer is the same string everywhere, so the
+#   barrier would be an action with no consequence and every host would pay a
+#   round-trip for it.
+# * **D3** the single unconditional ``package:`` module call becomes the family's
+#   own manager -- ``apt.packages`` on Ubuntu, ``dnf.packages`` on RedHat -- under
+#   the upstream task name ``Ensure pecl is installed (if configured)``, which
+#   both branches share so one name covers the request on either family.
+# * **D4** the extension task's ``register`` becomes the body's own read, and its
+#   notification is nothing at all: the role has no handlers, so unlike
+#   :mod:`reemote.roles.logstash` there is no notification set to feed and the
+#   acts are simply the tail of the stream.
+# * **D5** ``changed_when: pecl_result is succeeded`` is Ansible truthiness on the
+#   registered *dict*, and a mapping is always truthy -- the task reported changed
+#   on every run, installed or not. An ``act`` records no report entry, so nothing
+#   here reports it either: the visible behaviour (the command runs on every pass,
+#   converged included) is identical, and only the phantom ``changed`` flag is
+#   dropped. Nothing consumed it, because nothing was notified (D4).
+# * **D6** ``failed_when`` is the stdout-marker test alone, and Ansible's
+#   ``failed_when`` *replaces* the return-code gate: an exit 1 whose output says
+#   ``install ok:`` succeeded for the play. The body reproduces exactly that
+#   predicate and raises :class:`~reemote.hosts.CommandError` otherwise, carrying
+#   the real exit status and stderr -- so a failure names itself instead of being
+#   reported as a success.
+# * **D7** the extension name is shell-quoted where upstream interpolated it raw
+#   into ``shell:``. The pipeline's ``yes ''`` half is byte-identical; quoting only
+#   removes a word-splitting hazard for a name the field validator rejects anyway.
+# * **D8** ``pecl`` itself must already be on the host. Upstream expresses that
+#   with a Galaxy dependency on ``geerlingguy.php``, which reemote cannot install
+#   here: :mod:`reemote.roles.php` is Ubuntu-only while this role must run its
+#   RedHat branch too (the same conclusion :mod:`reemote.roles.php_mysql` reached).
+#   Run that role first, or turn :attr:`PhpPeclVars.install_pecl` on to get the
+#   ``php-pear`` package from this role's own first request.
+# * **D9** the role's implicit variable assumptions become pydantic validation:
+#   :attr:`PhpPeclVars.install_command` must be a single shell line and every
+#   :attr:`PhpPeclVars.extensions` entry a non-blank word, so a bad value raises
+#   ``ValidationError`` -- a ``ValueError``, which the runner maps -- before any
+#   host is contacted rather than in the middle of a wave.
+# """
 
 import shlex
 from collections.abc import Generator

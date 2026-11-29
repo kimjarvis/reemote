@@ -1,91 +1,91 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""The RabbitMQ role (migrated from ``geerlingguy.rabbitmq``).
-
-Installs RabbitMQ on Ubuntu and RedHat hosts through the family's own package
-path: on Ubuntu the two ``deb1.rabbitmq.com`` repositories (Erlang and
-RabbitMQ, both signed by the vendor keyring), the ``apt_pin.j2`` Erlang
-version pin, an index refresh and the ``erlang`` plus version-pinned
-``rabbitmq-server`` installs; on RedHat the distro ``erlang`` package, the
-vendor release-signing key imported into the rpm keyring, the release
-``.rpm`` downloaded and installed from the staged path. The
-``Ensure rabbitmq is started and enabled`` task closes both arms.
-:func:`rabbitmq` is the whole task list, :class:`RabbitmqVars` is
-``defaults/main.yml``, bound from the inventory entry's ``rabbitmq`` role
-mapping by :func:`~reemote.rolevars.resolve_vars`.
-
-Target: hosts in the ``"Ubuntu"`` or ``"RedHat"`` OS family -- the role's
-``meta/main.yml`` names Fedora, Debian and Ubuntu, and its ``main.yml``
-dispatches ``setup-RedHat.yml``/``setup-Debian.yml`` on ``os_family``; there
-is no Alpine branch anywhere, so an off-target host returns before its first
-``yield``, emitting no requests, no barriers and no log lines at all.
-
-The stream (design doc section 4) runs, per host:
-
-0. ``fact(LinuxDistribution)`` -- the codename and distribution name the two
-   apt repository URLs interpolate, the Ubuntu-major gate for the ``man``
-   directory, and the RedHat family re-check (D1).
-1. The family's setup arm, then the service task -- no barrier between them,
-   the driver applies each request before pulling the next. On RedHat the arm
-   opens with the ``erlang`` install and the ``control(files.fetch_url)`` key
-   read closes that request's wave (the elasticsearch shape); the key import,
-   the ``.rpm`` download and the ``dnf.rpm`` install follow in the closing
-   wave.
-
-Prerequisites: none beyond the OS package managers -- the role installs
-``erlang`` itself (the distro package on RedHat, the pinned vendor package on
-Ubuntu), so no companion role is needed.
-
-Deviations from the Ansible role, all deliberate:
-
-* D1: the family guard is the body's opening ``if``, not a ``when=`` on the
-  two ``include_tasks``; the Debian arm migrates the role's Debian-family
-  path as exercised by its Ubuntu target (``meta/main.yml`` also lists
-  Debian, which the derived URLs would serve, but the batch targets Ubuntu),
-  and a host declared into the RedHat family is re-checked against the
-  gathered distribution (the docker/certbot precedent) -- the repository
-  URL, the man-directory gate and the whole setup arm key off it.
-* D2: the templated defaults (``rabbitmq_rpm``/``rabbitmq_rpm_url`` from the
-  version, ``rabbitmq_apt_repository``/``erlang_apt_repository`` from the
-  gathered distribution and release) become empty-string sentinels on
-  :class:`RabbitmqVars`, derived in :func:`rabbitmq_plan`; an explicit value
-  overrides, as in Ansible.
-* D3: ``apt_pin.j2``'s Jinja conditional renders as a plain f-string over the
-  validated dotted-digits version (the solr D5 int-tuple compare, so
-  ``3.12.2 >= 3.12.10`` reads false rather than lexicographically true); the
-  role needs no ``reemote[templates]`` extra. Ansible's template module runs
-  with ``trim_blocks`` on, so the rendered pin file carries no blank lines
-  around the conditional -- reproduced verbatim.
-* D4: ``deb822_repository`` maps to :func:`~reemote.modules.apt.sources_file`
-  one-for-one; the URL ``signed_by`` form fetches the ASCII-armored key
-  control-side and installs the repo-named ``/etc/apt/keyrings/<name>.asc``
-  itself (both vendor URLs were verified to serve armored text of the same
-  key), so no separate key-download request exists.
-* D5: ``rpm_key`` with a URL takes the control-side fetch route (D9 of the
-  elasticsearch migration): ``control(files.fetch_url, url)`` feeds the
-  armored text to :func:`~reemote.modules.dnf.key` as a stream, gated by the
-  pinned short id ``6026dfca`` -- the id both vendor URLs' key carries
-  (fingerprint ``0A9AF2115F4687BD29803A206B73A36E6026DFCA``, verified on the
-  controller). Ansible derived the id from the fetched key itself; the pin
-  reproduces that idempotence but must be updated if upstream rotates the
-  key. The fetch itself runs on every pass, as ``rpm_key`` did -- it too
-  downloaded the key before consulting the keyring.
-* D6: the ``get_url`` + ``yum`` pair becomes :func:`~reemote.modules.files.download`
-  (control-side fetch, binary body installed intact, content-idempotent while
-  the staged file survives) plus :func:`~reemote.modules.dnf.rpm` with the
-  ``package``/``version`` hint parsed from the staged filename, so a host
-  converges from the rpm database once ``/tmp`` is cleaned (issue #55).
-* D7: ``service`` maps to :func:`~reemote.modules.systemd.service` on both
-  families -- every supported Ubuntu and RHEL 7+ release ships systemd (the
-  solr D6 assumption); ``state: started``/``stopped`` becomes the
-  ``running`` axis, ``enabled`` passes through.
-* D8: ``handlers/main.yml``'s single ``restart rabbitmq`` handler is not
-  migrated: no task in either setup arm, the pin, or the service task
-  carries a ``notify``, so the handler never runs under Ansible either. With
-  no notification to read the role has no ``checkpoint``, and the final
-  service request rides the setup wave.
-"""
+# """The RabbitMQ role (migrated from ``geerlingguy.rabbitmq``).
+#
+# Installs RabbitMQ on Ubuntu and RedHat hosts through the family's own package
+# path: on Ubuntu the two ``deb1.rabbitmq.com`` repositories (Erlang and
+# RabbitMQ, both signed by the vendor keyring), the ``apt_pin.j2`` Erlang
+# version pin, an index refresh and the ``erlang`` plus version-pinned
+# ``rabbitmq-server`` installs; on RedHat the distro ``erlang`` package, the
+# vendor release-signing key imported into the rpm keyring, the release
+# ``.rpm`` downloaded and installed from the staged path. The
+# ``Ensure rabbitmq is started and enabled`` task closes both arms.
+# :func:`rabbitmq` is the whole task list, :class:`RabbitmqVars` is
+# ``defaults/main.yml``, bound from the inventory entry's ``rabbitmq`` role
+# mapping by :func:`~reemote.rolevars.resolve_vars`.
+#
+# Target: hosts in the ``"Ubuntu"`` or ``"RedHat"`` OS family -- the role's
+# ``meta/main.yml`` names Fedora, Debian and Ubuntu, and its ``main.yml``
+# dispatches ``setup-RedHat.yml``/``setup-Debian.yml`` on ``os_family``; there
+# is no Alpine branch anywhere, so an off-target host returns before its first
+# ``yield``, emitting no requests, no barriers and no log lines at all.
+#
+# The stream (design doc section 4) runs, per host:
+#
+# 0. ``fact(LinuxDistribution)`` -- the codename and distribution name the two
+#    apt repository URLs interpolate, the Ubuntu-major gate for the ``man``
+#    directory, and the RedHat family re-check (D1).
+# 1. The family's setup arm, then the service task -- no barrier between them,
+#    the driver applies each request before pulling the next. On RedHat the arm
+#    opens with the ``erlang`` install and the ``control(files.fetch_url)`` key
+#    read closes that request's wave (the elasticsearch shape); the key import,
+#    the ``.rpm`` download and the ``dnf.rpm`` install follow in the closing
+#    wave.
+#
+# Prerequisites: none beyond the OS package managers -- the role installs
+# ``erlang`` itself (the distro package on RedHat, the pinned vendor package on
+# Ubuntu), so no companion role is needed.
+#
+# Deviations from the Ansible role, all deliberate:
+#
+# * D1: the family guard is the body's opening ``if``, not a ``when=`` on the
+#   two ``include_tasks``; the Debian arm migrates the role's Debian-family
+#   path as exercised by its Ubuntu target (``meta/main.yml`` also lists
+#   Debian, which the derived URLs would serve, but the batch targets Ubuntu),
+#   and a host declared into the RedHat family is re-checked against the
+#   gathered distribution (the docker/certbot precedent) -- the repository
+#   URL, the man-directory gate and the whole setup arm key off it.
+# * D2: the templated defaults (``rabbitmq_rpm``/``rabbitmq_rpm_url`` from the
+#   version, ``rabbitmq_apt_repository``/``erlang_apt_repository`` from the
+#   gathered distribution and release) become empty-string sentinels on
+#   :class:`RabbitmqVars`, derived in :func:`rabbitmq_plan`; an explicit value
+#   overrides, as in Ansible.
+# * D3: ``apt_pin.j2``'s Jinja conditional renders as a plain f-string over the
+#   validated dotted-digits version (the solr D5 int-tuple compare, so
+#   ``3.12.2 >= 3.12.10`` reads false rather than lexicographically true); the
+#   role needs no ``reemote[templates]`` extra. Ansible's template module runs
+#   with ``trim_blocks`` on, so the rendered pin file carries no blank lines
+#   around the conditional -- reproduced verbatim.
+# * D4: ``deb822_repository`` maps to :func:`~reemote.modules.apt.sources_file`
+#   one-for-one; the URL ``signed_by`` form fetches the ASCII-armored key
+#   control-side and installs the repo-named ``/etc/apt/keyrings/<name>.asc``
+#   itself (both vendor URLs were verified to serve armored text of the same
+#   key), so no separate key-download request exists.
+# * D5: ``rpm_key`` with a URL takes the control-side fetch route (D9 of the
+#   elasticsearch migration): ``control(files.fetch_url, url)`` feeds the
+#   armored text to :func:`~reemote.modules.dnf.key` as a stream, gated by the
+#   pinned short id ``6026dfca`` -- the id both vendor URLs' key carries
+#   (fingerprint ``0A9AF2115F4687BD29803A206B73A36E6026DFCA``, verified on the
+#   controller). Ansible derived the id from the fetched key itself; the pin
+#   reproduces that idempotence but must be updated if upstream rotates the
+#   key. The fetch itself runs on every pass, as ``rpm_key`` did -- it too
+#   downloaded the key before consulting the keyring.
+# * D6: the ``get_url`` + ``yum`` pair becomes :func:`~reemote.modules.files.download`
+#   (control-side fetch, binary body installed intact, content-idempotent while
+#   the staged file survives) plus :func:`~reemote.modules.dnf.rpm` with the
+#   ``package``/``version`` hint parsed from the staged filename, so a host
+#   converges from the rpm database once ``/tmp`` is cleaned (issue #55).
+# * D7: ``service`` maps to :func:`~reemote.modules.systemd.service` on both
+#   families -- every supported Ubuntu and RHEL 7+ release ships systemd (the
+#   solr D6 assumption); ``state: started``/``stopped`` becomes the
+#   ``running`` axis, ``enabled`` passes through.
+# * D8: ``handlers/main.yml``'s single ``restart rabbitmq`` handler is not
+#   migrated: no task in either setup arm, the pin, or the service task
+#   carries a ``notify``, so the handler never runs under Ansible either. With
+#   no notification to read the role has no ``checkpoint``, and the final
+#   service request rides the setup wave.
+# """
 
 import io
 import re

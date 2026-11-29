@@ -1,134 +1,134 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""The Fluentd role (migrated from ``geerlingguy.fluentd``).
-
-Installs the Treasure Data ``td-agent`` Fluentd package on Ubuntu and RedHat
-hosts and manages its configuration and plugins: on Ubuntu the
-``apt-transport-https``/``gnupg2`` dependencies and the ``packages.treasuredata.com``
-apt repository (a URL-signed ``.sources`` drop-in whose signing key the
-repository request fetches and installs itself); on RedHat the same key
-imported into the rpm keyring and the ``setup-RedHat.yml`` yum repo file.
-Family-neutral from there: the ``td-agent`` package (apt or dnf), the rendered
-``/etc/td-agent/td-agent.conf``, one ``gem.packages`` request per plugin in
-``fluentd_plugins`` installed through td-agent's bundled ``fluent-gem``, and the
-started/enabled service; a config change queues the role's one handler,
-``restart fluentd``. :func:`fluentd` is the whole task list and the handler,
-:class:`FluentdVars` is ``defaults/main.yml``, bound from the inventory entry's
-``fluentd`` role mapping by :func:`~reemote.rolevars.resolve_vars`.
-
-Target: hosts in the ``"Ubuntu"`` or ``"RedHat"`` OS family -- both
-``include_tasks`` branches are migrated, the dispatch becoming the family branch
-inside :func:`configure`. There is no Alpine branch in the role, so an
-off-target host returns before its first ``yield``, emitting no requests, no
-barriers and no log lines at all.
-
-The stream is four waves and one checkpoint on either family, three once
-converged (the kibana/elasticsearch shape with two leading barriers):
-
-0. the family's one read -- on Ubuntu ``fact(LinuxDistribution)`` for the release
-   codename the apt URL needs, on RedHat the ``control(files.fetch_url)`` key
-   fetch that feeds ``dnf.key`` -- closing wave 0.
-1. :func:`configure`'s setup half -- the dependencies (Ubuntu), the key and
-   repository, and the ``td-agent`` package -- closed by a
-   ``fact(files.FileExists, fluent-gem)`` barrier that gates the plugin loop
-   (D13).
-2. :func:`configure`'s configure half -- the rendered config plus its metadata
-   companion, the plugin ``gem.packages`` requests, and the started/enabled
-   service -- closed by ``checkpoint("configure done")``.
-3. :func:`handler` -- ``restart fluentd``, only on the hosts that checkpoint
-   selected. An empty notification set yields no request, so a converged pass
-   (config unchanged) has no fourth wave at all.
-
-**One fact on Ubuntu, one control on RedHat, one binary probe, and no acts**:
-the reads that feed a request are the Ubuntu release codename (the apt
-repository line is ``.../<version>/<distribution>/<release>/ <release> contrib``,
-exactly the ``ansible_distribution``/``ansible_distribution_release``
-interpolation ``setup-Debian.yml`` performs) and the ``fluent-gem`` existence
-probe (D13); RedHat's repo file uses dnf's own ``$releasever``/``$basearch``, so
-it needs no codename fact, only the key *bytes* for ``dnf.key``. The
-``fluent-gem`` path is a pure function of ``fluentd_version`` (the role's two
-``set_fact`` branches), never a probe, and the plugin step is the ``gem``
-module's own operation, so it records a real report entry rather than a command
-barrier.
-
-Prerequisites: the config render uses Jinja2 (the three ``{{ }}`` slots of
-``templates/td-agent.conf.j2``), imported only through
-:mod:`reemote.roles._render` inside :func:`render_td_agent_conf`, so importing
-this module never requires it -- rendering the config needs the
-``reemote[templates]`` extra.
-
-Deviations from the Ansible role, all deliberate:
-
-* the ``include_tasks: setup-{Debian,RedHat}.yml`` ``ansible_os_family`` dispatch
-  becomes the family branch inside :func:`configure` and the body's opening
-  guard (D1); there is no Alpine file upstream, so no Alpine branch exists here.
-* ``setup-Debian.yml``'s repo line needs the release codename, so this role reads
-  ``fact(LinuxDistribution)`` where kibana/elasticsearch did not (D2): their
-  Elastic repository URL is version-channel-only; Treasure Data's embeds the
-  distribution id and the Ubuntu codename. A host whose facts yield no codename
-  is a hard error before the repository request is built.
-* ``apt_key: url`` + ``apt_repository`` collapse into one
-  ``apt.sources_file(signed_by=<url>)`` (D3): reemote's URL-signed deb822 form
-  fetches the armored key control-side, installs it into
-  ``/etc/apt/keyrings/td-agent.asc`` and writes the repository line into
-  ``/etc/apt/sources.list.d/td-agent.sources`` with ``Signed-By:`` pointing at it
-  -- the modern replacement for a ``trusted.gpg.d`` drop-in plus a ``sources.list``
-  line (the docker precedent). ``update_cache: true`` rides the same request and,
-  like the module, refreshes only when the file actually changes.
-* the RedHat ``rpm_key: url`` becomes a ``control(files.fetch_url)`` fetch plus
-  ``dnf.key(src=stream, keyid="ab97acbe")`` (D4): reemote's ``dnf.key`` takes a
-  control-side stream, not a URL the target reads (the elasticsearch/kibana
-  recipe). The pinned short id (the primary key's ``AB97ACBE``; the published
-  file also carries a subkey) makes the import idempotent through ``RpmGpgKeys``.
-* the RedHat ``template: td.repo.j2`` becomes ``dnf.repo``'s constructed file
-  (D5): ``dnf.repo`` couples the section id and the filename, so the file is
-  ``/etc/yum.repos.d/treasuredata.repo`` where upstream wrote ``td.repo`` with a
-  ``[treasuredata]`` section -- the section id ``dnf repolist`` shows is preserved.
-  The template's ``baseurl`` keeps dnf's ``$releasever``/``$basearch`` verbatim
-  (dnf expands them at transaction time, exactly as it did for the rendered file).
-* ``main.yml``'s generic ``package: td-agent`` runs through ``dnf.packages`` on
-  RedHat and ``apt.packages`` on Ubuntu under the task name (D6); the generic
-  Ansible module's family dispatch is the branch here.
-* ``template: td-agent.conf.j2`` becomes a control-side Jinja2 render installed
-  by ``files.install`` with a paired ``files.file`` metadata companion (D7): the
-  companion converges ``root``/``root``/``0644`` on unchanged content, which
-  ``files.install``'s content-only idempotence would otherwise miss, and notifies
-  like Ansible's template does on an ownership/mode change (the java/redis/kibana
-  companion precedent).
-* the two ``set_fact: fluent_gem_executable`` tasks collapse to one pure branch on
-  ``fluentd_version`` (D8): the version is a resolved variable, never a fact, so
-  no barrier reads it -- ``< 4`` gives ``/opt/td-agent/embedded/bin/fluent-gem``,
-  ``>= 4`` ``/opt/td-agent/bin/fluent-gem``.
-* ``gem: name=... executable=... state=...`` ``with_items`` over
-  ``fluentd_plugins`` maps to one ``gem.packages`` request per item (D9) -- the
-  reemote ``gem`` operation covers the Ansible ``gem`` module's
-  ``executable``/``user_install``/version-pin surface, and (unlike logstash's
-  command-task plugins) records a real changed/unchanged report entry. A bare
-  string item is a present install of that name; a dict carries
-  ``name``/``version``/``state``.
-* ``service: name={{ fluentd_service_name }}`` becomes ``systemd.service`` (D10)
-  with the running/enabled axes fact-gated and the restarted/reloaded verbs
-  stateless, faithful to Ansible's service module; the service name is a variable
-  here, not the hard-coded constant kibana uses.
-* the plugin ``gem.packages`` loop (and the config/service tail riding the same
-  wave) sits behind a ``fact(files.FileExists, fluent-gem)`` barrier the play did
-  not have (D13): Ansible sequenced the tasks and trusted ``fluent-gem`` to exist
-  once the ``td-agent`` package had installed it, but reemote plans a whole wave
-  before applying it, so each ``gem.packages`` request reads the ``GemPackages``
-  fact (``fluent-gem list``) while its wave is being built -- against a host where
-  the binary is not yet installed, which exits 127. The barrier closes the
-  package wave and defers the config/plugin/service tail to a wave planned only
-  once ``fluent-gem`` provably exists; td-agent ships the binary, so a healthy
-  first install reads ``yes`` and the tail runs in that same invocation (the
-  ruby role's ``GEM_BIN`` barrier, the live double-run converges).
-* ``notify: restart fluentd`` becomes an in-stream ``checkpoint`` +
-  ``changed_hosts`` + ``restart_handler`` (D11); the handler restarts the unit
-  named by :attr:`FluentdVars.service_name`.
-* type gates move to :class:`FluentdVars` and the family guard to the body's
-  opening ``if`` (D12): a wrongly typed variable is a pydantic rejection at
-  :func:`~reemote.rolevars.resolve_vars` time, before any host is contacted.
-"""
+# """The Fluentd role (migrated from ``geerlingguy.fluentd``).
+#
+# Installs the Treasure Data ``td-agent`` Fluentd package on Ubuntu and RedHat
+# hosts and manages its configuration and plugins: on Ubuntu the
+# ``apt-transport-https``/``gnupg2`` dependencies and the ``packages.treasuredata.com``
+# apt repository (a URL-signed ``.sources`` drop-in whose signing key the
+# repository request fetches and installs itself); on RedHat the same key
+# imported into the rpm keyring and the ``setup-RedHat.yml`` yum repo file.
+# Family-neutral from there: the ``td-agent`` package (apt or dnf), the rendered
+# ``/etc/td-agent/td-agent.conf``, one ``gem.packages`` request per plugin in
+# ``fluentd_plugins`` installed through td-agent's bundled ``fluent-gem``, and the
+# started/enabled service; a config change queues the role's one handler,
+# ``restart fluentd``. :func:`fluentd` is the whole task list and the handler,
+# :class:`FluentdVars` is ``defaults/main.yml``, bound from the inventory entry's
+# ``fluentd`` role mapping by :func:`~reemote.rolevars.resolve_vars`.
+#
+# Target: hosts in the ``"Ubuntu"`` or ``"RedHat"`` OS family -- both
+# ``include_tasks`` branches are migrated, the dispatch becoming the family branch
+# inside :func:`configure`. There is no Alpine branch in the role, so an
+# off-target host returns before its first ``yield``, emitting no requests, no
+# barriers and no log lines at all.
+#
+# The stream is four waves and one checkpoint on either family, three once
+# converged (the kibana/elasticsearch shape with two leading barriers):
+#
+# 0. the family's one read -- on Ubuntu ``fact(LinuxDistribution)`` for the release
+#    codename the apt URL needs, on RedHat the ``control(files.fetch_url)`` key
+#    fetch that feeds ``dnf.key`` -- closing wave 0.
+# 1. :func:`configure`'s setup half -- the dependencies (Ubuntu), the key and
+#    repository, and the ``td-agent`` package -- closed by a
+#    ``fact(files.FileExists, fluent-gem)`` barrier that gates the plugin loop
+#    (D13).
+# 2. :func:`configure`'s configure half -- the rendered config plus its metadata
+#    companion, the plugin ``gem.packages`` requests, and the started/enabled
+#    service -- closed by ``checkpoint("configure done")``.
+# 3. :func:`handler` -- ``restart fluentd``, only on the hosts that checkpoint
+#    selected. An empty notification set yields no request, so a converged pass
+#    (config unchanged) has no fourth wave at all.
+#
+# **One fact on Ubuntu, one control on RedHat, one binary probe, and no acts**:
+# the reads that feed a request are the Ubuntu release codename (the apt
+# repository line is ``.../<version>/<distribution>/<release>/ <release> contrib``,
+# exactly the ``ansible_distribution``/``ansible_distribution_release``
+# interpolation ``setup-Debian.yml`` performs) and the ``fluent-gem`` existence
+# probe (D13); RedHat's repo file uses dnf's own ``$releasever``/``$basearch``, so
+# it needs no codename fact, only the key *bytes* for ``dnf.key``. The
+# ``fluent-gem`` path is a pure function of ``fluentd_version`` (the role's two
+# ``set_fact`` branches), never a probe, and the plugin step is the ``gem``
+# module's own operation, so it records a real report entry rather than a command
+# barrier.
+#
+# Prerequisites: the config render uses Jinja2 (the three ``{{ }}`` slots of
+# ``templates/td-agent.conf.j2``), imported only through
+# :mod:`reemote.roles._render` inside :func:`render_td_agent_conf`, so importing
+# this module never requires it -- rendering the config needs the
+# ``reemote[templates]`` extra.
+#
+# Deviations from the Ansible role, all deliberate:
+#
+# * the ``include_tasks: setup-{Debian,RedHat}.yml`` ``ansible_os_family`` dispatch
+#   becomes the family branch inside :func:`configure` and the body's opening
+#   guard (D1); there is no Alpine file upstream, so no Alpine branch exists here.
+# * ``setup-Debian.yml``'s repo line needs the release codename, so this role reads
+#   ``fact(LinuxDistribution)`` where kibana/elasticsearch did not (D2): their
+#   Elastic repository URL is version-channel-only; Treasure Data's embeds the
+#   distribution id and the Ubuntu codename. A host whose facts yield no codename
+#   is a hard error before the repository request is built.
+# * ``apt_key: url`` + ``apt_repository`` collapse into one
+#   ``apt.sources_file(signed_by=<url>)`` (D3): reemote's URL-signed deb822 form
+#   fetches the armored key control-side, installs it into
+#   ``/etc/apt/keyrings/td-agent.asc`` and writes the repository line into
+#   ``/etc/apt/sources.list.d/td-agent.sources`` with ``Signed-By:`` pointing at it
+#   -- the modern replacement for a ``trusted.gpg.d`` drop-in plus a ``sources.list``
+#   line (the docker precedent). ``update_cache: true`` rides the same request and,
+#   like the module, refreshes only when the file actually changes.
+# * the RedHat ``rpm_key: url`` becomes a ``control(files.fetch_url)`` fetch plus
+#   ``dnf.key(src=stream, keyid="ab97acbe")`` (D4): reemote's ``dnf.key`` takes a
+#   control-side stream, not a URL the target reads (the elasticsearch/kibana
+#   recipe). The pinned short id (the primary key's ``AB97ACBE``; the published
+#   file also carries a subkey) makes the import idempotent through ``RpmGpgKeys``.
+# * the RedHat ``template: td.repo.j2`` becomes ``dnf.repo``'s constructed file
+#   (D5): ``dnf.repo`` couples the section id and the filename, so the file is
+#   ``/etc/yum.repos.d/treasuredata.repo`` where upstream wrote ``td.repo`` with a
+#   ``[treasuredata]`` section -- the section id ``dnf repolist`` shows is preserved.
+#   The template's ``baseurl`` keeps dnf's ``$releasever``/``$basearch`` verbatim
+#   (dnf expands them at transaction time, exactly as it did for the rendered file).
+# * ``main.yml``'s generic ``package: td-agent`` runs through ``dnf.packages`` on
+#   RedHat and ``apt.packages`` on Ubuntu under the task name (D6); the generic
+#   Ansible module's family dispatch is the branch here.
+# * ``template: td-agent.conf.j2`` becomes a control-side Jinja2 render installed
+#   by ``files.install`` with a paired ``files.file`` metadata companion (D7): the
+#   companion converges ``root``/``root``/``0644`` on unchanged content, which
+#   ``files.install``'s content-only idempotence would otherwise miss, and notifies
+#   like Ansible's template does on an ownership/mode change (the java/redis/kibana
+#   companion precedent).
+# * the two ``set_fact: fluent_gem_executable`` tasks collapse to one pure branch on
+#   ``fluentd_version`` (D8): the version is a resolved variable, never a fact, so
+#   no barrier reads it -- ``< 4`` gives ``/opt/td-agent/embedded/bin/fluent-gem``,
+#   ``>= 4`` ``/opt/td-agent/bin/fluent-gem``.
+# * ``gem: name=... executable=... state=...`` ``with_items`` over
+#   ``fluentd_plugins`` maps to one ``gem.packages`` request per item (D9) -- the
+#   reemote ``gem`` operation covers the Ansible ``gem`` module's
+#   ``executable``/``user_install``/version-pin surface, and (unlike logstash's
+#   command-task plugins) records a real changed/unchanged report entry. A bare
+#   string item is a present install of that name; a dict carries
+#   ``name``/``version``/``state``.
+# * ``service: name={{ fluentd_service_name }}`` becomes ``systemd.service`` (D10)
+#   with the running/enabled axes fact-gated and the restarted/reloaded verbs
+#   stateless, faithful to Ansible's service module; the service name is a variable
+#   here, not the hard-coded constant kibana uses.
+# * the plugin ``gem.packages`` loop (and the config/service tail riding the same
+#   wave) sits behind a ``fact(files.FileExists, fluent-gem)`` barrier the play did
+#   not have (D13): Ansible sequenced the tasks and trusted ``fluent-gem`` to exist
+#   once the ``td-agent`` package had installed it, but reemote plans a whole wave
+#   before applying it, so each ``gem.packages`` request reads the ``GemPackages``
+#   fact (``fluent-gem list``) while its wave is being built -- against a host where
+#   the binary is not yet installed, which exits 127. The barrier closes the
+#   package wave and defers the config/plugin/service tail to a wave planned only
+#   once ``fluent-gem`` provably exists; td-agent ships the binary, so a healthy
+#   first install reads ``yes`` and the tail runs in that same invocation (the
+#   ruby role's ``GEM_BIN`` barrier, the live double-run converges).
+# * ``notify: restart fluentd`` becomes an in-stream ``checkpoint`` +
+#   ``changed_hosts`` + ``restart_handler`` (D11); the handler restarts the unit
+#   named by :attr:`FluentdVars.service_name`.
+# * type gates move to :class:`FluentdVars` and the family guard to the body's
+#   opening ``if`` (D12): a wrongly typed variable is a pydantic rejection at
+#   :func:`~reemote.rolevars.resolve_vars` time, before any host is contacted.
+# """
 
 import io
 from collections.abc import Generator

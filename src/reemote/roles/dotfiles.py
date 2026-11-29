@@ -1,81 +1,81 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""The dotfiles role (migrated from ``geerlingguy.dotfiles``).
-
-Links a user's dotfiles out of a Git checkout of a dotfiles repository: clone
-(or update) ``repo`` into ``repo_local_destination``, then symlink every name
-in ``files`` from that checkout into ``home``. :func:`dotfiles` is the whole
-task list and :class:`DotfilesVars` is ``defaults/main.yml``, bound from the
-inventory entry's ``dotfiles`` role mapping by
-:func:`~reemote.rolevars.resolve_vars`.
-
-The role is entirely family-neutral -- it installs no package, renders no
-template and touches no OS-specific path, and upstream ships no
-``setup-Debian``/``setup-RedHat`` split (its ``meta`` declares GenericUNIX /
-GenericBSD / GenericLinux). The target families are the two its CI exercises
--- ``ubuntu2204`` and ``rockylinux9`` -- so a host outside ``"Ubuntu"`` and
-``"RedHat"`` hits the family guard's opening ``if`` and emits no requests, no
-barriers and no log lines at all. Because there is no OS dispatch, the guard
-is a scope statement, never a branch inside the body (deviation D1).
-
-The stream is **two waves on either pass -- the cheapest multi-barrier
-shape in the corpus, and the only barrier is a home-directory read**:
-
-0. ``home = yield fact(server.Home)`` -- the login user's absolute home, which
-   the role's ``~`` defaults are expanded against (D2).
-1. ``git.repo(src, dest, branch)`` -- clone or update the checkout -- then one
-   ``files.link(path, target, force=True, create_remote_dir=True)`` per dotfile
-   name, all applied in yield order so the clone lands before the links that
-   point into it.
-
-There is no handler upstream, so there is no ``checkpoint`` either -- a
-checkpoint would report to nobody (design doc section 4.3). ``files.link``
-reads the ``Link`` fact for its own idempotence, so the play's separate
-``ls -F`` probe, its ``state: absent`` cleanup of a non-symlink, and its
-``state: directory`` parent-folder task all collapse into the one link request
-(D3): a fresh pass creates the symlink (and ``mkdir -p``'s a missing parent),
-a rerun finds it already points where asked and emits nothing. A ``dry=True``
-preview parks on the leading ``server.Home`` barrier -- the clone destination
-and every link path are built from it, so nothing past wave 0 is faked.
-
-Everything is unprivileged: the play runs ``become: false`` throughout and so
-does every request here (``sudo`` stays at its ``False`` default), because
-cloning and symlinking happen inside the login user's own home (D6).
-
-Deviations from the Ansible role, all deliberate:
-
-* D1: the family guard is the body's opening ``if`` over ``("Ubuntu",
-  "RedHat")`` -- the CI matrix -- even though the role itself has no OS
-  dispatch and would run anywhere. An ``Alpine``/other host is dropped rather
-  than invented an upstream path it never had.
-* D2: the ``~`` defaults are resolved against a ``fact(server.Home)`` read.
-  ``git.repo`` ``shlex``-quotes its ``dest``, so a literal ``~/...`` would not
-  expand into a clone path; building every path from the resolved home keeps
-  the clone destination and the link targets absolute and consistent. A host
-  whose home cannot be resolved is skipped rather than linked against ``~``.
-* D3: the ``ls -F`` probe + ``state: absent`` removal + ``state: directory``
-  parent + ``state: link`` quartet collapses into one ``files.link(force=True,
-  create_remote_dir=True)`` per dotfile -- the operation reads the ``Link``
-  fact, removes a non-symlink in place of the one it wants, and creates the
-  parent directory, exactly the sequence the play spelled out. The probe's
-  ``failed_when: false``/``changed_when: false`` are subsumed: no separate
-  ``act`` is emitted, so there is nothing to swallow.
-* D4: ``repo_accept_hostkey`` has no reemote equivalent -- ``git.repo``
-  dropped the host-key (``ssh-keyscan``) option because there is no
-  ``known_hosts`` primitive. It is carried as an inert field; the default is
-  ``false`` and an ``https`` clone needs no host key, and an ``ssh://``
-  repository relies on the operator's own ``known_hosts``.
-* D5: ``repo_version`` maps onto ``git.repo``'s ``branch`` (a branch or tag);
-  the operation clones when the destination is not yet a repository and
-  switches/pulls when it is, which is what the Ansible ``git`` module's
-  ``version`` does on the default path.
-* D6: every request stays unprivileged (``sudo=False``), faithful to the
-  play's ``become: false``; this is the rare role that elevates nothing.
-* D7: type validation moves to ``DotfilesVars`` and the family scope to the
-  opening guard, so a wrongly typed variable is a pydantic rejection at
-  ``resolve_vars`` time, before any host is contacted.
-"""
+# """The dotfiles role (migrated from ``geerlingguy.dotfiles``).
+#
+# Links a user's dotfiles out of a Git checkout of a dotfiles repository: clone
+# (or update) ``repo`` into ``repo_local_destination``, then symlink every name
+# in ``files`` from that checkout into ``home``. :func:`dotfiles` is the whole
+# task list and :class:`DotfilesVars` is ``defaults/main.yml``, bound from the
+# inventory entry's ``dotfiles`` role mapping by
+# :func:`~reemote.rolevars.resolve_vars`.
+#
+# The role is entirely family-neutral -- it installs no package, renders no
+# template and touches no OS-specific path, and upstream ships no
+# ``setup-Debian``/``setup-RedHat`` split (its ``meta`` declares GenericUNIX /
+# GenericBSD / GenericLinux). The target families are the two its CI exercises
+# -- ``ubuntu2204`` and ``rockylinux9`` -- so a host outside ``"Ubuntu"`` and
+# ``"RedHat"`` hits the family guard's opening ``if`` and emits no requests, no
+# barriers and no log lines at all. Because there is no OS dispatch, the guard
+# is a scope statement, never a branch inside the body (deviation D1).
+#
+# The stream is **two waves on either pass -- the cheapest multi-barrier
+# shape in the corpus, and the only barrier is a home-directory read**:
+#
+# 0. ``home = yield fact(server.Home)`` -- the login user's absolute home, which
+#    the role's ``~`` defaults are expanded against (D2).
+# 1. ``git.repo(src, dest, branch)`` -- clone or update the checkout -- then one
+#    ``files.link(path, target, force=True, create_remote_dir=True)`` per dotfile
+#    name, all applied in yield order so the clone lands before the links that
+#    point into it.
+#
+# There is no handler upstream, so there is no ``checkpoint`` either -- a
+# checkpoint would report to nobody (design doc section 4.3). ``files.link``
+# reads the ``Link`` fact for its own idempotence, so the play's separate
+# ``ls -F`` probe, its ``state: absent`` cleanup of a non-symlink, and its
+# ``state: directory`` parent-folder task all collapse into the one link request
+# (D3): a fresh pass creates the symlink (and ``mkdir -p``'s a missing parent),
+# a rerun finds it already points where asked and emits nothing. A ``dry=True``
+# preview parks on the leading ``server.Home`` barrier -- the clone destination
+# and every link path are built from it, so nothing past wave 0 is faked.
+#
+# Everything is unprivileged: the play runs ``become: false`` throughout and so
+# does every request here (``sudo`` stays at its ``False`` default), because
+# cloning and symlinking happen inside the login user's own home (D6).
+#
+# Deviations from the Ansible role, all deliberate:
+#
+# * D1: the family guard is the body's opening ``if`` over ``("Ubuntu",
+#   "RedHat")`` -- the CI matrix -- even though the role itself has no OS
+#   dispatch and would run anywhere. An ``Alpine``/other host is dropped rather
+#   than invented an upstream path it never had.
+# * D2: the ``~`` defaults are resolved against a ``fact(server.Home)`` read.
+#   ``git.repo`` ``shlex``-quotes its ``dest``, so a literal ``~/...`` would not
+#   expand into a clone path; building every path from the resolved home keeps
+#   the clone destination and the link targets absolute and consistent. A host
+#   whose home cannot be resolved is skipped rather than linked against ``~``.
+# * D3: the ``ls -F`` probe + ``state: absent`` removal + ``state: directory``
+#   parent + ``state: link`` quartet collapses into one ``files.link(force=True,
+#   create_remote_dir=True)`` per dotfile -- the operation reads the ``Link``
+#   fact, removes a non-symlink in place of the one it wants, and creates the
+#   parent directory, exactly the sequence the play spelled out. The probe's
+#   ``failed_when: false``/``changed_when: false`` are subsumed: no separate
+#   ``act`` is emitted, so there is nothing to swallow.
+# * D4: ``repo_accept_hostkey`` has no reemote equivalent -- ``git.repo``
+#   dropped the host-key (``ssh-keyscan``) option because there is no
+#   ``known_hosts`` primitive. It is carried as an inert field; the default is
+#   ``false`` and an ``https`` clone needs no host key, and an ``ssh://``
+#   repository relies on the operator's own ``known_hosts``.
+# * D5: ``repo_version`` maps onto ``git.repo``'s ``branch`` (a branch or tag);
+#   the operation clones when the destination is not yet a repository and
+#   switches/pulls when it is, which is what the Ansible ``git`` module's
+#   ``version`` does on the default path.
+# * D6: every request stays unprivileged (``sudo=False``), faithful to the
+#   play's ``become: false``; this is the rare role that elevates nothing.
+# * D7: type validation moves to ``DotfilesVars`` and the family scope to the
+#   opening guard, so a wrongly typed variable is a pydantic rejection at
+#   ``resolve_vars`` time, before any host is contacted.
+# """
 
 import posixpath
 from collections.abc import Generator
