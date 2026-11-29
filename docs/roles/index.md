@@ -93,6 +93,7 @@ and outputs.
 | [repo_remi](repo_remi.md) | Remi — imports the vendor key and installs the release RPM; `[remi]` ships disabled for per-transaction `--enablerepo=remi` use, while the RPM itself leaves `[remi-modular]` and `[remi-safe]` enabled |
 | [docker](docker.md) | Docker CE — the vendor repository with its signing key (the apt URL-signed keyring, or the `dnf.key` and `.repo` download behind the RedHat `FileExists` guard), the edition packages, `daemon.json`, the service, the `docker_users` memberships |
 | [rabbitmq](rabbitmq.md) | RabbitMQ — the two `deb1.rabbitmq.com` deb822 repositories with their URL-signed keyrings and the version-derived Erlang pin (apt), or the distro `erlang`, the pinned vendor-key import and the staged release RPM install (dnf), the started and enabled service |
+| [containerd](containerd.md) | containerd — the same Docker CE vendor repository and key (the apt URL-signed keyring, or the `dnf.key` import plus the fetched `.repo` text with its nightly section toggled), `container-selinux`, the package, the unit, and the `containerd config default` probe written to `config.toml` with its optional systemd cgroup driver, one restart handler |
 | [datadog](datadog.md) | Datadog agent — the signing keys and repository, the package, `/etc/datadog-agent`, `conf.d` checks, two restart handlers |
 | [zabbix_agent](zabbix_agent.md) | Zabbix agent — the vendor keyring and repository lines with their stale-source purge (apt), or the two `/etc/yum.repos.d` files and their change-gated clean (dnf), the agent packages, the SELinux gate, the rendered `zabbix_agentd.conf`, the service, one restart handler |
 | [kibana](kibana.md) | Kibana — the Elasticsearch signing key and Elastic repository (apt or yum), the `kibana` package, the service, the rendered `kibana.yml`, one restart handler |
@@ -200,6 +201,7 @@ and outputs.
 | [postfix](postfix.md) | [`geerlingguy.postfix`](https://github.com/geerlingguy/ansible-role-postfix) | Ubuntu, RedHat | 2 fresh / 1 converged (both families) | none | no | 1 |
 | [rabbitmq](rabbitmq.md) | [`geerlingguy.rabbitmq`](https://github.com/geerlingguy/ansible-role-rabbitmq) | Ubuntu, RedHat | 2 changed / 2 converged (Ubuntu — the cache refresh always reports); RedHat 3 fresh / 3 converged | none | no | 1 |
 | [solr](solr.md) | [`geerlingguy.solr`](https://github.com/geerlingguy/ansible-role-solr) | Ubuntu, RedHat | 7 fresh / 5 converged (RedHat 8 fresh, same converged) | none | no | 1 |
+| [containerd](containerd.md) | [`geerlingguy.containerd`](https://github.com/geerlingguy/ansible-role-containerd) | Ubuntu, RedHat | 4 fresh / 3 converged; RedHat 6 fresh / 5 converged (the two `control` fetches stay) | none | no | 1 |
 
 ## Reading the columns
 
@@ -654,6 +656,19 @@ role: one barrier, one request wave, no checkpoint.
   so that barrier is what lets a converged host emit neither fetch (D2) — and the
   handler is flushed *before* the core loop so the probe addresses the
   just-configured port (D8).
+- **[containerd](containerd.md)** — the Docker CE repository's containerd
+  package: the `python3-debian` dependency and the deb822 source with its
+  URL-signed keyring on Ubuntu; the rpm key, the fetched `docker-ce.repo` text
+  with its `[docker-ce-nightly]` toggle and `container-selinux` on RedHat; then
+  the package, the unit, the `/etc/containerd` directory, and the
+  `containerd config default` probe whose stdout becomes `config.toml` —
+  optionally with the systemd cgroup driver switched on — through the one write
+  that notifies `restart containerd`. The probe-fed role: an `act(Shell)` barrier
+  reads the daemon's own defaults, a pure transform edits them in memory in place
+  of upstream's staging copy and two `lineinfile` tasks (D8), and folding
+  `get_url` + `ini_file` into one content-gated write fixes an idempotence defect
+  upstream actually has (D5/D6). Four waves on a fresh Ubuntu host, six on
+  RedHat, one fewer once converged on either.
 
 ## Running one
 
