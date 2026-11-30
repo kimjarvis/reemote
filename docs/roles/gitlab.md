@@ -219,6 +219,13 @@ From the repository root:
 uv run python examples/roles/gitlab.py
 ```
 
+The script's `__main__` entrypoint is parked: a live run — the multi-gigabyte
+omnibus install and the first `gitlab-ctl reconfigure` — takes the better part of
+an hour on the demo host, too long to run casually. `python examples/roles/gitlab.py`
+therefore does nothing on its own (the offline harness still imports and drains
+the module); to deploy for real, re-enable the commented `asyncio.run(main())` at
+the bottom of the file.
+
 The runner passes no call-site `overrides`, so the role's own defaults apply:
 `domain: gitlab` derives the external URL `https://gitlab/`, the certificate
 paths `/etc/gitlab/ssl/gitlab.crt`/`.key` and the subject CN; the cert is

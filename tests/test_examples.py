@@ -113,6 +113,13 @@ DRIVER_ONLY_ENTRYPOINTS = {
     # them; the op literals are covered by the static scan and the full body by
     # the end-to-end offline run further down.
     ("examples/demonstrations/waves/role_outputs_relay.py", "parent"),
+    # The php_pecl example's toolchain pre-task guards on ``host.family`` (the
+    # Ubuntu/RedHat build-package table), and the harness's fallback host
+    # declares no family, so a standalone drain yields nothing. Inside the
+    # driver it rides the composed deploy, whose family the inventory entries
+    # do declare; the two op literals it yields are covered by the static
+    # hashability scan above.
+    ("examples/roles/php_pecl.py", "build_prereqs"),
 }
 
 # Scripts that run without a connection: in-memory hosts, or a guard that fires

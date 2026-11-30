@@ -97,7 +97,11 @@ so the gated ``dnf.makecache`` is not even issued and the converged stream is
 three waves, not four.
 
 One real-host note: the repository is packagecloud's, so the first pass downloads
-the Varnish packages from it. If your network cannot reach
+the Varnish packages from it. On RedHat that alone is not enough: the vendor
+``varnish`` RPM needs ``libjemalloc.so.2``, which EPEL provides, so this script
+composes the shipped :func:`~reemote.roles.repo_epel.repo_epel` role ahead of
+``varnish`` on RedHat hosts (the ``elasticsearch_curator`` example's pattern)
+and the package resolves. If your network cannot reach
 ``packagecloud.io``, set ``apt_use_packagecloud=False`` in the inventory's
 ``varnish`` mapping and the role installs the distribution's own ``varnish``
 package instead, leaving the vendor repository unmanaged -- that switch is
@@ -117,14 +121,21 @@ from pathlib import Path
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
     resolve_vars,
     run_waves,
+    scoped,
     validate_inventory,
 )
-from reemote.roles import VarnishVars, varnish
+from reemote.roles import (
+    EpelVars,
+    VarnishVars,
+    repo_epel,
+    varnish,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # The version selects a packagecloud repository the target release actually
@@ -143,6 +154,16 @@ VARNISH_OVERRIDES = {
 }
 
 
+def is_redhat(host: Host) -> bool:
+    """Whether the host belongs to the ``"RedHat"`` family.
+
+    Reads only the static inventory entry (``host.family``), never a fact, so
+    the composed prerequisite and the ``when`` guards on its requests take the
+    same branch in the prepare and apply phases.
+    """
+    return host.family == "RedHat"
+
+
 async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
@@ -155,9 +176,20 @@ async def main() -> None:
         # overrides. A rejected value raises here -- a pydantic ValidationError,
         # which is a ValueError -- not mid-run.
         vars_set = resolve_vars(VarnishVars, "varnish", inventory, overrides=VARNISH_OVERRIDES)
-        # The role's whole task list: one per-host generator, barriers and all.
-        # A plain (non-async) factory, so it is called, not awaited.
-        deploy = varnish(vars_set)
+        # The prerequisite role's variables: the stock ``/etc/yum.repos.d/
+        # epel.repo``, no repo_disable, the version-derived URL and key. Nothing
+        # needs overriding -- the RedHat jemalloc dependency only needs the repo.
+        epel_vars = resolve_vars(EpelVars, "epel", inventory)
+
+        # One per-host generator embedding both role factories: EPEL first and
+        # only on RedHat-family hosts (repo_epel raises elsewhere), so the
+        # vendor varnish RPM finds its jemalloc dependency; then the varnish
+        # role itself. The scope labels put each role in front of its lines in
+        # the wave tree.
+        def deploy(host: Host):
+            if is_redhat(host):
+                yield from scoped("epel", repo_epel(epel_vars))(host)
+            yield from scoped("varnish", varnish(vars_set))(host)
 
         # Dry preview: one wave deep. The run parks on the LinuxDistribution
         # fact barrier (the first item the body yields) and stops, reading no

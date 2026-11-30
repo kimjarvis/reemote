@@ -32,9 +32,10 @@ through Jinja2, so install the extra first (``pip install "reemote[templates]"``
 or, in a checkout, ``uv sync``). The install itself is *heavy* -- the omnibus
 package is multiple gigabytes and the first ``gitlab-ctl reconfigure`` runs for
 minutes -- and it claims port 80/443 via its bundled nginx, so stop any
-existing web server first. Run it with::
-
-    uv run python examples/roles/gitlab.py
+existing web server first. Because of that cost the ``__main__`` entrypoint is
+parked (see the bottom of this file): the script imports, and the offline
+harness drains it, but a direct ``python examples/roles/gitlab.py`` run does
+nothing until the commented ``asyncio.run(main())`` is re-enabled.
 
 The role variable channel
 -------------------------
@@ -92,7 +93,6 @@ plus ``gnupg2``, with a gated cache refresh) on Ubuntu, a plain
 ``script.deb.sh`` or ``script.rpm.sh`` -- every other stage is shared.
 """
 
-import asyncio
 import json
 import sys
 from pathlib import Path
@@ -174,4 +174,10 @@ async def main() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    # The live deploy is deliberately parked: the multi-gigabyte omnibus
+    # install and the first ``gitlab-ctl reconfigure`` take too long to run
+    # interactively (the better part of an hour on the demo host). For a
+    # deliberate manual run, uncomment:
+    #     import asyncio
+    #     asyncio.run(main())
+    pass

@@ -106,9 +106,11 @@ SSH access to each Ubuntu or RedHat host with the key named in its `connection`,
 passwordless sudo (or a `privilege` section in the inventory): every request carries
 `sudo=True`, because reemote has no play-level `become`. Both protected files are
 read *and* written elevated — `/etc/sudoers` is `0440` root-owned, which the login
-user cannot read at all. On RedHat, EPEL must already be configured: the Fail2Ban
-install names the repository, exactly as the upstream task's `enablerepo: epel` does,
-and the corpus's [`repo_epel`](repo_epel.md) role is what provides it.
+user cannot read at all. On RedHat the Fail2Ban install names the EPEL
+repository, exactly as the upstream task's `enablerepo: epel` does — the role
+only *names* it. The example does not assume the repository exists: it composes
+the corpus's [`repo_epel`](repo_epel.md) role ahead of `security` on RedHat
+hosts, so the demo run installs the repository itself.
 
 > **This role can end your SSH session.** It writes `PasswordAuthentication no` and
 > friends by default, may append an `AllowUsers` line, and its `restart ssh` handler
@@ -201,10 +203,13 @@ standalone program with its own `main()`, no shared runner. It loads and validat
 tree each time:
 
 ```python
-from reemote import resolve_vars, run_waves, validate_inventory
-from reemote.roles import SecurityVars, security
+from reemote import resolve_vars, run_waves, scoped, validate_inventory
+from reemote.roles import EpelVars, SecurityVars, repo_epel, security
 
 SECURITY_OVERRIDES = {"ssh_usedns": "no", "ssh_allowed_users": ("supervisor",)}
+
+def is_redhat(host):                            # static: only host.family
+    return host.family == "RedHat"
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
@@ -212,7 +217,13 @@ async def main() -> None:
     vars_set = resolve_vars(
         SecurityVars, "security", inventory, overrides=SECURITY_OVERRIDES
     )
-    deploy = security(vars_set)
+    epel_vars = resolve_vars(EpelVars, "epel", inventory)          # the prerequisite
+
+    def deploy(host):
+        if is_redhat(host):                                       # repo_epel raises elsewhere
+            yield from scoped("epel", repo_epel(epel_vars))(host)
+        yield from scoped("security", security(vars_set))(host)
+
     report, _hosts = await run_waves(inventory, deploy, dry=True)   # one-wave preview
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)             # the real apply
@@ -232,7 +243,10 @@ because an `AllowUsers` line that omits the user you connect as locks you out.
 Everything else keeps the upstream defaults: port `22`, the four `"no"`
 authentication directives, Fail2Ban and the family's automatic-update path enabled,
 both sudoers lists empty. The `ubuntu`, `web1` and `web2` entries are all targets;
-`alpine` is the silent one.
+`alpine` is the silent one. The runner also composes the EPEL prerequisite: on a
+RHEL-family host `scoped("epel", repo_epel(epel_vars))` runs ahead of the role,
+because the role's `--enablerepo=epel` Fail2Ban request needs the repository to
+exist (the `elasticsearch_curator` example's pattern).
 
 The `dry=True` pass is a one-wave preview: it plans the entire configure stage,
 parks on the `checkpoint("configure done")` barrier and stops (`barrier: configure

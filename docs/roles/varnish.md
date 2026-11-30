@@ -118,7 +118,11 @@ scope, so `import reemote.roles` stays clean without the extra. SSH access with
 the key named in each `connection`, and passwordless sudo (or a `privilege`
 section): every request carries `sudo=True`. Each family needs its own manager
 (`apt`/`dnf`) and its own packagecloud repository; on RedHat the `yum-utils`
-dependency is what upstream's own setup file installs first.
+dependency is what upstream's own setup file installs first. On RedHat the
+vendor `varnish` RPM additionally needs `libjemalloc.so.2`, which only EPEL
+provides — the role never names that repo, so the example composes the shipped
+[`repo_epel`](repo_epel.md) role ahead of it (the `elasticsearch_curator`
+example's pattern) and the demo run installs the repository itself.
 
 ## 3. Variables
 
@@ -223,8 +227,11 @@ drives it with `run_waves` — a `dry=True` one-wave preview, then the real appl
 printing the wave tree each time:
 
 ```python
-from reemote import resolve_vars, run_waves, validate_inventory
-from reemote.roles import VarnishVars, varnish
+from reemote import resolve_vars, run_waves, scoped, validate_inventory
+from reemote.roles import EpelVars, VarnishVars, repo_epel, varnish
+
+def is_redhat(host):                            # static: only host.family
+    return host.family == "RedHat"
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
@@ -233,7 +240,13 @@ async def main() -> None:
         VarnishVars, "varnish", inventory,
         overrides={"version": "7.6", "listen_port": 6081, "vhosts": {...}},
     )
-    deploy = varnish(vars_set)                                       # plain factory
+    epel_vars = resolve_vars(EpelVars, "epel", inventory)          # the prerequisite
+
+    def deploy(host):
+        if is_redhat(host):                                       # repo_epel raises elsewhere
+            yield from scoped("epel", repo_epel(epel_vars))(host)
+        yield from scoped("varnish", varnish(vars_set))(host)
+
     report, _hosts = await run_waves(inventory, deploy, dry=True)     # one-wave preview
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)               # the real apply
@@ -258,7 +271,9 @@ the handler they notify.
 The `dry=True` pass is a one-wave preview: varnish's first item is the
 `LinuxDistribution` `fact` barrier, and without it neither the apt URL and its
 `Suites` nor the `el/<major>` base URL can be built, so the run parks there
-(`barrier: LinuxDistribution → unknown until run`) and applies nothing.
+(`barrier: LinuxDistribution → unknown until run`) and applies nothing. On a
+RedHat host the `epel:` scope comes first and its own distribution read parks
+the preview one barrier earlier.
 
 **Run the program twice.** The second run must report no change and fire no
 handler: the repo (and on RedHat its key line) is in place, the package is

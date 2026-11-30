@@ -88,9 +88,10 @@ returns before its first ``yield`` and appears in no wave.
 
 **RedHat needs EPEL first.** Upstream assumes the ``epel`` release package is
 already installed (its README points at ``geerlingguy.repo-epel``) and only scopes
-the install with ``enablerepo=epel``. The shipped
-:func:`~reemote.roles.repo_epel` role is the counterpart; compose it before this
-one if the target has no EPEL.
+the install with ``enablerepo=epel``. This script does not assume it: it composes
+the shipped :func:`~reemote.roles.repo_epel.repo_epel` role ahead of this one on
+RedHat hosts (the ``elasticsearch_curator`` example's pattern), so the demo run
+installs the repository itself.
 
 **This role opens a monitoring port.** munin-node binds ``*:4949`` by default, and
 every ``allow``/``cidr_allow`` line is an access grant to the system statistics
@@ -110,14 +111,21 @@ from pathlib import Path
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
     resolve_vars,
     run_waves,
+    scoped,
     validate_inventory,
 )
-from reemote.roles import MuninNodeVars, munin_node
+from reemote.roles import (
+    EpelVars,
+    MuninNodeVars,
+    munin_node,
+    repo_epel,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # They use the model's bare field names (``plugins``, ``config``) -- the same
@@ -147,6 +155,16 @@ MUNIN_NODE_OVERRIDES = {
 }
 
 
+def is_redhat(host: Host) -> bool:
+    """Whether the host belongs to the ``"RedHat"`` family.
+
+    Reads only the static inventory entry (``host.family``), never a fact, so
+    the composed prerequisite and the ``when`` guards on its requests take the
+    same branch in the prepare and apply phases.
+    """
+    return host.family == "RedHat"
+
+
 async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
@@ -161,9 +179,19 @@ async def main() -> None:
         vars_set = resolve_vars(
             MuninNodeVars, "munin_node", inventory, overrides=MUNIN_NODE_OVERRIDES
         )
-        # The role's whole task list: one per-host generator, barriers and all.
-        # A plain (non-async) factory, so it is called, not awaited.
-        deploy = munin_node(vars_set)
+        # The prerequisite role's variables: the stock ``/etc/yum.repos.d/
+        # epel.repo``, no repo_disable, the version-derived URL and key. Nothing
+        # needs overriding -- the munin-node install only needs the repo.
+        epel_vars = resolve_vars(EpelVars, "epel", inventory)
+
+        # One per-host generator embedding both role factories: EPEL first and
+        # only on RedHat-family hosts (repo_epel raises elsewhere), then the
+        # munin_node role, whose RedHat package task names that repo. The scope
+        # labels put each role in front of its lines in the wave tree.
+        def deploy(host: Host):
+            if is_redhat(host):
+                yield from scoped("epel", repo_epel(epel_vars))(host)
+            yield from scoped("munin_node", munin_node(vars_set))(host)
 
         # Dry preview: one wave deep. Facts are still gathered over SSH
         # (read-only) so the plan reflects each host's real pre-deployment

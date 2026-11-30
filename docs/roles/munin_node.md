@@ -192,8 +192,8 @@ factory and drives it with `run_waves` — a `dry=True` preview, then the real
 apply — printing the wave tree each time:
 
 ```python
-from reemote import resolve_vars, run_waves, validate_inventory
-from reemote.roles import MuninNodeVars, munin_node
+from reemote import resolve_vars, run_waves, scoped, validate_inventory
+from reemote.roles import EpelVars, MuninNodeVars, munin_node, repo_epel
 
 MUNIN_NODE_OVERRIDES = {
     "plugins": (
@@ -210,13 +210,22 @@ MUNIN_NODE_OVERRIDES = {
     "allowed_ips": (r"^127\.0\.0\.1$", r"^::1$", r"^192\.168\.0\."),
 }
 
+def is_redhat(host):                            # static: only host.family
+    return host.family == "RedHat"
+
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
     vars_set = resolve_vars(
         MuninNodeVars, "munin_node", inventory, overrides=MUNIN_NODE_OVERRIDES
     )
-    deploy = munin_node(vars_set)                                       # plain factory
+    epel_vars = resolve_vars(EpelVars, "epel", inventory)          # the prerequisite
+
+    def deploy(host):
+        if is_redhat(host):                                       # repo_epel raises elsewhere
+            yield from scoped("epel", repo_epel(epel_vars))(host)
+        yield from scoped("munin_node", munin_node(vars_set))(host)
+
     report, _hosts = await run_waves(inventory, deploy, dry=True)       # parks at the checkpoint
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)                 # the real apply
@@ -232,7 +241,11 @@ uv run python examples/roles/munin_node.py
 The overrides are the upstream README's own worked example: the two enable cases
 (the identity link `uptime`, and `if_eth0` pointing at the packaged `if_`), one
 `[ps_test]` plugin-conf section, one plugin downloaded from a URL, and one extra
-`allow` regexp for the munin master's address. The dry pass is *not* empty: the
+`allow` regexp for the munin master's address. The runner also composes the EPEL
+prerequisite: on a RedHat-family host `scoped("epel", repo_epel(epel_vars))`
+runs ahead of the role, so the `enablerepo=epel` package request finds the
+repository (D10's compose-first guidance, the `elasticsearch_curator`
+example's pattern). The dry pass is *not* empty: the
 role's first items are requests, so the preview plans every configure line on
 each target host — the package, both config writes with their companions, the
 download, the two symlinks, the service — and then parks on

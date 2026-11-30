@@ -341,7 +341,8 @@ role: one barrier, one request wave, no checkpoint.
   the corpus: zero barriers, one wave, one operation per host, so a dry pass
   plans the whole wave rather than parking.
 - **[security](security.md)** — the eight `sshd_config` hardening directives and
-  the two access lists, both sudoers loops, Fail2Ban (installed from EPEL on RedHat)
+  the two access lists, both sudoers loops, Fail2Ban (installed from EPEL on RedHat,
+  where the example composes `repo_epel` first)
   and the family's automatic-update path — `unattended-upgrades` with its two
   `apt.conf.d` files on Ubuntu, `dnf-automatic` with its `automatic.conf` edits and
   both timers on RedHat — then `reload systemd`, `restart ssh` (the `sshd` unit on
@@ -557,7 +558,9 @@ role: one barrier, one request wave, no checkpoint.
   derived from `varnish_version` and the read release: a URL-signed deb822
   `.sources` file on Ubuntu, or `/etc/yum.repos.d/varnishcache_<repo>.repo` on
   RedHat, behind that family's `yum-utils` pair and `pygpgme` below EL8, followed
-  there by a metadata refresh gated on the repository task actually changing.
+  there by a metadata refresh gated on the repository task actually changing —
+  and on RedHat the EPEL repository the example composes for the vendor RPM's
+  `jemalloc` dependency.
   Then the `varnish` package plus an optional VMOD package, the four
   rendered files (`/etc/default/varnish` or `/etc/sysconfig/varnish`, the
   `varnish.service` override, the `varnish.params` environment file, the default
@@ -603,7 +606,8 @@ role: one barrier, one request wave, no checkpoint.
 - **[php_pecl](php_pecl.md)** — the gated `php-pear` package install and one
   `yes '' \| pecl install <ext>` `act(Shell)` barrier per extension, the body
   reading the `already installed`/`install ok:` stdout markers to decide success
-  and raising its own `CommandError` otherwise. The shortest role in the PHP
+  and raising its own `CommandError` otherwise — with the example staging the
+  build toolchain as a molecule-style pre-task. The shortest role in the PHP
   family: upstream ships no `handlers/main.yml`, so there is no checkpoint and no
   notification set — the request plus the extension acts are the whole stream,
   and the acts re-run on a converged host because `pecl` itself answers
@@ -773,7 +777,8 @@ role: one barrier, one request wave, no checkpoint.
   `Suse`, is the one thing this migration cannot express at all: reemote's
   inventory has no such family and the corpus ships no zypper modules (D2).
 - **[munin_node](munin_node.md)** — the munin-node monitoring agent: the family's
-  package install (`apt`, or `dnf` carrying `enablerepo=epel` additively), the two
+  package install (`apt`, or `dnf` carrying `enablerepo=epel` additively, the
+  release repo itself composed by the example via `repo_epel`), the two
   rendered files — `/etc/munin/munin-node.conf` and
   `plugin-conf.d/zzz-ansible.conf`, the destination the task writes rather than the
   one the README documents — each with its `files.file` metadata companion, the

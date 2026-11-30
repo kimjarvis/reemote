@@ -93,8 +93,12 @@ therefore skipped, while the RedHat entries run the same task list on their own
 tables: the ``sshd`` unit instead of ``ssh``, ``dnf`` instead of apt, and
 ``dnf-automatic`` with its ``automatic.conf`` edits and its two timers instead of
 unattended-upgrades and the two ``apt.conf.d`` files. That Fail2Ban install names
-EPEL, exactly as the upstream task's ``enablerepo: epel`` does, so EPEL must already
-be configured on those hosts -- the ``repo_epel`` role does it.
+EPEL, exactly as the upstream task's ``enablerepo: epel`` does -- upstream assumes
+the repository is already configured (its README points at
+``geerlingguy.repo-epel``). This script does not assume it: it composes the
+shipped :func:`~reemote.roles.repo_epel.repo_epel` role ahead of ``security`` on
+RedHat hosts, so the demo run installs the repository itself (the
+``elasticsearch_curator`` example's pattern).
 """
 
 import asyncio
@@ -104,14 +108,21 @@ from pathlib import Path
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
     resolve_vars,
     run_waves,
+    scoped,
     validate_inventory,
 )
-from reemote.roles import SecurityVars, security
+from reemote.roles import (
+    EpelVars,
+    SecurityVars,
+    repo_epel,
+    security,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # They use the model's bare field names (``ssh_usedns``, ``ssh_allowed_users``)
@@ -123,6 +134,16 @@ SECURITY_OVERRIDES = {
     "ssh_usedns": "no",
     "ssh_allowed_users": ("supervisor",),
 }
+
+
+def is_redhat(host: Host) -> bool:
+    """Whether the host belongs to the ``"RedHat"`` family.
+
+    Reads only the static inventory entry (``host.family``), never a fact, so
+    the composed prerequisite and the ``when`` guards on its requests take the
+    same branch in the prepare and apply phases.
+    """
+    return host.family == "RedHat"
 
 
 async def main() -> None:
@@ -139,9 +160,19 @@ async def main() -> None:
         vars_set = resolve_vars(
             SecurityVars, "security", inventory, overrides=SECURITY_OVERRIDES
         )
-        # The role's whole task list: one per-host generator, barriers and all.
-        # A plain (non-async) factory, so it is called, not awaited.
-        deploy = security(vars_set)
+        # The prerequisite role's variables: the stock ``/etc/yum.repos.d/
+        # epel.repo``, no repo_disable, the version-derived URL and key. Nothing
+        # needs overriding -- the RedHat Fail2Ban install only needs the repo.
+        epel_vars = resolve_vars(EpelVars, "epel", inventory)
+
+        # One per-host generator embedding both role factories: EPEL first and
+        # only on RedHat-family hosts (repo_epel raises elsewhere), then the
+        # security role, whose RedHat Fail2Ban task names that repo. The scope
+        # labels put each role in front of its lines in the wave tree.
+        def deploy(host: Host):
+            if is_redhat(host):
+                yield from scoped("epel", repo_epel(epel_vars))(host)
+            yield from scoped("security", security(vars_set))(host)
 
         # Dry preview: one wave deep. run_waves plans the configure stage, parks
         # on the checkpoint("configure done") barrier and stops, applying nothing

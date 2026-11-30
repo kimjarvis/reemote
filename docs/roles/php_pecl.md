@@ -82,7 +82,9 @@ the whole play with `become`.
 (`redis`, `xdebug`, `apcu`, …) runs `phpize`/`configure`/`make` behind `pecl`, so
 `php-dev` and a compiler must already be present — upstream supplies them with
 its molecule `build-essential`/`@Development tools` pre-tasks and its
-`geerlingguy.php` dependency. This role installs none of that; see D8.
+`geerlingguy.php` dependency. This role installs none of that; see D8. The
+example mirrors the molecule shape: it plans one small package request ahead of
+the role, so the demo run stages its own build prerequisites.
 
 ## 3. Variables
 
@@ -140,15 +142,22 @@ builds the deploy from the `php_pecl` factory and drives it with `run_waves` —
 `dry=True` preview, then the apply — printing the wave tree each time:
 
 ```python
-from reemote import resolve_vars, run_waves, validate_inventory
+from reemote import resolve_vars, run_waves, scoped, validate_inventory
 from reemote.roles import PhpPeclVars, php_pecl
+
+def build_prereqs(host):                        # molecule's pre-task, in one request
+    ...  # one apt.packages/dnf.packages request for the family's build packages
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
     vars_set = resolve_vars(PhpPeclVars, "php_pecl", inventory,
                             overrides={"install_pecl": True, "extensions": ["redis"]})
-    deploy = php_pecl(vars_set)                             # plain factory
+
+    def deploy(host):
+        yield from scoped("build", build_prereqs)(host)   # the toolchain comes first
+        yield from scoped("php_pecl", php_pecl(vars_set))(host)
+
     report, _hosts = await run_waves(inventory, deploy, dry=True)  # preview
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)           # the real apply
@@ -166,7 +175,10 @@ extension barrier (`barrier: Install PECL libaries (redis) → unknown until run
 — no `pecl` command runs during the preview.
 
 **Shared demo hosts.** Building an extension is slow and needs the toolchain
-described in §2; on a host without `php-dev`/a compiler the `pecl` build fails,
+described in §2, so the example stages it: `scoped("build", build_prereqs)`
+plans one package request (`build-essential`/`php-dev` on Ubuntu,
+`gcc`/`make`/`php-devel` on RedHat) ahead of the role, mirroring molecule's
+pre-task. On a host where that request cannot land, the `pecl` build fails,
 prints no success marker, and the role raises `CommandError` naming the command —
 the correct, noisy version of upstream's silent `failed_when`.
 

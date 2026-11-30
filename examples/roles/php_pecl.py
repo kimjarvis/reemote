@@ -73,11 +73,13 @@ both.
 
 **Building an extension needs a toolchain.** ``pecl install`` of a C extension
 such as ``redis`` runs ``phpize``/``configure``/``make`` behind the scenes, so
-``php-dev`` and a compiler must already be on the host -- upstream supplies them
-with its molecule ``build-essential``/``@Development tools`` pre-tasks and its
-``geerlingguy.php`` dependency, and this role (like
-:mod:`reemote.roles.php_mysql`) does not. Turn ``install_pecl`` on to get
-``php-pear`` itself, but stage the compiler and PHP headers separately. A build
+``php-dev``/``php-devel`` and a compiler must be on the host -- upstream supplies
+them with its molecule ``build-essential``/``@Development tools`` pre-tasks and
+its ``geerlingguy.php`` dependency, while the role itself (like
+:mod:`reemote.roles.php_mysql`) does not. This script mirrors the molecule
+shape: it plans one small package request ahead of the role, so the demo run
+stages its own build prerequisites. Turn ``install_pecl`` on and the role still
+provides ``php-pear`` itself. A build
 that fails prints no ``install ok:``/``already installed`` marker, and the role
 raises ``CommandError`` naming the command and the exit status -- which is the
 correctly noisy version of upstream's silent ``failed_when``.
@@ -91,11 +93,16 @@ from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    apt,
+    dnf,
+    op,
     resolve_vars,
     run_waves,
+    scoped,
     validate_inventory,
 )
 from reemote.roles import PhpPeclVars, php_pecl
@@ -108,6 +115,32 @@ PHP_PECL_OVERRIDES: dict[str, Any] = {
     "install_pecl": True,
     "extensions": ["redis"],
 }
+
+#: The molecule pre-task packages, per family: the compiler, ``make`` and the
+#: PHP headers (``phpize`` refuses to run without them). Module-level tuples so
+#: the ``op()`` kwargs stay hashable across both deploy phases.
+BUILD_PACKAGES: dict[str, tuple[str, ...]] = {
+    "RedHat": ("gcc", "make", "php-devel"),
+    "Ubuntu": ("build-essential", "php-dev"),
+}
+
+
+def build_prereqs(host: Host):
+    """Yield the one family's build-toolchain package request.
+
+    The equivalent of upstream molecule's ``build-essential``/
+    ``@Development tools`` pre-task: installing the compiler and the PHP
+    headers so the role's later ``pecl install`` can build. Writing system
+    packages needs elevation, so the request carries ``sudo=True``. A host in
+    neither family yields nothing -- the same guard the role body applies.
+    """
+    packages = BUILD_PACKAGES.get(host.family)
+    if packages is None:
+        return
+    if host.family == "RedHat":
+        yield op(dnf.packages, packages=packages, sudo=True)
+    else:
+        yield op(apt.packages, packages=packages, sudo=True)
 
 
 async def main() -> None:
@@ -124,9 +157,14 @@ async def main() -> None:
         vars_set = resolve_vars(
             PhpPeclVars, "php_pecl", inventory, overrides=PHP_PECL_OVERRIDES
         )
-        # The role's whole task list: one per-host generator, barriers and all.
-        # A plain (non-async) factory, so it is called, not awaited.
-        deploy = php_pecl(vars_set)
+        # One per-host generator embedding the toolchain pre-task and the role:
+        # the build packages land first (one wave, idempotent on the package
+        # facts), then php_pecl's own package request and extension barriers.
+        # The scope labels put each stage in front of its lines in the wave
+        # tree. A plain (non-async) factory, so it is called, not awaited.
+        def deploy(host: Host):
+            yield from scoped("build", build_prereqs)(host)
+            yield from scoped("php_pecl", php_pecl(vars_set))(host)
 
         # Dry preview: the package request is planned, then the first extension
         # barrier parks with ``unknown until run`` -- no ``pecl`` command runs.
