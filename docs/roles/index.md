@@ -33,7 +33,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The sixty-five roles group by what they configure. The [catalogue](#the-catalogue)
+The sixty-six roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -90,6 +90,7 @@ and outputs.
 | [postfix](postfix.md) | Postfix — the one `postfix` package (apt or dnf), the two `main.cf` directives with their `0644` mode companion, the started and enabled unit, and one restart handler |
 | [supervisor](supervisor.md) | Supervisor — the pip-installed `supervisor` package, the `0755` log/config directories, the rendered `supervisord.conf`, the present/absent program `conf.d` files, the rendered systemd unit, and one restart handler |
 | [daemonize](daemonize.md) | daemonize — the `build-essential` toolchain, the release tarball extracted behind a `creates:` gate, and the `configure`/`make`/`make install` build gated on a `PATH` probe |
+| [rustup](rustup.md) | rustup — the build-toolchain requirement packages and the distro `rustup` package (apt or dnf by family), gated by a `FileExists` barrier ahead of the default toolchain (`rustup.toolchains`) and the `cargo install` crate list |
 
 ### Vendor repositories and platforms
 
@@ -216,6 +217,7 @@ and outputs.
 | [php_redis](php_redis.md) | [`geerlingguy.php-redis`](https://github.com/geerlingguy/ansible-role-php-redis) | Ubuntu, RedHat | 3 changed / 2 converged (both families — no repository wave to lose) | none | no | 1 |
 | [samba](samba.md) | [`geerlingguy.samba`](https://github.com/geerlingguy/ansible-role-samba) | Ubuntu, RedHat | `1` on every pass, both families — no barrier at all | none | no | 1 |
 | [munin_node](munin_node.md) | [`geerlingguy.munin-node`](https://github.com/geerlingguy/ansible-role-munin-node) | Ubuntu, RedHat | 2 changed / 1 converged (both families) | none | **yes** | 1 |
+| [rustup](rustup.md) | [`hurricanehrndz.rustup`](https://github.com/hurricanehrndz/ansible-rustup) | Ubuntu, RedHat | 2 fresh / 2 converged (both families; `1` while the `rustup` binary is absent) | none | no | 1 |
 
 ## Reading the columns
 
@@ -774,6 +776,21 @@ role: one barrier, one request wave, no checkpoint.
   wave. Two waves on a fresh host, one once converged, on both families; the
   package and service names are deliberately absent from the notifying set, as
   upstream's `notify`-less tasks had them.
+- **[rustup](rustup.md)** — the Rust toolchain: the family's build-prerequisite
+  packages (`vars/Debian.yml`'s `curl`/`gcc`/`make`/`acl`, `vars/RedHat.yml`'s
+  without the `acl`) and the distro `rustup` package through `apt` or `dnf` under
+  one request name (the java/firewall precedent), then — behind a
+  `fact(FileExists, /usr/bin/rustup)` barrier — the default toolchain through
+  `rustup.toolchains` and the crate list through `cargo.packages`. The `ruby` D9
+  shape: the barrier is not a play read but a *dry-safety* gate, because the
+  toolchain and crate operations read the Rust state by invoking the very
+  binaries the package wave installs — so they ride a wave planned only once
+  `rustup` exists, and a dry pass parks at the barrier rather than probing a
+  fresh host with a `rustup toolchain list` that would exit 127. `Ubuntu` and
+  `RedHat` only, exactly upstream's vars files and CI matrix — Alpine has no
+  upstream path at all, so parity excludes it — and the toolchains and crates
+  land in the connecting user's home (no `rustup_user`), while the two package
+  requests elevate.
 
 ## Running one
 

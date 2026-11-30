@@ -21,7 +21,8 @@ the operation-module namespace re-exported at the top level (and ``reemote.git``
 the git-repository module), so roles live only under ``reemote.roles`` and the
 top-level names stay the module namespaces; inside ``roles/postgresql.py`` the
 module is aliased (``from reemote.modules
-import postgresql as pg``). ``tests/roles/test_exports.py`` pins both facts.
+import postgresql as pg``), as it is in ``roles/rustup.py`` (``from ..modules
+import rustup as rustup_mod``). ``tests/roles/test_exports.py`` pins both facts.
 
 The template-rendering roles (``apache``, ``datadog``, ``elasticsearch``,
 ``elasticsearch_curator``, ``firewall``, ``fluentd``, ``gitlab``, ``haproxy``,
@@ -114,6 +115,7 @@ from .redis import RedisVars, redis
 from .repo_epel import EpelVars, repo_epel
 from .repo_remi import RemiVars, repo_remi
 from .ruby import GemSpec, RubyVars, ruby
+from .rustup import RustupVars, rustup
 from .samba import SambaVars, samba
 from .security import SecurityVars, security
 from .solr import SolrVars, solr
@@ -206,6 +208,7 @@ __all__: list[str] = [
     "RedisVars",
     "RemiVars",
     "RubyVars",
+    "RustupVars",
     "SambaVars",
     "SecurityVars",
     "SolrVars",
@@ -275,6 +278,7 @@ __all__: list[str] = [
     "repo_epel",
     "repo_remi",
     "ruby",
+    "rustup",
     "samba",
     "security",
     "solr",
