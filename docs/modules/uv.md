@@ -200,15 +200,24 @@ both flags, or by removing the tool first.
 always yields and reports a change — and `uv.tools_update_shell` resolves the
 tool bin directory from `Info` and the
 `PATH` from `server.Env("PATH")` (colon-split by the operation), yielding `uv
-tool update-shell` only when the directory is missing from the PATH *and* the
+tool update-shell` only when the directory is missing from the PATH, *and*
+`server.Env("SHELL")` names a login shell uv knows how to configure, *and* the
 private `_ToolDirConfigured` probe shows the shell config files do not name it
 yet. pyinfra gates on the session PATH alone, which never converges here: a
 fresh SSH exec session cannot reflect an rc-file update, and uv answers the
 re-run with exit 2, "not in PATH, but the Bash configuration files are already
 up-to-date" (verified live on uv 0.12.21) — so reemote reads the two files uv
 itself writes (`$HOME/.profile`, `$HOME/.bashrc`) as the fallback signal; a
-restart is what activates the PATH, uv's own message. With uv
-uninstalled the directory is unknown and nothing is re-yielded.
+restart is what activates the PATH, uv's own message. The `SHELL` read is
+the second half of the same upstream behaviour: `crates/uv-shell` chooses the
+files to edit from the basename of that variable and exits 2, "the current shell
+could not be determined", for anything outside bash, zsh, fish, csh and ksh
+(verified live with the Alpine apk uv 0.11.19 and the standalone 0.13.10 build,
+on a host whose `$SHELL` is `/bin/sh`), so rather than send a command that can
+only fail the operation reports no change and names the blocking shell in its
+reason. An empty `$SHELL` reads as configurable, matching upstream's fallback to
+the ambient shell. With uv uninstalled the directory is unknown and nothing is
+re-yielded.
 
 `uv.venv` creates or removes a `uv venv` virtualenv, idempotent on a private
 existence probe (`_VenvExists`, a guarded `test -e <path>/bin/activate`).

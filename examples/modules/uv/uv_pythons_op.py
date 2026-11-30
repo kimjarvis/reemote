@@ -11,7 +11,7 @@ two-phase execution model end to end over a **real SSH transport** (asyncssh):
    malformed file fails with an ``InventoryError`` before any host is
    materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
-   objects, each guarded by a ``when`` predicate.
+   objects, none of them guarded by a ``when`` predicate.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 Unlike the pytest suite -- which injects ``SimulatedHost`` via ``run``'s
@@ -36,21 +36,26 @@ the second as a no-op against the fresh per-step fact cache. Installing and then
 removing the interpreter makes the example *self-restoring*.
 
 Each version rides through to the shell shell-quoted (``uv python install
---no-progress 3.13``), and installs/removals write to uv's own download
-directory, so they are unprivileged -- no request carries ``sudo``. Like the
-sibling uv examples, every request carries ``when=is_ubuntu``: the shared
-``inventory.json`` holds one host in the ``"Ubuntu"`` family alongside hosts in
-other families, so the run acts on the Ubuntu host and skips every other one --
-a host outside the group has each request skipped without materializing it, so
-neither the uv commands nor the ``Pythons`` fact behind them runs, and plan and
-log render ``[skipped: when guard is_ubuntu]``.
+--no-progress 3.13``), and installs/removals write to uv's own per-user download
+directory, so they are unprivileged on every family -- no request carries
+``sudo`` (``doas=True`` would only be needed for a root-owned download directory).
+
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu one
+-- because uv downloads a managed build of its own on each, whatever the
+distribution ships: the musl Alpine host and the glibc Ubuntu and Enterprise
+Linux hosts accept the very same ``uv python install 3.13``/``uv python
+uninstall 3.13`` pair. Plan and log therefore show four lines per host instead of
+a ``[skipped: when guard ...]`` one, and no host is skipped.
 
 This example provisions uv itself before deploying: ``main`` first awaits
-``provision_uv`` from the sibling ``provision_uv.py`` (an idempotent
-``snap.package`` install of Astral's ``astral-uv`` snap), because Ubuntu's noble
-apt suite ships no ``uv`` package and the module drops pyinfra's
-``requires_command`` gating -- a host without uv would exit 127 on the fact read
-and raise ``CommandNotFoundError`` before a single change was planned.
+``provision_uv`` from the sibling ``provision_uv.py`` -- an idempotent
+``snap.package`` install of Astral's ``astral-uv`` snap under ``sudo`` on the
+Ubuntu and RedHat hosts, an ``apk.packages`` install of Alpine's own ``uv`` apk
+under ``doas`` on the sudo-less Alpine host -- because neither Ubuntu's noble apt
+suite nor the Enterprise Linux suites ship a ``uv`` package and the module drops
+pyinfra's ``requires_command`` gating: a host without uv would exit 127 on the
+fact read and raise ``CommandNotFoundError`` before a single change was planned.
 
 Run it with::
 
@@ -93,18 +98,6 @@ from provision_uv import provision_uv
 VERSIONS = ("3.13",)
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``), never a mutable fact,
-    and stays a stable module-level function -- the two rules every ``when``
-    predicate follows so both deploy phases reach the same eligibility decision
-    and the determinism guard holds. The Ubuntu demo host is the one
-    ``provision_uv.py`` installs uv on before this example deploys.
-    """
-    return host.family == "Ubuntu"
-
-
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Install the interpreter -- twice, to show idempotence -- then remove it.
 
@@ -115,34 +108,30 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     (``present=False``) and the fourth is its no-op repeat, leaving uv's download
     directory as found so the shared-host sweep is not polluted.
 
-    uv installs to its own per-user download directory, so no request needs
-    elevation.
+    uv installs to its own per-user download directory on every family, so no
+    request needs elevation.
     """
     yield op(
         uv.pythons,
         name="Install Python 3.13",
         versions=VERSIONS,
-        when=is_ubuntu,
     )
     yield op(
         uv.pythons,
         name="Re-run install (no-op)",
         versions=VERSIONS,
-        when=is_ubuntu,
     )
     yield op(
         uv.pythons,
         name="Remove Python 3.13 again",
         versions=VERSIONS,
         present=False,
-        when=is_ubuntu,
     )
     yield op(
         uv.pythons,
         name="Re-run removal (no-op)",
         versions=VERSIONS,
         present=False,
-        when=is_ubuntu,
     )
 
 
@@ -153,9 +142,9 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install uv on the Ubuntu hosts before anything below reads or mutates
-        # interpreter state, so the example runs even on a host where uv was
-        # never installed (see provision_uv.py).
+        # Install uv on every host of the three families before anything below
+        # reads or mutates interpreter state, so the example runs even on a host
+        # where uv was never installed (see provision_uv.py).
         print("\n== Provisioning uv (provision_uv.py) ==")
         await provision_uv(inventory)
 

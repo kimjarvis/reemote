@@ -11,7 +11,7 @@ two-phase execution model end to end over a **real SSH transport** (asyncssh):
    malformed file fails with an ``InventoryError`` before any host is
    materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
-   objects, each guarded by a ``when`` predicate.
+   objects, none of them guarded by a ``when`` predicate.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 Unlike the pytest suite -- which injects ``SimulatedHost`` via ``run``'s
@@ -30,17 +30,24 @@ request here, unlike the sibling ``uv.packages``/``uv.tools`` examples. The
 optional ``extra_args`` (a single free-form string) rides unquoted onto the end
 of the command; it is left off here.
 
-Upgrading writes to uv's own tool directory, so the request is unprivileged --
-no ``sudo``. Like the sibling uv examples, the request carries ``when=is_ubuntu``:
-the shared ``inventory.json`` holds one host in the ``"Ubuntu"`` family alongside
-hosts in other families, so the run acts on the Ubuntu host and skips the rest --
-a skipped host has its request dropped without materializing, and plan and log
-render ``[skipped: when guard is_ubuntu]``.
+Upgrading writes to uv's own per-user tool directory, so the request is
+unprivileged on every family -- no ``sudo`` (``doas=True`` would only be needed
+for a root-owned tool directory).
+
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu one
+-- because ``uv tool upgrade --all`` is the same command everywhere and needs no
+tool state to compare against. A host with no installed tool is not an error
+either: real uv prints "Nothing to upgrade" and exits 0 (verified live on the
+Alpine and Enterprise Linux demo hosts), so the unguarded run still converges.
 
 This example provisions uv itself before deploying -- ``main`` awaits
-``provision_uv`` from the sibling ``provision_uv.py`` -- because Ubuntu's noble
-apt suite ships no ``uv`` package and the module drops pyinfra's
-``requires_command`` gating, so a host without uv would fail the command.
+``provision_uv`` from the sibling ``provision_uv.py``, an idempotent
+``snap.package`` install of Astral's ``astral-uv`` snap under ``sudo`` on the
+Ubuntu and RedHat hosts and an ``apk.packages`` install of Alpine's own ``uv`` apk
+under ``doas`` on the sudo-less Alpine host -- because the module drops pyinfra's
+``requires_command`` gating, so a host without uv would fail the bare
+``uv tool upgrade --all`` with ``CommandNotFoundError``.
 
 Run it with::
 
@@ -77,18 +84,6 @@ if str(_HERE) not in sys.path:
 from provision_uv import provision_uv
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``), never a mutable fact,
-    and stays a stable module-level function -- the two rules every ``when``
-    predicate follows so both deploy phases reach the same eligibility decision
-    and the determinism guard holds. The Ubuntu demo host is the one
-    ``provision_uv.py`` installs uv on before this example deploys.
-    """
-    return host.family == "Ubuntu"
-
-
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Upgrade every installed uv tool -- once.
 
@@ -101,7 +96,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     yield op(
         uv.tools_upgrade_all,
         name="Upgrade all uv tools",
-        when=is_ubuntu,
     )
 
 
@@ -112,8 +106,8 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install uv on the Ubuntu hosts before deploying, so the bare
-        # ``uv tool upgrade --all`` runs against a real tool (see
+        # Install uv on every host of the three families before deploying, so
+        # the bare ``uv tool upgrade --all`` runs against a real tool (see
         # provision_uv.py).
         print("\n== Provisioning uv (provision_uv.py) ==")
         await provision_uv(inventory)

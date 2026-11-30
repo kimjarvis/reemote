@@ -1,48 +1,58 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision the uv package manager on the Ubuntu demo host before the uv examples run.
+"""Provision the uv package manager on the demo hosts before the uv examples run.
 
 This is a *usage* example, not part of the library. It is the shared
-prerequisite step for ``uv_packages.py``: the reemote ``uv`` module reads the
-packages of uv's environment through the ``uv`` tool and deliberately does not
-install it, and the shared Ubuntu demo host ships no ``uv`` at all -- Ubuntu's
-noble apt suite has no ``uv`` package. The module drops pyinfra's
-``requires_command`` gating, so — because the fact command is bare — a host
-without uv exits 127 and the gather raises ``CommandNotFoundError``. The
-module reports a missing tool as an error on purpose; this helper makes the
-error go away by installing the tool, so the example demonstrates the real
+prerequisite step for every script in this directory: the reemote ``uv`` module
+drives the ``uv`` tool and deliberately does not install it, and the module drops
+pyinfra's ``requires_command`` gating, so — because each fact command is bare (or,
+for ``Info`` and ``Pythons``, a chain anchored on a ``uv`` command) — a host
+without uv exits 127 and the gather raises ``CommandNotFoundError``. The module
+reports a missing tool as an error on purpose; this helper makes the error go
+away by installing the tool, so the examples demonstrate the real
 ``uv pip list --format json`` reading path.
 
-Provisioning is the reemote equivalent of one shell command::
+Provisioning is the reemote equivalent of one shell command per family::
 
-    sudo snap install astral-uv --classic
+    sudo snap install astral-uv --classic    # Ubuntu, RedHat
+    doas apk add uv                          # Alpine
 
-That single request is a real operation: ``install_uv`` yields a
-``snap.package`` request (``packages=UV_SNAPS``, ``classic=True``,
-``sudo=True``), driven by ``run`` over the default ``Host.from_inventory``
-factory, so it installs over the real SSH transport and is idempotent on the
-``SnapPackages`` fact -- a host that already has the snap plans no change and
-sends nothing. The Snap Store publishes Astral's official uv build as
-``astral-uv`` (classic confinement, so its binary lands directly on the
-PATH), which is why the snap route stands in for the absent apt package.
+Each is a real operation: ``install_uv_snap`` yields a ``snap.package`` request
+(``packages=UV_SNAPS``, ``classic=True``, ``sudo=True``) and ``install_uv_apk`` an
+``apk.packages`` request (``packages=UV_PACKAGES``, ``doas=True``), driven by
+``run`` over the default ``Host.from_inventory`` factory, so they install over the
+real SSH transport and are idempotent on their manager's own fact -- a host that
+already has uv plans no change and sends nothing. The Snap Store publishes
+Astral's official uv build as ``astral-uv`` with classic confinement, which is
+what puts the binary on the PATH (``/snap/bin/uv`` on Ubuntu,
+``/var/lib/snapd/snap/bin/uv`` on Enterprise Linux, and snapd is active on the
+CentOS Stream 9 demo hosts); neither Ubuntu's noble nor Enterprise Linux's apt or
+dnf suites carry a ``uv`` package at all, which is why the snap stands in for
+them. Alpine needs no store: its community repository ships ``uv`` directly (the
+demo host resolves 0.11.19-r2, an apk that installs ``/usr/bin/uv``).
 
-The example is scoped to the ``"Ubuntu"`` family: ``provision_uv`` filters the
-inventory to that family before contacting anything, so the other demo hosts
-are never touched. ``install_uv`` also carries ``when=is_ubuntu`` -- the same
-static guard the sibling example uses -- so the deploy is safe to drive
-against a full inventory as well.
+The three deploys carry no ``when`` guard -- the family is selected *before* the
+deploy runs, because each half needs its own package manager and its own
+escalator. ``provision_uv`` groups the inventory by ``family`` and drives only the
+matching deploy, so a host is contacted exactly once and by the manager that
+exists on it. Elevation differs the same way: the snap writes root-owned system
+state that ``sudo`` reaches, while the Alpine host has no ``sudo`` installed at
+all -- ``sudo apk add`` would die with ``sh: sudo: not found`` before reaching
+``apk`` -- so its request is flagged ``doas=True`` and the driver runs the
+passwordless ``doas -n`` its ``/etc/doas.conf`` allows.
 
-Note what the snap does and does not do: it puts the ``uv`` executable on the
-PATH and nothing else. There is no project or virtualenv to create; the fact
-honestly reports whatever environment ``uv pip list`` resolves on the
-connecting user's account -- a discovered ``.venv`` or the fallback
-interpreter -- so a bare host's answer is that fallback environment's own
-package listing, possibly the empty ``[]`` for an environment with nothing
-installed, exactly pyinfra's ``default = dict`` in reemote's list shape.
+Note what uv does and does not do once installed: it puts the ``uv`` executable
+on the PATH and nothing else. There is no project or virtualenv to create; the
+fact honestly reports whatever environment ``uv pip list`` resolves on the
+connecting user's account -- a discovered ``.venv`` or the fallback interpreter,
+which is ``/usr`` on all three families -- so a bare host's answer is that
+fallback environment's own package listing, possibly the empty ``[]`` for an
+environment with nothing installed, exactly pyinfra's ``default = dict`` in
+reemote's list shape.
 
 The module is importable (``from provision_uv import provision_uv``) and also
-runnable on its own to provision the host without running an example::
+runnable on its own to provision the hosts without running an example::
 
     uv run python examples/modules/uv/provision_uv.py
 
@@ -56,7 +66,7 @@ resolve ``from ... import`` against the wrong directory's cached helper.
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -67,6 +77,7 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    apk,
     op,
     run,
     snap,
@@ -74,31 +85,27 @@ from reemote import (
 )
 
 # The one Snap Store publication that puts ``uv`` (the package manager and
-# every uv fact command's only dependency) on the PATH. Astral ships it as
-# ``astral-uv`` with classic confinement; a module-level tuple, so the request
-# kwargs stay hashable and identical in the prepare and apply phases.
+# every uv fact command's only dependency) on the PATH on both snap-equipped
+# families. Astral ships it as ``astral-uv`` with classic confinement. A
+# module-level tuple, so the request kwargs stay hashable and identical in the
+# prepare and apply phases.
 UV_SNAPS = ("astral-uv",)
 
-
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``), never a mutable fact,
-    and stays a stable module-level function -- the two rules every ``when``
-    predicate follows so both deploy phases reach the same eligibility
-    decision and the determinism guard holds.
-    """
-    return host.family == "Ubuntu"
+# The Alpine community apk that owns ``/usr/bin/uv`` -- the same tool, from the
+# distribution's own repository instead of the Snap Store. A module-level tuple
+# for the same hashability reason.
+UV_PACKAGES = ("uv",)
 
 
-def install_uv(host: Host) -> Generator[OperationRequest]:
+def install_uv_snap(host: Host) -> Generator[OperationRequest]:
     """Install the uv snap with ``snap.package``.
 
-    A branch-free deploy yielding one request, so the sequence is identical in
-    the prepare and apply phases. ``snap.package`` is idempotent on the
-    ``SnapPackages`` fact: a host that already has the snap plans no change.
-    Installing writes system state, so the request is flagged ``sudo=True`` and
-    the driver elevates the rendered ``snap install astral-uv --classic``.
+    The Ubuntu and RedHat half of the step: ``snap.package`` is idempotent on the
+    ``SnapPackages`` fact, so a host already carrying ``astral-uv`` plans no
+    change. Installing writes system state, so the request is flagged
+    ``sudo=True`` and the driver elevates the rendered
+    ``snap install astral-uv --classic``. A branch-free deploy yielding one
+    request, so the sequence is identical in the prepare and apply phases.
     """
     yield op(
         snap.package,
@@ -106,30 +113,56 @@ def install_uv(host: Host) -> Generator[OperationRequest]:
         packages=UV_SNAPS,
         classic=True,
         sudo=True,
-        when=is_ubuntu,
     )
 
 
-async def provision_uv(inventory: list[dict[str, Any]]) -> None:
-    """Install uv on the Ubuntu hosts.
+def install_uv_apk(host: Host) -> Generator[OperationRequest]:
+    """Install uv with ``apk.packages``.
 
-    The shared prerequisite the uv examples await before their own logic.
-    Scoped to the ``"Ubuntu"`` family: the inventory is filtered first, so no
-    other demo host is materialized or contacted. Returns nothing and prints
-    nothing -- it is a pure helper; the caller (the example's ``main`` or this
-    module's) owns the output.
-
-    One step only: ``run`` drives ``install_uv`` (a ``snap.package`` deploy) to
-    completion over the real SSH transport and closes the hosts it opened. An
-    unreachable host or a rejected sudo credential raises
-    ``HostConnectionError`` / ``PrivilegeError``; a failed install raises
-    ``CommandError`` naming the host and the snap command. With no Ubuntu host
-    in the inventory this is a no-op.
+    Alpine's half of the step asks for the ``uv`` apk its community repository
+    ships, and ``apk.packages`` is idempotent on ``ApkInstalledPackages``. The
+    request is flagged ``doas=True`` rather than ``sudo=True``: the Alpine host
+    has no ``sudo``, and the driver runs the passwordless ``doas -n apk add uv``
+    that its ``/etc/doas.conf`` allows.
     """
-    ubuntu = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
-    if not ubuntu:
-        return
-    await run(ubuntu, install_uv)
+    yield op(
+        apk.packages,
+        name="Install uv",
+        packages=UV_PACKAGES,
+        doas=True,
+    )
+
+
+# Each inventory family's provisioning deploy -- its package manager, its
+# uv-providing package and its escalator, frozen into one request each. The two
+# snap families share the deploy; only Alpine swaps the apk for it.
+PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+    "Ubuntu": install_uv_snap,
+    "RedHat": install_uv_snap,
+    "Alpine": install_uv_apk,
+}
+
+
+async def provision_uv(inventory: list[dict[str, Any]]) -> None:
+    """Install uv on every host of the three supported families.
+
+    The shared prerequisite the uv examples await before their own logic. One
+    ``run`` per family, driven by that family's deploy from :data:`PROVISIONERS`:
+    the inventory is grouped by ``family`` first, so no host is contacted by a
+    package manager it does not have, and an entry of an unknown family is left
+    alone entirely. Returns nothing and prints nothing -- it is a pure helper;
+    the caller (an example's ``main`` or this module's) owns the output.
+
+    Each ``run`` drives its deploy to completion over the real SSH transport and
+    closes the hosts it opened. An unreachable host or a rejected escalation
+    raises ``HostConnectionError`` / ``PrivilegeError``; a failed install raises
+    ``CommandError`` naming the host and the package command. With no host of a
+    family in the inventory that family's step is skipped.
+    """
+    for family, deploy in PROVISIONERS.items():
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if entries:
+            await run(entries, deploy)
 
 
 async def main() -> None:
@@ -148,12 +181,22 @@ async def main() -> None:
     print("== Inventory loaded from inventory.json ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    ubuntu = [entry["host"] for entry in inventory if entry.get("family") == "Ubuntu"]
-    if not ubuntu:
-        print("\n== No host in the 'Ubuntu' family; nothing to provision ==")
+    provisioned = False
+    for family in PROVISIONERS:
+        hosts = [
+            entry["host"] for entry in inventory if entry.get("family") == family
+        ]
+        if not hosts:
+            continue
+        provisioned = True
+        print(f"== Provisioning uv on the {family} hosts: {', '.join(hosts)} ==")
+    if not provisioned:
+        print(
+            "\n== No host in the 'Ubuntu', 'RedHat' or 'Alpine' family; "
+            "nothing to provision =="
+        )
         return
 
-    print(f"\n== Provisioning uv on: {', '.join(ubuntu)} ==")
     try:
         await provision_uv(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:

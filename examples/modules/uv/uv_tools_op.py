@@ -11,7 +11,7 @@ two-phase execution model end to end over a **real SSH transport** (asyncssh):
    malformed file fails with an ``InventoryError`` before any host is
    materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
-   objects, each guarded by a ``when`` predicate.
+   objects, none of them guarded by a ``when`` predicate.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 Unlike the pytest suite -- which injects ``SimulatedHost`` via ``run``'s
@@ -45,9 +45,16 @@ through quoted the same way with no translation, PEP 440's prefix being uv's own
 spelling. ``latest=True`` would upgrade an installed
 unpinned tool with ``uv tool install --upgrade`` -- a pinned tool, wildcard or
 not, stays out of that set. Installing links the tool's
-executables into uv's tool bin directory, a per-user change -- no request carries
-``sudo``. Like the sibling uv examples, every request carries ``when=is_ubuntu``,
-so the run acts only on the Ubuntu demo host and skips the rest.
+executables into uv's tool bin directory, a per-user change on every family -- no
+request carries ``sudo`` (``doas=True`` would only be needed to write a
+root-owned tool directory).
+
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu one
+-- because ``uv tool install``/``uninstall`` address the connecting user's own uv
+tool directory with the same commands on all three families. Plan and log
+therefore show four lines per host instead of a ``[skipped: when guard ...]``
+one, and no host is skipped.
 
 A tool's isolated environment is declared, not guessed: ``python="3.12"`` picks
 the interpreter uv builds the tool environment from and
@@ -63,10 +70,13 @@ with ``latest=True`` or by removing the tool first. This script installs plain
 would make the run download that interpreter on the shared demo host.
 
 This example provisions uv itself before deploying: ``main`` first awaits
-``provision_uv`` from the sibling ``provision_uv.py`` (an idempotent
-``snap.package`` install of Astral's ``astral-uv`` snap), because Ubuntu's noble
-apt suite ships no ``uv`` package and a host without uv would exit 127 on the
-fact read and raise ``CommandNotFoundError`` before a single change was planned.
+``provision_uv`` from the sibling ``provision_uv.py`` -- an idempotent
+``snap.package`` install of Astral's ``astral-uv`` snap under ``sudo`` on the
+Ubuntu and RedHat hosts, an ``apk.packages`` install of Alpine's own ``uv`` apk
+under ``doas`` on the sudo-less Alpine host -- because neither Ubuntu's noble apt
+suite nor the Enterprise Linux suites ship a ``uv`` package and a host without uv
+would exit 127 on the fact read and raise ``CommandNotFoundError`` before a single
+change was planned.
 
 Run it with::
 
@@ -109,18 +119,6 @@ from provision_uv import provision_uv
 TOOLS = ("ruff==0.8.4",)
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``), never a mutable fact,
-    and stays a stable module-level function -- the two rules every ``when``
-    predicate follows so both deploy phases reach the same eligibility decision
-    and the determinism guard holds. The Ubuntu demo host is the one
-    ``provision_uv.py`` installs uv on before this example deploys.
-    """
-    return host.family == "Ubuntu"
-
-
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Install the tool -- twice, to show idempotence -- then remove it.
 
@@ -131,34 +129,30 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     (``present=False``) and the fourth is its no-op repeat, leaving uv's tool
     directory as found so the shared-host sweep is not polluted.
 
-    Installing links executables into the user's uv tool bin directory, so no
-    request needs elevation.
+    Installing links executables into the user's uv tool bin directory on every
+    family, so no request needs elevation.
     """
     yield op(
         uv.tools,
         name="Install ruff",
         tools=TOOLS,
-        when=is_ubuntu,
     )
     yield op(
         uv.tools,
         name="Re-run install (no-op)",
         tools=TOOLS,
-        when=is_ubuntu,
     )
     yield op(
         uv.tools,
         name="Remove ruff again",
         tools=TOOLS,
         present=False,
-        when=is_ubuntu,
     )
     yield op(
         uv.tools,
         name="Re-run removal (no-op)",
         tools=TOOLS,
         present=False,
-        when=is_ubuntu,
     )
 
 
@@ -169,9 +163,9 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install uv on the Ubuntu hosts before anything below reads or mutates
-        # tool state, so the example runs even on a host where uv was never
-        # installed (see provision_uv.py).
+        # Install uv on every host of the three families before anything below
+        # reads or mutates tool state, so the example runs even on a host where
+        # uv was never installed (see provision_uv.py).
         print("\n== Provisioning uv (provision_uv.py) ==")
         await provision_uv(inventory)
 

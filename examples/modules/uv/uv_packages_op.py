@@ -12,7 +12,7 @@ two-phase execution model end to end over a **real SSH transport** (asyncssh):
    so a malformed file fails with an ``InventoryError`` before any host is
    materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
-   objects, each guarded by a ``when`` predicate.
+   objects, none of them guarded by a ``when`` predicate.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 Unlike the pytest suite -- which injects ``SimulatedHost`` via ``run``'s
@@ -70,18 +70,25 @@ bootstraps uv, creates the venv and then drives the scoped request, on
 ``run_waves`` so every step lands before the next one is planned. Installing
 into a venv under the connecting user's ``/tmp`` is per-user and unprivileged,
 so no request carries ``sudo``; managing the *system* interpreter instead would
-need ``--system`` and root. Like the sibling uv examples, every request carries
-``when=is_ubuntu``: the shared ``inventory.json`` holds one host
-in the ``"Ubuntu"`` family alongside hosts in other families, so the run installs
-and removes on the Ubuntu host and skips every other one -- a host outside the
-group has each request skipped without materializing it, so neither the uv
-commands nor the ``Packages`` fact behind them runs, and plan and log render
-``[skipped: when guard is_ubuntu]``.
+need ``--system`` and root -- ``sudo`` on the Ubuntu and RedHat hosts, ``doas``
+on the sudo-less Alpine one.
 
-uv is *not* enough on its own on Ubuntu -- the noble apt suite ships no ``uv``
-package -- so this example provisions the tool itself before deploying: ``main``
-first awaits ``provision_uv`` from the sibling ``provision_uv.py`` (an
-idempotent ``snap.package`` install of Astral's ``astral-uv`` snap). Without
+No request carries a ``when`` guard: the deploys run on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
+one -- because each addresses the same venv through the same ``uv pip`` commands,
+and the ``/tmp`` path it names is writable for every SSH user. Plan and log
+therefore show four lines per host instead of a ``[skipped: when guard ...]``
+one. That is safe only because of the provisioning step below: the ``Packages``
+read is a bare ``uv pip list --format json`` (pyinfra's ``requires_command``
+gating is deliberately dropped), so on a host with no uv it exits 127 and the
+gather raises ``CommandNotFoundError``.
+
+The tool itself comes from a different provider per family, so ``main`` awaits
+``provision_uv`` from the sibling ``provision_uv.py`` before deploying: an
+idempotent ``snap.package`` install of Astral's ``astral-uv`` snap under
+``sudo`` on the Ubuntu and RedHat hosts -- neither Ubuntu's noble apt suite nor
+the Enterprise Linux suites ship a ``uv`` package -- and an ``apk.packages``
+install of Alpine's own ``uv`` apk under ``doas`` on the Alpine host. Without
 that step the fact read ``uv pip list --format json`` would exit 127 on the
 missing tool and raise ``CommandNotFoundError`` before a single change was
 planned.
@@ -133,20 +140,6 @@ PACKAGES = ("six==1.16.0",)
 PACKAGES_VENV = "/tmp/reemote-uv-example-packages-venv"
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows so
-    both deploy phases reach the same eligibility decision and the determinism
-    guard holds. The Ubuntu demo host is the one ``provision_uv.py`` installs uv
-    on before this example deploys (see the module docstring), so the
-    install/removal is guarded to that family.
-    """
-    return host.family == "Ubuntu"
-
-
 def bootstrap(host: Host) -> Generator[OperationRequest]:
     """Create the example venv with ``uv.venv``.
 
@@ -160,7 +153,6 @@ def bootstrap(host: Host) -> Generator[OperationRequest]:
         uv.venv,
         name="Create the example venv",
         path=PACKAGES_VENV,
-        when=is_ubuntu,
     )
 
 
@@ -176,7 +168,6 @@ def cleanup(host: Host) -> Generator[OperationRequest]:
         name="Remove the example venv",
         path=PACKAGES_VENV,
         present=False,
-        when=is_ubuntu,
     )
 
 
@@ -194,23 +185,22 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     leaves with the ``cleanup`` run, leaving the environment as found so the
     shared-host example sweep is not polluted.
 
-    Installing into a venv under the user's ``/tmp`` is unprivileged, so no
-    request needs elevation; the *system* interpreter would flag ``sudo=True``
-    next to a ``--system`` ``extra_args``.
+    Installing into a venv under the user's ``/tmp`` is unprivileged on every
+    family, so no request needs elevation; the *system* interpreter would flag
+    ``sudo=True`` (``doas=True`` on Alpine) next to a ``--system``
+    ``extra_args``.
     """
     yield op(
         uv.packages,
         name="Install six",
         packages=PACKAGES,
         venv=PACKAGES_VENV,
-        when=is_ubuntu,
     )
     yield op(
         uv.packages,
         name="Re-run install (no-op)",
         packages=PACKAGES,
         venv=PACKAGES_VENV,
-        when=is_ubuntu,
     )
     yield op(
         uv.packages,
@@ -218,7 +208,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         packages=PACKAGES,
         present=False,
         venv=PACKAGES_VENV,
-        when=is_ubuntu,
     )
     yield op(
         uv.packages,
@@ -226,7 +215,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         packages=PACKAGES,
         present=False,
         venv=PACKAGES_VENV,
-        when=is_ubuntu,
     )
 
 
@@ -237,16 +225,16 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install uv on the Ubuntu hosts before anything below reads or mutates
-        # uv state, so the example runs even on a host where uv was never
-        # installed (see provision_uv.py).
+        # Install uv on every host of the three families before anything below
+        # reads or mutates uv state, so the example runs even on a host where uv
+        # was never installed (see provision_uv.py).
         print("\n== Provisioning uv (provision_uv.py) ==")
         await provision_uv(inventory)
 
         # Create the example venv before the deploy below can name it: the
         # prepare-phase ``Packages`` read issues ``--python <path>``, and uv
-        # exits 2 on a missing target (see bootstrap()). ``run`` guards every
-        # request with ``when=is_ubuntu``, so only the Ubuntu host is touched.
+        # exits 2 on a missing target (see bootstrap()). Nothing is guarded,
+        # so the venv is created on every host of the inventory.
         print("\n== Bootstrapping the example venv ==")
         await run(inventory, bootstrap)
 
@@ -254,8 +242,8 @@ async def main() -> None:
             # --dry: prepare phase only. Facts are still gathered over SSH (the
             # ``uv pip list`` read is read-only) so the plan reflects each host's
             # real pre-deployment state; no command that mutates a host is sent.
-            # A request the ``when`` guard rejects is planned as
-            # [skipped: when guard is_ubuntu] without materializing it.
+            # No request carries a ``when`` guard, so every host gets a plan line
+            # for every request.
             plans, _, _hosts = await run(inventory, deploy, dry=True)
             print("\n== Plan (prepare phase, --dry) ==")
             print(format_plan(plans))

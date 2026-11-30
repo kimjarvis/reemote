@@ -22,9 +22,9 @@
 # Operation side: the six pyinfra ``uv`` operations -- ``packages`` (uv pip),
 # ``pythons``, ``tools``, ``tools_upgrade_all``, ``tools_update_shell`` and
 # ``venv`` -- are async generators that receive an ``OpContext``, await the
-# facts above (and ``server.Env`` for the PATH), set ``ctx.changed`` /
-# ``ctx.reason``, and yield one typed command descriptor per mutation; they
-# never touch the host directly. The idempotent three (``packages``,
+# facts above (and ``server.Env`` for the PATH and the login shell), set
+# ``ctx.changed`` / ``ctx.reason``, and yield one typed command descriptor per
+# mutation; they never touch the host directly. The idempotent three (``packages``,
 # ``pythons``, ``tools``) compare against ``Packages``/``Pythons``/``Tools``
 # exactly as ``pip.packages`` compares against ``PipPackages``, and ``venv``
 # reconciles through a private existence probe like ``pip.venv``. Operations
@@ -1504,6 +1504,31 @@ async def tools_upgrade_all(
     yield UvToolUpgradeAllCommand(extra_args=extra_args)
 
 
+# The ``$SHELL`` basenames uv will write a PATH line into. ``crates/uv-shell``
+# recognises exactly these on POSIX (its ``parse_shell_from_path`` also maps the
+# PowerShell names, whose update uv refuses with "updating PowerShell is
+# currently unsupported"), and answers anything else -- a bare ``sh``, BusyBox
+# ``ash``, ``dash``, ``tcsh`` -- with exit 2, "the current shell could not be
+# determined" (verified live on the Alpine demo host with the apk uv 0.11.19 and
+# the standalone 0.13.10 build). ``tools_update_shell`` consults this table so a
+# host uv cannot configure reports why instead of failing on that exit 2.
+_CONFIGURABLE_SHELLS = ("bash", "csh", "fish", "ksh", "zsh")
+
+
+def _shell_is_configurable(shell: str) -> bool:
+    """Whether uv edits the configuration files of the ``$SHELL`` *shell*.
+
+    The basename is compared against :data:`_CONFIGURABLE_SHELLS`, uv's own
+    rule. An empty value answers True: uv falls back to its own detection (the
+    parent process on Unix) when ``$SHELL`` is unset, which reemote has not
+    read, so the operation leaves that call to uv rather than skipping on a
+    missing signal.
+    """
+    if not shell:
+        return True
+    return posixpath.basename(shell) in _CONFIGURABLE_SHELLS
+
+
 class _ToolDirConfigured:
     # Private, module-local probe: whether uv's tool bin directory is already
     # written into the shell configuration files uv itself edits. Live-verified
@@ -1582,7 +1607,8 @@ async def tools_update_shell(
     Yields:
         Command: The update-shell command, only when the bin dir is missing
             both from the session ``PATH`` and from the shell configuration
-            files (the operation is idempotent on the facts).
+            files, and uv can configure the login shell (the operation is
+            idempotent on the facts).
 
     **Raises:**
 
@@ -1622,6 +1648,16 @@ async def tools_update_shell(
     # update; restarting the shell is what activates it, uv's own message.
     # The probe is read lazily, only on the PATH-miss branch, so a host that
     # already exports the directory pays one SSH round trip less.
+    #
+    # The second lazy ``Env`` read is the shell gate, and it sits before the
+    # config probe: uv only edits the rc files of a shell it recognises, so on a
+    # host whose login shell is ``sh``/``ash`` (the Alpine demo host, where
+    # ``$SHELL`` is ``/bin/sh``) the command exits 2 "the current shell could
+    # not be determined" however often it is sent. Reporting that as no change
+    # -- the directory stays off the PATH, and the deployer reads which shell
+    # blocked it from the reason -- is the honest answer where pyinfra would fail
+    # the deploy on uv's error; probing the rc files afterwards would only ask a
+    # question uv cannot have answered.
     reasons: list[str] = []
     info = await ctx.facts.get(Info)
     tool_bin_dir = info["tool_bin_dir"]
@@ -1631,6 +1667,11 @@ async def tools_update_shell(
         reasons.append("uv tool bin directory unknown, shell config left alone")
     elif tool_bin_dir in path.split(":"):
         reasons.append(f"{tool_bin_dir} is already on the PATH")
+    elif not _shell_is_configurable(await ctx.facts.get(Env, "SHELL")):
+        reasons.append(
+            f"{tool_bin_dir} is not on the PATH, "
+            "but uv cannot configure the login shell"
+        )
     elif await ctx.facts.get(_ToolDirConfigured, tool_bin_dir):
         reasons.append(
             f"{tool_bin_dir} is not on this session's PATH, "

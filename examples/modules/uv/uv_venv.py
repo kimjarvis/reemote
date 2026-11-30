@@ -11,7 +11,7 @@ two-phase execution model end to end over a **real SSH transport** (asyncssh):
    malformed file fails with an ``InventoryError`` before any host is
    materialized or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
-   objects, each guarded by a ``when`` predicate.
+   objects, none of them guarded by a ``when`` predicate.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 Unlike the pytest suite -- which injects ``SimulatedHost`` via ``run``'s
@@ -34,21 +34,33 @@ makes the example *self-restoring*.
 location -- which corrects pyinfra's own mismatch (it keyed existence on
 ``<path>/.venv/bin/activate`` yet created the venv *at* ``<path>``). The create
 here passes ``seed=True`` (bootstrap ``pip`` into the venv) and a base
-``python="3.13"``, rendered as ``uv venv --seed --python 3.13 <path>``.
+``python="3.13"``, rendered as ``uv venv --seed --python 3.13 <path>``. A host
+whose system interpreter is not 3.13 does not fail: uv downloads its own managed
+3.13 build first, which was verified live on the musl (Alpine) and glibc
+(Ubuntu, Enterprise Linux) demo hosts alike.
 ``allow_existing`` and ``clear_existing`` are mutually exclusive and, together
 with an empty ``path``, are rejected before the fact read so a bad request fails
 without an SSH round trip; neither is used here.
 
 The venv lives in the SSH user's own writable ``/tmp`` path, so both the create
-and the removal are unprivileged -- no request carries ``sudo``; creating under a
-root-owned parent would need it. Like the sibling uv examples, every request
-carries ``when=is_ubuntu``, so the run acts only on the Ubuntu demo host and skips
-the rest.
+and the removal are unprivileged on every family -- no request carries ``sudo``
+(``doas=True`` on the sudo-less Alpine host would be needed to create under a
+root-owned parent instead).
+
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu one
+-- because ``uv venv`` is the same command on all three families and the ``/tmp``
+path it names is writable for every SSH user. Plan and log therefore show four
+lines per host instead of a ``[skipped: when guard ...]`` one, and every host
+really runs the create and the removal.
 
 This example provisions uv itself before deploying -- ``main`` awaits
-``provision_uv`` from the sibling ``provision_uv.py`` -- because the existence
-probe's ``uv venv`` and the fact commands both need uv on the PATH, and Ubuntu's
-noble apt suite ships no ``uv`` package.
+``provision_uv`` from the sibling ``provision_uv.py``, an idempotent
+``snap.package`` install of Astral's ``astral-uv`` snap under ``sudo`` on the
+Ubuntu and RedHat hosts and an ``apk.packages`` install of Alpine's own ``uv`` apk
+under ``doas`` on the Alpine host -- because the existence probe's ``uv venv`` and
+the fact commands both need uv on the PATH, and neither Ubuntu's noble apt suite
+nor the Enterprise Linux suites ship a ``uv`` package.
 
 Run it with::
 
@@ -93,18 +105,6 @@ VENV_PATH = "/tmp/reemote-uv-example-venv"
 BASE_PYTHON = "3.13"
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``), never a mutable fact,
-    and stays a stable module-level function -- the two rules every ``when``
-    predicate follows so both deploy phases reach the same eligibility decision
-    and the determinism guard holds. The Ubuntu demo host is the one
-    ``provision_uv.py`` installs uv on before this example deploys.
-    """
-    return host.family == "Ubuntu"
-
-
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Create the venv -- twice, to show idempotence -- then remove it.
 
@@ -115,7 +115,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     (``present=False``) and the fourth is its no-op repeat, leaving the host as
     found so the shared-host sweep is not polluted.
 
-    The venv sits in the user's own ``/tmp`` path, so no request needs elevation.
+    The venv sits in the user's own ``/tmp`` path on every family, so no request
+    needs elevation.
     """
     yield op(
         uv.venv,
@@ -123,7 +124,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         path=VENV_PATH,
         python=BASE_PYTHON,
         seed=True,
-        when=is_ubuntu,
     )
     yield op(
         uv.venv,
@@ -131,21 +131,18 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         path=VENV_PATH,
         python=BASE_PYTHON,
         seed=True,
-        when=is_ubuntu,
     )
     yield op(
         uv.venv,
         name="Remove the venv again",
         path=VENV_PATH,
         present=False,
-        when=is_ubuntu,
     )
     yield op(
         uv.venv,
         name="Re-run removal (no-op)",
         path=VENV_PATH,
         present=False,
-        when=is_ubuntu,
     )
 
 
@@ -156,9 +153,9 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install uv on the Ubuntu hosts before deploying, so the ``uv venv``
-        # command and the existence probe both run against a real tool (see
-        # provision_uv.py).
+        # Install uv on every host of the three families before deploying, so
+        # the ``uv venv`` command and the existence probe both run against a real
+        # tool (see provision_uv.py).
         print("\n== Provisioning uv (provision_uv.py) ==")
         await provision_uv(inventory)
 

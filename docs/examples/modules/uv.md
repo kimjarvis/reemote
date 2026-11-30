@@ -9,19 +9,23 @@ warning and the error-reporting contract every script follows.
 
 The provisioning helper (`provision_uv.py`) is not rendered here — it is the
 shared prerequisite step the scripts below await, not a per-fact
-demonstration: Ubuntu's noble apt suite ships no `uv`, so the helper installs
+demonstration: no apt or dnf suite ships `uv` (neither Ubuntu's `noble` nor the
+Enterprise Linux suites, and `epel` has no such package), so the helper installs
 Astral's official `astral-uv` snap (classic confinement, so the binary lands
-directly on the PATH), and the module deliberately drops pyinfra's
-`requires_command` gating, so — because every fact command is bare (or, for
-`Info` and `Pythons`, a chain anchored on a `uv` command) — a host without uv
-exits 127 and the gather raises `CommandNotFoundError` rather than answering
-an empty listing. Note what the snap does and does not do: it installs the
-*tool*, not any environment — `uv pip list` reports whatever environment uv
-itself resolves (a discovered `.venv` or the fallback interpreter), `uv tool
-list` prints its "No tools installed" hint and `uv python list
---only-installed` the system interpreters uv discovers — so a bare host
-honestly answers `[]` to all three, and `uv.Info` answers the record of a
-freshly snapped install.
+directly on the PATH: `/snap/bin/uv` on Ubuntu, `/var/lib/snapd/snap/bin/uv` on
+Enterprise Linux) under `sudo` on the Ubuntu and RedHat hosts, and Alpine's own
+`uv` apk package under `doas` on the Alpine host — the sudo-less demo image only
+permits that escalator. Both providers answer `command -v uv` with a real path,
+and the module deliberately drops pyinfra's `requires_command` gating, so —
+because every fact command is bare (or, for `Info` and `Pythons`, a chain
+anchored on a `uv` command) — a host without uv exits 127 and the gather raises
+`CommandNotFoundError` rather than answering an empty listing. Note what an
+install does and does not do: it installs the *tool*, not any environment —
+`uv pip list` reports whatever environment uv itself resolves (a discovered
+`.venv` or the fallback interpreter), `uv tool list` prints its "No tools
+installed" hint and `uv python list --only-installed` the system interpreters uv
+discovers — so a bare host honestly answers `[]` to all three, and `uv.Info`
+answers the record of a freshly installed one.
 
 ## Listing the packages in uv's environment
 
@@ -40,10 +44,11 @@ directory, an interpreter path or a version request) and issues
 listing, since a scoped read of a venv that does not exist yet exits 2 on the
 target. The script follows the shared flow: it reads the project-root
 `inventory.json` (validated up front with `validate_inventory`), awaits
-`provision_uv.py` so the bare command runs against a real `uv`, guards the
-gather to the `"Ubuntu"` family by filtering the host list — `gather_fact` has
-no `when` parameter of its own — so the other demo hosts are named in a
-`== Skipped (when guard is_ubuntu): ... ==` line and never connected, and
+`provision_uv.py` so the bare command runs against a real `uv`, and materializes
+**every** inventory host — uv now installs on all three demo families, so the
+gather needs no `when` guard and no host filtering (`gather_fact` has no `when`
+parameter of its own), no other demo host is named in a `== Skipped ... ==` line,
+and every one is connected. The script
 prints each host's entry list with `json.dumps(..., indent=2)`.
 
 ::: uv_packages
@@ -64,7 +69,8 @@ applied, so the record names the paths a later uv operation would use. uv's
 leading `uv ` version token and the build parenthetical current uv appends are
 both dropped, so the version reads as a clean number, and a chain that stops
 early leaves the fields past that point `None`. The script awaits
-`provision_uv.py` and guards the gather exactly as the one above does.
+`provision_uv.py` and gathers on every inventory host exactly as the one above
+does.
 
 ::: uv_info
     options:
@@ -113,9 +119,10 @@ counterpart of `pip.packages`, it installs, upgrades or removes packages given
 as bare names or `<pkg>==<version>` pins. The script awaits `provision_uv.py`,
 bootstraps a venv at `/tmp/reemote-uv-example-packages-venv` with a short
 `uv.venv` deploy, then yields the same install of `six==1.16.0` twice and the
-same removal twice — all four naming that venv — guarded by `when=is_ubuntu`:
-prepare plans all four as changes, while apply runs the first install, reports
-the second as a no-op against the fresh per-step `Packages` cache, then removes
+same removal twice — all four naming that venv, none of them guarded by a
+`when` predicate: prepare plans all four as changes, while apply runs the first
+install, reports the second as a no-op against the fresh per-step `Packages`
+cache, then removes
 the package and no-ops the repeat; a final `uv.venv` deploy (in a `finally`, so
 it runs even when the run fails) removes the venv — a self-restoring cycle. A
 pinned request is present only when an installed version satisfies the pin —
@@ -134,7 +141,10 @@ uv's `--python` on both the `Packages` read and every command; the venv must
 pre-exist the prepare read, which is why it is bootstrapped before `run` and
 not inside the deploy (`uv_packages_venv.py` below builds its venv inside a
 `run_waves` deploy, where each step lands before the next is planned); the
-change is unprivileged.
+change is unprivileged. No request carries a `when` guard, so plan and log show
+four lines per host rather than a `[skipped: when guard ...]` one: the same
+`uv pip` commands address the same writable `/tmp` venv on the Alpine, Ubuntu
+and RedHat demo hosts alike once `provision_uv.py` has run.
 
 ::: uv_packages_op
     options:
@@ -194,12 +204,16 @@ container it did not create.
 The operation example for [`uv.pythons`](../../modules/uv.md): one `uv python
 install`/`uv python uninstall` command per version. The script installs `3.13`
 twice and removes it twice to show idempotence, awaiting `provision_uv.py` and
-guarding `when=is_ubuntu`. Where pyinfra keys its comparison on the exact version
-string — so a `"3.13"` request never matches an installed `"3.13.4"` and
-reinstalls forever — reemote compares dotted components, so `3.13` converges once
-any `3.13.*` interpreter is present; `managed=True` (the default) counts only the
-entries the `Pythons` fact flagged uv-managed. Installs write to uv's own download
-directory and are unprivileged.
+running unguarded on every inventory host. Where pyinfra keys its comparison on
+the exact version string — so a `"3.13"` request never matches an installed
+`"3.13.4"` and reinstalls forever — reemote compares dotted components, so
+`3.13` converges once any `3.13.*` interpreter is present; `managed=True` (the
+default) counts only the entries the `Pythons` fact flagged uv-managed. Installs
+write to uv's own download
+directory and are unprivileged. The unguarded run is safe because uv never needs
+the distribution's interpreter: it downloads a managed build of its own, and the
+musl Alpine host and the glibc Ubuntu and Enterprise Linux hosts accept the very
+same install/uninstall pair (verified live).
 
 ::: uv_pythons_op
     options:
@@ -210,8 +224,10 @@ directory and are unprivileged.
 The operation example for [`uv.tools`](../../modules/uv.md): one `uv tool
 install`/`uv tool uninstall` command per tool. The script installs `ruff==0.8.4`
 twice and removes it twice (feeding uninstall the bare `ruff` name), awaiting
-`provision_uv.py` and guarding `when=is_ubuntu`. Presence is dict membership for
-a bare name, not a truthy version: a tool installed from a local path or git URL
+`provision_uv.py` and running unguarded on every inventory host — the same
+commands address the connecting user's own uv tool directory on all three
+families. Presence is dict membership for a bare name, not a truthy version: a
+tool installed from a local path or git URL
 carries `version=None` yet is installed, so a bare name matching it converges —
 where pyinfra discarded such a versionless header and reinstalled forever. A
 `<pkg>==<version>` pin is present only when an installed version satisfies it —
@@ -238,10 +254,13 @@ unprivileged.
 The operation example for [`uv.tools_upgrade_all`](../../modules/uv.md): a
 deliberately stateless, non-idempotent `uv tool upgrade --all` — it reads no
 fact, always reports a change and always yields, so the script sends it once
-(no second no-op request) after `provision_uv.py`, guarded `when=is_ubuntu`. uv
-itself decides per tool whether an upgrade exists; `extra_args` (a single
+(no second no-op request) after `provision_uv.py`, unguarded on every inventory
+host. uv itself decides per tool whether an upgrade exists; `extra_args` (a
+single
 free-form string) rides unquoted onto the end. Upgrading writes to uv's own tool
-directory and is unprivileged.
+directory and is unprivileged. A host with no installed tool is not an error
+either: real uv prints "Nothing to upgrade" and exits 0 (verified live on the
+Alpine and Enterprise Linux demo hosts), so the unguarded run still converges.
 
 ::: uv_tools_upgrade_all
     options:
@@ -251,20 +270,35 @@ directory and is unprivileged.
 
 The operation example for [`uv.tools_update_shell`](../../modules/uv.md): `uv
 tool update-shell` run only when uv's tool executable directory is missing from
-both the session `PATH` and the shell configuration files. The script yields the
-request twice after `provision_uv.py`, guarded `when=is_ubuntu`, to show the
+both the session `PATH` and the shell configuration files, and only on a host
+whose login shell uv can actually edit. The script yields the request twice
+after `provision_uv.py`, unguarded on every inventory host, to show the
 two-phase convergence.
 The operation resolves the directory from the `Info` record's `tool_bin_dir` and
 the `PATH` from `server.Env("PATH")` (colon-split by the operation), the
-reemote generalization of pyinfra's `Path` fact, and falls back to a private
+reemote generalization of pyinfra's `Path` fact, and, when the session PATH lacks
+the directory, consults `server.Env("SHELL")` before falling back to a private
 `_ToolDirConfigured` probe — the directory present in both `$HOME/.profile`
-and `$HOME/.bashrc` — when the session PATH lacks it, because a fresh SSH exec
-session never reflects an rc update and uv exits 2 ("the Bash configuration
-files are already up-to-date") on such a re-run; the demo host after
-`provision_uv.py` is exactly that case, so the run converges with no command.
-With uv uninstalled the
-`Info` chain short-circuits and an unknown directory is "nothing to add", not a
-perpetual re-yield. Editing the user's shell config is unprivileged.
+and `$HOME/.bashrc`. The config probe is what makes the operation converge
+where pyinfra's PATH-only gate cannot: a fresh SSH exec session never reflects
+an rc update and uv exits 2 ("the Bash configuration
+files are already up-to-date") on such a re-run. The live sweep exercises all
+three no-change signals, one per host: the Enterprise Linux hosts already carry
+the directory on the session PATH, the Ubuntu host's rc files are current while
+its session PATH is not (the case the config probe settles), and the Alpine host
+stops earlier, on the `$SHELL` gate below — so every request converges with no
+command sent.
+The `SHELL` read is what makes the unguarded run safe on Alpine:
+`crates/uv-shell` picks the files to edit from that basename and exits 2, "the
+current shell could not be determined", for anything outside bash, zsh, fish,
+csh and ksh (verified live with the apk uv 0.11.19 and the standalone 0.13.10
+build, on a host whose `$SHELL` is `/bin/sh`), so the operation reports no
+change and names the blocking shell in its reason instead of raising
+`CommandError`. Each host therefore lands on whichever convergence branch its
+own state describes, and every plan line carries that reason. With uv
+uninstalled the `Info` chain short-circuits and an unknown directory is
+"nothing to add", not a perpetual re-yield. Editing the user's shell config is
+unprivileged.
 
 ::: uv_tools_update_shell
     options:
@@ -276,12 +310,16 @@ The operation example for [`uv.venv`](../../modules/uv.md): create (and, with
 `present=False`, remove) a virtualenv with `uv venv`, idempotent on a private
 existence probe. The script creates `/tmp/reemote-uv-example-venv` with
 `seed=True` and `python="3.13"` twice and removes it twice, awaiting
-`provision_uv.py` and guarding `when=is_ubuntu`. `path` is the venv directory
-throughout — the probe, the create and the `rm -rf` removal all point at it —
+`provision_uv.py` and running unguarded on every inventory host. `path` is the
+venv directory throughout — the probe, the create and the `rm -rf` removal all
+point at it —
 correcting pyinfra's own `.venv/bin/activate`-versus-create-at-`<path>` mismatch;
 `allow_existing`/`clear_existing` are mutually exclusive and rejected, with an
 empty `path`, before the fact read. The venv sits in the user's own `/tmp` path,
-so the whole cycle is unprivileged and self-restoring.
+so the whole cycle is unprivileged and self-restoring. A host whose system
+interpreter is not 3.13 does not fail: uv downloads its own managed 3.13 build
+first, which was verified live on the musl (Alpine) and glibc (Ubuntu, Enterprise
+Linux) demo hosts alike.
 
 ::: uv_venv
     options:

@@ -29,11 +29,12 @@ the version/case-aware idempotence (exact ``==`` pins, lowercased name
 matching, uv's dotted-component interpreter version match, the versionless
 ``Tools`` convergence fix), the stateless ``requirements`` and
 ``tools_upgrade_all`` directions, the ``server.Env``-based ``PATH`` check of
-``tools_update_shell`` with its private ``_ToolDirConfigured`` shell-config
-fallback, the private ``_VenvExists`` probe and its guarded
-command, the option validation (``allow_existing``/``clear_existing`` mutual
-exclusion, and ``packages`` rejecting an empty ``venv`` that uv would silently
-treat as unset), the environment threading (``venv`` onto the ``Packages`` read
+``tools_update_shell`` with its ``$SHELL`` login-shell gate, its private
+``_ToolDirConfigured`` shell-config fallback, the private ``_VenvExists`` probe
+and its guarded command, the option validation (mutual exclusion of
+``allow_existing``/``clear_existing``, and ``packages`` rejecting an empty
+``venv`` that uv would silently treat as unset), the environment threading
+(``venv`` onto the ``Packages`` read
 and every pip command, ``python``/``with_packages`` onto the tool install and
 upgrade but never the uninstall, and the deliberate rule that a changed tool
 environment alone does not reopen idempotence), the ``SimulatedHost`` seam
@@ -64,6 +65,7 @@ from reemote.drivers import (
 from reemote.hosts import Host
 from reemote.modules import uv
 from reemote.modules.uv.uv import (
+    _CONFIGURABLE_SHELLS,
     Info,
     InstallInfo,
     PackageInfo,
@@ -87,6 +89,7 @@ from reemote.modules.uv.uv import (
     UvVenvRemoveCommand,
     _is_version_glob,
     _pin_satisfied_by,
+    _shell_is_configurable,
     _ToolDirConfigured,
     _VenvExists,
 )
@@ -1927,6 +1930,137 @@ async def test_uv_tools_update_shell_path_hit_skips_the_config_probe():
     # The probe fact was never consulted: no ``_ToolDirConfigured`` key in
     # this step's fact cache.
     assert not any(key[0] is _ToolDirConfigured for key in ctx.facts._data)
+
+
+# --- Operation: tools_update_shell login-shell gate ----------------------------
+
+
+def test_uv_configurable_shells_are_uvs_own_names():
+    """``crates/uv-shell``'s ``parse_shell_from_path`` table, minus PowerShell
+    (whose update uv refuses outright): the basename uv will write into."""
+    assert _CONFIGURABLE_SHELLS == ("bash", "csh", "fish", "ksh", "zsh")
+
+
+def test_uv_shell_is_configurable_matches_the_basename():
+    """Any path whose stem is a recognised shell configures -- the directory is
+    irrelevant -- and an unrecognised stem does not."""
+    for name in _CONFIGURABLE_SHELLS:
+        assert _shell_is_configurable(f"/usr/bin/{name}")
+        assert _shell_is_configurable(name)
+    assert _shell_is_configurable("/opt/fish-3.7/bin/fish")
+    for other in ("/bin/sh", "/bin/ash", "/bin/busybox", "/bin/dash"):
+        assert not _shell_is_configurable(other)
+    # ``tcsh`` is not one of uv's names (only ``csh`` is), and an odd stem is
+    # whatever the user installed there, not a shell uv knows.
+    assert not _shell_is_configurable("/usr/bin/tcsh")
+    assert not _shell_is_configurable("/usr/local/bin/my_shell")
+
+
+def test_uv_shell_is_configurable_passes_an_unset_shell():
+    """An empty ``$SHELL`` answers True: uv falls back to its own parent-process
+    detection there, which reemote has not read, so the operation sends rather
+    than skipping on a missing signal."""
+    assert _shell_is_configurable("") is True
+
+
+async def test_uv_tools_update_shell_noop_when_shell_not_configurable():
+    """The Alpine demo-host case: ``$SHELL=/bin/sh`` is not a shell uv edits, so
+    ``uv tool update-shell`` exits 2 "the current shell could not be determined"
+    however often it is sent. The operation reports the block as no change with
+    the directory still off the PATH, where sending it would raise."""
+    host = SimulatedHost(
+        name="h",
+        uv_install={"tool_bin_dir": "/home/u/.local/bin"},
+        os_env={"PATH": "/usr/local/bin:/usr/bin:/bin", "SHELL": "/bin/sh"},
+    )
+    ctx = _prepare_ctx(host)
+    commands = [c async for c in uv.tools_update_shell(ctx)]
+    assert not ctx.changed
+    assert ctx.reason == (
+        "/home/u/.local/bin is not on the PATH, "
+        "but uv cannot configure the login shell"
+    )
+    assert commands == []
+
+
+async def test_uv_shell_gate_skips_the_config_probe():
+    """The gate sits before the rc-file probe: uv would not have written either
+    file, so asking whether they name the directory only costs a round trip."""
+    host = SimulatedHost(
+        name="h",
+        uv_install={"tool_bin_dir": "/home/u/.local/bin"},
+        os_env={"PATH": "/usr/bin:/bin", "SHELL": "/bin/ash"},
+    )
+    ctx = _prepare_ctx(host)
+    commands = [c async for c in uv.tools_update_shell(ctx)]
+    assert commands == []
+    assert not any(key[0] is _ToolDirConfigured for key in ctx.facts._data)
+
+
+async def test_uv_tools_update_shell_yields_for_a_configurable_shell():
+    """The gate only blocks the names uv cannot parse: a recognised
+    ``$SHELL`` on an unconfigured host still runs the update, and an unset one
+    leaves the decision to uv."""
+    host = SimulatedHost(
+        name="h",
+        uv_install={"tool_bin_dir": "/home/u/.local/bin"},
+        os_env={"PATH": "/usr/bin:/bin", "SHELL": "/usr/bin/zsh"},
+    )
+    ctx = _prepare_ctx(host)
+    commands = [c async for c in uv.tools_update_shell(ctx)]
+    assert ctx.changed
+    assert commands == [UvToolUpdateShellCommand()]
+    ctx2 = _prepare_ctx(
+        SimulatedHost(
+            name="h",
+            uv_install={"tool_bin_dir": "/home/u/.local/bin"},
+            os_env={"PATH": "/usr/bin:/bin"},
+        )
+    )
+    assert [c async for c in uv.tools_update_shell(ctx2)] == [
+        UvToolUpdateShellCommand()
+    ]
+
+
+async def test_uv_tools_update_shell_path_hit_precedes_the_shell_gate():
+    """A directory already on the PATH needs no update whatever the shell, so
+    the gate is consulted after the PATH hit and never overrides it."""
+    host = SimulatedHost(
+        name="h",
+        uv_install={"tool_bin_dir": "/home/u/.local/bin"},
+        os_env={"PATH": "/usr/bin:/home/u/.local/bin:/bin", "SHELL": "/bin/sh"},
+    )
+    ctx = _prepare_ctx(host)
+    commands = [c async for c in uv.tools_update_shell(ctx)]
+    assert not ctx.changed
+    assert ctx.reason == "/home/u/.local/bin is already on the PATH"
+    assert commands == []
+
+
+async def test_uv_tools_update_shell_end_to_end_skips_an_unconfigurable_shell():
+    """The Alpine-shaped host, end to end: the gate plans no change, so the
+    apply phase sends nothing (uv's exit 2 never reaches the deploy) and the
+    host's PATH and config flags stay exactly as found."""
+
+    def shell_deploy(host):
+        yield op(uv.tools_update_shell, name="Expose uv tools")
+
+    host = SimulatedHost(
+        name="h",
+        uv_install={"tool_bin_dir": "/home/u/.local/bin"},
+        os_env={"PATH": "/bin", "SHELL": "/bin/sh"},
+    )
+    runtimes, plans = await run_prepare([host], shell_deploy)
+    assert not plans["h"][0].changed
+    report = await run_apply(runtimes, plans=plans)
+    assert "$ uv tool update-shell" not in format_log(report)
+    assert host.os_env["PATH"] == "/bin"
+    assert host.uv_shell_configured is False
+    _runtimes, plans2 = await run_prepare([host], shell_deploy)
+    assert plans2["h"][0].reason == (
+        "/home/u/.local/bin is not on the PATH, "
+        "but uv cannot configure the login shell"
+    )
 
 
 # --- Operation: venv idempotence and validation --------------------------------

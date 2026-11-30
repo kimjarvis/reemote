@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``uv.Info`` fact on a real Ubuntu server.
+"""Example: gather the ``uv.Info`` fact on real hosts of every family.
 
 This is a *usage* example, not part of the library. Like
 ``examples/modules/uv/uv_packages.py``, it reads a single **fact** directly over
@@ -17,18 +17,17 @@ model -- the target hosts are not hard-coded: the inventory comes from
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Guard the gather with a ``when`` predicate: ``is_ubuntu`` reads only
-   **static** inventory data -- ``host.family`` -- and the fact is gathered on
-   the hosts that pass it. ``gather_fact`` itself takes no ``when`` parameter, so
-   the predicate filters the host list before the fan-out -- the direct
-   equivalent of a driver-side skip. The shared ``inventory.json`` holds one host
-   in the ``"Ubuntu"`` family alongside hosts in other families, so the run
-   prints its Ubuntu result plus a ``== Skipped (when guard is_ubuntu): ... ==``
-   line naming every other one.
-4. Gather ``Info`` on the guarded hosts at once with the driver's ``gather_fact``
-   helper -- it fans the fact's ``process`` coroutine out across the inventory
-   with ``asyncio.gather`` and returns a host-name-keyed mapping -- then print
-   each host's ``InstallInfo`` record with ``json.dumps(..., indent=2)``.
+3. Gather the fact on **every** inventory host -- the read needs no ``when``
+   guard. ``gather_fact`` takes no ``when`` parameter of its own, so a predicate
+   could only ever have narrowed the host list before the fan-out; uv is
+   installed on all three families by the provisioning step below, there is
+   nothing to exclude, every materialized host is connected and gathered, and no
+   name appears on a ``== Skipped ... ==`` line.
+4. Gather ``Info`` on every inventory host at once with the driver's
+   ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out across
+   the inventory with ``asyncio.gather`` and returns a host-name-keyed mapping --
+   then print each host's ``InstallInfo`` record with
+   ``json.dumps(..., indent=2)``.
 
 ``Info`` is the low-overhead installation fact: one ``&&``-chained shell asks uv
 six questions in a single round trip -- ``uv --version``, ``uv tool dir``,
@@ -51,9 +50,12 @@ and the gather raises ``CommandNotFoundError`` (a ``CommandError``) rather than
 answering six empty scalars. An older uv that lacks one of the dir subcommands
 short-circuits the chain instead, and the fields past that point simply read
 ``None``. To make the read a *meaningful* one, this script provisions uv first,
-awaiting ``provision_uv`` from the sibling ``provision_uv.py`` (an idempotent
-``snap.package`` install of the ``astral-uv`` snap -- Ubuntu's noble apt suite
-ships no uv package) before the gather.
+awaiting ``provision_uv`` from the sibling ``provision_uv.py`` -- an idempotent
+``snap.package`` install of Astral's ``astral-uv`` snap on the Ubuntu and RedHat
+hosts (neither Ubuntu's noble apt suite nor the Enterprise Linux suites ship a
+uv package) and an ``apk.packages`` install of Alpine's own ``uv`` apk under
+``doas`` on the sudo-less Alpine host -- before the gather, so the chained shell
+runs against a real ``uv`` on every family and never exits 127.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
@@ -89,19 +91,6 @@ if str(_HERE) not in sys.path:
 from provision_uv import provision_uv
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows so
-    both deploy phases reach the same eligibility decision. The Ubuntu demo host
-    is the one ``provision_uv.py`` installs uv on before this gather (see the
-    module docstring), so the gather is guarded to that family.
-    """
-    return host.family == "Ubuntu"
-
-
 async def main() -> None:
     hosts: list[Host] = []
     try:
@@ -110,24 +99,16 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install uv on the Ubuntu hosts before the fact is gathered, so the
-        # chained shell runs against a real ``uv`` and never exits 127 (see
-        # provision_uv.py).
+        # Install uv on every host of the three families before the fact is
+        # gathered, so the chained shell runs against a real ``uv`` and never
+        # exits 127 (see provision_uv.py).
         print("\n== Provisioning uv (provision_uv.py) ==")
         await provision_uv(inventory)
 
-        # Materialize every inventory entry up front, then guard the gather
-        # below -- a skipped host never reaches the fan-out at all.
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        # Apply the ``when`` guard before the fan-out: gather_fact has no
-        # ``when`` parameter of its own, so filtering the host list with the
-        # predicate is the equivalent of the driver skipping a guarded request
-        # on ineligible hosts -- the skipped hosts are never connected.
-        hosts = [host for host in all_hosts if is_ubuntu(host)]
-        skipped = [host.name for host in all_hosts if host not in hosts]
-        if skipped:
-            print("\n== Skipped (when guard is_ubuntu): " + ", ".join(skipped) + " ==")
-        # Gather the fact across the guarded hosts concurrently: gather_fact
+        # Materialize every inventory entry: uv now exists on all three
+        # families, so the read needs no family guard and no host is skipped.
+        hosts = [Host.from_inventory(entry) for entry in inventory]
+        # Gather the fact across every inventory host concurrently: gather_fact
         # fans Info.process out with asyncio.gather and returns a host-name-keyed
         # mapping. process runs the one chained shell over SSH and maps its
         # stdout lines onto the InstallInfo record's fields in order; a host

@@ -119,15 +119,16 @@ sub-directory. Pick a page from the navigation, or start from this table:
     and upstream's own static installer on Enterprise Linux, which carries no
     rustup RPM in any repository, so the deploy and the gather run on all three
     families),
-    the `uv` examples likewise on `is_ubuntu`
-    (their provisioning helper installs the `astral-uv` snap there first —
-    Ubuntu's `noble` apt suite ships no `uv`, and the module deliberately
+    the `uv` examples carry no family guard at
+    all (their provisioning helper installs uv on every host: Astral's
+    `astral-uv` snap under `sudo` on Ubuntu and Enterprise Linux — neither the
+    `noble` apt suite nor any EL repository, `epel` included, ships a `uv`
+    package — and Alpine's own `uv` apk under `doas`, the sudo-less demo image
+    permitting only that escalator; the module deliberately
     drops pyinfra's `requires_command` gating, so a host without uv exits 127
     and raises `CommandNotFoundError` rather than answering an empty listing),
-    except `uv_packages_venv.py`, whose inline inventory holds a single local
-    container and needs no family guard at all,
     and the `server_op_locale.py` example on the
-    [server page](examples/modules/server.md) likewise on `is_ubuntu`
+    [server page](examples/modules/server.md) guards on `is_ubuntu`
     because `/etc/locale.gen` + `locale-gen` are Debian-family only. The
     [`composition` demonstrations](examples/demonstrations/composition.md)
     (whose `is_redhat` guard keeps the `dnf` work on the RedHat hosts), the
