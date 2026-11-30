@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: set ufw's default routed policy on real RedHat hosts.
+"""Example: set ufw's default routed policy on real Ubuntu hosts.
 
 This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport**
@@ -35,20 +35,24 @@ The deploy yields the same policy request twice: in the prepare phase
 second request's fresh per-step fact cache sees the first ``ufw default``
 and reports the routed policy is already deny.
 
-The demo hosts ship without ufw (EPEL-only on RHEL-family), so the deploy
-first installs ``epel-release`` and ``ufw`` via ``dnf.packages`` under
-``sudo=True``. Installing ufw does not activate it, so the install step is
-safe; the default-policy change below remains compile-checked, not executed.
+ufw ships only in the Debian/Ubuntu archives -- the demo RedHat hosts have no
+``ufw`` binary at all, which is why this deploy targets the ``"Ubuntu"``
+family: anywhere else every request would fail on ``command not found``.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
+Every request carries ``when=is_ubuntu``, the declarative eligibility guard: the
 predicate reads only **static** inventory data -- ``host.family``, set by the
 ``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
 the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
+request without materializing it, so on hosts outside the ``"Ubuntu"`` family neither
 the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
+``[skipped: when guard is_ubuntu]`` in its lockstep slot. The inventory is read from
 ``inventory.json`` in the current working directory; edit it there to target your
 machines.
+
+The demo Ubuntu host may already ship ufw, so the deploy first ensures it via
+``apt.packages`` under ``sudo=True`` (idempotent: a no-op once the package is
+installed). Installing ufw does not activate it, so the install step is
+safe; the default-policy change below remains compile-checked, not executed.
 
 Run it with::
 
@@ -68,7 +72,7 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
-    dnf,
+    apt,
     format_log,
     format_plan,
     op,
@@ -78,15 +82,18 @@ from reemote import (
 )
 
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def is_ubuntu(host: Host) -> bool:
+    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    so both deploy phases reach the same eligibility decision. ufw is the
+    reason for the guard: outside the ``"Ubuntu"`` family there is no
+    ``ufw`` binary to install or run, so the driver skips every request
+    rather than failing on ``command not found``.
     """
-    return host.family == "RedHat"
+    return host.family == "Ubuntu"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -97,18 +104,14 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
     ufw default needs root, so every request is flagged ``sudo=True``.
     """
-    # ufw is EPEL-only on RHEL-family: install the repo then ufw first
+    # ufw ships in Ubuntu's main archive: ensure the package first
     # (idempotent; the exit-masked ufw facts tolerate its absence in prepare).
     yield op(
-        dnf.packages, name="Install EPEL repository", packages=("epel-release",), sudo=True,
-        when=is_redhat,
-    )
-    yield op(
-        dnf.packages,
+        apt.packages,
         name="Install ufw",
         packages=("ufw",),
         sudo=True,
-        when=is_redhat,
+        when=is_ubuntu,
     )
     yield op(
         ufw.default_policy,
@@ -116,7 +119,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         direction="routed",
         policy="deny",
         sudo=True,
-        when=is_redhat,
+        when=is_ubuntu,
     )
     yield op(
         ufw.default_policy,
@@ -124,7 +127,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         direction="routed",
         policy="deny",
         sudo=True,
-        when=is_redhat,
+        when=is_ubuntu,
     )
 
 

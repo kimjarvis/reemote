@@ -15,13 +15,16 @@ facts themselves are documented on the
 [`ufw` module page](../../modules/ufw.md). Like the dnf examples they
 read the shared project-root `inventory.json` and guard on the `"RedHat"`
 family: `is_redhat` filters the host list before the `gather_fact`
-fan-out, and the operation scripts below carry `when=is_redhat` on every
-request. The reads are two-tier (the module's privilege note): a login-user
-command, a passwordless `sudo -n` retry, then — when the probe is *denied*,
-recognised by an error signature and never by empty output — an elevated
-re-read through the inventory's configured privilege. The plain fact scripts
-run key-based and stop at the `sudo -n` rung, reading the empty record on an
-unprivileged login (or a host without ufw) rather than failing; the
+fan-out. Every operation script below carries its own family guard on
+every request — `when=is_redhat` or `when=is_ubuntu`, per the two routes
+below — so a host outside the guarded family skips the step rather than
+running blind. The reads are two-tier (the module's privilege note): a
+login-user command, a passwordless `sudo -n` retry, then — when the probe
+is *denied*, recognised by an error signature and never by empty output —
+an elevated re-read through the inventory's configured privilege. The
+plain fact scripts run key-based and stop at the `sudo -n` rung, reading
+the empty record on an unprivileged login (or a host without ufw) rather
+than failing; the
 password-sudo script attaches a `sudo_user`/`sudo_password` `privilege`
 section so the elevated rung carries a credential and a password-sudo host
 reads the true `active` flag instead of the inactive-shaped empty record
@@ -30,16 +33,21 @@ cannot satisfy raises `PrivilegeError`; a missing `ufw` raises
 `CommandNotFoundError` — name your own machines in `inventory.json` in your
 working directory before executing.
 
-ufw is a Debian-family frontend that RHEL-family ships only through EPEL,
-so every operation script below first installs `epel-release` and `ufw`
-with `dnf.packages` (under `sudo=True`) as the opening requests of its
-deploy. The install is idempotent and the ufw facts are exit-masked, so
-the prepare phase tolerates ufw being absent until the apply phase
-installs it. Installing ufw does **not** activate it, so the install step
-is safe; the firewall mutations themselves stay compile-checked by the
-test suite, not executed against the shared demo hosts (which already run
-firewalld — enabling a second firewall, or resetting it, is an operator
-decision).
+ufw is a Debian-family frontend, and the operation scripts take the two
+routes its packaging offers. The `state`, `reset` and `rule` scripts show
+the RHEL-family route: ufw arrives there only through EPEL, so each opens
+its deploy by installing `epel-release` and then `ufw` with
+`dnf.packages`, guarded `when=is_redhat`. The `default_policy` and
+`logging` scripts show the Ubuntu route, where ufw sits in the main
+archive: each opens its deploy by ensuring `ufw` with `apt.packages`,
+guarded `when=is_ubuntu` — without the guard the same requests would die
+on a host that has no `ufw` binary at all (`command not found`). Both
+installs are idempotent and the ufw facts are exit-masked, so the prepare
+phase tolerates ufw being absent until the apply phase installs it.
+Installing ufw does **not** activate it, so the install step is safe; the
+firewall mutations themselves stay compile-checked by the test suite, not
+executed against the shared demo hosts (which already run a firewall —
+enabling a second one, or resetting it, is an operator decision).
 
 ## Enabling the firewall
 
@@ -67,6 +75,7 @@ idempotent on the same
 `default_<direction>` field. The script targets `routed` deny — the
 forwarded-traffic default a non-router host can safely deny, leaving
 `incoming` alone so SSH stays reachable — and yields the request twice.
+Guarded `when=is_ubuntu`, with `ufw` ensured through `apt.packages`.
 **Compile-checked by the test suite, not executed against the shared
 demo hosts.** The requests are flagged `sudo=True`.
 
@@ -81,7 +90,8 @@ The logging operation: `ufw.logging` sets the audit level
 [`UfwStatus`][reemote.modules.ufw.ufw.UfwStatus] fact's `logging` word.
 `on` mirrors ufw's own semantics — it keeps the current level when
 already logging — so the script targets the concrete `low` level (ufw's
-installation default) and yields it twice. **Compile-checked by the test
+installation default) and yields it twice. Guarded `when=is_ubuntu`, with
+`ufw` ensured through `apt.packages`. **Compile-checked by the test
 suite, not executed against the shared demo hosts.** The requests are
 flagged `sudo=True`.
 
