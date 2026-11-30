@@ -128,7 +128,7 @@ nav:
 #      - Exceptions: exceptions.md
       # Groups mirror the categories in docs/modules/index.md.
       - Modules:
-          - Overview: modules/index.md
+#          - Overview: modules/index.md
           - Package Managers:
             - apk: modules/apk.md
             - apt: modules/apt.md
@@ -179,7 +179,7 @@ nav:
   # Examples -> Roles pages and their examples/roles/* monoliths are retired.
   # Groups mirror the "Roles by type" categories in docs/roles/index.md.
       - Roles:
-          - Overview: roles/index.md
+#          - Overview: roles/index.md
           - Web Servers:
             - apache: roles/apache.md
             - apache_php_fpm: roles/apache_php_fpm.md

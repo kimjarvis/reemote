@@ -1,6 +1,8 @@
+<!---
+
 # Roles
 
-reemote ships sixty-five configuration roles as **library code**. Each one is the
+reemote ships configuration roles as **library code**. Each one is the
 migration of a published Ansible role — the same tasks, the same variables, the
 same handlers — expressed in the library's own wave/barrier model instead of a
 YAML play. A role is a factory under `reemote.roles` that takes a typed variables
@@ -867,3 +869,5 @@ defaults, then the entry's role mapping, then call-site `overrides` — is
   from the Ansible version and what was scoped out — an opt-in
   build-from-source branch, a second OS family — so the gap is stated rather than
   discovered.
+
+--->
