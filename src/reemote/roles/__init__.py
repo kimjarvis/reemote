@@ -16,13 +16,13 @@ consumes them -- an outputs dataclass (§17.2). This ``__init__`` re-exports
 those public names explicitly. It is **never** star-imported into
 ``reemote/__init__.py``: a role name would otherwise shadow a module namespace.
 
-The collisions are handled deliberately. ``reemote.postgresql`` already names
-the operation-module namespace re-exported at the top level (and ``reemote.git``
-the git-repository module), so roles live only under ``reemote.roles`` and the
-top-level names stay the module namespaces; inside ``roles/postgresql.py`` the
-module is aliased (``from reemote.modules
-import postgresql as pg``), as it is in ``roles/rustup.py`` (``from ..modules
-import rustup as rustup_mod``). ``tests/roles/test_exports.py`` pins both facts.
+The collisions are handled deliberately. ``reemote.postgresql``, ``reemote.git``
+and ``reemote.go`` already name operation-module namespaces re-exported at the
+top level, so roles live only under ``reemote.roles`` and the top-level names
+stay the module namespaces; inside ``roles/postgresql.py`` the module is aliased
+(``from reemote.modules import postgresql as pg``), as it is in
+``roles/rustup.py`` (``from ..modules import rustup as rustup_mod``).
+``tests/roles/test_exports.py`` pins both facts.
 
 The template-rendering roles (``apache``, ``datadog``, ``elasticsearch``,
 ``elasticsearch_curator``, ``firewall``, ``fluentd``, ``gitlab``, ``haproxy``,
@@ -69,6 +69,7 @@ from .git import GitVars, git
 from .github_users import GithubUserSpec, GithubUsersVars, github_users
 from .gitlab import GitlabVars, gitlab
 from .glusterfs import GlusterfsVars, glusterfs
+from .go import GoVars, go
 from .haproxy import HaproxyVars, haproxy
 from .helm import HelmChecksum, HelmVars, helm
 from .hosts import HostsEntry, HostsVars, hosts
@@ -159,6 +160,7 @@ __all__: list[str] = [
     "GithubUsersVars",
     "GitlabVars",
     "GlusterfsVars",
+    "GoVars",
     "GroupSpec",
     "HaproxyVars",
     "HelmChecksum",
@@ -244,6 +246,7 @@ __all__: list[str] = [
     "github_users",
     "gitlab",
     "glusterfs",
+    "go",
     "haproxy",
     "helm",
     "hosts",

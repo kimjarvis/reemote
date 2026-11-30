@@ -90,6 +90,7 @@ and outputs.
 | [postfix](postfix.md) | Postfix — the one `postfix` package (apt or dnf), the two `main.cf` directives with their `0644` mode companion, the started and enabled unit, and one restart handler |
 | [supervisor](supervisor.md) | Supervisor — the pip-installed `supervisor` package, the `0755` log/config directories, the rendered `supervisord.conf`, the present/absent program `conf.d` files, the rendered systemd unit, and one restart handler |
 | [daemonize](daemonize.md) | daemonize — the `build-essential` toolchain, the release tarball extracted behind a `creates:` gate, and the `configure`/`make`/`make install` build gated on a `PATH` probe |
+| [go](go.md) | Go — the `go version` probe that gates everything, the checksum-pinned release tarball staged in `download_dest` and unpacked into `/usr/local`, and the one unconditional `/etc/profile.d` `$PATH` line |
 | [rustup](rustup.md) | rustup — the build-toolchain requirement packages and the distro `rustup` package (apt or dnf by family), gated by a `FileExists` barrier ahead of the default toolchain (`rustup.toolchains`) and the `cargo install` crate list |
 
 ### Vendor repositories and platforms
@@ -219,6 +220,7 @@ and outputs.
 | [samba](samba.md) | [`geerlingguy.samba`](https://github.com/geerlingguy/ansible-role-samba) | Ubuntu, RedHat | `1` on every pass, both families — no barrier at all | none | no | 1 |
 | [munin_node](munin_node.md) | [`geerlingguy.munin-node`](https://github.com/geerlingguy/ansible-role-munin-node) | Ubuntu, RedHat | 2 changed / 1 converged (both families) | none | **yes** | 1 |
 | [nut_client](nut_client.md) | [`geerlingguy.nut_client`](https://github.com/geerlingguy/ansible-role-nut_client) | Ubuntu, RedHat | 2 fresh / 1 converged (both families) | none | no | 1 |
+| [go](go.md) | [`geerlingguy.go`](https://github.com/geerlingguy/ansible-role-go) | Ubuntu, RedHat | exactly 2 (fresh, stale and converged; a dry pass parks at the probe, 1) | none | no | 1 |
 | [rustup](rustup.md) | [`hurricanehrndz.rustup`](https://github.com/hurricanehrndz/ansible-rustup) | Ubuntu, RedHat | 2 fresh / 2 converged (both families; `1` while the `rustup` binary is absent) | none | no | 1 |
 
 ## Reading the columns
@@ -793,6 +795,21 @@ role: one barrier, one request wave, no checkpoint.
   where a transform does write, its spool-and-install command already ends in
   `chmod 640`, so the paired `files.file` reports no change and only a
   content-free mode drift notifies through it.
+- **[go](go.md)** — the Go toolchain from Google's release tarball: the
+  `/usr/local/go/bin/go version` probe as an `act` barrier, the gated removal of a
+  stale tree, the checksum-pinned download staged under `download_dest` and
+  unpacked into `/usr/local`, and the one unconditional `/etc/profile.d/go-path.sh`
+  write. The probe-gated role: **exactly two waves on every pass** — fresh, stale
+  and converged alike — because the barrier closes wave 0 and the other four tasks
+  are chosen by the banner but all live in wave 1, which the driver applies in
+  yield order (so the tarball really exists by the time `tar -xz` reads it).
+  Idempotence lives wholly in that probe — the `unarchive` task has no `creates:`
+  upstream, so a version bump *reinstalls* rather than upgrading in place (D6) —
+  and `download_dest` keeps its meaning because the download and the extraction
+  stay two requests rather than collapsing into one URL-sourced `files.unarchive`
+  (D4). No checkpoint, no handler, no `reemote[templates]`, and byte-identical
+  streams on both families: the guard at the body's opening `if` is the only place
+  the family is read (D1).
 - **[rustup](rustup.md)** — the Rust toolchain: the family's build-prerequisite
   packages (`vars/Debian.yml`'s `curl`/`gcc`/`make`/`acl`, `vars/RedHat.yml`'s
   without the `acl`) and the distro `rustup` package through `apt` or `dnf` under
