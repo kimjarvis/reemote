@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: ensure an application database on real Ubuntu hosts.
+"""Example: ensure an application database on real Ubuntu and RedHat hosts.
 
 This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport**
@@ -31,21 +31,25 @@ The deploy yields the same create request twice: in the prepare phase
 second request's fresh per-step fact cache sees the first CREATE DATABASE
 and reports the database already exists with nothing to update.
 
-**Host prerequisite.** This example needs a running MySQL server. The demo Ubuntu host
-runs MySQL 8.4.10 as a snap whose ``root@localhost`` account uses ``auth_socket``, so
-the ``sudo=True`` operations connect through the unix socket as root without a password.
-Fact reads ride the login user first and are re-read elevated with ``sudo`` when the
-server denies them (the ``FileContents`` fallback precedent), so the login OS user needs
-no MySQL account of its own. Replace ``inventory.json`` in the current working directory
-with your own file of MySQL machines to run live.
+**Host prerequisite.** This example needs a running MySQL server, and the script
+provisions it: before its own logic it awaits ``provision_mysql`` from the sibling
+``provision_mysql.py``, which idempotently installs the ``mysql-server`` RPM (with the
+``mysql`` client) and brings the ``mysqld`` unit up on the RedHat hosts -- a converged
+host plans no change. The demo Ubuntu host already runs MySQL 8.4.10 as a snap whose
+``root@localhost`` account uses ``auth_socket``, so the helper contacts no other family
+there. Either way the ``sudo=True`` operations connect through the unix socket as root
+without a password. Fact reads ride the login user first and are re-read elevated with
+``sudo`` when the server denies them (the ``FileContents`` fallback precedent), so the
+login OS user needs no MySQL account of its own. Replace ``inventory.json`` in the
+current working directory with your own file of MySQL machines to run live.
 
-Every request carries ``when=is_ubuntu``, the declarative eligibility guard: the
+Every request carries ``when=is_mysql_host``, the declarative eligibility guard: the
 predicate reads only **static** inventory data -- ``host.family``, set by the
 ``"family"`` key of the inventory entry -- and is a stable module-level function, so the
 prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"Ubuntu"`` family neither
+request without materializing it, so on hosts in the ``"Alpine"`` family neither
 the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_ubuntu]`` in its lockstep slot. The inventory is read from
+``[skipped: when guard is_mysql_host]`` in its lockstep slot. The inventory is read from
 ``inventory.json`` in the current working directory; edit it there to target your
 machines.
 
@@ -75,16 +79,26 @@ from reemote import (
     validate_inventory,
 )
 
+# The MySQL provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_mysql`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_mysql import provision_mysql
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
+
+def is_mysql_host(host: Host) -> bool:
+    """``when`` guard: the host is in the ``"Ubuntu"`` or ``"RedHat"`` family.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    so both deploy phases reach the same eligibility decision. The MySQL
+    module rides the ``mysql`` client plus a server package both systemd
+    families ship; the ``"Alpine"`` family is skipped on purpose.
     """
-    return host.family == "Ubuntu"
+    return host.family in ("Ubuntu", "RedHat")
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -104,7 +118,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         charset="utf8mb4",
         collate="utf8mb4_0900_ai_ci",
         sudo=True,
-        when=is_ubuntu,
+        when=is_mysql_host,
     )
     yield op(
         mysql.database,
@@ -113,7 +127,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         charset="utf8mb4",
         collate="utf8mb4_0900_ai_ci",
         sudo=True,
-        when=is_ubuntu,
+        when=is_mysql_host,
     )
 
 
@@ -123,6 +137,12 @@ async def main() -> None:
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Install and start the MySQL server the deploy talks to on the RedHat
+        # hosts before anything is planned, so the example runs against a real
+        # server there too (see provision_mysql.py).
+        print("\n== Provisioning MySQL (provision_mysql.py) ==")
+        await provision_mysql(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command

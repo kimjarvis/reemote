@@ -34,26 +34,28 @@ reading `MysqlDatabases`, `mysql_mysql_users.py` reading `MysqlUsers`,
 facts themselves are documented on the
 [`mysql` module page](../../modules/mysql.md).
 
-**Host prerequisite.** These examples need a running MySQL server and the
-`mysql`/`mysqldump` client. On the demo CentOS Stream 9 hosts (web1/web2)
-the server **installs and starts** under the confined sudo —
-`sudo dnf install -y mysql-server` then `sudo systemctl start mysqld`
-both succeed and `mysqld` runs active — but **no client can connect**:
-`sudo mysql -Be 'SELECT 1'` (and the login-user fact reads) fail with
-`ERROR 2002 (HY000): Can't connect to local MySQL server through socket
-'/var/lib/mysql/mysql.sock' (13)`. Errno 13 is `EACCES`: SELinux denies the
-`staff_t`-confined sudo/login domain access to the `mysqld_db_t` socket
-(the datadir is `0755`, so this is MAC, not DAC). TCP to `127.0.0.1:3306`
-is reachable but auth-denied, and the namespace's no-password design
-requires unix-socket `auth_socket` as root, so TCP is not a workaround.
-This is the same `staff_t` confinement the `selinux`, `sysctl`, `systemd`,
-`lxd`, `dnf.key` and `gpg` examples document — a host-policy prerequisite,
-not a script gap: every request is correctly flagged `sudo=True` and rides
-root's socket auth. The scripts are therefore compile-checked and
-exercised by the offline example harness rather than run against the
-shared hosts. To run them for real, relax the demo hosts' sudo to an
-unconfined domain (or set SELinux permissive), install + start
-`mysql-server`, and provision the demo schema the later examples assume —
+**Host prerequisite.** These examples need a running MySQL server plus the
+`mysql`/`mysqldump` client, and each script provisions what its hosts are
+missing: before its own logic it awaits `provision_mysql` from the sibling
+`provision_mysql.py`, which idempotently installs the `mysql-server` RPM
+(the `mysql` and `mysqldump` clients come with it) and brings the `mysqld`
+unit up — running and enabled — on the inventory's RedHat entries, so a
+converged host plans no change. The demo Ubuntu host already runs
+MySQL 8.4.10 as a snap, so the helper contacts no other family there:
+installing the deb beside the live snap would collide on its socket and
+port. Either way the
+`sudo=True` requests connect as `root` through the unix socket's
+`auth_socket`, and the demo CentOS Stream 9 hosts' sudo runs in the
+`unconfined_t` domain, so the socket carries these examples live on the
+RedHat hosts too.
+
+No MySQL account is needed for the login OS user: the read-only fact
+scripts gather as the login user first and re-read elevated with `sudo`
+when the server denies them (the `FileContents` fallback precedent).
+Hosts in the `"Alpine"` family have no part in this story, so every
+request carries `when=is_mysql_host` and the driver renders their slots
+as `[skipped: when guard is_mysql_host]`. The demo schema the later
+examples assume is created by the scripts themselves —
 `mysql_database.py` creates `shop`, `mysql_table.py` its `orders` table,
 `mysql_user.py` the `shop_app`@`localhost` account (run those first, in
 that order) — or replace `inventory.json` in your working directory with
@@ -138,9 +140,10 @@ The dump operation: `mysql.dump` mirrors the baseline's `mysql.dump`, writing
 a `mysqldump` of a database to a file on the TARGET host (`dest`). It is
 stateless — the dump always runs, overwriting the destination — and, as
 in the baseline, `database=None` renders a bare `mysqldump` (no
-`--all-databases` is injected). The redirect runs under `sudo`, so `dest`
-must be writable by root. The script yields one dump request writing
-under `/var/backups`.
+`--all-databases` is injected). The operation creates the destination's
+parent directory and runs the redirect inside root's elevated shell, so
+`dest` is written as root wherever it points. The script yields one dump
+request writing under `/var/backups`.
 
 ::: mysql_dump
     options:
@@ -269,16 +272,24 @@ The replica operation: `mysql.replica` is a reemote-original operation
 scoped to START/STOP/RESET REPLICA (MySQL 8.0.22+ syntax).
 `CHANGE REPLICATION SOURCE TO` is deliberately dropped — it requires
 `SOURCE_PASSWORD` inline and MySQL has no passfile for replication, so
-configure the source through `mysql.sql` or server tooling first. It
-reads [`MysqlReplication`][reemote.modules.mysql.mysql.MysqlReplication]:
+the operation's own note sends source configuration to `mysql.sql` or
+server tooling — and the script follows that note, staging its own
+channel with a `CHANGE REPLICATION SOURCE TO` aimed at RFC 5737
+documentation space, so no host has to arrive pre-configured as a
+replica. It reads
+[`MysqlReplication`][reemote.modules.mysql.mysql.MysqlReplication]:
 both threads `Yes` means running, both `No` means stopped, and a channel
-that is not configured raises `OperationError` in prepare — the target
-hosts must already be replicas. `reset=True` statelessly renders
-`STOP REPLICA; RESET REPLICA ALL`, discarding every channel's
-configuration. The script yields the same start request twice — on a
-stopped replica the second is a guaranteed no-op in the apply phase
-through the fresh per-step fact cache; on an already-running one both
-plan as no-ops.
+that is not configured raises `OperationError` in prepare. `reset=True`
+statelessly renders `STOP REPLICA; RESET REPLICA ALL`, discarding every
+channel's configuration — which is how the script ends, so the next run
+starts from the same clean server.
+
+The script yields the same start request twice to show what the wave
+driver's fresh per-step fact cache buys: on a replica whose source is
+reachable the first START lands and the second plans as a true no-op,
+while against the unreachable demo source the threads read `Connecting`
+— neither `Yes` nor `No` — so the second request re-reads, finds them not
+running and renders another `START REPLICA`, which MySQL accepts quietly.
 
 ::: mysql_replica
     options:
@@ -293,9 +304,16 @@ operation would race the server anyway. `query_only=True` renders
 `KILL QUERY` (cancel the running statement, keep the connection);
 otherwise `KILL` closes the connection. Killing an already-gone ID
 errors server-side (`Unknown thread id`), surfaced as `CommandError` at
-apply time. The script targets a placeholder ID — pick a live one from
-the `mysql_mysql_connections.py` fact example before running it for
-real.
+apply time. A hard-coded ID could only ever be a placeholder, so the
+script stages its own session instead: it creates a dedicated
+`reemote_demo` database, an `act` barrier launches a `SELECT SLEEP(30)`
+client against it, the next wave's `MysqlConnections` read picks that
+session out by its `database` column (the fact omits query text, so the
+dedicated database is what makes the session findable), and the ID from
+that host's own processlist feeds the `KILL QUERY` request before the
+demo database is dropped. Reading a barrier back mid-deploy is what the
+wave driver is for — the two-phase `run` prepare phase would read the
+processlist before the session existed.
 
 ::: mysql_kill
     options:

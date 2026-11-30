@@ -87,7 +87,12 @@ sub-directory. Pick a page from the navigation, or start from this table:
     `python3-venv`, `python3-pip-wheel` or `python3` — and creates the example
     venv on every host, so the deploy runs on all three families), the `npm`
     examples likewise on `is_ubuntu` (their provisioning helper installs
-    Node.js and npm there first), the `gem` examples carry no family guard at
+    Node.js and npm there first), the
+    [`mysql` examples](examples/modules/mysql.md) on `is_mysql_host` (Ubuntu and
+    RedHat: their provisioning helper installs the `mysql-server` RPM and brings
+    the `mysqld` unit up on `web1` and `web2`, while the demo `ubuntu` host
+    already runs MySQL 8.4 as a snap, so the `alpine` host is skipped), the
+    `gem` examples carry no family guard at
     all (their provisioning helper installs the family's own RubyGems package
     on every host, so the deploy and the gather run on all three families),
     the `go` examples carry no family guard at

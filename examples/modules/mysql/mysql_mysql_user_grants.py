@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``mysql.MysqlUserGrants`` fact on real Ubuntu hosts.
+"""Example: gather the ``mysql.MysqlUserGrants`` fact on real Ubuntu and RedHat hosts.
 
 This is a *usage* example, not part of the library. It reads a single
 **fact** directly over the *real SSH transport* (asyncssh) instead of
@@ -15,13 +15,13 @@ driving the two-phase execution model:
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Guard the gather with a ``when`` predicate: ``is_ubuntu`` reads only
+3. Guard the gather with a ``when`` predicate: ``is_mysql_host`` reads only
    **static** inventory data -- ``host.family`` -- and the fact is gathered
    on the hosts that pass it. ``gather_fact`` itself takes no ``when``
    parameter, so the predicate filters the host list before the fan-out --
-   the direct equivalent of a driver-side skip. Hosts outside the
-   ``"Ubuntu"`` family are named on a
-   ``== Skipped (when guard is_ubuntu): ... ==`` line and never connected.
+   the direct equivalent of a driver-side skip. Hosts in the
+   ``"Alpine"`` family are named on a
+   ``== Skipped (when guard is_mysql_host): ... ==`` line and never connected.
 4. Gather ``MysqlUserGrants`` for one account on the guarded hosts at once with
    the driver's ``gather_fact`` helper -- the account is a positional
    argument (``user``, then ``hostname``) -- and print each host's
@@ -44,13 +44,17 @@ Every host's connection is closed with ``aclose`` once the facts are
 gathered. ``gather_fact`` and ``process`` are coroutines, so ``main`` is
 async and driven by ``asyncio.run``.
 
-**Host prerequisite.** This example needs a running MySQL server. The demo Ubuntu host
-runs MySQL 8.4.10 as a snap whose ``root@localhost`` account uses ``auth_socket``, so
-the ``sudo=True`` operations connect through the unix socket as root without a password.
-Fact reads ride the login user first and are re-read elevated with ``sudo`` when the
-server denies them (the ``FileContents`` fallback precedent), so the login OS user needs
-no MySQL account of its own. Replace ``inventory.json`` in the current working directory
-with your own file of MySQL machines to run live.
+**Host prerequisite.** This example needs a running MySQL server, and the script
+provisions it: before its own logic it awaits ``provision_mysql`` from the sibling
+``provision_mysql.py``, which idempotently installs the ``mysql-server`` RPM (with the
+``mysql`` client) and brings the ``mysqld`` unit up on the RedHat hosts -- a converged
+host plans no change. The demo Ubuntu host already runs MySQL 8.4.10 as a snap whose
+``root@localhost`` account uses ``auth_socket``, so the helper contacts no other family
+there. Either way the ``sudo=True`` operations connect through the unix socket as root
+without a password. Fact reads ride the login user first and are re-read elevated with
+``sudo`` when the server denies them (the ``FileContents`` fallback precedent), so the
+login OS user needs no MySQL account of its own. Replace ``inventory.json`` in the
+current working directory with your own file of MySQL machines to run live.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
@@ -76,16 +80,26 @@ from reemote import (
     validate_inventory,
 )
 
+# The MySQL provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_mysql`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_mysql import provision_mysql
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
+
+def is_mysql_host(host: Host) -> bool:
+    """``when`` guard: the host is in the ``"Ubuntu"`` or ``"RedHat"`` family.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    so both deploy phases reach the same eligibility decision. The MySQL
+    module rides the ``mysql`` client plus a server package both systemd
+    families ship; the ``"Alpine"`` family is skipped on purpose.
     """
-    return host.family == "Ubuntu"
+    return host.family in ("Ubuntu", "RedHat")
 
 
 async def main() -> None:
@@ -96,6 +110,12 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
+        # Install and start the MySQL server the fact reads come from on the
+        # RedHat hosts before the gather, so the example reads a real server
+        # there too (see provision_mysql.py).
+        print("\n== Provisioning MySQL (provision_mysql.py) ==")
+        await provision_mysql(inventory)
+
         # Materialize every inventory entry up front, then guard the gather
         # below -- a skipped host never reaches the fan-out at all.
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
@@ -104,10 +124,10 @@ async def main() -> None:
         # predicate is the equivalent of the driver skipping a guarded
         # request on ineligible hosts -- the skipped hosts are never
         # connected, exactly as a skipped request is never materialized.
-        hosts = [host for host in all_hosts if is_ubuntu(host)]
+        hosts = [host for host in all_hosts if is_mysql_host(host)]
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
-            print("\n== Skipped (when guard is_ubuntu): " + ", ".join(skipped) + " ==")
+            print("\n== Skipped (when guard is_mysql_host): " + ", ".join(skipped) + " ==")
         # Gather the fact across the guarded hosts concurrently: gather_fact
         # fans MysqlUserGrants.process out with asyncio.gather and returns a
         # host-name-keyed mapping, so both SSH round-trips overlap instead of

@@ -65,22 +65,26 @@ plans as a true no-op with no command at all.
 
 **Host prerequisite.** This example needs a running MySQL server and
 nothing else: it stages its own replication configuration through
-``mysql.sql`` and resets it again at the end. The demo Ubuntu host
-runs MySQL 8.4.10 as a snap whose ``root@localhost`` account uses ``auth_socket``, so
-the ``sudo=True`` operations connect through the unix socket as root without a password.
+``mysql.sql`` and resets it again at the end, and it provisions the server it stages
+onto -- before its own logic it awaits ``provision_mysql`` from the sibling
+``provision_mysql.py``, which idempotently installs the ``mysql-server`` RPM (with the
+``mysql`` client) and brings the ``mysqld`` unit up on the RedHat hosts. The demo Ubuntu
+host already runs MySQL 8.4.10 as a snap whose ``root@localhost`` account uses
+``auth_socket``, so the helper contacts no other family there; either way the
+``sudo=True`` operations connect through the unix socket as root without a password.
 Fact reads ride the login user first and are re-read elevated with ``sudo`` when the
 server denies them (the ``FileContents`` fallback precedent), so the login OS user needs
 no MySQL account of its own. The source host is never contacted, so no second server
 and no replication account have to exist anywhere. Replace ``inventory.json`` in the
 current working directory with your own file of MySQL machines to run live.
 
-The first request carries ``when=is_ubuntu``, the declarative eligibility guard: the
+The first request carries ``when=is_mysql_host``, the declarative eligibility guard: the
 predicate reads only **static** inventory data -- ``host.family``, set by the
 ``"family"`` key of the inventory entry -- and is a stable module-level function, so
 every pass reaches the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"Ubuntu"`` family neither
+request without materializing it, so on hosts in the ``"Alpine"`` family neither
 the commands nor the facts behind them run, and the tree and log render the step as
-``[skipped: when guard is_ubuntu]`` in its lockstep slot. Barriers have no ``when``
+``[skipped: when guard is_mysql_host]`` in its lockstep slot. Barriers have no ``when``
 parameter of their own, which is why the rest of the body sits behind a plain Python
 branch on the same predicate -- a host with no MySQL client must never reach the
 ``MysqlReplication`` read, and an ineligible host finishes its stream right there. The
@@ -116,9 +120,17 @@ from reemote import (
     validate_inventory,
 )
 
+# The MySQL provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_mysql`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_mysql import provision_mysql
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
+
+def is_mysql_host(host: Host) -> bool:
+    """``when`` guard: the host is in the ``"Ubuntu"`` or ``"RedHat"`` family.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
@@ -126,7 +138,7 @@ def is_ubuntu(host: Host) -> bool:
     so every pass reaches the same eligibility decision. The same function
     guards the body's barrier, which takes no ``when`` of its own.
     """
-    return host.family == "Ubuntu"
+    return host.family in ("Ubuntu", "RedHat")
 
 
 # RFC 5737 documentation space: reserved, never routable, so the replica I/O
@@ -163,9 +175,9 @@ def deploy(host: Host) -> Generator[StageItem, Any]:
         name="Configure the demo replication source",
         sql=CONFIGURE_SOURCE,
         sudo=True,
-        when=is_ubuntu,
+        when=is_mysql_host,
     )
-    if not is_ubuntu(host):
+    if not is_mysql_host(host):
         # Nothing to read back on a host that was never going to be a replica;
         # the request above is still recorded, as a skipped step.
         return
@@ -202,6 +214,12 @@ async def main() -> None:
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Install and start the MySQL server the deploy talks to on the RedHat
+        # hosts before anything is planned, so the example runs against a real
+        # server there too (see provision_mysql.py).
+        print("\n== Provisioning MySQL (provision_mysql.py) ==")
+        await provision_mysql(inventory)
 
         # Dry preview: requests are planned (their facts still read over SSH,
         # read-only) but nothing is applied and no barrier runs, so the pass
