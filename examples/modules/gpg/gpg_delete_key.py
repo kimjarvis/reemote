@@ -13,7 +13,8 @@ application drives reemote's two-phase execution model end to end over a
    an ``InventoryError`` naming the offending entry, *before* any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
-   objects, each guarded by a ``when`` predicate.
+   objects, none of them guarded by a ``when`` predicate, so every host in
+   the inventory runs the same two requests.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 ``gpg.delete_key`` removes a key from the *executing user's* keychain by
@@ -24,12 +25,15 @@ the key is present, the matching entry's full fingerprint drives one
 refuses ambiguous short ids under ``--batch``, so the resolution happens
 controller-side). ``secret=True`` would consult ``GpgSecretKeys`` and
 delete both halves with ``--delete-secret-and-public-keys``. The request
-is flagged ``sudo=True`` here to act on root's keychain.
+is elevated here -- ``sudo`` on the Ubuntu and RedHat hosts, ``doas`` on
+Alpine -- to act on root's keychain.
 
-**This example is compile-checked by the test suite, not executed
-against the shared demo hosts**: it deletes a key from root's keychain
-on every host -- a destructive change to shared state. Point the key id
-at a disposable key before running it against your own hosts.
+The delete runs against the shared demo hosts: the key id below is absent
+from every demo host's root keychain, so the ``GpgKeys`` fact matches
+nothing and the operation plans no change and sends nothing -- the
+classic second-run no-op the example is built to show. Point the key id
+at a real key before running it against your own hosts, where deleting it
+would be destructive to shared state.
 
 The deploy yields the same delete request twice: in the prepare phase
 (where nothing is sent) both plan as changes when the key is present,
@@ -37,15 +41,20 @@ but in the apply phase the second request's fresh per-step fact read no
 longer sees the key the first delete removed and reports it already
 absent.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
+one -- so plan and log show a line per host instead of a
+``[skipped: when guard ...]`` one. What differs per family is the escalator:
+the Alpine demo host ships no ``sudo`` binary at all, so its elevated delete
+command needs the driver's passwordless ``doas -n``, while the Ubuntu and
+RedHat hosts elevate through ``sudo``; the deploy reads the choice from the
+host's static ``family``. gpg is not part of the Alpine base image, so
+``main`` first awaits ``provision_gpg`` from the sibling ``provision_gpg.py``,
+which installs the family's own package (``gnupg`` via ``apt.packages``,
+``gnupg2`` via ``dnf.packages``, ``gnupg`` via ``apk.packages``) idempotently
+-- without it the ``GpgKeys`` fact probe would raise ``CommandNotFoundError``
+on that host. The inventory is read from ``inventory.json`` in the current
+working directory; edit it there to target your machines.
 
 Run it with::
 
@@ -73,19 +82,32 @@ from reemote import (
     validate_inventory,
 )
 
+# The gpg provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_gpg`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_gpg import provision_gpg
+
 # The Docker CE release key's long id -- a realistic stand-in for the key
 # to remove; the full fingerprint is resolved from the GpgKeys fact.
 KEYID = "8D81803C0EBFCD88"
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but the escalator
+    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
+    elevated gpg commands need the driver's passwordless ``doas -n``, while
+    the Ubuntu and RedHat hosts elevate through ``sudo``. The package that put
+    ``gpg`` there in the first place is picked the same way, per family, in
+    ``provision_gpg.py``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -96,20 +118,25 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
     The second request demonstrates idempotence: its apply-phase fact
     read sees the key already gone and reports no change.
+
+    Touching root's keychain needs elevation -- with ``doas`` on Alpine and
+    ``sudo`` on the other two families, read from the host's static
+    ``family`` above.
     """
+    doas = is_alpine(host)
     yield op(
         gpg.delete_key,
         name="Delete demo GPG key",
         keyid=KEYID,
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
     yield op(
         gpg.delete_key,
         name="Delete demo GPG key (again)",
         keyid=KEYID,
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
 
 
@@ -119,6 +146,12 @@ async def main() -> None:
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Install gpg on every host of the three families before anything
+        # below reads or mutates gpg state, so the example runs even on the
+        # Alpine host, whose base image ships no gpg (see provision_gpg.py).
+        print("\n== Provisioning gpg (provision_gpg.py) ==")
+        await provision_gpg(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command

@@ -13,7 +13,8 @@ application drives reemote's two-phase execution model end to end over a
    an ``InventoryError`` naming the offending entry, *before* any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
-   objects, each guarded by a ``when`` predicate.
+   objects, none of them guarded by a ``when`` predicate, so every host in
+   the inventory runs the same two requests.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 ``gpg.refresh_keys`` is the gpg namespace's only keyserver touchpoint
@@ -22,29 +23,36 @@ application drives reemote's two-phase execution model end to end over a
 requested key ids appended (``0x`` prefixes accepted), or no ids to
 refresh every key in the *executing user's* keychain. The ids ride as a
 module-level *tuple* -- ``OperationRequest`` kwargs must stay hashable,
-so a list would be rejected by ``op()``. The request is flagged
-``sudo=True`` here to refresh root's keychain.
+so a list would be rejected by ``op()``. The request is elevated here --
+``sudo`` on the Ubuntu and RedHat hosts, ``doas`` on Alpine -- to refresh
+root's keychain.
 
 The operation is stateless/non-idempotent: whether a keyserver holds an
 update is unknowable without contacting it, so the refresh always runs
 and always reports a change -- both requests below stay changed even in
 the apply log.
 
-**This example is compile-checked by the test suite, not executed
-against the shared demo hosts**: it contacts public keyservers from
-every host -- a network operation that can be slow or fail when the
-keyservers are unreachable (surfacing as ``CommandError``). Run it
-against your own hosts when you actually want the refresh.
+**This example runs against the shared demo hosts and is harmless
+there**: the key id below is absent from every demo host's root
+keychain, so gpg refreshes nothing and exits 0 without waiting on a
+keyserver. Point the id (or an empty tuple for every key) at real keys
+and run it when you actually want the refresh -- unreachable keyservers
+surface as ``CommandError``.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
+one -- so plan and log show a line per host instead of a
+``[skipped: when guard ...]`` one. What differs per family is the escalator:
+the Alpine demo host ships no ``sudo`` binary at all, so its elevated refresh
+command needs the driver's passwordless ``doas -n``, while the Ubuntu and
+RedHat hosts elevate through ``sudo``; the deploy reads the choice from the
+host's static ``family``. gpg is not part of the Alpine base image, so
+``main`` first awaits ``provision_gpg`` from the sibling ``provision_gpg.py``,
+which installs the family's own package (``gnupg`` via ``apt.packages``,
+``gnupg2`` via ``dnf.packages``, ``gnupg`` via ``apk.packages``) idempotently
+-- without it the refresh command would die with ``CommandNotFoundError`` on
+that host. The inventory is read from ``inventory.json`` in the current
+working directory; edit it there to target your machines.
 
 Run it with::
 
@@ -72,20 +80,33 @@ from reemote import (
     validate_inventory,
 )
 
+# The gpg provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_gpg`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_gpg import provision_gpg
+
 # The keys to refresh, as a tuple: OperationRequest kwargs must stay
 # hashable (a list would raise UnhashableArgumentError). The Docker CE
 # release key's long id is a realistic stand-in.
 KEYIDS = ("8D81803C0EBFCD88",)
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but the escalator
+    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
+    elevated gpg commands need the driver's passwordless ``doas -n``, while
+    the Ubuntu and RedHat hosts elevate through ``sudo``. The package that put
+    ``gpg`` there in the first place is picked the same way, per family, in
+    ``provision_gpg.py``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -96,20 +117,25 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
     The refresh is stateless, so both requests contact the keyservers --
     the second is not a no-op even though the first just refreshed.
+
+    Reaching root's keychain needs elevation -- with ``doas`` on Alpine
+    and ``sudo`` on the other two families, read from the host's static
+    ``family`` above.
     """
+    doas = is_alpine(host)
     yield op(
         gpg.refresh_keys,
         name="Refresh demo GPG key",
         keyids=KEYIDS,
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
     yield op(
         gpg.refresh_keys,
         name="Refresh demo GPG key (again)",
         keyids=KEYIDS,
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
 
 
@@ -119,6 +145,12 @@ async def main() -> None:
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Install gpg on every host of the three families before anything
+        # below reads or mutates gpg state, so the example runs even on the
+        # Alpine host, whose base image ships no gpg (see provision_gpg.py).
+        print("\n== Provisioning gpg (provision_gpg.py) ==")
+        await provision_gpg(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command

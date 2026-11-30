@@ -5,6 +5,18 @@ Scripts under `examples/modules/gpg/` — one per fact or operation of the
 [Examples overview](../../examples.md) for the shared "connects for real"
 warning and the error-reporting contract every script follows.
 
+No gpg example carries a `when` guard: every deploy and every gather runs
+on all three families the shared `inventory.json` holds — Alpine, Ubuntu
+and RedHat. Two per-family differences are handled inside the scripts.
+The escalator is read from the host's static `family` (`sudo=not doas,
+doas=doas`), because the Alpine demo host ships no `sudo` binary and
+elevates through passwordless `doas -n`. And gpg is not part of the
+Alpine base image, so each script's `main` first awaits `provision_gpg`
+from the sibling `provision_gpg.py` — an idempotent install of the
+family's own package (`gnupg` via `apt.packages`, `gnupg2` via
+`dnf.packages`, `gnupg` via `apk.packages`) that no-ops on the Ubuntu and
+RedHat demo hosts, which already carry gpg.
+
 The read-only fact-gathering examples (`gpg_gpg_key.py` reading
 `GpgKey`, `gpg_gpg_key_details.py` reading `GpgKeyDetails`,
 `gpg_gpg_keyrings.py` reading `GpgKeyrings`, `gpg_gpg_keys.py`
@@ -25,14 +37,14 @@ the apply phase through the fresh per-step existence probe); the stream
 is one module-level `io.BytesIO` constant because `OperationRequest`
 compares it by identity across the phases. The stream embeds the **real**
 Docker Release (CE rpm) signing key, so the dearmor has valid material to
-convert. The install writes under `/etc/apt/keyrings/` (`etc_t`), which a
-RedHat host's SELinux `staff_t`-confined sudo can neither create nor
-unlink: on the demo hosts a keyring from an earlier unconfined run already
-exists, so the existence-idempotent request no-ops and the script exits 0,
-while a *fresh* install there is denied until the host's sudo is unconfined
-(or SELinux is permissive) — the same confinement the `selinux`, `sysctl`
-and `dnf.key` examples document. The requests are flagged `sudo=True`; the
-spool transfer stays unprivileged.
+convert. The install writes under `/etc/apt/keyrings/`; the install's
+`sh -c` creates the destination's parent directory itself, so the request
+applies on any family once elevated — and on the demo RedHat hosts the
+`sudo`-elevated write to that APT-flavored directory succeeds. The
+request carries `sudo=not doas, doas=doas`, so the Alpine host reaches it
+through `doas -n`; the spool transfer stays unprivileged on every host.
+`main` provisions gpg first (see above) because the dearmor step inside
+the install needs the `gpg` binary present.
 
 ::: gpg_key
     options:
@@ -51,12 +63,10 @@ the dearmor always finds valid material; the conversion runs
 repeated sweeps converge, while a `files.file` request with
 `present=False` still clears any stale `dest` first to demonstrate
 explicit removal. Both that cleanup and the dearmor's output write target
-`/etc/apt/keyrings/` (`etc_t`), which a RedHat host's SELinux
-`staff_t`-confined sudo can neither create nor unlink, so the apply is
-denied there until the host's sudo is unconfined (or SELinux is permissive)
-— the same confinement the `selinux`, `sysctl` and `dnf.key` examples
-document; the dry-run plan and pytest suite pass regardless. The request is
-flagged `sudo=True`.
+`/etc/apt/keyrings/`, which the elevated `sh -c`/`rm` reach on every
+family — the demo RedHat hosts' `sudo` writes there succeed, and the
+Alpine host elevates through `doas`. The requests carry
+`sudo=not doas, doas=doas`.
 
 ::: gpg_dearmor
     options:
@@ -72,21 +82,20 @@ controller-side, so the two keychain requests in the script stay changed
 even in the apply log; pass `keyid=...` to compare against `GpgKeys`
 instead. The stream is one module-level `io.BytesIO` constant (identity
 across the phases) embedding the **real** Docker Release (CE rpm) signing
-key, so `gpg --import` accepts it. Unlike `gpg.key`/`gpg.dearmor`, the
-keychain import writes root's *keychain* (`~root/.gnupg`), not `/etc`, so
-it **applies for real even on the SELinux `staff_t`-confined RedHat
-hosts**: gpg reads the `/tmp` spool and imports into root's keychain, and
-the elevated `sh -c` removes the spool afterwards.
+key, so `gpg --import` accepts it. The keychain import writes root's
+*keychain* (`~root/.gnupg`) rather than `/etc`, so it applies everywhere;
+the elevated `sh -c` that removes the `/tmp` spool afterwards runs with
+`sudo` on the Ubuntu and RedHat hosts and `doas -n` on Alpine.
 
 The script's two `dest` requests import the same key into
 `/tmp/docker-archive-keyring.gpg` instead
 (`--no-default-keyring --keyring`), an additive merge into a keyring
 *file*. They carry the key's fingerprint, so the first imports and the
 second is a no-op in the apply log (idempotence against that file's
-`GpgKeyrings` entry). `/tmp` keeps them applicable on the confined hosts
-too — `staff_t` denies `/etc` writes but allows `/tmp`; a real deployment
-would point `dest` at `/etc/apt/keyrings` or `/usr/share/keyrings`. All
-requests are flagged `sudo=True`; the spool transfer stays unprivileged.
+`GpgKeyrings` entry). `/tmp` keeps them applicable on every host — no
+SELinux or permission story involved; a real deployment would point
+`dest` at `/etc/apt/keyrings` or `/usr/share/keyrings`. All requests
+carry `sudo=not doas, doas=doas`; the spool transfer stays unprivileged.
 
 ::: gpg_import_key
     options:
@@ -98,9 +107,11 @@ The export operation: `gpg.export_key` redirects
 `gpg --batch --yes --armor --export <keyid>` into `dest` on the target
 host — both ends stay remote, no transfer. It is stateless: every run
 exports and reports a change, and the script's second request overwrites
-the first export's file. **Compile-checked by the test suite, not
-executed against the shared demo hosts**: the key id must already exist
-in root's keychain on each host. The requests are flagged `sudo=True`;
+the first export's file. It **runs against the shared demo hosts and is
+harmless there**: the key id is absent from every demo host's root
+keychain, so gpg exports nothing (exit 0) and the `/tmp` destination
+stays an empty file — the stateless always-changed nature on display.
+The requests carry `sudo=not doas, doas=doas`;
 `secret=True` would export the secret half behind a fail-fast loopback
 pinentry (no passphrase parameter exists).
 
@@ -115,9 +126,12 @@ entry's full fingerprint from `GpgKeys` and runs
 `gpg --batch --yes --delete-keys`. Idempotent — a keyid matching nothing
 reports no change; the script yields the same delete twice and the
 second request's fresh per-step fact read sees the key already gone.
-**Compile-checked by the test suite, not executed against the shared
-demo hosts**: deleting a key from root's keychain is a destructive change
-to shared state. The requests are flagged `sudo=True`.
+It **runs against the shared demo hosts**: the key id is absent from
+every demo host's root keychain, so `GpgKeys` matches nothing and the
+operation plans no change and sends nothing — the second-run no-op the
+example is built to show; against your own hosts point the id at a
+disposable key first, since a real delete is destructive. The requests
+carry `sudo=not doas, doas=doas`.
 
 ::: gpg_delete_key
     options:
@@ -130,9 +144,11 @@ block (`%no-protection` fixed) into `gpg --batch --gen-key` — hashable
 string fields only, no transfer. The identity parameter is `real_name`
 because `name` is an `op()` meta-parameter. Idempotent on the exact uid
 in `GpgKeys`; the script's second request is a no-op in the apply phase.
-**Compile-checked by the test suite, not executed against the shared
-demo hosts**: rsa4096 generation is slow and adds a permanent key to
-root's keychain. The requests are flagged `sudo=True`.
+It **runs against the shared demo hosts and leaves a mark there**: the
+first apply really generates the rsa4096 key (slow — it needs entropy)
+into root's keychain on every host, and later runs are skipped by the
+uid probe; clean up with `gpg.delete_key` if you run it on your own
+hosts. The requests carry `sudo=not doas, doas=doas`.
 
 ::: gpg_gen_key
     options:
@@ -145,8 +161,10 @@ The trust operation: `gpg.trust` printf-pipes one `<fpr>:<n>:` line into
 numeric value (ultimate=6). Idempotent against `GpgTrust` by level
 *name* — a trustdb entry of 5 or 6 both satisfy `ultimate`; the script
 yields the same assignment twice and the second request's fresh per-step
-fact read sees it already at that level. The requests are flagged
-`sudo=True` for root's trust database.
+fact read sees it already at that level. The requests carry
+`sudo=not doas, doas=doas` for root's trust database. The fingerprint is
+absent from the demo keychains, so `--import-ownertrust` assigns nothing
+and exits 0 — harmless on the shared hosts.
 
 ::: gpg_trust
     options:
@@ -158,10 +176,12 @@ The refresh operation: `gpg.refresh_keys` runs
 `gpg --batch --refresh-keys` with the requested ids (a module-level
 *tuple* — `OperationRequest` kwargs must stay hashable) or every key
 without them. Stateless and network-touching: both requests in the
-script stay changed even in the apply log. **Compile-checked by the test
-suite, not executed against the shared demo hosts**: it contacts public
-keyservers from every guarded host and can be slow or fail when they are
-unreachable. The requests are flagged `sudo=True` for root's keychain.
+script stay changed even in the apply log. It **runs against the shared
+demo hosts and is harmless there**: the key id is absent from every demo
+root keychain, so gpg refreshes nothing and exits 0 without waiting on a
+keyserver; with real keys, unreachable keyservers surface as
+`CommandError`. The requests carry `sudo=not doas, doas=doas` for root's
+keychain.
 
 ::: gpg_refresh_keys
     options:

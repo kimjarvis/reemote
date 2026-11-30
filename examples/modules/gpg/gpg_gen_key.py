@@ -13,7 +13,8 @@ application drives reemote's two-phase execution model end to end over a
    an ``InventoryError`` naming the offending entry, *before* any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
-   objects, each guarded by a ``when`` predicate.
+   objects, none of them guarded by a ``when`` predicate, so every host in
+   the inventory runs the same two requests.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 ``gpg.gen_key`` generates a key for ``"{real_name} <{email}>"`` in the
@@ -26,16 +27,18 @@ a hashable string, so no transfer is needed. The parameter is
 meta-parameter (the request label). ``algo``, ``length`` and ``expire``
 default to rsa/4096/never; passphrase-protected generation is
 deliberately out of scope (``%no-protection`` is fixed -- secrets never
-ride in plans or logs). The request is flagged ``sudo=True`` here to
-generate into root's keychain.
+ride in plans or logs). The request is elevated here -- ``sudo`` on the
+Ubuntu and RedHat hosts, ``doas`` on Alpine -- to generate into root's
+keychain.
 
 The operation is idempotent against the ``GpgKeys`` fact: when a key with
 that exact uid already exists the generation is skipped and no command
 is sent.
 
-**This example is compile-checked by the test suite, not executed
-against the shared demo hosts**: key generation is slow (rsa4096 needs
-entropy) and adds a permanent key to root's keychain on every host.
+**This example runs against the shared demo hosts and leaves a mark
+there**: the first apply actually generates an rsa4096 key for the uid
+below in root's keychain on every host (key generation is slow -- it
+needs entropy), and every later run is skipped by the idempotence probe.
 Adjust the identity before running it against your own hosts, and clean
 up with ``gpg.delete_key`` afterwards.
 
@@ -44,15 +47,21 @@ phase (where nothing is sent) both plan as changes, but in the apply
 phase the second request's fresh per-step fact read sees the uid the
 first generation created and reports it already exists.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
+one -- so plan and log show a line per host instead of a
+``[skipped: when guard ...]`` one. What differs per family is the escalator:
+the Alpine demo host ships no ``sudo`` binary at all, so its elevated
+generation command needs the driver's passwordless ``doas -n``, while the
+Ubuntu and RedHat hosts elevate through ``sudo``; the deploy reads the choice
+from the host's static ``family``. gpg is not part of the Alpine base image,
+so ``main`` first awaits ``provision_gpg`` from the sibling
+``provision_gpg.py``, which installs the family's own package (``gnupg`` via
+``apt.packages``, ``gnupg2`` via ``dnf.packages``, ``gnupg`` via
+``apk.packages``) idempotently -- without it the ``GpgKeys`` fact probe would
+raise ``CommandNotFoundError`` on that host. The inventory is read from
+``inventory.json`` in the current working directory; edit it there to target
+your machines.
 
 Run it with::
 
@@ -80,20 +89,33 @@ from reemote import (
     validate_inventory,
 )
 
+# The gpg provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_gpg`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_gpg import provision_gpg
+
 # The identity of the generated key: its uid reads "Reemote Demo
 # <demo@example.com>", and that exact uid is the idempotence probe.
 REAL_NAME = "Reemote Demo"
 EMAIL = "demo@example.com"
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but the escalator
+    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
+    elevated gpg commands need the driver's passwordless ``doas -n``, while
+    the Ubuntu and RedHat hosts elevate through ``sudo``. The package that put
+    ``gpg`` there in the first place is picked the same way, per family, in
+    ``provision_gpg.py``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -104,22 +126,27 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
     The second request demonstrates idempotence: its apply-phase fact
     read sees the uid the first generation created and reports no change.
+
+    Writing root's keychain needs elevation -- with ``doas`` on Alpine and
+    ``sudo`` on the other two families, read from the host's static
+    ``family`` above.
     """
+    doas = is_alpine(host)
     yield op(
         gpg.gen_key,
         name="Generate demo GPG key",
         real_name=REAL_NAME,
         email=EMAIL,
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
     yield op(
         gpg.gen_key,
         name="Generate demo GPG key (again)",
         real_name=REAL_NAME,
         email=EMAIL,
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
 
 
@@ -129,6 +156,12 @@ async def main() -> None:
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Install gpg on every host of the three families before anything
+        # below reads or mutates gpg state, so the example runs even on the
+        # Alpine host, whose base image ships no gpg (see provision_gpg.py).
+        print("\n== Provisioning gpg (provision_gpg.py) ==")
+        await provision_gpg(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command

@@ -13,7 +13,8 @@ application drives reemote's two-phase execution model end to end over a
    an ``InventoryError`` naming the offending entry, *before* any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
-   objects, each guarded by a ``when`` predicate.
+   objects, none of them guarded by a ``when`` predicate, so every host in
+   the inventory runs the same two requests.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 ``gpg.key`` installs a GPG key as a keyring file at an explicit ``dest``
@@ -45,14 +46,13 @@ valid material to convert. The keyring still lands under
 ``/etc/apt/keyrings/`` to demonstrate the explicit ``dest``; swap in your
 own vendor key and path when deploying elsewhere.
 
-One host-side caveat: ``/etc/apt/keyrings/`` is ``etc_t``, which a RedHat
-host's SELinux ``staff_t``-confined sudo can neither create nor unlink. On
-the demo hosts a keyring from an earlier unconfined run already exists, so
-the existence-idempotent request no-ops and the script exits 0; a *fresh*
-install into that directory is denied until the host's sudo is unconfined
-(or SELinux is permissive) -- the same confinement the ``selinux``,
-``sysctl`` and ``dnf.key`` examples document. ``gpg.import_key`` (which
-writes root's keychain, not ``/etc``) is unaffected and applies for real.
+One deployment note: ``/etc/apt/keyrings/`` is the APT-flavored keyring
+directory, but the install's ``sh -c`` creates the destination's parent
+itself, so the request applies on any family once elevated -- with ``sudo``
+on the Ubuntu and RedHat demo hosts and the Alpine host's passwordless
+``doas``. On the demo Ubuntu host docker's own keyring already sits in that
+directory (the ``apt.key`` example places it); the demo here writes a
+distinct ``reemote-demo.gpg`` next to it.
 
 The stream is compared *by identity* across the prepare and apply
 phases, so it is defined once at module level below -- building a fresh
@@ -64,15 +64,20 @@ The deploy yields the same install request twice: in the prepare phase
 second request's fresh per-step fact probe sees the file the first
 install created and reports it already exists.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
+one -- so plan and log show a line per host instead of a
+``[skipped: when guard ...]`` one. What differs per family is the escalator:
+the Alpine demo host ships no ``sudo`` binary at all, so its elevated install
+command needs the driver's passwordless ``doas -n``, while the Ubuntu and
+RedHat hosts elevate through ``sudo``; the deploy reads the choice from the
+host's static ``family``. The unprivileged scp spool to ``/tmp`` is the same
+on every host. gpg is not part of the Alpine base image, so ``main`` first
+awaits ``provision_gpg`` from the sibling ``provision_gpg.py``, which
+installs the family's own package (``gnupg`` via ``apt.packages``,
+``gnupg2`` via ``dnf.packages``, ``gnupg`` via ``apk.packages``)
+idempotently. The inventory is read from ``inventory.json`` in the current
+working directory; edit it there to target your machines.
 
 Run it with::
 
@@ -100,6 +105,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The gpg provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_gpg`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_gpg import provision_gpg
 
 # The key content, as ONE module-level stream: OperationRequest compares the
 # IO object by identity, so both phases must pass the same object (a stream
@@ -136,15 +149,20 @@ GPG_KEY = io.BytesIO(
     b"-----END PGP PUBLIC KEY BLOCK-----\n"
 )
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but the escalator
+    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
+    elevated gpg commands need the driver's passwordless ``doas -n``, while
+    the Ubuntu and RedHat hosts elevate through ``sudo``. The package that put
+    ``gpg`` there in the first place is picked the same way, per family, in
+    ``provision_gpg.py``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -154,24 +172,27 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     apply phases (a branch on a mutable fact would raise DeterminismError).
 
     Writing under ``/etc/apt/keyrings/`` needs root, so every request is
-    flagged ``sudo=True``; the driver elevates the install shell while the
-    spool transfer rides scp as the login user.
+    elevated -- with ``doas`` on Alpine and ``sudo`` on the other two
+    families, read from the host's static ``family`` above; the driver
+    elevates the install shell while the spool transfer rides scp as the
+    login user.
     """
+    doas = is_alpine(host)
     yield op(
         gpg.key,
         name="Install demo GPG keyring",
         src=GPG_KEY,
         dest="/etc/apt/keyrings/reemote-demo.gpg",
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
     yield op(
         gpg.key,
         name="Install demo GPG keyring (again)",
         src=GPG_KEY,
         dest="/etc/apt/keyrings/reemote-demo.gpg",
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
 
 
@@ -181,6 +202,12 @@ async def main() -> None:
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Install gpg on every host of the three families before anything
+        # below reads or mutates gpg state, so the example runs even on the
+        # Alpine host, whose base image ships no gpg (see provision_gpg.py).
+        print("\n== Provisioning gpg (provision_gpg.py) ==")
+        await provision_gpg(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``gpg.GpgVerify`` fact on real RedHat hosts.
+"""Example: gather the ``gpg.GpgVerify`` fact on every family's real server.
 
 This is a *usage* example, not part of the library. Like
 ``examples/modules/gpg/gpg_gpg_key.py``, it reads a single **fact**
@@ -16,14 +16,15 @@ two-phase execution model:
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Guard the gather with a ``when`` predicate: ``is_redhat`` reads only
-   **static** inventory data -- ``host.family`` -- and the fact is gathered
-   on the hosts that pass it. ``gather_fact`` itself takes no ``when``
-   parameter, so the predicate filters the host list before the fan-out --
-   the direct equivalent of a driver-side skip. Hosts outside the
-   ``\"RedHat\"`` family are named on a
-   ``== Skipped (when guard is_redhat): ... ==`` line and never connected.
-4. Gather ``GpgVerify`` for one signature/file pair on the guarded hosts at once
+3. Gather on every one of them, with no ``when`` predicate filtering the host
+   list: the three families the shared ``inventory.json`` holds --
+   ``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"`` -- all run the same ``gpg``
+   client once ``main`` has provisioned it (see below). A family-only guard
+   would be the wrong shape for this module: the fact command is the same
+   ``gpg --verify`` everywhere, so the read is not per-family work but one
+   fan-out over the whole inventory, and every host is connected and
+   printed.
+4. Gather ``GpgVerify`` for one signature/file pair on those hosts at once
    with the driver's ``gather_fact`` helper -- it fans the fact's
    ``process`` coroutine out across the inventory with ``asyncio.gather``,
    forwarding both paths, and returns a host-name-keyed mapping -- then
@@ -44,6 +45,17 @@ signature from an untrusted key is still valid; trust is the separate
 ``GpgTrust`` fact's question. The verification uses the *executing
 user's* keychain, so the signing key must be imported there for anything
 other than ``no_pubkey`` to come back.
+
+gpg is *not* part of the Alpine base image, so this script provisions the
+tooling first, awaiting ``provision_gpg`` from the sibling
+``provision_gpg.py`` (an idempotent install of the family's own package --
+``gnupg`` through ``apt.packages``, ``gnupg2`` through ``dnf.packages``,
+``gnupg`` through ``apk.packages``) before the gather; the Ubuntu and
+RedHat demo hosts already carry gpg and answer the install with no change.
+Without it the gather would raise ``CommandNotFoundError`` on the Alpine
+host before anything could be read -- the ``|| true`` guard tolerates
+missing signature or file paths (they read as an ``error`` dict), but not
+a missing gpg binary.
 
 Every host's connection is closed with ``aclose`` once the facts are
 gathered. ``gather_fact`` and ``process`` are coroutines, so ``main`` is
@@ -68,24 +80,23 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
+    PrivilegeError,
     gather_fact,
     validate_inventory,
 )
+
+# The gpg provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_gpg`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_gpg import provision_gpg
 
 # The detached signature and the file it signs, both already present on
 # the target hosts (transfer them with files.put before verifying).
 SIGNATURE = "/tmp/report.txt.sig"
 FILE = "/tmp/report.txt"
-
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
-    """
-    return host.family == "RedHat"
 
 
 async def main() -> None:
@@ -96,19 +107,16 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Materialize every inventory entry up front, then guard the gather
-        # below -- a skipped host never reaches the fan-out at all.
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        # Apply the ``when`` guard before the fan-out: gather_fact has no
-        # ``when`` parameter of its own, so filtering the host list with the
-        # predicate is the equivalent of the driver skipping a guarded
-        # request on ineligible hosts -- the skipped hosts are never
-        # connected, exactly as a skipped request is never materialized.
-        hosts = [host for host in all_hosts if is_redhat(host)]
-        skipped = [host.name for host in all_hosts if host not in hosts]
-        if skipped:
-            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
-        # Gather the fact across the guarded hosts concurrently:
+        # Install gpg on every host of the three families before the fact is
+        # gathered, so the example reads even on the Alpine host, whose base
+        # image ships no gpg (see provision_gpg.py).
+        print("\n== Provisioning gpg (provision_gpg.py) ==")
+        await provision_gpg(inventory)
+
+        # Materialize every inventory entry up front: nothing is filtered out,
+        # so each family's host is connected and gets its own answer.
+        hosts = [Host.from_inventory(entry) for entry in inventory]
+        # Gather the fact across the hosts concurrently:
         # gather_fact fans GpgVerify.process out with asyncio.gather,
         # forwarding SIGNATURE and FILE to every host, and returns a
         # host-name-keyed mapping, so both SSH round-trips overlap instead
@@ -126,12 +134,13 @@ async def main() -> None:
         # whole report -- and it fails before any host is materialized.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    except (CommandError, HostConnectionError) as exc:
-        # The library reports an unreachable host or a failed fact command
-        # as a typed error whose message already names the host. Print that
-        # message -- no traceback -- and exit non-zero so the failure stays
-        # script-visible. A failed *verification* is not an exception: it
-        # reads as a dict with valid=False.
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        # The library reports an unreachable host, a failed fact command or a
+        # rejected escalation during provisioning as a typed error whose
+        # message already names the host. Print that message -- no traceback
+        # -- and exit non-zero so the failure stays script-visible. A failed
+        # *verification* is not an exception: it reads as a dict with
+        # valid=False.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:

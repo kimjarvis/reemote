@@ -13,7 +13,8 @@ two-phase execution model end to end over a **real SSH transport**
    an ``InventoryError`` naming the offending entry, *before* any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
-   objects, each guarded by a ``when`` predicate.
+   objects, none of them guarded by a ``when`` predicate, so every host in
+   the inventory runs the same three requests.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 ``gpg.dearmor`` converts an armored key file to binary keyring form with
@@ -32,32 +33,36 @@ with a ``files.put`` request that uploads a real public key -- the Docker
 CE release signing key for CentOS/rpm, embedded as a module-level stream
 below -- to a ``/tmp`` spool path. Transfers always ride scp as the login
 user (never elevated), so the spool must be login-writable; the dearmor
-request then converts it into ``/etc/apt/keyrings/`` under ``sudo=True``.
-That makes the example self-contained: the dearmor always finds a valid
+request then converts it into ``/etc/apt/keyrings/`` elevated (``sudo`` on
+the Ubuntu and RedHat hosts, ``doas`` on the Alpine one). That makes the
+example self-contained: the dearmor always finds a valid
 armored file to convert. The ``--yes`` overwrites an existing output
 (``--batch`` alone would refuse), so the stateless conversion converges
 on repeated sweeps by itself; a ``files.file`` request with
 ``present=False`` still clears any stale ``dest`` first, demonstrating
 the explicit-removal primitive alongside it.
 
-One host-side caveat: both the stale-``dest`` cleanup (``rm``) and the
-dearmor's output write target ``/etc/apt/keyrings/`` (``etc_t``), which a
-RedHat host's SELinux ``staff_t``-confined sudo can neither create nor
-unlink, so the apply is denied there until the host's sudo is unconfined
-(or SELinux is permissive) -- the same confinement the ``selinux``,
-``sysctl`` and ``dnf.key`` examples document. The dry-run plan and the
-pytest suite pass regardless; ``gpg.import_key`` (root's keychain, not
-``/etc``) is unaffected and applies for real.
+Both the stale-``dest`` cleanup (``rm``) and the dearmor's output write target
+``/etc/apt/keyrings/``, a directory only APT-based distros ship out of the box
+-- but the dearmor's ``sh -c`` creates the destination's parent first and both
+requests run elevated, so the conversion applies on every family in the demo
+inventory. The dry-run plan and the pytest suite pass regardless, and
+``gpg.import_key`` (root's keychain, not ``/etc``) needs no such directory at
+all.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
+one -- so plan and log show a line per host instead of a
+``[skipped: when guard ...]`` one. What differs per family is the escalator:
+the Alpine demo host ships no ``sudo`` binary at all, so its elevated gpg
+commands need the driver's passwordless ``doas -n``, while the Ubuntu and
+RedHat hosts elevate through ``sudo``; the deploy reads the choice from the
+host's static ``family``. gpg is not part of the Alpine base image, so
+``main`` first awaits ``provision_gpg`` from the sibling ``provision_gpg.py``,
+which installs the family's own package (``gnupg`` via ``apt.packages``,
+``gnupg2`` via ``dnf.packages``, ``gnupg`` via ``apk.packages``)
+idempotently. The inventory is read from ``inventory.json`` in the current
+working directory; edit it there to target your machines.
 
 Run it with::
 
@@ -86,6 +91,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The gpg provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_gpg`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_gpg import provision_gpg
 
 # The login-writable spool path the armored key is uploaded to, and the
 # binary keyring to write under /etc/apt/keyrings. The files.put transfer
@@ -129,15 +142,20 @@ GPG_KEY = io.BytesIO(
     b"-----END PGP PUBLIC KEY BLOCK-----\n"
 )
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but the escalator
+    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
+    elevated gpg commands need the driver's passwordless ``doas -n``, while
+    the Ubuntu and RedHat hosts elevate through ``sudo``. The package that put
+    ``gpg`` there in the first place is picked the same way, per family, in
+    ``provision_gpg.py``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -146,30 +164,31 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     Branch-free, so the request sequence is identical in the prepare and
     apply phases. The upload spools to login-writable ``/tmp`` (transfers
     are never elevated); the dearmor writes under ``/etc/apt/keyrings/``
-    and is flagged ``sudo=True``.
+    and runs elevated -- ``doas`` on Alpine, ``sudo`` on the other two
+    families, read from the host's static ``family`` above.
     """
+    doas = is_alpine(host)
     yield op(
         files.put,
         name="Upload the armored demo key",
         src=GPG_KEY,
         dest=SRC,
-        when=is_redhat,
     )
     yield op(
         files.file,
         name="Clear any stale keyring",
         path=DEST,
         present=False,
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
     yield op(
         gpg.dearmor,
         name="Dearmor demo GPG key",
         src=SRC,
         dest=DEST,
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
 
 
@@ -179,6 +198,12 @@ async def main() -> None:
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Install gpg on every host of the three families before anything
+        # below reads or mutates gpg state, so the example runs even on the
+        # Alpine host, whose base image ships no gpg (see provision_gpg.py).
+        print("\n== Provisioning gpg (provision_gpg.py) ==")
+        await provision_gpg(inventory)
 
         # --dry: prepare phase only. The operation reads no fact (it is
         # stateless), so the plan always shows the conversion as a change;
