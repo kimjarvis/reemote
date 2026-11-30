@@ -9,18 +9,20 @@
 | Variables | the entry's `rustup` role mapping → `RustupVars` |
 
 <!---
-| Waves | `2` on a target host (wave 0 the packages, a `fact(FileExists)` barrier, wave 1 the toolchain + crates); `1` while the binary is absent |
+| Waves | `2` on a target host (wave 0 the packages, a `fact(FileExists)` barrier, wave 1 the crates — plus the toolchain on Ubuntu); `1` while the family's binary is absent |
 | Outputs | none — the deploy returns `None` |
 | Extra deps | none (nothing is templated) |
 | Offline test | [`tests/roles/test_rustup.py`](https://github.com/kimjarvis/reemote/blob/main/tests/roles/test_rustup.py) |
 | Factory | plain (non-`async`) — the runner calls `rustup(v)`; nothing is fetched or read outside the operations |
 
-`rustup` installs the Rust toolchain manager on Ubuntu and RedHat hosts: the
-build-prerequisite packages from the role's per-OS vars files, the `rustup`
-package itself, the default toolchain (`rustup toolchain install` + `rustup
-default`) and a list of `cargo install` crates. It is a **library role**, not a
-script: one factory that returns a resumable deploy, so a program composes it
-with `yield from scoped("rustup", rustup(v))(host)` and a run is one
+`rustup` installs the Rust toolchain on Ubuntu and RedHat hosts: the
+build-prerequisite packages from the role's per-OS vars files, the family's Rust
+packages (the `rustup` deb on Ubuntu, the AppStream `rust`, `cargo`, `rustfmt`
+and `clippy` RPMs on RedHat — D2), the default toolchain (`rustup toolchain
+install` + `rustup default`, Ubuntu only — D7) and a list of `cargo install`
+crates. It is a **library role**, not a script: one factory that returns a
+resumable deploy, so a program composes it with
+`yield from scoped("rustup", rustup(v))(host)` and a run is one
 `run_waves` pass. The Ansible role's whole task list is that single deploy, and
 its `defaults/main.yml` (plus `vars/Debian.yml`/`vars/RedHat.yml`) is
 `RustupVars`.
@@ -30,11 +32,12 @@ The shape claim for this role (design doc §18.9, the `ruby` D9 shape): **one
 read the Ansible play took — the `rustup default | sed` active-toolchain probe,
 the `cargo install --list` crate probe — is an idempotence read the shipped
 operations already take inside themselves, so those need no barrier. But the
-`rustup`-binary `stat` gate does: reemote plans a whole wave before applying it,
-so the toolchain and crate requests — whose reads invoke `rustup`/`cargo` — must
-not be planned against a host where the package has not yet installed the binary.
-The `FileExists` barrier closes the provisioning wave and defers those reads to a
-wave that is only planned once `rustup` exists.
+binary `stat` gate does: reemote plans a whole wave before applying it, so the
+toolchain and crate requests — whose reads invoke `rustup`/`cargo` — must not be
+planned against a host where the packages have not yet installed the binary. The
+`FileExists` barrier closes the provisioning wave and defers those reads to a
+wave that is only planned once the family's binary — `/usr/bin/rustup` on
+Ubuntu, `/usr/bin/cargo` on RedHat — exists.
 
 ## 1. What it is, and where it came from
 
@@ -43,11 +46,11 @@ The role's tasks map onto reemote operations:
 | Ansible task | reemote stage | Status |
 | --- | --- | --- |
 | `include_vars: vars/{{ ansible_os_family }}.yml` | per-family constants (`UBUNTU_REQUIREMENTS`/`REDHAT_REQUIREMENTS`) + an `apt`/`dnf` choice under one request name | recipe (D1) |
-| `package: name={{ rustup_packages }}` (become) | `op(apt/dnf.packages, name="Install rustup system requirements", packages=…, sudo=True)` | covered |
-| `stat: {{ home }}/.cargo/bin/rustup` + `when` gate | `fact(FileExists, /usr/bin/rustup)` — the D4 barrier gating the toolchain/crate wave | deviation (D2/D4) |
-| `command: curl https://sh.rustup.rs -sSf \| sh -s -- -y` (env `RUSTUP_HOME`/`CARGO_HOME`) | `op(apt/dnf.packages, name="Install rustup", packages=("rustup",), sudo=True)` | deviation (D2) |
+| `package: name={{ rustup_packages }}` (become) | `op(apt/dnf.packages, name="Install Rust build requirements", packages=…, sudo=True)` | covered |
+| `stat: {{ home }}/.cargo/bin/rustup` + `when` gate | `fact(FileExists, TOOLCHAIN_BINS[family])` — the D4 barrier gating the toolchain/crate wave | deviation (D2/D4/D7) |
+| `command: curl https://sh.rustup.rs -sSf \| sh -s -- -y` (env `RUSTUP_HOME`/`CARGO_HOME`) | `op(apt/dnf.packages, name="Install Rust packages", packages=("rustup",) / the AppStream set, sudo=True)` | deviation (D2) |
 | `shell: rustup default \| sed …` probe + `register` + `when: active != desired` | subsumed by `rustup.toolchains`' own `RustupToolchains` read | deviation (D4) |
-| `command: rustup default {{ rustup_default_version }}` | `op(rustup_mod.toolchains, name="Set default toolchain", toolchains=(default_version,), default=default_version)` | covered |
+| `command: rustup default {{ rustup_default_version }}` | `op(rustup_mod.toolchains, name="Set default toolchain", toolchains=(default_version,), default=default_version)` — Ubuntu only | covered (D7) |
 | `shell: cargo install --list \| awk … \|\| cargo install {{ item }}` loop | `op(cargo.packages, name="Install cargo crates", packages=cargo_crates)` | covered |
 | `become_user: {{ rustup_user }}` block | dropped — the connecting user, per the inventory `privilege` section | deviation (D3) |
 | empty `handlers/main.yml` | no checkpoint, nothing to notify | covered |
@@ -61,15 +64,16 @@ modules and the `apt`/`dnf` package operations already cover every task.
 pip install reemote          # or: uv add reemote
 ```
 
-No `reemote[templates]` — nothing is templated. The rustup binary comes from the
-distribution's own package (D2), so the target needs egress to the distro
+No `reemote[templates]` — nothing is templated. The Rust toolchain comes from
+the distribution's own packages (D2), so the target needs egress to the distro
 mirrors for the two package requests, to `static.rust-lang.org` for
-`rustup toolchain install` and to `crates.io` for `cargo install`; the
-`gcc`/`make` requirement packages are what the crate builds compile with. SSH
-access to each Ubuntu or RedHat host with passwordless sudo (or a `privilege`
-section in the inventory): both package requests carry `sudo=True`, because
-reemote has no play-level `become`; the rustup/cargo requests run unprivileged
-against the connecting user's own `~/.rustup`/`~/.cargo`.
+`rustup toolchain install` (Ubuntu only, D7) and to `crates.io` for
+`cargo install`; the `gcc`/`make` requirement packages are what the crate
+builds compile with. SSH access to each Ubuntu or RedHat host with passwordless
+sudo (or a `privilege` section in the inventory): both package requests carry
+`sudo=True`, because reemote has no play-level `become`; the rustup/cargo
+requests run unprivileged against the connecting user's own
+`~/.rustup`/`~/.cargo`.
 
 ## 3. Variables
 
@@ -90,20 +94,23 @@ name passed to `resolve_vars` binds the entry's `rustup` role mapping.
 | Field | Type | Default | Ansible name |
 | --- | --- | --- | --- |
 | `requirements` | `tuple[str, ...] \| None` | `none` → the family table | `rustup_packages` (`vars/Debian.yml`, `vars/RedHat.yml`) |
-| `packages` | `tuple[str, ...]` | `["rustup"]` | *(none — replaces the curl-install task)* |
-| `default_version` | `str` | `stable` | `rustup_default_version` |
+| `packages` | `tuple[str, ...] \| None` | `none` → the family table | *(none — replaces the curl-install task)* |
+| `default_version` | `str` | `stable` (Ubuntu only, D7) | `rustup_default_version` |
 | `cargo_crates` | `tuple[str, ...]` | `["fd-find", "ripgrep"]` | `rustup_cargo_crates` |
 
 <!---
 
-Precedence is `model defaults < inventory role mapping < overrides`. The
-requirement default is `null`, meaning "use the family table" — Ubuntu gets
-`curl, gcc, make, acl` (`vars/Debian.yml`), RedHat gets `curl, gcc, make`
-(`vars/RedHat.yml`); an explicit tuple overrides both, an empty tuple skips the
-request. An empty `cargo_crates` is the Ansible `when: … is defined` gate — no
-request at all. Validation is fail-fast: `default_version` must be a non-empty
-string, and `extra="forbid"` plus `resolve_vars`' binding report a key that
-names no field — including upstream's `rustup_user`, which D3 drops (a
+Precedence is `model defaults < inventory role mapping < overrides`. Both
+package defaults are `null`, meaning "use the family table": Ubuntu gets
+`curl, gcc, make, acl` requirements (`vars/Debian.yml`) and the `rustup` deb,
+RedHat `curl, gcc, make` (`vars/RedHat.yml`) and the AppStream `rust`, `cargo`,
+`rustfmt`, `clippy` set (D2); an explicit tuple overrides the table for every
+host, an empty tuple skips the request. Because `dnf.packages` accepts
+`<name>=<version>` specs, `packages` is also how a RedHat host pins its compiler
+version (D7). An empty `cargo_crates` is the Ansible `when: … is defined` gate
+— no request at all. Validation is fail-fast: `default_version` must be a
+non-empty string, and `extra="forbid"` plus `resolve_vars`' binding report a
+key that names no field — including upstream's `rustup_user`, which D3 drops (a
 `rustup_user` mapping raises `RoleVarsError` rather than being silently
 ignored).
 
@@ -125,7 +132,7 @@ async def main() -> None:
     validate_inventory(inventory)
     vars_set = resolve_vars(RustupVars, "rustup", inventory)
     deploy = rustup(vars_set)                                       # plain factory
-    report, _hosts = await run_waves(inventory, deploy, dry=True)   # whole-wave preview
+    report, _hosts = await run_waves(inventory, deploy, dry=True)   # parks at the barrier
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)             # the real apply
     print(report.tree())
@@ -137,15 +144,16 @@ From the repository root:
 uv run python examples/roles/rustup.py
 ```
 
-The `dry=True` pass plans the *whole* wave rather than parking at a barrier:
-with no barriers in the body, every operation's idempotence read materializes
-against the dry host, so the preview names exactly which packages, toolchains
-or crates would change. Nothing is mutated.
+The `dry=True` pass previews wave 0 — both package requests' idempotence reads
+materialize, naming exactly which packages would change — and then **parks at
+the `FileExists` barrier** (`barrier: FileExists → unknown until run`), so the
+toolchain and crate reads are never issued against a host that might not have
+the binary yet. Nothing is mutated.
 
 **Run the program twice.** The second run must report no change: the packages
 are installed, the `RustupToolchains` read already answers "stable is the
-default", and the crates are in `cargo install --list`. That is the migration's
-idempotence claim, and the offline suite asserts it.
+default" (Ubuntu), and the crates are in `cargo install --list`. That is the
+migration's idempotence claim, and the offline suite asserts it.
 
 ## 6. What it does
 
@@ -155,9 +163,9 @@ there:
 
 | Wave | Item | Why |
 | --- | --- | --- |
-| 0 | `apt/dnf.packages` (requirements) → `apt/dnf.packages` (rustup) | the provisioning; each request's name dispatches per family (`dnf` on RedHat, `apt` on Ubuntu) under the same request name |
-| — | `fact(FileExists, /usr/bin/rustup)` | the D4 barrier: does the binary exist now that the package landed it? In a dry pass the run previews wave 0 and parks here |
-| 1 | `rustup.toolchains` (default) → `cargo.packages` (crates) | only emitted when the barrier answers true — their `RustupToolchains`/`CargoPackages` reads invoke the just-installed binaries |
+| 0 | `apt/dnf.packages` (requirements) → `apt/dnf.packages` (the family's Rust packages) | the provisioning; each request's name dispatches per family (`dnf` on RedHat, `apt` on Ubuntu) under the same request name |
+| — | `fact(FileExists, TOOLCHAIN_BINS[family])` | the D4 barrier: does the binary exist now that the packages landed it — `/usr/bin/rustup` on Ubuntu, `/usr/bin/cargo` on RedHat? In a dry pass the run previews wave 0 and parks here |
+| 1 | `rustup.toolchains` (default, Ubuntu only) → `cargo.packages` (crates) | only emitted when the barrier answers true — their `RustupToolchains`/`CargoPackages` reads invoke the just-installed binaries |
 
 There is **no checkpoint and no handler**: the role ships no `handlers/main.yml`
 and nothing reads an outcome. A host outside the `"Ubuntu"`/`"RedHat"` target
@@ -167,23 +175,47 @@ and no report lines at all.
 ## 7. Transcript
 
 From `tests/roles/test_rustup.py`, against the simulated Ubuntu (`ubuntu`) and
-CentOS (`web1`) targets plus an Alpine host the role never touches. Fresh host,
-first pass (every item genuinely absent, so everything changes):
+CentOS (`web1`) targets — one inventory, one `run_waves` pass each, captured with
+`report.tree()`. The dry pass previews wave 0 and parks at the barrier
+(`unknown until run`), so no toolchain or crate read is issued against a host
+that may not have the binary yet:
 
 ```text
 (root)
   wave 0
-    ubuntu: Install rustup system requirements [changed: will install acl, curl, gcc, make]
-        $ sudo apt-get install -y acl curl gcc make
-    ubuntu: Install rustup                     [changed: will install rustup]
-        $ sudo apt-get install -y rustup
+    ubuntu: Install Rust build requirements [changed: 4 package(s) to install]
+    web1: Install Rust build requirements [changed: 3 package(s) to install]
+    ubuntu: Install Rust packages    [changed: 1 package(s) to install]
+    web1: Install Rust packages    [changed: 4 package(s) to install]
+    barrier: FileExists → unknown until run
+    barrier: FileExists → unknown until run
+```
+
+The apply runs wave 0, reads the barrier as true (the packages landed the
+family's binary), then plans wave 1 — and here the per-family dispatch is
+visible: `web1` asks `dnf` for the AppStream set instead of the `rustup` deb
+(D2), and emits no `Set default toolchain` request at all (D7):
+
+```text
+(root)
   wave 0
+    ubuntu: Install Rust build requirements [changed: 4 package(s) to install]
+        $ sudo DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install curl gcc make acl
+    web1: Install Rust build requirements [changed: 3 package(s) to install]
+        $ sudo dnf install -y curl gcc make
+    ubuntu: Install Rust packages    [changed: 1 package(s) to install]
+        $ sudo DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install rustup
+    web1: Install Rust packages    [changed: 4 package(s) to install]
+        $ sudo dnf install -y rust cargo rustfmt clippy
+    barrier: FileExists → True
     barrier: FileExists → True
   wave 1
-    ubuntu: Set default toolchain              [changed: will install stable and set it default]
+    ubuntu: Set default toolchain    [changed: toolchain stable not installed, will install; default is unset, will set stable]
         $ rustup toolchain install stable
         $ rustup default stable
-    ubuntu: Install cargo crates               [changed: will install fd-find, ripgrep]
+    web1: Install cargo crates     [changed: 2 package(s) to install]
+        $ cargo install fd-find ripgrep
+    ubuntu: Install cargo crates     [changed: 2 package(s) to install]
         $ cargo install fd-find ripgrep
 ```
 
@@ -193,32 +225,35 @@ line reports a change:
 ```text
 (root)
   wave 0
-    ubuntu: Install rustup system requirements [no change: packages already installed]
-    ubuntu: Install rustup                     [no change: packages already installed]
-  wave 0
+    ubuntu: Install Rust build requirements [no change: all packages present]
+    web1: Install Rust build requirements [no change: all packages present]
+    ubuntu: Install Rust packages    [no change: all packages present]
+    web1: Install Rust packages    [no change: all packages present]
+    barrier: FileExists → True
     barrier: FileExists → True
   wave 1
-    ubuntu: Set default toolchain              [no change: stable is installed and default]
-    ubuntu: Install cargo crates               [no change: crates already installed]
+    ubuntu: Set default toolchain    [no change: toolchains stable already installed; default already stable]
+    web1: Install cargo crates     [no change: all packages present]
+    ubuntu: Install cargo crates     [no change: all packages present]
 ```
 
-The dry pass previews only wave 0 and parks at the barrier (`barrier: FileExists
-→ unknown until run`), so the toolchain/crate reads never run — the shape that
-makes the fresh-host live run safe. The Alpine host appears in neither tree: no
-record, no request line. The CentOS host shows the same two waves through `dnf`
-— the same request names, its own requirement table (no `acl`), the same
-converged rerun.
+The Alpine host (`db1` in the test inventory) appears in no tree: no record, no
+request line, because the family guard returns before the first `yield`. The
+RedHat wave is not only simulated — `sudo dnf install -y rust cargo rustfmt
+clippy` and the `cargo install` crate wave were run live against a CentOS Stream
+9 target, converging in two passes with the toolchain request absent.
 
 ## 8. Deliberate deviations from the Ansible role
 
 | # | Deviation | Why |
 | --- | --- | --- |
 | D1 | The `include_vars` family dispatch becomes per-family constants plus an `apt`/`dnf` choice under one request name; the guard's target set is exactly `Ubuntu`/`RedHat` | upstream ships `vars/Debian.yml` and `vars/RedHat.yml` and CI-tests those families only; Archlinux/Darwin have no reemote equivalent (the family vocabulary is RedHat/Ubuntu/Alpine, the transport is SSH to Linux) and Alpine is unsupported upstream, so parity excludes it |
-| D2 | The rustup binary is provisioned by the **system package**, not `curl https://sh.rustup.rs \| sh` | the home install lands `rustup`/`cargo` in `~/.cargo/bin`, off the non-login SSH exec PATH; an `op(env=…)` prefix reaches only the *sent* commands, not the operations' internal fact reads, so a home-installed rustup would fail every idempotence read with `CommandNotFoundError`. The distro package keeps both binaries on the PATH (the `examples/modules/rustup/provision_rustup.py` precedent). **RedHat caveat (verified live):** unlike Ubuntu's `universe`, base RHEL/CentOS repositories carry no `rustup` package — it lives in EPEL — so a RedHat target needs the EPEL repo enabled first (the [`repo_epel`](repo_epel.md) role); this role does not manage repositories and leaves that to the caller |
+| D2 | Rust is provisioned by the **system packages** — the `rustup` deb on Ubuntu, the AppStream `rust`, `cargo`, `rustfmt` and `clippy` RPMs on RedHat — not by `curl https://sh.rustup.rs \| sh` | the home install lands `rustup`/`cargo` in `~/.cargo/bin`, off the non-login SSH exec PATH; an `op(env=…)` prefix reaches only the *sent* commands, not the operations' internal fact reads, so a home-installed rustup would fail every idempotence read with `CommandNotFoundError`. The distro package keeps the binaries on the PATH (the `examples/modules/rustup/provision_rustup.py` precedent). **Why RedHat has no `rustup` to ask for (verified live on CentOS Stream 9):** no Enterprise Linux 9 repository ships a `rustup` RPM — `dnf repoquery --enablerepo='*' rustup` and `repoquery --whatprovides usr/bin/rustup` both answer nothing across baseos, appstream, CRB, EPEL, EPEL-next and Remi (with `epel-release` installed and `epel`/`epel-next` enabled), the canonical EPEL9 mirror carries neither the package nor a provider of the file, and `sudo dnf install -y rustup` fails with `Unable to find a match: rustup`. AppStream does ship the compiler quartet and it provides `/usr/bin/cargo`, which is what the crate wave needs, so that is the family table — and it needs no extra repository at all |
 | D3 | Everything runs as the **connecting user**; `rustup_user`/`become_user` is dropped (and rejected at resolution time) | reemote takes run-as identities from the inventory `privilege` section, never from a role variable; toolchains and crates install into the connecting user's `~/.rustup`/`~/.cargo` — where the role's own suffix defaults already pointed |
-| D4 | The default-toolchain and crate requests sit behind a `fact(FileExists, /usr/bin/rustup)` barrier the play did not have | reemote plans a whole wave before applying it, so those requests' internal `RustupToolchains`/`CargoPackages` reads (which invoke `rustup`/`cargo`) would run against a host where the binary is not yet installed; the barrier defers wave 1 until the package has landed it, and a dry pass parks here rather than probing a fresh host |
+| D4 | The default-toolchain and crate requests sit behind a `fact(FileExists, TOOLCHAIN_BINS[family])` barrier the play did not have — `/usr/bin/rustup` on Ubuntu, `/usr/bin/cargo` on RedHat | reemote plans a whole wave before applying it, so those requests' internal `RustupToolchains`/`CargoPackages` reads (which invoke `rustup`/`cargo`) would run against a host where the binary is not yet installed; the barrier defers wave 1 until the packages have landed it, and a dry pass parks here rather than probing a fresh host |
 | D5 | The requirement list keeps `curl`/`gcc`/`make` (+ `acl` on Debian-family) but the curl-install's own prerequisites are the package's dependency problem | the distro deb/rpm declares what it needs to run; what it does *not* declare is the compiler toolchain `cargo install` needs to build crates, so that part stays |
 | D6 | Every elevated request carries `sudo=True` explicitly; the rustup/cargo requests stay unprivileged | the role relies on play-level `become` for packages and `become_user` for the rest; reemote has neither, and the per-user-home model (D3) means the toolchain requests must *not* elevate |
+| D7 | The default-toolchain request is **Ubuntu-only**; `default_version` is not consulted on RedHat | upstream's `rustup_default_version` selects a rustup alias such as `stable`, and EL packaging has no equivalent mechanism — AppStream ships one compiler version at a time and installs no `rustup` binary, so `rustup.toolchains` would exit 127 there. A RedHat host pins its toolchain version through `packages` instead (`packages=("rust=1.98.1", "cargo=1.98.1")`; `dnf.packages` accepts `<name>=<version>` specs). The crate install runs on both families, since it needs only `cargo` |
 
 ## 9. Scoped out
 
@@ -234,8 +269,12 @@ converged rerun.
   defaults pointed — so the variables need no fields; a caller who wants
   another tree passes `rustup_home`/`cargo_home` straight to the operations in
   their own deploy.
-* **Installing rustup via `sh.rustup.rs`.** Replaced by the system package
+* **Installing rustup via `sh.rustup.rs`.** Replaced by the system packages
   (D2); a caller who wants the upstream install can yield their own `act(Shell)`
   request before the role's toolchain wave in a composing deploy.
+* **Rustup toolchain aliases on RedHat.** AppStream packages one compiler
+  version and no `rustup` binary, so there is no alias to select (D7): pin the
+  version through `packages`, or install `rustup` yourself and yield the
+  `rustup.toolchains` request in your own deploy.
 
 --->

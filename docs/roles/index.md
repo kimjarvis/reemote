@@ -93,7 +93,7 @@ and outputs.
 | [daemonize](daemonize.md) | daemonize — the `build-essential` toolchain, the release tarball extracted behind a `creates:` gate, and the `configure`/`make`/`make install` build gated on a `PATH` probe |
 | [go](go.md) | Go — the `go version` probe that gates everything, the checksum-pinned release tarball staged in `download_dest` and unpacked into `/usr/local`, and the one unconditional `/etc/profile.d` `$PATH` line |
 | [exim](exim.md) | Exim — the family's package and unit (`exim4` via apt, `exim` via dnf from EPEL), the Debian-only `dc_*` pair plus the optional `primary_hostname` line in that family's config file with their `0644` mode companion, the started and enabled unit, and one restart handler |
-| [rustup](rustup.md) | rustup — the build-toolchain requirement packages and the distro `rustup` package (apt or dnf by family), gated by a `FileExists` barrier ahead of the default toolchain (`rustup.toolchains`) and the `cargo install` crate list |
+| [rustup](rustup.md) | rustup — the build-toolchain requirement packages and the family's Rust packages through apt or dnf (the `rustup` deb on Ubuntu, the AppStream `rust`/`cargo`/`rustfmt`/`clippy` set on RedHat), gated by a `FileExists` barrier ahead of the `cargo install` crate list and, on Ubuntu only, the default toolchain |
 
 ### Vendor repositories and platforms
 
@@ -227,7 +227,7 @@ and outputs.
 | [exim](exim.md) | [`geerlingguy.exim`](https://github.com/geerlingguy/ansible-role-exim) | Ubuntu, RedHat | 2 fresh / 1 converged (Ubuntu); RedHat `1` on every pass, 2 with `primary_hostname` | none | no | 1 |
 | [backup](backup.md) | [`geerlingguy.backup`](https://github.com/geerlingguy/ansible-role-backup) | Ubuntu, RedHat | `1` on every pass, both families — no barrier at all | none | no | 1 |
 | [php_pgsql](php_pgsql.md) | [`geerlingguy.php-pgsql`](https://github.com/geerlingguy/ansible-role-php-pgsql) | Ubuntu, RedHat | 3 changed / 2 converged (both families — no repository wave to lose) | none | no | 1 |
-| [rustup](rustup.md) | [`hurricanehrndz.rustup`](https://github.com/hurricanehrndz/ansible-rustup) | Ubuntu, RedHat | 2 fresh / 2 converged (both families; `1` while the `rustup` binary is absent) | none | no | 1 |
+| [rustup](rustup.md) | [`hurricanehrndz.rustup`](https://github.com/hurricanehrndz/ansible-rustup) | Ubuntu, RedHat | 2 fresh / 2 converged (both families; `1` while the family's binary is absent) | none | no | 1 |
 
 ## Reading the columns
 
@@ -858,14 +858,19 @@ role: one barrier, one request wave, no checkpoint.
   shipped `php` role is Ubuntu-only while this one's RedHat half must run too.
 - **[rustup](rustup.md)** — the Rust toolchain: the family's build-prerequisite
   packages (`vars/Debian.yml`'s `curl`/`gcc`/`make`/`acl`, `vars/RedHat.yml`'s
-  without the `acl`) and the distro `rustup` package through `apt` or `dnf` under
-  one request name (the java/firewall precedent), then — behind a
-  `fact(FileExists, /usr/bin/rustup)` barrier — the default toolchain through
-  `rustup.toolchains` and the crate list through `cargo.packages`. The `ruby` D9
+  without the `acl`) and the family's Rust packages through `apt` or `dnf` under
+  one request name (the java/firewall precedent) — the `rustup` deb on Ubuntu,
+  the AppStream `rust`/`cargo`/`rustfmt`/`clippy` set on RedHat, because no
+  Enterprise Linux 9 repository ships a `rustup` RPM at all (D2, proven live with
+  `dnf repoquery --enablerepo='*'`). Then — behind a
+  `fact(FileExists, TOOLCHAIN_BINS[family])` barrier, `/usr/bin/rustup` on
+  Ubuntu and `/usr/bin/cargo` on RedHat — the crate list through
+  `cargo.packages`, and on Ubuntu only the default toolchain through
+  `rustup.toolchains` (D7). The `ruby` D9
   shape: the barrier is not a play read but a *dry-safety* gate, because the
   toolchain and crate operations read the Rust state by invoking the very
   binaries the package wave installs — so they ride a wave planned only once
-  `rustup` exists, and a dry pass parks at the barrier rather than probing a
+  that binary exists, and a dry pass parks at the barrier rather than probing a
   fresh host with a `rustup toolchain list` that would exit 127. `Ubuntu` and
   `RedHat` only, exactly upstream's vars files and CI matrix — Alpine has no
   upstream path at all, so parity excludes it — and the toolchains and crates

@@ -43,33 +43,38 @@ Installing and running
 ----------------------
 
 The role needs no extra: nothing is templated, and the Rust toolchain comes from
-the distribution's own ``rustup`` package. Run it with::
+the distribution's own packages -- the ``rustup`` deb on Ubuntu, the AppStream
+``rust``/``cargo``/``rustfmt``/``clippy`` set on RedHat, which has no ``rustup``
+RPM in any EL repository. Run it with::
 
     uv run python examples/roles/rustup.py
 
-The target needs egress to the distro mirrors (``apt``/``dnf`` install the
-``rustup`` package) and to ``static.rust-lang.org`` (``rustup toolchain install``
-fetches the toolchain) plus ``crates.io`` (``cargo install`` builds the crates);
-the ``gcc``/``make`` requirement packages are what the crate builds compile
-with. The connecting user must be able to ``sudo`` -- both package requests are
-elevated, while the rustup/cargo requests run unprivileged against the user's
-own ``~/.rustup``/``~/.cargo``.
+The target needs egress to the distro mirrors (``apt``/``dnf`` install the Rust
+packages) and to ``static.rust-lang.org`` (``rustup toolchain install`` fetches
+the toolchain, on Ubuntu only) plus ``crates.io`` (``cargo install`` builds the
+crates); the ``gcc``/``make`` requirement packages are what the crate builds
+compile with. The connecting user must be able to ``sudo`` -- both package
+requests are elevated, while the rustup/cargo requests run unprivileged against
+the user's own ``~/.rustup``/``~/.cargo``.
 
 ``main`` drives the deploy twice: a ``dry=True`` preview first, then the real
 apply. The dry pass previews wave 0 (the two package installs) and parks at the
 ``FileExists`` barrier -- it reads no Rust state, so on a host that does not yet
-have ``rustup`` the toolchain and crate requests are never materialized and no
+have the toolchain binary the following requests are never materialized and no
 probe exits 127. The real apply runs wave 0, reads the barrier (now true, the
 package having installed the binary), then wave 1. A converged rerun is the
 honest preview: run the whole program a second time and the apply reports no
 change -- the packages are installed, the default toolchain already answers the
-``RustupToolchains`` read, and the crates are in ``cargo install --list``.
+``RustupToolchains`` read (Ubuntu) and the crates are in ``cargo install --list``.
 
 Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` target families -- the role's
 parity set; Alpine is unsupported upstream -- emit nothing at all: the guard is
 the body's opening ``if``, so such a host returns before its first ``yield`` and
-appears in no wave. The RedHat target runs the same requests with ``dnf`` where
-Ubuntu runs ``apt``, under the same request names.
+appears in no wave. Both families run the same requests through ``dnf`` or
+``apt`` under the same names, with two per-family differences: RedHat installs
+the AppStream compiler set because no EL repository ships a ``rustup`` RPM, and
+it therefore emits no toolchain request -- its ``default_version`` is not
+consulted, and a RedHat host pins its compiler through ``packages`` instead.
 """
 
 import asyncio
@@ -102,21 +107,21 @@ async def main() -> None:
         # raises here, not mid-run.
         vars_set = resolve_vars(RustupVars, "rustup", inventory)
 
-        # The role's whole task list: one per-host generator, four requests,
-        # no barriers. A plain (non-async) factory, so it is called, not
-        # awaited.
+        # The role's whole task list: one per-host generator, four requests at
+        # most and one FileExists barrier. A plain (non-async) factory, so it is
+        # called, not awaited.
         deploy = rustup(vars_set)
 
         # Dry preview: wave 0 planned, then parked at the FileExists barrier --
-        # the toolchain/crate requests are never materialized, so a host without
-        # rustup is never probed. run_waves owns the hosts and closes them.
+        # the wave-1 requests are never materialized, so a host without the
+        # toolchain binary is never probed. run_waves owns hosts and closes them.
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview, parked at the barrier) ==")
         print(report.tree())
 
-        # Real run: wave 0 (requirement packages, the rustup package), the
-        # FileExists barrier, then wave 1 (the default toolchain, the cargo
-        # crates) -- planned only once the binary the install landed exists.
+        # Real run: wave 0 (the build requirements, the family's Rust packages),
+        # the FileExists barrier, then wave 1 (the default toolchain on Ubuntu,
+        # the cargo crates) -- planned only once the binary landed exists.
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
@@ -142,7 +147,7 @@ async def main() -> None:
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # Every host-level failure is a typed error naming the host and the
         # failing command -- a missing sudo for the package requests, or a
-        # CommandNotFoundError if the rustup binary is not on the exec PATH.
+        # CommandNotFoundError if a toolchain binary is not on the exec PATH.
         # Print that, no traceback, and exit non-zero so the failure stays
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
