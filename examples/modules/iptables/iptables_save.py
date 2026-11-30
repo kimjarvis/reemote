@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: persist the live iptables rules to disk on every inventory host.
+"""Example: persist the live iptables rules to disk on real Ubuntu and RedHat hosts.
 
 This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport**
@@ -13,8 +13,8 @@ two-phase execution model end to end over a **real SSH transport**
    an ``InventoryError`` naming the offending entry, *before* any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
-   objects. Every request is elevated (``sudo`` on the Ubuntu/RedHat
-   hosts, ``doas`` on the sudo-less Alpine one): writing under
+   objects. Every request is elevated (``sudo`` -- both target families ship
+   it) and carries the ``is_iptables_host`` ``when`` guard: writing under
    ``/etc`` needs root, and the descriptor wraps the redirect in
    ``sh -c`` so the elevation covers the write (a bare
    ``sudo iptables-save > /etc/...`` would open the redirect as the
@@ -42,27 +42,24 @@ The deploy yields the same save request twice: in the prepare phase
 second request's fresh per-step fact cache sees the first write and
 reports the rules already match the file.
 
-The ``iptables``/``ipset`` binaries are not present on every demo host --
-the Alpine host ships neither, the Ubuntu host lacks ``ipset`` -- so
-``main`` first awaits ``provision_iptables`` from the sibling
-``provision_iptables.py``, which installs the two packages through the
-family's own manager (``apt``/``dnf``/``apk``) and escalator idempotently,
-before the deploy runs. ``iptables.save`` redirects into the snapshot but
-does not create a missing parent directory, so the deploy picks the path
-per family -- ``/etc/sysconfig/iptables`` on RedHat (whose parent ships
-with the distro), ``/etc/iptables/rules.v4`` on Ubuntu and Alpine -- and
-precedes each save with an idempotent ``files.directory`` op that creates
-that snapshot directory when the family does not already carry it.
+The ``iptables``/``ipset`` binaries are not present on every target host --
+the Ubuntu host lacks ``ipset`` -- so ``main`` first awaits
+``provision_iptables`` from the sibling ``provision_iptables.py``, which
+installs the two packages through the family's own manager (``apt``/``dnf``)
+under ``sudo``, idempotently, before the deploy runs. ``iptables.save``
+redirects into the snapshot but does not create a missing parent
+directory, so the deploy picks the path per family --
+``/etc/sysconfig/iptables`` on RedHat (whose parent ships with the distro),
+``/etc/iptables/rules.v4`` on Ubuntu -- and precedes each save with an
+idempotent ``files.directory`` op that creates that snapshot directory when
+the family does not already carry it.
 
-No request carries a ``when`` guard: the deploy runs on every host in the
-inventory -- the Alpine host, both RedHat hosts and the Ubuntu one -- so
-plan and log show a line per host instead of a ``[skipped: when guard
-...]`` one. Elevation is picked per family in the deploy body from the
-host's static ``family`` (``is_alpine``): the Alpine demo host has no
-``sudo`` binary at all, so its commands ride the driver's passwordless
-``doas -n`` while the Ubuntu and RedHat hosts elevate through ``sudo`` --
-the same split the ``gem`` examples use. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to
+Every request carries the same ``when`` guard, ``is_iptables_host``: the
+deploy runs on the Ubuntu and RedHat hosts, while the Alpine host has no
+netfilter and reports a ``[skipped: when guard is_iptables_host]`` line
+per request instead -- its plan and log rows stay in lockstep with the
+elevated ``sudo`` the Ubuntu and RedHat hosts use. The inventory is read
+from ``inventory.json`` in the current working directory; edit it there to
 target your machines.
 
 Run it with::
@@ -101,18 +98,17 @@ if str(_HERE) not in sys.path:
 from provision_iptables import provision_iptables
 
 
-def is_alpine(host: Host) -> bool:
-    """Whether the host escalates with ``doas`` rather than ``sudo``.
+def is_iptables_host(host: Host) -> bool:
+    """``when`` guard: the host is in the ``"Ubuntu"`` or ``"RedHat"`` family.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, so both deploy phases
-    reach the same decision and the determinism guard holds. It is *not* a
-    ``when`` guard -- no request is skipped on any host -- but the escalator
-    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
-    elevated iptables commands need the driver's passwordless ``doas -n``,
-    while the Ubuntu and RedHat hosts elevate through ``sudo``.
+    key of the inventory entry), never a mutable fact, and stays a stable
+    module-level function -- the two rules every ``when`` predicate follows
+    so both deploy phases reach the same eligibility decision. The iptables
+    module drives the netfilter ``iptables``/``ipset`` clients; the
+    ``"Alpine"`` family has no netfilter and is skipped on purpose.
     """
-    return host.family == "Alpine"
+    return host.family in ("Ubuntu", "RedHat")
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -123,12 +119,11 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     request sequence stays identical across the two phases -- a branch on
     a fact would raise DeterminismError.
 
-    The write lands under ``/etc``, so every request is elevated -- with
-    ``doas`` on Alpine and ``sudo`` on the other two families, read from
-    the host's static ``family`` above -- and the sh -c-wrapped redirect
-    rides under root.
+    The write lands under ``/etc``, so every request is flagged
+    ``sudo=True`` -- and the sh -c-wrapped redirect rides under root --
+    while ``when=is_iptables_host`` keeps the whole deploy off the Alpine
+    host, whose kernel has no netfilter.
     """
-    doas = is_alpine(host)
     if host.family == "RedHat":
         path = "/etc/sysconfig/iptables"
         parent = "/etc/sysconfig"
@@ -139,22 +134,22 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         files.directory,
         name="Ensure the snapshot directory exists",
         path=parent,
-        sudo=not doas,
-        doas=doas,
+        sudo=True,
+        when=is_iptables_host,
     )
     yield op(
         iptables.save,
         name="Persist the live iptables rules",
         path=path,
-        sudo=not doas,
-        doas=doas,
+        sudo=True,
+        when=is_iptables_host,
     )
     yield op(
         iptables.save,
         name="Persist the live iptables rules (again)",
         path=path,
-        sudo=not doas,
-        doas=doas,
+        sudo=True,
+        when=is_iptables_host,
     )
 
 
@@ -165,10 +160,10 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install iptables/ipset on every host of the three families before
-        # the deploy below reads or mutates firewall state, so the example
-        # runs even on a host that never shipped the tools (see
-        # provision_iptables.py).
+        # Install iptables/ipset on the Ubuntu and RedHat hosts before the
+        # deploy below reads or mutates firewall state, so the example
+        # runs even on a host that never shipped the tools (the helper
+        # contacts no Alpine host; see provision_iptables.py).
         print("\n== Provisioning iptables (provision_iptables.py) ==")
         await provision_iptables(inventory)
 

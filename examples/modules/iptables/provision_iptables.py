@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision iptables (and ipset) on the demo hosts before the examples run.
+"""Provision iptables (and ipset) on the Ubuntu and RedHat demo hosts.
 
 This is a *usage* example, not part of the library. It is the shared
 prerequisite step for every script in ``examples/modules/iptables/``: the
@@ -9,34 +9,32 @@ reemote ``iptables`` module drives the ``iptables``/``iptables-save``/
 ``iptables-restore``/``ipset`` clients and deliberately does not install them
 (the baseline's ``requires_command`` gating is dropped, so a missing binary
 surfaces as ``CommandNotFoundError`` rather than a silently empty fact), and
-not every demo host ships them -- the Alpine host has neither ``iptables`` nor
-``ipset``, and the Ubuntu host lacks ``ipset``. Every fact read and every
-command the examples send would therefore fail before doing anything on those
-hosts, so this module installs the tooling first -- on every host family the
-shared inventory holds, because all the examples now run on all three.
+not every target host ships them -- the Ubuntu host lacks ``ipset``. Every
+fact read and every command the examples send would therefore fail before
+doing anything on that host, so this module installs the tooling first -- on
+every host family the examples run against, the ``"Ubuntu"`` and ``"RedHat"``
+families. The ``"Alpine"`` family has no netfilter, so no example runs there
+and this helper contacts no Alpine host at all.
 
 Provisioning is the reemote equivalent of one shell command per family::
 
     sudo apt-get install -y iptables ipset    # Ubuntu
     sudo dnf -y install iptables ipset        # RedHat
-    doas apk add iptables ipset               # Alpine
 
 Each is a real operation: the deploy yields its family's ``*.packages`` request
 (the two package names above, elevated), driven by ``run`` over the default
 ``Host.from_inventory`` factory, so it installs over the real SSH transport and
 is idempotent on that manager's installed-packages fact -- a host that already
 has both packages plans no change and sends nothing. The package names are the
-same on all three families; only the manager and the escalator differ.
+same on both families; only the package manager differs below.
 
-The three deploys carry no ``when`` guard: the family is selected *before* the
-deploy runs, because each needs its own package manager and its own escalator.
-``provision_iptables`` groups the inventory by ``family`` and drives only the
-matching deploy, so a host is contacted exactly once and by the manager that
-exists on it. Elevation differs the same way: ``apt``/``dnf`` write state that
-``sudo`` reaches, while the Alpine host has no ``sudo`` installed at all --
-``sudo apk add`` would die with ``sh: sudo: not found`` before reaching
-``apk`` -- so its request is flagged ``doas=True`` and the driver runs
-passwordless ``doas -n``.
+The two deploys carry no ``when`` guard: the family is selected *before* the
+deploy runs, because each needs its own package manager. ``provision_iptables``
+groups the inventory by ``family`` and drives only the matching deploy, so a
+host is contacted exactly once and by the manager that exists on it, and an
+entry of any other family -- an Alpine one -- is left alone entirely. Both
+families elevate with ``sudo``, which writes the package manager's root-owned
+state database.
 
 The module is importable (``from provision_iptables import provision_iptables``)
 and also runnable on its own to provision the hosts without running an example::
@@ -64,7 +62,6 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
-    apk,
     apt,
     dnf,
     op,
@@ -74,9 +71,9 @@ from reemote import (
 
 # The packages every iptables example needs: the ``iptables``/``ip6tables``
 # binaries (and their ``-save``/``-restore`` wrappers) plus ``ipset`` for the
-# set operation and the ``match_set`` rule. One name on all three families;
-# only the manager and the escalator differ below. A module-level tuple, so the
-# request kwargs stay hashable and identical in the prepare and apply phases.
+# set operation and the ``match_set`` rule. One name on both families; only the
+# package manager differs below. A module-level tuple, so the request kwargs
+# stay hashable and identical in the prepare and apply phases.
 IPTABLES_PACKAGES = ("iptables", "ipset")
 
 
@@ -111,33 +108,16 @@ def install_iptables_dnf(host: Host) -> Generator[OperationRequest]:
     )
 
 
-def install_iptables_apk(host: Host) -> Generator[OperationRequest]:
-    """Install ``iptables`` and ``ipset`` with ``apk.packages``.
-
-    Alpine's half asks for the same two apk names; ``apk.packages`` is
-    idempotent on ``ApkInstalledPackages``. The request is flagged ``doas=True``
-    rather than ``sudo=True``: the Alpine host has no ``sudo``, and the driver
-    runs the passwordless ``doas -n apk add`` its ``/etc/doas.conf`` allows.
-    """
-    yield op(
-        apk.packages,
-        name="Install iptables and ipset",
-        packages=IPTABLES_PACKAGES,
-        doas=True,
-    )
-
-
-# Each inventory family's provisioning deploy -- its package manager and its
-# escalator, frozen into one request each.
+# Each inventory family's provisioning deploy -- its package manager, elevated
+# with sudo, frozen into one request each.
 PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
     "Ubuntu": install_iptables_apt,
     "RedHat": install_iptables_dnf,
-    "Alpine": install_iptables_apk,
 }
 
 
 async def provision_iptables(inventory: list[dict[str, Any]]) -> None:
-    """Install iptables and ipset on every host of the three supported families.
+    """Install iptables and ipset on every Ubuntu and RedHat host.
 
     The shared prerequisite every iptables example awaits before its own logic.
     One ``run`` per family, driven by that family's deploy from
@@ -182,8 +162,8 @@ async def main() -> None:
         print(f"== Provisioning iptables on the {family} hosts: {', '.join(hosts)} ==")
     if not provisioned:
         print(
-            "\n== No host in the 'Ubuntu', 'RedHat' or 'Alpine' family; "
-            "nothing to provision =="
+            "\n== No host in the 'Ubuntu' or 'RedHat' family; nothing to "
+            "provision =="
         )
         return
 
