@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``flatpak.FlatpakPackage`` fact for one package on real Ubuntu servers.
+"""Example: gather the ``flatpak.FlatpakPackage`` fact for one package on real Ubuntu and RedHat servers.
 
 This is a *usage* example, not part of the library. Like
 ``examples/modules/snap/snap_snap_package.py``, it reads a single **fact** directly over
@@ -19,14 +19,15 @@ the current working directory:
    connection from its ``connection`` data when a fact is gathered.
 3. Guard the gather with a ``when`` predicate, the same style as the deploy
    meta-parameter (see ``examples/demonstrations/
-   composed_when_guard.py``): ``is_ubuntu`` reads only **static** inventory
-   data -- ``host.family`` -- and the fact is gathered on the hosts that pass
-   it. ``gather_fact`` itself takes no ``when`` parameter, so the predicate
-   filters the host list before the fan-out -- the direct equivalent of a
-   driver-side skip. The shared ``inventory.json`` holds one host in the
-   ``"Ubuntu"`` family alongside hosts in other families, so the run prints its
-   Ubuntu result plus a ``== Skipped (when guard is_ubuntu): ... ==`` line
-   naming every other one.
+   composed_when_guard.py``): ``is_ubuntu_or_redhat`` reads only **static**
+   inventory data -- ``host.family`` -- and the fact is gathered on the hosts
+   that pass it. ``gather_fact`` itself takes no ``when`` parameter, so the
+   predicate filters the host list before the fan-out -- the direct equivalent
+   of a driver-side skip. The shared ``inventory.json`` holds one host in the
+   ``"Ubuntu"`` family and two in the ``"RedHat"`` family alongside one in
+   ``"Alpine"``, so the run prints its three flatpak results plus a
+   ``== Skipped (when guard is_ubuntu_or_redhat): ... ==`` line naming the
+   Alpine host.
 4. Gather ``FlatpakPackage`` for the package ``org.videolan.VLC`` on the
    guarded hosts at once with the driver's ``gather_fact`` helper -- it fans
    the fact's ``process`` coroutine out across the inventory with
@@ -52,19 +53,21 @@ carries all three fields.
 
 The inventory is read from ``inventory.json`` in the current working directory (edit it
 there to target your machines, and point ``PACKAGE`` at the flatpak application ID you
-want to inspect); hosts outside the ``"Ubuntu"`` family are skipped by the ``when``
-guard.
+want to inspect); hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families -- the
+``"Alpine"`` one -- are skipped by the ``when`` guard.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
 by ``asyncio.run``.
 
-flatpak is *not* set up out of the box on Ubuntu -- Ubuntu ships snap, not
-flatpak -- so this example provisions the tool itself before gathering:
-``main`` first awaits ``provision_flatpak`` from the sibling ``install.py``,
-which installs the ``flatpak`` package with ``apt.packages`` and adds the
-``flathub`` remote. The fact therefore reads on a host where flatpak was never
-installed. Provisioning installs only the tool and the remote, not any
+flatpak is *not* set up out of the box on either demo family -- Ubuntu ships
+snap, not flatpak, and the Enterprise Linux image ships neither -- so this example
+provisions the tool itself before gathering: ``main`` first awaits
+``provision_flatpak`` from the sibling ``install.py``, which installs the
+``flatpak`` package with ``apt.packages`` on Ubuntu and ``dnf.packages`` on the
+RedHat hosts and adds the ``flathub`` remote. The fact therefore reads on a
+host where flatpak was never installed. Provisioning installs only the tool and
+the remote, not any
 application, so the ``org.videolan.VLC`` ID this example inspects still reads
 as ``None`` unless it was installed beforehand -- run ``flatpak_packages.py``
 (which installs and then removes VLC) to see a present package's metadata.
@@ -104,17 +107,19 @@ PACKAGE = "org.videolan.VLC"
 
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
+def is_ubuntu_or_redhat(host: Host) -> bool:
+    """``when`` guard: the host belongs to the ``"Ubuntu"`` or ``"RedHat"`` family.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision. The Ubuntu demo
-    host is the one ``install.py`` provisions with flatpak before this gather
-    (see the module docstring), so the gather is guarded to that family.
+    so both deploy phases reach the same eligibility decision. The Ubuntu and
+    RedHat demo hosts are the ones ``install.py`` provisions with flatpak before
+    this gather (see the module docstring), so the gather is guarded to those
+    two families; the ``flatpak info`` command would fail on the Alpine host
+    outside them, so it is filtered out instead.
     """
-    return host.family == "Ubuntu"
+    return host.family in ("Ubuntu", "RedHat")
 
 
 async def main() -> None:
@@ -125,8 +130,8 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Provision flatpak + the flathub remote on the Ubuntu hosts before
-        # the fact is gathered, so the example reads even on a host where
+        # Provision flatpak + the flathub remote on the Ubuntu and RedHat hosts
+        # before the fact is gathered, so the example reads even on a host where
         # flatpak was never installed (see install.py).
         print("\n== Provisioning flatpak (install.py) ==")
         await provision_flatpak(inventory)
@@ -139,10 +144,14 @@ async def main() -> None:
         # predicate is the equivalent of the driver skipping a guarded
         # request on ineligible hosts -- the skipped hosts are never
         # connected, exactly as a skipped request is never materialized.
-        hosts = [host for host in all_hosts if is_ubuntu(host)]
+        hosts = [host for host in all_hosts if is_ubuntu_or_redhat(host)]
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
-            print("\n== Skipped (when guard is_ubuntu): " + ", ".join(skipped) + " ==")
+            print(
+                "\n== Skipped (when guard is_ubuntu_or_redhat): "
+                + ", ".join(skipped)
+                + " =="
+            )
         # Gather the fact across the guarded hosts concurrently: gather_fact
         # fans FlatpakPackage.process out with asyncio.gather, forwarding
         # PACKAGE as the fact's argument, and returns a host-name-keyed

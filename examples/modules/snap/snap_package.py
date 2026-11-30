@@ -50,26 +50,35 @@ because the fresh per-step fact cache now sees the snap the first step
 installed.
 
 Installing a snap writes system state, so the requests are flagged
-``sudo=True`` and the driver elevates their commands (Ubuntu -- the snap
-fleet -- carries passwordless ``sudo`` by default).
+``sudo=True`` and the driver elevates their commands (both demo families this
+example runs on carry passwordless ``sudo`` -- Ubuntu by default, the
+Enterprise Linux hosts the same way).
 
-Every request also carries ``when=is_ubuntu``, the declarative eligibility guard (see
-``examples/demonstrations/composition/composed_when_guard.py``). Two rules make it
-deterministic: the predicate reads only **static** inventory data -- ``host.family``,
-set by the ``"family"`` key of the inventory entry -- never a mutable fact, and it is a
-stable module-level function, so the prepare and apply phases reach the same skip
-decision. ``when`` is a meta-parameter like ``sudo``: captured on the request, never
-forwarded to the operation, and skipped by the *driver*, so every host keeps the
-identical two-request schedule (no ``if`` in the deploy body) and each request still
-consumes its lockstep slot. On a host the guard rejects, the plan and the run log render
-the step as ``[skipped: when guard is_ubuntu]`` and none of its commands -- nor the
-``SnapPackage`` fact behind it -- is materialized at all, which is exactly why a snap
-operation must be guarded rather than run blind on a host without ``snap``. The shared
-``inventory.json`` in the current working directory holds one host in the ``"Ubuntu"``
-family alongside hosts in other families, so the run installs on the Ubuntu host and
-visibly skips every other one.
+Every request also carries ``when=is_ubuntu_or_redhat``, the declarative eligibility
+guard (see ``examples/demonstrations/composition/composed_when_guard.py``). Two rules
+make it deterministic: the predicate reads only **static** inventory data --
+``host.family``, set by the ``"family"`` key of the inventory entry -- never a mutable
+fact, and it is a stable module-level function, so the prepare and apply phases reach
+the same skip decision. ``when`` is a meta-parameter like ``sudo``: captured on the
+request, never forwarded to the operation, and skipped by the *driver*, so every host
+keeps the identical two-request schedule (no ``if`` in the deploy body) and each
+request still consumes its lockstep slot. On a host the guard rejects, the plan and
+the run log render the step as ``[skipped: when guard is_ubuntu_or_redhat]`` and none
+of its commands -- nor the ``SnapPackage`` fact behind it -- is materialized at all,
+which is exactly why a snap operation must be guarded rather than run blind on a host
+without ``snap``. The shared ``inventory.json`` in the current working directory holds
+one host in the ``"Ubuntu"`` family and two in the ``"RedHat"`` family alongside one
+in ``"Alpine"``, so the run installs on those three and visibly skips the Alpine one.
 
-Because installing a snap mutates shared system state on the demo host, this
+Enterprise Linux ships no snap client, so the example provisions it itself before
+deploying: ``main`` first awaits ``provision_snap`` from the sibling
+``provision_snap.py``, which installs the EPEL ``snapd`` RPM with ``dnf.packages`` and
+then enables ``snapd.service``/``snapd.socket`` and links ``/snap`` -- the two things
+that RPM leaves to the operator. The Ubuntu half is absent from the helper because
+Ubuntu ships snapd in its base image, and the Alpine family is skipped by the guard
+above, so no host is contacted by a step it does not need.
+
+Because installing a snap mutates shared system state on the demo hosts, this
 script is shipped verified (compile-checked and exercised end to end against
 ``SimulatedHost`` in the pytest suite), not by being run against that shared
 inventory.
@@ -100,6 +109,14 @@ from reemote import (
     validate_inventory,
 )
 
+# The snap provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_snap`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_snap import provision_snap
+
 # The snaps to ensure, as a tuple -- OperationRequest kwargs must stay
 # hashable. Shared by both requests below so they carry identical operation
 # kwargs (only the log ``name`` differs).
@@ -107,18 +124,19 @@ BASELINE_SNAPS = ("vlc",)
 
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
+def is_ubuntu_or_redhat(host: Host) -> bool:
+    """``when`` guard: the host belongs to the ``"Ubuntu"`` or ``"RedHat"`` family.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
     so both deploy phases reach the same eligibility decision and the
-    determinism guard holds. snap is the reason for the guard: on a
-    non-Ubuntu host every request below would fail on a missing ``snap``
-    binary, so the driver skips them all instead.
+    determinism guard holds. snap is what the guard is for: Ubuntu ships the
+    client and ``provision_snap.py`` installs it on the RedHat hosts, while on
+    the Alpine host outside both families every request below would fail on a
+    missing ``snap`` binary, so the driver skips them all instead.
     """
-    return host.family == "Ubuntu"
+    return host.family in ("Ubuntu", "RedHat")
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -127,7 +145,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError),
     and identical on every host: eligibility is expressed with the
-    ``when=is_ubuntu`` guard each request carries, not with an ``if``.
+    ``when=is_ubuntu_or_redhat`` guard each request carries, not with an
+    ``if``.
     The first request installs whatever is missing; the second carries the
     same arguments and is a guaranteed no-op in the apply phase, because the
     first install is already visible through the fresh per-step fact cache.
@@ -140,14 +159,14 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Install baseline snaps",
         packages=BASELINE_SNAPS,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         snap.package,
         name="Re-install baseline snaps (no-op)",
         packages=BASELINE_SNAPS,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 
@@ -158,11 +177,17 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
+        # Install and start snapd on the RedHat hosts before anything below
+        # reads or installs a snap, so the example runs even on a host where
+        # the client was never installed (see provision_snap.py).
+        print("\n== Provisioning snap (provision_snap.py) ==")
+        await provision_snap(inventory)
+
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
         # that mutates a host is sent. A request the ``when`` guard rejects is
-        # planned as [skipped: when guard is_ubuntu] without materializing it,
-        # so its fact is not read on that host either.
+        # planned as [skipped: when guard is_ubuntu_or_redhat] without
+        # materializing it, so its fact is not read on that host either.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))

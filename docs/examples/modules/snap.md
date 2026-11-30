@@ -8,8 +8,21 @@ warning and the error-reporting contract every script follows.
 The read-only fact-gathering examples (`snap_snap_package.py` reading
 `SnapPackage` for one package over `gather_fact`, and `snap_snap_packages.py`
 reading `SnapPackages` for the whole installed name list, both guarded to the
-`Ubuntu` family) are not rendered here — they read single facts, and the facts
-themselves are documented on the [`snap` module page](../../modules/snap.md).
+`Ubuntu` and `RedHat` families) are not rendered here — they read single facts,
+and the facts themselves are documented on the
+[`snap` module page](../../modules/snap.md).
+
+The provisioning helper (`provision_snap.py`) is not rendered here either — it is
+the shared prerequisite step the scripts below await, not a per-fact or
+per-operation demonstration: the module deliberately drops the baseline's
+`requires_command` gating, so a bare `snap` fact read answers `None`/`[]` rather
+than raising. The helper dispatches per family from the inventory's `family`
+key, and carries only a `RedHat` entry — Ubuntu ships snapd in its base image,
+so there is nothing to install there — which installs the EPEL `snapd` RPM
+through `dnf.packages` and then fans one elevated `Shell` action across the
+RedHat hosts that enables `snapd.service` and `snapd.socket` and creates the
+`/snap` symlink Enterprise Linux leaves out. Hosts in the `Alpine` family are
+neither contacted nor provisioned.
 
 ## Installing snap packages
 
@@ -27,11 +40,13 @@ the fact. Because installing a snap writes system state, the requests ride
 under `sudo`, and the script yields the same install request twice — the second
 is a guaranteed no-op in the apply phase, because the first install is visible
 to it through the fresh per-step fact cache (in the prepare phase, where nothing
-is sent, both plan as changes). Every request carries `when=is_ubuntu`, so on
-the shared inventory's non-Ubuntu hosts the step renders
-`[skipped: when guard is_ubuntu]` and neither its commands nor the fact behind
-them run. As the operation mutates shared system state on the demo host, this
-example ships verified (compile-checked and exercised end to end against
+is sent, both plan as changes). Every request carries
+`when=is_ubuntu_or_redhat`, because those are the two families the snap client
+is available on — Ubuntu ships it and `provision_snap.py` installs it on the
+RedHat hosts — so on the shared inventory's Alpine host the step renders
+`[skipped: when guard is_ubuntu_or_redhat]` and neither its commands nor the fact
+behind them run. As the operation mutates shared system state on the demo hosts,
+this example ships verified (compile-checked and exercised end to end against
 `SimulatedHost` in the pytest suite), not by being run against that shared
 inventory.
 

@@ -44,4 +44,12 @@ existence is derived from `SnapPackage`'s None-on-absent answer rather than
 a separate `snap list` membership check, so one read serves both questions
 for the handful of names a request names.
 
+The examples under `examples/modules/snap/` provision the client themselves: each
+awaits `provision_snap` from the sibling `provision_snap.py`, which installs the
+EPEL `snapd` RPM with `dnf.packages` on the Enterprise Linux hosts and then
+enables `snapd.service`/`snapd.socket` and creates the `/snap` symlink — the two
+things that RPM leaves to the operator. Ubuntu ships snapd in its base image, so
+the helper has no Ubuntu entry, and hosts in the `"Alpine"` family are skipped by
+each request's `is_ubuntu_or_redhat` guard and never contacted by the helper.
+
 --->

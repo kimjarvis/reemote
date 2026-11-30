@@ -79,10 +79,16 @@ sub-directory. Pick a page from the navigation, or start from this table:
     [`apk` examples](examples/modules/apk.md) and the
     [`openrc` examples](examples/modules/openrc.md) guard on `is_alpine`
     instead (the single `alpine` host), the
-    [`apt` examples](examples/modules/apt.md) and the
-    [`flatpak` examples](examples/modules/flatpak.md) on `is_ubuntu` (the
-    single
-    `ubuntu` host), the `pip` examples carry no family guard at all (their
+    [`apt` examples](examples/modules/apt.md) on `is_ubuntu` (the single
+    `ubuntu` host), the
+    [`flatpak` examples](examples/modules/flatpak.md) and the
+    [`snap` examples](examples/modules/snap.md) on `is_ubuntu_or_redhat`
+    (Ubuntu and RedHat: the flatpak helper installs the family's own `flatpak`
+    package — the deb through `apt.packages`, the CentOS Stream 9 AppStream RPM
+    through `dnf.packages` — and adds the `flathub` remote on both, while the
+    snap helper installs and enables the EPEL `snapd` RPM on the RedHat hosts
+    because Ubuntu ships snapd, so the `alpine` host is skipped), the
+    `pip` examples carry no family guard at all (their
     provisioning helper installs the family's own `ensurepip` wheel package —
     `python3-venv`, `python3-pip-wheel` or `python3` — and creates the example
     venv on every host, so the deploy runs on all three families), the `npm`

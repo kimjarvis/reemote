@@ -54,19 +54,22 @@ org.videolan.VLC``).
 Installing and removing both write system state, so the requests are flagged
 ``sudo=True`` and the driver elevates their commands; the ``flatpak list``
 fact read is unprivileged. Like the other flatpak examples, every request
-carries ``when=is_ubuntu``: the Ubuntu demo host is the one provisioned with
-flatpak, and on a host outside that group the driver skips each request
-without materializing it -- neither the ``flatpak`` commands nor the
-``FlatpakPackages`` fact behind them runs -- so plan and log render
-``[skipped: when guard is_ubuntu]``. The shared ``inventory.json`` holds one
-host in the ``"Ubuntu"`` family alongside hosts in other families, so each run
-installs and removes on the Ubuntu host and skips every other one.
+carries ``when=is_ubuntu_or_redhat``: the Ubuntu and RedHat demo hosts are the
+ones ``install.py`` provisions with flatpak, and on a host outside those two
+families the driver skips each request without materializing it -- neither the
+``flatpak`` commands nor the ``FlatpakPackages`` fact behind them runs -- so
+plan and log render ``[skipped: when guard is_ubuntu_or_redhat]``. The shared
+``inventory.json`` holds one host in the ``"Ubuntu"`` family and two in the
+``"RedHat"`` family alongside one in ``"Alpine"``, so each run installs and
+removes on the three flatpak hosts and skips the Alpine one.
 
-flatpak is *not* set up out of the box on Ubuntu -- Ubuntu ships snap, not
-flatpak -- so this example provisions it itself before deploying: ``main``
-first awaits ``provision_flatpak`` from the sibling ``install.py``, which
-installs the ``flatpak`` package with ``apt.packages`` and adds the ``flathub``
-remote the install resolves ``org.videolan.VLC`` against. The example therefore
+flatpak is *not* set up out of the box on either demo family -- Ubuntu ships
+snap, not flatpak, and the Enterprise Linux image ships neither -- so this
+example provisions it itself before deploying: ``main`` first awaits
+``provision_flatpak`` from the sibling ``install.py``, which installs the
+``flatpak`` package with ``apt.packages`` on Ubuntu and ``dnf.packages`` on the
+RedHat hosts and adds the ``flathub`` remote the install resolves
+``org.videolan.VLC`` against. The example therefore
 runs even on a host where flatpak was never installed. Without that step the
 ``FlatpakPackages`` fact read would silently read as ``[]`` (its
 ``2>/dev/null || true`` guard swallows the missing command) and the elevated
@@ -118,20 +121,20 @@ REMOTE = "flathub"
 
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
+def is_ubuntu_or_redhat(host: Host) -> bool:
+    """``when`` guard: the host belongs to the ``"Ubuntu"`` or ``"RedHat"`` family.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
     so both deploy phases reach the same eligibility decision and the
-    determinism guard holds. The Ubuntu demo host is the one ``install.py``
-    provisions with flatpak before this example deploys (see the module
-    docstring), so the install/removal is guarded to that family; on a host
-    outside it every request below would fail before doing anything, so the
-    driver skips them all instead.
+    determinism guard holds. The Ubuntu and RedHat demo hosts are the ones
+    ``install.py`` provisions with flatpak before this example deploys (see the
+    module docstring), so the install/removal is guarded to those two families;
+    on the Alpine host outside them every request below would fail before doing
+    anything, so the driver skips them all instead.
     """
-    return host.family == "Ubuntu"
+    return host.family in ("Ubuntu", "RedHat")
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -139,10 +142,13 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
-    The first request installs whatever IDs the ``FlatpakPackages`` listing
-    does not carry yet; the second carries the same arguments and is a
-    no-op in the apply phase once the first install listed them. The third
-    removes the application again (``present=False``) and the fourth is its
+    Eligibility is expressed with the ``when=is_ubuntu_or_redhat`` guard each
+    request carries, not with an ``if``, so every host keeps the identical
+    four-request schedule. The first request installs whatever IDs the
+    ``FlatpakPackages`` listing does not carry yet; the second carries the same
+    arguments and is a no-op in the apply phase once the first install listed
+    them. The third removes the application again (``present=False``) and the
+    fourth is its
     no-op repeat, leaving the host's flatpak state as found so the
     shared-host example sweep is not polluted.
 
@@ -156,7 +162,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         packages=APPLICATIONS,
         remote=REMOTE,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         flatpak.packages,
@@ -164,7 +170,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         packages=APPLICATIONS,
         remote=REMOTE,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         flatpak.packages,
@@ -172,7 +178,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         packages=APPLICATIONS,
         present=False,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         flatpak.packages,
@@ -180,7 +186,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         packages=APPLICATIONS,
         present=False,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 
@@ -191,9 +197,9 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Provision flatpak + the flathub remote on the Ubuntu hosts before
-        # anything below reads or mutates flatpak state, so the example runs
-        # even on a host where flatpak was never installed (see install.py).
+        # Provision flatpak + the flathub remote on the Ubuntu and RedHat hosts
+        # before anything below reads or mutates flatpak state, so the example
+        # runs even on a host where flatpak was never installed (see install.py).
         print("\n== Provisioning flatpak (install.py) ==")
         await provision_flatpak(inventory)
 
@@ -201,8 +207,8 @@ async def main() -> None:
         # flatpak list read is read-only) so the plan reflects each host's
         # real pre-deployment state; no command that mutates a host is sent.
         # A request the ``when`` guard rejects is planned as
-        # [skipped: when guard is_ubuntu] without materializing it, so its
-        # fact is not read on that host either.
+        # [skipped: when guard is_ubuntu_or_redhat] without materializing it,
+        # so its fact is not read on that host either.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))

@@ -1,43 +1,57 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision flatpak on the Ubuntu demo hosts before the flatpak examples run.
+"""Provision flatpak on the Ubuntu and RedHat demo hosts before the flatpak examples run.
 
 This is a *usage* example, not part of the library. It is the shared
 prerequisite step for ``flatpak_packages.py`` and ``flatpak_flatpak_package.py``:
-flatpak is *not* set up out of the box on Ubuntu -- Ubuntu ships snap, not
-flatpak -- so both examples await ``provision_flatpak`` from this module before
-they read or mutate any flatpak state, and run even on a host where flatpak was
-never installed.
+flatpak is *not* set up out of the box on either demo family -- Ubuntu ships snap,
+not flatpak, and the Enterprise Linux image ships neither -- so both examples
+await ``provision_flatpak`` from this module before they read or mutate any
+flatpak state, and run even on a host where flatpak was never installed.
 
-Provisioning is the reemote equivalent of two shell commands::
+Provisioning is the reemote equivalent of three shell commands::
 
-    sudo apt-get install -y flatpak
+    sudo apt-get install -y flatpak        # Ubuntu
+    sudo dnf -y install flatpak            # RedHat
     sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 
-The first is a real operation: ``install_flatpak`` yields an ``apt.packages``
-request (``packages=("flatpak",)``, ``sudo=True``), driven by ``run`` over the
+The first two are one real operation per family: :data:`PROVISIONERS` maps each
+inventory family to a deploy that yields that family's ``*.packages`` request
+(``packages=FLATPAK_PACKAGES``, ``sudo=True``), driven by ``run`` over the
 default ``Host.from_inventory`` factory, so it installs over the real SSH
-transport and is idempotent on the ``AptPackages`` fact -- a host that already
-has flatpak plans no change. The rendered command is reemote's non-interactive
-``apt-get -y ... install flatpak``.
+transport and is idempotent on that manager's installed-packages fact -- a host
+that already has flatpak plans no change and sends nothing. The rendered command
+is reemote's non-interactive ``apt-get -y ... install flatpak`` on Ubuntu and
+``dnf -y install flatpak`` on Enterprise Linux, where the name resolves in
+CentOS Stream 9 AppStream (``flatpak 1.12.9``) with no extra repository -- the
+same distro package rather than a Flatpak-for-Enterprise-Linux add-on.
 
-The second has no operation counterpart -- reemote's ``flatpak`` module manages
+The third has no operation counterpart -- reemote's ``flatpak`` module manages
 applications, not remotes -- so it rides a ``Shell`` *action* through
 ``gather_action``. Actions act immediately and cannot run inside a deploy
 (prepare must never send, and the generator is re-invoked per phase), so
-``provision_flatpak`` awaits the ``apt.packages`` deploy to completion first and
-only then fans the ``remote-add`` command out. ``--if-not-exists`` makes the
+``provision_flatpak`` awaits every ``*.packages`` deploy barrier to completion
+first and only then fans the ``remote-add`` command out across both families at
+once. ``--if-not-exists`` makes the
 remote add idempotent too: a host that already carries ``flathub`` is left
-untouched. The action's exit status is data, so a non-zero result is raised as a
-``CommandError`` naming the host, while an unreachable host or a rejected sudo
-credential still raises ``HostConnectionError`` / ``PrivilegeError``.
+untouched. The command is family-invariant, which is why one fan-out covers the
+Ubuntu and RedHat hosts together. The action's exit status is data, so a
+non-zero result is raised as a ``CommandError`` naming the host, while an
+unreachable host or a rejected sudo credential still raises
+``HostConnectionError`` / ``PrivilegeError``.
 
-Both steps are scoped to the ``"Ubuntu"`` family: ``provision_flatpak``
-filters the inventory to that family before contacting anything, so the other
-demo hosts are never touched. ``install_flatpak`` also carries ``when=is_ubuntu``
--- the same static guard the sibling examples use -- so the deploy is safe to
-drive against a full inventory as well.
+Both families are selected *before* a deploy runs, so neither package deploy
+carries a ``when`` guard: ``provision_flatpak`` groups the inventory by
+``family`` and drives only the matching deploy, so a host is contacted exactly
+once and by the manager that exists on it. Elevation is the same on both --
+``apt``/``dnf`` write a root-owned package database that ``sudo`` reaches, and
+unlike the Alpine host both demo families ship it.
+
+The ``"Alpine"`` family is deliberately absent from :data:`PROVISIONERS`. The
+flatpak examples guard themselves to Ubuntu and RedHat, so an Alpine entry is
+never asked to run a ``flatpak`` command and needs no flatpak installed; the
+helper contacts no host of a family it does not know.
 
 The module is importable (``from install import provision_flatpak``) and also
 runnable on its own to provision the hosts without running an example::
@@ -48,7 +62,7 @@ runnable on its own to provision the hosts without running an example::
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -61,15 +75,17 @@ from reemote import (
     PrivilegeError,
     Shell,
     apt,
+    dnf,
     gather_action,
     op,
     run,
     validate_inventory,
 )
 
-# The package that provides the flatpak tool itself. A module-level tuple, so
-# the request kwargs stay hashable and identical in the prepare and apply
-# phases.
+# The package that provides the flatpak tool itself, under the same name on both
+# demo families (the Ubuntu deb and the Enterprise Linux RPM). A module-level
+# tuple, so the request kwargs stay hashable and identical in the prepare and
+# apply phases.
 FLATPAK_PACKAGES = ("flatpak",)
 
 # The remote the flatpak examples resolve their application IDs against, and
@@ -83,19 +99,8 @@ REMOTE_ADD_COMMAND = f"flatpak remote-add --if-not-exists {FLATHUB_REMOTE} {FLAT
 
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``), never a mutable fact,
-    and stays a stable module-level function -- the two rules every ``when``
-    predicate follows so both deploy phases reach the same eligibility
-    decision and the determinism guard holds.
-    """
-    return host.family == "Ubuntu"
-
-
-def install_flatpak(host: Host) -> Generator[OperationRequest]:
-    """Install the flatpak tool with ``apt.packages`` -- the first prerequisite.
+def install_flatpak_apt(host: Host) -> Generator[OperationRequest]:
+    """Install the flatpak tool with ``apt.packages`` -- the Ubuntu step.
 
     A branch-free deploy yielding one request, so the sequence is identical in
     the prepare and apply phases. ``apt.packages`` is idempotent on the
@@ -108,42 +113,74 @@ def install_flatpak(host: Host) -> Generator[OperationRequest]:
         name="Install flatpak",
         packages=FLATPAK_PACKAGES,
         sudo=True,
-        when=is_ubuntu,
     )
 
 
+def install_flatpak_dnf(host: Host) -> Generator[OperationRequest]:
+    """Install the flatpak tool with ``dnf.packages`` -- the RedHat step.
+
+    The Enterprise Linux half of the same step: the ``flatpak`` name resolves in
+    CentOS Stream 9 AppStream, so no repository request precedes it and the
+    deploy stays branch-free like its apt twin. ``dnf.packages`` is idempotent
+    on the installed-packages fact, so a host with flatpak plans no change, and
+    the transaction writes the root-owned rpm database, hence ``sudo=True``.
+    """
+    yield op(
+        dnf.packages,
+        name="Install flatpak",
+        packages=FLATPAK_PACKAGES,
+        sudo=True,
+    )
+
+
+# Each inventory family's provisioning deploy -- its package manager, the same
+# package name. ``"Alpine"`` has no entry: the flatpak examples skip that
+# family, so nothing is installed on it.
+PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+    "Ubuntu": install_flatpak_apt,
+    "RedHat": install_flatpak_dnf,
+}
+
+
 async def provision_flatpak(inventory: list[dict[str, Any]]) -> None:
-    """Provision flatpak + the flathub remote on the Ubuntu hosts, in order.
+    """Provision flatpak + the flathub remote on the Ubuntu and RedHat hosts.
 
     The shared prerequisite both flatpak examples await before their own logic.
-    Scoped to the ``"Ubuntu"`` family: the inventory is filtered first, so no
-    other demo host is materialized or contacted. Returns nothing and prints
-    nothing -- it is a pure helper; the caller (an example's ``main`` or this
-    module's) owns the output.
+    Scoped to :data:`PROVISIONERS`: the inventory is grouped by ``family``
+    first, so no host is contacted by a package manager it does not have and an
+    entry of an unknown family -- the Alpine host -- is left alone entirely.
+    Returns nothing and prints nothing -- it is a pure helper; the caller (an
+    example's ``main`` or this module's) owns the output.
 
     Two barriers, in order:
 
-    1. ``run`` drives ``install_flatpak`` (an ``apt.packages`` deploy) to
-       completion over the real SSH transport, closing its own hosts.
+    1. one ``run`` per family, driving that family's ``*.packages`` deploy from
+       :data:`PROVISIONERS` to completion over the real SSH transport and
+       closing the hosts it materializes;
     2. ``gather_action`` fans the ``Shell`` remote-add out across freshly built
-       hosts and closes them when it finishes. It runs only after the deploy
-       barrier, because an action cannot run inside a deploy.
+       hosts of both families and closes them when it finishes. It runs only
+       after the deploy barriers, because an action cannot run inside a deploy.
 
     A non-zero remote-add exit is raised as a ``CommandError`` naming the host
     (the action's exit status is otherwise data); an unreachable host or a
     rejected sudo credential raises ``HostConnectionError`` / ``PrivilegeError``
-    from either step. With no Ubuntu host in the inventory this is a no-op.
+    from either step. With no host of a known family in the inventory this is a
+    no-op.
     """
-    ubuntu = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
-    if not ubuntu:
+    targets = [entry for entry in inventory if entry.get("family") in PROVISIONERS]
+    if not targets:
         return
 
-    # 1. Install the tool. ``run`` owns and closes the hosts it materializes.
-    await run(ubuntu, install_flatpak)
+    # 1. Install the tool, one deploy per family. ``run`` owns and closes the
+    #    hosts it materializes.
+    for family, deploy in PROVISIONERS.items():
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if entries:
+            await run(entries, deploy)
 
-    # 2. Add the remote. ``gather_action`` re-connects (the deploy closed its
+    # 2. Add the remote. ``gather_action`` re-connects (the deploys closed their
     #    hosts) and closes them again when it finishes, so build fresh ones.
-    hosts = [Host.from_inventory(entry) for entry in ubuntu]
+    hosts = [Host.from_inventory(entry) for entry in targets]
     results = await gather_action(hosts, Shell, command=REMOTE_ADD_COMMAND, sudo=True)
     for name, result in results.items():
         if result["exit_status"] != 0:
@@ -171,12 +208,18 @@ async def main() -> None:
     print("== Inventory loaded from inventory.json ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    ubuntu = [entry["host"] for entry in inventory if entry.get("family") == "Ubuntu"]
-    if not ubuntu:
-        print("\n== No host in the 'Ubuntu' family; nothing to provision ==")
+    provisioned = False
+    for family in PROVISIONERS:
+        hosts = [entry["host"] for entry in inventory if entry.get("family") == family]
+        if not hosts:
+            continue
+        provisioned = True
+        print(f"== Provisioning flatpak on the {family} hosts: {', '.join(hosts)} ==")
+    if not provisioned:
+        print(
+            "\n== No host in the 'Ubuntu' or 'RedHat' family; nothing to provision =="
+        )
         return
-
-    print(f"\n== Provisioning flatpak on: {', '.join(ubuntu)} ==")
     try:
         await provision_flatpak(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:

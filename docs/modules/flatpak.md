@@ -48,4 +48,13 @@ no version to compare, so presence is a bare name-membership test. Installing
 and removing both write system state, so the request is flagged `sudo=True`;
 the fact read is unprivileged.
 
+The examples under `examples/modules/flatpak/` provision the tool themselves:
+each awaits `provision_flatpak` from the sibling `install.py`, which installs
+`flatpak` with the family's own package tool — the deb through `apt.packages` on
+Ubuntu, the AppStream RPM through `dnf.packages` on Enterprise Linux — and then
+fans out one elevated `flatpak remote-add --if-not-exists flathub …`, so the
+facts and the operation run on both families. Hosts in the `"Alpine"` family are
+skipped by each request's `is_ubuntu_or_redhat` guard and are never contacted by
+the helper.
+
 --->

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``snap.SnapPackages`` fact on real Ubuntu servers.
+"""Example: gather the ``snap.SnapPackages`` fact on real Ubuntu and RedHat servers.
 
 This is a *usage* example, not part of the library. Like
 ``examples/modules/apk/apk_apk_packages.py``, it reads a single **fact** directly over
@@ -19,14 +19,15 @@ the current working directory:
    connection from its ``connection`` data when a fact is gathered.
 3. Guard the gather with a ``when`` predicate, the same style as the deploy
    meta-parameter (see ``examples/demonstrations/
-   composed_when_guard.py``): ``is_ubuntu`` reads only **static** inventory
-   data -- ``host.family`` -- and the fact is gathered on the hosts that pass
-   it. ``gather_fact`` itself takes no ``when`` parameter, so the predicate
-   filters the host list before the fan-out -- the direct equivalent of a
-   driver-side skip. The shared ``inventory.json`` holds one host in the
-   ``"Ubuntu"`` family alongside hosts in other families, so the run prints its
-   Ubuntu result plus a ``== Skipped (when guard is_ubuntu): ... ==`` line
-   naming every other one.
+   composed_when_guard.py``): ``is_ubuntu_or_redhat`` reads only **static**
+   inventory data -- ``host.family`` -- and the fact is gathered on the hosts
+   that pass it. ``gather_fact`` itself takes no ``when`` parameter, so the
+   predicate filters the host list before the fan-out -- the direct equivalent
+   of a driver-side skip. The shared ``inventory.json`` holds one host in the
+   ``"Ubuntu"`` family and two in the ``"RedHat"`` family alongside one in
+   ``"Alpine"``, so the run prints its three listings plus a
+   ``== Skipped (when guard is_ubuntu_or_redhat): ... ==`` line
+   naming the Alpine host.
 4. Gather ``SnapPackages`` on the guarded hosts at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out
    across the inventory with ``asyncio.gather`` (this fact takes no
@@ -45,8 +46,17 @@ gating on ``snap`` is deliberately dropped for the same reason. Where
 cheap whole-fleet listing -- what to run ``snap.package`` against next.
 
 The inventory is read from ``inventory.json`` in the current working directory (edit it
-there to target your machines); hosts outside the ``"Ubuntu"`` family are skipped by
-the ``when`` guard.
+there to target your machines); hosts outside the ``"Ubuntu"`` and ``"RedHat"``
+families -- the ``"Alpine"`` one -- are skipped by the ``when`` guard.
+
+Enterprise Linux ships no snap client, so this example provisions it itself before
+gathering: ``main`` first awaits ``provision_snap`` from the sibling
+``provision_snap.py``, which installs the EPEL ``snapd`` RPM with ``dnf.packages`` and
+brings ``snapd.service``/``snapd.socket`` and the ``/snap`` symlink up -- the steps
+that RPM leaves to the operator. Ubuntu needs none of them, so the helper has no
+Ubuntu entry. Each host then lists its own fleet: the demo Ubuntu host carries the
+snaps installed there (``lxd``, ``mysql``, ``postgresql``, ...), the RedHat hosts
+whatever their ``snap list`` holds.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
@@ -72,17 +82,27 @@ from reemote import (
     validate_inventory,
 )
 
+# The snap provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_snap`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_snap import provision_snap
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
+
+def is_ubuntu_or_redhat(host: Host) -> bool:
+    """``when`` guard: the host belongs to the ``"Ubuntu"`` or ``"RedHat"`` family.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision. snap is
-    installed by default on Ubuntu, so the gather is guarded to that family.
+    so both deploy phases reach the same eligibility decision. snap is the
+    client the gather runs: Ubuntu ships it and ``provision_snap.py`` installs it
+    on the RedHat hosts, so the gather is guarded to those two families; the
+    Alpine host outside them has no snap package at all.
     """
-    return host.family == "Ubuntu"
+    return host.family in ("Ubuntu", "RedHat")
 
 
 async def main() -> None:
@@ -93,6 +113,12 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
+        # Install and start snapd on the RedHat hosts before the fact is
+        # gathered, so the listing reads even on a host where the client was
+        # never installed (see provision_snap.py).
+        print("\n== Provisioning snap (provision_snap.py) ==")
+        await provision_snap(inventory)
+
         # Materialize every inventory entry up front, then guard the gather
         # below -- a skipped host never reaches the fan-out at all.
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
@@ -101,10 +127,14 @@ async def main() -> None:
         # predicate is the equivalent of the driver skipping a guarded
         # request on ineligible hosts -- the skipped hosts are never
         # connected, exactly as a skipped request is never materialized.
-        hosts = [host for host in all_hosts if is_ubuntu(host)]
+        hosts = [host for host in all_hosts if is_ubuntu_or_redhat(host)]
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
-            print("\n== Skipped (when guard is_ubuntu): " + ", ".join(skipped) + " ==")
+            print(
+                "\n== Skipped (when guard is_ubuntu_or_redhat): "
+                + ", ".join(skipped)
+                + " =="
+            )
         # Gather the fact across the guarded hosts concurrently: gather_fact
         # fans SnapPackages.process out with asyncio.gather -- no argument to
         # forward, the fact lists whatever the host has installed -- and
