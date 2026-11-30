@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``lxd.LxdServerResources`` fact on real Ubuntu hosts.
+"""Example: gather the ``lxd.LxdServerResources`` fact on real Ubuntu and RedHat hosts.
 
 This is a *usage* example, not part of the library. It reads a single
 **fact** directly over the *real SSH transport* (asyncssh) instead of
@@ -15,13 +15,13 @@ driving the two-phase execution model:
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Guard the gather with a ``when`` predicate: ``is_ubuntu`` reads only
-   **static** inventory data -- ``host.family`` -- and the fact is gathered
-   on the hosts that pass it. ``gather_fact`` itself takes no ``when``
-   parameter, so the predicate filters the host list before the fan-out --
-   the direct equivalent of a driver-side skip. Hosts outside the
-   ``"Ubuntu"`` family are named on a
-   ``== Skipped (when guard is_ubuntu): ... ==`` line and never connected.
+3. Guard the gather with a ``when`` predicate: ``is_supported`` composes the
+   ``"Ubuntu"`` and ``"RedHat"`` single-family guards and reads only **static**
+   inventory data -- ``host.family`` -- so the fact is gathered on the hosts
+   that pass it. ``gather_fact`` itself takes no ``when`` parameter, so the
+   predicate filters the host list before the fan-out -- the direct equivalent
+   of a driver-side skip. Hosts outside those two families are named on a
+   ``== Skipped (when guard is_supported): ... ==`` line and never connected.
 4. Gather ``LxdServerResources`` on the guarded hosts at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out
    across the inventory with ``asyncio.gather`` and returns a
@@ -41,18 +41,19 @@ Every host's connection is closed with ``aclose`` once the facts are
 gathered. ``gather_fact`` and ``process`` are coroutines, so ``main`` is
 async and driven by ``asyncio.run``.
 
-LXD is *not* set up out of the box on Ubuntu -- it ships as a snap, not a
-default install -- so this example provisions it itself before gathering:
-``main`` first awaits ``provision_lxd`` from the sibling ``provision_lxd.py``,
-which installs the ``lxd`` snap with ``snap.package`` (pinned to the
-``6/stable`` channel) and runs ``lxd init --auto``. Both steps are
-idempotent -- the install on the ``SnapPackage`` fact, the init on the
-daemon's own already-configured checks -- so the fact reads even on a
-host where LXD was never installed, and a re-run leaves an initialized
-daemon untouched. The one prerequisite provisioning does not cover is
-socket access for the fact reads: they run unprivileged as the login
-user, who must be a member of the ``lxd`` group (the demo Ubuntu host
-already is).
+LXD is *not* set up out of the box on either family -- Ubuntu ships it as a
+snap rather than a default install, and Enterprise Linux carries no ``lxd``
+RPM at all, so the RedHat half needs the EPEL ``snapd`` package first -- so
+this example provisions it itself before gathering: ``main`` first awaits
+``provision_lxd`` from the sibling ``provision_lxd.py``, which installs the
+``lxd`` snap with ``snap.package`` (pinned to the ``6/stable`` channel) on
+both families and runs ``lxd init --auto``. Every step is idempotent -- the
+installs on their package facts, the snapd bring-up on its own guards, the
+init on the daemon's already-configured checks -- so the fact reads even on a
+host where LXD was never installed, and a re-run leaves an initialized daemon
+untouched. Socket access for the gather is covered too: provisioning adds the
+login user to the ``lxd`` group, and every run opens a fresh SSH session,
+which picks the new membership up.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
@@ -88,16 +89,38 @@ from provision_lxd import provision_lxd
 
 
 def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
+    """``when`` guard half: the host belongs to the ``"Ubuntu"`` OS family.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision. The Ubuntu
-    demo host is the one ``provision_lxd.py`` provisions with LXD before
-    this gather (see the module docstring), so the gather is guarded to that family.
+    so both deploy phases reach the same eligibility decision. One half of
+    :func:`is_supported`, the filter this gather actually applies.
     """
     return host.family == "Ubuntu"
+
+
+def is_redhat(host: Host) -> bool:
+    """``when`` guard half: the host belongs to the ``"RedHat"`` OS family.
+
+    The same static read of ``host.family``, and the other half of
+    :func:`is_supported`. LXD reaches Enterprise Linux through the EPEL
+    ``snapd`` package, which ``provision_lxd.py`` installs before this
+    gather runs.
+    """
+    return host.family == "RedHat"
+
+
+def is_supported(host: Host) -> bool:
+    """``when`` guard: the host runs LXD, i.e. is Ubuntu or RedHat.
+
+    Composes the two single-family guards, so it still reads only static
+    inventory data inside a stable module-level function. Both families are
+    the ones ``provision_lxd.py`` brings LXD up on before this gather runs
+    (see the module docstring); the Alpine demo host fails the guard and is
+    never connected.
+    """
+    return is_ubuntu(host) or is_redhat(host)
 
 
 async def main() -> None:
@@ -108,9 +131,10 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Provision LXD (the snap + ``lxd init --auto``) on the Ubuntu hosts
-        # before the fact is gathered, so the example reads even on a host
-        # where LXD was never installed (see provision_lxd.py).
+        # Provision LXD (the snap + ``lxd init --auto``, plus the EPEL snapd
+        # bring-up on RedHat) on the Ubuntu and RedHat hosts before the fact is
+        # gathered, so the example reads even on a host where LXD was never
+        # installed (see provision_lxd.py).
         print("\n== Provisioning LXD (provision_lxd.py) ==")
         await provision_lxd(inventory)
 
@@ -122,10 +146,10 @@ async def main() -> None:
         # predicate is the equivalent of the driver skipping a guarded
         # request on ineligible hosts -- the skipped hosts are never
         # connected, exactly as a skipped request is never materialized.
-        hosts = [host for host in all_hosts if is_ubuntu(host)]
+        hosts = [host for host in all_hosts if is_supported(host)]
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
-            print("\n== Skipped (when guard is_ubuntu): " + ", ".join(skipped) + " ==")
+            print("\n== Skipped (when guard is_supported): " + ", ".join(skipped) + " ==")
         # Gather the fact across the guarded hosts concurrently: gather_fact
         # fans LxdServerResources.process out with asyncio.gather and returns a
         # host-name-keyed mapping, so both SSH round-trips overlap instead of

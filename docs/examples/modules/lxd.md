@@ -6,14 +6,17 @@ the [`lxd`](../../modules/lxd.md) module. See the
 warning and the error-reporting contract every script follows.
 
 Every script reads the shared project-root `inventory.json` and guards on
-the `"Ubuntu"` family (`is_ubuntu` on every operation request, a host-list
-filter before each `gather_fact` fan-out), targeting the demo host
-`ubuntu`, which the scripts provision themselves before deploying. The
+the `"Ubuntu"` and `"RedHat"` families — `is_supported`, the composition of
+the `is_ubuntu` and `is_redhat` halves, on every operation request and as the
+host-list filter before each `gather_fact` fan-out — targeting the demo hosts
+`ubuntu`, `web1` and `web2`, which the scripts provision themselves before
+deploying; the Alpine demo host fails the guard and is never connected. The
 operation requests ride
 under `sudo=True`, so the `lxc` client talks to the daemon socket as root
 — no password travels through operation arguments, plans or logs. The
 fact-gathering scripts read as the login user, who needs access to the
-daemon socket (member of the `lxd` group) for the reads to succeed.
+daemon socket (member of the `lxd` group) for the reads to succeed —
+provisioning adds that membership.
 
 The read-only fact-gathering examples (`lxd_lxd_containers.py` reading
 `LxdContainers`, `lxd_lxd_image_aliases.py` reading `LxdImageAliases`,
@@ -31,25 +34,41 @@ reading `LxdServerInfo`, `lxd_lxd_server_resources.py` reading
 `LxdStorageVolumes`, each over `gather_fact`) are not rendered here —
 they read a single fact, and the facts themselves are documented on the
 [`lxd` module page](../../modules/lxd.md). The per-instance reads target
-an instance named `web1` (create it with `lxd_instance.py` first), the
+an instance named `web1` (the LXD instance the example creates, not the
+`web1` demo host — create it with `lxd_instance.py` first), the
 project read targets `default`, and the volume read targets the `fast`
 pool (create it with `lxd_storage_pool.py` first); a missing target
 reads as `None`/`[]` rather than failing the gather.
 
-**Host provisioning.** LXD is not set up out of the box on Ubuntu — it
-ships as a snap, not a default install — so each script first awaits
+**Host provisioning.** LXD is not set up out of the box on either family —
+Ubuntu ships it as a snap rather than a default install, and Enterprise Linux
+carries no `lxd` RPM at all — so each script first awaits
 `provision_lxd(inventory)` from the sibling `provision_lxd.py`, which
 installs the `lxd` snap (pinned to the `6/stable` channel) with
-`snap.package` and runs `lxd init --auto`. Both steps are idempotent —
-the install gated on the `SnapPackage` fact, the init on the daemon's own
-already-configured checks — so the examples run even on a host where LXD
-was never installed, and a re-run leaves an initialized daemon untouched.
-The one thing provisioning does not cover is socket access for the
-unprivileged fact reads: the login user must be a member of the `lxd`
-group (the demo Ubuntu host already is; the operations themselves ride
-`sudo=True` and need no group membership). Name your own machines in
-`inventory.json` in your working directory to run against them, and provision
-their `lxd` group membership there yourself.
+`snap.package` and runs `lxd init --auto`, on both families. The RedHat half
+needs three steps Ubuntu does not, because EPEL is the only source of LXD
+there: a `dnf.packages` install of `snapd` itself (`epel-release` is a host
+prerequisite the way the `ufw` examples treat theirs), then one elevated
+`Shell` action that enables `snapd.service`/`snapd.socket` (both ship
+disabled), links `/snap` to `/var/lib/snapd/snap`, and drops
+`/usr/sbin/lxc`/`/usr/sbin/lxd` exec wrappers. The wrappers are what lets
+the scripts keep flagging `sudo=True`: Enterprise Linux sudo has
+`secure_path = /sbin:/bin:/usr/sbin:/usr/bin`, which carries `/usr/bin/snap`
+but not the snaps' own bin directory, so a bare `sudo lxc` would die with
+`command not found` — and a symlink is not enough, because the snap
+dispatcher keys on the invoked name. Every step is idempotent — the installs
+gated on the `SnapPackage` and installed-packages facts, the bring-up on its
+own guards, the init on the daemon's own already-configured checks — so the
+examples run even on a host where LXD was never installed, and a re-run
+leaves an initialized daemon untouched. Provisioning covers socket access for
+the unprivileged fact reads too: `usermod -aG lxd "$SUDO_USER"` (an elevated
+`Shell` action, since the group database is no module namespace) adds the
+login user to the group the snap creates, and every run opens a fresh SSH
+session that picks the membership up; the operations themselves ride
+`sudo=True` and need no group membership. The steps are family-scoped —
+`provision_lxd` groups the inventory by `family` before contacting anything,
+so an Alpine host is never materialized or connected. Name your own machines
+in `inventory.json` in your working directory to run against them.
 
 ## Managing a container (baseline parity)
 
@@ -198,7 +217,7 @@ alias-repoint verb). `present=False` removes the alias only — the image
 itself stays cached. The daemon rejects an unknown fingerprint, so the
 script reads a real one with the gather → snapshot → factory split
 (`two_deploy_split.py`'s shape): run 1 caches `ubuntu/24.04` with
-`lxd.image`, `gather_fact` freezes each ubuntu host's `LxdImages`
+`lxd.image`, `gather_fact` freezes each eligible host's `LxdImages`
 fingerprint between the runs, and a factory closing over that frozen
 dict builds the alias deploy once for both phases. It yields the same
 create request twice — the second is a guaranteed no-op in the apply

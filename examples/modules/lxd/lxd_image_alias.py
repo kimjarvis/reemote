@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: manage an LXD image alias on real Ubuntu hosts.
+"""Example: manage an LXD image alias on real Ubuntu and RedHat hosts.
 
 This is a *usage* example, not part of the library. It drives reemote's two-phase
 execution model end to end over a **real SSH transport** (asyncssh): the inventory is
@@ -26,8 +26,8 @@ snapshot -> factory split (the shape ``two_deploy_split.py`` teaches):
 1. Run 1 caches the image (``lxd.image``, branch-free): afterwards an
    image aliased ``ubuntu/24.04`` is guaranteed on every eligible host.
 2. A fact SNAPSHOT between the runs: ``gather_fact`` fans the
-   ``LxdImages`` read out across the ubuntu hosts and the script freezes
-   each host's ``ubuntu/24.04`` fingerprint into a plain dict.
+   ``LxdImages`` read out across the ubuntu and RedHat hosts and the
+   script freezes each host's ``ubuntu/24.04`` fingerprint into a dict.
 3. ``build_alias_image(fingerprints)`` -- a factory closing over that
    frozen dict -- returns the alias deploy, built ONCE before both of
    its phases. Every request is flagged ``sudo=True``, so the ``lxc``
@@ -39,30 +39,31 @@ guaranteed no-op in the apply phase, because the first alias is visible
 to it through the fresh per-step fact cache (in the prepare phase, where
 nothing is sent, both plan as changes).
 
-LXD is *not* set up out of the box on Ubuntu -- it ships as a snap, not a
-default install -- so this example provisions it itself before deploying:
-``main`` first awaits ``provision_lxd`` from the sibling ``provision_lxd.py``,
-which installs the ``lxd`` snap with ``snap.package`` (pinned to the
-``6/stable`` channel) and runs ``lxd init --auto``. Both steps are
-idempotent -- the install on the ``SnapPackage`` fact, the init on the
-daemon's own already-configured checks -- so the example runs even on a
-host where LXD was never installed, and a re-run leaves an initialized
-daemon untouched. The one prerequisite provisioning does not cover is
-socket access for the unprivileged fact reads: the login user must be a
-member of the ``lxd`` group (the demo Ubuntu host already is); the
+LXD is *not* set up out of the box on either family -- Ubuntu ships it as a
+snap rather than a default install, and Enterprise Linux carries no ``lxd``
+RPM at all, so the RedHat half needs the EPEL ``snapd`` package first -- so
+this example provisions it itself before deploying: ``main`` first awaits
+``provision_lxd`` from the sibling ``provision_lxd.py``, which installs the
+``lxd`` snap with ``snap.package`` (pinned to the ``6/stable`` channel) on
+both families and runs ``lxd init --auto``. Every step is idempotent -- the
+installs on their package facts, the snapd bring-up on its own guards, the
+init on the daemon's already-configured checks -- so the example runs even on
+a host where LXD was never installed, and a re-run leaves an initialized
+daemon untouched. Provisioning also adds the login user to the ``lxd`` group,
+which the unprivileged fact reads need for daemon-socket access; the
 operations themselves ride ``sudo=True`` and need no group membership.
 
-Every request carries ``when=is_ubuntu``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``"family"`` key of the inventory entry -- and is a stable module-level function, so the
-prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"Ubuntu"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_ubuntu]`` in its lockstep slot. The snapshot is guarded the
-same way: ``gather_fact`` takes no ``when`` parameter, so the script filters the host
-list to the ``"Ubuntu"`` family before the fan-out. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+Every request carries ``when=is_supported``, the declarative eligibility guard: the
+predicate composes the ``"Ubuntu"`` and ``"RedHat"`` single-family guards, reading only
+**static** inventory data -- ``host.family``, set by the ``"family"`` key of the inventory
+entry -- and stays a stable module-level function, so the prepare and apply phases reach
+the same skip decision. The driver skips a rejected request without materializing it, so on
+hosts outside those two families neither the commands nor the facts behind them run,
+and plan and log render the step as ``[skipped: when guard is_supported]`` in its
+lockstep slot. The snapshot is guarded the same way: ``gather_fact`` takes no ``when``
+parameter, so the script filters the host list to the two families before the fan-out.
+The inventory is read from ``inventory.json`` in the current working directory; edit it
+there to target your machines.
 
 Run it with::
 
@@ -106,18 +107,40 @@ CACHED_IMAGE = "ubuntu/24.04"
 IMAGE_SOURCE = "ubuntu:24.04"
 
 def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
+    """``when`` guard half: the host belongs to the ``"Ubuntu"`` OS family.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision. It guards both
-    the requests and (as a host-list filter) the ``LxdImages`` snapshot,
-    keeping the ``lxc`` work off the hosts without LXD. The Ubuntu demo host
-    is the one ``provision_lxd.py`` provisions with LXD before this example
-    deploys (see the module docstring), so the deploy is guarded to that family.
+    so both deploy phases reach the same eligibility decision. One half of
+    :func:`is_supported`, which guards both the requests and (as a host-list
+    filter) the ``LxdImages`` snapshot, keeping the ``lxc`` work off the hosts
+    without LXD.
     """
     return host.family == "Ubuntu"
+
+
+def is_redhat(host: Host) -> bool:
+    """``when`` guard half: the host belongs to the ``"RedHat"`` OS family.
+
+    The same static read of ``host.family``, and the other half of
+    :func:`is_supported`. LXD reaches Enterprise Linux through the EPEL
+    ``snapd`` package, which ``provision_lxd.py`` installs before this
+    example deploys.
+    """
+    return host.family == "RedHat"
+
+
+def is_supported(host: Host) -> bool:
+    """``when`` guard: the host runs LXD, i.e. is Ubuntu or RedHat.
+
+    Composes the two single-family guards, so it still reads only static
+    inventory data inside a stable module-level function. Both families are
+    the ones ``provision_lxd.py`` brings LXD up on before this example
+    deploys (see the module docstring); the Alpine demo host fails the guard
+    and is never contacted.
+    """
+    return is_ubuntu(host) or is_redhat(host)
 
 
 def cache_image(host: Host) -> Generator[OperationRequest]:
@@ -132,7 +155,7 @@ def cache_image(host: Host) -> Generator[OperationRequest]:
         image=CACHED_IMAGE,
         source=IMAGE_SOURCE,
         sudo=True,
-        when=is_ubuntu,
+        when=is_supported,
     )
 
 
@@ -146,9 +169,9 @@ def build_alias_image(
     phase -- so both phases resolve the same fingerprint and the
     determinism guard holds. Reading the live ``LxdImages`` fact here
     instead would re-introduce the phase-dependent argument. The snapshot
-    only covers the ubuntu hosts (the gather was filtered by
-    ``is_ubuntu``), so the lookup returns None for the others and their
-    request stream is empty; the requests also carry ``when=is_ubuntu``.
+    only covers the LXD hosts (the gather was filtered by
+    ``is_supported``), so the lookup returns None for the others and their
+    request stream is empty; the requests also carry ``when=is_supported``.
     """
 
     def alias_image(host: Host) -> Generator[OperationRequest]:
@@ -161,7 +184,7 @@ def build_alias_image(
             alias="ubuntu-noble",
             fingerprint=fingerprint,
             sudo=True,
-            when=is_ubuntu,
+            when=is_supported,
         )
         yield op(
             lxd.image_alias,
@@ -169,7 +192,7 @@ def build_alias_image(
             alias="ubuntu-noble",
             fingerprint=fingerprint,
             sudo=True,
-            when=is_ubuntu,
+            when=is_supported,
         )
 
     return alias_image
@@ -182,16 +205,16 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Provision LXD (the snap + ``lxd init --auto``) on the Ubuntu hosts
-        # before anything below reads or mutates LXD state, so the example
-        # runs even on a host where LXD was never installed (see
-        # provision_lxd.py).
+        # Provision LXD (the snap + ``lxd init --auto``, plus the EPEL snapd
+        # bring-up on RedHat) on the Ubuntu and RedHat hosts before anything
+        # below reads or mutates LXD state, so the example runs even on a host
+        # where LXD was never installed (see provision_lxd.py).
         print("\n== Provisioning LXD (provision_lxd.py) ==")
         await provision_lxd(inventory)
 
         # Run 1: prepare + apply the image cache. Its apply-phase join is
         # the barrier guaranteeing every host finished before the snapshot
-        # below. The when=is_ubuntu guard skips the non-Ubuntu hosts.
+        # below. The when=is_supported guard skips the hosts without LXD.
         plans, report, hosts = await run(inventory, cache_image)
         print("\n== Deploy 1: cache the image ==")
         print(format_plan(plans))
@@ -200,13 +223,13 @@ async def main() -> None:
 
         # The snapshot: one concurrent read of the real post-cache image
         # store, keyed by host name. gather_fact has no ``when`` parameter,
-        # so the is_ubuntu predicate filters the host list before the
+        # so the is_supported predicate filters the host list before the
         # fan-out -- the LxdImages read would fail on hosts without lxc.
         # run closed these hosts, but connect is lazy, so gather_fact
         # re-opens the eligible ones; close them all again when done.
-        ubuntu_hosts = [host for host in hosts if is_ubuntu(host)]
+        lxd_hosts = [host for host in hosts if is_supported(host)]
         try:
-            snapshot = await gather_fact(ubuntu_hosts, lxd.LxdImages)
+            snapshot = await gather_fact(lxd_hosts, lxd.LxdImages)
         finally:
             for host in hosts:
                 await host.aclose()
