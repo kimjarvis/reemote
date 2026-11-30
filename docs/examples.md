@@ -85,8 +85,9 @@ sub-directory. Pick a page from the navigation, or start from this table:
     `ubuntu` host), the `pip` examples likewise on `is_ubuntu` (the
     venv the example itself provisions lives on that host), the `npm`
     examples likewise on `is_ubuntu` (their provisioning helper installs
-    Node.js and npm there first), the `gem` examples likewise on `is_ubuntu`
-    (their provisioning helper installs the `ruby-rubygems` deb there first),
+    Node.js and npm there first), the `gem` examples carry no family guard at
+    all (their provisioning helper installs the family's own RubyGems package
+    on every host, so the deploy and the gather run on all three families),
     the `go` examples likewise on `is_ubuntu`
     (their provisioning helper installs the `golang-go` deb there first),
     the `cargo` examples likewise on `is_ubuntu`

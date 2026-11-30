@@ -7,10 +7,15 @@ warning and the error-reporting contract every script follows.
 
 The provisioning helper (`provision_gem.py`) is not rendered here — it is the
 shared prerequisite step the scripts below await, not a per-fact or
-per-operation demonstration: Ubuntu ships no `ruby`/`gem` until they are
+per-operation demonstration: no demo family ships `ruby`/`gem` until it is
 installed, and the module deliberately drops the baseline's
 `requires_command` gating, so a bare `gem` fact read on such a host fails with
-`CommandNotFoundError` instead of answering an empty fact.
+`CommandNotFoundError` instead of answering an empty fact. The helper therefore
+installs the family's own package — `ruby-rubygems` through `apt.packages` on
+Ubuntu, `rubygems` through `dnf.packages` on RedHat, `ruby` through
+`apk.packages` on Alpine (Alpine folds RubyGems into the interpreter package)
+— each with that family's escalator, `sudo` on the first two and passwordless
+`doas` on Alpine, which has no `sudo`.
 
 ## Reading the installed gems
 
@@ -26,12 +31,13 @@ blank lines contribute nothing. The script gathers the fact across the guarded
 hosts with `gather_fact` — the read-only driver fan-out, no two-phase plan
 involved — and prints each host's entry list as JSON. It passes none of the
 fact's optional scope arguments, `user_install`/`gem_home`/`gem_path`/`gem_bin`,
-so each host reports its own system store; run `gem_packages.py` first to see a
+so each host reports its own system store; run `gem_packages.py` next to see a
 store that actually holds gems. Like the other examples it reads the shared
-project-root `inventory.json` (validated up front with `validate_inventory`) and
-the gather is guarded to the `"Ubuntu"` family by filtering the host list —
-`gather_fact` has no `when` parameter of its own — so the other demo hosts are
-named in a `== Skipped (when guard is_ubuntu): ... ==` line and never connected.
+project-root `inventory.json` (validated up front with `validate_inventory`), and
+the gather is unguarded: every entry is materialized into a `Host` and reaches
+the one `gather_fact` fan-out — the fact command is the same `gem list --local`
+on all three families, so no `== Skipped (when guard ...): ... ==` line is
+printed and no host is left unconnected.
 
 ::: gem_gem_packages
     options:
@@ -54,19 +60,24 @@ spelling, shared with apt, dnf, apk and npm; it rides through to the install
 shell translated into gem's own grammar as `rainbow:3.1.1`, while removal
 renders `--version 3.1.1` for the pin (gem's uninstall has no `name:version`
 token) and the bare-name `-a` for `paint` — both non-interactive with `-x` and
-`-I`. Every request carries `sudo=True`, because a system-wide install writes
-into gem's root-owned `GEM_HOME`; the fact read is unprivileged. The scope
+`-I`. Every request is elevated, because a system-wide install writes into gem's
+root-owned `GEM_HOME` (`/var/lib/gems/3.2.0` on Ubuntu, `/usr/share/gems` on
+Enterprise Linux, `/usr/lib/ruby/gems/3.4.0` on Alpine); the escalator comes
+from the host's static `family`, `sudo` on Ubuntu and RedHat and `doas` on the
+Alpine host, which ships no `sudo` at all. The fact read is unprivileged either
+way. The scope
 parameters are left alone here: `user_install` targets the login user's own gem
-directory (no `sudo` needed), and `gem_home`/`gem_path`/`bindir`/`gem_bin`
+directory (no escalation needed), and `gem_home`/`gem_path`/`bindir`/`gem_bin`
 relocate the store or name a non-default executable — `user_install` and an
 explicit `gem_home`/`gem_path` are mutually exclusive, so the operation refuses
 the ambiguous combination with a `ValueError`. `provision_gem.py` installs the
-`ruby-rubygems` deb with `apt.packages` before the deploy runs, so the example
-works even on a host where gem was never installed. Like the other examples the
+family's own RubyGems package before the deploy runs, so the example works even
+on a host where gem was never installed. Like the other examples the
 script reads the shared project-root `inventory.json` (validated up front with
-`validate_inventory`) and every request carries `when=is_ubuntu` — on a
-non-Ubuntu host neither the `gem` commands nor the fact behind them run, and plan
-and log render `[skipped: when guard is_ubuntu]`.
+`validate_inventory`) and carries no `when` guard — the same four requests run on
+the Alpine, both RedHat and the Ubuntu host, each elevated by its own tool, so
+plan and log hold one line per host per request rather than a
+`[skipped: when guard ...]` one.
 
 ::: gem_packages
     options:

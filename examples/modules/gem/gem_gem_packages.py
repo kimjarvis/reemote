@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``gem.GemPackages`` fact on a real Ubuntu server.
+"""Example: gather the ``gem.GemPackages`` fact on every family's real server.
 
 This is a *usage* example, not part of the library. Like
 ``examples/modules/npm/npm_npm_packages.py``, it reads a single **fact**
@@ -17,15 +17,14 @@ comes from ``inventory.json`` in the current working directory:
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Guard the gather with a ``when`` predicate: ``is_ubuntu`` reads only
-   **static** inventory data -- ``host.family`` -- and the fact is gathered on
-   the hosts that pass it. ``gather_fact`` itself takes no ``when`` parameter, so
-   the predicate filters the host list before the fan-out -- the direct
-   equivalent of a driver-side skip. The shared ``inventory.json`` holds one host
-   in the ``"Ubuntu"`` family alongside hosts in other families, so the run
-   prints its Ubuntu result plus a ``== Skipped (when guard is_ubuntu): ... ==``
-   line naming every other one.
-4. Gather ``GemPackages`` on the guarded hosts at once with the driver's
+3. Gather on every one of them, with no ``when`` predicate filtering the host
+   list: the three families the shared ``inventory.json`` holds --
+   ``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"`` -- each ship a RubyGems the helper
+   below can install. A family-only guard would be the wrong shape for this
+   module: the fact command is the same ``gem list --local`` everywhere, so the
+   read is not per-family work but one fan-out over the whole inventory, and
+   every host is connected and printed.
+4. Gather ``GemPackages`` on those hosts at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out across
    the inventory with ``asyncio.gather`` and returns a host-name-keyed mapping --
    then print each host's list of ``GemPackageInfo`` entries (a ``name`` plus one
@@ -59,13 +58,15 @@ store or name a non-default ``gem`` (an rbenv/rvm shim). These are
 the same arguments ``gem.packages`` passes when it reads the fact, so an
 operation and this gather always describe the same store.
 
-gem is *not* installed by default on the demo host, and the baseline's
+gem is *not* installed by default on any demo host, and the baseline's
 ``requires_command`` gating is deliberately dropped here: a bare ``gem`` that is
 missing exits 127 and raises ``CommandNotFoundError`` rather than silently
 answering an empty fact. So this script provisions the tooling first, awaiting
-``provision_gem`` from the sibling ``provision_gem.py`` (an idempotent
-``apt.packages`` install of the ``ruby-rubygems`` deb) before the gather. Run
-``gem_packages.py`` first to see a system tree that actually holds gems.
+``provision_gem`` from the sibling ``provision_gem.py`` (an idempotent install
+of the family's own package -- ``ruby-rubygems`` through ``apt.packages``,
+``rubygems`` through ``dnf.packages``, ``ruby`` through ``apk.packages``) before
+the gather. Run ``gem_packages.py`` next to see a system tree that actually
+holds gems.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
@@ -101,19 +102,6 @@ if str(_HERE) not in sys.path:
 from provision_gem import provision_gem
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows so
-    both deploy phases reach the same eligibility decision. The Ubuntu demo host
-    is the one ``provision_gem.py`` installs gem on before this gather (see the
-    module docstring), so the gather is guarded to that family.
-    """
-    return host.family == "Ubuntu"
-
-
 async def main() -> None:
     hosts: list[Host] = []
     try:
@@ -122,24 +110,16 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install gem on the Ubuntu hosts before the fact is gathered, so the
-        # example reads even on a host where gem was never installed (see
-        # provision_gem.py).
+        # Install gem on every host of the three families before the fact is
+        # gathered, so the example reads even on a host where gem was never
+        # installed (see provision_gem.py).
         print("\n== Provisioning gem (provision_gem.py) ==")
         await provision_gem(inventory)
 
-        # Materialize every inventory entry up front, then guard the gather
-        # below -- a skipped host never reaches the fan-out at all.
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        # Apply the ``when`` guard before the fan-out: gather_fact has no
-        # ``when`` parameter of its own, so filtering the host list with the
-        # predicate is the equivalent of the driver skipping a guarded request
-        # on ineligible hosts -- the skipped hosts are never connected.
-        hosts = [host for host in all_hosts if is_ubuntu(host)]
-        skipped = [host.name for host in all_hosts if host not in hosts]
-        if skipped:
-            print("\n== Skipped (when guard is_ubuntu): " + ", ".join(skipped) + " ==")
-        # Gather the fact across the guarded hosts concurrently: gather_fact
+        # Materialize every inventory entry up front: nothing is filtered out,
+        # so each family's host is connected and gets its own listing.
+        hosts = [Host.from_inventory(entry) for entry in inventory]
+        # Gather the fact across the hosts concurrently: gather_fact
         # fans GemPackages.process out with asyncio.gather and returns a
         # host-name-keyed mapping. process runs ``gem list --local`` over SSH
         # and parses its rows into a sorted list of GemPackageInfo entries; the

@@ -15,7 +15,8 @@ transport** (asyncssh):
    ``InventoryError`` naming the offending entry before any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest`` objects,
-   each guarded by a ``when`` predicate.
+   none of them guarded by a ``when`` predicate, so every host in the inventory
+   runs the same four requests.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
@@ -62,37 +63,46 @@ token, so a pinned removal is its own command); ``paint`` goes with the bare-nam
 executables) and ``-I`` (ignore dependents) so an unattended deploy never stops
 at a prompt.
 
-Every request flags ``sudo=True``, because a system-wide install writes into
-gem's root-owned ``GEM_HOME`` (``/var/lib/gems`` on Ubuntu) and the driver
-elevates the rendered shell (``sudo gem install --no-user-install ...``). The
-``GemPackages`` read is unprivileged: it only lists that tree. The scope flag is
-rendered in *both* directions -- ``--no-user-install`` here -- so the tree written
-is always the one the fact read, never gem's own writable-GEM_HOME heuristic. Two
-further parameters are *not* set here, and both exist for cases this demo does not
-have: ``user_install=True`` would target the login user's own gem directory (no
-``sudo`` needed), and ``gem_home``/``gem_path``/``gem_bin`` would relocate the
+Every request is elevated, because a system-wide install writes into gem's
+root-owned ``GEM_HOME`` (``/var/lib/gems/3.2.0`` on Ubuntu,
+``/usr/share/gems`` on Enterprise Linux, ``/usr/lib/ruby/gems/3.4.0`` on
+Alpine), and *which* escalator the driver prefixes the rendered shell with
+(``sudo gem install --no-user-install ...`` or ``doas -n gem install ...``) is
+read from the host's static ``family`` in the deploy body: the Alpine demo host
+has no ``sudo`` installed at all, so a ``sudo=True`` request would die with
+``sh: sudo: not found`` (exit 127) before reaching ``gem``, while its
+passwordless ``doas`` does the job -- the same split the ``apk`` examples use.
+The ``GemPackages`` read is unprivileged either way: it only lists that tree. The
+scope flag is rendered in *both* directions -- ``--no-user-install`` here -- so
+the tree written is always the one the fact read, never gem's own
+writable-GEM_HOME heuristic. Two further parameters are *not* set here, and both
+exist for cases this demo does not have: ``user_install=True`` would target the
+login user's own gem directory (no escalation needed), and
+``gem_home``/``gem_path``/``gem_bin`` would relocate the
 store or name a non-default ``gem`` (an rbenv/rvm shim) -- ``user_install`` and an
 explicit ``gem_home``/``gem_path`` are mutually exclusive, so the operation
 refuses the ambiguous combination with a ``ValueError``. Those paths are exercised
 by the pytest suite and described on the module page instead of here.
 
-Like the other examples, every request carries ``when=is_ubuntu``: the shared
-``inventory.json`` holds one host in the ``"Ubuntu"`` family alongside hosts in
-other families, so each run installs and removes on the Ubuntu host and skips
-every other one -- on a host outside the group the driver skips each request
-without materializing it, so neither the ``gem`` commands nor the ``GemPackages``
-fact behind them runs, and plan and log render ``[skipped: when guard
-is_ubuntu]``. That guard is not cosmetic: the fact read is a bare ``gem``
-invocation, because the baseline's ``requires_command`` gating is deliberately
-dropped, so on a host without gem it would exit 127 and raise
-``CommandNotFoundError``.
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
+one -- because gem is pure-Ruby tooling that all three families ship and the
+install/removal below works the same way on each. Plan and log therefore show a
+line per host instead of a ``[skipped: when guard ...]`` one. That is safe only
+because of the provisioning step below: the fact read is a bare ``gem``
+invocation, since the baseline's ``requires_command`` gating is deliberately
+dropped, so on a host with no gem it would exit 127 and raise
+``CommandNotFoundError`` rather than answering an empty fact.
 
-gem is *not* installed by default on the demo host -- Ubuntu ships no
-``ruby``/``gem`` until you ask -- so this example provisions the tooling itself
-before deploying: ``main`` first awaits ``provision_gem`` from the sibling
-``provision_gem.py``, which installs the ``ruby-rubygems`` deb with
-``apt.packages`` (idempotent, so the run is cheap on a host that already has it).
-The example therefore runs even on a host where gem was never installed.
+gem is *not* installed by default on any demo host -- Ubuntu ships no
+``ruby``/``gem`` until you ask, the Enterprise Linux base image carries neither
+the interpreter nor the ``rubygems`` RPM, and Alpine's ``ruby`` apk is absent
+from the base too -- so this example provisions the tooling itself before
+deploying: ``main`` first awaits ``provision_gem`` from the sibling
+``provision_gem.py``, which installs the family's own package (``ruby-rubygems``
+via ``apt.packages``, ``rubygems`` via ``dnf.packages``, ``ruby`` via
+``apk.packages``) idempotently, so the run is cheap on a host that already has
+it. The example therefore runs even on a host where gem was never installed.
 
 Run it with::
 
@@ -135,20 +145,20 @@ from provision_gem import provision_gem
 PACKAGES = ("rainbow=3.1.1", "paint")
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows so
-    both deploy phases reach the same eligibility decision and the determinism
-    guard holds. The Ubuntu demo host is the one ``provision_gem.py`` installs
-    gem on before this example deploys (see the module docstring), so the
-    install/removal is guarded to that family; on a host outside it the bare
-    ``gem`` fact read would fail before doing anything, so the driver skips them
-    all instead.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but the escalator
+    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
+    elevated ``gem`` commands need the driver's passwordless ``doas -n``, while
+    the Ubuntu and RedHat hosts elevate through ``sudo``. The package that put
+    ``gem`` there in the first place is picked the same way, per family, in
+    ``provision_gem.py``.
     """
-    return host.family == "Ubuntu"
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -163,38 +173,40 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     shared-host example sweep is not polluted.
 
     A system store lives under gem's root-owned ``GEM_HOME``, so every request is
-    elevated; a ``user_install=True`` request into the login user's own directory
-    would not need ``sudo=True``.
+    elevated -- with ``doas`` on Alpine and ``sudo`` on the other two families,
+    read from the host's static ``family`` above. A ``user_install=True`` request
+    into the login user's own directory would not need either.
     """
+    doas = is_alpine(host)
     yield op(
         gem.packages,
         name="Install rainbow and paint system-wide",
         packages=PACKAGES,
-        sudo=True,
-        when=is_ubuntu,
+        sudo=not doas,
+        doas=doas,
     )
     yield op(
         gem.packages,
         name="Re-run install (no-op)",
         packages=PACKAGES,
-        sudo=True,
-        when=is_ubuntu,
+        sudo=not doas,
+        doas=doas,
     )
     yield op(
         gem.packages,
         name="Remove them again",
         packages=PACKAGES,
         present=False,
-        sudo=True,
-        when=is_ubuntu,
+        sudo=not doas,
+        doas=doas,
     )
     yield op(
         gem.packages,
         name="Re-run removal (no-op)",
         packages=PACKAGES,
         present=False,
-        sudo=True,
-        when=is_ubuntu,
+        sudo=not doas,
+        doas=doas,
     )
 
 
@@ -205,22 +217,23 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install gem on the Ubuntu hosts before anything below reads or
-        # mutates gem state, so the example runs even on a host where gem was
-        # never installed (see provision_gem.py).
+        # Install gem on every host of the three families before anything below
+        # reads or mutates gem state, so the example runs even on a host where
+        # gem was never installed (see provision_gem.py).
         print("\n== Provisioning gem (provision_gem.py) ==")
         await provision_gem(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (the
         # ``gem list`` read is read-only) so the plan reflects each host's real
-        # pre-deployment state; no command that mutates a host is sent. A
-        # request the ``when`` guard rejects is planned as
-        # [skipped: when guard is_ubuntu] without materializing it.
+        # pre-deployment state; no command that mutates a host is sent. Nothing
+        # is guarded here, so every host of the inventory gets a plan line for
+        # every request.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
+        # Real run: prepare, then apply in lockstep across hosts over SSH -- on
+        # every family in the inventory, each with its own escalator.
         plans, report, _hosts = await run(inventory, deploy)
         print("\n== Run log (apply phase) ==")
         assert report is not None
