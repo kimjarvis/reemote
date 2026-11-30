@@ -33,7 +33,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The sixty-six roles group by what they configure. The [catalogue](#the-catalogue)
+The seventy-one roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
