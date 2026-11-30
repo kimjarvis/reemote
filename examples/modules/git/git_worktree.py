@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: ensure a linked git worktree on real RedHat hosts.
+"""Example: ensure a linked git worktree on real hosts of all three families.
 
 This is a *usage* example, not part of the library. It shows how an
 application drives reemote's two-phase execution model end to end over a
@@ -13,7 +13,7 @@ application drives reemote's two-phase execution model end to end over a
    an ``InventoryError`` naming the offending entry, *before* any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
-   objects, each guarded by a ``when`` predicate.
+   objects, with no ``when`` guard so every inventory host runs them.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
@@ -28,9 +28,11 @@ working tree -- creating it from a main repository, pulling it, or removing it
 (``present=False``). This script ensures a ``hotfix`` worktree checked out on
 a new ``hotfix`` branch from the ``/tmp/reemote-app`` repository
 into ``/tmp/reemote-app-hotfix`` -- /tmp paths, writable by whatever
-account the inventory logs in as. The demo hosts ship neither ``git`` nor
+account the inventory logs in as. A demo host may ship neither ``git`` nor
 that repository, so ``main`` first drives a tiny *install deploy*
-(``dnf.packages`` under ``sudo=True``, idempotent), and the deploy itself
+(idempotent, and each host's own package manager: ``apt.packages`` on
+Ubuntu, ``dnf.packages`` on RedHat, ``apk.packages`` on the sudo-less Alpine
+host through ``doas``), and the deploy itself
 opens with a ``git.repo`` request cloning the public
 ``https://github.com/octocat/Hello-World.git`` demo repository into
 ``/tmp/reemote-app`` -- the worktree's main repository. The operation
@@ -60,15 +62,14 @@ same reason.
 ``run`` is a coroutine (both phases are async), so ``main`` is async and
 driven by ``asyncio.run``.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+No request carries a ``when`` guard: both deploys run on every host of the
+inventory -- Alpine, Ubuntu and RedHat alike. The one family-dependent choice
+is the install deploy's package manager, read from the host's static
+``family`` (set by the ``"family"`` key of the inventory entry) in the deploy
+body; it is never a mutable fact, so the prepare and apply phases reach the
+same decision and the determinism guard holds. The inventory is read from
+``inventory.json`` in the current working directory; edit it there to target
+your machines.
 
 Run it with::
 
@@ -88,6 +89,8 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    apk,
+    apt,
     dnf,
     format_log,
     format_plan,
@@ -98,30 +101,37 @@ from reemote import (
 )
 
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
-    """
-    return host.family == "RedHat"
-
-
 def install(host: Host) -> Generator[OperationRequest]:
     """Install the ``git`` binary the worktree deploy needs.
 
-    Branch-free and idempotent: an already-installed package plans and
-    applies as no change.
+    The package name is ``git`` on all three families; only the manager and
+    the escalator differ, read from the host's static ``family``: ``apt`` and
+    ``dnf`` elevate through ``sudo``, while the Alpine demo host ships no
+    ``sudo`` binary at all, so its ``apk`` request elevates through the
+    driver's passwordless ``doas -n``. Branch-free over facts and
+    idempotent: an already-installed package plans and applies as no change.
     """
-    yield op(
-        dnf.packages,
-        name="Install git",
-        packages=("git",),
-        sudo=True,
-        when=is_redhat,
-    )
+    if host.family == "Alpine":
+        yield op(
+            apk.packages,
+            name="Install git",
+            packages=("git",),
+            doas=True,
+        )
+    elif host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Install git",
+            packages=("git",),
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Install git",
+            packages=("git",),
+            sudo=True,
+        )
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -140,7 +150,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         dest="/tmp/reemote-app",
         branch="master",
         pull=False,
-        when=is_redhat,
     )
     yield op(
         git.worktree,
@@ -150,7 +159,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         new_branch="hotfix",
         assume_repo_exists=True,
         pull=False,
-        when=is_redhat,
     )
     yield op(
         git.worktree,
@@ -160,7 +168,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         new_branch="hotfix",
         assume_repo_exists=True,
         pull=False,
-        when=is_redhat,
     )
 
 
