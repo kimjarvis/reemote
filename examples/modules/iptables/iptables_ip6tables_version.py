@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``iptables.Ip6tablesVersion`` fact on every inventory host.
+"""Example: gather the ``iptables.Ip6tablesVersion`` fact on real Ubuntu and RedHat hosts.
 
 This is a *usage* example, not part of the library. It reads a single
 **fact** directly over the *real SSH transport* (asyncssh) instead of
@@ -15,12 +15,15 @@ driving the two-phase execution model:
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Gather on **every** inventory entry -- there is no ``when`` guard and no
-   host-family filter. ``main`` provisions the ``iptables`` package (which
-   provides both the IPv4 and IPv6 binaries) on all three families first, so
-   the read reaches the binary on every host and each contributes a result
-   line.
-4. Gather ``Ip6tablesVersion`` on all hosts at once with the driver's
+3. Guard the gather with a ``when`` predicate: ``is_iptables_host`` reads
+   only **static** inventory data -- ``host.family`` -- and the fact is
+   gathered on the hosts that pass it. ``gather_fact`` itself takes no
+   ``when`` parameter, so the predicate filters the host list before the
+   fan-out -- the direct equivalent of a driver-side skip. Hosts in the
+   ``"Alpine"`` family have no netfilter, are named on a
+   ``== Skipped (when guard is_iptables_host): ... ==`` line and never
+   connected.
+4. Gather ``Ip6tablesVersion`` on the guarded hosts at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out
    across the inventory with ``asyncio.gather`` and returns a
    host-name-keyed mapping -- then print each host's version info
@@ -37,14 +40,16 @@ and is *not* exit-masked: a host without the binary raises
 ``CommandNotFoundError`` (a ``CommandError`` subclass), which the guard
 below catches and reports.
 
-The Alpine demo host ships without ``ip6tables``, and ``Ip6tablesVersion`` is
-an unmasked read, so ``main`` first awaits ``provision_iptables`` from the
-sibling ``provision_iptables.py``, which installs the family's own
-``iptables`` package (via ``apt``/``dnf``/``apk``, elevated with the family's
-escalator) idempotently. The ``iptables`` package provides both the IPv4 and
-IPv6 binaries, so provisioning it covers this fact too. This is the same
-two-run split ``two_deploy_split.py`` demonstrates: a fact that needs
-prerequisite software must be read after that software is installed.
+The ``iptables`` package provides both the IPv4 and IPv6 binaries, and
+some target hosts ship it while others do not, so ``main`` first awaits
+``provision_iptables`` from the sibling ``provision_iptables.py``, which
+installs the family's own ``iptables`` package (via ``apt``/``dnf``,
+elevated with ``sudo``) idempotently -- provisioning it also
+covers this fact. The Alpine host is left unprovisioned and ungathered:
+``Ip6tablesVersion`` is an unmasked read, and Alpine's kernel has no
+netfilter for the binary to talk to. This is the same two-run split
+``two_deploy_split.py`` demonstrates: a fact that needs prerequisite
+software must be read after that software is installed.
 
 Every host's connection is closed with ``aclose`` once the facts are
 gathered. ``gather_fact`` and ``process`` are coroutines, so ``main`` is
@@ -83,6 +88,19 @@ if str(_HERE) not in sys.path:
 from provision_iptables import provision_iptables
 
 
+def is_iptables_host(host: Host) -> bool:
+    """``when`` guard: the host is in the ``"Ubuntu"`` or ``"RedHat"`` family.
+
+    Reads only static inventory data (``host.family``, set by the ``"family"``
+    key of the inventory entry), never a mutable fact, and stays a stable
+    module-level function -- the two rules every ``when`` predicate follows
+    so both phases reach the same eligibility decision. The iptables module
+    drives the netfilter ``iptables``/``ip6tables``/``ipset`` clients; the
+    ``"Alpine"`` family has no netfilter and is skipped on purpose.
+    """
+    return host.family in ("Ubuntu", "RedHat")
+
+
 async def main() -> None:
     hosts: list[Host] = []
     try:
@@ -93,15 +111,28 @@ async def main() -> None:
 
         # Prerequisite run: Ip6tablesVersion shells out to `ip6tables --version`,
         # an unmasked read that raises CommandNotFoundError on a host without
-        # the binary. Provision iptables first (idempotent, per-family manager
-        # and escalator) -- the package provides ip6tables -- so the fact read
-        # below succeeds on every demo host, including the Alpine one, which
-        # ships without it.
+        # the binary. Provision iptables first (idempotent, per-family
+        # manager under sudo, Ubuntu and RedHat only) -- the package provides
+        # ip6tables -- so the fact read below succeeds on every host the
+        # guard lets through.
         await provision_iptables(inventory)
-        # No ``when`` guard and no family filter: gather on every inventory
-        # host so each family contributes a result line.
-        hosts = [Host.from_inventory(entry) for entry in inventory]
-        # Gather the fact across every host concurrently: gather_fact
+        # Materialize every inventory entry up front, then guard the gather
+        # below -- a skipped host never reaches the fan-out at all.
+        all_hosts = [Host.from_inventory(entry) for entry in inventory]
+        # Apply the ``when`` guard before the fan-out: gather_fact has no
+        # ``when`` parameter of its own, so filtering the host list with the
+        # predicate is the equivalent of the driver skipping a guarded
+        # request on ineligible hosts -- the Alpine host is never connected,
+        # exactly as a skipped request is never materialized.
+        hosts = [host for host in all_hosts if is_iptables_host(host)]
+        skipped = [host.name for host in all_hosts if host not in hosts]
+        if skipped:
+            print(
+                "\n== Skipped (when guard is_iptables_host): "
+                + ", ".join(skipped)
+                + " =="
+            )
+        # Gather the fact across the guarded hosts concurrently: gather_fact
         # fans Ip6tablesVersion.process out with asyncio.gather and returns a
         # host-name-keyed mapping. The fact takes no arguments -- it always
         # reads the binary's --version banner.

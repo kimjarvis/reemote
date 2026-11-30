@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: flush a demo chain's rules on every inventory host.
+"""Example: flush a demo chain's rules on real Ubuntu and RedHat hosts.
 
 This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport**
@@ -13,9 +13,9 @@ two-phase execution model end to end over a **real SSH transport**
    an ``InventoryError`` naming the offending entry, *before* any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
-   objects. Every request is elevated (``sudo`` on the Ubuntu/RedHat
-   hosts, ``doas`` on the sudo-less Alpine one): iptables mutations need
-   CAP_NET_ADMIN, so the commands ride under root.
+   objects. Every request is elevated (``sudo`` -- both target families ship
+   it) and carries the ``is_iptables_host`` ``when`` guard: iptables
+   mutations need CAP_NET_ADMIN, so the commands ride under root.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 ``iptables.flush`` is idempotent on the ``IptablesRules`` fact: a chain
@@ -33,23 +33,19 @@ against the shared demo hosts**: even a chain-scoped flush is a firewall
 mutation an operator should opt into. The documentation-net source
 (``192.0.2.0/24``, RFC 5737) keeps the seeded rule inert.
 
-The ``iptables``/``ipset`` binaries are not present on every demo host --
-the Alpine host ships neither, the Ubuntu host lacks ``ipset`` -- so
-``main`` first awaits ``provision_iptables`` from the sibling
-``provision_iptables.py``, which installs the two packages through the
-family's own manager (``apt``/``dnf``/``apk``) and escalator idempotently,
-before the deploy runs. The iptables facts are exit-masked, so the prepare
-phase reads them cleanly either way.
+The ``iptables``/``ipset`` binaries are not present on every target host --
+the Ubuntu host lacks ``ipset`` -- so ``main`` first awaits
+``provision_iptables`` from the sibling ``provision_iptables.py``, which
+installs the two packages through the family's own manager (``apt``/``dnf``)
+under ``sudo``, idempotently, before the deploy runs. The iptables facts are
+exit-masked, so the prepare phase reads them cleanly either way.
 
-No request carries a ``when`` guard: the deploy would run on every host in
-the inventory -- the Alpine host, both RedHat hosts and the Ubuntu one --
-so plan and log show a line per host instead of a ``[skipped: when guard
-...]`` one. Elevation is picked per family in the deploy body from the
-host's static ``family`` (``is_alpine``): the Alpine demo host has no
-``sudo`` binary at all, so its commands ride the driver's passwordless
-``doas -n`` while the Ubuntu and RedHat hosts elevate through ``sudo`` --
-the same split the ``gem`` examples use. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to
+Every request carries the same ``when`` guard, ``is_iptables_host``: the
+deploy runs on the Ubuntu and RedHat hosts, while the Alpine host has no
+netfilter and reports a ``[skipped: when guard is_iptables_host]`` line
+per request instead -- its plan and log rows stay in lockstep with the
+elevated ``sudo`` the Ubuntu and RedHat hosts use. The inventory is read
+from ``inventory.json`` in the current working directory; edit it there to
 target your machines.
 
 Run it with::
@@ -87,18 +83,17 @@ if str(_HERE) not in sys.path:
 from provision_iptables import provision_iptables
 
 
-def is_alpine(host: Host) -> bool:
-    """Whether the host escalates with ``doas`` rather than ``sudo``.
+def is_iptables_host(host: Host) -> bool:
+    """``when`` guard: the host is in the ``"Ubuntu"`` or ``"RedHat"`` family.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, so both deploy phases
-    reach the same decision and the determinism guard holds. It is *not* a
-    ``when`` guard -- no request is skipped on any host -- but the escalator
-    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
-    elevated iptables commands need the driver's passwordless ``doas -n``,
-    while the Ubuntu and RedHat hosts elevate through ``sudo``.
+    key of the inventory entry), never a mutable fact, and stays a stable
+    module-level function -- the two rules every ``when`` predicate follows
+    so both deploy phases reach the same eligibility decision. The iptables
+    module drives the netfilter ``iptables`` client; the ``"Alpine"`` family
+    has no netfilter and is skipped on purpose.
     """
-    return host.family == "Alpine"
+    return host.family in ("Ubuntu", "RedHat")
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -108,16 +103,15 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     apply phases (a branch on a mutable fact would raise DeterminismError).
 
     Every iptables mutation needs CAP_NET_ADMIN, so every request is
-    elevated -- with ``doas`` on Alpine and ``sudo`` on the other two
-    families, read from the host's static ``family`` above.
+    flagged ``sudo=True`` and carries ``when=is_iptables_host`` --
+    Alpine's kernel has no netfilter for the commands to talk to.
     """
-    doas = is_alpine(host)
     yield op(
         iptables.chain,
         name="Create the REEMOTE_DEMO chain",
         chain="REEMOTE_DEMO",
-        sudo=not doas,
-        doas=doas,
+        sudo=True,
+        when=is_iptables_host,
     )
     yield op(
         iptables.rule,
@@ -126,22 +120,22 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         jump="DROP",
         source="192.0.2.0/24",
         comment="reemote-demo",
-        sudo=not doas,
-        doas=doas,
+        sudo=True,
+        when=is_iptables_host,
     )
     yield op(
         iptables.flush,
         name="Flush the REEMOTE_DEMO chain",
         chain="REEMOTE_DEMO",
-        sudo=not doas,
-        doas=doas,
+        sudo=True,
+        when=is_iptables_host,
     )
     yield op(
         iptables.flush,
         name="Flush the REEMOTE_DEMO chain (again)",
         chain="REEMOTE_DEMO",
-        sudo=not doas,
-        doas=doas,
+        sudo=True,
+        when=is_iptables_host,
     )
 
 
@@ -152,10 +146,10 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install iptables/ipset on every host of the three families before
-        # the deploy below reads or mutates firewall state, so the example
-        # runs even on a host that never shipped the tools (see
-        # provision_iptables.py).
+        # Install iptables/ipset on the Ubuntu and RedHat hosts before the
+        # deploy below reads or mutates firewall state, so the example
+        # runs even on a host that never shipped the tools (the helper
+        # contacts no Alpine host; see provision_iptables.py).
         print("\n== Provisioning iptables (provision_iptables.py) ==")
         await provision_iptables(inventory)
 

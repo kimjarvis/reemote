@@ -234,8 +234,9 @@ rules with one set match.
 
 The read-only fact-gathering scripts under
 [`examples/modules/iptables/`](../examples/modules/iptables.md) gather one
-fact each over `gather_fact` on the shared `inventory.json`'s RedHat
-hosts (the dnf convention — the `is_redhat` guard filters the host list
+fact each over `gather_fact` on the shared `inventory.json`'s Ubuntu and
+RedHat hosts (iptables drives netfilter, which the Alpine demo host's kernel
+ships none of — the `is_iptables_host` guard filters the host list
 before the fan-out): `iptables_iptables_chains.py`,
 `iptables_ip6tables_chains.py`, `iptables_iptables_rules.py`,
 `iptables_ip6tables_rules.py`, `iptables_iptables_rules_ordered.py`,
@@ -258,6 +259,7 @@ demo chain), `iptables.zero` (`iptables_zero.py`, the stateless contract),
 `iptables.restore` (`iptables_restore.py`, the `files.put` + restore bulk
 recipe) and `iptables.ipset` (`iptables_ipset.py`, the blacklist set and
 its entries twice). All are rendered on the
-[iptables examples page](../examples/modules/iptables.md).
+[iptables examples page](../examples/modules/iptables.md), and every one of
+them — fact script or operation request — stays off the Alpine host.
 
 --->

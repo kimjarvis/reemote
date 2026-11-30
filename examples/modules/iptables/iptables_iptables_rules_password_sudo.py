@@ -40,8 +40,12 @@ parsed as JSON and validated with ``validate_inventory``; ``is_redhat``
 (``host.family == "RedHat"``) filters the host list before the
 ``gather_fact`` fan-out, and the ``privilege`` section is attached only
 to the RedHat entries so the credential is scoped to the group that
-actually elevates. Edit the shared file there to target your machines and
-put the login user's real password in ``PRIVILEGE``.
+actually elevates. The suite as a whole is netfilter-scoped (the
+``"Ubuntu"`` and ``"RedHat"`` families only, never ``"Alpine"``, whose
+kernel has no netfilter); this example narrows it to RedHat alone, so the
+Ubuntu and Alpine hosts both land on the skip line. Edit the shared file
+there to target your machines and put the login user's real password in
+``PRIVILEGE``.
 
 Run it with::
 
