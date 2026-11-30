@@ -142,11 +142,15 @@ an unpinned request renders `@latest` exactly as the baseline emits it.
 registry to compare against, an installed unpinned request re-issues
 `go install <pkg>@latest` and reports changed on every run (the legacy latest
 behavior `pip.packages`/`gem.packages` follow, deliberately unlike the
-version-checked `latest` of `apt.packages`). Install and upgrade batches are
-yielded as two separate `GoInstallCommand`s, installs first, mirroring the
+version-checked `latest` of `apt.packages`). Install and upgrade directions are
+yielded as separate `GoInstallCommand`s, installs first, mirroring the
 baseline's two identical `go install` commands — go has no update verb — and a
-pinned request joins the install batch when missing but is never an upgrade
-candidate.
+pinned request joins the install direction when missing but is never an upgrade
+candidate. Unlike the baseline's single batched shell, the install tokens are
+grouped into batches go accepts (issue #90): `go install` rejects several
+arguments that name different modules at concrete versions, so a pinned token
+carries its own command and only consecutive `@latest` tokens share one; the
+upgrade batch is all-`@latest` by construction and stays a single command.
 
 Removal is name-based, the baseline verbatim and deliberately unlike the
 version-aware removal of `apt`/`gem`/`cargo`: a compiled binary carries no

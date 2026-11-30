@@ -152,8 +152,8 @@ pin like `staticcheck=v0.6.*` (issue #81) — and an unpinned one (or one pinned
 the special `latest`) when the path is installed at any version, so re-running is
 a no-op.
 The script installs one pinned tool (`staticcheck=v0.6.1`) and one unpinned one
-(`mvdan.cc/gofumpt`) as two separate requests, then removes both in a single
-request — a self-restoring cycle that
+(`mvdan.cc/gofumpt`) in a single request, then removes both again in one — a
+self-restoring cycle that
 leaves the host's go bin directory as it found it — yielding each request twice
 so the second of each pair is a guaranteed no-op in the apply phase through the
 fresh per-step fact cache. The pin is reemote's one user-facing spelling,
@@ -163,13 +163,13 @@ request renders `@latest` exactly as the baseline emits it. The pinned release
 names a build every demo toolchain can compile: the families ship different Go
 versions (1.22 on Ubuntu, 1.27 on Enterprise Linux, 1.26 on Alpine), and an older
 staticcheck carries a vendored `golang.org/x/tools` that fails to compile against
-the newer compiler. The two installs are separate requests because `go install`
+the newer compiler. One mixed request is fine because the operation groups the
+pending tokens into batches `go install` accepts (issue #90): `go install`
 accepts several arguments only when they name packages of the *same module* at
 the *same version* — a batch mixing `staticcheck@v0.6.1` with `gofumpt@latest`
 dies with `all arguments must refer to packages in the same module at the same
-version (@v0.6.1)` before either binary is built — and the operation passes a
-request's tokens through in one batch (pyinfra's shape), so splitting them is the
-caller's job. Removal is name-based — a compiled binary carries no
+version (@v0.6.1)` before either binary is built — so the pinned token gets its
+own command and only consecutive `@latest` tokens share one. Removal is name-based — a compiled binary carries no
 per-version state, so `rm -f` cannot
 select or spare a version (issue #81's `fnmatch` gate is presence-only, so even
 a wildcard pin requests the path): the command resolves the bin directory (`GOBIN`,
@@ -185,7 +185,7 @@ run — which the pytest suite exercises rather than this script.
 before the deploy runs, so the example works even on a host where go was never
 installed. Like the other examples the script reads the shared project-root
 `inventory.json` (validated up front with `validate_inventory`) and carries no
-`when` guard — the same six requests run on the Alpine, both RedHat and the
+`when` guard — the same four requests run on the Alpine, both RedHat and the
 Ubuntu host, since `go install` writes the connecting user's own go tree the
 same way on every distribution — so plan and log hold one line per host per
 request

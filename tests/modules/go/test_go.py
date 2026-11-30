@@ -64,6 +64,7 @@ from reemote.modules.go.go import (
     GoVersion,
     GoVersionInfo,
     _binary_name,
+    _go_install_batches,
     _go_package_spec,
     _go_split_spec,
     _is_version_glob,
@@ -323,6 +324,30 @@ def test_go_split_spec_inverts_the_translation():
     assert _go_split_spec("github.com/foo/bar") == ("github.com/foo/bar", None)
 
 
+def test_go_install_batches_isolates_pins_and_runs_latest_together():
+    """Issue #90's grouping rule: ``go install`` rejects several arguments that
+    name different modules at concrete versions, so a pinned token always
+    stands alone while a consecutive run of ``@latest`` tokens shares one
+    batch -- all in request order, so the plan stays deterministic."""
+    assert _go_install_batches(()) == []
+    assert _go_install_batches(("a.co/x@v1.0.0",)) == [("a.co/x@v1.0.0",)]
+    assert _go_install_batches(("a.co/x@latest", "b.co/y@latest")) == [
+        ("a.co/x@latest", "b.co/y@latest"),
+    ]
+    assert _go_install_batches(("a.co/x@v1.0.0", "b.co/y@latest")) == [
+        ("a.co/x@v1.0.0",),
+        ("b.co/y@latest",),
+    ]
+    # A pin breaks the run; the latest tokens after it batch again.
+    assert _go_install_batches(
+        ("a.co/x@latest", "b.co/y@v1", "c.co/z@latest", "d.co/w@latest")
+    ) == [
+        ("a.co/x@latest",),
+        ("b.co/y@v1",),
+        ("c.co/z@latest", "d.co/w@latest"),
+    ]
+
+
 def test_binary_name_strips_the_major_version_suffix():
     """Go's Semantic Import Versioning: a trailing ``/v<N>`` is not part of
     the binary name, and the command-less ``cmd/...`` shape just takes the
@@ -341,13 +366,16 @@ def test_binary_name_strips_the_major_version_suffix():
 
 def test_go_install_command_shells_as_go_install():
     """Tokens pass through ``go install`` in order; safe module paths need no
-    quoting, so the render matches pyinfra's command verbatim."""
+    quoting, so the render matches pyinfra's command verbatim. The batched
+    shape is all-``@latest`` (issue #90): go accepts several arguments only
+    when they name the same module at the same version, and the operation
+    groups its tokens with ``_go_install_batches``."""
     cmd = GoInstallCommand(
         packages=("github.com/bitmagnet-io/bitmagnet@latest",)
     )
     assert cmd.shell() == "go install github.com/bitmagnet-io/bitmagnet@latest"
-    batched = GoInstallCommand(packages=("a.co/x@v1.0.0", "b.co/y@latest"))
-    assert batched.shell() == "go install a.co/x@v1.0.0 b.co/y@latest"
+    batched = GoInstallCommand(packages=("a.co/x@latest", "b.co/y@latest"))
+    assert batched.shell() == "go install a.co/x@latest b.co/y@latest"
 
 
 def test_go_install_command_omits_empty_lists():
@@ -716,10 +744,54 @@ async def test_go_packages_latest_upgrades_installed_unpinned():
     assert commands == [GoInstallCommand(packages=("github.com/foo/bar@latest",))]
 
 
+async def test_go_packages_splits_a_batch_of_different_modules():
+    """Issue #90: a request mixing a pin with other tokens no longer renders
+    one ``go install`` that go rejects -- the pinned token gets its own
+    command, the consecutive ``@latest`` tokens share one, and the reason
+    still counts the whole pending set."""
+    host = SimulatedHost(name="h")
+    ctx = _ctx(host)
+    commands = [
+        c
+        async for c in go.packages(
+            ctx,
+            packages=(
+                "honnef.co/go/tools/cmd/staticcheck=v0.6.1",
+                "mvdan.cc/gofumpt",
+                "github.com/x/y",
+            ),
+        )
+    ]
+    assert ctx.changed
+    assert ctx.reason == "3 package(s) to install"
+    assert commands == [
+        GoInstallCommand(packages=("honnef.co/go/tools/cmd/staticcheck@v0.6.1",)),
+        GoInstallCommand(packages=("mvdan.cc/gofumpt@latest", "github.com/x/y@latest")),
+    ]
+
+
+async def test_go_packages_removal_stays_batched():
+    """Issue #90 needs nothing on the removal side: one ``rm -f`` over every
+    binary has no same-module rule, so a multi-package request still renders
+    a single command."""
+    host = SimulatedHost(
+        name="h",
+        go_packages={"a.co/tool": ["v1"], "b.co/tool": ["v2"]},
+    )
+    ctx = _ctx(host)
+    commands = [
+        c
+        async for c in go.packages(
+            ctx, packages=("a.co/tool=v1", "b.co/tool"), present=False
+        )
+    ]
+    assert commands == [GoRemoveCommand(packages=("a.co/tool", "b.co/tool"))]
+
+
 async def test_go_packages_latest_batches_install_before_upgrade():
     """pyinfra emits the install and upgrade commands separately, in that
-    order; a pinned request joins the install batch when missing but is
-    never an upgrade candidate."""
+    order; a pinned request joins the install direction (issue #90: as its
+    own batch) when missing but is never an upgrade candidate."""
     host = SimulatedHost(name="h", go_packages={"github.com/foo/bar": ["v1.2.3"]})
     ctx = _ctx(host)
     commands = [
@@ -731,7 +803,8 @@ async def test_go_packages_latest_batches_install_before_upgrade():
         )
     ]
     assert commands == [
-        GoInstallCommand(packages=("github.com/new/tool@latest", "pin/co/x@v1")),
+        GoInstallCommand(packages=("github.com/new/tool@latest",)),
+        GoInstallCommand(packages=("pin/co/x@v1",)),
         GoInstallCommand(packages=("github.com/foo/bar@latest",)),
     ]
     assert ctx.reason == "2 package(s) to install; 1 package(s) to upgrade"
@@ -886,8 +959,9 @@ def install_deploy(host):
 
 
 async def test_go_packages_end_to_end_install_then_noop():
-    """The dry run plans the batched install and sends nothing, the applied
-    run converges the host, and the second pass reports no change."""
+    """The dry run plans the install (issue #90: split into two go-valid
+    batches), sends nothing, the applied run converges the host, and the
+    second pass reports no change."""
     host = SimulatedHost(name="h")
 
     def factory(entry: dict) -> SimulatedHost:
@@ -903,10 +977,8 @@ async def test_go_packages_end_to_end_install_then_noop():
 
     _plans, report, _hosts = await run(INVENTORY, install_deploy, host_factory=factory)
     log = format_log(report)
-    assert (
-        "$ go install github.com/foo/bar@v1.2.3 "
-        "honnef.co/go/tools/cmd/staticcheck@latest" in log
-    )
+    assert "$ go install github.com/foo/bar@v1.2.3" in log
+    assert "$ go install honnef.co/go/tools/cmd/staticcheck@latest" in log
     assert host.go_packages == {
         "github.com/foo/bar": ["v1.2.3"],
         "honnef.co/go/tools/cmd/staticcheck": [""],

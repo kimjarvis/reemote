@@ -59,15 +59,17 @@ different Go versions (1.22 on Ubuntu, 1.27 on Enterprise Linux, 1.26 on
 Alpine), and an older staticcheck carries a vendored ``golang.org/x/tools``
 that fails to compile against the newer compiler.
 
-The two tools are installed by two separate requests, because ``go install``
-only accepts several arguments when they name packages of the *same module* at
-the *same version*: a pending batch mixing the ``staticcheck@v0.6.1`` token with the
-``gofumpt@latest`` one dies before either binary is built -- ``go:
+The two tools are installed by one request carrying both spellings, because
+the operation groups the pending tokens into batches ``go install`` accepts
+(issue #90). ``go install`` only accepts several arguments when they name
+packages of the *same module* at the *same version* -- a single batch mixing
+the ``staticcheck@v0.6.1`` token with the ``gofumpt@latest`` one dies before
+either binary is built (``go:
 mvdan.cc/gofumpt@latest: all arguments must refer to packages in the same module
-at the same version (@v0.6.1)``. The operation passes a request's tokens through
-in one batch, pyinfra's shape, so splitting them is the caller's job. Removal
-*is* batched into a single request: ``rm -f`` has no such rule and drops both
-binaries at once.
+at the same version (@v0.6.1)``) -- so the operation emits the pinned token as
+its own ``go install`` command and lets consecutive ``@latest`` tokens share
+one. Removal *is* batched into a single request as a single shell: ``rm -f``
+has no such rule and drops both binaries at once.
 
 Removal is name-based, the baseline verbatim and deliberately unlike the
 version-aware removal of ``apt``/``gem``: a compiled binary carries no
@@ -140,50 +142,42 @@ if str(_HERE) not in sys.path:
 from provision_go import provision_go
 
 # The tools to install and remove again -- one ``<pkg>=<version>`` pin and one
-# bare import path, so the run shows both of the fact's presence rules. They are
-# requested separately because go rejects a versioned ``go install`` whose
-# arguments name different modules (see the module docstring). Module-level
-# tuples, so the request kwargs stay hashable and identical in the prepare and
-# apply phases.
+# bare import path, so the run shows both of the fact's presence rules in one
+# request: the operation splits the pending tokens into batches ``go install``
+# accepts, one command for the pin and one shared ``@latest`` shell (issue #90).
+# Module-level tuples, so the request kwargs stay hashable and identical in the
+# prepare and apply phases.
 PINNED = ("honnef.co/go/tools/cmd/staticcheck=v0.6.1",)
 UNPINNED = ("mvdan.cc/gofumpt",)
 BOTH = PINNED + UNPINNED
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Install each tool -- twice, to show idempotence -- then remove both.
+    """Install both tools -- once, twice -- then remove them both.
 
     Branch-free, so the request sequence is identical in the prepare and apply
     phases (a branch on a mutable fact would raise DeterminismError). The first
-    request of each pair installs whatever the ``GoPackages`` listing does not
-    carry yet; its twin carries the same arguments and is a no-op in the apply
-    phase once the first install landed. The fifth request removes the two tools
-    again (``present=False``) -- one batched shell, since ``rm -f`` has no
-    same-module rule -- and the sixth is its no-op repeat, leaving the go bin
-    directory as found so the shared-host example sweep is not polluted.
+    request installs whatever the ``GoPackages`` listing does not carry yet --
+    the pin and the ``@latest`` token as two separate ``go install`` commands,
+    since go rejects the mixed batch (issue #90); its twin carries the same
+    arguments and is a no-op in the apply phase once the installs landed. The
+    third request removes the two tools again (``present=False``) -- one
+    batched shell, since ``rm -f`` has no same-module rule -- and the fourth is
+    its no-op repeat, leaving the go bin directory as found so the
+    shared-host example sweep is not polluted.
 
     No request is elevated: both commands work on the connecting user's go
     tree, and ``sudo`` would install into root's ``GOPATH`` instead.
     """
     yield op(
         go.packages,
-        name="Install the pinned tool",
-        packages=PINNED,
+        name="Install both tools",
+        packages=BOTH,
     )
     yield op(
         go.packages,
-        name="Re-run pinned install (no-op)",
-        packages=PINNED,
-    )
-    yield op(
-        go.packages,
-        name="Install the unpinned tool",
-        packages=UNPINNED,
-    )
-    yield op(
-        go.packages,
-        name="Re-run unpinned install (no-op)",
-        packages=UNPINNED,
+        name="Re-run install (no-op)",
+        packages=BOTH,
     )
     yield op(
         go.packages,
