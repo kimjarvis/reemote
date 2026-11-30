@@ -29,13 +29,21 @@ inventory it is handed. A config change is finished with the **two-deploy split*
 
 This script targets **production**, not ``beta``: Certbot needs a *resolvable*
 domain for the HTTP-01 challenge, ``systemctl`` needs a real init, and the
-inventory is two SSH hosts. It therefore cannot run against the stock container --
-like the SSH examples under ``examples/modules/``, it is written to be correct and
-to build its requests offline (which the test suite checks), and you point ``PROD``
-at your own servers to run it. ``sudo=True`` is the whole elevation story on
-Ubuntu: reemote renders ``sudo <command>`` and never prompts -- use passwordless
-sudoers, with any run-as user and password coming from the inventory's
-``privilege`` block, never from the operation.
+inventory is two SSH hosts. It therefore cannot run against the stock container,
+and as shipped it connects to nothing either -- ``web1.example.com`` and
+``web2.example.com`` are reserved by RFC 6761, so no name server will ever answer
+for them. Run untouched, the script **composes** the fleet rather than deploying
+it: ``main`` recognises the reserved addresses, drains ``deploy`` and the handler
+deploy against hosts built straight from ``PROD``, and prints the requests each
+host would send. No transport is opened to do it -- ``op(...)`` only records a
+request and ``Host.from_inventory`` only validates its entry -- so this is the
+same offline drain the test suite runs. Replace the two addresses with servers of
+your own and the script falls through to the live run below.
+
+``sudo=True`` is the whole elevation story on Ubuntu: reemote renders
+``sudo <command>`` and never prompts -- use passwordless sudoers, with any run-as
+user and password coming from the inventory's ``privilege`` block, never from the
+operation.
 
 There is no ``--yes`` flag, because there is no prompt: preview the whole fleet
 with ``dry=True`` (a real prepare pass against live facts, changing nothing), then
@@ -48,6 +56,7 @@ Run it with::
 
 import asyncio
 import sys
+from collections.abc import Callable, Iterable
 
 from reemote import (
     CommandError,
@@ -55,6 +64,7 @@ from reemote import (
     HostConnectionError,
     InventoryError,
     OpContext,
+    OperationRequest,
     PrivilegeError,
     StringCommand,
     apt,
@@ -75,7 +85,8 @@ from reemote.modules.files.files import FileExists
 # "connector" key is omitted, since ssh is the default). The keys a Host does not
 # recognise -- home_domain/app_domain, stage, nginx_https -- are preserved
 # verbatim in host.extra, which is how per-host data reaches the deploy. Point
-# these at your own servers; the placeholders will not resolve.
+# these at your own servers; as reserved placeholders they never resolve, and
+# main() then composes the fleet offline instead of trying to connect.
 PROD = [
     {
         "host": "web1",
@@ -192,7 +203,9 @@ def _parse_certbot_names(output: str) -> frozenset[str]:
     """
     marker = "Certificate Name: "
     names = [
-        line.split(marker, 1)[1].strip() for line in output.splitlines() if marker in line
+        line.split(marker, 1)[1].strip()
+        for line in output.splitlines()
+        if marker in line
     ]
     return frozenset(names)
 
@@ -394,7 +407,90 @@ def deploy(host: Host):
         yield from sub_deploy(app_site, name_prefix="app")(host)
 
 
+# RFC 6761 reserves ``example.com`` and every host beneath it for documentation,
+# so no name server will ever answer for ``web1.example.com``: the shipped
+# addresses say "put your own server here" and are unreachable by construction.
+PLACEHOLDER_DOMAIN = "example.com"
+
+# Printed after the offline composition, so the reader knows what they are looking
+# at and what to change to get a real plan.
+PLACEHOLDER_NOTE = """\
+web1.example.com and web2.example.com are reserved by RFC 6761 and never resolve, so
+what is listed above is the fleet composed, not a plan: the changed/no-change
+reasons come from live facts. Point the two addresses at servers of your own --
+passwordless sudo, a real init, and domains that resolve to them for Certbot's
+HTTP-01 challenge -- and re-run to preview with dry=True, apply, and restart the
+app only where its config or unit changed."""
+
+
+def is_placeholder(entry: dict) -> bool:
+    """Whether an inventory entry still points at a reserved example domain.
+
+    Reads the entry's own mapping only -- no lookup, no connection -- so asking
+    it costs nothing and cannot hang on a machine that is not there.
+    """
+    address = str(entry["connection"].get("address", entry["host"]))
+    return address == PLACEHOLDER_DOMAIN or address.endswith(f".{PLACEHOLDER_DOMAIN}")
+
+
+def app_hosts(inventory: list[dict]) -> frozenset[str]:
+    """The hosts that *can* queue the restart handler, from static inventory.
+
+    Carrying an ``app_domain`` is what puts a host in ``app_site``, so these are
+    the only entries whose config or unit write could report a change. A live run
+    narrows the set further with ``changed_hosts``, from the apply report; offline
+    this is the honest upper bound, and it reads inventory data only.
+    """
+    return frozenset(entry["host"] for entry in inventory if entry.get("app_domain"))
+
+
+def preview(
+    title: str,
+    inventory: list[dict],
+    build: Callable[[Host], Iterable[OperationRequest]],
+) -> None:
+    """Print the requests *build* yields for each host, without connecting.
+
+    ``op(...)`` records a request and sends nothing, and ``Host.from_inventory``
+    validates and stores its entry without opening the asyncssh connection, so
+    draining the deploy composes the whole fleet offline. What it cannot show is
+    the ``[changed]``/``[no change]`` of a plan: those reasons come from live
+    facts, which only ``dry=True`` gathers -- over SSH, on reachable hosts.
+    """
+    print(f"== {title} ==")
+    for entry in inventory:
+        host = Host.from_inventory(entry)
+        for request in build(host):
+            label = request.name or request.func.__name__
+            module = request.func.__module__
+            if module == "__main__" or module.endswith("website_4"):
+                # Written here rather than shipped by reemote -- certbot, venv,
+                # pip. Named as such because that is the point of this step.
+                origin = f"custom: {request.func.__name__}"
+            else:
+                origin = f"{module.rpartition('.')[2]}.{request.func.__name__}"
+            print(f"{host.name}: {label:<26} [{origin}]")
+
+
 async def main() -> None:
+    if any(is_placeholder(entry) for entry in PROD):
+        # Still the shipped placeholders, so there is nothing to reach: show what
+        # the one generator composes for the two hosts instead of failing on a
+        # lookup. Every request below is really built (and really hashed), and
+        # the handler pass is drained for the app hosts alone -- the only ones
+        # whose files can change, and a live run narrows that further.
+        preview("deploy: requests composed offline (no connection)", PROD, deploy)
+        print()
+        preview(
+            "handler pass: requests composed offline",
+            PROD,
+            restart_handler(app_hosts(PROD), "app"),
+        )
+        print("\nweb1 queues nothing: it runs no app, so no app file can change there.")
+        print()
+        print(PLACEHOLDER_NOTE)
+        return
+
     try:
         # Look: preview the whole fleet with dry=True -- a real prepare pass
         # against live facts on both servers, changing nothing (report is None).
