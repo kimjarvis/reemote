@@ -50,6 +50,7 @@ and outputs.
 | [php_memcached](php_memcached.md) | PHP Memcached — the family's extension package (`php-memcached` via apt, `php-pecl-memcached` via dnf with its `enablerepo`) behind RedHat's gated `crb` enable, and the dependency role's carried `restart webserver` → `restart php-fpm` handlers |
 | [php_mysql](php_mysql.md) | PHP MySQL — the family's extension package (`php<version>-mysql` via apt, `php-mysqlnd` via dnf with its `enablerepo`), and the dependency role's carried `restart webserver` → `restart php-fpm` handlers |
 | [php_pecl](php_pecl.md) | PHP PECL — the gated `php-pear` package install and one `yes '' \| pecl install <ext>` `act(Shell)` barrier per extension, its success read from the stdout markers; no handler |
+| [php_pgsql](php_pgsql.md) | PHP PostgreSQL — the family's extension package (`php8.3-pgsql` via apt — a versioned literal that tracks neither the release nor `php_default_version_debian` — `php-pgsql` via dnf, with no `--enablerepo` by default), and the dependency role's carried `restart webserver` → `restart php-fpm` handlers |
 | [php_redis](php_redis.md) | PHP Redis — the family's PhpRedis package (`php-redis` via apt, `php-pecl-redis5` via dnf with its `--enablerepo=epel` default), and the dependency role's carried `restart webserver` → `restart php-fpm` handlers |
 | [php_versions](php_versions.md) | PHP versions — the Sury repository, the purge of every other version, and the version-keyed paths the `php` role installs from |
 | [php_xdebug](php_xdebug.md) | Xdebug — built from source and loaded into PHP, composing the `php` role inside its own body |
@@ -225,6 +226,7 @@ and outputs.
 | [go](go.md) | [`geerlingguy.go`](https://github.com/geerlingguy/ansible-role-go) | Ubuntu, RedHat | exactly 2 (fresh, stale and converged; a dry pass parks at the probe, 1) | none | no | 1 |
 | [exim](exim.md) | [`geerlingguy.exim`](https://github.com/geerlingguy/ansible-role-exim) | Ubuntu, RedHat | 2 fresh / 1 converged (Ubuntu); RedHat `1` on every pass, 2 with `primary_hostname` | none | no | 1 |
 | [backup](backup.md) | [`geerlingguy.backup`](https://github.com/geerlingguy/ansible-role-backup) | Ubuntu, RedHat | `1` on every pass, both families — no barrier at all | none | no | 1 |
+| [php_pgsql](php_pgsql.md) | [`geerlingguy.php-pgsql`](https://github.com/geerlingguy/ansible-role-php-pgsql) | Ubuntu, RedHat | 3 changed / 2 converged (both families — no repository wave to lose) | none | no | 1 |
 | [rustup](rustup.md) | [`hurricanehrndz.rustup`](https://github.com/hurricanehrndz/ansible-rustup) | Ubuntu, RedHat | 2 fresh / 2 converged (both families; `1` while the `rustup` binary is absent) | none | no | 1 |
 
 ## Reading the columns
@@ -839,6 +841,21 @@ role: one barrier, one request wave, no checkpoint.
   emit the identical single wave, and it installs nothing — `rsync` and `cron` are
   the README's external requirements. `backup_mysql` is rejected at resolution
   (D7), and so is a `backup_user` that names a third user's crontab (D5).
+- **[php_pgsql](php_pgsql.md)** — the family's PHP PostgreSQL extension package
+  (`php8.3-pgsql` via apt, `php-pgsql` via dnf) and the dependency role's `restart
+  webserver` → `restart php-fpm` handler chain, run from the role's own checkpoint.
+  The versioned-literal dependency role: `vars/Debian.yml` is the only one in the
+  PHP family whose default package name carries a PHP version *and* interpolates
+  nothing, so `default_version_debian` moves only the carried FPM unit — the
+  README's `php_pgsql_package` is the answer for a release whose PHP is older, and
+  the suite pins both halves of that claim. Its `php_enablerepo` default is the
+  empty string like `php_mysql`'s rather than `php_redis`'s literal `epel`, so the
+  RedHat transaction ships with **no** `--enablerepo` flag until an operator asks
+  for one; both families stream three waves on the installing pass and two once
+  settled. Like `php_mysql` the role ships **no** handlers — the play leaned on
+  `geerlingguy.php` for them — so the two gates and the per-family daemon defaults
+  live inside this role, and it cannot simply `yield from php(v)(host)` because the
+  shipped `php` role is Ubuntu-only while this one's RedHat half must run too.
 - **[rustup](rustup.md)** — the Rust toolchain: the family's build-prerequisite
   packages (`vars/Debian.yml`'s `curl`/`gcc`/`make`/`acl`, `vars/RedHat.yml`'s
   without the `acl`) and the distro `rustup` package through `apt` or `dnf` under
@@ -877,9 +894,9 @@ The inventory entry's `family` decides what happens. Each role's body opens with
 the OS guard — `if host.family != "Ubuntu": return …` — so a host on another
 family emits no requests, no barriers and no report lines at all rather than
 failing on the first `apt` call. The `family` field is a declaration the role
-trusts. Twenty-one roles read `fact(LinuxDistribution)` for their own reasons —
+trusts. Twenty-two roles read `fact(LinuxDistribution)` for their own reasons —
 `apache`, `certbot`, `containerd`, `docker`, `elasticsearch_curator`, `fluentd`,
-`java`, `ntp`, `passenger`, `php`, `php_memcached`, `php_mysql`, `php_redis`,
+`java`, `ntp`, `passenger`, `php`, `php_memcached`, `php_mysql`, `php_pgsql`, `php_redis`,
 `php_versions`, `postgresql`, `rabbitmq`, `repo_epel`, `repo_remi`, `solr`,
 `varnish` and `zabbix_agent` — and `certbot`, `containerd`, `docker`, `java`,
 `ntp`, `postgresql`, `rabbitmq`, `repo_epel` and `repo_remi` treat that read as the check

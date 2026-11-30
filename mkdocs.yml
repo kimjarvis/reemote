@@ -190,6 +190,7 @@ nav:
             - php_memcached: roles/php_memcached.md
             - php_mysql: roles/php_mysql.md
             - php_pecl: roles/php_pecl.md
+            - php_pgsql: roles/php_pgsql.md
             - php_redis: roles/php_redis.md
             - php_versions: roles/php_versions.md
             - php_xdebug: roles/php_xdebug.md
