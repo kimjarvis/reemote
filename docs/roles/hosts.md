@@ -58,9 +58,11 @@ of the upstream templates (verified against them; only the header text
 differs, D3).
 
 SSH access to each target-family host with the key named in its `connection`, and
-passwordless sudo (or a `privilege` section in the inventory): all four
-requests carry `sudo=True`, because `/etc` is root-owned and transfers never
-elevate.
+a passwordless escalation tool (or a `privilege` section in the inventory): all
+four requests elevate, because `/etc` is root-owned and transfers never elevate.
+*Which* tool each request asks for is the family default — `sudo` on the Ubuntu
+and RedHat hosts, `doas` on the Alpine one, since a stock Alpine image ships no
+sudo at all (D9); `become_method` overrides it.
 
 ## 3. Variables
 
@@ -85,6 +87,7 @@ name passed to `resolve_vars` binds the entry's `hosts` role mapping.
 | `default_ipv4_hostnames` | `tuple[str, ...] \| None` | `null` → `(host name, short name)` | the `hosts_default_ipv4_hosts` template |
 | `additional_hosts` | `tuple[HostsEntry, ...]` | `()` | `hosts_additional_hosts` |
 | `file_group` | `str` | `root` | `hosts_file_group` |
+| `become_method` | `str \| None` | `null` → `sudo` on Ubuntu/RedHat, `doas` on Alpine | `ansible_become_method` (D9) |
 | `hostname_content` | `str \| None` | `null` → rendered short name | the `with_first_found` hostname template (D4) |
 | `hosts_content` | `str \| None` | `null` → rendered entries | the `with_first_found` hosts template (D4/D5) |
 
@@ -174,9 +177,20 @@ half-deployed.
 ## 7. Transcript
 
 From `tests/roles/test_hosts.py::test_tree_snapshot`, against the simulated
-Ubuntu host `web1.example.com` (default route `192.168.1.100`). A `RedHat` or
-`Alpine` host prints the same two-wave tree with its own name and address in
-place of `web1.example.com` / `192.168.1.100` — the stream is family-agnostic.
+Ubuntu host `web1.example.com` (default route `192.168.1.100`). A `RedHat` host
+prints the same two-wave tree with its own name and address in place of
+`web1.example.com` / `192.168.1.100` — the stream is family-agnostic. An
+`Alpine` host prints the same tree except that its four elevated commands are
+prefixed `doas -n` instead of `sudo` (D9), and the transfer line never carries a
+tool at all — the spool upload rides the scp channel as the login user however
+the request is flagged:
+
+```text
+    alpine: Set up /etc/hostname.    [changed: content /etc/hostname is absent, will install]
+        $ scp <files install> -> /tmp/reemote-install-d9c5f609a163521e/content
+        $ doas -n sh -c 'mkdir -p /etc && cp /tmp/reemote-install-d9c5f609a163521e/content /etc/hostname && chown root:root /etc/hostname && chmod 644 /etc/hostname && rm -rf /tmp/reemote-install-d9c5f609a163521e'
+```
+
 Fresh host, first pass:
 
 ```text
@@ -223,6 +237,7 @@ the tree at wave 0.
 | D6 | `vars/Darwin.yml` / `vars/FreeBSD.yml` (group `wheel`) are not Linux families | `file_group` carries the knob and defaults to `"root"`, the upstream default Linux path's value |
 | D7 | `hosts_default_hosts \| union(hosts_additional_hosts)` becomes plain concatenation | the defaults are structurally unique; a duplicate an operator adds is rendered as asked |
 | D8 | The template task's `owner`/`group`/`mode` are re-applied by a companion `files.file` | `files.install` idempotence is content-only, so without the pair an owner/mode drift would never converge — where Ansible's `template` fixes it on the next run |
+| D9 | `become: true` becomes the family's escalation **tool** (`sudo` on Ubuntu/RedHat, `doas` on Alpine), overridable per inventory with `become_method` | `op()` takes `sudo`/`doas`/`su` as separate meta-parameters and the driver renders them literally, so a hard-coded `sudo=True` dies on a stock Alpine image — which ships no sudo, only a passwordless `doas` — with `sh: sudo: not found` (exit 127) |
 
 ## 9. Scoped out
 

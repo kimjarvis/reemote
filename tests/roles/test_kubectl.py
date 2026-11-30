@@ -27,7 +27,10 @@ package module, no service, only ``files`` requests behind one ``Arch``
 gate). The primary inventory is the single Ubuntu target the fetch-count
 assertions pin; a RedHat and an Alpine section each drive their own one-host
 inventory to prove the widening, and the guard is proven on a hand-built
-off-schema family.
+off-schema family. The one per-family difference (deviation D6) is *which*
+escalation tool each request asks for: the ``sudo`` rendering the Ubuntu and
+RedHat streams pin versus the ``doas -n`` the Alpine host needs, since a stock
+Alpine image ships no sudo at all.
 
 The load-bearing assertion is the migration's idempotence claim: run the
 role, then run it again against the same persistent hosts, and the second
@@ -47,9 +50,14 @@ from reemote.modules.files import files as files_module
 from reemote.roles import KubectlChecksum, KubectlVars, kubectl
 from reemote.roles.kubectl import (
     ARCH_MAP,
+    BECOME_METHODS,
+    DEFAULT_BECOME_METHODS,
     LINUX_CHECKSUMS,
+    TARGET_FAMILIES,
     arch_for,
+    become_for,
     kubectl_url,
+    privilege_kwargs,
     resolve_checksum,
 )
 from reemote.rolevars import resolve_vars
@@ -254,7 +262,9 @@ async def test_alpine_host_runs_the_identical_stream(canned_fetch):
     """Alpine is a target too: the same family-agnostic binary stream.
 
     Nothing in the role is systemd- or package-manager-bound, so the Alpine
-    host (openrc, apk) runs the identical two-wave stream and converges.
+    host (openrc, apk) runs the identical two-wave stream and converges. Only
+    the escalation tool differs (deviation D6), pinned by the tree assertions
+    below.
     """
     inventory = make_family_inventory("Alpine", "alpine", checksums=OVERRIDE)
     hosts = make_hosts(inventory)
@@ -283,6 +293,93 @@ def test_off_family_host_emits_nothing():
 
     with pytest.raises(StopIteration):
         next(kubectl(v)(host))
+
+
+# --- the escalation tool (deviation D6) ---------------------------------------
+
+
+async def test_escalation_tool_defaults_per_family(canned_fetch):
+    """Each request asks for its family's tool, not one hard-coded sudo.
+
+    A stock Alpine image ships no sudo at all, only a passwordless ``doas``, so
+    the sudo-only spelling Ubuntu and RedHat take would die there with ``sh:
+    sudo: not found`` (exit 127). The simulated host runs either prefix, so the
+    rendered command line is the only place the defect is visible offline.
+    """
+    trees = {}
+    for family, name in (
+        ("Ubuntu", "ubuntu"),
+        ("RedHat", "web1"),
+        ("Alpine", "alpine"),
+    ):
+        inventory = make_family_inventory(family, name, checksums=OVERRIDE)
+        hosts = make_hosts(inventory)
+        trees[family] = (await run_role(inventory, hosts)).tree()
+
+    for family, tool in (("Ubuntu", "sudo"), ("RedHat", "sudo"), ("Alpine", "doas -n")):
+        tree = trees[family]
+        assert f"$ {tool} mkdir -p {INSTALL_DIR}" in tree
+        assert f"$ {tool} sh -c 'mkdir -p {INSTALL_DIR} && cp" in tree
+        assert f"$ {tool} ln -s {EXE} {LINK}" in tree
+
+    # The Alpine host is never asked for a tool it does not have...
+    assert "$ sudo " not in trees["Alpine"]
+    # ...and no family elevates the transfer: the spool upload rides the scp
+    # channel as the login user regardless of the request's flags.
+    for tree in trees.values():
+        assert tree.count("$ scp <files install> ->") == 1
+
+
+async def test_become_method_override_reaches_every_request(canned_fetch):
+    """An inventory ``become_method`` beats the family default on all three."""
+    inventory = make_family_inventory(
+        "Alpine", "alpine", checksums=OVERRIDE, become_method="sudo"
+    )
+    hosts = make_hosts(inventory)
+    report = await run_role(inventory, hosts)
+
+    assert f"$ sudo mkdir -p {INSTALL_DIR}" in report.tree()
+    assert f"$ sudo ln -s {EXE} {LINK}" in report.tree()
+    assert "$ doas" not in report.tree()
+    # Only the tool was overridden; the installed binary is the same pin.
+    assert hosts["alpine"].remote_files[EXE] == FAKE_BINARY
+
+
+async def test_become_method_none_asks_for_no_privilege(canned_fetch):
+    """``none`` is Ansible's ``become: false``: every command runs bare."""
+    inventory = make_inventory(checksums=OVERRIDE, become_method="none")
+    hosts = make_hosts(inventory)
+    report = await run_role(inventory, hosts)
+    tree = report.tree()
+
+    assert f"$ mkdir -p {INSTALL_DIR}" in tree
+    assert f"$ ln -s {EXE} {LINK}" in tree
+    assert "$ sudo" not in tree
+    assert "$ doas" not in tree
+
+
+def test_become_for_precedence():
+    """``privilege_escalate=false`` wins, then the override, then the family."""
+    assert become_for(KubectlVars(), "Ubuntu") == "sudo"
+    assert become_for(KubectlVars(), "Alpine") == "doas"
+    assert become_for(KubectlVars(become_method="su"), "Alpine") == "su"
+    hv = KubectlVars(privilege_escalate=False, become_method="sudo")
+    assert become_for(hv, "Ubuntu") == "none"
+    assert become_for(KubectlVars(privilege_escalate=False), "Alpine") == "none"
+
+
+def test_every_target_family_has_a_default_become_method():
+    """D6's tables stay in step: one known tool per target family."""
+    assert set(DEFAULT_BECOME_METHODS) == set(TARGET_FAMILIES)
+    assert set(DEFAULT_BECOME_METHODS.values()) <= set(BECOME_METHODS)
+
+
+def test_privilege_kwargs_names_exactly_one_meta_parameter():
+    """``op`` combines the flags doas-then-sudo-then-su, so only one is ever set."""
+    assert privilege_kwargs("doas") == {"doas": True}
+    assert privilege_kwargs("sudo") == {"sudo": True}
+    assert privilege_kwargs("su") == {"su": True}
+    assert privilege_kwargs("none") == {}
 
 
 # --- the second pass is a no-op -------------------------------------------------
@@ -501,6 +598,7 @@ async def test_unshipped_version_installs_with_an_override(canned_fetch):
         ({"install_dir": "bin"}, "absolute"),
         ({"install_dir": ""}, "kubectl_install_dir"),
         ({"privilege_escalate": "maybe"}, "privilege_escalate"),
+        ({"become_method": "pkexec"}, "become_method"),
         ({"unknown_knob": True}, "unknown_knob"),
         ({"checksums": [{"version": "", "arch": "amd64", "sha256": "a" * 64}]}, "version"),
         ({"checksums": [{"version": "v1", "arch": "amd64", "sha256": "nothex"}]}, "hex digest"),

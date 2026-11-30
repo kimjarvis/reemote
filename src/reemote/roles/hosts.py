@@ -76,6 +76,14 @@
 #   companion ``files.file`` request: :func:`~reemote.modules.files.install`
 #   idempotence is content-only, so without the pair an owner/mode drift would
 #   never converge, where Ansible's ``template`` fixes it on the next run.
+# * D9: the escalation tool defaults **per family**
+#   (:data:`DEFAULT_BECOME_METHODS`: ``sudo`` on Ubuntu and RedHat, ``doas`` on
+#   Alpine) and is overridable with ``become_method`` (``sudo``, ``doas``,
+#   ``su`` or ``none``). Ansible picked it with the inventory's
+#   ``ansible_become_method``; a stock Alpine image ships no sudo at all -- only
+#   a passwordless ``doas`` -- so the sudo-only spelling the other roles use
+#   cannot elevate there, and the four requests die with ``sh: sudo: not
+#   found``. ``sudo=False`` is not an option either: ``/etc`` is root-owned.
 # """
 
 from collections.abc import Generator
@@ -120,6 +128,19 @@ IPV6_LINES = (
 
 #: Both template tasks: ``mode: 0644``, owner ``root``.
 FILE_MODE = "0644"
+
+#: ``become: true`` per family (deviation D9): a stock Alpine image ships no
+#: sudo at all, only a passwordless ``doas``.
+DEFAULT_BECOME_METHODS: dict[str, str] = {
+    "Ubuntu": "sudo",
+    "RedHat": "sudo",
+    "Alpine": "doas",
+}
+
+#: The escalation tools ``become_method`` accepts -- the three meta-parameters
+#: :func:`~reemote.core.op` takes, plus ``"none"`` for Ansible's
+#: ``become: false``.
+BECOME_METHODS: tuple[str, ...] = ("sudo", "doas", "su", "none")
 
 
 # --- variables ---------------------------------------------------------------
@@ -194,6 +215,10 @@ class HostsVars(BaseModel):
     hostname_content: str | None = None
     #: D4/D5: a verbatim ``/etc/hosts`` body instead of the rendered entries.
     hosts_content: str | None = None
+    #: The escalation tool to ask for (D9). ``None`` -- the default -- takes
+    #: :data:`DEFAULT_BECOME_METHODS` for the host's family; Ansible's
+    #: counterpart is the inventory's ``ansible_become_method``.
+    become_method: str | None = None
 
     @field_validator("default_ipv4_address")
     @classmethod
@@ -221,20 +246,32 @@ class HostsVars(BaseModel):
             raise ValueError("file_group must be a non-empty group name")
         return value
 
+    @field_validator("become_method")
+    @classmethod
+    def _become_method_is_known(cls, value: str | None) -> str | None:
+        """Only the three meta-parameters, or ``none``; anything else is a typo."""
+        if value is not None and value not in BECOME_METHODS:
+            raise ValueError(
+                f"become_method must be one of {BECOME_METHODS}, got {value!r}"
+            )
+        return value
+
 
 @dataclass(frozen=True)
 class HostsPlan:
     """One host's resolved file bodies: the pure half of the plan freeze.
 
     Built by :func:`resolve_hosts` from the resolved variables, the host's
-    name and the address the barrier (or the override) produced, so both
-    contents are decided before a request is built. Frozen and hashable, as a
-    deploy body's local must be.
+    name, the address the barrier (or the override) produced and the host's
+    family, so both contents and the escalation tool are decided before a
+    request is built. Frozen and hashable, as a deploy body's local must be.
     """
 
     hostname_content: str
     hosts_content: str
     file_group: str
+    #: The escalation tool the four requests ask for (D9).
+    become: str
 
 
 # --- pure helpers ------------------------------------------------------------
@@ -261,13 +298,17 @@ def render_hosts(entries: tuple[HostsEntry, ...]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def resolve_hosts(v: HostsVars, host_name: str, address: str | None) -> HostsPlan:
+def resolve_hosts(
+    v: HostsVars, host_name: str, address: str | None, family: str
+) -> HostsPlan:
     """Freeze both file bodies for one host. Pure: no host read, no IO.
 
     ``address`` is the barrier's (or the override's) default-IPv4 address and
     is only required when the entry list is actually rendered -- a verbatim
     :attr:`HostsVars.hosts_content` needs none. A content override wins
     verbatim, the way the role's found-template wins over the bundled one.
+    ``family`` decides only the default escalation tool (D9); an explicit
+    :attr:`HostsVars.become_method` beats it.
 
     Raises:
         ValueError: The default ``/etc/hosts`` must be rendered but no address
@@ -295,10 +336,31 @@ def resolve_hosts(v: HostsVars, host_name: str, address: str | None) -> HostsPla
         hostname_content=hostname_content,
         hosts_content=hosts_content,
         file_group=v.file_group,
+        become=v.become_method or DEFAULT_BECOME_METHODS[family],
     )
 
 
 # --- helper deploys ----------------------------------------------------------
+
+
+def privilege_kwargs(method: str) -> dict[str, bool]:
+    """The resolved become method as :func:`~reemote.core.op` flags (D9).
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` as meta-parameters and combines
+    them in the fixed order doas then sudo then su, so exactly one is ever set
+    here; ``"none"`` sets none at all, which is Ansible's ``become: false``.
+    The run-as user and its password stay in the inventory ``privilege``
+    section, where the driver reads them.
+
+    This reaches the request's own commands only. The elevated *read* an
+    operation falls back to when the login user cannot see a file chooses its
+    own tool host-side -- the inventory's ``privilege.method``, else a
+    ``sudo``/``doas``/``su`` probe -- so a sudo-less Alpine re-reads through
+    ``doas`` rather than aborting.
+    """
+    if method == "none":
+        return {}
+    return {method: True}
 
 
 def configure(plan: HostsPlan) -> Deploy:
@@ -310,7 +372,8 @@ def configure(plan: HostsPlan) -> Deploy:
     :func:`~reemote.modules.files.file` that converges an owner/mode drift on
     a content-equal file (D8). The install is a no-op when the file already
     holds the rendered content, which is what makes a converged host's run
-    report no change.
+    report no change. Every request elevates with the plan's family-chosen
+    tool (D9); the scp spool transfer stays unprivileged regardless.
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
@@ -322,7 +385,7 @@ def configure(plan: HostsPlan) -> Deploy:
             mode=FILE_MODE,
             user="root",
             group=plan.file_group,
-            sudo=True,
+            **privilege_kwargs(plan.become),
         )
         yield op(
             files.file,
@@ -331,7 +394,7 @@ def configure(plan: HostsPlan) -> Deploy:
             user="root",
             group=plan.file_group,
             mode=FILE_MODE,
-            sudo=True,
+            **privilege_kwargs(plan.become),
         )
         yield op(
             files.install,
@@ -341,7 +404,7 @@ def configure(plan: HostsPlan) -> Deploy:
             mode=FILE_MODE,
             user="root",
             group=plan.file_group,
-            sudo=True,
+            **privilege_kwargs(plan.become),
         )
         yield op(
             files.file,
@@ -350,7 +413,7 @@ def configure(plan: HostsPlan) -> Deploy:
             user="root",
             group=plan.file_group,
             mode=FILE_MODE,
-            sudo=True,
+            **privilege_kwargs(plan.become),
         )
 
     return deploy
@@ -400,7 +463,7 @@ def hosts(v: VarsSet[HostsVars]) -> Deploy:
                     "for a host without a default route"
                 )
 
-        plan = resolve_hosts(hv, host.name, address)
+        plan = resolve_hosts(hv, host.name, address, host.family)
 
         # One request wave, in the role's task order: hostname.yml first.
         yield from configure(plan)(host)

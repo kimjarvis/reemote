@@ -27,9 +27,9 @@ Why not the neighbours? ``dnf.repo`` constructs a whole *single-section*
 3. Spool + install: when they differ, the write is delegated to
    ``files.install`` -- an ``InstallSpoolCommand`` transfer copies the text
    over scp to a dest-derived ``/tmp`` spool (unprivileged regardless of the
-   request's ``sudo``), then an ``InstallCommand`` shell runs
+   request's privilege flags), then an ``InstallCommand`` shell runs
    ``mkdir -p``/``cp``/optional ``chown``/``chmod``/``rm -rf`` wrapped in
-   ``sh -c`` so ``sudo=True`` elevates every step.
+   ``sh -c`` so the request's escalation elevates every step.
 
 Unlike a ``files.transform`` request there is no transform to write: the
 section, option and value are plain hashable strings, so the request is
@@ -57,6 +57,14 @@ installs the edited content when it differs.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
+
+Which escalation tool each request asks for is decided by the host's ``family``:
+``sudo`` on Ubuntu and RedHat, ``doas`` on Alpine. A stock Alpine image ships
+no ``sudo`` at all, so ``sudo=True`` there dies with ``sh: sudo: not found``
+(exit 127) before the install ever runs; ``doas -n`` is passwordless, so the
+host must grant the login user a ``permit nopass`` rule in ``/etc/doas.conf``
+(see ``examples/demonstrations/privilege/privilege_doas.py``). Edit
+``BECOME_METHODS`` to name another tool.
 
 Run it with::
 
@@ -89,6 +97,22 @@ from reemote import (
 # a real INI config (eg /etc/yum.repos.d/epel.repo) on your own hosts.
 REMOTE_PATH = "/etc/reemote-ini-demo.ini"
 
+# The escalation tool per OS family: the install half needs root, but a stock
+# Alpine image ships no sudo at all, only a passwordless doas, so the
+# sudo-only spelling that works on Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Set the same INI option twice: the second proves idempotence.
@@ -97,10 +121,11 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     phases (a branch on a mutable fact would raise DeterminismError). Every
     argument is a plain hashable str/bool -- no transform callable, no IO
     stream -- which is what keeps the two ``OperationRequest`` values equal.
-    Each request is flagged ``sudo=True``: the scp spool transfer always rides
-    as the login user, and only the install half elevates to overlay the
-    ``/etc`` file.
+    Each request is flagged with the host's family escalation tool: the scp
+    spool transfer always rides as the login user, and only the install half
+    elevates to overlay the ``/etc`` file.
     """
+    become = privilege_kwargs(host.family)
     yield op(
         files.ini_option,
         name="Ensure demo section is enabled",
@@ -110,7 +135,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         value="1",
         no_extra_spaces=True,
         mode="0644",
-        sudo=True,
+        **become,
     )
     yield op(
         files.ini_option,
@@ -121,7 +146,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         value="1",
         no_extra_spaces=True,
         mode="0644",
-        sudo=True,
+        **become,
     )
 
 

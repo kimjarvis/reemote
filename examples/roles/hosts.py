@@ -60,6 +60,16 @@ task list is family-agnostic Linux file management, so Ubuntu, RedHat and
 Alpine hosts all run it; a host outside those families emits nothing at all --
 the role's family guard is its body's opening ``if``, so such a host returns
 before its first ``yield`` and appears in no wave.
+
+All four requests do need root, since ``/etc`` is root-owned, and *which*
+tool they ask for is the family default (deviation D9): ``sudo`` on the Ubuntu
+and RedHat hosts, ``doas`` on the Alpine one, which ships no sudo at all --
+``sudo=True`` there would die with ``sh: sudo: not found`` (exit 127) before
+the install ran. Set ``become_method`` (``sudo``, ``doas``, ``su`` or ``none``)
+in the inventory's ``hosts`` mapping to pick another. The reemote ``doas`` is
+passwordless (``doas -n``), so the Alpine host must grant the login user a
+``permit nopass`` rule in ``/etc/doas.conf``; the spool transfer itself stays
+unprivileged on every host.
 """
 
 import asyncio

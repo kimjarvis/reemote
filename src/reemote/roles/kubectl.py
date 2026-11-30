@@ -51,11 +51,18 @@
 #   undefined-key error on ``kubectl_checksums[ver]``.
 # * **D5** ``kubectl_arch_map`` freezes to :data:`ARCH_MAP` (it was an
 #   overridable default); an ``uname -m`` outside the map fails fast.
-# * **D6** ``kubectl_privilege_escalate`` maps to ``sudo=`` on each of the three
-#   requests (the role's ``become:`` with ``become_user: root``); the run-as
-#   identity comes from the inventory ``privilege`` section, never from an
-#   operation argument. The ``test.yml`` smoke command (``kubectl version``) is
-#   outside the role body, as it is outside ``tasks/main.yml``.
+# * **D6** ``kubectl_privilege_escalate`` maps to an escalation meta-parameter on
+#   each of the three requests (the role's ``become:`` with ``become_user:
+#   root``); the run-as identity comes from the inventory ``privilege``
+#   section, never from an operation argument. *Which* tool is asked for
+#   defaults **per family** (:data:`DEFAULT_BECOME_METHODS`: ``sudo`` on Ubuntu
+#   and RedHat, ``doas`` on Alpine) and :attr:`KubectlVars.become_method`
+#   overrides it -- the counterpart of ``ansible_become_method``. A stock Alpine
+#   image ships no sudo at all, only a passwordless ``doas``, so the sudo-only
+#   spelling the older roles use dies there with ``sh: sudo: not found``.
+#   ``privilege_escalate=false`` wins over both and asks for nothing. The
+#   ``test.yml`` smoke command (``kubectl version``) is outside the role body,
+#   as it is outside ``tasks/main.yml``.
 # """
 
 from collections.abc import Generator
@@ -75,6 +82,19 @@ from ..stages import Deploy, StageItem, fact
 #: allows, because the upstream tasks are family-agnostic Linux binary
 #: management (deviation D1).
 TARGET_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
+
+#: The escalation tool each family is asked for (deviation D6): a stock Alpine
+#: image ships no sudo at all, only a passwordless ``doas``.
+DEFAULT_BECOME_METHODS: dict[str, str] = {
+    "Ubuntu": "sudo",
+    "RedHat": "sudo",
+    "Alpine": "doas",
+}
+
+#: The escalation tools :attr:`KubectlVars.become_method` accepts -- the three
+#: meta-parameters :func:`~reemote.core.op` takes, plus ``"none"`` for
+#: Ansible's ``become: false``.
+BECOME_METHODS: tuple[str, ...] = ("sudo", "doas", "su", "none")
 
 #: The default release to install (``kubectl_ver``).
 DEFAULT_VER = "v1.37.2"
@@ -238,8 +258,13 @@ class KubectlVars(BaseModel):
     #: Where the binary and its symlink land (``kubectl_install_dir``).
     install_dir: str = "/usr/local/bin"
     #: Whether the three requests elevate (``kubectl_privilege_escalate``);
-    #: maps to ``sudo=`` per request (deviation D6).
+    #: maps to an escalation meta-parameter per request (deviation D6).
     privilege_escalate: bool = True
+    #: The escalation tool to ask for (deviation D6). ``None`` -- the default --
+    #: takes :data:`DEFAULT_BECOME_METHODS` for the host's family; Ansible's
+    #: counterpart is the inventory's ``ansible_become_method``. Ignored when
+    #: :attr:`privilege_escalate` is false.
+    become_method: str | None = None
     #: Extra ``sha256`` pins merged over :data:`LINUX_CHECKSUMS`, overriding
     #: a shipped digest for the same ``(version, arch)`` pair.
     checksums: tuple[KubectlChecksum, ...] = ()
@@ -273,6 +298,16 @@ class KubectlVars(BaseModel):
         if not value.startswith("/"):
             raise ValueError(f"kubectl_install_dir must be absolute, got {value!r}")
         return value.rstrip("/")
+
+    @field_validator("become_method")
+    @classmethod
+    def _become_method_is_known(cls, value: str | None) -> str | None:
+        """Only the three meta-parameters, or ``none``; anything else is a typo."""
+        if value is not None and value not in BECOME_METHODS:
+            raise ValueError(
+                f"become_method must be one of {BECOME_METHODS}, got {value!r}"
+            )
+        return value
 
 
 # --- pure helpers ------------------------------------------------------------
@@ -325,18 +360,48 @@ def resolve_checksum(hv: KubectlVars, ver: str, arch: str) -> str:
         ) from None
 
 
+def become_for(hv: KubectlVars, family: str) -> str:
+    """The escalation tool the three requests ask for (deviation D6).
+
+    ``privilege_escalate=false`` is Ansible's ``become: false`` and wins
+    outright; otherwise the explicit ``become_method`` beats the family's
+    default, which is ``doas`` on Alpine because a stock image ships no sudo.
+    """
+    if not hv.privilege_escalate:
+        return "none"
+    return hv.become_method or DEFAULT_BECOME_METHODS[family]
+
+
+def privilege_kwargs(method: str) -> dict[str, bool]:
+    """The resolved become method as :func:`~reemote.core.op` flags (D6).
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` as meta-parameters and combines
+    them in the fixed order doas then sudo then su, so exactly one is ever set
+    here; ``"none"`` sets none at all. The run-as user and its password stay in
+    the inventory ``privilege`` section, where the driver reads them.
+
+    This reaches the request's own commands only. The elevated *read* an
+    operation falls back to when the login user cannot see a path chooses its
+    own tool host-side -- the inventory's ``privilege.method``, else a
+    ``sudo``/``doas``/``su`` probe.
+    """
+    if method == "none":
+        return {}
+    return {method: True}
+
+
 # --- the deploy stages (each returns a per-host generator) --------------------
 
 
-def install(hv: KubectlVars, arch: str) -> Deploy:
+def install(hv: KubectlVars, arch: str, become: str) -> Deploy:
     """The role's three tasks, in task order (``tasks/main.yml``).
 
     One request each: the install directory at ``0755`` (the ``file: state:
     directory`` task), the checksum-pinned binary download to
     ``kubectl-<ver>`` at ``0755`` (``get_url``, control-side -- deviation D2),
     and the ``kubectl`` symlink beside it (the ``file: state: link`` task).
-    Each carries ``sudo=hv.privilege_escalate`` (deviation D6); the transfers
-    themselves never elevate beyond the request's ``sudo`` flag.
+    Each carries the family's escalation tool (deviation D6); the transfers
+    themselves never elevate, however the request is flagged.
     """
     url = kubectl_url(hv.mirror, hv.ver, arch)
     exe = f"{hv.install_dir}/kubectl-{hv.ver}"
@@ -349,7 +414,7 @@ def install(hv: KubectlVars, arch: str) -> Deploy:
             name=f"Ensure install directory {hv.install_dir} exists.",
             path=hv.install_dir,
             mode="0755",
-            sudo=hv.privilege_escalate,
+            **privilege_kwargs(become),
         )
         yield op(
             files.download,
@@ -358,14 +423,14 @@ def install(hv: KubectlVars, arch: str) -> Deploy:
             dest=exe,
             mode="0755",
             checksum=f"sha256:{checksum}",
-            sudo=hv.privilege_escalate,
+            **privilege_kwargs(become),
         )
         yield op(
             files.link,
             name=f"Link {exe} to {link}.",
             path=link,
             target=exe,
-            sudo=hv.privilege_escalate,
+            **privilege_kwargs(become),
         )
 
     return deploy
@@ -408,7 +473,7 @@ def kubectl(v: VarsSet[KubectlVars]) -> Deploy:
         machine = yield fact(server.Arch)
         arch = arch_for(machine)
 
-        yield from install(hv, arch)(host)
+        yield from install(hv, arch, become_for(hv, host.family))(host)
 
     return deploy
 

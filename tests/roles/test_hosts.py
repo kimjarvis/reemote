@@ -24,7 +24,10 @@ The role targets every family the inventory schema allows -- ``Ubuntu``,
 ``RedHat`` and ``Alpine`` all run the same family-agnostic stream. The primary
 inventory is the single Ubuntu target the tree snapshots pin; a RedHat and an
 Alpine section each drive their own one-host inventory to prove the widening,
-and a directly built off-schema host proves the guard.
+and a directly built off-schema host proves the guard. The escalation tool is
+the one per-family difference (deviation D9): the sudo-only Ubuntu/RedHat
+rendering the snapshots pin versus the ``doas -n`` the Alpine host has to be
+asked with, pinned below on the rendered command lines.
 
 No fixtures are needed: the role reads no package state and fetches nothing
 controller-side -- both bodies are rendered control-side from the vars and
@@ -39,9 +42,13 @@ from pydantic import ValidationError
 from reemote import run_waves
 from reemote.roles import HostsEntry, HostsVars, hosts
 from reemote.roles.hosts import (
+    BECOME_METHODS,
+    DEFAULT_BECOME_METHODS,
     HOSTNAME_PATH,
     HOSTS_PATH,
+    TARGET_FAMILIES,
     HostsPlan,
+    privilege_kwargs,
     render_hosts,
     resolve_hosts,
     short_hostname,
@@ -362,6 +369,101 @@ def test_off_family_host_emits_nothing():
     assert host.existing_files == set()
 
 
+# --- the escalation tool (deviation D9) ---------------------------------------
+
+
+async def test_escalation_tool_defaults_per_family():
+    """The template tasks ask for the family's tool, not one hard-coded sudo.
+
+    A stock Alpine image ships no sudo at all, only a passwordless ``doas``,
+    which is why the default is per family: the sudo-only spelling that the
+    Ubuntu and RedHat hosts take would die on Alpine with ``sh: sudo: not
+    found`` (exit 127) before the install ran.
+    """
+    trees = {}
+    for family, name in (
+        ("Ubuntu", TARGET),
+        ("RedHat", "centos"),
+        ("Alpine", "alpine"),
+    ):
+        inventory = make_family_inventory(family, name)
+        hosts_map = make_hosts(inventory)
+        report = await run_role(inventory, hosts_map)
+        trees[family] = report.tree()
+
+    for family, tool in (("Ubuntu", "sudo"), ("RedHat", "sudo"), ("Alpine", "doas -n")):
+        tree = trees[family]
+        # Both installs: the elevated half of the spool-and-install pair, with
+        # the chown/chmod that lands the role's owner/group/mode.
+        assert f"$ {tool} sh -c 'mkdir -p /etc && cp" in tree
+        assert "/etc/hostname && chown root:root" in tree
+        assert "/etc/hosts && chown root:root" in tree
+
+    # The Alpine host is never asked for a tool it does not have...
+    assert "$ sudo " not in trees["Alpine"]
+    # ...and no family elevates the transfer: the spool upload rides the scp
+    # channel as the login user regardless of the request's flags.
+    for tree in trees.values():
+        assert tree.count("$ scp <files install> ->") == 2
+
+
+async def test_metadata_companion_elevates_with_the_same_tool():
+    """The D8 companion (``files.file``) rides the family's tool too.
+
+    A mode-drifted but content-converged host prints only the two ``chmod``s,
+    so this pins the escalation on the other half of the request list.
+    """
+    inventory = make_family_inventory("Alpine", "alpine")
+    hosts_map = make_hosts(inventory, converged=True, mode=600)
+    report = await run_role(inventory, hosts_map)
+    tree = report.tree()
+
+    assert "$ doas -n chmod 644 /etc/hostname" in tree
+    assert "$ doas -n chmod 644 /etc/hosts" in tree
+    assert "$ sudo" not in tree
+
+
+async def test_become_method_override_reaches_every_request():
+    """An inventory ``become_method`` beats the family default on all four."""
+    inventory = make_family_inventory("Alpine", "alpine", become_method="sudo")
+    hosts_map = make_hosts(inventory)
+    report = await run_role(inventory, hosts_map)
+    tree = report.tree()
+
+    assert "$ sudo sh -c 'mkdir -p /etc && cp" in tree
+    assert "$ doas" not in tree
+    # Only the tool was overridden; the rendered bodies are the defaults.
+    assert hosts_map["alpine"].remote_files[HOSTS_PATH] == expected_pair(
+        "alpine", ALPINE_ADDRESS
+    )[1].encode("utf-8")
+
+
+async def test_become_method_none_asks_for_no_privilege():
+    """``none`` is Ansible's ``become: false``: every command runs bare."""
+    inventory = make_inventory(become_method="none")
+    hosts_map = make_hosts(inventory)
+    report = await run_role(inventory, hosts_map)
+    tree = report.tree()
+
+    assert "$ sh -c 'mkdir -p /etc && cp" in tree
+    assert "$ sudo" not in tree
+    assert "$ doas" not in tree
+
+
+def test_every_target_family_has_a_default_become_method():
+    """D9's tables stay in step: one known tool per target family."""
+    assert set(DEFAULT_BECOME_METHODS) == set(TARGET_FAMILIES)
+    assert set(DEFAULT_BECOME_METHODS.values()) <= set(BECOME_METHODS)
+
+
+def test_privilege_kwargs_names_exactly_one_meta_parameter():
+    """``op`` combines the flags doas-then-sudo-then-su, so only one is ever set."""
+    assert privilege_kwargs("doas") == {"doas": True}
+    assert privilege_kwargs("sudo") == {"sudo": True}
+    assert privilege_kwargs("su") == {"su": True}
+    assert privilege_kwargs("none") == {}
+
+
 # --- the second pass is a no-op ------------------------------------------------
 
 
@@ -528,12 +630,13 @@ def test_render_hosts_shape():
 
 
 def test_resolve_hosts_defaults():
-    plan = resolve_hosts(HostsVars(), TARGET, ADDRESS)
+    plan = resolve_hosts(HostsVars(), TARGET, ADDRESS, "Ubuntu")
 
     assert plan == HostsPlan(
         hostname_content=EXPECTED_HOSTNAME,
         hosts_content=EXPECTED_HOSTS,
         file_group="root",
+        become="sudo",
     )
     assert hash(plan)  # frozen and hashable, as a deploy body's local must be
 
@@ -545,7 +648,7 @@ def test_resolve_hosts_overrides():
         file_group="wheel",
     )
     # The address is only needed when the default body is rendered.
-    plan = resolve_hosts(vars_, TARGET, None)
+    plan = resolve_hosts(vars_, TARGET, None, "Ubuntu")
 
     assert plan.hosts_content == "verbatim\n"
     assert plan.hostname_content == "name\n"
@@ -554,7 +657,7 @@ def test_resolve_hosts_overrides():
 
 def test_resolve_hosts_default_hostnames_override():
     vars_ = HostsVars(default_ipv4_hostnames=("web.example.com",))
-    plan = resolve_hosts(vars_, TARGET, ADDRESS)
+    plan = resolve_hosts(vars_, TARGET, ADDRESS, "Ubuntu")
 
     assert f"{ADDRESS} web.example.com\n" in plan.hosts_content
     # The short name drops out: the override replaces the whole tuple.
@@ -563,7 +666,16 @@ def test_resolve_hosts_default_hostnames_override():
 
 def test_resolve_hosts_without_address_raises():
     with pytest.raises(ValueError, match="needs a default IPv4 address"):
-        resolve_hosts(HostsVars(), TARGET, None)
+        resolve_hosts(HostsVars(), TARGET, None, "Ubuntu")
+
+
+def test_resolve_hosts_become_follows_the_family():
+    """Only the family changes the plan's tool; the bodies stay identical."""
+    assert resolve_hosts(HostsVars(), TARGET, ADDRESS, "Alpine").become == "doas"
+    assert resolve_hosts(HostsVars(), TARGET, ADDRESS, "RedHat").become == "sudo"
+    # An explicit ``become_method`` beats the family default.
+    vars_ = HostsVars(become_method="none")
+    assert resolve_hosts(vars_, TARGET, ADDRESS, "Alpine").become == "none"
 
 
 # --- the variables model -------------------------------------------------------------
@@ -597,6 +709,8 @@ def test_vars_reject_bad_values():
         HostsVars(default_ipv4_hostnames=("web1", ""))
     with pytest.raises(ValidationError, match="non-empty group name"):
         HostsVars(file_group="")
+    with pytest.raises(ValidationError, match="become_method"):
+        HostsVars(become_method="pkexec")
 
 
 def test_vars_are_frozen_and_reject_unknown_fields():

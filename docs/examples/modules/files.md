@@ -372,8 +372,9 @@ renders `enabled=1` (the repo-file style); `mode`/`user`/`group`/`validate`
 forward to the install and idempotence stays content-only. See
 [Migrating an INI option edit](../../migrating.md#migrating-an-ini-option-edit-ini_file)
 for the `ini_file` mapping. The script sets the same option in a demo INI
-under `/etc` with `sudo=True` twice, then runs the same deploy again to show
-every request reporting no change.
+under `/etc` twice — elevating with the host family's tool (`sudo` on Ubuntu
+and RedHat, `doas` on Alpine, which ships no sudo) — then runs the same deploy
+again to show every request reporting no change.
 
 ::: files_ini_option
     options:

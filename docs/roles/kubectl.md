@@ -61,10 +61,13 @@ suffixed destination and the link name are plain f-strings.
 
 The binary is fetched **control-side** by `files.download`, so the control
 machine needs outbound HTTPS to `dl.k8s.io` (or the configured mirror); the
-host downloads nothing. SSH access to each target-family host with passwordless
-sudo (or a `privilege` section in the inventory): every request carries
-`sudo=hv.privilege_escalate`, because reemote has no play-level `become`. The
-installed binary is read back unprivileged for the idempotence comparison, so
+host downloads nothing. SSH access to each target-family host with a
+passwordless escalation tool (or a `privilege` section in the inventory): every
+request elevates, because reemote has no play-level `become`. *Which* tool is
+asked for is `hv.privilege_escalate` plus the family default — `sudo` on the
+Ubuntu and RedHat hosts, `doas` on the Alpine one, which ships no sudo at all
+(D6); `become_method` overrides it. The installed binary is read back
+unprivileged for the idempotence comparison, so
 the `0755` mode the role installs at is also what keeps the second pass
 cheap — a login-unreadable `install_dir` mode would break convergence, exactly
 as it would break Ansible's `get_url` read.
@@ -91,6 +94,7 @@ role name passed to `resolve_vars` binds the entry's `kubectl` role mapping.
 | `mirror` | `str` | `https://dl.k8s.io/release` | `kubectl_mirror` |
 | `install_dir` | `str` | `/usr/local/bin` | `kubectl_install_dir` |
 | `privilege_escalate` | `bool` | `true` | `kubectl_privilege_escalate` |
+| `become_method` | `str \| None` | `null` → `sudo` on Ubuntu/RedHat, `doas` on Alpine | `ansible_become_method` (D6) |
 | `checksums` | `tuple[KubectlChecksum, ...]` | `()` | `kubectl_checksums` |
 
 <!---
@@ -177,9 +181,21 @@ for a `Host` built by hand.
 ## 7. Transcript
 
 From `tests/roles/test_kubectl.py`, against the simulated Ubuntu host
-(`ubuntu`, `arch = "x86_64"`). A `RedHat` or `Alpine` host prints the same
-two-wave tree with its own name in place of `ubuntu` — the stream is
-family-agnostic (the offline suite drives each family). Fresh host, first
+(`ubuntu`, `arch = "x86_64"`). A `RedHat` host prints the same two-wave tree with
+its own name in place of `ubuntu` — the stream is family-agnostic (the offline
+suite drives each family). An `Alpine` host prints the same tree except that its
+three elevated commands are prefixed `doas -n` instead of `sudo` (D6), while the
+transfer line never carries a tool:
+
+```text
+    alpine: Ensure install directory /usr/local/bin exists. [changed: /usr/local/bin missing, will create]
+        $ doas -n mkdir -p /usr/local/bin
+        $ doas -n chmod 755 /usr/local/bin
+    alpine: Link /usr/local/bin/kubectl-v1.37.2 to /usr/local/bin/kubectl. [changed: /usr/local/bin/kubectl missing, will create]
+        $ doas -n ln -s /usr/local/bin/kubectl-v1.37.2 /usr/local/bin/kubectl
+```
+
+Fresh host, first
 pass (the inventory pins the test's canned bytes — see the module docstring's
 D4; a real run uses the shipped table):
 
@@ -233,7 +249,7 @@ line.
 | D3 | Idempotence is content-only: a converged pass re-fetches the URL control-side to compare, and a pure permission drift on the installed binary is not re-applied | the install read-back short-circuits on matching content, as `get_url`'s own checksum comparison does; the pin makes the repeated fetch deterministic |
 | D4 | The checksum table ships only the recent Linux releases (`LINUX_CHECKSUMS`, v1.36.x/v1.37.x); `checksums` extends or overrides it, and an unshipped version with no override raises `ValueError` before any fetch | the role's own default is a 4,300-line generated table; embedding the corpus is neither reviewable nor hashable-friendly, and the fail-fast reproduces Ansible's undefined-key error on `kubectl_checksums[ver]` |
 | D5 | `kubectl_arch_map` freezes to `ARCH_MAP` (it was an overridable default); an unmapped `uname -m` raises | the map is upstream metadata, not a tuning knob; inventing a URL for an unmapped architecture is the one outcome the role never produced |
-| D6 | `kubectl_privilege_escalate` maps to `sudo=` on each of the three requests | reemote has no play-level `become`; the run-as identity comes from the inventory `privilege` section, never from an operation argument |
+| D6 | `kubectl_privilege_escalate` maps to an escalation meta-parameter on each of the three requests, and *which* tool defaults per family (`DEFAULT_BECOME_METHODS`: `sudo` on Ubuntu/RedHat, `doas` on Alpine) with `become_method` overriding it | reemote has no play-level `become` and `op()` renders the flag literally, so a sudo-only request dies on a stock Alpine image — which ships no sudo, only a passwordless `doas` — with `sh: sudo: not found` (exit 127); the run-as identity still comes from the inventory `privilege` section, never from an operation argument |
 
 ## 9. Scoped out
 

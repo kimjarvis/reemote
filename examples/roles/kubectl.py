@@ -24,6 +24,14 @@ mirror's architecture name, then three requests, in the task order
 ``files.directory``, ``files.download`` (a control-side, checksum-verified
 fetch), ``files.link``.
 
+The stream is identical on every family except for the tool each request asks
+for (deviation D6): ``sudo`` on the Ubuntu and RedHat hosts, ``doas`` on the
+Alpine one, which ships no sudo at all -- a sudo-only spelling would die there
+with ``sh: sudo: not found`` (exit 127). ``become_method`` overrides the family
+default (``sudo``, ``doas``, ``su`` or ``none``) and ``privilege_escalate:
+false`` asks for nothing; reemote's ``doas`` is passwordless (``doas -n``), so
+the Alpine host needs a ``permit nopass`` rule in ``/etc/doas.conf``.
+
 Two passes demonstrate convergence: the first creates the directory,
 installs the pinned binary and creates the symlink; the second plans the
 same stream and reports no change anywhere. The dry pass previews only the
