@@ -22,18 +22,24 @@ connection and ``run`` closes it when the deploy finishes.
 ``uv.tools_update_shell`` is reemote's port of pyinfra's ``uv.tools_update_shell``:
 it runs ``uv tool update-shell`` to add uv's tool executable directory to the
 login shell's PATH, so installed tools are runnable by name. The operation is
-idempotent on two facts: it reads the tool bin directory from the consolidated
-``uv.Info`` record's ``tool_bin_dir`` (pyinfra's ``UvToolDir``) and the ``PATH``
-from ``server.Env("PATH")`` -- reemote's generalization of pyinfra's ``Path``
-fact, colon-split by the operation -- and yields the command only when the
-directory is *missing* from the PATH. The script yields the same request twice to
-show that idempotence across the two phases: prepare plans both as changes, while
-apply runs the first and reports the second as a no-op once the directory is on
-the PATH. Two edge cases matter: after ``provision_uv`` the snapped binary's tool
-bin directory is often already on the PATH, so the operation may simply converge
-with no command at all; and when uv is *not* installed the ``Info`` chain
-short-circuits and an unknown ``tool_bin_dir`` is treated as "nothing to add" --
-not a perpetual re-yield.
+idempotent on three reads: it resolves the tool bin directory from the
+consolidated ``uv.Info`` record's ``tool_bin_dir`` (pyinfra's ``UvToolDir``) and
+the ``PATH`` from ``server.Env("PATH")`` -- reemote's generalization of pyinfra's
+``Path`` fact, colon-split by the operation -- and, when the directory is
+*missing* from that session PATH, consults a private ``_ToolDirConfigured``
+probe before yielding: whether both ``$HOME/.profile`` and ``$HOME/.bashrc`` --
+the two files uv itself writes -- already name the directory. The config read is
+what makes the operation converge where pyinfra's PATH-only gate cannot: a
+freshly opened SSH exec session never reflects an rc-file update, so re-running
+the command on an already-configured host earns uv's exit 2, "not in PATH, but
+the Bash configuration files are already up-to-date" (verified live on uv
+0.12.21). The script yields the same request twice to show idempotence across
+the two phases; on a configured host both requests converge to a no-op with no
+tool call at all. Two edge cases matter: after ``provision_uv`` the demo host's
+rc files are typically already current while the session PATH is not, which is
+exactly the case the config probe settles; and when uv is *not* installed the
+``Info`` chain short-circuits and an unknown ``tool_bin_dir`` is treated as
+"nothing to add" -- not a perpetual re-yield.
 
 Updating the shell configuration is a per-user change, so no request carries
 ``sudo``. Like the sibling uv examples, every request carries ``when=is_ubuntu``:
@@ -96,10 +102,10 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
     Branch-free, so the request sequence is identical in the prepare and apply
     phases. The first request yields ``uv tool update-shell`` only if the
-    ``Info`` tool bin directory is absent from the ``Env`` PATH; the second
-    carries the same (empty) arguments and converges to a no-op in the apply
-    phase against the fresh per-step fact cache. Updating the user's shell config
-    needs no elevation.
+    ``Info`` tool bin directory is absent from the ``Env`` PATH *and* the shell
+    config files do not name it yet; the second carries the same (empty)
+    arguments and converges to a no-op in the apply phase against the fresh
+    per-step fact cache. Updating the user's shell config needs no elevation.
     """
     yield op(
         uv.tools_update_shell,

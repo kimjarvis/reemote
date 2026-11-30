@@ -4,14 +4,15 @@
 """Manage one named virtualenv end to end with ``uv.packages(venv=...)``.
 
 This is a *usage* example, not part of the library. It is the runnable
-counterpart to the ``venv=`` prose in ``docs/modules/uv.md``: the sibling
-``uv_packages_op.py`` deliberately sticks to the *unscoped* form, because a
-scoped read of a virtual environment that does not exist yet fails on the
-target -- ``uv pip list --format json --python <missing>`` exits 2 -- and
-``run``'s prepare phase gathers that read before it has sent anything. Here the
-deploy creates the venv itself and then manages packages inside it, so the
-``--python`` flag is really issued, really scoped and really compared against
-the environment it mutates.
+counterpart to the ``venv=`` prose in ``docs/modules/uv.md``. The sibling
+``uv_packages_op.py`` is scoped too -- uv refuses to mutate the bare fallback
+interpreter on the demo host, so that example bootstraps its venv in a separate
+``run`` *before* the deploy that names it -- because a scoped read of a virtual
+environment that does not exist yet fails on the target: ``uv pip list --format
+json --python <missing>`` exits 2, and ``run``'s prepare phase gathers that read
+before it has sent anything. Here the deploy creates the venv *itself*, inside
+one run, so the ``--python`` flag is really issued, really scoped and really
+compared against the environment it mutates.
 
 Two things make that possible.
 

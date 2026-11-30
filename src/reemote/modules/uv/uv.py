@@ -974,8 +974,16 @@ async def packages(
     # command family keeps pyinfra's ``--no-progress`` so uv never repaints a
     # progress bar into the captured stdout.
     #
-    # uv installs into the environment it resolves (an active or discovered
-    # ``.venv``, or the fallback interpreter) unless ``venv`` names one. The
+    # uv installs into the environment it resolves -- an active or discovered
+    # ``.venv``, or the fallback interpreter -- unless ``venv`` names one, and
+    # the fallback half is read-only in practice: uv (verified live on 0.12.21)
+    # lets ``pip list`` read a bare interpreter's environment but rejects
+    # ``pip install``/``uninstall`` against it with exit 2, "No virtual
+    # environment found ... or pass `--system`". An unscoped mutation therefore
+    # converges only where uv resolves a real venv; to manage the fallback
+    # interpreter itself, name a ``venv=`` or carry ``--system`` in
+    # ``extra_args`` (the latter also moves the write into the system
+    # interpreter, where elevation and care about OS packages apply). The
     # option threads into ``Packages.command`` and onto every pip command as
     # ``--python``, so -- exactly as ``pip.packages`` threads its ``pip``
     # executable into ``PipPackages`` -- the fact always reports the environment
@@ -1496,6 +1504,58 @@ async def tools_upgrade_all(
     yield UvToolUpgradeAllCommand(extra_args=extra_args)
 
 
+class _ToolDirConfigured:
+    # Private, module-local probe: whether uv's tool bin directory is already
+    # written into the shell configuration files uv itself edits. Live-verified
+    # with uv 0.12: ``uv tool update-shell`` appends the directory to BOTH
+    # ``$HOME/.profile`` and ``$HOME/.bashrc``, and when those files already
+    # carry it while the *current session's* PATH does not, it exits 2 with
+    # "not in PATH, but the Bash configuration files are already up-to-date".
+    # The session PATH alone is therefore an incomplete convergence signal -- a
+    # freshly opened SSH exec session never reflects an rc update -- so the
+    # operation restates uv's own file check as a single guarded, always-exit-0
+    # shell (the ``_VenvExists`` precedent) instead of re-yielding a command uv
+    # refuses with an error.
+    #
+    # Only ``HostConnectionError`` escapes: the ``|| true`` guard swallows every
+    # grep failure (an absent file, a no-match, a host without grep), so an
+    # unconfigured shell reads False instead of raising.
+
+    @classmethod
+    def command(cls, tool_bin_dir: str) -> str:
+        """Guarded shell asking whether both rc files name ``tool_bin_dir``.
+
+        Two ``grep -Fqs`` checks chained with ``&&`` inside one ``|| true``
+        group, so the command always exits 0 and prints ``yes`` only when both
+        ``$HOME/.profile`` and ``$HOME/.bashrc`` carry the directory. The files
+        are named through a double-quoted ``$HOME`` so the host shell resolves
+        them at the connecting user's home; the directory is a ``shlex``-quoted
+        fixed string.
+        """
+        target = shlex.quote(tool_bin_dir)
+        return (
+            f'grep -Fqs -- {target} "$HOME/.profile"'
+            f' && grep -Fqs -- {target} "$HOME/.bashrc"'
+            " && echo yes || true"
+        )
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> bool:
+        """Whether the probe printed its ``yes`` token. Pure and testable."""
+        return any(line.strip() == "yes" for line in output)
+
+    @classmethod
+    async def process(cls, host: Host, tool_bin_dir: str) -> bool:
+        configured = getattr(host, "uv_shell_configured", None)
+        if configured is not None:
+            # SimulatedHost seam: one bool standing for "both rc files already
+            # name the directory" -- uv's per-file state is not modeled.
+            return bool(configured)
+        # Real transport: the guarded double grep over asyncssh.
+        stdout = await host.run_shell(cls.command(tool_bin_dir))
+        return cls.parse(stdout.splitlines())
+
+
 @dataclass(frozen=True)
 class UvToolUpdateShellCommand(Command):
     """``uv tool update-shell``: add the uv tool bin directory to the PATH.
@@ -1521,7 +1581,8 @@ async def tools_update_shell(
 
     Yields:
         Command: The update-shell command, only when the bin dir is missing
-            from the ``PATH`` (the operation is idempotent on the facts).
+            both from the session ``PATH`` and from the shell configuration
+            files (the operation is idempotent on the facts).
 
     **Raises:**
 
@@ -1548,6 +1609,19 @@ async def tools_update_shell(
     # ``tool_bin_dir`` is ``None``: an unknown directory is treated as "nothing
     # to add" (no shell change), not a perpetual re-yield. ``**kwargs`` absorbs
     # pyinfra's globals; the update-shell command is unprivileged.
+    #
+    # Deliberate deviation from pyinfra, which gates on the session PATH alone:
+    # a fresh non-login SSH session never reflects an rc-file update, so
+    # pyinfra's gate re-yields ``uv tool update-shell`` forever on a host uv has
+    # already configured -- and uv answers such a re-run with exit 2, "not in
+    # PATH, but the Bash configuration files are already up-to-date" (verified
+    # live against uv 0.12.21). reemote adds the private ``_ToolDirConfigured``
+    # probe -- the directory present in both ``$HOME/.profile`` and
+    # ``$HOME/.bashrc``, the two files uv writes -- so a configured shell
+    # converges with no command even while the session PATH predates the
+    # update; restarting the shell is what activates it, uv's own message.
+    # The probe is read lazily, only on the PATH-miss branch, so a host that
+    # already exports the directory pays one SSH round trip less.
     reasons: list[str] = []
     info = await ctx.facts.get(Info)
     tool_bin_dir = info["tool_bin_dir"]
@@ -1557,6 +1631,11 @@ async def tools_update_shell(
         reasons.append("uv tool bin directory unknown, shell config left alone")
     elif tool_bin_dir in path.split(":"):
         reasons.append(f"{tool_bin_dir} is already on the PATH")
+    elif await ctx.facts.get(_ToolDirConfigured, tool_bin_dir):
+        reasons.append(
+            f"{tool_bin_dir} is not on this session's PATH, "
+            "but the shell config files are already up-to-date"
+        )
     else:
         ctx.changed = True
         reasons.append(f"{tool_bin_dir} is not on the PATH, will update it")

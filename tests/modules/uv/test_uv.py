@@ -29,7 +29,8 @@ the version/case-aware idempotence (exact ``==`` pins, lowercased name
 matching, uv's dotted-component interpreter version match, the versionless
 ``Tools`` convergence fix), the stateless ``requirements`` and
 ``tools_upgrade_all`` directions, the ``server.Env``-based ``PATH`` check of
-``tools_update_shell``, the private ``_VenvExists`` probe and its guarded
+``tools_update_shell`` with its private ``_ToolDirConfigured`` shell-config
+fallback, the private ``_VenvExists`` probe and its guarded
 command, the option validation (``allow_existing``/``clear_existing`` mutual
 exclusion, and ``packages`` rejecting an empty ``venv`` that uv would silently
 treat as unset), the environment threading (``venv`` onto the ``Packages`` read
@@ -37,8 +38,9 @@ and every pip command, ``python``/``with_packages`` onto the tool install and
 upgrade but never the uninstall, and the deliberate rule that a changed tool
 environment alone does not reopen idempotence), the ``SimulatedHost`` seam
 dispatch of every descriptor (including the requirements file read from
-``remote_files``, the update-shell PATH write and the flat store a venv-scoped
-install shares with an unscoped one) and end-to-end through ``run_prepare`` +
+``remote_files``, the update-shell PATH write and config flag, and the flat
+store a venv-scoped install shares with an unscoped one) and end-to-end through
+``run_prepare`` +
 ``run_apply`` (sudo elevation, per-step fresh-cache no-ops, the
 install-then-remove cycle, the create-then-noop venv, the scoped-venv and
 isolated-tool logs and dry runs).
@@ -85,6 +87,7 @@ from reemote.modules.uv.uv import (
     UvVenvRemoveCommand,
     _is_version_glob,
     _pin_satisfied_by,
+    _ToolDirConfigured,
     _VenvExists,
 )
 from tests.simulated_host import SimulatedHost
@@ -1162,6 +1165,41 @@ async def test_venv_exists_reads_the_simulated_seam():
     assert await _VenvExists.process(host, "/srv/other") is False
 
 
+def test_tool_dir_configured_probe_command_is_guarded():
+    """One ``|| true`` group over two greps: the probe always exits 0 and
+    prints ``yes`` only when BOTH ``$HOME/.profile`` and ``$HOME/.bashrc`` --
+    the files uv itself writes -- carry the directory."""
+    assert _ToolDirConfigured.command("/home/u/.local/bin") == (
+        'grep -Fqs -- /home/u/.local/bin "$HOME/.profile"'
+        ' && grep -Fqs -- /home/u/.local/bin "$HOME/.bashrc"'
+        " && echo yes || true"
+    )
+    assert "'/home/my bin'" in _ToolDirConfigured.command("/home/my bin")
+
+
+def test_tool_dir_configured_parse_reads_the_yes_token():
+    assert _ToolDirConfigured.parse(["yes"]) is True
+    assert _ToolDirConfigured.parse(["  yes  "]) is True
+    assert _ToolDirConfigured.parse([""]) is False
+    assert _ToolDirConfigured.parse([]) is False
+    assert _ToolDirConfigured.parse(["nope"]) is False
+
+
+async def test_tool_dir_configured_reads_the_simulated_seam():
+    """A SimulatedHost answers its one ``uv_shell_configured`` bool; the
+    default False is a shell uv never configured, not an error."""
+    host = SimulatedHost(name="h", uv_shell_configured=True)
+    assert await _ToolDirConfigured.process(host, "/home/u/.local/bin") is True
+    assert await _ToolDirConfigured.process(SimulatedHost(name="h"), "/x") is False
+
+
+async def test_tool_dir_configured_runs_the_guarded_shell():
+    """The real transport issues the double-grep shell and reads the token."""
+    host = CannedShellHost("yes\n")
+    assert await _ToolDirConfigured.process(host, "/home/u/.local/bin") is True
+    assert host.last_shell == _ToolDirConfigured.command("/home/u/.local/bin")
+
+
 # --- Operation: packages idempotence -------------------------------------------
 
 
@@ -1812,7 +1850,8 @@ async def test_uv_tools_upgrade_all_threads_extra_args():
 
 async def test_uv_tools_update_shell_yields_when_missing_from_path():
     """The uv tool bin dir is resolved from ``Info`` and tested against the
-    colon-split ``server.Env`` PATH; absent, the operation yields."""
+    colon-split ``server.Env`` PATH; absent -- and with the config seam at its
+    unconfigured default -- the operation yields."""
     host = SimulatedHost(
         name="h",
         uv_install={"tool_bin_dir": "/home/u/.local/bin"},
@@ -1848,6 +1887,46 @@ async def test_uv_tools_update_shell_noop_when_bin_dir_unknown():
     assert not ctx.changed
     assert ctx.reason == "uv tool bin directory unknown, shell config left alone"
     assert commands == []
+
+
+async def test_uv_tools_update_shell_noop_when_shell_config_current():
+    """The live-host convergence case: the session PATH (a fresh SSH exec
+    never reflects an rc update) lacks the directory, but both shell config
+    files carry it -- uv would exit 2 on a re-run, so the operation reports
+    the config as current and yields nothing."""
+    host = SimulatedHost(
+        name="h",
+        uv_install={"tool_bin_dir": "/home/u/.local/bin"},
+        os_env={"PATH": "/usr/local/bin:/usr/bin:/bin"},
+        uv_shell_configured=True,
+    )
+    ctx = _prepare_ctx(host)
+    commands = [c async for c in uv.tools_update_shell(ctx)]
+    assert not ctx.changed
+    assert ctx.reason == (
+        "/home/u/.local/bin is not on this session's PATH, "
+        "but the shell config files are already up-to-date"
+    )
+    assert commands == []
+
+
+async def test_uv_tools_update_shell_path_hit_skips_the_config_probe():
+    """The config probe is read lazily, only on the PATH-miss branch, so a
+    host whose session PATH already carries the directory never pays for the
+    second read."""
+    host = SimulatedHost(
+        name="h",
+        uv_install={"tool_bin_dir": "/home/u/.local/bin"},
+        os_env={"PATH": "/usr/bin:/home/u/.local/bin"},
+    )
+    ctx = _prepare_ctx(host)
+    commands = [c async for c in uv.tools_update_shell(ctx)]
+    assert not ctx.changed
+    assert ctx.reason == "/home/u/.local/bin is already on the PATH"
+    assert commands == []
+    # The probe fact was never consulted: no ``_ToolDirConfigured`` key in
+    # this step's fact cache.
+    assert not any(key[0] is _ToolDirConfigured for key in ctx.facts._data)
 
 
 # --- Operation: venv idempotence and validation --------------------------------
@@ -2079,6 +2158,7 @@ async def test_uv_tool_update_shell_seam_extends_path():
     )
     await send_command(host, UvToolUpdateShellCommand())
     assert host.os_env["PATH"] == "/usr/bin:/bin:/home/u/.local/bin"
+    assert host.uv_shell_configured is True
     await send_command(host, UvToolUpdateShellCommand())
     assert host.os_env["PATH"].count("/home/u/.local/bin") == 1
 

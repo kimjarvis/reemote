@@ -111,24 +111,30 @@ by that pair.
 The operation example for [`uv.packages`](../../modules/uv.md): the `uv pip`
 counterpart of `pip.packages`, it installs, upgrades or removes packages given
 as bare names or `<pkg>==<version>` pins. The script awaits `provision_uv.py`,
-then yields the same install of `six==1.16.0` twice and the same removal twice,
-guarded by `when=is_ubuntu`: prepare plans all four as changes, while apply runs
-the first install, reports the second as a no-op against the fresh per-step
-`Packages` cache, then removes the package and no-ops the repeat — a
-self-restoring cycle. A pinned request is present only when an installed version
-satisfies the pin — verbatim for a literal one, or by `fnmatch` for a wildcard
-like `six==1.16.*` (issue #82, mirroring `apt.packages` #41, `dnf.packages` #80
-and `pip.packages`/`apk.packages` #81), the `==1.16.*` token riding through
+bootstraps a venv at `/tmp/reemote-uv-example-packages-venv` with a short
+`uv.venv` deploy, then yields the same install of `six==1.16.0` twice and the
+same removal twice — all four naming that venv — guarded by `when=is_ubuntu`:
+prepare plans all four as changes, while apply runs the first install, reports
+the second as a no-op against the fresh per-step `Packages` cache, then removes
+the package and no-ops the repeat; a final `uv.venv` deploy (in a `finally`, so
+it runs even when the run fails) removes the venv — a self-restoring cycle. A
+pinned request is present only when an installed version satisfies the pin —
+verbatim for a literal one, or by `fnmatch` for a wildcard like `six==1.16.*`
+(issue #82, mirroring `apt.packages` #41, `dnf.packages` #80 and
+`pip.packages`/`apk.packages` #81), the `==1.16.*` token riding through
 shell-quoted with no translation — an unpinned one at any version, and unlike
 `pip.packages` a request and a fact entry
 meet at the lowercased name alone (uv prints canonical names, so no PEP 503
 folding); removal feeds `uv pip uninstall` bare names, and every command keeps
-`--no-progress`. uv installs into the environment it resolves when `venv` is
-unset — a deploy can still export `VIRTUAL_ENV` through `op()`'s `env` prefix —
-but `venv=` names one explicitly, onto uv's `--python` on both the `Packages`
-read and every command (this script stays unscoped because a scoped demo needs
-the venv to pre-exist; `uv_packages_venv.py` below creates one and passes
-`venv=`); the change is unprivileged.
+`--no-progress`. Scoping is not a stylistic choice here: uv reads its fallback
+interpreter but refuses to install into one (exit 2, "No virtual environment
+found ... or pass `--system`", verified on uv 0.12.21), so the unscoped form
+cannot mutate anything on the demo host. `venv=` names the environment onto
+uv's `--python` on both the `Packages` read and every command; the venv must
+pre-exist the prepare read, which is why it is bootstrapped before `run` and
+not inside the deploy (`uv_packages_venv.py` below builds its venv inside a
+`run_waves` deploy, where each step lands before the next is planned); the
+change is unprivileged.
 
 ::: uv_packages_op
     options:
@@ -136,19 +142,21 @@ the venv to pre-exist; `uv_packages_venv.py` below creates one and passes
 
 ## Managing one virtualenv inside a container
 
-The second `uv.packages` script is the one that actually passes `venv=`, and it
-runs inside a **local container**: its inline inventory entry selects the
-`docker` connector with `identifier: "ubuntu:24.04"` and `docker_cmd:
-"podman"`, so the prerequisite is a container CLI with a daemon rather than an
-SSH host, and every command — the fact reads included — rides `docker exec`.
+The second `uv.packages` script is the scoped demo where the deploy itself
+creates the venv, and it runs inside a **local container**: its inline inventory
+entry selects the `docker` connector with `identifier: "ubuntu:24.04"` and
+`docker_cmd: "podman"`, so the prerequisite is a container CLI with a daemon
+rather than an SSH host, and every command — the fact reads included — rides
+`docker exec`.
 
-Why a container for the scoped demo: `run` gathers the scoped `Packages` read in
-the prepare phase, before it has sent anything, and `uv pip list --format json
---python <missing>` exits 2 on the target — so on the shared SSH host the venv
-would have to exist out of band, and the script would be comparing against state
-it never created. Here the deploy builds that state itself: `apt.packages`
-installs `python3` and `python3-pip` (a stock noble image has neither the
-interpreter nor an apt index), `pip.packages` installs `uv` with
+Why a container for the create-then-manage demo: `run` gathers the scoped
+`Packages` read in the prepare phase, before it has sent anything, and `uv pip
+list --format json --python <missing>` exits 2 on the target — so an SSH `run()`
+can only name a venv that already exists (which is why `uv_packages_op.py`
+bootstraps its venv in a separate run first). Here the deploy builds that state
+itself, in one run: `apt.packages` installs `python3` and `python3-pip` (a stock
+noble image has neither the interpreter nor an apt index), `pip.packages`
+installs `uv` with
 `--break-system-packages` (noble ships no `uv` package, and PEP 668 marks the
 system interpreter externally managed), `uv.venv` creates `/srv/app/.venv`, and
 only then does `uv.packages` name it. Each step depends on what the step before
@@ -243,11 +251,18 @@ directory and is unprivileged.
 
 The operation example for [`uv.tools_update_shell`](../../modules/uv.md): `uv
 tool update-shell` run only when uv's tool executable directory is missing from
-the login shell's `PATH`. The script yields the request twice after
-`provision_uv.py`, guarded `when=is_ubuntu`, to show the two-phase convergence.
+both the session `PATH` and the shell configuration files. The script yields the
+request twice after `provision_uv.py`, guarded `when=is_ubuntu`, to show the
+two-phase convergence.
 The operation resolves the directory from the `Info` record's `tool_bin_dir` and
 the `PATH` from `server.Env("PATH")` (colon-split by the operation), the
-reemote generalization of pyinfra's `Path` fact; with uv uninstalled the
+reemote generalization of pyinfra's `Path` fact, and falls back to a private
+`_ToolDirConfigured` probe — the directory present in both `$HOME/.profile`
+and `$HOME/.bashrc` — when the session PATH lacks it, because a fresh SSH exec
+session never reflects an rc update and uv exits 2 ("the Bash configuration
+files are already up-to-date") on such a re-run; the demo host after
+`provision_uv.py` is exactly that case, so the run converges with no command.
+With uv uninstalled the
 `Info` chain short-circuits and an unknown directory is "nothing to add", not a
 perpetual re-yield. Editing the user's shell config is unprivileged.
 

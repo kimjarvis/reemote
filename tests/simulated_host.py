@@ -107,7 +107,8 @@ a real asyncssh transport is missing:
   / ``tcp_endpoints`` / ``os_timezone`` / ``os_user`` / ``os_users``
   / ``ufw_applications`` / ``ufw_rules`` / ``ufw_status``
   / ``uptime_seconds`` / ``uv_install`` / ``uv_packages`` / ``uv_pythons``
-  / ``uv_tools`` / ``uv_venvs`` / ``virtualenv_python_versions`` / ``command_paths``:
+  / ``uv_shell_configured`` / ``uv_tools`` / ``uv_venvs``
+  / ``virtualenv_python_versions`` / ``command_paths``:
   the state the library's facts (``DnfPackages``, ``FileLink``, ``FileExists``,
   ``File``, ``Directory``, ``Link``, ``Socket``, ``SameFile``, ``FileFlags``,
   ``FindFiles``, ``FindDirectories``, ``FindLinks``, ``FindInFile``,
@@ -160,8 +161,9 @@ a real asyncssh transport is missing:
   ``OpenrcConfigFile``, ``OpenrcEnabled``,
   ``OpenrcRunlevels``, ``OpenrcServices``, ``OpenrcStatus``, ``OpenrcVersion``,
   ``Packages`` (the uv-local fact reads the ``uv_packages`` seam, and the
-  uv-local ``_VenvExists`` probe behind ``uv.venv`` reads the ``uv_venvs``
-  seam),
+  uv-local ``_VenvExists`` probe behind ``uv.venv`` and the ``_ToolDirConfigured``
+  probe behind ``uv.tools_update_shell`` read the ``uv_venvs`` and
+  ``uv_shell_configured`` seams),
   ``PipPackages`` (the pip-local ``_VirtualenvPython`` probe reads the
   ``virtualenv_python_versions`` seam), ``Port``, ``Processes``,
   ``PythonVersion``,
@@ -1536,6 +1538,16 @@ class SimulatedHost(Host):
     # virtualenv store. ``create_uv_venv``/``remove_uv_venv`` (the simulated
     # ``uv venv``) add/discard the path so a repeat ``uv.venv`` is a no-op.
     uv_venvs: set[str] = field(default_factory=set)
+    # Whether uv's tool bin directory already sits in *both* shell config
+    # files ``uv tool update-shell`` edits -- the answer the uv-local
+    # ``_ToolDirConfigured`` probe gives, backing ``uv.tools_update_shell``
+    # idempotence on a host whose session PATH predates the update. One bool,
+    # not a per-file set: uv's file pair is written together. The default
+    # False reads like a shell uv has never configured, keeping the seam-first
+    # read off the shell. ``update_uv_shell`` (the simulated ``uv tool
+    # update-shell``) sets it alongside extending ``os_env``'s PATH, so a
+    # repeat request converges whichever read answers first.
+    uv_shell_configured: bool = False
     # Interpreter command -> the version it reports (the ``PythonVersionInfo``
     # entry ``server.PythonVersion`` returns), backing that fact: the key is
     # exactly how the caller names the interpreter (``python3``,
@@ -8845,10 +8857,13 @@ class SimulatedHost(Host):
         executable directory -- the ``Info`` fact's ``tool_bin_dir`` read out
         of the seeded ``uv_install`` store -- to the login environment's
         ``PATH`` (``os_env``), which the operation colon-splits and tests for
-        membership. An unknown ``tool_bin_dir`` (uv not installed, the store
-        unseeded) changes nothing; an already-present directory is not
-        duplicated, so re-materializing ``uv.tools_update_shell`` reads the
-        directory on the PATH and converges to a no-op.
+        membership, and flags the shell config files as carrying the directory
+        (``uv_shell_configured``), which the ``_ToolDirConfigured`` probe
+        answers with -- the real uv writes both files and does *not* touch the
+        open session's PATH. An unknown ``tool_bin_dir`` (uv not installed, the
+        store unseeded) changes nothing; an already-configured directory is not
+        duplicated, so a repeat ``uv.tools_update_shell`` converges to a no-op
+        on either seam.
         """
         tool_bin_dir = self.uv_install.get("tool_bin_dir")
         if not tool_bin_dir:
@@ -8858,6 +8873,7 @@ class SimulatedHost(Host):
         if tool_bin_dir not in parts:
             parts.append(tool_bin_dir)
         self.os_env["PATH"] = ":".join(parts)
+        self.uv_shell_configured = True
 
     def create_uv_venv(self, path: str) -> None:
         """Record a simulated ``uv venv``: mark the path as holding a venv.

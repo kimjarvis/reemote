@@ -132,8 +132,13 @@ wildcard pin is still a pin, so it stays out of that set. The
 run, before any package command. Removal feeds `uv pip uninstall` *bare names*,
 since a pinned requirement token is rejected there, and `extra_args` (a single
 `str`, not pyinfra's `list`) rides unquoted on install, upgrade and uninstall
-alike. Installing into the environment uv resolves is per-user and
-unprivileged; only a system interpreter's site-packages needs `sudo=True`.
+alike. Mutating the environment uv resolves without a `venv=` is per-user and
+unprivileged where that environment is a real venv — but a bare fallback
+interpreter is read-only in practice: `uv pip list` reports it freely while
+`uv pip install` refuses it with exit 2, "No virtual environment found ... or
+pass `--system`" (verified live on uv 0.12.21). Writing to the system
+interpreter itself is the case that needs `--system` in `extra_args` and
+`sudo=True`.
 
 Which environment that is becomes explicit with `venv=`: a virtual
 environment's root directory (uv accepts that as readily as an interpreter path
@@ -149,7 +154,9 @@ ambient environment it resolves, so a typo would retarget a deploy instead of
 failing it. An `op()` `env` prefix (`VIRTUAL_ENV`, `UV_PYTHON`) still works for
 callers who prefer it, but a named target needs no PATH trick and no
 `extra_args` fragment. Naming one also needs it to exist: `uv pip list --python
-<missing>` exits 2, so the venv is created by an earlier request — and
+<missing>` exits 2, so the venv is created by an earlier request —
+`examples/modules/uv/uv_packages_op.py` bootstraps one with a short `uv.venv`
+deploy before its two-phase run and removes it again afterwards, and
 `examples/modules/uv/uv_packages_venv.py` runs that whole sequence for real,
 inside a container.
 
@@ -193,7 +200,14 @@ both flags, or by removing the tool first.
 always yields and reports a change — and `uv.tools_update_shell` resolves the
 tool bin directory from `Info` and the
 `PATH` from `server.Env("PATH")` (colon-split by the operation), yielding `uv
-tool update-shell` only when the directory is missing from the PATH; with uv
+tool update-shell` only when the directory is missing from the PATH *and* the
+private `_ToolDirConfigured` probe shows the shell config files do not name it
+yet. pyinfra gates on the session PATH alone, which never converges here: a
+fresh SSH exec session cannot reflect an rc-file update, and uv answers the
+re-run with exit 2, "not in PATH, but the Bash configuration files are already
+up-to-date" (verified live on uv 0.12.21) — so reemote reads the two files uv
+itself writes (`$HOME/.profile`, `$HOME/.bashrc`) as the fallback signal; a
+restart is what activates the PATH, uv's own message. With uv
 uninstalled the directory is unknown and nothing is re-yielded.
 
 `uv.venv` creates or removes a `uv venv` virtualenv, idempotent on a private

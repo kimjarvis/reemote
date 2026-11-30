@@ -36,36 +36,42 @@ install request twice and the *same* removal request twice to show that
 idempotence across the two phases: prepare plans both halves of each pair as
 changes (nothing is sent yet), while apply runs the first and reports the
 second as a no-op, because the fresh per-step fact cache re-reads the listing
-against the updated state. Installing and then removing the same package makes
-the example *self-restoring*: it leaves the environment as it found it, which
-matters because ``run_examples.py`` sweeps every example over the same shared
-hosts.
+against the updated state. Installing, removing and finally deleting the whole
+venv makes the example *self-restoring*: it leaves the host as it found it,
+which matters because ``run_examples.py`` sweeps every example over the same
+shared hosts.
 
 The pinned ``six==1.16.0`` rides through to the shell exactly as spelled
-(``uv pip install --no-progress six==1.16.0``, then ``uv pip uninstall
---no-progress six`` -- removal feeds uv *bare names*, since ``uv pip uninstall``
-rejects ``==`` requirement tokens); a wildcard pin such as ``six==1.16.*`` rides
-through quoted the same way (``uv pip install --no-progress 'six==1.16.*'``),
-with no translation, since PEP 440's prefix is uv's own spelling. Every command
-keeps pyinfra's ``--no-progress`` so uv never repaints a progress bar into
-captured stdout.
+(``uv pip install --no-progress --python /tmp/reemote-uv-example-packages-venv
+six==1.16.0``, then ``uv pip uninstall --no-progress
+--python /tmp/reemote-uv-example-packages-venv six`` -- removal feeds uv *bare
+names*, since ``uv pip uninstall`` rejects ``==`` requirement tokens); a
+wildcard pin such as ``six==1.16.*`` rides through quoted the same way, with no
+translation, since PEP 440's prefix is uv's own spelling. Every command keeps
+pyinfra's ``--no-progress`` so uv never repaints a progress bar into captured
+stdout.
 
-Which environment uv manages is a choice rather than an inference: leave
-``venv`` unset and uv applies its own resolution rule -- an active or discovered
-``.venv``, or the interpreter uv falls back to -- or name one with
-``venv="/srv/app/.venv"``. The latter is a virtual environment's root directory,
-an interpreter path or a version request, passed as uv's ``--python`` to the
+Which environment uv manages is a choice rather than an inference, and on this
+host the unscoped form cannot mutate anything: uv reads its fallback
+interpreter happily -- ``uv pip list`` reports it, no ``--system`` needed --
+but refuses to install into one, exiting 2 with "No virtual environment found;
+run `uv venv` to create an environment, or pass `--system`" (verified live on
+uv 0.12.21). So the script names its environment instead: a virtual
+environment's root directory, ``venv=PACKAGES_VENV``, passed as uv's
+``--python`` to the
 ``Packages`` read *and* to every command, so the listing the operation compares
-against is the very environment it mutates. This script keeps to the unscoped
-form: a scoped demo on the shared host would have to create the venv before
+against is the very environment it mutates. That venv must exist before
 ``run`` gathers facts, since ``uv pip list --python <missing>`` exits 2 on the
-target and the prepare read would fail. The sibling ``uv_venv.py`` covers
-creation, and ``uv_packages_venv.py`` joins the two inside a container -- it
+target and the prepare read would fail -- so ``main`` bootstraps it with a
+short ``uv.venv`` deploy right after provisioning and removes it again with a
+cleanup deploy when the run is done. The sibling ``uv_venv.py`` covers creation
+on its own, and ``uv_packages_venv.py`` joins the two inside a container -- it
 bootstraps uv, creates the venv and then drives the scoped request, on
-``run_waves`` so every step lands before the next one is planned. Installing is
-per-user and unprivileged, so no request carries ``sudo``; managing a *system*
-interpreter's site-packages would need root. Like the sibling uv examples, every
-request carries ``when=is_ubuntu``: the shared ``inventory.json`` holds one host
+``run_waves`` so every step lands before the next one is planned. Installing
+into a venv under the connecting user's ``/tmp`` is per-user and unprivileged,
+so no request carries ``sudo``; managing the *system* interpreter instead would
+need ``--system`` and root. Like the sibling uv examples, every request carries
+``when=is_ubuntu``: the shared ``inventory.json`` holds one host
 in the ``"Ubuntu"`` family alongside hosts in other families, so the run installs
 and removes on the Ubuntu host and skips every other one -- a host outside the
 group has each request skipped without materializing it, so neither the uv
@@ -119,6 +125,13 @@ from provision_uv import provision_uv
 # kwargs stay hashable and identical in the prepare and apply phases.
 PACKAGES = ("six==1.16.0",)
 
+# The venv every request names with ``venv=`` -- created by the ``bootstrap``
+# deploy before the main run gathers facts and removed by ``cleanup`` after it
+# (see the module docstring). Under the connecting user's ``/tmp`` so the whole
+# cycle is unprivileged, and distinct from ``uv_venv.py``'s probe path so the
+# two examples never touch each other's tree on a shared sweep.
+PACKAGES_VENV = "/tmp/reemote-uv-example-packages-venv"
+
 
 def is_ubuntu(host: Host) -> bool:
     """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
@@ -134,30 +147,69 @@ def is_ubuntu(host: Host) -> bool:
     return host.family == "Ubuntu"
 
 
+def bootstrap(host: Host) -> Generator[OperationRequest]:
+    """Create the example venv with ``uv.venv``.
+
+    The pre-run step the scoped deploy needs: ``uv pip list --python <path>``
+    exits 2 on a missing target, so the venv has to exist before the main
+    run's prepare phase reads the ``Packages`` fact. ``uv.venv`` is idempotent
+    on its own existence probe, so a sweep that died before cleanup converges
+    without re-creating.
+    """
+    yield op(
+        uv.venv,
+        name="Create the example venv",
+        path=PACKAGES_VENV,
+        when=is_ubuntu,
+    )
+
+
+def cleanup(host: Host) -> Generator[OperationRequest]:
+    """Remove the example venv again -- the ``present=False`` direction.
+
+    ``uv.venv`` removal is the whole-tree ``rm -rf`` and is itself idempotent
+    (absent path, no change), so the shared host is left exactly as found even
+    if the venv never got created.
+    """
+    yield op(
+        uv.venv,
+        name="Remove the example venv",
+        path=PACKAGES_VENV,
+        present=False,
+        when=is_ubuntu,
+    )
+
+
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Install the package -- twice, to show idempotence -- then remove it.
 
     Branch-free, so the request sequence is identical in the prepare and apply
-    phases (a branch on a mutable fact would raise DeterminismError). The first
-    request installs whatever pin the ``Packages`` listing does not carry yet;
-    the second carries the same arguments and is a no-op in the apply phase once
-    the first install landed it. The third removes the package again
-    (``present=False``) and the fourth is its no-op repeat, leaving the
-    environment as found so the shared-host example sweep is not polluted.
+    phases (a branch on a mutable fact would raise DeterminismError). Every
+    request names ``venv=PACKAGES_VENV``, so the ``Packages`` read and the
+    ``uv pip`` commands all address the bootstrap-created environment. The
+    first request installs whatever pin the ``Packages`` listing does not carry
+    yet; the second carries the same arguments and is a no-op in the apply
+    phase once the first install landed it. The third removes the package again
+    (``present=False``) and the fourth is its no-op repeat; the venv itself
+    leaves with the ``cleanup`` run, leaving the environment as found so the
+    shared-host example sweep is not polluted.
 
-    uv installs into the user's resolved environment, so no request needs
-    elevation; a system interpreter's site-packages would flag ``sudo=True``.
+    Installing into a venv under the user's ``/tmp`` is unprivileged, so no
+    request needs elevation; the *system* interpreter would flag ``sudo=True``
+    next to a ``--system`` ``extra_args``.
     """
     yield op(
         uv.packages,
         name="Install six",
         packages=PACKAGES,
+        venv=PACKAGES_VENV,
         when=is_ubuntu,
     )
     yield op(
         uv.packages,
         name="Re-run install (no-op)",
         packages=PACKAGES,
+        venv=PACKAGES_VENV,
         when=is_ubuntu,
     )
     yield op(
@@ -165,6 +217,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Remove six again",
         packages=PACKAGES,
         present=False,
+        venv=PACKAGES_VENV,
         when=is_ubuntu,
     )
     yield op(
@@ -172,6 +225,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Re-run removal (no-op)",
         packages=PACKAGES,
         present=False,
+        venv=PACKAGES_VENV,
         when=is_ubuntu,
     )
 
@@ -189,20 +243,33 @@ async def main() -> None:
         print("\n== Provisioning uv (provision_uv.py) ==")
         await provision_uv(inventory)
 
-        # --dry: prepare phase only. Facts are still gathered over SSH (the
-        # ``uv pip list`` read is read-only) so the plan reflects each host's
-        # real pre-deployment state; no command that mutates a host is sent. A
-        # request the ``when`` guard rejects is planned as
-        # [skipped: when guard is_ubuntu] without materializing it.
-        plans, _, _hosts = await run(inventory, deploy, dry=True)
-        print("\n== Plan (prepare phase, --dry) ==")
-        print(format_plan(plans))
+        # Create the example venv before the deploy below can name it: the
+        # prepare-phase ``Packages`` read issues ``--python <path>``, and uv
+        # exits 2 on a missing target (see bootstrap()). ``run`` guards every
+        # request with ``when=is_ubuntu``, so only the Ubuntu host is touched.
+        print("\n== Bootstrapping the example venv ==")
+        await run(inventory, bootstrap)
 
-        # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
-        print("\n== Run log (apply phase) ==")
-        assert report is not None
-        print(format_log(report))
+        try:
+            # --dry: prepare phase only. Facts are still gathered over SSH (the
+            # ``uv pip list`` read is read-only) so the plan reflects each host's
+            # real pre-deployment state; no command that mutates a host is sent.
+            # A request the ``when`` guard rejects is planned as
+            # [skipped: when guard is_ubuntu] without materializing it.
+            plans, _, _hosts = await run(inventory, deploy, dry=True)
+            print("\n== Plan (prepare phase, --dry) ==")
+            print(format_plan(plans))
+
+            # Real run: prepare, then apply in lockstep across hosts over SSH.
+            plans, report, _hosts = await run(inventory, deploy)
+            print("\n== Run log (apply phase) ==")
+            assert report is not None
+            print(format_log(report))
+        finally:
+            # Remove the venv whatever happened above -- the shared host must
+            # come back exactly as the sweep found it (see cleanup()).
+            print("\n== Cleaning up the example venv ==")
+            await run(inventory, cleanup)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
         print(f"\nERROR: {exc}", file=sys.stderr)
