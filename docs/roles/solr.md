@@ -44,7 +44,19 @@ yield from create_cores(plan)(host)             # curl probe act + sudo -u chain
 Solr itself needs a Java runtime — the Ansible README defers that to
 `geerlingguy.java`, and the migrated answer is to compose the shipped
 `java` role in the parent deploy, as `elasticsearch` documents. The role never
-installed Java, so neither does this one.
+installed Java, so neither does this one: `examples/roles/solr.py` yields the
+`java` stage ahead of its own.
+
+The RedHat hosts need a second prerequisite the Ansible role never asked for
+because it predates enforcing policies on those releases. The vendor's
+`install_solr_service.sh` writes a SysV script at `/etc/init.d/solr`, which
+systemd's sysv-generator runs as `solr.service` in the `init_t` domain — where
+the stock policy denies `init_t` the `execute` of `su_exec_t`. The script's own
+`su - solr -c ...` then dies with `/usr/bin/su: Permission denied` and the unit
+fails at status `126`. The example installs `policycoreutils-python-utils` and
+makes `init_t` permissive with `selinux.permissive_domain` before either role
+stage runs; Ubuntu carries no such label and the Alpine host is out of the
+target families, so neither request touches them.
 
 ## 1. What it is, and where it came from
 
@@ -146,26 +158,56 @@ The role is library code; `examples/roles/solr.py` is the runnable
 artifact — a standalone program with its own `main()`, no shared runner. It
 loads and validates `inventory.json` from the current working directory,
 resolves the role's variables (the defaults overlaid with the entry's
-`solr` role mapping, then the call-site `overrides`), builds the deploy from
-the `solr` factory and drives it with `run_waves` — a `dry=True` one-wave
-preview, then the real apply — printing the wave tree each time:
+`solr` role mapping, then the call-site `overrides`) plus the `java`
+prerequisite's, and builds the deploy as one per-host generator that leads with
+the two SELinux prerequisite requests and then composes both factories. It
+drives that with `run_waves` — a `dry=True` preview, then the real apply —
+printing the wave tree each time:
 
 ```python
-from reemote import resolve_vars, run_waves, validate_inventory
-from reemote.roles import SolrVars, solr
+from reemote import op, resolve_vars, run_waves, scoped, validate_inventory
+from reemote.modules import dnf, selinux
+from reemote.roles import JavaVars, SolrVars, java, solr
 
 SOLR_OVERRIDES = {"xms": "128M", "xmx": "256M"}
+SEMANAGE_PACKAGE = "policycoreutils-python-utils"
+SYSV_DOMAIN = "init_t"
+
+
+def is_redhat(host) -> bool:
+    return host.family == "RedHat"
+
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
     vars_set = resolve_vars(SolrVars, "solr", inventory, overrides=SOLR_OVERRIDES)
-    deploy = solr(vars_set)
-    report, _hosts = await run_waves(inventory, deploy, dry=True)   # one-wave preview
+    java_vars = resolve_vars(JavaVars, "java", inventory)
+
+    def deploy(host):
+        yield op(dnf.packages, name="Install the SELinux policy administration tool",
+                 packages=(SEMANAGE_PACKAGE,), sudo=True, when=is_redhat)
+        yield op(selinux.permissive_domain, name="Let the SysV solr service script run",
+                 domain=SYSV_DOMAIN, sudo=True, when=is_redhat)
+        yield from scoped("java", java(java_vars))(host)
+        yield from scoped("solr", solr(vars_set))(host)
+
+    report, _hosts = await run_waves(inventory, deploy, dry=True)   # preview
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)             # the real apply
     print(report.tree())
 ```
+
+Both factories are plain (non-`async`) functions, so each is called rather than
+awaited, and `scoped()` labels every line of the wave tree with the role it came
+from. The two prerequisite requests are ordinary library operations, not role
+stages: `dnf.packages` installs the EL8/EL9 package that ships
+`/usr/sbin/semanage`, and `selinux.permissive_domain` writes the
+`semanage permissive -a init_t` exemption that lets the generated
+`solr.service` run its `su - solr -c ...` line. `when=is_redhat` reads only the
+static inventory entry, so the plan and the apply phase take the same branch —
+and the `java` role needs no guard at all, because it dispatches on the same two
+families Solr does and emits nothing for the Alpine host.
 
 From the repository root:
 
@@ -182,22 +224,44 @@ results: a failing install script, an unreachable core probe, a failed create
 chain — `HostConnectionError`, `PrivilegeError`, `OSError`, `TypeError`) to a
 one-line stderr message and exit 1.
 
+**What the dry pass shows.** It is one wave deep: the two SELinux requests are
+planned on the RedHat hosts (`[changed: domain 'init_t' enforcing, will make
+permissive]`) and skipped on the others (`[skipped: when guard is_redhat]`), and
+then the composed `java` stage opens the `fact(LinuxDistribution)` read its
+package table dispatches on — so the run parks at `barrier: LinuxDistribution →
+unknown until run` before Solr's own account wave and applies nothing.
+
 **Run the program twice.** The second run must report no change: the
 `FileExists` gate reads the installer's `bin/solr` and the whole
 download/extract/script/cleanup branch is never emitted, the config transforms
 are byte-identical fixes, the service is running and enabled, and the
 notification set is empty so the restart handler never appears. (The core probe
 and create chain ride every pass — the same `when:` the Ansible loop used.)
-That is the migration's idempotence claim, and the offline suite asserts it.
+One prerequisite line is the documented exception, on an enforcing RedHat host:
+`Let the SysV solr service script run` reports a change on every pass, because
+`selinux.permissive_domain`'s `PermissiveDomains` read is the unprivileged
+`semanage permissive -l`, which those hosts refuse — so the exemption it already
+made is invisible and `semanage permissive -a init_t` is planned again. The
+command is a no-op once the domain is exempt and the request's name is not one
+the checkpoint watches, so the wave is idempotent in effect. That is the
+migration's idempotence claim, and the offline suite asserts it.
 
 > **Shared demo host.** The `ubuntu` demo host also runs the other role
-> examples. This role leaves a `solr` user, `/opt/solr`, `/var/solr`,
+> examples. Besides the JDK package the composed prerequisite installs, this
+> role leaves a `solr` user, `/opt/solr`, `/var/solr`,
 > `/etc/default/solr.in.sh` and a running `solr.service` behind, which no other
-> role reads. To undo a real run:
+> role reads. On the RedHat hosts the example also leaves `init_t` in
+> `semanage permissive -l`'s customized list. To undo a real run:
 >
 > ```bash
 > ssh <user>@<ubuntu-host> 'sudo systemctl disable --now solr; sudo rm -rf /opt/solr /var/solr /etc/default/solr.in.sh /root/solr-*; sudo userdel -r solr; sudo groupdel solr'
+> ssh <user>@<redhat-host> 'sudo semanage permissive -d init_t'
 > ```
+>
+> Stopping the service under the still-enforcing policy can leave the jetty
+> process holding port 8983 (the SysV script's stop path is the very `su` the
+> policy blocks), so a rerun that follows a manual `systemctl stop solr` may
+> need the orphan killed before the start request can succeed.
 
 ## 6. What it does
 

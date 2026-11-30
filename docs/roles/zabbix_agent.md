@@ -226,24 +226,66 @@ The API-only variables (`zabbix_url`, `zabbix_api_user`, `zabbix_host_groups`,
 
 The role is library code; `examples/roles/zabbix_agent.py` is the runnable
 artifact — a standalone program with its own `main()`, no shared runner. It
-loads and validates `inventory.json`, resolves the role's variables, **awaits**
-the async factory (which downloads the signing key), and drives the deploy with
-`run_waves` — a `dry=True` one-wave preview, then the real apply:
+loads and validates `inventory.json`, resolves the role's variables (overlaid
+with the `repo: "other"`/`version: "7.0"` pair the demo hosts need), **awaits**
+the async factory, and drives the deploy with `run_waves` — a `dry=True`
+one-wave preview, then the real apply. The four repository/prerequisite requests
+lead the deploy, ahead of the composed role stage:
 
 ```python
-from reemote import resolve_vars, run_waves, validate_inventory
+from reemote import op, resolve_vars, run_waves, scoped, validate_inventory
+from reemote.modules import apt, dnf, files
 from reemote.roles import ZabbixAgentVars, zabbix_agent
+
+ZABBIX_OVERRIDES = {"version": "7.0", "repo": "other",
+                    "server": "192.168.1.10", "serveractive": "192.168.1.10"}
+
+def is_ubuntu(host):                             # static: only host.family
+    return host.family == "Ubuntu"
+
+def is_redhat(host):
+    return host.family == "RedHat"
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
-    vars_set = resolve_vars(ZabbixAgentVars, "zabbix_agent", inventory)
-    deploy = await zabbix_agent(vars_set)         # async factory: fetches the key
+    vars_set = resolve_vars(ZabbixAgentVars, "zabbix_agent", inventory,
+                            overrides=ZABBIX_OVERRIDES)
+    key_text = await files.fetch_url("http://repo.zabbix.com/zabbix-official-repo.key")
+    deploy_role = await zabbix_agent(vars_set)   # async factory: fetches the key
+
+    def deploy(host):
+        yield op(apt.key, name="Install the Zabbix repository key",
+                 src=io.BytesIO(key_text.encode("utf-8")),
+                 dest="/etc/apt/trusted.gpg.d/zabbix-official-repo.gpg",
+                 keyid="A14FE591", sudo=True, when=is_ubuntu)
+        yield op(apt.repo, name="Add the Zabbix Ubuntu repository",
+                 src="deb http://repo.zabbix.com/zabbix/7.0/ubuntu noble main",
+                 filename="repo_zabbix_com_zabbix_7_0_ubuntu", update_cache=True,
+                 sudo=True, when=is_ubuntu)
+        yield op(dnf.repo, name="Add the Zabbix RHEL repository", src="zabbix",
+                 description="Zabbix Official Repository - $basearch",
+                 baseurl="http://repo.zabbix.com/zabbix/7.0/rhel/$releasever/$basearch/",
+                 gpgcheck=False, sudo=True, when=is_redhat)
+        yield op(dnf.packages, name="Install the Zabbix agent packages from the vendor repository",
+                 packages=("zabbix-agent", "zabbix-sender", "zabbix-get"),
+                 repos=("zabbix",), sudo=True, when=is_redhat)
+        yield from scoped("zabbix_agent", deploy_role)(host)
+
     report, _hosts = await run_waves(inventory, deploy, dry=True)
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)
     print(report.tree())
 ```
+
+The last of those four is not decoration. EPEL carries a Zabbix 6.0 whose
+`zabbix-agent` is `1:6.0.48-1.el9`, and that epoch outranks the vendor's
+un-epochled `7.0.32`, so the role's own unscoped request resolves the agent to
+EPEL — which requires EPEL's `zabbix` package, still the owner of
+`/usr/bin/zabbix_get` and `/usr/bin/zabbix_sender`, and the transaction fails its
+test with `file /usr/bin/zabbix_sender conflicts between attempted installs`.
+`repos=("zabbix",)` renders `--disablerepo='*' --enablerepo=zabbix`, which installs
+the three vendor packages; the role's request then reads them as present.
 
 From the repository root:
 
@@ -256,12 +298,19 @@ for a preview (D19). The `dry=True` pass then parks on each host's first barrier
 `barrier: LsbRelease → unknown until run` on Ubuntu, `barrier: LinuxDistribution →
 unknown until run` on RedHat — and plans nothing further.
 
-**Run the program twice.** The second pass must report no change anywhere and
-queue no restart: on Ubuntu the keyring and both repository lines exist, on RedHat
-both `/etc/yum.repos.d` files are byte-identical and no clean is issued, the
-packages are installed, the rendered conf is byte-identical, the unit is running
-and enabled — and the handler wave is simply *gone*, the checkpoint's notification
-read proving itself. That is the migration's idempotence claim, and the offline
+**Run the program twice.** The second pass must report no package, repository or
+configuration change and queue no restart: on Ubuntu the keyring and both
+repository lines exist, on RedHat the `/etc/yum.repos.d` file is byte-identical
+and the vendor trio is installed, the rendered conf is byte-identical, the unit is
+running and enabled — and the handler wave is simply *gone*, the checkpoint's
+notification read proving itself. One line is the documented exception: on an
+enforcing RedHat host `Allow zabbix_agent to start (SELinux)` reports a change on
+every pass, because its `PermissiveDomains` read is the unprivileged
+`semanage permissive -l` — which those hosts refuse with `ValueError: SELinux
+policy is not managed or store cannot be accessed`, so an existing exemption is
+invisible to it. The request is `semanage permissive -a`, a no-op once the domain
+is exempt, and its name is deliberately outside `NOTIFYING_NAMES` (D7), so the
+handler stays away. That is the migration's idempotence claim, and the offline
 suite asserts it on both families (with the `AptKeys` stub fingerprint bridged
 between passes, the same documented seam datadog carries).
 

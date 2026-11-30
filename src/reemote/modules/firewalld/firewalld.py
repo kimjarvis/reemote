@@ -121,8 +121,12 @@ _DENIED = _ReadDenied()
 # Error-signature fragments (checked against the lowercased combined
 # stdout/stderr of a failed probe) distinguishing a refused read from
 # legitimate empty state -- an empty listing is real state, so plain
-# emptiness never marks a denial. ``not authorized`` is polkit's
-# refusal word; ``a password is required`` is sudo -n's.
+# emptiness never marks a denial. ``not authorized`` and ``authorization
+# failed`` are polkit's two refusal wordings (``firewall-cmd`` on a
+# RedHat-family host answers the latter, ``Authorization failed.\n    Make
+# sure polkit agent is running...``, and a non-privileged login exits
+# non-zero with nothing but that text); ``a password is required`` is
+# sudo -n's.
 _DENIAL_MARKERS = (
     "permission denied",
     "operation not permitted",
@@ -131,6 +135,7 @@ _DENIAL_MARKERS = (
     "need root",
     "a password is required",
     "not authorized",
+    "authorization failed",
 )
 
 #: The escalation tool the cheap probe tier retries through. It stays
@@ -450,7 +455,7 @@ class FirewalldStatus:
     **Commands:**
 
     ```bash
-    sh -c 'state=$(firewall-cmd --state); rc=$?; version=$(firewall-cmd --version); echo "state: $state"; echo "version: $version"; if [ $rc -ne 0 ]; then err=$(firewall-cmd --state 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*) exit 1;; *) exit 0;; esac; fi; exit 0'
+    sh -c 'state=$(firewall-cmd --state); rc=$?; version=$(firewall-cmd --version); echo "state: $state"; echo "version: $version"; if [ $rc -ne 0 ]; then err=$(firewall-cmd --state 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;; esac; fi; exit 0'
     ```
 
     **Returns:**
@@ -896,7 +901,7 @@ class FirewalldServices:
     **Commands:**
 
     ```bash
-    sh -c 'names=$(firewall-cmd --permanent --get-services) || { err=$(firewall-cmd --permanent --get-services 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*) exit 1;; *) exit 0;; esac; }; for s in $names; do echo "service: $s"; firewall-cmd --permanent --info-service "$s" || true; done'
+    sh -c 'names=$(firewall-cmd --permanent --get-services) || { err=$(firewall-cmd --permanent --get-services 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;; esac; }; for s in $names; do echo "service: $s"; firewall-cmd --permanent --info-service "$s" || true; done'
     ```
 
     **Returns:**
@@ -1037,7 +1042,7 @@ class FirewalldIpSets:
     **Commands:**
 
     ```bash
-    sh -c 'names=$(firewall-cmd <permanent>--get-ipsets) || { err=$(firewall-cmd <permanent>--get-ipsets 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*) exit 1;; *) exit 0;; esac; }; for s in $names; do echo "ipset: $s"; firewall-cmd <permanent>--info-ipset "$s" || true; done'
+    sh -c 'names=$(firewall-cmd <permanent>--get-ipsets) || { err=$(firewall-cmd <permanent>--get-ipsets 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;; esac; }; for s in $names; do echo "ipset: $s"; firewall-cmd <permanent>--info-ipset "$s" || true; done'
     ```
 
     **Returns:**
@@ -1196,7 +1201,7 @@ class FirewalldPolicies:
     **Commands:**
 
     ```bash
-    sh -c 'names=$(firewall-cmd <permanent>--get-policies) || { err=$(firewall-cmd <permanent>--get-policies 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*) exit 1;; *) exit 0;; esac; }; for s in $names; do echo "policy: $s"; firewall-cmd <permanent>--info-policy "$s" || true; done'
+    sh -c 'names=$(firewall-cmd <permanent>--get-policies) || { err=$(firewall-cmd <permanent>--get-policies 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;; esac; }; for s in $names; do echo "policy: $s"; firewall-cmd <permanent>--info-policy "$s" || true; done'
     ```
 
     **Returns:**

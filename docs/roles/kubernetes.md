@@ -67,7 +67,7 @@ return KubernetesOutputs(join_command, initialized)  # or the node's gated join 
 | `command: kubeadm init …` (two `when` variants) | one `kubeadm_init_command(v)` builder + one `act(Shell, sudo=True)`; a non-zero exit raises `CommandError` like the play-failing `command` task | barrier (D12) |
 | `template: kubeadm-kubelet-config.j2` + `set_fact` of `ansible_default_ipv4.address` | `render_kubeadm_config(v, advertise_address)` fed by the `fact(DefaultIpv4Address)` barrier, installed via `files.install` | barrier + recipe (D8) |
 | `file: ~/.kube state=directory` / `state=link mode=0644` | `files.directory("/root/.kube", mode="0755")` + `files.link` — elevation never changes `HOME`, so `~` anchors to root; the symlink `mode` is dropped (D10) | covered |
-| `command: kubectl apply -f <manifest>` with `until`/`retries: 12`/`delay: 5`/`changed_when` | one `act(Shell, env={"KUBECONFIG": ADMIN_CONF})` whose shell-internal retry loop carries the budget; the result is data, so `changed_when` is lost (D4) | barrier |
+| `command: kubectl apply -f <manifest>` with `until`/`retries: 12`/`delay: 5`/`changed_when` | one `act(Shell, env={"KUBECONFIG": ADMIN_CONF})` whose shell-internal retry loop carries the budget, quoted onto an `sh -c` carrier; the result is data, so `changed_when` is lost (D4) | barrier |
 | weave's `kubectl version \| base64` `register` + URL interpolation | a probe `act` whose stdout feeds the apply command built *inside* the wave | barrier |
 | `command: kubectl taint nodes --all …` (`allow_pods_on_control_plane`) | a gated `act(Shell)`, skipped once `admin.conf` already existed | barrier |
 | `command: kubeadm token create --print-join-command` + `set_fact` + `delegate_to` | an `act` barrier; the command is **returned** as `KubernetesOutputs.join_command`, and a node reads it from `KubernetesVars.join_command` | deviation (D2) |
@@ -96,8 +96,9 @@ SSH access with sudo (every request carries `sudo=True`; transfers never
 elevate — the config, pin and module-load file are spool-and-install). The
 controller needs egress to `pkgs.k8s.io` for the two key fetches; the CNI
 manifests are fetched *by `kubectl` on the host*, as upstream. Like the README,
-the target needs a container runtime (`containerd`) already installed — the
-role never manages one.
+the target needs a container runtime and the role never manages one —
+`examples/roles/kubernetes.py` supplies it by composing the shipped `containerd`
+role as the leading stage of the same deploy.
 
 ## 3. Variables
 
@@ -131,7 +132,7 @@ role never manages one.
 | `allow_pods_on_control_plane` | `bool` | `true` — run the control-plane taint removal | `kubernetes_allow_pods_on_control_plane` |
 | `pod_network` | `KubernetesPodNetwork` | `cni="flannel"`, `cidr="10.244.0.0/16"`; `cni` is a three-value `Literal` | `kubernetes_pod_network` |
 | `kubeadm_kubelet_config_file_path` | `str` | `/etc/kubernetes/kubeadm-kubelet-config.yaml` | `kubernetes_kubeadm_kubelet_config_file_path` |
-| `config_kubeadm_apiversion` | `str` | `v1beta4` | `kubernetes_config_kubeadm_apiversion` |
+| `config_kubeadm_apiversion` | `str` | `v1beta4` — an API kubeadm added in 1.31; pin an older `version` with `v1beta3` | `kubernetes_config_kubeadm_apiversion` |
 | `config_kubelet_apiversion` | `str` | `v1beta1` — correctly spelled field for the misspelled upstream default | `kubenetes_config_kubelet_apiversion` |
 | `config_kubeproxy_apiversion` | `str` | `v1alpha1` | `kubernetes_config_kubeproxy_apiversion` |
 | `config_kubelet_configuration` | `dict` | `{"cgroupDriver": "systemd"}` — reaches the renderer only | `kubernetes_config_kubelet_configuration` |
@@ -164,33 +165,66 @@ fields — before any host is contacted.
 The role is library code; `examples/roles/kubernetes.py` is the runnable
 artifact — a standalone program with its own `main()`, no shared runner. It
 loads and validates `inventory.json`, resolves the variables (call-site
-overrides pin `version: "1.30"`), builds the deploy from the plain factory and
-drives it with `run_waves` — a `dry=True` preview, then the real apply:
+overrides pin `version: "1.30"` and its kubeadm API for this role and the
+systemd cgroup driver for
+the prerequisite), builds one per-host generator that composes the `containerd`
+role ahead of the `kubernetes` factory, and drives it with `run_waves` — a
+`dry=True` preview, then the real apply:
 
 ```python
-from reemote import resolve_vars, run_waves, validate_inventory
-from reemote.roles import KubernetesVars, kubernetes
+from reemote import resolve_vars, run_waves, scoped, validate_inventory
+from reemote.roles import ContainerdVars, KubernetesVars, containerd, kubernetes
 
-KUBERNETES_OVERRIDES = {"version": "1.30"}
+KUBERNETES_OVERRIDES = {"version": "1.30", "config_kubeadm_apiversion": "v1beta3"}
+CONTAINERD_OVERRIDES = {"config_cgroup_driver_systemd": True}
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
     vars_set = resolve_vars(KubernetesVars, "kubernetes", inventory, overrides=KUBERNETES_OVERRIDES)
-    deploy = kubernetes(vars_set)                                    # plain factory
+    containerd_vars = resolve_vars(ContainerdVars, "containerd", inventory, overrides=CONTAINERD_OVERRIDES)
+
+    def deploy(host):
+        yield from scoped("containerd", containerd(containerd_vars))(host)
+        yield from scoped("kubernetes", kubernetes(vars_set))(host)
+
     report, _hosts = await run_waves(inventory, deploy, dry=True)    # parks at the first barrier
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)              # the real apply
     print(report.tree())
 ```
 
+**Why the runtime belongs in the deploy.** Upstream's README names
+`geerlingguy.containerd` (or docker) as a prerequisite, and the two roles'
+defaults do not agree on their own: this role ships
+`config_kubelet_configuration = {"cgroupDriver": "systemd"}`, while the
+`containerd` role's `config_cgroup_driver_systemd` defaults to `False` and a
+plain `containerd config default` renders `SystemdCgroup = false` — a kubelet
+only starts against a containerd whose `/etc/containerd/config.toml` agrees. So
+the example hands the prerequisite the one override the combination needs.
+The composed stage publishes the Docker CE repository, installs `containerd.io`,
+enables the unit and writes that config. Both
+roles guard on the same two families, so the prerequisite needs no `when` and
+the `alpine` entry still emits nothing.
+
+**Why the version pin takes a second override.** `config_kubeadm_apiversion`
+defaults to `v1beta4`, an API kubeadm added in release 1.31 (the config reference
+lists v1.31 as the first version that can migrate v1beta3 to v1beta4). Pinning
+`version: "1.30"` alone hands `kubeadm init` a config file it refuses before any
+phase runs — `experimental API spec: "kubeadm.k8s.io/v1beta4" is not allowed`,
+exit 1, and 1.30 has no `--allow-experimental-api` flag. So the example pairs
+the pin with `config_kubeadm_apiversion: "v1beta3"`, the apiVersion that same
+kubeadm prints from `kubeadm config print init-defaults`.
+
 **This is a heavyweight, mutating role** — on a real host the apply pass runs
 `kubeadm init` and mints a join token, so only run it against machines you
-intend to turn into cluster members. The dry preview is safe: the Ubuntu run
-plans the repository wave and parks at the docker-probe `act` (`barrier:
-Check whether running inside docker → unknown until run`), a RedHat run stops
-before even the key fetch (`barrier: fetch_url → unknown until run`), and the
-`alpine` entry of the shipped inventory appears in no wave at all. `main()`
+intend to turn into cluster members. The dry preview is safe and shallow: the
+prerequisite opens with its `fact(LinuxDistribution)` read, so wave 0 is just
+that barrier on every supported host (`barrier: LinuxDistribution → unknown
+until run`) with no request planned and nothing applied — the kubernetes role's
+own repository wave and `/.dockerenv` probe sit several stages later and are
+never reached, and the `alpine` entry of the shipped inventory appears in no wave
+at all. `main()`
 maps the role's failure modes — `InventoryError`, the body's own `ValueError`s
 (no default route and no `apiserver_advertise_address`; a node with no
 `join_command`), and `CommandError` from a failed `kubeadm init`, CNI apply or
@@ -227,7 +261,7 @@ to six, and the wave count moves with the host because barriers are gated:
 | +1 | `install`: the package quartet (one request each), procps, the gated `br_netfilter` pair and bridge sysctls, the started/enabled kubelet — closed by `checkpoint("install done")` | the checkpoint **is** the role's only `notify`; `notifying_names` enumerates exactly the package request names |
 | +1 | `handler`: `service_handler(notified, ("kubelet",), action="restarted")` — then the `fact(FileExists, path=ADMIN_CONF)` barrier | the restart rides the notification set; the `stat` of `admin.conf` also closes the handler wave |
 | +1 | config directory + rendered kubeadm config, then the gated `act` `kubeadm init` | runs only when `admin.conf` was missing; a non-zero exit raises `CommandError` (the play-failing `command`) |
-| +1 | the kubeconfig directory + symlink, then the CNI `act` (Flannel/Calico apply, or weave's probe-then-apply — **two** acts) | the retry loop lives inside the shell (D4); the act result is data, never a report line |
+| +1 | the kubeconfig directory + symlink, then the CNI `act` (Flannel/Calico apply, or weave's probe-then-apply — **two** acts) | the retry loop lives inside the shell (D4), on an `sh -c` carrier because the `KUBECONFIG` `env` prefix takes one simple command; the act result is data, never a report line |
 | +1 | `act` taint removal (only with `allow_pods_on_control_plane` on a fresh init) | barrier-only wave |
 | +1 | `act` join-token read | its stdout becomes `KubernetesOutputs.join_command` (D2) |
 
@@ -393,7 +427,7 @@ A rerun with `/etc/kubernetes/kubelet.conf` present ends at wave 2 — the join
 | D1 | A host outside `"Ubuntu"`/`"RedHat"` emits **nothing at all**; the inventory family `"Ubuntu"` stands in for the role's `Debian` *OS family* | the family guard is the body's opening `if`, and `include_vars`' OS dispatch becomes frozen constants. The role ships no Alpine branch, so the migration ships none — that is the family audit's answer, not a dropped feature |
 | D2 | The play's cross-host `set_fact`/`delegate_to` join-command fan becomes an **output in, a variable out**: `KubernetesOutputs.join_command` publishes, `KubernetesVars.join_command` consumes | a per-host library deploy has no play scope to delegate into; the binding is the *program's* job (design doc §10.4), and a node with no command fails fast with a message saying so |
 | D3 | `restart kubelet` runs right after the install wave, not at play end | a checkpoint must immediately follow the stage it reports on, so the notification is read before the control-plane stage begins — and restarting kubelet before `kubeadm init` is harmless (init starts it again) |
-| D4 | The CNI `until`/`retries: 12`/`delay: 5` loop becomes one **shell-internal retry loop** per act, and `changed_when` is lost | an act result is data, not a request, so it never enters an apply report to be marked changed — the retry semantics stay, the report entry cannot |
+| D4 | The CNI `until`/`retries: 12`/`delay: 5` loop becomes one **shell-internal retry loop** per act, quoted onto an `sh -c` carrier, and `changed_when` is lost | an act result is data, not a request, so it never enters an apply report to be marked changed — the retry semantics stay, the report entry cannot. The carrier is needed because `env K=V` (D8) execs one simple command: a bare `env KUBECONFIG=… for attempt in …` is a shell syntax error |
 | D5 | `modprobe persistent: present` becomes a `files.install` of the same line to a module-named file plus `server.modprobe` | reemote's modprobe owns only the runtime load; the persistence file is a plain content-managed file (and gets its own, better-named path) |
 | D6 | `ansible_virtualization_type == "docker"` becomes an `act` of `test -f /.dockerenv` | reemote ships no virtualization fact, and the file is the gate's only practical trigger on the target families; the probe runs every pass, like a gathered fact would |
 | D7 | The procps gate (`distribution != 'Debian' or major < 10`) is **statically true**, so no `LinuxDistribution` barrier exists | both target families report `Ubuntu`/`RedHat` as their distribution — the gate can only fire on a real `Debian`, which is out of scope |
@@ -420,7 +454,9 @@ A rerun with `/etc/kubernetes/kubelet.conf` present ends at wave 2 — the join
   deprecated in the role itself and is not migrated (the field stays, inert).
 * **Container runtime.** The README names `containerd` (or docker) as a
   prerequisite; installing/configuring the runtime is the `docker` role's or a
-  parent program's job, not this role's.
+  parent program's job, not this role's — and `examples/roles/kubernetes.py` is
+  that parent program, composing the shipped [`containerd`](containerd.md) role
+  with the systemd cgroup driver the rendered kubelet config expects.
 * **HA clusters, external etcd, join orchestration.** The role bootstraps one
   node per run and publishes one join command; multi-control-plane stacking,
   token TTL management and the joining order of many workers belong to the

@@ -97,9 +97,11 @@ shells additionally embed `sudo -u minio -H` (D6) — the run-as user the role
 set with `become_user` — and the service user's own home is created by the
 `server.user` request before any shell runs.
 
-You also need the release bundle itself (D5): either a controller-side tarball
+The role also needs the release bundle itself (D5): a controller-side tarball
 (`package_path`) or a mirror URL (`package_url`) — the 44 MB
-`files/minio.tar.gz` the Ansible role shipped cannot live in a library.
+`files/minio.tar.gz` the Ansible role shipped cannot live in a library. The
+example names the URL, so a plain run needs no operator step; only an offline or
+mirrored run does.
 
 --->
 
@@ -182,12 +184,23 @@ apply — printing the wave tree each time:
 from reemote import resolve_vars, run_waves, validate_inventory
 from reemote.roles import MinioVars, minio
 
+MINIO_PACKAGE_URL = (
+    "https://raw.githubusercontent.com/wezhai/ansible-minio/master/files/minio.tar.gz"
+)
+
 MINIO_OVERRIDES = {
     "cluster_mode": False,
-    "package_path": os.environ.get("REEMOTE_MINIO_PACKAGE", "minio.tar.gz"),
+    "package_url": MINIO_PACKAGE_URL,
     "buckets": ({"name": "bucket01", "expire_days": 365},),
     "users": ({"username": "miniouser", "password": "miniouser1"},),
 }
+
+# A controller-side bundle replaces the control-side *fetch*, and the role
+# accepts exactly one of the two sources — so the fetch key goes with it.
+LOCAL_PACKAGE = os.environ.get("REEMOTE_MINIO_PACKAGE")
+if LOCAL_PACKAGE:
+    MINIO_OVERRIDES.pop("package_url")
+    MINIO_OVERRIDES["package_path"] = LOCAL_PACKAGE
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
@@ -200,11 +213,22 @@ async def main() -> None:
     print(report.tree())
 ```
 
-From the repository root:
+From the repository root — no operator preparation, because the example supplies
+the release bundle itself:
 
 ```bash
-REEMOTE_MINIO_PACKAGE=/path/to/minio.tar.gz uv run python examples/roles/minio.py
+uv run python examples/roles/minio.py
 ```
+
+**Prerequisite: the release bundle.** The Ansible role shipped a 44 MB
+`files/minio.tar.gz` holding the `minio` and `mc` binaries at one top level; a
+library role carries no blobs (D5). Rather than leaving the operator to name a
+path, the example points `package_url` at that bundle in the upstream role's own
+repository: `files.unarchive` reads it **control-side**, so the fetch is not a
+host-side download and the bundle arrives in the deploy's first wave ahead of the
+extraction. Set `REEMOTE_MINIO_PACKAGE` to a controller-side tarball and the
+example swaps to `package_path` instead — the offline/mirror case, and exactly
+one of the two keys may be set.
 
 The `dry=True` pass is a one-wave preview: it plans the install and configure
 requests, parks on the `install done` checkpoint (`barrier: install done →

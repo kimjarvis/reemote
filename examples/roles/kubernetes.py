@@ -20,8 +20,9 @@ no framework:
    :class:`~reemote.roles.kubernetes.KubernetesVars` fields) is bound under the
    bare field names, the call-site ``KUBERNETES_OVERRIDES`` below wins over
    them, and a bad value raises before any host is contacted.
-3. Build the deploy -- ``kubernetes(vars_set)`` is the role's whole task list
-   and its handler, one per-host generator -- and drive it with ``run_waves``,
+3. Build the deploy -- the role's whole task list
+   and its handler, one per-host generator -- composed behind the container
+   runtime prerequisite (see below), and drive it with ``run_waves``,
    the barrier-aware driver a role needs: the ``admin.conf`` ``FileExists``
    read, the ``DefaultIpv4Address`` probe, the ``kubeadm init``/CNI/join-token
    ``act`` barriers and the ``install done`` checkpoint all sit *inside* the
@@ -38,14 +39,45 @@ machines.
 **This is a heavyweight, mutating role.** On a real control-plane host the apply
 pass installs the pkgs.k8s.io repository, the ``kubelet``/``kubectl``/``kubeadm``/
 ``kubernetes-cni`` packages, runs ``kubeadm init``, applies a CNI manifest and
-mints a join token -- and the example needs a container runtime (``containerd``)
-already present, exactly like the upstream role's README prerequisite. The
+mints a join token. The
 shipped ``inventory.json`` is live-demo data, so **do not run the apply pass
 against machines you do not intend to turn into cluster members.** The dry
-preview below (and the offline pytest suite) contact no cluster state that
-matters: on the ``Ubuntu`` host the run parks at the ``/.dockerenv`` probe
-barrier, on a ``RedHat`` host at the leading control-side GPG-key fetch, so
-nothing is applied.
+preview below (and the offline pytest suite) apply nothing: the composed
+prerequisite opens with its ``LinuxDistribution`` read, so every host parks there
+before the first repository request is planned.
+
+Prerequisite
+------------
+
+The role needs a container runtime, exactly like the upstream role's README
+prerequisite (``geerlingguy.containerd``). Instead of asking the operator to
+install one out of band, this example composes the shipped
+:func:`~reemote.roles.containerd.containerd` role as the leading stage of the
+same deploy -- ``yield from scoped("containerd", containerd(containerd_vars))(host)``
+-- which publishes the Docker CE repository, installs ``containerd.io``, starts
+and enables the unit, and writes ``/etc/containerd/config.toml`` from
+``containerd config default``. Both roles guard on the same two families, so the
+composed stage emits nothing on a host the example skips (the Alpine entry) and
+no ``when`` guard is needed.
+
+``CONTAINERD_OVERRIDES`` below opens ``config_cgroup_driver_systemd``, the one
+variable the combination needs: the kubernetes role ships
+``config_kubelet_configuration = {"cgroupDriver": "systemd"}``, and kubelet only
+starts against a containerd whose ``config.toml`` says the same -- this role's
+own default is ``False``, and a plain ``containerd config default`` renders
+``SystemdCgroup = false``.
+
+**Swap has to be off.** The demo fleet's two RedHat hosts carry an active
+``/swapfile``, and the kubelet refuses to start on a swapped host (``running with
+swap on is not supported``, the unit exits 1), so ``kubeadm init`` dies waiting
+for a control plane that never comes up (``error execution phase
+wait-control-plane``). Neither role owns this: upstream's role ships no swap
+task, and reemote has no swap operation -- only the ``hardware.SwapEnabled``
+read. So the example leads with that read and, on a host reporting swap,
+``swapoff --all`` through an ``act`` barrier plus ``server.fstab`` removal of the
+``/swapfile`` entry so the fix survives a reboot. The read is gated on the
+family behind a plain ``if`` because a barrier takes no ``when``, which also
+keeps the skipped ``alpine`` host out of the wave.
 
 Installing and running
 ----------------------
@@ -66,6 +98,14 @@ networking on ``10.244.0.0/16``, pods allowed on the control plane,
 ``--ignore-preflight-errors=all``). Overrides and the inventory mapping both use
 the model's bare field names -- there is no key prefix anywhere -- and the
 overrides win over the inventory's ``kubernetes`` role mapping for every host.
+
+The ``1.30`` pin also dictates a second variable. The role renders its kubeadm
+config with ``kubeadm.k8s.io/v1beta4`` (``config_kubeadm_apiversion``'s default),
+an API kubeadm only added in release 1.31; a 1.30 ``kubeadm init`` reads that
+file, refuses it and exits 1 before running any phase
+(``experimental API spec: "kubeadm.k8s.io/v1beta4" is not allowed``). So the
+example also sets ``config_kubeadm_apiversion`` to ``v1beta3`` -- the apiVersion
+that same kubeadm prints from ``kubeadm config print init-defaults``.
 
 A *node* host would also need the ``join_command`` variable -- the full
 ``kubeadm token create --print-join-command`` output -- which in a real deploy is
@@ -98,25 +138,58 @@ from pathlib import Path
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    Shell,
+    SwapEnabled,
+    act,
+    fact,
+    op,
     resolve_vars,
     run_waves,
+    scoped,
+    server,
     validate_inventory,
 )
-from reemote.roles import KubernetesVars, kubernetes
+from reemote.roles import ContainerdVars, KubernetesVars, containerd, kubernetes
+
+#: The swap file the demo fleet's RedHat hosts mount (their ``/etc/fstab`` entry
+#: is keyed by this device). ``server.fstab`` with ``present=False`` no-ops on a
+#: host that has no such line, so the name is only an assumption about
+#: persistence -- ``swapoff --all`` is what the kubelet actually needs.
+SWAP_FILE = "/swapfile"
+
+
+def is_redhat(host: Host) -> bool:
+    """Static family test: the swap read is a barrier, and barriers take no ``when``."""
+    return host.family == "RedHat"
+
+
+# The prerequisite role's variables, handed to ``resolve_vars`` as call-site
+# ``overrides``. The systemd cgroup driver is the one setting the kubernetes role
+# depends on (its kubelet config renders ``cgroupDriver: systemd``); everything
+# else -- the package, the Docker CE repository URLs, the started/enabled unit --
+# stays at the role's defaults, which are upstream's. Overrides use the model's
+# bare field names and win over the inventory's ``containerd`` mapping for every
+# host.
+CONTAINERD_OVERRIDES = {
+    "config_cgroup_driver_systemd": True,
+}
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # They pin the demonstration to the ``1.30`` minor release -- the pkgs.k8s.io
 # repository URLs, the apt version pin and the ``stable-1.30`` kubeadm version
-# are all derived from it. The rest stays default: ``control_plane`` mode,
-# Flannel on ``10.244.0.0/16``, pods allowed on the control plane and every
-# preflight error ignored. Overrides use the model's bare field names -- the
-# same names the inventory's ``kubernetes`` role mapping uses -- and win over it
-# for every host.
+# are all derived from it -- and to that release's kubeadm configuration API,
+# which ``v1beta4`` (the role's default) predates. The rest stays default:
+# ``control_plane`` mode, Flannel on ``10.244.0.0/16``, pods allowed on the
+# control plane and every preflight error ignored. Overrides use the model's
+# bare field names -- the same names the inventory's ``kubernetes`` role mapping
+# uses -- and win over it for every host.
 KUBERNETES_OVERRIDES = {
     "version": "1.30",
+    "config_kubeadm_apiversion": "v1beta3",
 }
 
 
@@ -134,20 +207,52 @@ async def main() -> None:
         vars_set = resolve_vars(
             KubernetesVars, "kubernetes", inventory, overrides=KUBERNETES_OVERRIDES
         )
-        # The role's whole task list and handler: one per-host generator,
-        # barriers and all. A plain (non-async) factory, so it is called, not
-        # awaited.
-        deploy = kubernetes(vars_set)
+        # The prerequisite role's variables: containerd.io from the Docker CE
+        # repository, with the systemd cgroup driver the kubelet config expects.
+        containerd_vars = resolve_vars(
+            ContainerdVars, "containerd", inventory, overrides=CONTAINERD_OVERRIDES
+        )
+        # One per-host generator that embeds both role factories: the runtime
+        # first, then the role's whole task list and handler, barriers and all.
+        # Both factories guard on the same two families, so an unsupported host
+        # still emits nothing. The scope labels put the role in front of each
+        # line of the wave tree. A plain (non-async) factory per role, so each
+        # is called, not awaited.
+        def deploy(host: Host):
+            # Kubernetes needs a swapless host. The read is gated on the family
+            # (a barrier takes no ``when``), so the skipped alpine host stays out
+            # of the wave and an Ubuntu host with no swap emits nothing here.
+            if is_redhat(host) and (yield fact(SwapEnabled)):
+                yield act(
+                    Shell,
+                    command="swapoff --all",
+                    name="Disable swap for the kubelet",
+                    sudo=True,
+                )
+                yield op(
+                    server.fstab,
+                    name="Stop mounting the swap file at boot",
+                    device=SWAP_FILE,
+                    present=False,
+                    sudo=True,
+                )
+            yield from scoped("containerd", containerd(containerd_vars))(host)
+            yield from scoped("kubernetes", kubernetes(vars_set))(host)
 
-        # Dry preview: the repository/install requests are planned, then the run
-        # parks on the first barrier -- the control-side GPG-key fetch on a
-        # RedHat host, the /.dockerenv probe on an Ubuntu host -- so nothing is
-        # applied. run_waves owns the hosts and closes them.
+        # Dry preview: the run reaches the prerequisite's opening
+        # ``LinuxDistribution`` read and parks there -- wave 0 holds the barrier
+        # and nothing else, so no request is even planned and nothing is applied.
+        # The kubernetes role's repository stage and /.dockerenv probe sit several
+        # waves later and are never reached. run_waves owns the hosts and closes
+        # them.
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview, parked at the first barrier) ==")
         print(report.tree())
 
-        # Real run: the repository stage, the (RedHat-gated) makecache, the
+        # Real run: the runtime's repository stage and its two control fetches
+        # (RedHat only), the containerd.io install, its config.toml probe and
+        # write and the ``restart containerd`` handler -- then the kubernetes
+        # stage: the repository stage, the (RedHat-gated) makecache, the
         # package/kernel-tuning install wave, its checkpoint and the restart
         # handler, then the control-plane stage -- the kubeadm config, the
         # gated ``kubeadm init``, the kubeconfig symlink, the CNI apply, the

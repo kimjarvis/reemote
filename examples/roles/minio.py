@@ -20,12 +20,15 @@ no framework:
    :class:`~reemote.roles.minio.MinioVars` fields) is bound under the bare
    field names, the call-site ``MINIO_OVERRIDES`` below win over them, and a
    bad value raises before any host is contacted.
-3. Build the deploy -- ``minio(vars_set)`` is the role's whole task list, one
+3. Build the deploy -- the role's whole task list, one
    per-host generator -- and drive it with ``run_waves``, the barrier-aware
    driver a role needs: the ``install done`` checkpoint, the handler it
    notifies and every ``mc`` command are barriers *inside* the body, not
    separate ``run()`` calls. ``run_waves`` owns the host connections and
    closes them itself.
+
+   The one thing the example adds ahead of the role is the release bundle
+   itself, fetched from the URL below -- see the package source section.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 and never touches the network -- this example uses the *default* factory
@@ -49,11 +52,20 @@ The Ansible role shipped a 44 MB ``files/minio.tar.gz``; a library role cannot
   read once and spooled to ``/tmp/minio.tar.gz`` on each host before the
   extraction.
 
-``MINIO_OVERRIDES`` below reads ``REEMOTE_MINIO_PACKAGE`` as that path, so::
+``MINIO_OVERRIDES`` below supplies ``package_url`` -- the upstream Ansible role's
+own ``files/minio.tar.gz``, read by ``files.unarchive`` control-side -- so a plain
+run needs no operator preparation::
+
+    uv run python examples/roles/minio.py
+
+Set ``REEMOTE_MINIO_PACKAGE`` to a controller-side bundle and the example swaps to
+``package_path`` instead (exactly one of the two keys may be set), which is the
+offline/mirror case::
 
     REEMOTE_MINIO_PACKAGE=/path/to/minio.tar.gz uv run python examples/roles/minio.py
 
-runs the whole role. The overrides also set ``cluster_mode`` off (each host
+Either way the bundle arrives in the deploy's own first wave, ahead of the
+extraction. The overrides also set ``cluster_mode`` off (each host
 runs standalone against its own ``data_dir``, the role's non-cluster env
 branch) and name one bucket, one admin user and one ``mc mirror`` sync pair
 -- the three features the role keeps behind ``tags: never``, which are
@@ -110,18 +122,25 @@ from reemote import (
 )
 from reemote.roles import MinioVars, minio
 
+#: The release bundle the upstream Ansible role ships in its ``files/`` -- the
+#: ``minio`` and ``mc`` binaries at one top level, which is the shape
+#: :func:`~reemote.modules.files.unarchive` extracts. Pointing ``package_url`` at
+#: it is what makes the example self-sufficient: the fetch is control-side, so no
+#: operator step precedes the run.
+MINIO_PACKAGE_URL = (
+    "https://raw.githubusercontent.com/wezhai/ansible-minio/master/files/minio.tar.gz"
+)
+
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # They use the model's bare field names (``cluster_mode``, ``buckets``) -- the
 # same names the inventory's ``minio`` role mapping uses -- and win over it for
 # every host. A bucket/user/sync item is the same mapping shape the inventory's
 # ``roles.minio`` carries; ``resolve_vars`` validates each into its frozen
 # model, so the tuples stay hashable.
-MINIO_OVERRIDES = {
+MINIO_OVERRIDES: dict[str, object] = {
     "cluster_mode": False,
-    # D5: the release bundle holding minio + mc. Point this at a downloaded
-    # tarball (any .tar.gz/.tgz/.zip with both binaries at its top level); a
-    # "package_url" key instead fetches the same bundle from a mirror.
-    "package_path": os.environ.get("REEMOTE_MINIO_PACKAGE", "minio.tar.gz"),
+    # D5: the release bundle holding minio + mc, fetched control-side.
+    "package_url": MINIO_PACKAGE_URL,
     "buckets": ({"name": "bucket01", "expire_days": 365},),
     "users": ({"username": "miniouser", "password": "miniouser1"},),
     "sync": (
@@ -139,6 +158,13 @@ MINIO_OVERRIDES = {
         },
     ),
 }
+
+# The controller-side bundle replaces the control-side *fetch* -- and the role
+# accepts exactly one of the two sources, so the fetch key goes away with it.
+LOCAL_PACKAGE = os.environ.get("REEMOTE_MINIO_PACKAGE")
+if LOCAL_PACKAGE:
+    MINIO_OVERRIDES.pop("package_url")
+    MINIO_OVERRIDES["package_path"] = LOCAL_PACKAGE
 
 
 async def main() -> None:

@@ -27,9 +27,29 @@ run if the exporter does not serve metrics.
 Two passes demonstrate convergence: the first installs and starts everything;
 the second probes the installed version, skips both download requests, and
 reports no change anywhere -- and its metrics check now reads a running
-exporter. The dry pass previews only the first wave: the body parks on the
-``--version`` probe, which ``--check`` semantics cannot answer without
-contacting the host, so no request is planned yet.
+exporter. The dry pass plans only the leading account request: the body then
+parks on the ``--version`` probe, which ``--check`` semantics cannot answer
+without contacting the host, so no further request is planned.
+
+Prerequisite -- the service account
+-----------------------------------
+
+The unit runs as ``User=node_exporter``, and the role's own ``server.user``
+request is meant to create that account. On the Ubuntu demo host it does not:
+``server.user`` picks its command spelling from a ``Which("busybox")`` probe,
+and this host carries a ``/usr/bin/busybox`` binary
+while ``/usr/sbin/adduser`` is still Debian's Perl script. The rendered
+``adduser -D -h /home/node_exporter -s /sbin/nologin -H node_exporter`` is the
+BusyBox option set; the Perl script rejects ``-d`` as ambiguous (``debug``,
+``disabled-login``, ``disabled-password``), prints its usage -- and exits 0, so
+nothing raises and no account appears. systemd then fails the unit with
+``status=217/USER`` and the role's closing metrics check reports no status at
+all. The example therefore creates the account itself, one request ahead of the
+role, with the probe's answer pinned: ``busybox=False`` renders the
+``useradd -d ... -s /sbin/nologin -M`` form this host actually has. The role's
+later request then converges on the existing account ("no change: user
+node_exporter already as requested"), and a second run needs no change from
+either request.
 
 The override below pins a release, which is the deterministic choice for a
 demo run. Drop the ``version`` key to reproduce the role's default
@@ -47,14 +67,35 @@ from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    op,
     resolve_vars,
     run_waves,
+    scoped,
     validate_inventory,
 )
+from reemote.modules import server
 from reemote.roles import NodeExporterVars, node_exporter
+
+#: The account the unit's ``User=`` line names, and the shell the role gives it.
+#: Both are the role's own constants -- the prerequisite has to produce exactly
+#: the account the role will later check for, or the demo converges on a change.
+SERVICE_USER = "node_exporter"
+NOLOGIN_SHELL = "/sbin/nologin"
+
+
+def is_ubuntu(host: Host) -> bool:
+    """Whether the host belongs to the ``"Ubuntu"`` family.
+
+    Reads only the static inventory entry (``host.family``), never a fact, so the
+    prerequisite request takes the same branch in the plan and the apply phase --
+    and it is the same guard the role's body opens with.
+    """
+    return host.family == "Ubuntu"
+
 
 # A second Ubuntu host so the fan-out is visible in the report tree.
 INVENTORY: list[dict[str, Any]] = [
@@ -148,7 +189,24 @@ async def main() -> None:
         print(f"ERROR: invalid node_exporter variables: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    deploy = node_exporter(vars_set)  # a plain factory: called, not awaited
+    deploy_role = node_exporter(vars_set)  # a plain factory: called, not awaited
+
+    def deploy(host: Host):
+        # The prerequisite, ahead of the role in the same deploy: the driver
+        # applies each request before pulling the next one out of a wave, so the
+        # account exists -- and the unit can start -- by the time the role's own
+        # ``server.user`` and service requests run.
+        yield op(
+            server.user,
+            name="Create the node_exporter service account",
+            user=SERVICE_USER,
+            shell=NOLOGIN_SHELL,
+            ensure_home=False,
+            busybox=False,
+            sudo=True,
+            when=is_ubuntu,
+        )
+        yield from scoped("node_exporter", deploy_role)(host)
 
     try:
         # Dry pass: the plan stops at the ``--version`` probe it cannot answer

@@ -117,13 +117,22 @@ The role is library code; `examples/roles/pip.py` is the runnable artifact —
 a standalone program with its own `main()`, no shared runner. It loads and
 validates `inventory.json` from the current working directory, resolves the
 role's variables (the defaults overlaid with the entry's `pip` role mapping,
-then the call-site `overrides`), builds the deploy from the `pip` factory and
-drives it with `run_waves` — a `dry=True` one-wave preview, then the real
+then the call-site `overrides`), and builds one per-host generator that leads
+with the interpreter prerequisite and then embeds the `pip` factory. It drives
+that with `run_waves` — a `dry=True` one-wave preview, then the real
 apply — printing the wave tree each time:
 
 ```python
-from reemote import resolve_vars, run_waves, validate_inventory
+from reemote import op, resolve_vars, run_waves, scoped, validate_inventory
+from reemote.modules import apt
 from reemote.roles import PipVars, pip
+
+PYTHON_ALIAS_PACKAGE = "python-is-python3"
+
+
+def is_ubuntu(host) -> bool:
+    return host.family == "Ubuntu"
+
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
@@ -136,7 +145,12 @@ async def main() -> None:
             {"name": "six", "virtualenv": "/srv/app/venv"},
         ]},
     )
-    deploy = pip(vars_set)                                             # plain factory
+
+    def deploy(host):
+        yield op(apt.packages, name="Ensure a bare python is on PATH",
+                 packages=(PYTHON_ALIAS_PACKAGE,), sudo=True, when=is_ubuntu)
+        yield from scoped("pip", pip(vars_set))(host)
+
     report, _hosts = await run_waves(inventory, deploy, dry=True)       # one-wave preview
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)                 # the real apply
@@ -154,7 +168,18 @@ version pin, a bare name and a virtualenv entry, so the demonstration exercises
 the whole stream — the apt pip package, the marker removal and the loop — and
 not just the package install.
 
-**The dry pass parks at the barrier.** `pip`'s first item is the
+**Prerequisite: a bare `python`.** The `six` item names a `virtualenv`, and
+`pip.venv` creates it by running `python -m venv` — a *bare* `python` on the
+PATH. Modern Ubuntu ships `python3` only: `command -v python` finds nothing
+there even with `python3-venv` installed, so the create fails. The example's
+leading request installs `python-is-python3`, the metapackage of the shipped
+interpreter, and because `run_waves` applies each request before materializing
+the next, it lands in the wave ahead of the role's `pip.venv` create. The
+`when=is_ubuntu` guard reads only the static inventory entry, so the other hosts
+get its skipped line and the role's own guard emits nothing for them anyway.
+
+**The dry pass parks at the barrier.** The prerequisite request is planned (on
+the Ubuntu host; skipped on the others), then `pip`'s first item is the
 `PythonVersion` `fact` barrier, so the `dry=True` preview stops there
 (`barrier: PythonVersion → unknown until run`), reads no version and applies no
 request. A converged rerun is the honest preview.

@@ -72,6 +72,8 @@
 #   shell-internal retry loop per ``act`` barrier (twelve attempts, five
 #   seconds apart), and the ``changed_when: "'created' in stdout"`` is lost --
 #   an act result is data, not a request, so it never enters an apply report.
+#   The loop is a compound command, so it rides an ``sh -c`` carrier: the
+#   ``env`` prefix of D8 accepts one simple command only.
 # * **D5** ``modprobe persistent: present`` (which writes
 #   ``/etc/modules-load.d/ansible.conf``) becomes a ``files.install`` of the
 #   same content to ``/etc/modules-load.d/br_netfilter.conf`` plus
@@ -118,6 +120,7 @@
 # """
 
 import io
+import shlex
 from collections.abc import Generator
 from dataclasses import dataclass
 from pathlib import Path
@@ -462,6 +465,9 @@ def cni_apply_command(url: str) -> str:
     attempt's combined output is the command's own output (success on stdout,
     failure on stderr) -- the barrier form of ``until``/``retries``/``delay``
     (D4). The ``changed_when`` the task carried is lost with the register.
+
+    The text is a compound command, so an act runs it through
+    :func:`env_carrier` rather than sending it out bare.
     """
     attempts = " ".join(str(number) for number in range(1, CNI_RETRIES + 1))
     return (
@@ -473,12 +479,29 @@ def cni_apply_command(url: str) -> str:
     )
 
 
+def env_carrier(payload: str) -> str:
+    """Put a compound shell ``payload`` on an ``sh -c`` carrier.
+
+    An ``act`` of :class:`~reemote.actions.Shell` renders its ``env`` keyword
+    as an ``env K=V ...`` prefix, and ``env`` accepts one *simple* command:
+    the bare ``sudo env KUBECONFIG=... for attempt in 1 2 ...; do ...; done``
+    a retry loop would otherwise become is a shell syntax error (``syntax error
+    near unexpected token `do'``, exit 2) -- the same hazard that makes
+    :class:`~reemote.actions.Script` ride an explicit ``sh -c``. Quoting the
+    payload whole keeps every inner substitution intact and gives ``env`` a
+    single command word to exec.
+    """
+    return f"sh -c {shlex.quote(payload)}"
+
+
 def weave_probe_command() -> str:
     """``kubectl version | base64 | tr -d '\\n'`` with the task's retry loop.
 
     The output keeps the trailing-newline-free shape the weave URL's
     ``k8s-version=`` parameter expects. Like Ansible's pipe, the retry gate is
-    the last stage's exit status -- reproduced verbatim.
+    the last stage's exit status -- reproduced verbatim. Like
+    :func:`cni_apply_command`, an act runs the loop through
+    :func:`env_carrier`.
     """
     attempts = " ".join(str(number) for number in range(1, CNI_RETRIES + 1))
     return (
@@ -721,38 +744,34 @@ def control_plane(v: KubernetesVars, advertise_address: str, initialized: bool) 
         cni = v.pod_network.cni
         if cni == "flannel":
             url = v.flannel_manifest_file
+            command = env_carrier(cni_apply_command(url))
             result = yield act(
                 Shell,
-                command=cni_apply_command(url),
+                command=command,
                 env=kubeconfig_env,
                 name="Configure Flannel networking",
                 sudo=True,
             )
             if result["exit_status"] != 0:
                 raise CommandError(
-                    host.name,
-                    cni_apply_command(url),
-                    result["exit_status"],
-                    result["stderr"],
+                    host.name, command, result["exit_status"], result["stderr"]
                 )
         elif cni == "calico":
             url = v.calico_manifest_file
+            command = env_carrier(cni_apply_command(url))
             result = yield act(
                 Shell,
-                command=cni_apply_command(url),
+                command=command,
                 env=kubeconfig_env,
                 name="Configure Calico networking",
                 sudo=True,
             )
             if result["exit_status"] != 0:
                 raise CommandError(
-                    host.name,
-                    cni_apply_command(url),
-                    result["exit_status"],
-                    result["stderr"],
+                    host.name, command, result["exit_status"], result["stderr"]
                 )
         else:
-            probe_text = weave_probe_command()
+            probe_text = env_carrier(weave_probe_command())
             probe = yield act(
                 Shell,
                 command=probe_text,

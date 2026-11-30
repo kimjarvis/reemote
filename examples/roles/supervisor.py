@@ -20,24 +20,37 @@ no framework:
    :class:`~reemote.roles.supervisor.SupervisorVars` fields) is bound under the
    bare field names, the call-site ``SUPERVISOR_OVERRIDES`` below wins over
    them, and a bad value raises before any host is contacted.
-3. Build the deploy -- ``supervisor(vars_set)`` is the role's whole task list
-   and its handler, one per-host generator -- and drive it with ``run_waves``,
-   the barrier-aware driver a role needs: the ``checkpoint("configure done")``
-   that reads the config changes and selects the ``restart supervisor`` hosts
-   sits *inside* the body, not in a separate gather-then-run split.
-   ``run_waves`` owns the host connections and closes them itself.
+3. Build the deploy -- the role's whole task list and its handler, one per-host
+   generator -- composed behind the prerequisite pip install (see below), and
+   drive it with ``run_waves``, the barrier-aware driver a role needs: the
+   ``checkpoint("configure done")`` that reads the config changes and selects
+   the ``restart supervisor`` hosts sits *inside* the body, not in a separate
+   gather-then-run split. ``run_waves`` owns the host connections and closes
+   them itself.
 
 Prerequisite
 ------------
 
 The role installs Supervisor *with pip* -- exactly like the Ansible role, whose
-README says "this role requires pip", e.g. via ``geerlingguy.pip``. On a host
-without ``pip3`` (PEP 668 Ubuntu included), run the shipped ``pip`` role first::
+README says "this role requires pip", e.g. via ``geerlingguy.pip``. Instead of
+asking the operator to run that role out of band, this example installs the
+prerequisite itself, as the leading stage of the same deploy:
 
-    uv run python examples/roles/pip.py
+* on an Ubuntu host, ``yield from scoped("pip", pip(pip_vars))(host)`` runs the
+  shipped :func:`~reemote.roles.pip.pip` role first -- the reemote equivalent of
+  ``geerlingguy.pip``. It installs ``python3-pip`` and deletes the PEP 668
+  ``EXTERNALLY-MANAGED`` marker, which is what a system-wide Supervisor install
+  needs.
+* on a RedHat host, one ``op(dnf.packages, packages=("python3-pip",), ...)``
+  installs the same package from the base repository -- ``python3-pip`` needs no
+  EPEL there, and the ``pip`` role's own family guard means it emits nothing on
+  RHEL-family hosts, so the two branches never overlap.
 
-then this one. It installs ``python3-pip`` and removes the ``EXTERNALLY-MANAGED``
-marker, which is what the Supervisor pip install needs.
+Both land ``pip3`` ahead of the role's ``pip.packages`` request, and every
+``when``/branch reads only ``host.family``, so the dry and real passes take the
+same path. Because the composed ``pip`` role opens with a ``fact`` barrier while
+the ``dnf`` request needs none, an Ubuntu host runs one wave more than a RedHat
+one -- the ordering within each host is still the role's own.
 
 Installing and running
 ----------------------
@@ -71,8 +84,10 @@ facts, its only barrier is the checkpoint -- so ``supervisor(vars_set)`` is
 
 ``main`` drives the deploy twice, exactly like an operation example: a
 ``dry=True`` preview first, then the real apply. The dry pass plans the request
-wave and parks on the ``checkpoint`` barrier (``run_waves`` stops there: the
-notification read needs a real apply report), so nothing is applied.
+wave and parks on the first barrier, so nothing is applied: on RedHat that
+barrier is the ``checkpoint`` (``run_waves`` stops there because the
+notification read needs a real apply report); on Ubuntu it is the composed
+``pip`` role's interpreter read, one wave earlier.
 Convergence is what the offline pytest suite pins: on a rerun against a
 converged host every request reports no change, the notification set is empty,
 and the handler wave never appears -- the package is installed, the directories
@@ -95,14 +110,18 @@ from pathlib import Path
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    op,
     resolve_vars,
     run_waves,
+    scoped,
     validate_inventory,
 )
-from reemote.roles import SupervisorVars, supervisor
+from reemote.modules import dnf
+from reemote.roles import PipVars, SupervisorVars, pip, supervisor
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # The managed ``demo`` program makes the first apply demonstrably write
@@ -121,6 +140,27 @@ SUPERVISOR_OVERRIDES = {
 }
 
 
+def is_ubuntu(host: Host) -> bool:
+    """Whether the host belongs to the ``"Ubuntu"`` family.
+
+    Reads only the static inventory entry (``host.family``), never a fact, so
+    the composed prerequisite and the ``when`` guard on its request take the
+    same branch in the prepare and apply phases.
+    """
+    return host.family == "Ubuntu"
+
+
+def is_redhat(host: Host) -> bool:
+    """Whether the host belongs to the ``"RedHat"`` family.
+
+    The other half of the prerequisite split: the shipped ``pip`` role is
+    Ubuntu-only, so a RHEL-family host installs ``python3-pip`` with the distro
+    package manager instead. Static for the same reason as
+    :func:`is_ubuntu`.
+    """
+    return host.family == "RedHat"
+
+
 async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
@@ -135,24 +175,40 @@ async def main() -> None:
         vars_set = resolve_vars(
             SupervisorVars, "supervisor", inventory, overrides=SUPERVISOR_OVERRIDES
         )
-        # The role's whole task list and handler: one per-host generator,
-        # barrier and all. A plain (non-async) factory, so it is called, not
-        # awaited.
-        deploy = supervisor(vars_set)
+        # The prerequisite role's variables: its defaults already say exactly
+        # what the Supervisor install needs -- ``python3-pip`` and no pip
+        # packages of its own -- so nothing is overridden.
+        pip_vars = resolve_vars(PipVars, "pip", inventory)
 
-        # Dry preview: the request wave is planned, then the run parks on the
-        # checkpoint barrier -- the notification read needs a real apply report,
-        # so the handler wave stays unplanned (like Ansible's --check skipping
-        # handlers). Nothing is applied. run_waves owns the hosts and closes
-        # them.
+        # One per-host generator that embeds both role factories and the
+        # RedHat package request. The prerequisite comes first: pip3 must exist
+        # before the role's own ``pip.packages`` request runs. The scope labels
+        # put the role in front of each line of the wave tree.
+        def deploy(host: Host):
+            if is_ubuntu(host):
+                yield from scoped("pip", pip(pip_vars))(host)
+            yield op(
+                dnf.packages,
+                name="Ensure python3-pip is installed",
+                packages=("python3-pip",),
+                sudo=True,
+                when=is_redhat,
+            )
+            yield from scoped("supervisor", supervisor(vars_set))(host)
+
+        # Dry preview: the run plans the first request wave and parks on its
+        # barrier -- the checkpoint on RedHat, the composed pip role's
+        # interpreter read on Ubuntu -- so nothing is applied. run_waves owns the
+        # hosts and closes them.
         report, _hosts = await run_waves(inventory, deploy, dry=True)
-        print("\n== Wave tree (dry preview, parked at the checkpoint) ==")
+        print("\n== Wave tree (dry preview, parked at the first barrier) ==")
         print(report.tree())
 
-        # Real run: the configure wave (pip package, log directory, config
-        # directories, rendered main config, program configs, rendered unit,
-        # started/enabled service), the checkpoint, then the handler wave on the
-        # notified hosts only.
+        # Real run: the prerequisite (the pip role's two waves on Ubuntu, the
+        # single dnf request on RedHat), then the configure wave (pip package,
+        # log directory, config directories, rendered main config, program
+        # configs, rendered unit, started/enabled service), the checkpoint,
+        # then the handler wave on the notified hosts only.
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
@@ -177,9 +233,10 @@ async def main() -> None:
         raise SystemExit(1) from exc
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library already reports every host-level failure as a typed error
-        # whose message names the host and the failing command -- including the
-        # pip install failing because the host has no pip3 yet (run the pip
-        # role's example first). Print that message -- no traceback -- and exit
+        # whose message names the host and the failing command -- including a
+        # Supervisor pip install that exited non-zero. The composed prerequisite
+        # above installs pip3 first, so a missing interpreter is no longer an
+        # expected failure here. Print that message -- no traceback -- and exit
         # non-zero so the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc

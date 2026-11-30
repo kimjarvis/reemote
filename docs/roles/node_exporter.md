@@ -138,26 +138,38 @@ The role is library code; `examples/roles/node_exporter.py` is the runnable
 artifact — a standalone program with its own `main()`, no shared runner. It
 loads and validates `inventory.json` from the current working directory,
 resolves the role's variables, builds the deploy from the `node_exporter`
-factory and drives it with `run_waves` — a `dry=True` preview, then the apply,
-then the converged rerun — printing the wave tree each time:
+factory behind one prerequisite request and drives it with `run_waves` — a
+`dry=True` preview, then the apply, then the converged rerun — printing the
+wave tree each time:
 
 ```python
-from reemote import resolve_vars, run_waves, validate_inventory
+from reemote import resolve_vars, run_waves, scoped, op, validate_inventory
+from reemote.modules import server
 from reemote.roles import NodeExporterVars, node_exporter
 
 NODE_EXPORTER_OVERRIDES = {"version": "1.8.2"}
+
+def is_ubuntu(host):                             # static: only host.family
+    return host.family == "Ubuntu"
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
     vars_set = resolve_vars(NodeExporterVars, "node_exporter", inventory,
                             overrides=NODE_EXPORTER_OVERRIDES)
-    deploy = node_exporter(vars_set)                                    # plain factory
-    report, _hosts = await run_waves(inventory, deploy, dry=True)        # parks at the probe
+    deploy_role = node_exporter(vars_set)                              # plain factory
+
+    def deploy(host):
+        yield op(server.user, name="Create the node_exporter service account",
+                 user="node_exporter", shell="/sbin/nologin",
+                 ensure_home=False, busybox=False, sudo=True, when=is_ubuntu)
+        yield from scoped("node_exporter", deploy_role)(host)
+
+    report, _hosts = await run_waves(inventory, deploy, dry=True)      # parks at the probe
     print(report.tree())
-    report, _hosts = await run_waves(inventory, deploy)                  # the real apply
+    report, _hosts = await run_waves(inventory, deploy)                # the real apply
     print(report.tree())
-    report, _hosts = await run_waves(inventory, deploy)                  # convergence
+    report, _hosts = await run_waves(inventory, deploy)                # convergence
     print(report.tree())
 ```
 
@@ -167,8 +179,19 @@ From the repository root:
 uv run python examples/roles/node_exporter.py
 ```
 
-The `dry=True` pass is empty by design: the body's first item is the
-`--version` probe, and a dry run cannot answer it, so it parks there
+The runner stages its own service account, because the role's `server.user`
+request cannot be trusted to create it on every Ubuntu host: the operation
+chooses its spelling from a `Which("busybox")` probe, and on a host that has a
+`/usr/bin/busybox` binary *and* Debian's Perl `/usr/sbin/adduser` it renders the
+BusyBox option set (`adduser -D … -H …`), which the Perl script rejects as an
+ambiguous `-d` — while still exiting 0. The account never appears, systemd fails
+the unit with `status=217/USER`, and the metrics check finds nothing to read.
+Passing `busybox=False` pins the probe's answer, so the request is the
+`useradd -d … -s /sbin/nologin -M` form the host actually has; the role's own
+request then reports the account as already requested.
+
+The `dry=True` pass plans that one request and no more: the body's next item is
+the `--version` probe, and a dry run cannot answer it, so it parks there
 (`barrier: Check current node_exporter version. → unknown until run`) — like
 `ansible --check` on a role whose second task is `when: registered.stdout`.
 The converged second apply is the honest preview.

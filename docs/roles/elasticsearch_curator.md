@@ -150,17 +150,29 @@ resolves the role's variables, builds the deploy from the
 one-wave preview, then the real apply — printing the wave tree each time:
 
 ```python
-from reemote import resolve_vars, run_waves, validate_inventory
-from reemote.roles import ElasticsearchCuratorVars, elasticsearch_curator
+from reemote import resolve_vars, run_waves, scoped, validate_inventory
+from reemote.roles import (ElasticsearchCuratorVars, EpelVars,
+                           elasticsearch_curator, repo_epel)
+
+
+def is_redhat(host) -> bool:                       # static: only host.family
+    return host.family == "RedHat"
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
     vars_set = resolve_vars(
         ElasticsearchCuratorVars, "elasticsearch_curator", inventory,
-        overrides={"hosts": ("localhost:9200", "search.example.com:9200")},
+        overrides={"hosts": ("localhost:9200", "search.example.com:9200"),
+                   "pip_extra_args": "--ignore-installed"},
     )
-    deploy = elasticsearch_curator(vars_set)                          # plain factory
+    epel_vars = resolve_vars(EpelVars, "epel", inventory)             # the prerequisite
+
+    def deploy(host):
+        if is_redhat(host):                                          # repo_epel raises elsewhere
+            yield from scoped("epel", repo_epel(epel_vars))(host)
+        yield from scoped("curator", elasticsearch_curator(vars_set))(host)
+
     report, _hosts = await run_waves(inventory, deploy, dry=True)     # one-wave preview
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)               # the real apply
@@ -173,10 +185,16 @@ From the repository root:
 uv run python examples/roles/elasticsearch_curator.py
 ```
 
-The runner passes one call-site `override` — two cluster endpoints — so the
+The runner passes two call-site `overrides` — two cluster endpoints, so the
 rendered `hosts:` line is visibly the template's own flow-style list rather than
-the default's single entry. The `dry=True` pass is a one-wave preview: the role's
-first item is the distribution read that gates the Ubuntu wheel request, so the
+the default's single entry, and `pip_extra_args="--ignore-installed"`, which is
+what lets the pip install write a PEP 668 host whose distro-owned PyYAML has no
+`RECORD` file. It also composes the EPEL prerequisite: on a RHEL-family host
+`scoped("epel", repo_epel(epel_vars))` runs ahead of the role, because the role's
+`--enablerepo=epel` package request needs the repository to exist. The
+`dry=True` pass is a one-wave preview: the role's
+first item is the distribution read that gates the Ubuntu wheel request (and on
+RedHat `repo_epel`'s own distribution read comes first), so the
 run parks there (`barrier: distribution → unknown until run`) and applies no
 request.
 
@@ -332,7 +350,9 @@ The Alpine host appears in neither tree: no barrier record, no request line.
   than mapped onto a package manager the role never named.
 * **The EPEL repository itself.** `enablerepo: epel` is carried; installing the
   repo package is the [`repo_epel`](repo_epel.md) role's job, as upstream's README
-  says.
+  says — the role does not bundle it, though
+  `examples/roles/elasticsearch_curator.py` composes it ahead of itself on
+  RHEL-family hosts.
 * **`become_user` per task.** The run-as account is the inventory's
   `privilege.sudo_user` for the whole deploy (D1); the role has no task that
   elevated to a *different* user, so nothing needs a per-request owner.

@@ -120,17 +120,23 @@ existing inventory contract:
 
 The role is library code; `examples/roles/datadog.py` is the runnable artifact —
 a standalone program with its own `main()`. It loads and validates
-`inventory.json`, resolves the role's variables, **awaits** the async factory
+`inventory.json`, resolves the role's variables (call-site `overrides` below),
+**awaits** the async factory
 (which fetches the five signing keys), and drives the deploy with `run_waves`:
 
 ```python
 from reemote import resolve_vars, run_waves, validate_inventory
 from reemote.roles import DatadogVars, datadog
 
+DATADOG_API_KEY = os.environ.get("DATADOG_API_KEY", "")
+DATADOG_OVERRIDES = (
+    {"api_key": DATADOG_API_KEY} if DATADOG_API_KEY else {"manage_config": False}
+)
+
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
-    vars_set = resolve_vars(DatadogVars, "datadog", inventory)
+    vars_set = resolve_vars(DatadogVars, "datadog", inventory, overrides=DATADOG_OVERRIDES)
     deploy = await datadog(vars_set)            # async factory
     report, _hosts = await run_waves(inventory, deploy, dry=True)
     print(report.tree())
@@ -142,6 +148,20 @@ From the repository root:
 
 ```bash
 uv run python examples/roles/datadog.py
+```
+
+**Prerequisite: an API key, or the install-only path.** The shipped
+`inventory.json` carries no `datadog` role mapping, and the role fails on a
+missing key while `manage_config` is true (the default, and the Ansible role's
+own `sanitize-checks` gate). Instead of stopping there, the example takes the key
+from the environment and otherwise runs the role's install-only path —
+`manage_config: False`, the `datadog_manage_config: false` spelling upstream.
+With no key set the run still converges: the repository, the agent package and
+the running unit are managed, and no config, check or `conf.d` request is emitted
+at all. To manage config, name the secret and the overrides carry it:
+
+```bash
+DATADOG_API_KEY=your_key uv run python examples/roles/datadog.py
 ```
 
 **The async factory's IO runs even under `dry`** (§6.3): five key downloads

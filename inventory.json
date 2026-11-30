@@ -5,6 +5,7 @@
     "connection": {
       "address": "192.168.0.241",
       "username": "alpine",
+      "known_hosts": null,
       "key_path": "~/.ssh/id_ed25519"
     },
     "group": "alpine",
@@ -14,8 +15,9 @@
     "host": "web1",
     "family": "RedHat",
     "connection": {
-      "address": "192.168.0.159",
+      "address": "192.168.0.155",
       "username": "supervisor",
+      "known_hosts": null,
       "key_path": "~/.ssh/id_ed25519"
     },
     "group": "centos",
@@ -25,8 +27,9 @@
     "host": "web2",
     "family": "RedHat",
     "connection": {
-      "address": "192.168.0.135",
+      "address": "192.168.0.245",
       "username": "supervisor",
+      "known_hosts": null,
       "key_path": "~/.ssh/id_ed25519"
     },
     "group": "centos",
@@ -38,6 +41,7 @@
     "connection": {
       "address": "192.168.0.181",
       "username": "supervisor",
+      "known_hosts": null,
       "key_path": "~/.ssh/id_ed25519"
     },
     "group": "ubuntu",

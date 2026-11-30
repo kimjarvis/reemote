@@ -597,6 +597,23 @@ async def test_denied_zones_read_reloads_elevated():
     assert host.shells[-1].startswith("sudo ")
 
 
+async def test_polkit_authorization_failure_reloads_elevated():
+    """``Authorization failed.`` -- polkit's wording, which is what a
+    non-privileged ``firewall-cmd`` listing prints on a RedHat host -- is a
+    refusal, so the ipset read elevates and parses the real answer instead of
+    the empty map the unclassified denial used to read. Left unclassified, an
+    existing set vanishes from the fact and ``firewalld.ipset`` re-issues
+    ``--new-ipset`` for it, which the daemon answers ``NAME_CONFLICT``."""
+    host = CannedShellHost(
+        "Authorization failed.\n    Make sure polkit agent is running.\n",
+        exit_status=253,
+        elevated_stdout=IPSETS_OUTPUT,
+    )
+    assert await FirewalldIpSets.process(host, permanent=True) == IPSETS_FACT
+    assert host.shells[0] == probe(FirewalldIpSets.command(True))
+    assert host.shells[-1].startswith("sudo ")
+
+
 async def test_stopped_daemon_does_not_elevate():
     """A stopped daemon is real state, not a refusal: the composite gates its
     own nonzero ``--state`` answer to zero, so the (empty) read never elevates

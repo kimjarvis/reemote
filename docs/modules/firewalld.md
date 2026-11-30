@@ -81,7 +81,9 @@ retries through passwordless sudoers. A nonzero attempt is classified from
 its error signature, never from emptiness: a stopped daemon (`--state`
 exit 1) and a negative `--query-*` are real state the wrappers gate to a
 zero exit, while a refusal (`permission denied`, `must be root`, `a
-password is required`, `not authorized`, …) re-reads the command elevated —
+password is required`, `not authorized`, `authorization failed` — polkit's
+own wording, which is what a non-privileged `firewall-cmd` listing prints
+on a RedHat-family host) re-reads the command elevated —
 through the inventory's configured run-as user and password, with the tool
 itself chosen per host rather than hard-coded — and the elevated answer is
 what parses. A login the elevation still cannot satisfy

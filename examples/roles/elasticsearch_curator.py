@@ -30,6 +30,40 @@ runner and no framework:
    gather-then-run split. ``run_waves`` owns the host connections and closes
    them itself.
 
+The composed ``repo_epel`` prerequisite
+-------------------------------------
+
+The RedHat branch is upstream's single ``yum`` task, which carries
+``enablerepo: epel`` (deviation D6). On a host that has never had the
+repository ``dnf`` answers ``Error: Unknown repo: 'epel'`` and the whole deploy
+fails, so this program does what the upstream README tells its operator to do
+first -- compose the shipped :mod:`~reemote.roles.repo_epel` role ahead of the
+curator role and let it install the repo: ``repo_epel(epel_vars)`` is a
+``Deploy`` like any other, so ``yield from scoped("epel", ...)(host)`` embeds
+its waves before the curator's, under an ``epel`` label in the wave tree.
+
+The composition is guarded by ``is_redhat``, reading the static inventory entry
+(the same rule a ``when`` predicate follows, so both deploy phases take the
+same branch): ``repo_epel`` *raises* for a distribution outside its family
+rather than returning empty, so the ``ubuntu`` host must not reach it. With
+this repo's own ``inventory.json`` the ``epel`` scope therefore appears for
+``web1``/``web2`` only, and the ``alpine`` host -- outside the curator role's
+own family guard too -- contributes no wave at all.
+
+The ``pip_extra_args`` prerequisite
+-----------------------------------
+
+The Ubuntu branch hits the other host-side precondition: ``python3-pip`` installs
+``elasticsearch-curator`` into the *system* interpreter (deviation D8), and that
+interpreter already carries a distribution-owned ``PyYAML`` which the curator's
+own dependency range conflicts with. pip then aborts with ``Cannot uninstall
+PyYAML 6.0.1, RECORD file not found. Hint: The package was installed by
+debian`` -- a distro package pip has no manifest to remove. ``CURATOR_OVERRIDES``
+therefore pass ``--ignore-installed``, the one argument that resolves the
+conflict on both families' pip (and, unlike ``--break-system-packages``, one
+Enterprise Linux's pip knows). A PEP 668 host still needs the third channel the
+role documents: see the pip note under "Installing and running".
+
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 and never touches the network -- this example uses the *default* factory
 (``Host.from_inventory``): each plain ``Host`` lazily opens an asyncssh
@@ -60,11 +94,12 @@ The call-site overrides channel
 
 ``CURATOR_OVERRIDES`` below configures two cluster endpoints instead of the
 default single one, so the rendered ``curator.yml`` visibly carries the
-template's own flow-style list (deviation D9) rather than the packaged default.
-Overrides use the model's bare field names and win over the inventory's
-``elasticsearch_curator`` mapping for every host. Everything else stays default:
-the unpinned ``elasticsearch-curator`` install plus ``argparse``, the
-``~/.curator`` directory at ``0755``, both files at ``0644``, and the single
+template's own flow-style list (deviation D9) rather than the packaged default,
+and passes the one pip argument the demo hosts need (see the two prerequisite
+sections above). Overrides use the model's bare field names and win over the
+inventory's ``elasticsearch_curator`` mapping for every host. Everything else
+stays default: the unpinned ``elasticsearch-curator`` install plus ``argparse``,
+the ``~/.curator`` directory at ``0755``, both files at ``0644``, and the single
 nightly cron entry the role ships (``minute: 0``, ``hour: 1``).
 
 ``run_waves`` is a coroutine, so ``main`` is async and driven by ``asyncio.run``.
@@ -98,14 +133,21 @@ from pathlib import Path
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
     resolve_vars,
     run_waves,
+    scoped,
     validate_inventory,
 )
-from reemote.roles import ElasticsearchCuratorVars, elasticsearch_curator
+from reemote.roles import (
+    ElasticsearchCuratorVars,
+    EpelVars,
+    elasticsearch_curator,
+    repo_epel,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # Two endpoints make the rendered ``hosts:`` line the template's own flow-style
@@ -115,7 +157,18 @@ from reemote.roles import ElasticsearchCuratorVars, elasticsearch_curator
 # -- and win over it for every host.
 CURATOR_OVERRIDES = {
     "hosts": ("localhost:9200", "search.example.com:9200"),
+    "pip_extra_args": "--ignore-installed",
 }
+
+
+def is_redhat(host: Host) -> bool:
+    """Whether the host belongs to the ``"RedHat"`` family.
+
+    Reads only the static inventory entry (``host.family``), never a fact, so
+    the composed prerequisite and the ``when`` guards on its requests take the
+    same branch in the prepare and apply phases.
+    """
+    return host.family == "RedHat"
 
 
 async def main() -> None:
@@ -136,23 +189,35 @@ async def main() -> None:
             inventory,
             overrides=CURATOR_OVERRIDES,
         )
-        # The role's whole task list: one per-host generator, barriers and all.
-        # A plain (non-async) factory, so it is called, not awaited.
-        deploy = elasticsearch_curator(vars_set)
+        # The prerequisite role's variables: the stock ``/etc/yum.repos.d/
+        # epel.repo``, no repo_disable, the version-derived URL and key. Nothing
+        # needs overriding -- the curator role only needs the repo to exist.
+        epel_vars = resolve_vars(EpelVars, "epel", inventory)
 
-        # Dry preview: one wave deep. The role's first item is the distribution
-        # read that gates the Ubuntu wheel request, so the run parks there,
-        # reading no further state and applying no request. run_waves owns the
-        # hosts it materializes and closes them itself.
+        # One per-host generator that embeds both role factories. EPEL first and
+        # only on RHEL-family hosts -- repo_epel raises elsewhere -- then the
+        # curator role, whose RedHat branch needs that repo to resolve
+        # ``python3-pip``. The scope labels put the role in front of each line
+        # of the wave tree.
+        def deploy(host: Host):
+            if is_redhat(host):
+                yield from scoped("epel", repo_epel(epel_vars))(host)
+            yield from scoped("curator", elasticsearch_curator(vars_set))(host)
+
+        # Dry preview: one wave deep. The composed body parks on the
+        # distribution read that gates the wheel request (and, on RedHat, on
+        # repo_epel's own distribution read ahead of it), reading no further
+        # state and applying no request. run_waves owns the hosts it
+        # materializes and closes them itself.
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview, one wave deep) ==")
         print(report.tree())
 
-        # Real run: the setup and pip wave (the gated wheel install, the
-        # distribution's pip package, then the two pip installs), the home read
-        # that closes it, and the configuration wave -- the directory, both
-        # rendered files with their mode companions, and one cron entry per
-        # configured job.
+        # Real run: (on RedHat) the EPEL repository wave and its key read, then
+        # the setup and pip wave (the gated wheel install, the distribution's
+        # pip package, then the two pip installs), the home read that closes it,
+        # and the configuration wave -- the directory, both rendered files with
+        # their mode companions, and one cron entry per configured job.
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())

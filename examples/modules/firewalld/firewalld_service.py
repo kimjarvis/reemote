@@ -45,11 +45,18 @@ a no-op through the fresh per-step fact cache.
 ``sudo=True`` and the driver elevates their commands over SSH.
 
 The demo hosts ship without firewalld, so ``main`` first drives a small
-idempotent *install deploy* (``dnf.packages`` + ``systemd.service`` under
-``sudo=True``) to install firewalld and start/enable the daemon, then runs
-the deploy below. firewalld's daemon performs the privileged kernel work,
-so ``firewall-cmd`` mutations succeed even when sudo lands in a confined
-SELinux domain.
+idempotent *install deploy* (``dnf.packages`` + ``systemd.service`` +
+``firewalld.reload`` under ``sudo=True``) to install firewalld, start and
+enable the daemon, and sync its runtime state, then runs the deploy below.
+firewalld's daemon performs the privileged kernel work, so ``firewall-cmd``
+mutations succeed even when sudo lands in a confined SELinux domain.
+
+The trailing ``firewalld.reload`` is the second half of that prerequisite:
+definitions are permanent-only, so the zone and runtime views a later pass
+reads only include ``webapp`` once the permanent configuration has been
+applied to the runtime. Re-running the script on a host it never cleaned up
+is therefore a genuine convergence demo rather than a
+``NAME_CONFLICT: new_service(): 'webapp'`` failure.
 
 Every request carries ``when=is_redhat``, the declarative eligibility guard: the
 predicate reads only **static** inventory data -- ``host.family``, set by the
@@ -110,10 +117,14 @@ def is_redhat(host: Host) -> bool:
 
 
 def install(host: Host) -> Generator[OperationRequest]:
-    """Install firewalld and start/enable the daemon the deploy needs.
+    """Install firewalld, start/enable the daemon and sync its runtime state.
 
-    Branch-free and idempotent: an already-installed package and an
-    already-running, enabled service plan and apply as no change.
+    The package and the unit are branch-free and idempotent: an
+    already-installed package and an already-running, enabled service plan
+    and apply as no change. The reload is stateless -- it always reports a
+    change, always costs one ``firewall-cmd --reload`` -- because it is not
+    managing host state but bringing the permanent-only definitions into the
+    runtime the deploy's later reads and zone attachments see.
     """
     yield op(
         dnf.packages,
@@ -128,6 +139,15 @@ def install(host: Host) -> Generator[OperationRequest]:
         service="firewalld",
         running=True,
         enabled=True,
+        sudo=True,
+        when=is_redhat,
+    )
+    # Carry the permanent-only definitions (this script's ``webapp`` included,
+    # whatever an earlier run left behind) into the runtime, so the deploy
+    # below never re-creates a definition the daemon already knows.
+    yield op(
+        firewalld.reload,
+        name="Apply the permanent configuration to the runtime",
         sudo=True,
         when=is_redhat,
     )
@@ -177,10 +197,14 @@ async def main() -> None:
 
         # Prerequisite run: the demo hosts ship without firewalld, and every
         # firewall-cmd command (and the FirewalldZones fact) needs the daemon
-        # running. Install firewalld and start/enable it first (idempotent,
-        # sudo=True) so the deploy below reads real zones and its mutations
-        # reach a live daemon. firewalld's daemon does the privileged kernel
-        # work, so these succeed even under a confined sudo domain.
+        # running. Install firewalld, start/enable it and reload it into the
+        # runtime configuration (idempotent, sudo=True) so the deploy below
+        # reads real zones, its mutations reach a live daemon and the
+        # permanent-only definition it manages is already in the runtime. The
+        # reload is what makes this run safe to repeat on a shared host: it
+        # converges the runtime state instead of assuming a pristine one.
+        # firewalld's daemon does the privileged kernel work, so these succeed
+        # even under a confined sudo domain.
         await run(inventory, install)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)

@@ -40,9 +40,13 @@ The action shells themselves are canned ``shell_results`` records keyed by
 their exact rendering: the docker probe verbatim, every other act under the
 bare ``sudo`` prefix, and the ``kubectl`` ones under ``sudo env
 KUBECONFIG=/etc/kubernetes/admin.conf`` (D8) -- the keys are derived from the
-role's own command builders so template drift cannot hide.
+role's own command builders so template drift cannot hide. The two retry
+loops ride an ``sh -c`` carrier (:func:`env_carrier`): ``env`` takes a simple
+command only, and one test syntax-checks every act shell with ``sh -n`` so a
+bare compound cannot come back.
 """
 
+import subprocess
 from typing import Any
 
 import pytest
@@ -77,6 +81,7 @@ from reemote.roles.kubernetes import (
     TARGET_FAMILIES,
     WEAVE_BASE_URL,
     cni_apply_command,
+    env_carrier,
     kubeadm_init_command,
     render_apt_preferences,
     weave_probe_command,
@@ -146,12 +151,13 @@ NODE_JOIN = JOIN_OUT.strip()
 
 #: The shell-string seams of every ``act`` the role runs: the docker probe
 #: verbatim, the rest under the bare ``sudo`` prefix, the ``kubectl`` ones
-#: also under the ``env KUBECONFIG=`` prefix the role passes (D8).
+#: also under the ``env KUBECONFIG=`` prefix the role passes (D8). The two
+#: retry loops ride :func:`env_carrier`, so the key is the carrier rendering.
 KUBE_ENV = f"sudo env KUBECONFIG={ADMIN_CONF} "
 INIT_SHELL = f"sudo {kubeadm_init_command(KubernetesVars())}"
-FLANNEL_SHELL = f"{KUBE_ENV}{cni_apply_command(FLANNEL_MANIFEST)}"
-CALICO_SHELL = f"{KUBE_ENV}{cni_apply_command(CALICO_MANIFEST)}"
-WEAVE_PROBE_SHELL = f"{KUBE_ENV}{weave_probe_command()}"
+FLANNEL_SHELL = f"{KUBE_ENV}{env_carrier(cni_apply_command(FLANNEL_MANIFEST))}"
+CALICO_SHELL = f"{KUBE_ENV}{env_carrier(cni_apply_command(CALICO_MANIFEST))}"
+WEAVE_PROBE_SHELL = f"{KUBE_ENV}{env_carrier(weave_probe_command())}"
 TAINT_SHELL = f"{KUBE_ENV}{TAINT_COMMAND}"
 JOIN_SHELL = f"sudo {JOIN_TOKEN_COMMAND}"
 NODE_JOIN_SHELL = f"sudo {NODE_JOIN}"
@@ -986,6 +992,32 @@ def test_bad_enum_rejected():
 def test_bad_cni_rejected():
     with pytest.raises(ValidationError):
         KubernetesVars(pod_network={"cni": "cilium"})
+
+
+def test_every_act_shell_parses_as_shell():
+    """Each rendered act shell is grammatical ``sh``, not just a matching string.
+
+    The canned ``shell_results`` keys pin the rendering byte-for-byte, which
+    cannot notice that a command is invalid shell. It did happen: the CNI retry
+    loop went out bare under the ``env KUBECONFIG=`` prefix, and ``env`` accepts
+    a simple command only, so a live run died on
+    ``bash: -c: syntax error near unexpected token `do'`` (exit 2). ``sh -n``
+    reads the text and executes nothing, so the check stays offline.
+    """
+    shells = {
+        "kubeadm init": INIT_SHELL,
+        "flannel apply": FLANNEL_SHELL,
+        "calico apply": CALICO_SHELL,
+        "weave probe": WEAVE_PROBE_SHELL,
+        "control plane taint": TAINT_SHELL,
+        "join token read": JOIN_SHELL,
+        "node join": NODE_JOIN_SHELL,
+    }
+    for label, shell in shells.items():
+        checked = subprocess.run(
+            ["sh", "-n"], input=shell, capture_output=True, text=True, check=False
+        )
+        assert checked.returncode == 0, f"{label} is not valid shell: {checked.stderr}"
 
 
 # --- composition -----------------------------------------------------------------

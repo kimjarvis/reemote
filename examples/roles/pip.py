@@ -19,11 +19,26 @@ no framework:
    the three fields of :class:`~reemote.roles.pip.PipVars`) is bound under the
    bare field names, the call-site ``PIP_OVERRIDES`` below wins over them, and
    a bad value raises before any host is contacted.
-3. Build the deploy -- ``pip(vars_set)`` is the role's whole task list, one
-   per-host generator -- and drive it with ``run_waves``, the barrier-aware
+3. Build the deploy -- the role's whole task list, one
+   per-host generator -- behind the interpreter prerequisite (see below), and
+   drive it with ``run_waves``, the barrier-aware
    driver a role needs: the interpreter-version read is a ``fact`` barrier
    *inside* the body, not a separate ``run()`` call. ``run_waves`` owns the host
    connections and closes them itself.
+
+Prerequisite
+------------
+
+The ``virtualenv`` entry of ``install_packages`` is created with
+``python -m venv`` -- a *bare* ``python`` on the PATH. Modern Ubuntu ships
+``python3`` only (``command -v python`` finds nothing there even though
+``python3.12-venv`` is installed), so the example installs that interpreter
+itself instead of leaving it to the operator: one
+``op(apt.packages, packages=("python-is-python3",), sudo=True, when=is_ubuntu)``
+request leads the deploy, the ``python-is-python3`` metapackage of the shipped
+``python3``, and lands in the wave ahead of the role's ``pip.venv`` create. A host
+outside the family gets only the ``when`` guard's skipped line, since the role's
+own guard emits nothing there.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 and never touches the network -- this example uses the *default* factory
@@ -56,17 +71,19 @@ The role needs no extra: it renders no template and reads no YAML (the
 
 ``main`` drives the deploy twice, exactly like an operation example: a
 ``dry=True`` preview first, then the real apply. The dry pass is one wave deep --
-and because the role's very first item is the ``PythonVersion`` barrier, it parks
-there at once (``barrier: PythonVersion -> unknown until run``), reading no
+and because the prerequisite request is followed at once by the role's
+``PythonVersion`` barrier, it parks there (``barrier: PythonVersion -> unknown
+until run``) with only the gated ``python-is-python3`` line planned, reading no
 version and applying no request. A converged rerun is the honest preview: run the
 whole program a second time and it reports no change, because the pip package is
 installed, the ``EXTERNALLY-MANAGED`` marker is gone, and every pip package (in
 its named virtualenv where it has one) is already present at its requested
 version.
 
-Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's family
-guard is its body's opening ``if``, so such a host returns before its first
-``yield`` and appears in no wave. The role's RedHat branch (the EPEL dependency,
+Hosts outside the ``"Ubuntu"`` family emit no role work at all -- the role's family
+guard is its body's opening ``if``, so such a host returns before its first role
+``yield``; the only line they contribute is the prerequisite request the
+``when=is_ubuntu`` guard skips. The role's RedHat branch (the EPEL dependency,
 ``python3-pip`` from a different repository) is out of scope, so the CentOS hosts
 in the sample inventory are skipped rather than served by a second path.
 """
@@ -78,14 +95,22 @@ from pathlib import Path
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    op,
     resolve_vars,
     run_waves,
+    scoped,
     validate_inventory,
 )
+from reemote.modules import apt
 from reemote.roles import PipVars, pip
+
+# The ``python`` on PATH that ``pip.venv`` calls ``python -m venv`` with.
+# Ubuntu's ``python3`` package ships no bare alias; this metapackage adds one.
+PYTHON_ALIAS_PACKAGE = "python-is-python3"
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # ``install_packages`` turns on the pip loop so the demonstration covers the full
@@ -102,6 +127,16 @@ PIP_OVERRIDES = {
 }
 
 
+def is_ubuntu(host: Host) -> bool:
+    """Whether the host belongs to the ``"Ubuntu"`` family.
+
+    Reads only the static inventory entry (``host.family``), never a fact, so the
+    prerequisite request takes the same branch in the prepare and apply phases --
+    and it is the same guard the role's body opens with.
+    """
+    return host.family == "Ubuntu"
+
+
 async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
@@ -114,22 +149,33 @@ async def main() -> None:
         # A rejected value raises here -- a pydantic ValidationError, which is a
         # ValueError -- not mid-run.
         vars_set = resolve_vars(PipVars, "pip", inventory, overrides=PIP_OVERRIDES)
-        # The role's whole task list: one per-host generator. A plain (non-async)
-        # factory, so it is called, not awaited.
-        deploy = pip(vars_set)
+        # One per-host generator: the interpreter alias the virtualenv create
+        # needs first, then the role's whole task list (a plain, non-async
+        # factory, so it is called, not awaited). The scope label puts the role
+        # in front of each of its lines in the wave tree.
+        def deploy(host: Host):
+            yield op(
+                apt.packages,
+                name="Ensure a bare python is on PATH",
+                packages=(PYTHON_ALIAS_PACKAGE,),
+                sudo=True,
+                when=is_ubuntu,
+            )
+            yield from scoped("pip", pip(vars_set))(host)
 
-        # Dry preview: one wave deep. The role's first item is the PythonVersion
-        # barrier, so the run parks there before reading the interpreter version
-        # and applies nothing. run_waves owns the hosts it materializes and
-        # closes them itself.
+        # Dry preview: one wave deep. The prerequisite request is planned, then
+        # the role's PythonVersion barrier stops the run before the interpreter
+        # version is read, so nothing is applied. run_waves owns the hosts it
+        # materializes and closes them itself.
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview, one wave deep) ==")
         print(report.tree())
 
         # Real run: every wave, planned and applied in lockstep across hosts over
-        # SSH -- the interpreter-version barrier, then the apt pip package, the
-        # EXTERNALLY-MANAGED removal and the pip-package loop (each virtualenv
-        # item creating its venv first).
+        # SSH -- the python-is-python3 request, then the interpreter-version
+        # barrier, the apt pip package, the EXTERNALLY-MANAGED removal and the
+        # pip-package loop (each virtualenv item creating its venv first, now
+        # that ``python`` resolves).
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())

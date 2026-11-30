@@ -45,11 +45,20 @@ no-op through the fresh per-step fact cache.
 ``sudo=True`` and the driver elevates their commands over SSH.
 
 The demo hosts ship without firewalld, so ``main`` first drives a small
-idempotent *install deploy* (``dnf.packages`` + ``systemd.service`` under
-``sudo=True``) to install firewalld and start/enable the daemon, then runs
-the deploy below. firewalld's daemon performs the privileged kernel work,
-so ``firewall-cmd`` mutations succeed even when sudo lands in a confined
-SELinux domain.
+idempotent *install deploy* (``dnf.packages`` + ``systemd.service`` +
+``firewalld.reload`` under ``sudo=True``) to install firewalld, start and
+enable the daemon, and sync its runtime state, then runs the deploy below.
+firewalld's daemon performs the privileged kernel work, so ``firewall-cmd``
+mutations succeed even when sudo lands in a confined SELinux domain.
+
+The trailing ``firewalld.reload`` is the second half of that prerequisite.
+Existence is read from the *runtime* configuration, while ``--new-ipset``
+writes only the permanent one, so a set left behind by an earlier run is
+invisible to the fact and re-creating it fails with ``NAME_CONFLICT``
+(``firewall-cmd`` exit 26). Applying the permanent configuration to the
+runtime first makes that residue visible, the operation plans no creation
+request, and the script converges on a rerun against a host it never
+cleaned up -- which is exactly what a shared demo host is.
 
 Every request carries ``when=is_redhat``, the declarative eligibility guard: the
 predicate reads only **static** inventory data -- ``host.family``, set by the
@@ -109,10 +118,15 @@ def is_redhat(host: Host) -> bool:
 
 
 def install(host: Host) -> Generator[OperationRequest]:
-    """Install firewalld and start/enable the daemon the deploy needs.
+    """Install firewalld, start/enable the daemon and sync its runtime state.
 
-    Branch-free and idempotent: an already-installed package and an
-    already-running, enabled service plan and apply as no change.
+    The package and the unit are branch-free and idempotent: an
+    already-installed package and an already-running, enabled service plan
+    and apply as no change. The reload is stateless -- it always reports a
+    change, always costs one ``firewall-cmd --reload`` -- because it is not
+    managing host state but bringing the runtime copy of the permanent
+    configuration up to date, which is the precondition the deploy's
+    existence fact reads.
     """
     yield op(
         dnf.packages,
@@ -127,6 +141,15 @@ def install(host: Host) -> Generator[OperationRequest]:
         service="firewalld",
         running=True,
         enabled=True,
+        sudo=True,
+        when=is_redhat,
+    )
+    # Make permanent-only objects from an earlier run visible to the runtime
+    # fact reads below: without this, ``--new-ipset`` is planned again and the
+    # daemon answers NAME_CONFLICT.
+    yield op(
+        firewalld.reload,
+        name="Apply the permanent configuration to the runtime",
         sudo=True,
         when=is_redhat,
     )
@@ -175,10 +198,14 @@ async def main() -> None:
 
         # Prerequisite run: the demo hosts ship without firewalld, and every
         # firewall-cmd command (and the FirewalldZones fact) needs the daemon
-        # running. Install firewalld and start/enable it first (idempotent,
-        # sudo=True) so the deploy below reads real zones and its mutations
-        # reach a live daemon. firewalld's daemon does the privileged kernel
-        # work, so these succeed even under a confined sudo domain.
+        # running. Install firewalld, start/enable it and reload it into the
+        # runtime configuration (idempotent, sudo=True) so the deploy below
+        # reads real zones, its mutations reach a live daemon, and a set left
+        # permanently by an earlier pass is seen rather than re-created. The
+        # reload is what makes this run safe to repeat on a shared host: it
+        # converges the runtime state instead of assuming a pristine one.
+        # firewalld's daemon does the privileged kernel work, so these succeed
+        # even under a confined sudo domain.
         await run(inventory, install)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)

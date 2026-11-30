@@ -225,4 +225,14 @@ a real apply — over an inventory. The idempotent scripts yield the same
 request twice so the second is a guaranteed apply-phase no-op; the
 stateless ones (sql, dump, load, kill, optimize) always run.
 
+Two of them stage the state they need instead of assuming it, on the
+wave driver: `mysql_kill.py` creates a demo database, launches a sleeping
+session through an `act` barrier, reads its own connection ID back from
+`MysqlConnections` in the next wave, kills that query and drops the
+database; `mysql_replica.py` writes its replication channel with
+`mysql.sql` — the operation's documented escape hatch — parks on the
+`MysqlReplication` read, and resets the channel again at the end. Both
+therefore run against a plain MySQL server with no pre-existing session,
+replica configuration or second host.
+
 --->

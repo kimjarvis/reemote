@@ -85,9 +85,11 @@ render functions, so `import reemote.roles` stays clean without the extra and a
 missing `jinja2` surfaces at render time rather than at import time.
 
 **Prerequisite — pip.** The role installs Supervisor *with pip*, exactly like
-the Ansible role whose README says "this role requires pip". On a host without
-`pip3`, run the shipped `pip` role first (`examples/roles/pip.py`): it installs
-`python3-pip` and removes the PEP 668 `EXTERNALLY-MANAGED` marker.
+the Ansible role whose README says "this role requires pip". The role itself
+still does not bundle that install, but the example does: `examples/roles/supervisor.py`
+composes the shipped `pip` role on Ubuntu hosts (which installs `python3-pip`
+and removes the PEP 668 `EXTERNALLY-MANAGED` marker) and adds one `dnf.packages`
+request for `python3-pip` on RedHat hosts, so a single run converges.
 
 SSH access to each target host with the key named in its `connection`, and
 passwordless sudo (or a `privilege` section in the inventory): every request
@@ -150,22 +152,36 @@ artifact — a standalone program with its own `main()`, no shared runner. It
 loads and validates `inventory.json` from the current working directory,
 resolves the role's variables (the defaults overlaid with the entry's
 `supervisor` role mapping, then the call-site `overrides`), builds the deploy
-from the `supervisor` factory and drives it with `run_waves` — a `dry=True`
-preview, then the real apply — printing the wave tree each time:
+from the `supervisor` factory behind the composed pip prerequisite and drives it
+with `run_waves` — a `dry=True` preview, then the real apply — printing the wave
+tree each time:
 
 ```python
-from reemote import resolve_vars, run_waves, validate_inventory
-from reemote.roles import SupervisorVars, supervisor
+from reemote import op, resolve_vars, run_waves, scoped, validate_inventory
+from reemote.modules import dnf
+from reemote.roles import PipVars, SupervisorVars, pip, supervisor
 
 SUPERVISOR_OVERRIDES = {"programs": ({"name": "demo", "command": "sleep 3600"},)}
+
+
+def is_redhat(host) -> bool:            # static: only host.family is read
+    return host.family == "RedHat"
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
     vars_set = resolve_vars(SupervisorVars, "supervisor", inventory,
                             overrides=SUPERVISOR_OVERRIDES)
-    deploy = supervisor(vars_set)                                              # plain factory
-    report, _hosts = await run_waves(inventory, deploy, dry=True)             # parks at the checkpoint
+    pip_vars = resolve_vars(PipVars, "pip", inventory)               # the prerequisite
+
+    def deploy(host):                                                 # the pip role is Ubuntu-only
+        if host.family == "Ubuntu":
+            yield from scoped("pip", pip(pip_vars))(host)
+        yield op(dnf.packages, packages=("python3-pip",), sudo=True,
+                 when=is_redhat)
+        yield from scoped("supervisor", supervisor(vars_set))(host)
+
+    report, _hosts = await run_waves(inventory, deploy, dry=True)             # parks at the first barrier
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)                        # the real apply
     print(report.tree())
@@ -174,8 +190,7 @@ async def main() -> None:
 From the repository root:
 
 ```bash
-uv run python examples/roles/pip.py        # the pip prerequisite, once
-uv run python examples/roles/supervisor.py
+uv run python examples/roles/supervisor.py   # installs pip3 first, in the same run
 ```
 
 The call-site `SUPERVISOR_OVERRIDES` manages one `demo` program, so the
@@ -400,6 +415,7 @@ request on both families is a no-op, the reload is not pending so no
   either family are always systemd, so the `service_mgr` gate in
   `init-setup.yml` is always true and neither SysV template is ported (D3).
 * **`geerlingguy.pip` as a hard dependency:** the role's README names it as a
-  prerequisite; in reemote that is the shipped `pip` role
-  (`examples/roles/pip.py`) run first, not something bundled into `supervisor`.
+  prerequisite; in reemote that is the shipped `pip` role, which the example
+  composes ahead of `supervisor` (`examples/roles/supervisor.py`) rather than the
+  role bundling it.
 --->
