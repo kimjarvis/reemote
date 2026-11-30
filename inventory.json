@@ -3,7 +3,7 @@
     "host": "alpine",
     "family": "Alpine",
     "connection": {
-      "address": "192.168.0.241",
+      "address": "192.168.0.210",
       "username": "alpine",
       "known_hosts": null,
       "key_path": "~/.ssh/id_ed25519"

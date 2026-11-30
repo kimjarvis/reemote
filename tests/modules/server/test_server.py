@@ -2972,7 +2972,7 @@ async def test_processes_parses_baseline_busybox_all_fixture():
     }
     assert host.shells == [
         "command -v busybox || true",
-        "LANG=C ps -o pid,user,vsz,stat,args",
+        "LANG=C ps -A -o pid,user,vsz,stat,args",
     ]
 
 
@@ -2995,22 +2995,24 @@ async def test_processes_parses_baseline_busybox_single_pid_fixture():
         },
     }
     assert host.shells[-1] == (
-        "LANG=C ps -o pid,user,vsz,stat,args | awk 'NR==1 || $1==1'"
+        "LANG=C ps -A -o pid,user,vsz,stat,args | awk 'NR==1 || $1==1'"
     )
 
 
 def test_processes_command_matches_baseline_fixture_commands():
     # Every command string is the "command" field of the matching the baseline
-    # fixture, verbatim.
+    # fixture, verbatim except that the BusyBox listings carry ``-A``: both
+    # BusyBox and procps ``ps`` otherwise list only the session's processes,
+    # which would make every daemon read as absent.
     assert Processes.command() == (
         "LANG=C ps -eo pid,user,stat,%cpu,%mem,comm,args --no-headers"
     )
     assert Processes.command(pid=1) == (
         "LANG=C ps -p 1 -o pid,user,stat,%cpu,%mem,comm,args"
     )
-    assert Processes.command(busybox=True) == "LANG=C ps -o pid,user,vsz,stat,args"
+    assert Processes.command(busybox=True) == "LANG=C ps -A -o pid,user,vsz,stat,args"
     assert Processes.command(busybox=True, pid=1) == (
-        "LANG=C ps -o pid,user,vsz,stat,args | awk 'NR==1 || $1==1'"
+        "LANG=C ps -A -o pid,user,vsz,stat,args | awk 'NR==1 || $1==1'"
     )
     assert Processes.command() == Processes.COMMAND_LINUX
     assert Processes.command(busybox=True) == Processes.COMMAND_BUSYBOX

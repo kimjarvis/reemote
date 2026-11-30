@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: pin the docker and lusers group ids on real RedHat hosts.
+"""Example: pin the docker and lusers group ids on real hosts of every family.
 
 This is a *usage* example, not part of the library. It shows reemote's
 ``server.group`` operation, baseline ``server.group`` parity for adding
@@ -9,7 +9,7 @@ and removing system groups extended with the Ansible ``group`` module's
 ``gid`` reconciliation (issue #62): the deploy creates the ``docker``
 group (the baseline's documented example), a ``lusers`` system group with
 a fixed gid, and pins the ``developers`` group to a specific gid, all
-under ``sudo`` because ``groupadd``/``groupmod`` need root.
+elevated because ``groupadd``/``groupmod`` need root.
 
 The operation is idempotent: it reads the ``Groups`` fact (the group names
 in ``/etc/group``) and yields a ``groupadd`` only where the group is
@@ -37,15 +37,18 @@ uses the *default* factory (``Host.from_inventory``): each plain ``Host``
 lazily opens an asyncssh connection, reads ``/etc/group`` for real, and runs
 ``groupadd`` under sudo where needed.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+No request carries a ``when`` guard: the state this operation manages exists
+on every Linux distribution, so the deploy runs on the ``"Alpine"``,
+``"Ubuntu"`` and ``"RedHat"`` hosts alike and no step renders as
+``[skipped: when guard ...]`` in its lockstep slot. What does differ by family
+is the escalator: ``is_alpine`` reads the static ``host.family`` and each
+request passes ``sudo=not doas, doas=doas``, because the Alpine demo host
+ships no ``sudo`` binary at all and its elevated commands have to ride the
+driver's passwordless ``doas -n``. The command *backend* is pinned the same
+static way (``busybox_accounts``): left to its own probe the operation looks
+for a ``busybox`` binary, which the Ubuntu demo host happens to ship next to
+the real shadow-suite ``groupadd``, and would render the applet's
+``addgroup -S -g`` -- options Debian's ``addgroup`` rejects as ambiguous.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
@@ -77,32 +80,53 @@ from reemote import (
 )
 
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but the escalator
+    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
+    elevated commands need the driver's passwordless ``doas -n``, while the
+    Ubuntu and RedHat hosts elevate through ``sudo``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
+
+
+def busybox_accounts(host: Host) -> bool:
+    """Whether this host's group tools are the BusyBox applets.
+
+    Reads only the static ``host.family``: the Alpine host's ``addgroup`` /
+    ``delgroup`` really are busybox applets, while the Ubuntu and RedHat
+    hosts use the shadow suite. Passing this as the operation's ``busybox=``
+    argument pins the backend instead of letting the automatic probe decide
+    from the mere presence of a ``busybox`` binary -- which the Ubuntu demo
+    host has installed without using it for account management. It selects
+    command spelling, not eligibility: no request is skipped on any host.
+    """
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Create the docker group, the lusers system group, then pin developers' gid.
 
-    Branch-free, so the request sequence is identical in the prepare and
-    apply phases; whether each group already exists is decided inside the
-    operation against the freshly gathered ``Groups`` fact, and whether a
-    present group's gid has drifted is decided against ``GroupDetails``,
+    The request sequence is identical in the prepare and apply phases -- the
+    only per-host choices are the escalator and the ``busybox=`` backend, both
+    read from the static ``host.family``; whether each group already exists is
+    decided inside the operation against the freshly gathered ``Groups`` fact,
+    and whether a present group's gid has drifted against ``GroupDetails``,
     per phase.
     """
+    doas = is_alpine(host)
+    busybox = busybox_accounts(host)
     yield op(
         server.group,
         name="Create docker group",
         group="docker",
-        sudo=True,
-        when=is_redhat,
+        busybox=busybox,
+        sudo=not doas,
+        doas=doas,
     )
     yield op(
         server.group,
@@ -110,16 +134,18 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         group="lusers",
         system=True,
         gid=1500,
-        sudo=True,
-        when=is_redhat,
+        busybox=busybox,
+        sudo=not doas,
+        doas=doas,
     )
     yield op(
         server.group,
         name="Pin developers group gid",
         group="developers",
         gid=10000,
-        sudo=True,
-        when=is_redhat,
+        busybox=busybox,
+        sudo=not doas,
+        doas=doas,
     )
 
 

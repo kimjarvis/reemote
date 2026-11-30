@@ -26,8 +26,11 @@ where they would fail with `CommandNotFoundError`.
 
 The service operation: `openrc.service` manages one service along two
 independent axes — `running` compares the
-[`OpenrcStatus`][reemote.modules.openrc.openrc.OpenrcStatus] fact and
-starts/stops with `rc-service`, `enabled` compares the
+[`OpenrcServices`][reemote.modules.openrc.openrc.OpenrcServices] fact (the
+raw state word, so a service whose process died but whose OpenRC marker
+survives reads `crashed` and gets `restart` — the one place the operation
+deviates from the baseline's `start`, which such a service no-ops through)
+and starts/stops with `rc-service`, `enabled` compares the
 [`OpenrcEnabled`][reemote.modules.openrc.openrc.OpenrcEnabled] fact and
 assigns/unassigns the runlevel with `rc-update` — so one request can
 converge runtime *and* boot state. The script targets `crond` (which every

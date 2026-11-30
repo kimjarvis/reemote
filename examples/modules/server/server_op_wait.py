@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: start httpd on real RedHat hosts, then wait until port 80 is listening.
+"""Example: start the web server on real hosts of every family, then wait until its port is listening.
 
 This is a *usage* example, not part of the library. It shows the port half of
 reemote's second kind of **non-shell** operation: ``server.wait`` runs no
@@ -22,58 +22,78 @@ takes longer.
 The deploy is the two-step shape from the baseline's ``systemd.service`` +
 ``server.wait`` idiom, and it pairs with
 ``examples/modules/server/wait_for_httpd.py``: same start, two different
-readiness questions. ``server.wait_service`` there asks systemd whether the
-unit reports ``active``; this asks the kernel's socket table whether anything
-is *listening* -- which is the stronger claim, since a unit can be active
-while its service is still binding, and a non-systemd service opens its port
-all the same. ``server.service`` is the idempotent half: it reads the unit's
-state and yields ``systemctl start`` only when the unit differs from the
-request (so the second run plans no change). It needs root, hence
-``sudo=True``. ``server.wait`` is the non-idempotent half: like every wait it
-reads no facts and is always planned as a change -- whether the port is
-*already* open is discovered at apply time by the driver's poll loop, never at
-plan time. Deciding at plan time would read pre-deployment state in the prepare
-phase and post-start state in the apply phase, and branching on that would trip
-the determinism guard.
+readiness questions. ``server.wait_service`` there asks the init system whether
+the service reports itself started; this asks the kernel's socket table whether
+anything is *listening* -- which is the stronger claim, since a service can be
+started while still binding, and it is the only question a host without
+``systemctl`` can answer at all.
 
-The wait itself is unprivileged (``ss -ltn`` works as the login user), so it
-carries no ``sudo`` flag -- and that is deliberate, because it also decides
+**The start is the family's own tool.** The first request branches on the
+static ``host.family`` rather than guarding the host away: ``systemd.service``
+(``systemctl start``/``enable``) on the Ubuntu and RedHat hosts,
+``openrc.service`` (``rc-service nginx start``, ``rc-update add nginx
+default``) on the Alpine one, which ships no ``systemctl``. Both requests carry
+the same name and the same ``running``/``enabled`` arguments, so each host's
+sequence stays identical in the prepare and apply phases and the step pairs
+across families in the log. ``daemon_reload=True`` rides the systemd request
+because ``main`` may have installed the unit moments earlier -- the gate reads
+``SystemdNeedDaemonReload``, so a host whose unit files are unchanged plans no
+reload at all.
+
+**Provisioning.** The example installs its own prerequisite:
+``provision_web_server`` from ``provision_server.py`` puts ``nginx`` on the
+Ubuntu and Alpine hosts and ``httpd`` on the RedHat ones (one of which has no
+web server at all in this run), so the service request below always has
+something to manage and the port really does open. ``httpd`` on Alpine's repo is
+not needed -- its ``nginx`` apk brings the ``/etc/init.d/nginx`` script the
+OpenRC request runs.
+
+The service half is the idempotent one: it reads the unit's state and yields
+commands only where it differs from the request, so a converged host plans no
+service change while the wait is planned again. ``server.wait`` is the
+non-idempotent half: like every wait it reads no facts and is always planned as
+a change -- whether the port is *already* open is discovered at apply time by
+the driver's poll loop, never at plan time. Deciding at plan time would read
+pre-deployment state in the prepare phase and post-start state in the apply
+phase, and branching on that would trip the determinism guard.
+
+The wait itself is unprivileged (``ss -ltnp`` works as the login user), so it
+carries no escalation flag -- and that is deliberate, because it also decides
 *what* the fact reports. An unprivileged listing shows the socket but not the
 process owning it, so ``Port`` keeps presence in its own ``listening`` flag
 instead of inferring it from an owner, and ``is_listening`` reads that flag
-alone. A port owned by a daemon the login user cannot inspect still satisfies
-the wait. A bad port or protocol (outside 1-65535, or not ``tcp``/``udp``) is
-rejected by ``ValueError``/``TypeError`` at plan time, before anything is sent.
+alone. The fact prefers ``ss`` and falls back to ``netstat`` where there is
+none, which is exactly the Alpine case: that host has no ``ss`` but its BusyBox
+``netstat`` prints the same table. A bad port or protocol (outside 1-65535, or
+not ``tcp``/``udp``) is rejected by ``ValueError``/``TypeError`` at plan time,
+before anything is sent.
 
-Every failure mode of the run -- an unreachable host, a rejected elevation, a
-``systemctl`` that exits non-zero, or a wait that times out -- reaches ``main``
-as a typed error whose message already names the host, so ``main`` catches them
-and prints one line each instead of a traceback.
+Every failure mode of the run -- an unreachable host, a rejected elevation, an
+``systemctl``/``rc-service`` that exits non-zero, or a wait that times out --
+reaches ``main`` as a typed error whose message already names the host, so
+``main`` catches them and prints one line each instead of a traceback.
 
 Because the apply phase runs each step on every host concurrently and joins
-before the next one, both hosts have *finished* ``systemctl start`` before
-either begins polling, and the two poll loops then run in parallel; a slow
-host only delays the step barrier, not the other host's polling.
-
-The example assumes ``httpd`` is installed on the hosts (the dnf base example
-``examples/modules/dnf/dnf_packages.py`` installs it).
+before the next one, all four hosts have *finished* their start command before
+any of them begins polling, and the poll loops then run in parallel; a slow
+host only delays the step barrier, not the other hosts' polling.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 via ``run``'s ``host_factory``, seeds its ``listening_ports`` seam and never
 touches the network -- this example uses the *default* factory
 (``Host.from_inventory``): each plain ``Host`` lazily opens an asyncssh
-connection, reads the unit state for real, runs ``systemctl`` under sudo, and
-polls the socket table until port 80 answers.
+connection, reads the service state for real, runs ``systemctl`` under ``sudo``
+(or ``rc-service`` under the driver's passwordless ``doas -n``), and polls the
+socket table until port 80 answers.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+No request carries a ``when`` guard, so no step renders as ``[skipped: when
+guard ...]`` in its lockstep slot: a listening socket is a socket on every
+Linux distribution, and the ``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"`` hosts
+all get both the start request and the wait. What differs by family is the
+service tool and the unit name -- ``web_server_unit`` answers ``httpd`` for the
+RedHat hosts and ``nginx`` for the other two -- and the escalator, since the
+Alpine demo host ships no ``sudo`` binary. All three read the static
+``host.family``, never a mutable fact, so both deploy phases decide alike.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
@@ -100,49 +120,92 @@ from reemote import (
     format_log,
     format_plan,
     op,
+    openrc,
     run,
     server,
+    systemd,
     validate_inventory,
 )
 
+# The shared provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_server`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_server import provision_web_server
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+# Every demo web server binds this port on all interfaces, so the socket-table
+# poll really does answer once the service is up.
+WEB_PORT = 80
+
+
+def is_alpine(host: Host) -> bool:
+    """Whether the host runs OpenRC (and escalates with ``doas``).
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but the choice of
+    service tool and escalator: the Alpine demo host has no ``systemctl`` and
+    no ``sudo``, so its request is ``openrc.service`` under ``doas``, while the
+    Ubuntu and RedHat hosts manage the unit through ``systemd.service`` under
+    ``sudo``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
+
+
+def web_server_unit(host: Host) -> str:
+    """The web server this family installs and runs (static data only).
+
+    ``httpd`` on the RHEL-family hosts, ``nginx`` on the Ubuntu and Alpine
+    ones -- the units ``provision_web_server`` puts on the box.
+    ``host.family`` is inventory data, so the name is the same value in both
+    deploy phases.
+    """
+    return "httpd" if host.family == "RedHat" else "nginx"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Start httpd, then wait until its port answers connections.
+    """Start the family's web server, then wait until its port answers.
 
-    Branch-free, so the request sequence is identical in the prepare and
-    apply phases. Only the service operation is elevated; the wait polls as
-    the login user.
+    Two requests on every host, with the same names, so each host's sequence is
+    identical in the prepare and apply phases; ``web_server_unit`` and the
+    service tool read only the static ``host.family``. Only the start is
+    elevated -- ``Port`` polls as the login user -- and which of the modules'
+    states is already in place is decided inside each operation.
     """
-    yield op(
-        server.service,
-        name="Start httpd",
-        service="httpd",
-        running=True,
-        sudo=True,
-        when=is_redhat,
-    )
+    doas = is_alpine(host)
+    unit = web_server_unit(host)
+    if doas:
+        yield op(
+            openrc.service,
+            name="Start the web server",
+            service=unit,
+            running=True,
+            enabled=True,
+            doas=True,
+        )
+    else:
+        yield op(
+            systemd.service,
+            name="Start the web server",
+            service=unit,
+            running=True,
+            enabled=True,
+            daemon_reload=True,
+            sudo=True,
+        )
     # The wait takes the port positionally (the baseline's only option) plus the
     # two bounds it does not have: "udp" would be the other protocol family,
     # and an already-open port is satisfied by the very first poll -- a zero
     # timeout still polls once.
     yield op(
         server.wait,
-        name="Wait for httpd to listen on port 80",
-        port=80,
+        name=f"Wait for the web server to listen on port {WEB_PORT}",
+        port=WEB_PORT,
         timeout=45.0,
         interval=1.0,
-        when=is_redhat,
     )
 
 
@@ -152,6 +215,11 @@ async def main() -> None:
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Install the family's web server first, so the service request below
+        # has a unit to manage and something that really binds port 80.
+        print("\n== Provisioning the web server (provision_server.py) ==")
+        await provision_web_server(inventory)
 
         # --dry: prepare phase only. The unit state is still gathered over SSH
         # (read-only) so the plan reflects each host's real pre-deployment
@@ -163,8 +231,9 @@ async def main() -> None:
         print(format_plan(plans))
 
         # Real run: prepare, then apply in lockstep across hosts. Step 1 starts
-        # httpd where needed; step 2 polls each host's socket table until port
-        # 80 is listening (or raises WaitTimeoutError after 45s).
+        # and enables the unit where it differs; step 2 polls each host's socket
+        # table until port 80 is listening (or raises WaitTimeoutError after
+        # 45s).
         plans, report, _hosts = await run(inventory, deploy)
         print("\n== Run log (apply phase) ==")
         assert report is not None
@@ -188,15 +257,17 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except PrivilegeError as exc:
-        # The host was reached but rejected the ``sudo=True`` elevation -- a
-        # wrong ``sudo_password``, or a run-as user the login user may not
-        # become. One line naming the host; the detail stays on ``__cause__``.
+        # The host was reached but rejected the elevation -- a wrong
+        # ``sudo_password``, a run-as user the login user may not become, or no
+        # ``doas`` rule at all. One line naming the host; the detail stays on
+        # ``__cause__``.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except CommandError as exc:
-        # A ``systemctl`` invocation exited non-zero (an unknown or masked
-        # unit, for instance). The typed message already names the host, the
-        # credential-free command and its stderr, so print just that.
+        # A ``systemctl``/``rc-service`` invocation exited non-zero (an unknown
+        # or masked unit, for instance) or the package install failed. The typed
+        # message already names the host, the credential-free command and its
+        # stderr, so print just that.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except WaitTimeoutError as exc:

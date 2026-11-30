@@ -31,8 +31,9 @@ from `rc-update show -v`'s `name | runlevels` columns — plus four reemote
 originals widening the visibility the baseline's pair leaves missing:
 `OpenrcServices`, the same `rc-status` rows kept as their *raw* state words
 (`started`, `stopped`, `crashed`, ...) so a crashed service is
-distinguishable from a cleanly stopped one, `OpenrcRunlevels`, the
-runlevel → assigned-names mapping parsed from `ls -R /etc/runlevels`, and
+distinguishable from a cleanly stopped one — the fact `openrc.service` reads
+for exactly that reason, `OpenrcRunlevels`, the runlevel → assigned-names
+mapping parsed from `ls -R /etc/runlevels`, and
 `OpenrcVersion`, the installed OpenRC release parsed from
 `openrc --version` (`None` on a host without OpenRC), and
 `OpenrcConfigFile`, the verbatim text of `/etc/rc.conf` or a service's
@@ -143,9 +144,15 @@ rule for the login user in `/etc/doas.conf` and raises `PrivilegeError`
 without one.
 
 `openrc.service` manages one service along two independent axes (the baseline's
-`openrc.service` parity). `running=True` compares the `OpenrcStatus` fact
+`openrc.service` parity). `running=True` compares the `OpenrcServices` fact
 and yields `rc-service <name> start` only when the service is not running;
 `running=False` stops it, `running=None` leaves the runtime state alone.
+The one deliberate deviation from the baseline: a service whose state word
+reads `crashed` gets `restart`, not `start` — when a running service's
+process dies, OpenRC leaves the `/run/openrc/started/<name>` marker behind,
+so `rc-status` reports `crashed` and `rc-service <name> start` prints "has
+already been started" and exits 0 without launching anything; `restart` is
+the verb that clears the stale marker and really starts the daemon.
 `restarted=True` and `reloaded=True` are the non-idempotent verbs, each
 gated on the service actually running — restarting or reloading a stopped
 service is meaningless, so both yield nothing when the fact reads False.

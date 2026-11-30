@@ -18,14 +18,16 @@ the raw-state preservation, the empty/stacked/deep-header runlevel edges, the
 None-on-absent version, the seam copy semantics and the ``gather_fact``
 fan-outs.
 
-The ``openrc.service`` operation -- a baseline port reading ``OpenrcStatus``
+The ``openrc.service`` operation -- a baseline port reading ``OpenrcServices``
 and ``OpenrcEnabled`` -- is exercised over its ``RcServiceCommand`` /
 ``RcUpdateCommand`` descriptors, all twelve branches of the baseline's own
 operation fixtures (start/stop, the running/stopped no-ops, enable/disable
 and their no-ops, the boot-runlevel variants and both shell-quoting
 injection fixtures), the ``restarted``/``reloaded`` running-only gates, the
-``running=None`` leave-alone path, the deliberately dropped ``command``
-option, the ``SimulatedHost`` seam dispatch, and end-to-end through ``run`` /
+crashed-state restart (the one place reemote deviates from the baseline's
+ineffective ``start``), the ``running=None`` leave-alone path, the
+deliberately dropped ``command`` option, the ``SimulatedHost`` seam dispatch,
+and end-to-end through ``run`` /
 ``run_prepare`` + ``run_apply`` (including the ``doas`` elevation Alpine
 needs and a dry run).
 
@@ -830,16 +832,33 @@ async def test_openrc_service_restart_skips_a_stopped_service():
     assert commands == []
 
 
-async def test_openrc_service_starts_a_crashed_service():
-    """Only ``started`` counts as running, so a crashed service is started
-    -- the ``OpenrcStatus`` projection the baseline's own fact performs."""
+async def test_openrc_service_restarts_a_crashed_service():
+    """Only ``started`` counts as running, so a crashed service is acted on --
+    and the raw state word ``OpenrcServices`` keeps says which verb: a
+    crashed service gets ``restart``, since ``rc-service <service> start``
+    refuses to touch a service whose ``/run/openrc/started`` marker survived
+    the death and exits 0 without starting anything."""
     host = SimulatedHost(
         name="h", openrc_service_states={"default": {"nginx": "crashed"}}
     )
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [c async for c in openrc.service(ctx, service="nginx")]
     assert ctx.changed
-    assert commands == [RcServiceCommand(service="nginx", action="start")]
+    assert ctx.reason == "service nginx is crashed, will restart"
+    assert commands == [RcServiceCommand(service="nginx", action="restart")]
+
+
+async def test_openrc_service_other_states_still_start():
+    """The crashed branch is the only deviation: every other non-``started``
+    state word still gets the baseline's ``start``."""
+    for state in ("stopped", "stopping", "inactive", "starting"):
+        host = SimulatedHost(
+            name="h", openrc_service_states={"default": {"nginx": state}}
+        )
+        ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+        commands = [c async for c in openrc.service(ctx, service="nginx")]
+        assert ctx.reason == "service nginx is not running, will start", state
+        assert commands == [RcServiceCommand(service="nginx", action="start")]
 
 
 async def test_openrc_service_running_none_leaves_the_runtime_alone():
@@ -1242,6 +1261,31 @@ async def test_openrc_service_end_to_end_start_then_noop_under_doas():
     assert "$ doas -n rc-service nginx start" in format_log(report)
     assert host.openrc_service_states == {"default": {"nginx": "started"}}
     # A second prepare sees the service running: no change.
+    _runtimes, plans2 = await run_prepare([host], start_deploy)
+    assert not plans2["h"][0].changed
+    assert plans2["h"][0].reason == "service nginx is running"
+
+
+async def test_openrc_service_end_to_end_restarts_a_crashed_service():
+    """Through run_prepare/run_apply: a service whose process died but whose
+    OpenRC state word still reads ``crashed`` is restarted (the ineffective
+    ``start`` would leave the state alone), and the mutation converges the
+    seam so a second prepare is a no-op."""
+
+    def start_deploy(host):
+        yield op(openrc.service, name="Start nginx", service="nginx", doas=True)
+
+    host = SimulatedHost(
+        name="h", openrc_service_states={"default": {"nginx": "crashed"}}
+    )
+    runtimes, plans = await run_prepare([host], start_deploy)
+    assert plans["h"][0].changed
+    assert plans["h"][0].reason == "service nginx is crashed, will restart"
+    report = await run_apply(runtimes, plans=plans)
+    (entry,) = report.log
+    assert entry.commands == (RcServiceCommand(service="nginx", action="restart"),)
+    assert "$ doas -n rc-service nginx restart" in format_log(report)
+    assert host.openrc_service_states == {"default": {"nginx": "started"}}
     _runtimes, plans2 = await run_prepare([host], start_deploy)
     assert not plans2["h"][0].changed
     assert plans2["h"][0].reason == "service nginx is running"

@@ -26,7 +26,7 @@ ensures the line ``key = value`` in the persist file through ``files.line``
 append when absent). The recipe mirrors all of that:
 
 1. Two fact SNAPSHOTS: ``gather_fact`` reads ``Sysctl`` for the one key and
-   ``FileContents`` of ``/etc/sysctl.conf`` from every guarded host
+   ``FileContents`` of ``/etc/sysctl.conf`` from every host in the inventory
    (read-only SSH). The pure ``sysctl_persist_edit`` function performs the baseline's
    ``files.line`` lookup with a Python regex over the content -- reemote
    ships no grep-style ``FindInFile`` fact, and ``FileContents`` plus local
@@ -40,7 +40,7 @@ append when absent). The recipe mirrors all of that:
    both or neither.
 3. Run 1 applies the runtime value: the demo-side ``sysctl_set`` operation
    yields ``sysctl key=value`` (each side shell-quoted, the baseline's
-   ``QuoteString`` parity), flagged ``sudo=True``. reemote ships no
+   ``QuoteString`` parity), flagged with the family's escalator. reemote ships no
    generic "run a shell command" operation, so this example defines the
    stateless one-liner itself; the snapshot gate upstream decides whether
    it runs at all.
@@ -51,7 +51,8 @@ append when absent). The recipe mirrors all of that:
    determinism-safe split shown in
    ``examples/demonstrations/composition/two_deploy_split.py``.
 5. Run 3 installs: ``files.move`` moves the spool file into ``/etc`` with
-   ``overwrite=True`` and ``sudo=True``. The edit and the move cannot share
+   ``overwrite=True``, elevated with the family's own tool. The edit and the
+   move cannot share
    one deploy: ``files.move`` validates ``src`` in the prepare phase too,
    and prepare never sends, so the spool file must really exist first.
 
@@ -86,12 +87,19 @@ back without changing anything is the companion
 ``examples/modules/sysctl/sysctl_sysctl.py`` example's job.
 
 The hosts come from ``inventory.json`` in the current working directory, parsed as JSON
-and validated with ``validate_inventory``. The snapshot gathers are guarded by
-``is_redhat`` (``host.family == "RedHat"``): ``gather_fact`` takes no ``when``
-parameter, so the predicate filters the host list before the fan-out and hosts outside
-the ``"RedHat"`` family are named on a ``== Skipped (when guard is_redhat): ... ==``
-line and never connected. Every deploy request also carries ``when=is_redhat``, and only
-hosts with a snapshot entry can become pending.
+and validated with ``validate_inventory``. The snapshot gathers fan out across
+**every** host -- ``gather_fact`` takes no ``when`` parameter, and there is
+nothing to exclude: a sysctl key is a sysctl key on the ``"Alpine"``,
+``"Ubuntu"`` and ``"RedHat"`` families alike, so no name is printed on a
+``== Skipped (when guard ...) ==`` line and no request below carries a ``when``
+argument. Whether a host is *pending* is decided controller-side from its
+frozen snapshot, not by family.
+
+What does differ by family is the escalator. The Alpine demo host ships no
+``sudo`` binary, so ``is_alpine`` (a static ``host.family`` read, never a
+mutable fact, so both deploy phases decide alike) picks ``doas`` there and
+``sudo`` on the Ubuntu and RedHat hosts; ``sysctl``, ``files.move`` and the
+login-user spool write all work the same either way.
 
 Run it with::
 
@@ -145,19 +153,23 @@ SPOOL_PATH = "/tmp/sysctl.conf"
 # the transform by value; a fresh closure per phase raises DeterminismError).
 SPOOL_TRANSFORMS: dict[str, Callable[[str | None], str]] = {}
 
-# No
-# ``privilege`` entry is needed: the elevated steps assume passwordless
-# sudo for the login user; a password would come from ``privilege`` in the
-# inventory, never the op.
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+# No ``privilege`` entry is needed: the elevated steps assume passwordless sudo
+# for the login user (passwordless ``doas -n`` on the Alpine host, which has no
+# sudo at all); a password would come from ``privilege`` in the inventory,
+# never the op.
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- only the choice of
+    elevation tool: the Alpine demo host has no ``sudo`` binary, so
+    ``sysctl key=value`` and the ``files.move`` into ``/etc`` run under the
+    ``doas -n`` its ``/etc/doas.conf`` allows, while the Ubuntu and RedHat
+    hosts use ``sudo``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
 
 
 def _try_int(value: str | int) -> int | str:
@@ -268,7 +280,10 @@ async def sysctl_set(
     stateless one-liner itself over the public raw ``StringCommand``
     descriptor. Like the baseline's step it reads no fact and always reports a
     change; the ``Sysctl`` snapshot gate upstream of it decides whether it
-    runs at all. The command needs root, so flag the request ``sudo=True``.
+    runs at all. The command needs root, so the request carries the family's
+    escalator (``sudo=not doas, doas=doas``: the Alpine demo host ships no
+    ``sudo`` binary and elevates through the driver's passwordless
+    ``doas -n``).
     ``**kwargs`` absorbs the baseline's global arguments (``op()`` already
     strips ``name``/``sudo``/``su``).
     """
@@ -279,37 +294,42 @@ async def sysctl_set(
 
 def apply(host: Host) -> Generator[OperationRequest]:
     """Run 1: apply the live value with an elevated ``sysctl key=value``."""
+    doas = is_alpine(host)
     yield op(
         sysctl_set,
         name="Set sysctl",
         key=SYSCTL_KEY,
         string_value=STRING_VALUE,
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
 
 
 def spool(host: Host) -> Generator[OperationRequest]:
-    """Run 2: write the desired sysctl.conf content to the writable spool."""
+    """Run 2: write the desired sysctl.conf content to the writable spool.
+
+    Unprivileged on every family -- reemote transfers ride the login user --
+    which is why this step needs no escalation flag at all.
+    """
     yield op(
         files.edit,
         name="Spool sysctl.conf",
         path=SPOOL_PATH,
         transform=SPOOL_TRANSFORMS[host.name],
-        when=is_redhat,
     )
 
 
 def install(host: Host) -> Generator[OperationRequest]:
     """Run 3: install the spool file over /etc/sysctl.conf, elevated."""
+    doas = is_alpine(host)
     yield op(
         files.move,
         name="Install sysctl.conf",
         src=SPOOL_PATH,
         dest="/etc",
         overwrite=True,
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
 
 
@@ -320,16 +340,12 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # The snapshots: read every guarded host's live value for the key
-        # and its real /etc/sysctl.conf (read-only sysctl / cat).
-        # gather_fact has no ``when`` parameter, so the is_redhat predicate
-        # filters the host list before the fan-out -- a skipped host is
-        # never connected.
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        hosts = [host for host in all_hosts if is_redhat(host)]
-        skipped = [host.name for host in all_hosts if host not in hosts]
-        if skipped:
-            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+        # The snapshots: read every host's live value for the key and its real
+        # /etc/sysctl.conf (read-only sysctl / cat). The read is family-blind by
+        # design -- an unprivileged ``sysctl`` and a world-readable conf file --
+        # so all four entries carry a snapshot and none is filtered out of the
+        # fan-out.
+        hosts = [Host.from_inventory(entry) for entry in inventory]
         try:
             sysctls = await gather_fact(hosts, Sysctl, keys=[SYSCTL_KEY])
             contents = (
@@ -342,8 +358,8 @@ async def main() -> None:
         # Controller-side idempotence: the baseline's two independent decisions
         # on the frozen snapshots. The persist gate holds even when the
         # live value already matches -- exactly like the baseline, whose
-        # files.line half runs regardless of the runtime noop. Only guarded
-        # hosts carry a snapshot entry; the rest stay skipped.
+        # files.line half runs regardless of the runtime noop. Every host
+        # carries a snapshot entry, so every host is eligible here.
         pending_apply = []
         pending_persist = []
         for entry in inventory:

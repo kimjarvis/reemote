@@ -361,9 +361,14 @@ matching row — reads as `listening=False`, and a malformed PID cell reads as
 no PID where the baseline's parser would raise.
 `Processes` takes an optional `pid`: it probes for BusyBox to pick its
 shell — Linux lists `ps -eo pid,user,stat,%cpu,%mem,comm,args --no-headers`,
-BusyBox (Alpine) the limited `ps -o pid,user,vsz,stat,args` columns — and
+BusyBox (Alpine) the limited `ps -A -o pid,user,vsz,stat,args` columns — and
 returns a dict of PID → `{user, state, cpu_percent, mem_percent, command,
-args}` dict, mirroring the baseline's `server.Processes`. A `pid` restricts
+args}` dict, mirroring the baseline's `server.Processes`. The `-A` is a
+deliberate deviation from the baseline's BusyBox spelling: with no selection
+flag both BusyBox and procps `ps` list only the *session's* processes, so the
+fact would answer the ssh shell and its own `ps` — every daemon reading as
+absent — on any host where the probe finds a `busybox` binary, which includes
+an Ubuntu machine carrying `busybox-static` beside procps. A `pid` restricts
 the listing to that one process (an absent PID reads as `{}`); on BusyBox
 the percents are always `0.0` and `command` is the basename of `args`'
 first word. Header rows, blank lines, short rows and non-integer PIDs are
@@ -1111,8 +1116,11 @@ already holds or the simulated wait raises `WaitTimeoutError` immediately.
 
 ## Example
 
-The deploy from
-[`wait_for_httpd`](../examples/modules/server.md#starting-a-service-and-waiting-for-it):
+The systemd branch of the deploy from
+[`wait_for_httpd`](../examples/modules/server.md#starting-a-service-and-waiting-for-it)
+(the example derives the unit name from the static `host.family` and takes
+`openrc.service` plus its own `wait_openrc_service` on the OpenRC host, which
+has no `systemctl` to poll):
 
 ```python
 def deploy(host: Host) -> Generator[OperationRequest]:

@@ -1,14 +1,14 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: mount a data filesystem and unmount a scratch one on real RedHat hosts.
+"""Example: mount a data filesystem and unmount a scratch one on real hosts of every family.
 
 This is a *usage* example, not part of the library. It shows reemote's
 ``server.mount`` operation, baseline ``server.mount`` parity for managing
-mounted filesystems: the deploy mounts ``/data`` from ``/dev/sdb1`` as ext4
-with the ``rw`` and ``noatime`` options, then ensures the ``/scratch``
-filesystem is unmounted, both under ``sudo`` because ``mount``/``umount``
-need root.
+mounted filesystems: the deploy mounts ``/data`` from ``/dev/sdb1`` with the
+family's own filesystem type and the ``rw`` and ``noatime`` options, then
+ensures the ``/scratch`` filesystem is unmounted, both elevated because
+``mount``/``umount`` need root.
 
 The operation is idempotent: it reads the ``Mounts`` fact (the mounted
 filesystems from ``/proc/self/mountinfo``) and yields a ``mount`` only when
@@ -27,11 +27,10 @@ a present device -- it does not create ``/data`` or partition disks -- so
 this example provisions its own prerequisites before deploying: ``main``
 first awaits ``provision_mounts`` from the sibling ``provision.py``, which
 creates ``/data`` and ``/scratch`` with ``files.directory`` and attaches a
-64M loop-backed ext4 image as ``/dev/sdb1`` (the demo hosts have no spare
-disk, only ``/dev/sda``). Both steps are idempotent and scoped to the
-``\"RedHat\"`` family, so the example runs even on a host where none of this
-storage exists. The loop attachment does not survive a reboot, but
-provisioning re-attaches the existing image without reformatting it. A
+64M loop-backed image as ``/dev/sdb1`` (the demo hosts have no spare disk,
+only ``/dev/sda``). Both steps run on every family, and so does this deploy:
+the loop attachment does not survive a reboot, but provisioning re-attaches
+the existing image without reformatting it. A
 ``mount``/``umount`` that still exits non-zero (a busy filesystem on
 unmount, for instance) fails the run with a typed ``CommandError``, which
 ``main`` reports as one line; an already-unmounted ``/scratch`` simply plans
@@ -49,14 +48,19 @@ uses the *default* factory (``Host.from_inventory``): each plain ``Host``
 lazily opens an asyncssh connection, reads ``/proc/self/mountinfo`` for real,
 and runs ``mount``/``umount`` under sudo where needed.
 
-Every request carries ``when=is_redhat``, the declarative eligibility
-guard: the predicate reads only **static** inventory data --
-``host.family``, set by the ``\"family\"`` key of the inventory entry -- and
-is a stable module-level function, so the prepare and apply phases reach
-the same skip decision. The driver skips a rejected request without
-materializing it, so on hosts outside the ``"RedHat"`` family neither the
-commands nor the facts behind them run, and plan and log render the step
-as ``[skipped: when guard is_redhat]`` in its lockstep slot.
+No request carries a ``when`` guard: the state this operation manages exists
+on every Linux distribution, so the deploy runs on the ``"Alpine"``,
+``"Ubuntu"`` and ``"RedHat"`` hosts alike and no step renders as
+``[skipped: when guard ...]`` in its lockstep slot. What does differ by family
+is the escalator: ``is_alpine`` reads the static ``host.family`` and each
+request passes ``sudo=not doas, doas=doas``, because the Alpine demo host
+ships no ``sudo`` binary at all and its elevated commands have to ride the
+driver's passwordless ``doas -n``. The filesystem type is picked the same
+static way (``filesystem_for``): the RedHat demo kernels ship no ext4
+module, so those hosts mount the xfs image ``provision.py`` formatted for
+them while the Alpine and Ubuntu hosts mount ext4. Both the request here and
+the provisioning there read the same table, so no host is ever asked to
+mount a type its kernel cannot read.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
@@ -93,45 +97,50 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision import provision_mounts
+from provision import filesystem_for, provision_mounts
 
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but the escalator
+    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
+    elevated commands need the driver's passwordless ``doas -n``, while the
+    Ubuntu and RedHat hosts elevate through ``sudo``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Mount /data with the requested options, then unmount /scratch.
 
-    Branch-free, so the request sequence is identical in the prepare and
-    apply phases; whether a mount is missing (or needs an options remount)
-    is decided inside the operation against the freshly gathered ``Mounts``
-    fact, per phase.
+    The request sequence is identical in the prepare and apply phases -- the
+    only per-host choice is ``fs_type``, read from the static
+    ``host.family``; whether a mount is missing (or needs an options
+    remount) is decided inside the operation against the freshly gathered
+    ``Mounts`` fact, per phase.
     """
+    doas = is_alpine(host)
     yield op(
         server.mount,
         name="Mount data filesystem",
         path="/data",
         device="/dev/sdb1",
-        fs_type="ext4",
+        fs_type=filesystem_for(host),
         options=("rw", "noatime"),
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
     yield op(
         server.mount,
         name="Unmount scratch filesystem",
         path="/scratch",
         mounted=False,
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
 
 
@@ -142,10 +151,9 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Provision the mount points and the loop-backed /dev/sdb1 on the
-        # RedHat hosts before anything below reads or mutates mount state,
-        # so the example runs even on a host with no spare disk (see
-        # provision.py).
+        # Provision the mount points and the loop-backed /dev/sdb1 on every
+        # host before anything below reads or mutates mount state, so the
+        # example runs even on a host with no spare disk (see provision.py).
         print("\n== Provisioning mount prerequisites (provision.py) ==")
         await provision_mounts(inventory)
 

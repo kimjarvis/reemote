@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision the mount prerequisites on the RedHat demo hosts before ``server_mount.py`` runs.
+"""Provision the mount prerequisites on real hosts of every family before ``server_mount.py`` runs.
 
 This is a *usage* example, not part of the library. It is the prerequisite
 step for ``server_mount.py``: ``server.mount`` manages mounted filesystems,
@@ -14,13 +14,13 @@ mutates any mount state, and runs even on a host with no spare disk.
 Provisioning is the reemote equivalent of two shell steps::
 
     sudo mkdir -p /data /scratch
-    sudo sh -c 'truncate -s 64M /var/lib/reemote-data.img && ...losetup/mkfs.ext4... && ln -sfn /dev/loopN /dev/sdb1'
+    sudo sh -c 'truncate -s 64M /var/lib/reemote-data.img && ...losetup/mkfs... && ln -sfn /dev/loopN /dev/sdb1'
 
 The first is a real operation: ``create_mount_points`` yields one
-``files.directory`` request per mount point (``sudo=True``), driven by ``run``
-over the default ``Host.from_inventory`` factory, so the directories are
-created over the real SSH transport and are idempotent on the ``Directory``
-fact -- a host that already carries them plans no change.
+``files.directory`` request per mount point, driven by ``run`` over the
+default ``Host.from_inventory`` factory, so the directories are created over
+the real SSH transport and are idempotent on the ``Directory`` fact -- a host
+that already carries them plans no change.
 
 The second has no operation counterpart -- reemote's ``server`` module
 manages mounts, not loop devices or filesystems -- so it rides a ``Shell``
@@ -35,14 +35,21 @@ does), and the ``/dev/sdb1`` symlink is refreshed to whichever loop device
 carries the image. The whole command rides an explicit ``sh -c`` because
 sudo execs its command directly rather than through a shell. The action's
 exit status is data, so a non-zero result is raised as a ``CommandError``
-naming the host, while an unreachable host or a rejected sudo credential
+naming the host, while an unreachable host or a rejected elevation
 still raises ``HostConnectionError`` / ``PrivilegeError``.
 
-Both steps are scoped to the ``"RedHat"`` inventory family: ``provision_mounts``
-filters the inventory to that family before contacting anything, so the other
-demo hosts are never touched. ``create_mount_points`` also carries
-``when=is_redhat`` -- the same static guard the mount example uses -- so the
-deploy is safe to drive against a full inventory as well.
+Both steps run on every family, and nothing carries a ``when`` guard: a
+``[skipped: when guard ...]`` slot on one host would leave that host without
+the device ``server_mount.py`` goes on to mount. What the family does decide
+is *which* filesystem the backing image carries. The RedHat demo kernels ship
+no ext4 support at all -- ``ext4`` is absent from ``/proc/filesystems`` and
+``modprobe ext4`` is refused -- so ``MOUNT_FILESYSTEMS`` gives those hosts an
+xfs image, while the Alpine and Ubuntu hosts, whose kernels do list ext4,
+keep the ext4 one. ``filesystem_for`` reads only the static
+``host.family``, so the example requests exactly the type that was formatted
+here. The escalator is chosen the same static way: the Alpine demo host has
+no ``sudo`` binary, so its ``mkdir`` and loop setup ride the driver's
+passwordless ``doas -n`` while the other hosts elevate through ``sudo``.
 
 The module is importable (``from provision import provision_mounts``) and
 also runnable on its own to provision the hosts without running the example::
@@ -79,11 +86,24 @@ from reemote import (
 MOUNT_POINTS = ("/data", "/scratch")
 
 # The loop-backed stand-in for the spare disk the demo hosts lack: a 64M
-# image attached to a free loop device, formatted ext4, and exposed under
-# the device name the mount example requests.
+# image attached to a free loop device, formatted with the family's own
+# filesystem, and exposed under the device name the mount example requests.
 BACKING_IMAGE = "/var/lib/reemote-data.img"
 DEVICE_LINK = "/dev/sdb1"
 IMAGE_SIZE = "64M"
+
+# The filesystem per inventory family, chosen from what the running demo
+# kernel actually supports: the RedHat kernels carry no ext4 module (it is
+# absent from /proc/filesystems and modprobe ext4 is refused), so those hosts
+# get xfs, while the Alpine and Ubuntu kernels list ext4. A family missing
+# from the table falls back to DEFAULT_FILESYSTEM.
+MOUNT_FILESYSTEMS = {"Alpine": "ext4", "Ubuntu": "ext4", "RedHat": "xfs"}
+DEFAULT_FILESYSTEM = "ext4"
+
+# The formatting command for each filesystem type. Both forms are quiet and
+# force overwriting the (fresh) image, which is what mkfs needs on a loop
+# device that already carries an old signature.
+MKFS_COMMANDS = {"ext4": "mkfs.ext4 -q -F", "xfs": "mkfs.xfs -q -f"}
 
 # The idempotent loop-device setup. The image is created and formatted only
 # when absent; an existing image is re-attached without reformatting (a
@@ -91,31 +111,56 @@ IMAGE_SIZE = "64M"
 # refreshed to whichever loop device carries the image. ``losetup -j`` lists
 # the attachments of the backing file, so the second run finds the first
 # run's device instead of leaking another one.
-_LOOP_SETUP = (
-    f"if [ ! -e {BACKING_IMAGE} ]; then "
-    f"truncate -s {IMAGE_SIZE} {BACKING_IMAGE} && "
-    f'L=$(losetup -f --show {BACKING_IMAGE}) && mkfs.ext4 -q -F "$L"; fi; '
-    f"L=$(losetup -j {BACKING_IMAGE} | cut -d: -f1); "
-    f'if [ -z "$L" ]; then L=$(losetup -f --show {BACKING_IMAGE}); fi; '
-    f'ln -sfn "$L" {DEVICE_LINK}'
-)
-
-# sudo execs its command directly rather than through a shell, so the
-# compound setup rides an explicit ``sh -c`` carrier (the Script action's
-# precedent), keeping the rendering identical under any escalation.
-LOOP_COMMAND = f"sh -c {shlex.quote(_LOOP_SETUP)}"
+def _loop_setup(fs_type: str) -> str:
+    mkfs = MKFS_COMMANDS[fs_type]
+    return (
+        f"if [ ! -e {BACKING_IMAGE} ]; then "
+        f"truncate -s {IMAGE_SIZE} {BACKING_IMAGE} && "
+        f'L=$(losetup -f --show {BACKING_IMAGE}) && {mkfs} "$L"; fi; '
+        f"L=$(losetup -j {BACKING_IMAGE} | cut -d: -f1); "
+        f'if [ -z "$L" ]; then L=$(losetup -f --show {BACKING_IMAGE}); fi; '
+        f'ln -sfn "$L" {DEVICE_LINK}'
+    )
 
 
+def loop_command(family: str) -> str:
+    """The elevated setup command for one family's backing image.
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only static inventory data (``host.family``), never a mutable fact,
-    and stays a stable module-level function -- the two rules every ``when``
-    predicate follows so both deploy phases reach the same eligibility
-    decision and the determinism guard holds.
+    Reads only the static family string, so the same inventory entry always
+    produces the same command; the whole compound rides an explicit
+    ``sh -c`` carrier (the Script action's precedent), because the escalation
+    execs its command directly rather than through a shell.
     """
-    return host.family == "RedHat"
+    return f"sh -c {shlex.quote(_loop_setup(filesystem_of(family)))}"
+
+
+def filesystem_of(family: str) -> str:
+    """The backing filesystem of one inventory family."""
+    return MOUNT_FILESYSTEMS.get(family, DEFAULT_FILESYSTEM)
+
+
+def filesystem_for(host: Host) -> str:
+    """The filesystem this host's backing image carries.
+
+    Reads only the static ``host.family``, so ``server_mount.py`` and this
+    module always agree on the type -- and no request has to be skipped on
+    the host that cannot do ext4.
+    """
+    return filesystem_of(host.family)
+
+
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
+
+    Reads only static inventory data (``host.family``, set by the ``"family"``
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but the escalator
+    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
+    elevated commands need the driver's passwordless ``doas -n``, while the
+    Ubuntu and RedHat hosts elevate through ``sudo``.
+    """
+    return host.family == "Alpine"
 
 
 def create_mount_points(host: Host) -> Generator[OperationRequest]:
@@ -125,27 +170,30 @@ def create_mount_points(host: Host) -> Generator[OperationRequest]:
     point, so the sequence is identical in the prepare and apply phases.
     ``files.directory`` is idempotent on the ``Directory`` fact: a host that
     already carries the directory plans no change. Creating root-owned
-    directories writes system state, so each request is flagged ``sudo=True``
-    and the driver elevates the rendered ``mkdir -p``.
+    directories writes system state, so each request is elevated -- through
+    ``sudo`` on the Ubuntu and RedHat hosts, through ``doas`` on the Alpine
+    one, which has no ``sudo``.
     """
+    doas = is_alpine(host)
     for path in MOUNT_POINTS:
         yield op(
             files.directory,
             name=f"Ensure mount point {path}",
             path=path,
-            sudo=True,
-            when=is_redhat,
+            sudo=not doas,
+            doas=doas,
         )
 
 
 async def provision_mounts(inventory: list[dict[str, Any]]) -> None:
-    """Provision the mount points and the loop-backed device on the RedHat hosts.
+    """Provision the mount points and the loop-backed device on every host.
 
-    The prerequisite ``server_mount.py`` awaits before its own logic. Scoped
-    to the ``"RedHat"`` family: the inventory is filtered first, so no other
-    demo host is materialized or contacted. Returns nothing and prints
-    nothing -- it is a pure helper; the caller (the example's ``main`` or
-    this module's) owns the output.
+    The prerequisite ``server_mount.py`` awaits before its own logic. Every
+    inventory family is provisioned -- an unprovisioned host would be left
+    without the device the mount example goes on to request -- and each host
+    is set up with the filesystem its own kernel supports. Returns nothing
+    and prints nothing: it is a pure helper, and the caller (the example's
+    ``main`` or this module's) owns the output.
 
     Two barriers, in order:
 
@@ -154,35 +202,42 @@ async def provision_mounts(inventory: list[dict[str, Any]]) -> None:
     2. ``gather_action`` fans the ``Shell`` loop-device setup out across
        freshly built hosts and closes them when it finishes. It runs only
        after the deploy barrier, because an action cannot run inside a
-       deploy.
+       deploy. The hosts are fanned out per family, since each family needs
+       its own ``mkfs`` and its own escalator.
 
     A non-zero setup exit is raised as a ``CommandError`` naming the host
     (the action's exit status is otherwise data); an unreachable host or a
-    rejected sudo credential raises ``HostConnectionError`` /
-    ``PrivilegeError`` from either step. With no RedHat host in the
-    inventory this is a no-op.
+    rejected elevation raises ``HostConnectionError`` / ``PrivilegeError``
+    from either step.
     """
-    redhat = [entry for entry in inventory if entry.get("family") == "RedHat"]
-    if not redhat:
-        return
-
     # 1. Create the mount points. ``run`` owns and closes the hosts it
     #    materializes.
-    await run(redhat, create_mount_points)
+    await run(inventory, create_mount_points)
 
-    # 2. Provision the loop-backed device. ``gather_action`` re-connects
-    #    (the deploy closed its hosts) and closes them again when it
-    #    finishes, so build fresh ones.
-    hosts = [Host.from_inventory(entry) for entry in redhat]
-    results = await gather_action(hosts, Shell, command=LOOP_COMMAND, sudo=True)
-    for name, result in results.items():
-        if result["exit_status"] != 0:
-            raise CommandError(
-                name,
-                f"sudo {LOOP_COMMAND}",
-                result["exit_status"],
-                result["stderr"],
-            )
+    # 2. Provision the loop-backed device, family by family: the filesystem
+    #    to format and the escalator to use both come from the static family.
+    by_family: dict[str, list[dict[str, Any]]] = {}
+    for entry in inventory:
+        by_family.setdefault(str(entry.get("family", "")), []).append(entry)
+
+    for family, entries in by_family.items():
+        # ``gather_action`` re-connects (the deploy closed its hosts) and
+        # closes them again when it finishes, so build fresh ones.
+        hosts = [Host.from_inventory(entry) for entry in entries]
+        doas = family == "Alpine"
+        command = loop_command(family)
+        results = await gather_action(
+            hosts, Shell, command=command, sudo=not doas, doas=doas
+        )
+        for name, result in results.items():
+            if result["exit_status"] != 0:
+                carrier = "doas" if doas else "sudo"
+                raise CommandError(
+                    name,
+                    f"{carrier} {command}",
+                    result["exit_status"],
+                    result["stderr"],
+                )
 
 
 async def main() -> None:
@@ -201,12 +256,11 @@ async def main() -> None:
     print("== Inventory loaded from inventory.json ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    redhat = [entry["host"] for entry in inventory if entry.get("family") == "RedHat"]
-    if not redhat:
-        print("\n== No host in the RedHat family; nothing to provision ==")
-        return
-
-    print(f"\n== Provisioning mount prerequisites on: {', '.join(redhat)} ==")
+    planned = ", ".join(
+        f"{entry['host']} ({filesystem_of(str(entry.get('family', '')))})"
+        for entry in inventory
+    )
+    print(f"\n== Provisioning mount prerequisites on: {planned} ==")
     try:
         await provision_mounts(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:

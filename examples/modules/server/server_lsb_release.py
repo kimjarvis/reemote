@@ -1,10 +1,10 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``server.LsbRelease`` fact on real RedHat hosts.
+"""Example: gather the ``server.LsbRelease`` fact on real hosts of every family.
 
 This is a *usage* example, not part of the library. Like
-``examples/modules/server/server_locales.py``, it reads a single **fact**
+``examples/modules/server/server_arch.py``, it reads a single **fact**
 directly over the *real SSH transport* (asyncssh) instead of driving the
 two-phase execution model:
 
@@ -16,14 +16,18 @@ two-phase execution model:
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Guard the gather with a ``when`` predicate: ``is_redhat`` reads only
-   **static** inventory data -- ``host.family`` -- and the fact is gathered
-   on the hosts that pass it. ``gather_fact`` itself takes no ``when``
-   parameter, so the predicate filters the host list before the fan-out --
-   the direct equivalent of a driver-side skip. Hosts outside the
-   ``\"RedHat\"`` family are named on a
-   ``== Skipped (when guard is_redhat): ... ==`` line and never connected.
-4. Gather ``LsbRelease`` on the guarded hosts at once with the driver's
+3. Provision the command, then gather the fact on **every** inventory host -- no
+   ``when`` guard filters the list. ``main`` first awaits
+   ``provision_server_tools`` from the sibling ``provision_server.py``, which
+   installs the family's own owner of ``/usr/bin/lsb_release`` (``lsb-release``
+   with ``apt.packages``, EPEL's ``lsb_release`` with ``dnf.packages`` and
+   ``lsb-release-minimal`` with ``apk.packages`` on Alpine, whose base image
+   carries neither that nor a ``locale`` binary). The gather then runs on every
+   inventory entry: ``gather_fact`` takes no ``when`` parameter of its own, and
+   with every host eligible there is nothing to skip, so hosts in the
+   ``\"Alpine\"``, ``\"Ubuntu\"`` and ``\"RedHat\"`` families all answer the
+   read and no host is named on a ``== Skipped ... ==`` line.
+4. Gather ``LsbRelease`` on every inventory host at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out
    across the inventory with ``asyncio.gather`` and returns a
    host-name-keyed mapping -- then print each host's release info with
@@ -35,20 +39,14 @@ lower-cased, last-word keys (e.g. ``{"id": "Ubuntu", "description":
 "Ubuntu 18.04.3 LTS", "release": "18.04", "codename": "bionic"}``), so a
 deploy can branch on a distribution's id or release. A host where
 ``lsb_release`` is not installed exits 127, which the library raises as
-``CommandNotFoundError`` (a ``CommandError`` subclass); ``gather_fact``
-aggregates the per-host errors, so the guard below reports every host
-missing the command in one stderr message -- no traceback -- and a
-non-zero exit.
+``CommandNotFoundError`` (a ``CommandError`` subclass) -- which is why step 3
+installs the command first rather than filtering the hosts that lack it.
 
-The RedHat demo hosts do not ship ``lsb_release`` in their base repos, so the script
-first installs it: a short ``run(inventory, install)`` deploy yields ``dnf.packages``
-for the ``lsb_release`` package (provided by EPEL, which the demo hosts already enable),
-flagged ``sudo=True`` and guarded by ``when=is_redhat`` so only the RedHat hosts are
-touched. The install is idempotent -- a host that already has the binary plans no change
--- and runs before the fact is gathered, so the read never hits the missing-command
-path. To target your own machines, put a file of hosts whose package manager provides
-``lsb_release`` (or pre-install it) at ``inventory.json`` in the current working
-directory.
+The three families answer the same command with their own release data: Ubuntu
+reports its LTS codename, the CentOS Stream hosts report ``id: CentOS`` with no
+codename, and Alpine's ``lsb-release-minimal`` reports ``id: Alpine`` and
+``codename: n/a``. One request, three distributions' answers -- the
+point of gathering it on every host instead of guarding the read by family.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
@@ -65,7 +63,6 @@ Run it with::
 import asyncio
 import json
 import sys
-from collections.abc import Generator
 from pathlib import Path
 
 from reemote import (
@@ -74,46 +71,22 @@ from reemote import (
     HostConnectionError,
     InventoryError,
     LsbRelease,
-    OperationRequest,
     PrivilegeError,
-    dnf,
-    format_log,
     gather_fact,
-    op,
-    run,
     validate_inventory,
 )
 
-
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
-    """
-    return host.family == "RedHat"
-
-
-def install(host: Host) -> Generator[OperationRequest]:
-    """Install the ``lsb_release`` binary the fact shells out to.
-
-    Branch-free and identical on every host: ``dnf.packages`` is idempotent
-    (it compares against the installed-package fact), so a host that already
-    has ``lsb_release`` plans no change. ``sudo=True`` because package
-    installation writes root-owned state.
-    """
-    yield op(
-        dnf.packages,
-        name="Install lsb_release",
-        packages=("lsb_release",),
-        sudo=True,
-        when=is_redhat,
-    )
+# The shared provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_server`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_server import provision_server_tools
 
 
 async def main() -> None:
+    hosts: list[Host] = []
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -132,37 +105,25 @@ async def main() -> None:
     print("== Inventory loaded from inventory.json ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    # Install the prerequisite first: lsb_release is not in the RedHat base
-    # repos (EPEL provides it), so a short deploy puts the binary in place
-    # before the fact is gathered. Idempotent -- an already-installed host
-    # plans no change. The when guard skips the non-RedHat hosts entirely.
-    try:
-        _plans, report, _hosts = await run(inventory, install)
-        print("== Prerequisite: install lsb_release ==")
-        assert report is not None
-        print(format_log(report))
-    except (CommandError, HostConnectionError, PrivilegeError) as exc:
-        print(f"\nERROR: {exc}", file=sys.stderr)
-        raise SystemExit(1) from exc
+    # Put ``lsb_release`` on every host before the gather, so the example runs
+    # even on an image that never shipped it (see provision_server.py). Each
+    # family gets its own package through its own package manager, and the
+    # install is idempotent: the Ubuntu host already has the deb and plans
+    # nothing, so only the hosts missing the binary do real work.
+    print("\n== Provisioning server tools (provision_server.py) ==")
+    await provision_server_tools(inventory)
 
-    # Materialize every inventory entry, then guard the gather below -- a
-    # skipped host never reaches the fan-out at all. gather_fact has no
-    # ``when`` parameter, so filtering the host list with the predicate is
-    # the equivalent of a driver-side skip.
-    hosts: list[Host] = []
+    # Materialize every inventory entry: the read needs no family guard, so no
+    # host is filtered out of the fan-out below and none is skipped.
+    hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        hosts = [host for host in all_hosts if is_redhat(host)]
-        skipped = [host.name for host in all_hosts if host not in hosts]
-        if skipped:
-            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
-        # Gather the fact across the guarded hosts concurrently: gather_fact
+        # Gather the fact across every inventory host concurrently: gather_fact
         # fans LsbRelease.process out with asyncio.gather and returns a
         # host-name-keyed mapping, so both SSH round-trips overlap instead of
         # running one host at a time. process runs ``lsb_release -ca`` and
         # returns the release info with normalized keys.
         releases = await gather_fact(hosts, LsbRelease)
-    except (CommandError, HostConnectionError) as exc:
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library reports an unreachable host, a failed fact command or a
         # command that is not installed (CommandNotFoundError, a CommandError
         # subclass) as a typed error whose message already names the host.

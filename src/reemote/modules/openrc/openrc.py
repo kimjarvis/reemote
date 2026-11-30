@@ -24,7 +24,8 @@
 # Operation side: ``openrc.service`` manages a service
 # (running/restarted/reloaded/enabled/runlevel) through the
 # ``RcServiceCommand``/``RcUpdateCommand`` descriptors, reading
-# ``OpenrcStatus``/``OpenrcEnabled`` for idempotence; an arbitrary
+# ``OpenrcServices``/``OpenrcEnabled`` for idempotence (the raw state word is
+# what lets a crashed service be restarted rather than no-opped); an arbitrary
 # ``command`` option is deliberately dropped (an escape hatch for any
 # rc-service verb defeats the typed-descriptor model -- ``server.shell``
 # covers the rare custom verb). ``openrc.runlevel`` and
@@ -403,6 +404,13 @@ class OpenrcServices:
     # command order; the ``Runlevel:`` header and any non-service line
     # match no row. A runlevel with no services reads as ``{}``.
     #
+    # ``openrc.service`` reads this fact rather than ``OpenrcStatus``: the
+    # ``crashed``/``stopped`` distinction is what tells it whether
+    # ``rc-service <service> start`` would do anything at all -- OpenRC keeps
+    # the ``/run/openrc/started/<service>`` marker when a process dies, so a
+    # crashed service ``start`` no-ops (exit 0, nothing launched) and only
+    # ``restart`` converges.
+    #
     # Deliberate design choice: there is no command-existence gate -- a
     # host without rc-status
     # exits 127 and surfaces as ``CommandNotFoundError``.
@@ -738,8 +746,9 @@ async def service(
 
     # Manage an OpenRC service's runtime and boot state (the
     # ``rc-service {0} {1}`` runtime direction plus the ``enabled``
-    # boot branch). ``running`` compares the ``OpenrcStatus`` fact (only
-    # ``started`` counts as running, so a crashed service is started);
+    # boot branch). ``running`` compares the ``OpenrcServices`` fact (only
+    # ``started`` counts as running, so a crashed service is not running and
+    # is acted on -- and the raw state word says *why*);
     # ``restarted``/``reloaded`` act only on an already-running service --
     # a stopped one was just started above, or is meant to stay stopped;
     # ``enabled`` compares the ``OpenrcEnabled`` fact and yields
@@ -761,8 +770,14 @@ async def service(
     # usually the escalator on an OpenRC host (passwordless ``doas -n``
     # needs a ``permit nopass`` rule in ``/etc/doas.conf``).
     reasons: list[str] = []
-    statuses = await ctx.facts.get(OpenrcStatus, runlevel)
-    is_running = statuses.get(service, False)
+    # ``OpenrcServices`` and not ``OpenrcStatus``: the same ``rc-status``
+    # rows, but keeping the raw state word, so the ``crashed`` case below is
+    # distinguishable from a clean ``stopped`` one. ``started`` is the only
+    # running state, so the ``state == "started"`` projection here is exactly
+    # what ``OpenrcStatus`` computes.
+    states = await ctx.facts.get(OpenrcServices, runlevel)
+    state = states.get(service)
+    is_running = state == "started"
 
     if running is False:
         if is_running:
@@ -774,8 +789,22 @@ async def service(
     elif running is True:
         if not is_running:
             ctx.changed = True
-            reasons.append(f"service {service} is not running, will start")
-            yield RcServiceCommand(service=service, action="start")
+            if state == "crashed":
+                # Deliberate deviation from a bare ``start``: when a running
+                # service's process dies, OpenRC leaves its
+                # ``/run/openrc/started/<service>`` marker in place, so
+                # ``rc-status`` reads ``crashed`` and ``rc-service <service>
+                # start`` refuses to do anything ("has already been started")
+                # while still exiting 0 -- the request would silently not
+                # converge. ``restart`` is the verb that clears the stale
+                # marker and really launches the daemon (verified live on
+                # Alpine), and it is safe here precisely because nothing is
+                # running.
+                reasons.append(f"service {service} is crashed, will restart")
+                yield RcServiceCommand(service=service, action="restart")
+            else:
+                reasons.append(f"service {service} is not running, will start")
+                yield RcServiceCommand(service=service, action="start")
         else:
             reasons.append(f"service {service} is running")
 

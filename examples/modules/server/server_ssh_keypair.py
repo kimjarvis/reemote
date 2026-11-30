@@ -37,7 +37,9 @@ in the plan:
 
 Elevation is not optional here, even for the login user's own home: the
 keygen is run through ``su`` so the files land owned correctly, and only root
-may ``su`` without a password, so every request carries ``sudo=True``. The key
+may ``su`` without a password, so every request is elevated -- with ``sudo`` on
+the systemd hosts and with ``doas`` on the Alpine one, whose
+``doas -n sh -c 'su -s /bin/sh ...'`` line the log shows. The key
 type changes the default file name (``id_<type>``) and only ``rsa``/``rsa1``
 carry the ``size`` as ``-b`` -- ``ed25519`` has no length at all, which is why
 the plan below has no ``-b`` in it. Every ``op()`` argument must stay hashable
@@ -63,16 +65,14 @@ the files stay in place. Re-running it is a no-op, because the ``SshKeyPair``
 fact already reports a fingerprint for each public half -- only ``force=True``
 would regenerate a pair, and this example never asks for that.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard:
-the predicate reads only **static** inventory data -- ``host.family``, set by
-the ``\"family\"`` key of the inventory entry -- and is a stable module-level
-function, so the prepare and apply phases reach the same skip decision. The
-driver skips a rejected request without materializing it, so on hosts outside
-the ``"RedHat"`` family neither the commands nor the facts behind them run, and
-plan and log render the step as ``[skipped: when guard is_redhat]`` in its
-lockstep slot. The same guard is applied by hand to the standalone
-``gather_fact`` read at the top of ``main``, which has no ``when`` parameter of
-its own.
+No request carries a ``when`` guard: the state this operation manages exists
+on every Linux distribution, so the deploy runs on the ``"Alpine"``,
+``"Ubuntu"`` and ``"RedHat"`` hosts alike and no step renders as
+``[skipped: when guard ...]`` in its lockstep slot. What does differ by family
+is the escalator: ``is_alpine`` reads the static ``host.family`` and each
+request passes ``sudo=not doas, doas=doas``, because the Alpine demo host
+ships no ``sudo`` binary at all and its elevated commands have to ride the
+driver's passwordless ``doas -n``.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
@@ -120,15 +120,18 @@ def login_user(host: Host) -> str:
     return host.connection.get("username") or host.connection.get("user") or getpass.getuser()
 
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but the escalator
+    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
+    elevated commands need the driver's passwordless ``doas -n``, while the
+    Ubuntu and RedHat hosts elevate through ``sudo``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -139,6 +142,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     decided inside the operation against the freshly gathered facts, per
     phase.
     """
+    doas = is_alpine(host)
     user = login_user(host)
     # First request: an unprotected ed25519 pair at the default
     # ``~/.ssh/id_ed25519``, commented with who and where it belongs to. sudo
@@ -150,8 +154,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user=user,
         type="ed25519",
         comment=f"{user}@{host.name}",
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
     # Second, identical request demonstrates the per-phase fact cache: in the
     # *plan* both requests read the same pre-deployment state, so both show a
@@ -163,8 +167,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user=user,
         type="ed25519",
         comment=f"{user}@{host.name}",
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
     # Third request: the RSA variant at the default ``~/.ssh/id_rsa`` with the
     # conventional 4096 bits, commented with where it lives. Where an
@@ -179,8 +183,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         type="rsa",
         size=4096,
         comment=f"{user}@{host.name}-rsa",
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
 
 
@@ -192,17 +196,12 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Materialize every entry up front, then guard the standalone read the
-        # way the driver guards a request: gather_fact takes no ``when``, so
-        # filtering the host list is the equivalent, and a skipped host never
-        # gets connected.
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        gathered = [host for host in all_hosts if is_redhat(host)]
-        skipped = [host.name for host in all_hosts if host not in gathered]
-        if skipped:
-            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+        # Materialize every inventory entry: the read needs no family guard,
+        # so no host is filtered out of the standalone gather below and none
+        # is skipped -- ``ssh-keygen`` is on all three families.
+        gathered = [Host.from_inventory(entry) for entry in inventory]
         # The fact on its own, before anything is deployed: the driver fans
-        # SshKeyPair.process out across the guarded hosts concurrently and
+        # SshKeyPair.process out across every host concurrently and
         # returns a host-name-keyed mapping. Each read is ``ssh-keygen -lf`` on
         # the conventional ``~/.ssh/id_rsa.pub``, retried elevated when the
         # login user cannot read the file -- None means there is no pair.

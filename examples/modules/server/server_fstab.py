@@ -30,11 +30,11 @@ The write is a spool-and-install pair: the transformed text rides an
 unprivileged scp to a ``/tmp`` spool whose name is derived from the
 managed path, then an ``sh -c 'mkdir -p ... && cp ... && chmod 0644 ... && rm -rf ...'``
 install overlays the fstab file and removes the spool directory. The scp
-half stays unprivileged even under ``sudo=True`` -- transfers never
+half stays unprivileged even under an elevated request -- transfers never
 elevate -- so the log shows two privilege levels in one request: a
 ``$ scp <fstab file> -> ...`` line followed by a ``$ sudo sh -c '...'``
-line. ``/etc/fstab`` is root-owned, so both requests here carry
-``sudo=True``.
+line (``$ doas -n sh -c '...'`` on the Alpine host). ``/etc/fstab`` is
+root-owned, so both requests here are elevated with the family's own tool.
 
 ``options`` is a tuple (a comma-separated string works too): every
 ``op()`` argument must stay hashable for ``compose(dedupe=True)``, so a
@@ -61,14 +61,14 @@ Note that this script mutates the target hosts' ``/etc/fstab`` for real:
 the entry stays in place. Re-running it is a no-op, because the
 ``Fstab`` fact already reports the requested entry.
 
-Every request carries ``when=is_redhat``, the declarative eligibility
-guard: the predicate reads only **static** inventory data --
-``host.family``, set by the ``\"family\"`` key of the inventory entry -- and
-is a stable module-level function, so the prepare and apply phases reach
-the same skip decision. The driver skips a rejected request without
-materializing it, so on hosts outside the ``"RedHat"`` family neither the
-commands nor the facts behind them run, and plan and log render the step
-as ``[skipped: when guard is_redhat]`` in its lockstep slot.
+No request carries a ``when`` guard: the state this operation manages exists
+on every Linux distribution, so the deploy runs on the ``"Alpine"``,
+``"Ubuntu"`` and ``"RedHat"`` hosts alike and no step renders as
+``[skipped: when guard ...]`` in its lockstep slot. What does differ by family
+is the escalator: ``is_alpine`` reads the static ``host.family`` and each
+request passes ``sudo=not doas, doas=doas``, because the Alpine demo host
+ships no ``sudo`` binary at all and its elevated commands have to ride the
+driver's passwordless ``doas -n``.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
@@ -117,16 +117,18 @@ SWAP_KWARGS = {
 }
 
 
-
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but the escalator
+    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
+    elevated commands need the driver's passwordless ``doas -n``, while the
+    Ubuntu and RedHat hosts elevate through ``sudo``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -136,15 +138,17 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     apply phases; whether the entry already matches is decided inside the
     operation against the freshly gathered facts, per phase.
     """
+    doas = is_alpine(host)
     # First request: append or rewrite the entry keyed by SWAP_DEVICE (the
     # ``none`` mountpoint means the device keys it, Ansible's name: none
-    # rule). /etc/fstab is root-owned, so sudo=True -- the scp spool half
+    # rule). /etc/fstab is root-owned, so the request is elevated with the
+    # family's own tool -- the scp spool half
     # stays unprivileged regardless, only the install shell elevates.
     yield op(
         server.fstab,
         name="Persist the swap file in /etc/fstab",
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
         **SWAP_KWARGS,
     )
     # Second, identical request demonstrates the per-phase fact cache: in the
@@ -154,8 +158,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     yield op(
         server.fstab,
         name="Ensure the same entry again (idempotence check)",
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
         **SWAP_KWARGS,
     )
 

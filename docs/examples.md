@@ -95,12 +95,17 @@ sub-directory. Pick a page from the navigation, or start from this table:
     examples on `is_ubuntu_or_redhat` (their provisioning helper puts `npm` on
     the PATH of each of those three hosts — the `nodejs` deb through
     `apt.packages` on Ubuntu, the `nodejs`/`npm` RPM pair through `dnf.packages`
-    on `web1` and `web2` — and knows no Alpine entry, so the `alpine` host is
-    skipped), the
+    on `web1` and `web2` — and knows no Alpine entry,
+    so the `alpine` host is skipped), the
     [`mysql` examples](examples/modules/mysql.md) on `is_mysql_host` (Ubuntu and
     RedHat: their provisioning helper installs the `mysql-server` RPM and brings
     the `mysqld` unit up on `web1` and `web2`, while the demo `ubuntu` host
     already runs MySQL 8.4 as a snap, so the `alpine` host is skipped), the
+    [`lxd` examples](examples/modules/lxd.md) on `is_supported` (Ubuntu and
+    RedHat: their provisioning helper installs the same `lxd` snap on both —
+    Enterprise Linux carries no `lxd` RPM, so the RedHat hosts get `snapd` from
+    EPEL and the snap's `/usr/sbin` wrappers first — runs `lxd init --auto` and
+    adds the login user to the `lxd` group, so the `alpine` host is skipped), the
     `gem` examples carry no family guard at
     all (their provisioning helper installs the family's own RubyGems package
     on every host, so the deploy and the gather run on all three families),
@@ -133,9 +138,15 @@ sub-directory. Pick a page from the navigation, or start from this table:
     permitting only that escalator; the module deliberately
     drops pyinfra's `requires_command` gating, so a host without uv exits 127
     and raises `CommandNotFoundError` rather than answering an empty listing),
-    and the `server_op_locale.py` example on the
-    [server page](examples/modules/server.md) guards on `is_ubuntu`
-    because `/etc/locale.gen` + `locale-gen` are Debian-family only. The
+    and the `server` examples on the
+    [server page](examples/modules/server.md) carry no family guard at all
+    (their shared `provision_server.py` installs whatever each script reads or
+    manages — the family's own owner of `lsb_release`, its French locale data
+    and its `curl`, and the web server itself: `httpd` on RedHat, `nginx` on
+    Ubuntu and Alpine — while every script picks its escalator, init system and
+    distro-spelled names (package, kernel module, daemon and unit, filesystem
+    type, locale, login shell) from the static `host.family`, so all four hosts
+    are contacted by every script and no slot logs a skipped line). The
     [`composition` demonstrations](examples/demonstrations/composition.md)
     (whose `is_redhat` guard keeps the `dnf` work on the RedHat hosts), the
     [`privilege` demonstrations](examples/demonstrations/privilege.md)

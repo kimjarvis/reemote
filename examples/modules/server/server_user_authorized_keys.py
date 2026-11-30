@@ -65,15 +65,14 @@ Note that this script mutates the target user's ``~/.ssh/authorized_keys``
 for real: the appended keys stay in place. Re-running it is a no-op, because
 the ``AuthorizedKeys`` fact already reports them.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+No request carries a ``when`` guard: the state this operation manages exists
+on every Linux distribution, so the deploy runs on the ``"Alpine"``,
+``"Ubuntu"`` and ``"RedHat"`` hosts alike and no step renders as
+``[skipped: when guard ...]`` in its lockstep slot. What does differ by family
+is the escalator: ``is_alpine`` reads the static ``host.family`` and each
+request passes ``sudo=not doas, doas=doas``, because the Alpine demo host
+ships no ``sudo`` binary at all and its elevated commands have to ride the
+driver's passwordless ``doas -n``.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
@@ -113,16 +112,18 @@ DESKTOP_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoDesktopKeyMaterial00 des
 LAPTOP_KEY = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIDemoLaptopKeyMaterial0000 laptop@cafe"
 
 
-
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but the escalator
+    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
+    elevated commands need the driver's passwordless ``doas -n``, while the
+    Ubuntu and RedHat hosts elevate through ``sudo``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -153,7 +154,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Authorise the desktop and laptop keys",
         user=user,
         public_keys=(DESKTOP_KEY, LAPTOP_KEY),
-        when=is_redhat,
     )
     # Second, identical request demonstrates the per-phase fact cache: in the
     # *plan* both requests read the same pre-deployment state, so both show a
@@ -164,7 +164,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Re-authorise the same keys (idempotence check)",
         user=user,
         public_keys=(DESKTOP_KEY, LAPTOP_KEY),
-        when=is_redhat,
     )
 
 

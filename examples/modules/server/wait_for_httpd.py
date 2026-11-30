@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: start httpd on real RedHat hosts, then wait until systemd reports it active.
+"""Example: start the web server on real hosts of every family, then wait until the init system reports it running.
 
 This is a *usage* example, not part of the library. It shows reemote's
 second kind of **non-shell** operation: ``server.wait_service`` does not run
@@ -11,47 +11,71 @@ connection every ``interval`` seconds until the ``is_active`` predicate holds
 or ``timeout`` expires (raising ``WaitTimeoutError`` and aborting the run).
 
 The deploy is the two-step shape from the baseline's ``systemd.service`` +
-``server.wait`` idiom. ``server.service`` is the idempotent half: it reads the
-unit's ``ActiveState`` and ``UnitFileState`` and yields ``systemctl start`` /
-``systemctl enable`` only when the unit differs from the request (so the
-second run plans no change). It needs root, hence ``sudo=True``.
-``server.wait_service`` is the non-idempotent half: like the baseline's
-``server.wait`` it reads no facts and is always planned as a change --
-whether the unit is *already* active is discovered at apply time by the
-driver's poll loop, never at plan time. Deciding at plan time would read
-pre-deployment state in the prepare phase and post-start state in the apply
-phase, and branching on that would trip the determinism guard. The wait
-itself is unprivileged (``systemctl show`` works as the login user), so it
-carries no ``sudo`` flag.
+``server.wait`` idiom. The service half is idempotent: it reads the unit's
+state and yields ``systemctl start``/``enable`` (or, on Alpine,
+``rc-service start``/``rc-update add``) only where the unit differs from the
+request, so the second run plans no change. It needs root, hence the escalation
+flag. The wait half is the non-idempotent one: like the baseline's
+``server.wait`` it reads no facts and is always planned as a change -- whether
+the service is *already* up is discovered at apply time by the driver's poll
+loop, never at plan time. Deciding at plan time would read pre-deployment state
+in the prepare phase and post-start state in the apply phase, and branching on
+that would trip the determinism guard. The wait itself is unprivileged (both
+``systemctl show`` and ``rc-status`` work as the login user), so it carries no
+escalation flag.
+
+**Two init systems, one descriptor.** ``server.wait_service`` is systemd's: it
+polls ``SystemdServiceState``, and on the OpenRC host there is no such fact to
+read -- that host has no ``systemctl`` at all. Rather than guard the Alpine host
+away, the example asks the same question with the same public parts, in an
+operation of its own: ``wait_openrc_service`` below yields the very
+``WaitForFactCommand`` every wait in the module is built from, over the
+``OpenrcStatus`` fact (``rc-status default``, one ``name [ state ]`` row per
+service) and a ``ServiceStarted`` predicate. The descriptor is generic -- fact
+class, arguments, predicate, bounds -- and the driver polls anything of that
+shape, so the OpenRC host gets a real readiness wait rather than a skip. It is
+the extension point ``server.wait``, ``server.wait_service`` and
+``server.wait_url`` are themselves built on.
+
+Like every predicate the module ships, ``ServiceStarted`` is a frozen dataclass
+rather than a lambda: the deploy body runs twice, the predicate ends up inside
+the yielded descriptor, and a frozen dataclass compares by value where a freshly
+built function object would not. ``op()`` requests must stay hashable for the
+same reason.
+
+**Provisioning.** ``provision_web_server`` from ``provision_server.py`` runs
+first and puts the family's daemon on the box (``httpd`` on the RedHat hosts,
+one of which has no web server installed at all, ``nginx`` on the Ubuntu and
+Alpine ones, whose apk carries the ``/etc/init.d`` script). ``daemon_reload``
+rides the systemd request so a unit installed moments earlier is visible to the
+manager; the gate reads ``SystemdNeedDaemonReload``, so a converged host plans
+no reload.
 
 Every failure mode of the run -- an unreachable host, a rejected elevation, a
-``systemctl`` that exits non-zero, or a wait that times out -- reaches ``main``
-as a typed error whose message already names the host, so ``main`` catches them
-and prints one line each instead of a traceback.
+``systemctl``/``rc-service`` that exits non-zero, or a wait that times out --
+reaches ``main`` as a typed error whose message already names the host, so
+``main`` catches them and prints one line each instead of a traceback.
 
 Because the apply phase runs each step on every host concurrently and joins
-before the next one, both hosts have *finished* ``systemctl start`` before
-either begins polling, and the two poll loops then run in parallel; a slow
-host only delays the step barrier, not the other host's polling.
-
-The example assumes ``httpd`` is installed on the hosts (the dnf base example
-``examples/modules/dnf/dnf_packages.py`` installs it).
+before the next one, all four hosts have *finished* their start command before
+any of them begins polling, and the poll loops then run in parallel; a slow
+host only delays the step barrier, not the other hosts' polling.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 via ``run``'s ``host_factory`` and never touches the network -- this example
 uses the *default* factory (``Host.from_inventory``): each plain ``Host``
-lazily opens an asyncssh connection, reads the unit state for real, runs
-``systemctl`` under sudo, and polls until httpd is active.
+lazily opens an asyncssh connection, reads the service state for real, runs
+``systemctl`` under ``sudo`` (``rc-service`` under ``doas`` on Alpine), and
+polls until the service reports itself up.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+No request carries a ``when`` guard, so no step renders as ``[skipped: when
+guard ...]`` in its lockstep slot: every Linux service has a state to wait for,
+and the ``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"`` hosts all get both the start
+and the wait. What differs by family is the tool behind each -- ``httpd`` versus
+``nginx``, ``systemd.service`` versus ``openrc.service``,
+``server.wait_service`` versus ``wait_openrc_service`` -- and the escalator,
+since the Alpine demo host ships no ``sudo``. All of it reads the static
+``host.family``, never a mutable fact, so both deploy phases decide alike.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
@@ -64,61 +88,162 @@ Run it with::
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import AsyncGenerator, Generator
+from dataclasses import dataclass
 from pathlib import Path
 
 from reemote import (
+    Command,
     CommandError,
     Host,
     HostConnectionError,
     InventoryError,
+    OpContext,
+    OpenrcStatus,
     OperationRequest,
     PrivilegeError,
+    WaitForFactCommand,
     WaitTimeoutError,
     format_log,
     format_plan,
     op,
+    openrc,
     run,
     server,
+    systemd,
     validate_inventory,
 )
 
+# The shared provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_server`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_server import provision_web_server
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+# The runlevel ``openrc.service`` manages and ``OpenrcStatus`` reads: OpenRC's
+# own default, the one Alpine's ``rc-update add`` writes to.
+OPENRC_RUNLEVEL = "default"
+
+
+def is_alpine(host: Host) -> bool:
+    """Whether the host runs OpenRC (and escalates with ``doas``).
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but which tool answers
+    each of the two questions: the Alpine demo host has no ``systemctl``, so its
+    service is started by ``openrc.service`` and waited for through
+    ``OpenrcStatus``, and it has no ``sudo``, so the start rides the driver's
+    passwordless ``doas -n``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
+
+
+def web_server_unit(host: Host) -> str:
+    """The web server this family installs and runs (static data only).
+
+    ``httpd`` on the RHEL-family hosts, ``nginx`` on the Ubuntu and Alpine
+    ones -- the units ``provision_web_server`` puts on the box.
+    """
+    return "httpd" if host.family == "RedHat" else "nginx"
+
+
+@dataclass(frozen=True)
+class ServiceStarted:
+    """The OpenRC readiness predicate: one named service reports ``started``.
+
+    The ``OpenrcStatus`` fact answers ``{service: running}`` for a whole
+    runlevel, so the predicate has to know *which* service the wait is about --
+    a field, where ``server.is_active`` needs none. Frozen, therefore hashable
+    and value-equal: the deploy body is invoked once per phase and the
+    descriptor is compared by value in the plan, which a lambda would not
+    survive.
+    """
+
+    service: str
+
+    def __call__(self, states: dict[str, bool]) -> bool:
+        # Only ``started`` projects to True in the fact, so a service that is
+        # missing from the runlevel (False) and one that crashed (False) both
+        # keep the waiting going until the timeout says otherwise.
+        return states.get(self.service, False)
+
+
+async def wait_openrc_service(
+    ctx: OpContext,
+    service: str,
+    timeout: float = 60.0,
+    interval: float = 2.0,
+    runlevel: str = OPENRC_RUNLEVEL,
+    **kwargs,
+) -> AsyncGenerator[Command]:
+    """Wait for an OpenRC service to report ``started`` (example-local wait).
+
+    The same construction ``server.wait_service`` performs for a systemd unit,
+    aimed at the OpenRC fact instead: ``WaitForFactCommand`` carries the fact
+    class, its arguments, the predicate and the bounds, and the driver polls it
+    -- bypassing the per-step fact cache, which would pin the first answer --
+    until the predicate holds or ``timeout`` expires. Like every wait this reads
+    no facts of its own and always reports a change, so the request is identical
+    in both phases. ``**kwargs`` absorbs any further global arguments.
+    """
+    ctx.changed = True
+    ctx.reason = f"wait for {service} to be started in the {runlevel} runlevel"
+    yield WaitForFactCommand(
+        fact_cls=OpenrcStatus,
+        args=(runlevel,),
+        predicate=ServiceStarted(service=service),
+        timeout=timeout,
+        interval=interval,
+    )
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Start and enable httpd, then wait for systemd to report it active.
+    """Start and enable the web server, then wait for the init system to agree.
 
-    Branch-free, so the request sequence is identical in the prepare and
-    apply phases. Only the service operation is elevated; the wait polls as
-    the login user.
+    Two requests on every host, with the same names, so each host's sequence is
+    identical in the prepare and apply phases; which tool answers, the unit name
+    and the escalator all come from the static ``host.family``. Only the service
+    request is elevated; the wait polls as the login user.
     """
-    yield op(
-        server.service,
-        name="Start httpd",
-        service="httpd",
-        running=True,
-        enabled=True,
-        sudo=True,
-        when=is_redhat,
-    )
-    yield op(
-        server.wait_service,
-        name="Wait for httpd to become active",
-        service="httpd",
-        timeout=60.0,
-        interval=2.0,
-        when=is_redhat,
-    )
+    doas = is_alpine(host)
+    unit = web_server_unit(host)
+    if doas:
+        yield op(
+            openrc.service,
+            name="Start the web server",
+            service=unit,
+            running=True,
+            enabled=True,
+            doas=True,
+        )
+        yield op(
+            wait_openrc_service,
+            name="Wait for the web server to be started",
+            service=unit,
+            timeout=60.0,
+            interval=2.0,
+        )
+    else:
+        yield op(
+            systemd.service,
+            name="Start the web server",
+            service=unit,
+            running=True,
+            enabled=True,
+            daemon_reload=True,
+            sudo=True,
+        )
+        yield op(
+            server.wait_service,
+            name="Wait for the web server to be started",
+            service=unit,
+            timeout=60.0,
+            interval=2.0,
+        )
 
 
 async def main() -> None:
@@ -128,6 +253,11 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
+        # Install the family's web server first, so the service request below
+        # has a unit to manage on a host that shipped without one.
+        print("\n== Provisioning the web server (provision_server.py) ==")
+        await provision_web_server(inventory)
+
         # --dry: prepare phase only. The unit state is still gathered over SSH
         # (read-only) so the plan reflects each host's real pre-deployment state;
         # nothing is started and nothing is polled -- the wait is simply planned.
@@ -136,8 +266,9 @@ async def main() -> None:
         print(format_plan(plans))
 
         # Real run: prepare, then apply in lockstep across hosts. Step 1 starts
-        # httpd where needed; step 2 polls each host until it is active (or
-        # raises WaitTimeoutError after 60s).
+        # and enables the service where needed; step 2 polls each host's init
+        # system until it reports the service up (or raises WaitTimeoutError
+        # after 60s).
         plans, report, _hosts = await run(inventory, deploy)
         print("\n== Run log (apply phase) ==")
         assert report is not None
@@ -161,20 +292,23 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except PrivilegeError as exc:
-        # The host was reached but rejected the ``sudo=True`` elevation -- a
-        # wrong ``sudo_password``, or a run-as user the login user may not
-        # become. One line naming the host; the detail stays on ``__cause__``.
+        # The host was reached but rejected the elevation -- a wrong
+        # ``sudo_password``, a run-as user the login user may not become, or no
+        # ``doas`` rule at all. One line naming the host; the detail stays on
+        # ``__cause__``.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except CommandError as exc:
-        # A ``systemctl`` invocation exited non-zero (an unknown or masked
-        # unit, for instance). The typed message already names the host, the
-        # credential-free command and its stderr, so print just that.
+        # A ``systemctl``/``rc-service`` invocation exited non-zero (an unknown
+        # or masked unit, for instance) or the package install failed. The typed
+        # message already names the host, the credential-free command and its
+        # stderr, so print just that.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except WaitTimeoutError as exc:
-        # httpd never became active within the timeout. The message carries
-        # the host, the wait descriptor and the last polled state, which is
+        # The service never reported itself up within the timeout. The message
+        # carries the host, the wait descriptor and the last polled record --
+        # the state that never turned ``active``/``started`` -- which is
         # everything worth printing -- no traceback.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc

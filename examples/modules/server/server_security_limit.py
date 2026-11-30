@@ -5,9 +5,9 @@
 
 This is a *usage* example, not part of the library. It shows reemote's
 ``server.security_limit`` operation, baseline ``server.security_limit``
-parity for ``/etc/security/limits.conf``: the deploy ensures every guarded
-host carries ``* soft nofile 1024``, under ``sudo`` because the limits file
-is root-owned and ``pam_limits`` reads it as every user.
+parity for ``/etc/security/limits.conf``: the deploy ensures every host
+in the inventory carries ``* soft nofile 1024``, elevated because the
+limits file is root-owned and ``pam_limits`` reads it as every user.
 
 ``server.security_limit`` is a **spool-and-install** operation, and it
 replaces the earlier ``files.edit`` + demo-side ``limits_install`` example
@@ -44,16 +44,16 @@ Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 via ``run``'s ``host_factory`` and never touches the network -- this example
 uses the *default* factory (``Host.from_inventory``): each plain ``Host``
 lazily opens an asyncssh connection, reads ``/etc/security/limits.conf`` for
-real, and installs the limit under sudo where needed.
+real, and installs the limit with the family's own escalator where needed.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard:
-the predicate reads only **static** inventory data -- ``host.family``, set by
-the ``\"family\"`` key of the inventory entry -- and is a stable module-level
-function, so the prepare and apply phases reach the same skip decision. The
-driver skips a rejected request without materializing it, so on hosts outside
-the ``"RedHat"`` family neither the commands nor the facts behind them run, and
-plan and log render the step as ``[skipped: when guard is_redhat]`` in its
-lockstep slot.
+No request carries a ``when`` guard: the state this operation manages exists
+on every Linux distribution, so the deploy runs on the ``"Alpine"``,
+``"Ubuntu"`` and ``"RedHat"`` hosts alike and no step renders as
+``[skipped: when guard ...]`` in its lockstep slot. What does differ by family
+is the escalator: ``is_alpine`` reads the static ``host.family`` and each
+request passes ``sudo=not doas, doas=doas``, because the Alpine demo host
+ships no ``sudo`` binary at all and its elevated commands have to ride the
+driver's passwordless ``doas -n``.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
@@ -92,25 +92,29 @@ LIMIT_TYPE = "soft"
 ITEM = "nofile"
 VALUE = 1024
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but the escalator
+    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
+    elevated commands need the driver's passwordless ``doas -n``, while the
+    Ubuntu and RedHat hosts elevate through ``sudo``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Ensure every guarded host carries the nofile limit, under sudo.
+    """Ensure every host carries the nofile limit, elevated.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases; whether the limit line is already present -- and whether
     its value is current -- is decided inside the operation against the
     freshly gathered content fact, per phase.
     """
+    doas = is_alpine(host)
     yield op(
         server.security_limit,
         name="Set nofile limit for all users",
@@ -118,8 +122,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         limit_type=LIMIT_TYPE,
         item=ITEM,
         value=VALUE,
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
 
 

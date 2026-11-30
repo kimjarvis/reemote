@@ -3220,6 +3220,7 @@ class Processes:
 
     ```bash
     LANG=C ps -eo pid,user,stat,%cpu,%mem,comm,args --no-headers
+    LANG=C ps -A -o pid,user,vsz,stat,args
     ```
 
     **Returns:**
@@ -3241,7 +3242,7 @@ class Processes:
     # Mirrors the baseline's ``server.Processes`` on Linux: the shell is chosen
     # from a BusyBox probe -- a full Linux lists
     # ``ps -eo pid,user,stat,%cpu,%mem,comm,args --no-headers``, BusyBox
-    # (Alpine) the limited ``ps -o pid,user,vsz,stat,args`` columns. Each PID
+    # (Alpine) the limited ``ps -A -o pid,user,vsz,stat,args`` columns. Each PID
     # maps to a ``{user, state, cpu_percent, mem_percent, command, args}`` dict,
     # for example::
     #
@@ -3271,7 +3272,17 @@ class Processes:
 
     #: Shell listing every process on BusyBox (Alpine): only pid, user,
     #: vsz, stat and args are reliable columns.
-    COMMAND_BUSYBOX = "LANG=C ps -o pid,user,vsz,stat,args"
+    #:
+    #: Deliberate deviation from the baseline's ``ps -o pid,user,vsz,stat,args``:
+    #: ``-A`` is required for the listing to be a listing at all. Both BusyBox
+    #: ``ps`` and procps ``ps`` default to the *session's* processes when no
+    #: selection flag is given, so without it this branch returns the ssh shell
+    #: and its own ``ps`` (two rows on a machine with eighty-nine) and every
+    #: daemon reads as absent -- and the branch is taken wherever a ``busybox``
+    #: binary exists, which includes an Ubuntu host whose ``busybox-static``
+    #: ships one next to procps. ``-A`` means "all processes" on both
+    #: spellings and is accepted by each, so the fix costs nothing at parity.
+    COMMAND_BUSYBOX = "LANG=C ps -A -o pid,user,vsz,stat,args"
 
     @classmethod
     def command(cls, busybox: bool = False, pid: int | None = None) -> str:
@@ -3279,8 +3290,8 @@ class Processes:
 
         A ``pid`` switches to ``ps -p`` (BusyBox has no ``-p``, so ``awk``
         keeps the header and the one PID row); otherwise BusyBox takes the
-        limited-column listing and every other Linux the full one, exactly
-        like the baseline.
+        limited-column listing with ``-A`` and every other Linux the full one,
+        the baseline's command bar that flag.
         """
         _check_pid(pid)
         if busybox:
@@ -3289,7 +3300,10 @@ class Processes:
             fields = "pid,user,stat,%cpu,%mem,comm,args"
         if pid is not None:
             if busybox:
-                return f"LANG=C ps -o {fields} | awk {shlex.quote(f'NR==1 || $1=={pid}')}"
+                return (
+                    f"LANG=C ps -A -o {fields} "
+                    f"| awk {shlex.quote(f'NR==1 || $1=={pid}')}"
+                )
             return f"LANG=C ps -p {shlex.quote(str(pid))} -o {fields}"
         if busybox:
             return cls.COMMAND_BUSYBOX

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: create, adjust and remove a user account on real RedHat hosts.
+"""Example: create, adjust and remove a user account on real hosts of every family.
 
 This is a *usage* example, not part of the library. It shows reemote's
 ``server.user`` operation, baseline ``server.user`` parity for user
@@ -10,7 +10,7 @@ shell and a GECOS comment, puts it in the ``apps`` group, then *appends*
 the ``staff`` group to it, normalizes an ``audit`` account to *no*
 secondary groups and *no* GECOS comment (the explicit empty values
 ``groups=()``/``comment=""``), and finally removes a ``legacy`` account that
-is no longer wanted -- all under ``sudo``, because ``useradd``,
+is no longer wanted -- all elevated, because ``useradd``,
 ``usermod``, ``userdel`` and the home-directory ``mkdir``/``chown`` pair
 all need root.
 
@@ -75,15 +75,24 @@ secondary groups and no GECOS comment -- while ``legacy`` is removed -- with its
 directory and mail spool, since the removal asks ``remove_home=True`` --
 wherever it existed. Re-running it is a no-op.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+No request carries a ``when`` guard: the state this operation manages exists
+on every Linux distribution, so the deploy runs on the ``"Alpine"``,
+``"Ubuntu"`` and ``"RedHat"`` hosts alike and no step renders as
+``[skipped: when guard ...]`` in its lockstep slot. What does differ by family
+is the escalator: ``is_alpine`` reads the static ``host.family`` and each
+request passes ``sudo=not doas, doas=doas``, because the Alpine demo host
+ships no ``sudo`` binary at all and its elevated commands have to ride the
+driver's passwordless ``doas -n``. The login shell is picked the same way
+(``login_shell``): the busybox Alpine host has ``/bin/ash`` and no
+``/bin/bash``, and ``useradd -s`` would reject a missing shell -- which is
+also why the account commands are pinned to a backend (``busybox_accounts``)
+instead of probed: the Ubuntu demo host ships a ``busybox`` binary next to
+the real shadow-suite tools, and the applet spellings would not work there.
+
+One BusyBox limit stays visible in this deploy: ``deluser`` has no ``-f``, so
+the forced ``legacy`` removal would raise ``OperationError`` on a BusyBox host
+that actually carries the account. No demo host does, so the step plans no
+change there.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
@@ -116,25 +125,59 @@ from reemote import (
 )
 
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but the escalator
+    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
+    elevated commands need the driver's passwordless ``doas -n``, while the
+    Ubuntu and RedHat hosts elevate through ``sudo``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
+
+
+def login_shell(host: Host) -> str:
+    """The login shell to give the accounts on this host.
+
+    Reads only the static ``host.family``: the Alpine demo host is a busybox
+    system that ships ``/bin/ash`` and no ``/bin/bash``, while the Ubuntu and
+    RedHat hosts both have bash. This is an argument choice, not a ``when``
+    guard -- every host still gets the same account requests, and a shell the
+    host does not have would make ``useradd``/``usermod`` fail.
+    """
+    return "/bin/ash" if host.family == "Alpine" else "/bin/bash"
+
+
+def busybox_accounts(host: Host) -> bool:
+    """Whether this host's account tools are the BusyBox applets.
+
+    Reads only the static ``host.family``: the Alpine host manages accounts
+    through ``adduser``/``deluser``/``addgroup``, while the Ubuntu and RedHat
+    hosts use the shadow suite (``useradd``/``usermod``/``userdel``). Passing
+    it as the operations' ``busybox=`` argument pins that backend rather than
+    leaving it to the automatic probe, which only looks for a ``busybox``
+    binary -- a binary the Ubuntu demo host has installed without using it
+    for account management. It selects command spelling, not eligibility: no
+    request is skipped on any host.
+    """
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Create the deploy account, append a group, normalize audit, remove legacy.
 
     Branch-free, so the request sequence is identical in the prepare and
-    apply phases; whether each account already exists -- and which of its
-    fields differ -- is decided inside the operation against the freshly
+    apply phases -- the per-host choices (escalator, login shell and
+    ``busybox=`` backend) all read the static ``host.family``; whether each
+    account already exists -- and which of its fields differ -- is decided
+    inside the operation against the freshly
     gathered ``Users`` fact, per phase.
     """
+    doas = is_alpine(host)
+    busybox = busybox_accounts(host)
     # Prerequisites first: the lockstep barrier finishes both group steps
     # before any host touches an account, so ``-G apps`` and the appended
     # ``-G staff`` always name groups that exist.
@@ -142,15 +185,17 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         server.group,
         name="Create the apps group",
         group="apps",
-        sudo=True,
-        when=is_redhat,
+        busybox=busybox,
+        sudo=not doas,
+        doas=doas,
     )
     yield op(
         server.group,
         name="Create the staff group",
         group="staff",
-        sudo=True,
-        when=is_redhat,
+        busybox=busybox,
+        sudo=not doas,
+        doas=doas,
     )
     # An absent account: ``useradd`` plus, through ``ensure_home``, the
     # ``mkdir -p``/``chown`` pair for ``/home/deploy``. A present one gets
@@ -159,11 +204,12 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         server.user,
         name="Create the deploy account",
         user="deploy",
-        shell="/bin/bash",
+        shell=login_shell(host),
         comment="Deployment service account",
         groups=("apps",),
-        sudo=True,
-        when=is_redhat,
+        busybox=busybox,
+        sudo=not doas,
+        doas=doas,
     )
     # ``append=True`` adds memberships without removing any: in the apply
     # phase the account already has ``apps``, so only ``staff`` rides the
@@ -174,8 +220,9 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user="deploy",
         groups=("staff",),
         append=True,
-        sudo=True,
-        when=is_redhat,
+        busybox=busybox,
+        sudo=not doas,
+        doas=doas,
     )
     # Explicit empty values are declarable states, not "leave alone" (that
     # is None, the default): groups=() reconciles the audit account to no
@@ -189,8 +236,9 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user="audit",
         groups=(),
         comment="",
-        sudo=True,
-        when=is_redhat,
+        busybox=busybox,
+        sudo=not doas,
+        doas=doas,
     )
     # The mirror image: ``userdel`` only where the account exists. ``force``
     # (``userdel -f``) refuses a removal that a logged-in session would block,
@@ -204,8 +252,9 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         present=False,
         remove_home=True,
         force=True,
-        sudo=True,
-        when=is_redhat,
+        busybox=busybox,
+        sudo=not doas,
+        doas=doas,
     )
 
 
