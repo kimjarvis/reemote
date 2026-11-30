@@ -8945,12 +8945,13 @@ class SimulatedHost(Host):
 
         The ``present=False`` direction of ``npm.packages``. Each token's
         bare name pops its entry from the addressed scope's store, so
-        ``NpmPackages`` no longer reports it: npm's uninstall drops the
-        dependency whatever version selector rode with it, and the operation
-        only yields tokens whose version the fact matched. An absent name, or
-        a scope the simulation holds no tree for, is tolerated (the real
-        command would exit non-zero, but the operation's fact check never
-        yields that removal).
+        ``NpmPackages`` no longer reports it: the operation emits bare names,
+        because npm's own uninstall removes nothing for a ``<pkg>@<version>``
+        argument, but every token is split the same way, so a hand-built
+        command carrying a version selector still drops the whole package.
+        An absent name, or a scope the simulation holds no tree for, is
+        tolerated (the real command would exit non-zero, but the operation's
+        fact check never yields that removal).
         """
         store = self.npm_packages.get(_environment_key(directory, prefix))
         if store is None:

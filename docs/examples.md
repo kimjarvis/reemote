@@ -86,8 +86,11 @@ sub-directory. Pick a page from the navigation, or start from this table:
     provisioning helper installs the family's own `ensurepip` wheel package —
     `python3-venv`, `python3-pip-wheel` or `python3` — and creates the example
     venv on every host, so the deploy runs on all three families), the `npm`
-    examples likewise on `is_ubuntu` (their provisioning helper installs
-    Node.js and npm there first), the
+    examples on `is_ubuntu_or_redhat` (their provisioning helper puts `npm` on
+    the PATH of each of those three hosts — the `nodejs` deb through
+    `apt.packages` on Ubuntu, the `nodejs`/`npm` RPM pair through `dnf.packages`
+    on `web1` and `web2` — and knows no Alpine entry, so the `alpine` host is
+    skipped), the
     [`mysql` examples](examples/modules/mysql.md) on `is_mysql_host` (Ubuntu and
     RedHat: their provisioning helper installs the `mysql-server` RPM and brings
     the `mysqld` unit up on `web1` and `web2`, while the demo `ubuntu` host

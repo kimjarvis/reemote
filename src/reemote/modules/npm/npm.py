@@ -428,14 +428,16 @@ class NpmRemoveCommand(Command):
     """``npm uninstall -g <packages>`` / ``cd <directory> && npm uninstall <packages>``.
 
     The ``present=False`` direction of ``npm.packages`` (pyinfra's
-    ``uninstall_command``). ``packages`` carries the *verbatim* request token
-    -- name, or ``<pkg>@<version>`` for a pinned request -- because npm's
-    ``uninstall`` accepts a versioned token (``npm uninstall left-pad@1.3.0``
-    exits 0 whether or not that version is the installed one), so pyinfra's
-    token can pass through unchanged; unlike pip there is no requirement
-    syntax to strip. npm's ``uninstall`` is non-interactive, so no answer flag
-    is needed. Quoting and the environment rendering match
-    ``NpmInstallCommand``.
+    ``uninstall_command``). ``packages`` carries bare *names* only: npm's
+    ``uninstall`` reads a ``<pkg>@<version>`` argument as a request for a
+    package that a global tree never matches, answers ``up to date`` and
+    removes nothing -- verified live on npm 8.19.4 and 10.8.2, where
+    ``npm uninstall -g left-pad@1.3.0`` leaves left-pad installed and the bare
+    ``npm uninstall -g left-pad`` reports ``removed 1 package``. The version
+    selector therefore stays in ``npm.packages``' presence gate and never
+    reaches this command, unlike ``NpmInstallCommand``, which does take the
+    ``@`` token. npm's ``uninstall`` is non-interactive, so no answer flag is
+    needed. Quoting and the environment rendering match ``NpmInstallCommand``.
     """
 
     packages: tuple[str, ...]
@@ -501,6 +503,9 @@ async def packages(
             pinned as ``<pkg>=<version>``, scoped names spelled
             ``@scope/name``. Defaults to None.
         present (bool, optional): Whether the packages should be installed.
+            When false, a pinned ``<pkg>=<version>`` is removed only if an
+            installed version satisfies the pin, and npm is given the bare
+            package name -- its ``uninstall`` ignores a versioned token.
             Defaults to True.
         latest (bool, optional): Whether to update installed packages without a
             pinned version. Defaults to False.
@@ -546,11 +551,13 @@ async def packages(
             sudo=True,
         )
 
-        # Remove packages (present=False) -> npm uninstall -g bower
+        # Remove packages (present=False). A pin decides whether the name is
+        # removed, but npm is handed the bare name -- its uninstall ignores a
+        # versioned token -> npm uninstall -g bower
         yield op(
             npm.packages,
             name="Remove bower",
-            packages=("bower",),
+            packages=("bower=1.8.8",),
             present=False,
             sudo=True,
         )
@@ -601,14 +608,16 @@ async def packages(
     # update actually exists. Removal is version-aware like pyinfra's -- a
     # pinned request is uninstalled only when an installed version satisfies
     # it (a literal pin verbatim, a glob pin by ``fnmatch``, issue #81), so
-    # ``packages=("git@1.1",)`` against git 1.0 is a no-op -- and the matched
-    # tokens pass through to ``npm uninstall`` verbatim.
+    # ``packages=("git@1.1",)`` against git 1.0 is a no-op -- but only the
+    # *name* passes to ``npm uninstall``, because npm's uninstall removes
+    # nothing for a ``<pkg>@<version>`` token (see ``NpmRemoveCommand``).
     #
     # The user-facing pin is reemote's shared ``<pkg>=<version>`` spelling,
-    # translated to npm's ``<pkg>@<version>`` for the shell and for the
-    # removal token by ``_npm_package_spec`` -- the ``dnf`` ``pkg-version``
+    # translated to npm's ``<pkg>@<version>`` for the install and update
+    # commands by ``_npm_package_spec`` -- the ``dnf`` ``pkg-version``
     # translation precedent. pyinfra's own ``<pkg>@<version>`` spelling is
-    # therefore not accepted as input.
+    # therefore not accepted as input, and the removal direction needs no
+    # translation at all: it strips the pin and keeps the name.
     #
     # ``package_json`` is stateless: like Ansible's ``npm: path=`` form it
     # always yields its command and never compares against installed state,
@@ -721,18 +730,21 @@ async def packages(
             if not to_install and not to_upgrade:
                 reasons.append("all packages present")
         else:
-            # Version-aware like pyinfra (a pin is removed only when that
-            # version is installed) and fed to npm verbatim, since npm's
-            # uninstall accepts a ``<pkg>@<version>`` token. One token per
-            # name: npm drops the whole package whatever selector rode with
-            # it, so a request naming one package twice contributes once --
-            # the first token the request spelled.
-            removals: dict[str, str] = {}
-            for package in requested:
-                if is_installed(package):
-                    token = _npm_package_spec(package)
-                    removals.setdefault(_npm_split_spec(token)[0], token)
-            to_remove = tuple(removals.values())
+            # Version-aware gate, bare-name token: a pin is removed only when
+            # an installed version satisfies it, but npm gets the name alone,
+            # because ``npm uninstall`` ignores a ``<pkg>@<version>`` argument
+            # -- it answers ``up to date`` and leaves the package installed,
+            # verified live on npm 8.19.4 and 10.8.2. One name per package:
+            # npm drops the whole package whatever selector rode with it, so a
+            # request naming one package twice contributes once -- the name
+            # the request spelled first.
+            to_remove = tuple(
+                dict.fromkeys(
+                    _split_version(package)[0]
+                    for package in requested
+                    if is_installed(package)
+                )
+            )
             if to_remove:
                 ctx.changed = True
                 reasons.append(f"{len(to_remove)} package(s) to remove")

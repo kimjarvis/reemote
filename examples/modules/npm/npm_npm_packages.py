@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``npm.NpmPackages`` fact on a real Ubuntu server.
+"""Example: gather the ``npm.NpmPackages`` fact on real Ubuntu and RedHat servers.
 
 This is a *usage* example, not part of the library. Like
 ``examples/modules/apt/apt_apt_packages.py``, it reads a single **fact** directly over
@@ -19,14 +19,15 @@ current working directory:
    connection from its ``connection`` data when a fact is gathered.
 3. Guard the gather with a ``when`` predicate, the same style as the deploy
    meta-parameter (see ``examples/demonstrations/composition/
-   composed_when_guard.py``): ``is_ubuntu`` reads only **static** inventory
-   data -- ``host.family`` -- and the fact is gathered on the hosts that pass
-   it. ``gather_fact`` itself takes no ``when`` parameter, so the predicate
-   filters the host list before the fan-out -- the direct equivalent of a
-   driver-side skip. The shared ``inventory.json`` holds one host in the
-   ``"Ubuntu"`` family alongside hosts in other families, so the run prints its
-   Ubuntu result plus a ``== Skipped (when guard is_ubuntu): ... ==`` line
-   naming every other one.
+   composed_when_guard.py``): ``is_ubuntu_or_redhat`` reads only **static**
+   inventory data -- ``host.family`` -- and the fact is gathered on the hosts
+   that pass it. ``gather_fact`` itself takes no ``when`` parameter, so the
+   predicate filters the host list before the fan-out -- the direct equivalent
+   of a driver-side skip. The shared ``inventory.json`` holds one host in the
+   ``"Ubuntu"`` family and two in the ``"RedHat"`` family alongside one in
+   ``"Alpine"``, so the run prints the three deb/rpm results plus a
+   ``== Skipped (when guard is_ubuntu_or_redhat): ... ==`` line naming the
+   Alpine host.
 4. Gather ``NpmPackages`` on the guarded hosts at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out
    across the inventory with ``asyncio.gather`` and returns a host-name-keyed
@@ -59,18 +60,22 @@ ls --depth=0 --json)``, guarded so a directory that does not exist yet answers
 when it reads the fact, so an operation and this gather always describe the same
 store.
 
-npm is *not* installed by default on the demo host, and the baseline's
-``requires_command`` gating is deliberately dropped here: a bare ``npm`` that is
-missing exits 127 and raises ``CommandNotFoundError`` rather than silently
-answering an empty fact. So this script provisions the tooling first, awaiting
-``provision_npm`` from the sibling ``provision_npm.py`` (an idempotent
-``apt.packages`` install of the ``nodejs`` and ``npm`` debs) before the gather.
-Run ``npm_packages.py`` first to see a global tree that actually holds
-packages.
+npm is *not* installed by default on any of the guarded demo hosts, and the
+baseline's ``requires_command`` gating is deliberately dropped here: a bare
+``npm`` that is missing exits 127 and raises ``CommandNotFoundError`` rather than
+silently answering an empty fact. So this script provisions the tooling first,
+awaiting ``provision_npm`` from the sibling ``provision_npm.py`` (an idempotent
+``apt.packages`` install of the ``nodejs`` deb on Ubuntu, where that build owns
+``npm``, and a ``dnf.packages`` install of the ``nodejs``/``npm`` RPM pair on the
+RedHat hosts) before the gather. Each host
+reports its own default global tree -- ``/usr/lib/node_modules`` on Ubuntu, where
+the deb's prefix is ``/usr``, and ``/usr/local/lib/node_modules`` on Enterprise
+Linux. Run ``npm_packages.py`` first to see a tree that actually holds packages.
 
-The inventory is read from ``inventory.json`` in the current working directory (edit it
-there to target your machines); hosts outside the ``"Ubuntu"`` family are skipped by
-the ``when`` guard.
+The inventory is read from ``inventory.json`` in the current working directory
+(edit it there to target your machines); hosts outside the ``"Ubuntu"`` and
+``"RedHat"`` families -- the ``"Alpine"`` one -- are skipped by the ``when``
+guard, so no ``npm`` command runs there and npm is never installed on it.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
@@ -106,17 +111,19 @@ if str(_HERE) not in sys.path:
 from provision_npm import provision_npm
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
+def is_ubuntu_or_redhat(host: Host) -> bool:
+    """``when`` guard: the host belongs to the ``"Ubuntu"`` or ``"RedHat"`` family.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision. The Ubuntu demo
-    host is the one ``provision_npm.py`` installs npm on before this gather
-    (see the module docstring), so the gather is guarded to that family.
+    so both deploy phases reach the same eligibility decision. The Ubuntu and
+    RedHat demo hosts are the ones ``provision_npm.py`` installs npm on before
+    this gather (see the module docstring), so the gather is guarded to those
+    two families; on the Alpine host outside them the bare ``npm`` command
+    would fail before answering anything, so it is filtered out instead.
     """
-    return host.family == "Ubuntu"
+    return host.family in ("Ubuntu", "RedHat")
 
 
 async def main() -> None:
@@ -127,8 +134,8 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install nodejs and npm on the Ubuntu hosts before the fact is
-        # gathered, so the example reads even on a host where npm was never
+        # Install nodejs and npm on the Ubuntu and RedHat hosts before the fact
+        # is gathered, so the example reads even on a host where npm was never
         # installed (see provision_npm.py).
         print("\n== Provisioning npm (provision_npm.py) ==")
         await provision_npm(inventory)
@@ -141,10 +148,14 @@ async def main() -> None:
         # predicate is the equivalent of the driver skipping a guarded
         # request on ineligible hosts -- the skipped hosts are never
         # connected, exactly as a skipped request is never materialized.
-        hosts = [host for host in all_hosts if is_ubuntu(host)]
+        hosts = [host for host in all_hosts if is_ubuntu_or_redhat(host)]
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
-            print("\n== Skipped (when guard is_ubuntu): " + ", ".join(skipped) + " ==")
+            print(
+                "\n== Skipped (when guard is_ubuntu_or_redhat): "
+                + ", ".join(skipped)
+                + " =="
+            )
         # Gather the fact across the guarded hosts concurrently: gather_fact
         # fans NpmPackages.process out with asyncio.gather and returns a
         # host-name-keyed mapping. process runs npm ls -g --depth=0 --json

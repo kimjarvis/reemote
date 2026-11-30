@@ -20,13 +20,14 @@ their rendering (pyinfra's own command builders verbatim: ``npm install -g``,
 ``npm update -g``, ``npm uninstall -g`` and the ``cd <directory> && npm
 install`` project form, with the quoting fixture's hostile directory),
 elevation and shell quoting, the version-aware idempotence (exact ``=`` pins
-translated to npm's ``@``, scoped names, removal of matched pins only), the
-``latest`` upgrade path, the stateless ``package_json`` direction yielded
-before any package command, the ``global_``/``directory`` scope validation,
-the ``prefix``/``unsafe_perm`` command environment, the ``SimulatedHost`` seam
-dispatch (per-scope stores and the manifest read from the shared
-``remote_files`` store), and end to end through ``run_prepare`` +
-``run_apply`` (sudo elevation, per-step fresh-cache no-ops, and a dry run).
+translated to npm's ``@``, scoped names, removal of matched pins only and
+under their bare name), the ``latest`` upgrade path, the stateless
+``package_json`` direction yielded before any package command, the
+``global_``/``directory`` scope validation, the ``prefix``/``unsafe_perm``
+command environment, the ``SimulatedHost`` seam dispatch (per-scope stores and
+the manifest read from the shared ``remote_files`` store), and end to end
+through ``run_prepare`` + ``run_apply`` (sudo elevation, per-step fresh-cache
+no-ops, and a dry run).
 
 ``asyncio_mode = "auto"`` lets the async tests run without decorators.
 """
@@ -431,10 +432,15 @@ def test_npm_install_command_threads_the_environment():
 
 def test_npm_update_and_remove_commands_render_pyinfra_builders():
     """``npm update -g`` and ``npm uninstall -g`` -- pyinfra's upgrade and
-    uninstall builders, the ``remove_packages`` fixture's tokens verbatim."""
+    uninstall builders. The removal tokens are the bare names the operation
+    strips every pin down to, because npm's uninstall ignores a versioned
+    argument; the update path keeps npm's own ``@`` spelling."""
     assert NpmUpdateCommand(packages=("react",)).shell() == "npm update -g react"
-    assert NpmRemoveCommand(packages=("react", "test@1.1")).shell() == (
-        "npm uninstall -g react test@1.1"
+    assert NpmUpdateCommand(packages=("test@1.1",)).shell() == (
+        "npm update -g test@1.1"
+    )
+    assert NpmRemoveCommand(packages=("react", "left-pad")).shell() == (
+        "npm uninstall -g react left-pad"
     )
     local = NpmRemoveCommand(packages=("react",), directory="testdir")
     assert local.shell() == "cd testdir && npm uninstall react"
@@ -672,8 +678,9 @@ def test_npm_version_glob_pin_helpers():
 
 async def test_npm_packages_removal_matches_a_glob_pin():
     """The removal gate shares the pin comparison, so ``jslint=0.9.*`` removes a
-    package holding a matching 0.9.x (as its ``@0.9.*`` token) and leaves one at
-    another line alone -- though npm then drops the whole name, pin included."""
+    package holding a matching 0.9.x and leaves one at another line alone -- and
+    the token npm gets is the bare name, since a versioned argument makes npm's
+    uninstall remove nothing."""
     host = SimulatedHost(name="h", npm_packages={"global": {"jslint": "0.9.3"}})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [
@@ -684,7 +691,8 @@ async def test_npm_packages_removal_matches_a_glob_pin():
     ]
     assert ctx.changed
     assert ctx.reason == "1 package(s) to remove"
-    assert commands == [NpmRemoveCommand(packages=("jslint@0.9.*",))]
+    assert commands == [NpmRemoveCommand(packages=("jslint",))]
+    assert commands[0].shell() == "npm uninstall -g jslint"
 
     other = SimulatedHost(name="h", npm_packages={"global": {"jslint": "0.8.0"}})
     ctx2 = OpContext(host=other, facts=FactCache(other, phase="prepare"))
@@ -729,9 +737,10 @@ async def test_npm_install_seam_glob_pin_resolves_a_matching_version():
 
 
 async def test_npm_remove_seam_glob_pin_drops_the_name():
-    """The removal token carries the glob, but npm's uninstall drops the whole
-    package whatever selector rode with it, so the seam pops the name (the
-    operation's version-aware gate already decided the pin matched)."""
+    """The seam splits whatever token it is handed: the operation now emits the
+    bare name, but a versioned spelling (a hand-built command, pyinfra's own
+    token) still pops the name, because npm's uninstall drops the whole package
+    once it reads the name at all."""
     host = SimulatedHost(name="h", npm_packages={"global": {"jslint": "0.9.3"}})
     await send_command(host, NpmRemoveCommand(packages=("jslint@0.9.*",)))
     assert host.npm_packages == {"global": {}}
@@ -805,27 +814,38 @@ async def test_npm_packages_latest_skips_version_pins():
 # --- Operation: removal -----------------------------------------------------------
 
 
-async def test_npm_packages_removes_installed_packages_verbatim():
-    """pyinfra's ``remove_packages`` fixture: a pin whose installed version
-    matches is uninstalled with its ``@`` token intact, and a name npm would
-    drop regardless keeps its bare spelling."""
+async def test_npm_packages_removes_installed_packages_by_name():
+    """pyinfra's ``remove_packages`` fixture, with the token npm actually
+    obeys: a pin whose installed version matches is removed, but under its bare
+    name -- a ``<pkg>@<version>`` argument answers ``up to date`` and leaves the
+    package installed. A scoped pin keeps its leading ``@`` because the pin
+    splits at the ``=``."""
     host = SimulatedHost(
         name="h",
-        npm_packages={"global": {"react": "18.2.0", "test": "1.1", "left-pad": ""}},
+        npm_packages={
+            "global": {
+                "react": "18.2.0",
+                "test": "1.1",
+                "left-pad": "",
+                "@scope/name": "1.2.3",
+            }
+        },
     )
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [
         c
         async for c in npm.packages(
-            ctx, packages=("react", "test=1.1", "left-pad"), present=False
+            ctx,
+            packages=("react", "test=1.1", "left-pad", "@scope/name=1.2.3"),
+            present=False,
         )
     ]
     assert ctx.changed
-    assert ctx.reason == "3 package(s) to remove"
+    assert ctx.reason == "4 package(s) to remove"
     assert commands == [
-        NpmRemoveCommand(packages=("react", "test@1.1", "left-pad"))
+        NpmRemoveCommand(packages=("react", "test", "left-pad", "@scope/name"))
     ]
-    assert commands[0].shell() == "npm uninstall -g react test@1.1 left-pad"
+    assert commands[0].shell() == "npm uninstall -g react test left-pad @scope/name"
 
 
 async def test_npm_packages_removal_skips_a_mismatched_pin():
@@ -853,6 +873,9 @@ async def test_npm_packages_removal_of_an_absent_package_is_a_noop():
 
 
 async def test_npm_packages_removal_dedups_a_repeated_token():
+    """One name contributes one token however many ways the request spells it,
+    and the pin never survives into the command whichever spelling comes
+    first."""
     host = SimulatedHost(name="h", npm_packages={"global": {"react": "18.2.0"}})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [
@@ -863,6 +886,15 @@ async def test_npm_packages_removal_dedups_a_repeated_token():
     ]
     assert commands == [NpmRemoveCommand(packages=("react",))]
     assert ctx.reason == "1 package(s) to remove"
+    pinned_first = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    again = [
+        c
+        async for c in npm.packages(
+            pinned_first, packages=("react=18.2.0", "react=18.3.0"), present=False
+        )
+    ]
+    assert again == [NpmRemoveCommand(packages=("react",))]
+    assert pinned_first.reason == "1 package(s) to remove"
 
 
 # --- Operation: scope --------------------------------------------------------------
@@ -1135,6 +1167,38 @@ async def test_npm_packages_end_to_end_removal_cycle():
     assert "$ npm uninstall -g react" in log
     assert host.npm_packages == {"global": {}}
     _runtimes, plans2 = await run_prepare([host], cycle_deploy)
+    assert not plans2["h"][1].changed
+
+
+async def test_npm_packages_end_to_end_pinned_removal_uninstalls():
+    """A pinned ``present=False`` request must really uninstall: the install
+    carries npm's ``@`` token, the removal the bare name npm obeys, so the
+    cycle leaves the tree as it found it and repeats on the next run instead
+    of stranding the package at the pinned version."""
+
+    def cycle_deploy(host):
+        yield op(npm.packages, name="Install react", packages=("react=18.2.0",))
+        yield op(
+            npm.packages,
+            name="Remove react",
+            packages=("react=18.2.0",),
+            present=False,
+        )
+
+    host = SimulatedHost(name="h")
+    runtimes, plans = await run_prepare([host], cycle_deploy)
+    assert plans["h"][0].changed
+    assert not plans["h"][1].changed
+    assert plans["h"][1].reason == "no packages to remove"
+    report = await run_apply(runtimes, plans=plans)
+    log = format_log(report)
+    assert "$ npm install -g react@18.2.0" in log
+    assert "$ npm uninstall -g react" in log
+    assert host.npm_packages == {"global": {}}
+    # The tree is empty again, so the same deploy re-plans the install and
+    # finds nothing to remove -- the pin played no part in the uninstall.
+    _runtimes, plans2 = await run_prepare([host], cycle_deploy)
+    assert plans2["h"][0].changed
     assert not plans2["h"][1].changed
 
 

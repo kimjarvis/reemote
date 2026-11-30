@@ -7,10 +7,17 @@ warning and the error-reporting contract every script follows.
 
 The provisioning helper (`provision_npm.py`) is not rendered here — it is the
 shared prerequisite step the scripts below await, not a per-fact or
-per-operation demonstration: Ubuntu ships no `node`/`npm` until they are
+per-operation demonstration: neither Ubuntu nor Enterprise Linux ships a
+`node`/`npm` until they are
 installed, and the module deliberately drops the baseline's
 `requires_command` gating, so a bare `npm` fact read on such a host fails with
-`CommandNotFoundError` instead of answering an empty fact.
+`CommandNotFoundError` instead of answering an empty fact. The helper dispatches
+per family from the inventory's `family` key — the `nodejs` deb through
+`apt.packages` on Ubuntu (the NodeSource build installed there owns
+`/usr/bin/npm`, and Ubuntu's separate `npm` deb conflicts with it) and the
+`nodejs`/`npm` RPM pair through `dnf.packages` on the RedHat hosts, each
+`sudo`-elevated and idempotent — and knows no
+`Alpine` entry, so the Alpine host is never contacted or provisioned.
 
 ## Reading the installed global packages
 
@@ -26,12 +33,15 @@ The script gathers the fact across the guarded hosts with `gather_fact` — the
 read-only driver fan-out, no two-phase plan involved — and prints each host's
 entry list as JSON. It passes neither of the fact's two optional scope
 arguments, `directory` and `prefix`, so each host reports its own default
-global tree; run `npm_packages.py` first to see a tree that actually holds
+global tree — `/usr/lib/node_modules` on Ubuntu, whose deb sets the prefix to
+`/usr`, and `/usr/local/lib/node_modules` on Enterprise Linux; run
+`npm_packages.py` first to see a tree that actually holds
 packages. Like the other examples it reads the shared project-root
 `inventory.json` (validated up front with `validate_inventory`) and the gather
-is guarded to the `"Ubuntu"` family by filtering the host list — `gather_fact`
-has no `when` parameter of its own — so the other demo hosts are named in a
-`== Skipped (when guard is_ubuntu): ... ==` line and never connected.
+is guarded to the `"Ubuntu"` and `"RedHat"` families by filtering the host list
+— `gather_fact`
+has no `when` parameter of its own — so the Alpine demo host is named in a
+`== Skipped (when guard is_ubuntu_or_redhat): ... ==` line and never connected.
 
 ::: npm_npm_packages
     options:
@@ -51,9 +61,10 @@ self-restoring cycle that leaves the host's global tree as it found it —
 yielding each request twice so the second of each pair is a guaranteed no-op in
 the apply phase through the fresh per-step fact cache. The pin is reemote's one
 user-facing spelling, shared with apt, dnf and apk; it rides through to the
-shell translated into npm's own grammar as `minimist@1.2.8`, and removal feeds
-npm the tokens verbatim, since `npm uninstall` — unlike `pip uninstall` —
-accepts a versioned token. Every request carries `sudo=True`, because a global
+install shell translated into npm's own grammar as `minimist@1.2.8`, while
+removal keeps the pin as the gate alone and hands npm the bare names — `npm
+uninstall` ignores a versioned argument, answering `up to date` and leaving the
+package installed. Every request carries `sudo=True`, because a global
 install writes into npm's root-owned prefix; the fact read is unprivileged. The
 two environment parameters are left alone here: `prefix` exists to relocate (and
 so separately track) a global tree on a host that keeps more than one, and
@@ -61,13 +72,16 @@ so separately track) a global tree on a host that keeps more than one, and
 neither package here ships one. Nor does the script use the project scope
 (`global_=False` with `directory=`) or the stateless `package_json=` manifest
 direction, because a real project tree would leave `node_modules` behind on the
-shared host. `provision_npm.py` installs the `nodejs` and `npm` debs with
-`apt.packages` before the deploy runs, so the example works even on a host
-where npm was never installed. Like the other examples the script reads the
+shared host. `provision_npm.py` installs whatever owns `npm` on each family —
+the `nodejs` deb with `apt.packages` on Ubuntu, the `nodejs`/`npm` RPM pair with
+`dnf.packages` on the RedHat hosts — before the deploy runs, so the example works
+even on a host where npm was never installed. Like the other examples the script
+reads the
 shared project-root `inventory.json` (validated up front with
-`validate_inventory`) and every request carries `when=is_ubuntu` — on a
-non-Ubuntu host neither the `npm` commands nor the fact behind them run, and
-plan and log render `[skipped: when guard is_ubuntu]`.
+`validate_inventory`) and every request carries `when=is_ubuntu_or_redhat` — on
+the Alpine host, which this example neither provisions nor runs on, neither the
+`npm` commands nor the fact behind them run, and
+plan and log render `[skipped: when guard is_ubuntu_or_redhat]`.
 
 ::: npm_packages
     options:

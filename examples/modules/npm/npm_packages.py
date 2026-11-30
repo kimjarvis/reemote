@@ -48,20 +48,23 @@ hosts.
 
 The two packages show both presence rules. ``minimist=1.2.8`` is reemote's one
 user-facing pin spelling -- shared with apt, dnf and apk -- and rides through to
-the shell translated into npm's own grammar as ``minimist@1.2.8`` (pyinfra's
-``<pkg>@<version>`` input spelling is deliberately not accepted); ``ms`` is
-unpinned, so it is installed once and considered present at whatever version npm
-reports afterwards. Removal feeds npm the tokens verbatim -- ``npm uninstall -g
-minimist@1.2.8 ms`` -- because, unlike ``pip uninstall``, npm accepts a versioned
-token; the pin is matched version-aware (verbatim for a literal pin, by
-``fnmatch`` for a wildcard one, issue #81), though the command drops the whole
-package by name. Both are pure JavaScript with no lifecycle scripts, so the
-install is a registry fetch and a file write rather than a native build.
+the install shell translated into npm's own grammar as ``minimist@1.2.8``
+(pyinfra's ``<pkg>@<version>`` input spelling is deliberately not accepted);
+``ms`` is unpinned, so it is installed once and considered present at whatever
+version npm reports afterwards. Removal keeps the pin as the gate only -- matched
+version-aware (verbatim for a literal pin, by ``fnmatch`` for a wildcard one,
+issue #81) -- and feeds npm the bare names, ``npm uninstall -g minimist ms``,
+because npm's ``uninstall`` ignores a versioned argument: ``npm uninstall -g
+minimist@1.2.8`` answers ``up to date`` and leaves the package installed, on npm
+8.19.4 and 10.8.2 alike. Both are pure JavaScript with no lifecycle scripts, so
+the install is a registry fetch and a file write rather than a native build.
 
 Every request flags ``sudo=True``, because a global install writes into npm's
-prefix -- ``/usr/local/lib/node_modules``, root-owned on Ubuntu -- and the
-driver elevates the rendered shell (``sudo npm install -g ...``). The
-``NpmPackages`` read is unprivileged: it only lists that tree. Two further
+prefix -- ``/usr/lib/node_modules`` on Ubuntu, where the deb's prefix is
+``/usr``, and ``/usr/local/lib/node_modules`` on Enterprise Linux -- and the
+driver elevates the rendered shell (``sudo npm install -g ...``). Both trees are
+root-owned, on both families. The ``NpmPackages`` read is unprivileged: it only
+lists that tree. Two further
 parameters are *not* set here, and both exist for the cases this demo does not
 have: ``prefix`` renders ``NPM_CONFIG_PREFIX`` to relocate (and so separately
 track) a global tree, which matters when a host keeps more than one, and
@@ -73,23 +76,30 @@ described on the module page instead of here, because building a real project
 tree would leave ``node_modules`` behind on the shared host -- exactly what the
 self-restoring cycle above exists to avoid.
 
-Like the other examples, every request carries ``when=is_ubuntu``: the shared
-``inventory.json`` holds one host in the ``"Ubuntu"`` family alongside hosts in
-other families, so each run installs and removes on the Ubuntu host and skips
-every other one -- on a host outside the group the driver skips each request
-without materializing it, so neither the ``npm`` commands nor the
-``NpmPackages`` fact behind them runs, and plan and log render
-``[skipped: when guard is_ubuntu]``. That guard is not cosmetic: the fact read
-is a bare ``npm`` invocation, because the baseline's ``requires_command``
-gating is deliberately dropped, so on a host without npm it would exit 127 and
-raise ``CommandNotFoundError``.
+Like the other examples, every request carries ``when=is_ubuntu_or_redhat``: the
+shared ``inventory.json`` holds one host in the ``"Ubuntu"`` family and two in
+the ``"RedHat"`` family alongside one in ``"Alpine"``, so each run installs and
+removes on the three deb/rpm hosts and skips the Alpine one -- on a host outside
+the group the driver skips each request without materializing it, so neither the
+``npm`` commands nor the ``NpmPackages`` fact behind them runs, and plan and log
+render ``[skipped: when guard is_ubuntu_or_redhat]``. That guard is not
+cosmetic: the fact read is a bare ``npm`` invocation, because the baseline's
+``requires_command`` gating is deliberately dropped, so on a host without npm it
+would exit 127 and raise ``CommandNotFoundError``. The two guarded families are
+exactly the ones ``provision_npm.py`` installs npm on; Alpine is left out of
+scope rather than proven unsupported -- this example neither provisions nor
+exercises it.
 
-npm is *not* installed by default on the demo host -- Ubuntu ships no
-``node``/``npm`` until you ask -- so this example provisions the tooling itself
-before deploying: ``main`` first awaits ``provision_npm`` from the sibling
-``provision_npm.py``, which installs the ``nodejs`` and ``npm`` debs with
-``apt.packages`` (idempotent, so the run is cheap on a host that already has
-them). The example therefore runs even on a host where npm was never installed.
+npm is *not* installed by default on any guarded demo host -- neither Enterprise
+Linux base image carries it, and Ubuntu ships it as a separate deb beside the
+runtime unless the installed Node.js build owns it -- so this example provisions
+the tooling itself before deploying: ``main``
+first awaits ``provision_npm`` from the sibling ``provision_npm.py``, which
+installs the package or packages that put ``npm`` on the PATH for each family --
+the ``nodejs`` deb through ``apt.packages`` on Ubuntu, the ``nodejs``/``npm`` RPM
+pair through ``dnf.packages`` on RedHat (idempotent, so the run
+is cheap on a host that already has them). The example therefore runs even on a
+host where npm was never installed.
 
 Run it with::
 
@@ -132,21 +142,20 @@ from provision_npm import provision_npm
 PACKAGES = ("minimist=1.2.8", "ms")
 
 
-
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
+def is_ubuntu_or_redhat(host: Host) -> bool:
+    """``when`` guard: the host belongs to the ``"Ubuntu"`` or ``"RedHat"`` family.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
     so both deploy phases reach the same eligibility decision and the
-    determinism guard holds. The Ubuntu demo host is the one
+    determinism guard holds. The Ubuntu and RedHat demo hosts are the ones
     ``provision_npm.py`` installs npm on before this example deploys (see the
-    module docstring), so the install/removal is guarded to that family; on a
-    host outside it the bare ``npm`` fact read would fail before doing
-    anything, so the driver skips them all instead.
+    module docstring), so the install/removal is guarded to those two families;
+    on the Alpine host outside them the bare ``npm`` fact read would fail
+    before doing anything, so the driver skips them all instead.
     """
-    return host.family == "Ubuntu"
+    return host.family in ("Ubuntu", "RedHat")
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -169,14 +178,14 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Install minimist and ms globally",
         packages=PACKAGES,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         npm.packages,
         name="Re-run install (no-op)",
         packages=PACKAGES,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         npm.packages,
@@ -184,7 +193,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         packages=PACKAGES,
         present=False,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         npm.packages,
@@ -192,7 +201,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         packages=PACKAGES,
         present=False,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 
@@ -203,8 +212,8 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install nodejs and npm on the Ubuntu hosts before anything below
-        # reads or mutates npm state, so the example runs even on a host
+        # Install nodejs and npm on the Ubuntu and RedHat hosts before anything
+        # below reads or mutates npm state, so the example runs even on a host
         # where npm was never installed (see provision_npm.py).
         print("\n== Provisioning npm (provision_npm.py) ==")
         await provision_npm(inventory)
@@ -213,8 +222,8 @@ async def main() -> None:
         # npm ls read is read-only) so the plan reflects each host's real
         # pre-deployment state; no command that mutates a host is sent. A
         # request the ``when`` guard rejects is planned as
-        # [skipped: when guard is_ubuntu] without materializing it, so its
-        # fact is not read on that host either.
+        # [skipped: when guard is_ubuntu_or_redhat] without materializing it, so
+        # its fact is not read on that host either.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))

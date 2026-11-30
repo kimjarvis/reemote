@@ -72,20 +72,24 @@ the `<pkg>@18.2.*` query rides shell-quoted and npm resolves the glob itself. `l
 follows the baseline's legacy behavior and updates every installed, unpinned
 package with `npm update` (npm's own verb, not pip's `install --upgrade`, and
 the one that respects a manifest's ranges) without checking that an update
-exists; a pinned request is never an upgrade candidate. Removal is
-version-aware like the baseline — a pinned request is uninstalled when an
+exists; a pinned request is never an upgrade candidate. Removal keeps the
+baseline's version-aware gate — a pinned request is uninstalled when an
 installed version satisfies it, verbatim for a literal pin or by `fnmatch` for a
 wildcard one (issue #81, the same comparison the presence gate makes), so
-`packages=("git=1.1",)` against git 1.0 is a no-op — and contributes one token
-per package *name*, since npm drops the whole package whatever selector rode
-with it.
+`packages=("git=1.1",)` against git 1.0 is a no-op — but the token npm is given
+is the bare *name*, and one per package: npm's `uninstall` ignores a
+`<pkg>@<version>` argument (it answers `up to date` and leaves the package
+installed, verified live on npm 8.19.4 and 10.8.2), so the pin decides the
+request and never reaches the command, and a name spelled twice contributes one
+token because npm drops the whole package either way.
 
 The pin spelling is reemote's one user-facing format, `<pkg>=<version>`, shared
-with apt/dnf/apk and translated for the shell by `_npm_package_spec` into
-npm's own `<pkg>@<version>` (the `dnf` `pkg-version` translation precedent);
-the baseline's `@` input spelling is therefore not accepted, and a scoped
-`@scope/name=1.2.3` request correctly becomes `@scope/name@1.2.3` because the
-split is at the *last* `=`.
+with apt/dnf/apk and translated for the install and update shells by
+`_npm_package_spec` into npm's own `<pkg>@<version>` (the `dnf` `pkg-version`
+translation precedent); the baseline's `@` input spelling is therefore not
+accepted, and a scoped `@scope/name=1.2.3` request correctly becomes
+`@scope/name@1.2.3` because the split is at the *last* `=`. The removal
+direction splits the same pin with `_split_version` and keeps only the name.
 
 Scope is one mutually-exclusive choice between `global_` and `directory`,
 validated up front with `ValueError` because both are static request arguments
