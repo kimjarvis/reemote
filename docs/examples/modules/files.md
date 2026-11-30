@@ -9,31 +9,34 @@ warning and the error-reporting contract every script follows.
 The read-only fact-gathering examples (`files_file.py`, reading `File` for
 `/etc/hosts` over `gather_fact`, `files_directory.py`, reading `Directory`
 for `/etc` the same way, `files_link.py`, reading `Link` for
-`/etc/localtime` — the timezone symlink, whose `link_target` names the
-zoneinfo file — the same way, `files_socket.py`, reading `Socket` for
-`/var/run/docker.sock` — the daemon-socket ownership/mode audit — the same
-way, and `files_same_file.py`, reading `SameFile`
-between `/etc/localtime` and that target (the resolved-inode comparison
-behind `files.link`'s hard-link idempotence) plus an unrelated pair) live
-alongside the operation examples
+`/etc/os-release` — the release-info file, a symlink into `/usr` on every
+family, whose `link_target` the read resolves — the same way, `files_socket.py`,
+reading `Socket` for `/dev/log` — the system log socket every family runs —
+the same way, and `files_same_file.py`, reading `SameFile` between
+`/etc/os-release` and its own resolved link target (the resolved-inode
+comparison behind `files.link`'s hard-link idempotence) plus an unrelated
+pair) live alongside the operation examples
 in `examples/modules/files/`. The hash family is read the same way:
 `files_sha256.py`, `files_sha384.py` and `files_md5.py` each digest
 `/etc/hostname` with their fact (`Sha256File`, `Sha384File`, `Md5File`).
 The enumeration facts close the directory-listing gap: `files_find_files.py`
-reads `FindFiles` for the `conf.yaml` files under the agent's `conf.d`
-(the DataDog-role cleanup question), `files_find_directories.py` reads
-`FindDirectories` for its immediate check subdirectories, `files_find_links.py`
+reads `FindFiles` for the `*.conf` files directly under `/etc` (the
+distro-agnostic version of the role cleanup question), `files_find_directories.py`
+reads `FindDirectories` for the immediate subdirectories of `/etc`, `files_find_links.py`
 reads `FindLinks` for the symlinks under `/etc`, `files_find_in_file.py`
-reads `FindInFile` for the lines of `/etc/yum.conf` matching `gpgcheck`,
+reads `FindInFile` for the `ID=` line of `/etc/os-release`,
 `files_find_in_files.py` reads the original `FindInFiles` for the paths of
-every `.repo` file under `/etc/yum.repos.d` whose content still names the
-retired `mirrorlist.centos.org` endpoint (the "delete unmanaged files
-matching content" cleanup read),
+every file under `/etc` whose content carries a `root:` line (the "delete
+unmanaged files matching content" cleanup read),
 `files_find_files_info.py` reads the original `FindFilesInfo` for
 per-hit size/mode/owner/mtime metadata under `/var/log`, and
 `files_directory_entries.py` reads the original `DirectoryEntries` for the
-shallow name/type listing of `/etc/yum.repos.d` (the RedHat mirror of the
-legacy apt `.list` cleanup question). They are not rendered here — each reads a
+shallow name/type listing of `/etc`. None of these reads is gated on a host
+family any more: every fact example gathers on all four inventory hosts, so
+no host appears on a `== Skipped ... ==` line. Two facts stay BusyBox-aware
+in their *answers* rather than their targets — `FindFilesInfo` and
+`DirectoryEntries` render GNU `find -printf`, which BusyBox's `find` does not
+offer, so the Alpine host reports an empty listing there. They are not rendered here — each reads a
 single fact, and the facts themselves are documented on the
 [`files` module page](../../modules/files.md).
 
@@ -71,13 +74,16 @@ differ from the fact's metadata; and `present=False` removes it with
 `rm -f`. Unlike `files.link`, which manages links only, this also sees
 regular files, which makes it the removal primitive for them. The example
 first provisions the `www` group and system user with `server.group` /
-`server.user` (no-ops once the account exists) and keeps the `/srv/web` /
+`server.user` (no-ops once the account exists, and pinning the account-tool
+backend per family — see the `files.directory` section below) and keeps the
+`/srv/web` /
 `/srv/web/conf.d` chain `755` `www:www` with `files.directory` — the
 `File` fact reads unprivileged, so a non-traversable parent would hide
 the file — then ensures the same
 root-owned file twice — the second file request is a guaranteed no-op
-through the fresh per-step fact cache — so those requests carry
-`sudo=True`, then removes a `/tmp` marker unprivileged.
+through the fresh per-step fact cache — so those requests elevate with the
+host family's tool (`sudo` on Ubuntu and RedHat, `doas` on Alpine), then
+removes a `/tmp` marker unprivileged.
 the baseline's timestamped `force_backup` is deliberately dropped (a
 `datetime.now()` in the command would differ between the phases), and the
 `touch` option is shown unused because it is deliberately non-idempotent.
@@ -224,9 +230,14 @@ held by a regular file raises unless `force=True` removes it first.
 the baseline's timestamped `force_backup` is deliberately dropped — a
 `datetime.now()` in the command would differ between the phases. The
 web-root path (`/srv/web`) and the `www` ownership are root-owned, so the
-request carries `sudo=True`. The `www` account is not assumed to exist:
+request elevates with the host family's tool (`sudo` on Ubuntu and RedHat,
+passwordless `doas` on Alpine, which ships no sudo). The `www` account is
+not assumed to exist:
 the deploy's first two requests ensure the group and system user with
-`server.group` / `server.user`, so the `chown` never fails on an unknown
+`server.group` / `server.user`, pinning the account-tool backend with
+`busybox=host.family == "Alpine"` — the operations' auto-probe keys on the
+`busybox` binary, which Ubuntu ships even though its `addgroup` stays
+Debian's Perl script (issue #89) — so the `chown` never fails on an unknown
 user. The mode is `755`, not `750`: facts read unprivileged, so the web
 root must stay traversable by the login user (the `files.file` sibling
 example's `File` fact reads a config file inside it).
@@ -247,7 +258,8 @@ else is a no-op. `flags` takes one letter or a tuple of letters (a tuple at
 `op()` call sites, since request arguments must stay hashable); a letter
 outside the ext2 vocabulary raises `ValueError` before anything reaches the
 host. `chattr` is root's tool (`CAP_LINUX_IMMUTABLE`), so the requests carry
-`sudo=True` even though the marker itself is a login-user-writable `/tmp`
+the family's escalation tool even though the marker itself is a
+login-user-writable `/tmp`
 path: the script makes a file immutable, then the second run's clear is
 planned against the freshly set state through the per-step fact cache.
 
@@ -268,7 +280,8 @@ rerun reads `i` already set and sends nothing). Both close against the fresh
 per-step fact cache in the apply phase. Unlike the self-reversing sibling, a
 real run leaves the marker present, mode `600` and immutable — that residue is
 the point — so unwind it by clearing the flag first (`chattr -i`) before any
-removal. The `chattr` carries `sudo=True` (`CAP_LINUX_IMMUTABLE`); the create
+removal. The `chattr` carries the family's escalation tool
+(`CAP_LINUX_IMMUTABLE`); the create
 and `chmod` are unprivileged in `/tmp`.
 
 ::: files_flags_converge
@@ -302,13 +315,15 @@ placeholders substituted with shell-quoted paths) run against the just-spooled
 bad config never reaches the protected path — the atomic validate-then-install
 hook Ansible's `template`/`copy` `validate:` provides. The example validates
 the staged bytes with `grep -q '^managed = true' {spool}` (the real-world shape
-is `nginx -t -c {spool}`, which inherits the request's `sudo` so the validator
-can read every file the config references). The
-example first provisions the `www` group and system user (the account the
-sibling `files_op_file.py` uses), then installs a plain demo config and an
-owned `www:www` variant under `/etc` with `sudo=True` (the transfer stays
-unprivileged regardless), plus a demo **binary** at
-`/usr/local/bin/reemote-install-demo-bin` with `mode="0755"` — the drush
+is `nginx -t -c {spool}`, which inherits the request's escalation so the
+validator can read every file the config references). The
+example first provisions the `www` group and system user — the account the
+sibling `files_op_file.py` uses, with the account-tool backend pinned per
+family as in the `files.directory` section — then installs a plain demo
+config and an owned `www:www` variant under `/etc`, elevated with the host
+family's tool (the transfer stays unprivileged regardless), plus a demo
+**binary** at `/usr/local/bin/reemote-install-demo-bin`
+with `mode="0755"` — the drush
 launcher shape — and runs the same deploy again to show every
 request reporting no change. The owned variant uses the login-readable
 `0644` mode; a restrictive `0640` service-account mode stays idempotent too —
@@ -334,7 +349,7 @@ result differs — delegates the write to `files.install`, spooling the
 transformed text over unprivileged scp to a dest-derived `/tmp` path and
 overlaying the target with an elevated `sh -c`. Because the put/edit transfers
 never elevate, `files.edit` cannot converge a root-owned config such as
-`/etc/httpd/conf/httpd.conf` in one deploy; a single `sudo=True`
+`/etc/httpd/conf/httpd.conf` in one deploy; a single elevated
 `files.transform` request both preserves the rest of the protected file and
 lands the edit — the generic form of what `server.etc_hosts` hard-wires to
 `/etc/hosts`. The example's `ensure_listen_directive` rewrites any `Listen`
@@ -346,9 +361,11 @@ lambda built inside the deploy generator would diverge across phases and raise
 `DeterminismError`); `mode`/`user`/`group`/`validate` are forwarded to the install, and
 idempotence stays content-only. See
 [Migrating a protected-file line edit](../../migrating.md#migrating-a-protected-file-line-edit-lineinfile)
-for how to write a transform. The script transforms a demo config under `/etc`
-with `sudo=True` (the spool transfer stays unprivileged regardless), then runs
-the same deploy again to show every request reporting no change.
+for how to write a transform. The script transforms a demo config under
+`/etc`, elevating with the host family's tool (`sudo` on Ubuntu and RedHat,
+`doas` on Alpine, which ships no sudo) — the spool transfer stays unprivileged
+regardless — then runs the same deploy again to show every request reporting
+no change.
 
 ::: files_transform
     options:
@@ -386,8 +403,8 @@ again to show every request reporting no change.
 updates or removes **one** `name:hash` entry of an Apache/Nginx password file and
 preserves every other line. It is `files.transform` with the entry edit built in:
 read `FileContents`, fold in the one line, delegate the write to
-`files.install` — unprivileged scp spool plus elevated `sh -c` install — so one
-`sudo=True` request converges the usual `0640 root:www-data` file, with no
+`files.install` — unprivileged scp spool plus elevated `sh -c` install — so
+one elevated request converges the usual `0640 root:www-data` file, with no
 `htpasswd(1)` and no passlib on the target. The hashing runs on the control
 machine in pure Python (`$apr1$`, `$1$`, `{SHA}`, `$2y$` bcrypt, traditional DES),
 so the password is never part of a command, a plan line or a log line. Because
@@ -411,7 +428,7 @@ runs the same deploy twice to show every request reporting no change.
 
 `files.download` (a reemote original) is the general download-to-path operation
 every package-repository role needs: it takes an `http(s)` `url` and lands its
-body at a root-owned `dest` in one `sudo=True` request, retiring the hand-rolled
+body at a root-owned `dest` in one elevated request, retiring the hand-rolled
 `urllib.request` + `io.BytesIO` workaround that `dnf.key`/`apt.key`/`gpg.key`
 force (each *rejects* a URL `src`). The fetch is *control-side* — the control
 machine opens the connection (`urllib` in a worker thread), not the target host,
@@ -430,13 +447,14 @@ content. Text or binary: a UTF-8 body installs as text; a non-UTF-8 body (a
 launcher `.phar`, an executable) installs the raw bytes through
 `files.install(content=<bytes>)`, sha1-idempotent — full `get_url` binary
 parity. The example pulls the two Docker CE artifacts the role
-hits the gap twice for — the `docker-ce.repo` stanza to
-`/etc/yum.repos.d/docker-ce.repo` and the ASCII-armored GPG key to
-`/etc/pki/rpm-gpg/RPM-GPG-KEY-DOCKER` (the file the downloaded `.repo`'s
-`gpgkey=` line points dnf at) —
-with `sudo=True`, and runs the same deploy again to show every request reporting
-no change. It omits a hardcoded checksum so it stays runnable against the live
-Docker URLs; add `checksum="sha256:<hex>"` in production from the vendor's
+hits the gap twice for — the `docker-ce.repo` stanza and the ASCII-armored
+GPG key the `.repo`'s `gpgkey=` line points dnf at — but lands them under a
+neutral `/etc/reemote-download-demo/` directory rather than the RedHat-only
+`/etc/yum.repos.d` and `/etc/pki/rpm-gpg` paths, so the deploy runs on every
+family, elevated with the host family's tool. It runs the same deploy again
+to show every request reporting no change. It omits a hardcoded checksum so
+it stays runnable against the live Docker URLs; add
+`checksum="sha256:<hex>"` in production from the vendor's
 published value. See
 [Migrating a URL download](../../migrating.md#migrating-a-url-download-get_url)
 for the `get_url`/`rpm_key` mapping.
@@ -495,14 +513,21 @@ path is extracted in place and left alone. `creates` is resolved in-operation
 through `FileExists` (`test -e` sees the extracted *directory*), so a
 converged host reports no change and skips the fetch entirely; without it the
 extraction is stateless like pyinfra's. The workspace `dest` is created when
-absent (pyinfra raises instead), and `sudo=True` elevates the extraction for
-the root-owned `/usr/local/src` while the scp spool transfer stays
-unprivileged. The script runs the same deploy twice: the first run extracts,
-the second reports no change on every host. A third deploy adds issue #58's
-`mode` — the geerlingguy.helm role's `unarchive: mode: 0755`, which lands as a
-recursive `chmod` of `dest` after the extraction and any ownership step. It
-omits a hardcoded checksum so it stays runnable against the live xdebug.org
-URL; add `checksum="sha256:<hex>"` in production to pin the two-phase fetch.
+absent (pyinfra raises instead), and the family's escalation tool elevates
+the extraction for the root-owned `/usr/local/src` (`sudo` on Ubuntu and
+RedHat, `doas` on Alpine, which ships no sudo) while the scp spool transfer
+stays unprivileged. The script runs the same deploy twice: the first run
+extracts, the second reports no change on every host. A third deploy adds
+issue #58's `mode` — the geerlingguy.helm role's
+`unarchive: mode: 0755`, which lands as a
+recursive `chmod` of `dest` after the extraction and any ownership step. A
+fourth stages the archive itself with `files.install` and previews the pair
+`--dry` (issue #73); because a real run prepares before it applies, the script
+first runs an install-only staging pass, so in the pair's real run the install
+reports no change and the extraction applies against a file prepare can
+already see. It omits a hardcoded checksum so it stays runnable against the
+live xdebug.org URL; add `checksum="sha256:<hex>"` in production to pin the
+two-phase fetch.
 
 ::: files_unarchive
     options:

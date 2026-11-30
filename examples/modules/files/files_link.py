@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``files.Link`` fact on real RedHat hosts.
+"""Example: gather the ``files.Link`` fact on real hosts of every family.
 
 This is a *usage* example, not part of the library. Like
 ``examples/modules/files/files_directory.py``, it reads a single **fact**
@@ -16,14 +16,13 @@ two-phase execution model:
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Guard the gather with a ``when`` predicate: ``is_redhat`` reads only
-   **static** inventory data -- ``host.family`` -- and the fact is gathered
-   on the hosts that pass it. ``gather_fact`` itself takes no ``when``
-   parameter, so the predicate filters the host list before the fan-out --
-   the direct equivalent of a driver-side skip. Hosts outside the
-   ``\"RedHat\"`` family are named on a
-   ``== Skipped (when guard is_redhat): ... ==`` line and never connected.
-4. Gather ``Link`` for ``/etc/localtime`` on the guarded hosts at once with the
+3. Gather the fact on **every** inventory host -- no ``when`` guard filters the
+   list. ``gather_fact`` takes no ``when`` parameter of its own, and with every
+   host eligible there is nothing to skip: the read is family-neutral shell
+   text (``stat``/``ls``/``find``/``grep``/a digest tool), so hosts in the
+   ``\"Alpine\"``, ``\"Ubuntu\"`` and ``\"RedHat\"`` families all answer it and
+   no host is named on a ``== Skipped ... ==`` line.
+4. Gather ``Link`` for ``/etc/os-release`` on every inventory host at once with the
    driver's ``gather_fact`` helper -- it fans the fact's ``process``
    coroutine out across the inventory with ``asyncio.gather`` and returns
    a host-name-keyed mapping -- then print each host's metadata with
@@ -35,9 +34,10 @@ two-phase execution model:
 must be ``l``. The result is a metadata dict -- ``user``, ``group``,
 ``mode``, ``size``, ``atime``/``mtime``/``ctime`` as *naive UTC*
 ``datetime``s -- plus ``link_target``: the target path with the stat/ls
-quoting stripped, exactly as the link records it. ``/etc/localtime`` is
-the classic timezone symlink, so its ``link_target`` names the zoneinfo
-file the host is set to (e.g. ``/usr/share/zoneinfo/Europe/Amsterdam``).
+quoting stripped, exactly as the link records it. ``/etc/os-release`` is
+a symlink into ``/usr`` on every mainstream distro, so its
+``link_target`` names the packaged release file the host actually reads
+(typically ``../usr/lib/os-release``).
 A path that does not exist reads as ``None``; one that exists but is not
 a symlink (a regular file, directory, ...) reads as ``False``.
 ``datetime`` is not JSON-serializable, so the print step renders the
@@ -73,17 +73,6 @@ from reemote import (
 )
 
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
-    """
-    return host.family == "RedHat"
-
-
 def jsonable(stats: dict[str, Any] | bool | None) -> dict[str, Any] | bool | None:
     """Render the fact's answer for JSON: datetimes become ISO 8601 strings.
 
@@ -106,25 +95,18 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Materialize every inventory entry up front, then guard the gather
-        # below -- a skipped host never reaches the fan-out at all.
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        # Apply the ``when`` guard before the fan-out: gather_fact has no
-        # ``when`` parameter of its own, so filtering the host list with the
-        # predicate is the equivalent of the driver skipping a guarded
-        # request on ineligible hosts -- the skipped hosts are never
-        # connected, exactly as a skipped request is never materialized.
-        hosts = [host for host in all_hosts if is_redhat(host)]
-        skipped = [host.name for host in all_hosts if host not in hosts]
-        if skipped:
-            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
-        # Gather the fact across the guarded hosts concurrently: gather_fact
+        # Gather every inventory entry: the read needs no family guard, so no
+        # host is filtered out of the fan-out and none is skipped. Hosts in the
+        # "Alpine", "Ubuntu" and "RedHat" families all answer the command with
+        # their own metadata (or their own absent/empty answer).
+        hosts = [Host.from_inventory(entry) for entry in inventory]
+        # Gather the fact across every inventory host concurrently: gather_fact
         # fans Link.process out with asyncio.gather and returns a
-        # host-name-keyed mapping, so both SSH round-trips overlap instead of
+        # host-name-keyed mapping, so the SSH round-trips overlap instead of
         # running one host at a time. process runs the stat/ls chain and
         # parses the metadata dict plus link_target (False for a non-link,
         # None if absent).
-        stats = await gather_fact(hosts, Link, "/etc/localtime")
+        stats = await gather_fact(hosts, Link, "/etc/os-release")
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -149,7 +131,7 @@ async def main() -> None:
         await asyncio.gather(*(host.aclose() for host in hosts))
     # Print in inventory order (gather_fact keys the results by host name).
     for host in hosts:
-        print(f"== {host.name}: files.Link(/etc/localtime) ==")
+        print(f"== {host.name}: files.Link(/etc/os-release) ==")
         print(json.dumps(jsonable(stats[host.name]), indent=2))
 
 

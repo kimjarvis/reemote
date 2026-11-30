@@ -28,7 +28,7 @@ installs the result from ONE request:
    over scp to a dest-derived ``/tmp`` spool (unprivileged regardless of the
    request's ``sudo``), then an ``InstallCommand`` shell runs
    ``mkdir -p``/``cp``/optional ``chown``/``chmod``/``rm -rf`` wrapped in
-   ``sh -c`` so ``sudo=True`` elevates every step.
+   ``sh -c`` so the family escalation tool elevates every step.
 
 The transform is a plain module-level function taking the current content
 (``str``, or ``None`` when the file is absent) and returning the desired
@@ -58,14 +58,14 @@ the network -- this example uses the *default* factory (``Host.from_inventory``)
 each plain ``Host`` lazily opens an asyncssh connection, ``cat``s the file for
 real, and spools + installs the transformed content when it differs.
 
-Every request carries ``when=is_redhat``, the declarative eligibility
-guard: the predicate reads only **static** inventory data --
-``host.family``, set by the ``\"family\"`` key of the inventory entry -- and
-is a stable module-level function, so the prepare and apply phases reach
-the same skip decision. The driver skips a rejected request without
-materializing it, so on hosts outside the ``"RedHat"`` family neither the
-commands nor the facts behind them run, and plan and log render the step
-as ``[skipped: when guard is_redhat]`` in its lockstep slot.
+No ``when`` guard is carried here, and the elevation is family-aware: a stock
+Alpine image ships no ``sudo`` at all -- only a passwordless ``doas`` -- so a
+hard-coded ``sudo=True`` would render on the wire and fail there. Each elevated
+request instead spreads ``privilege_kwargs(host.family)`` from the table below,
+the spelling ``files_ini_option.py`` establishes. The requests' own commands
+are family-neutral shell text, so the same deploy runs on every host in the
+inventory, and plan and log show a real command (or "no change") in each host's
+lockstep slot instead of a ``[skipped: when guard ...]`` line.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
@@ -106,6 +106,23 @@ REMOTE_PATH = "/etc/reemote-transform-demo.conf"
 LISTEN_PORT = "8080"
 
 
+# The escalation tool per OS family: the elevated half needs root, but a
+# stock Alpine image ships no sudo at all, only a passwordless doas, so the
+# sudo-only spelling that works on Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
+
 def ensure_listen_directive(current: str | None) -> str:
     """Pure, idempotent transform: return content with ``Listen <port>`` set.
 
@@ -129,17 +146,6 @@ def ensure_listen_directive(current: str | None) -> str:
     return "\n".join(lines) + "\n"
 
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
-    """
-    return host.family == "RedHat"
-
-
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Transform the same root-owned file twice: the second proves idempotence.
 
@@ -147,24 +153,24 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     phases (a branch on a mutable fact would raise DeterminismError). The
     transform is a module-level function -- the same object in both phases --
     which is what keeps the two ``OperationRequest`` values equal. Each request
-    is flagged ``sudo=True``: the scp spool transfer always rides as the login
-    user, and only the install half elevates to overlay the ``/etc`` file.
+    is flagged with the family's escalation tool: the scp spool transfer
+    always rides as the login user, and only the install half elevates to
+    overlay the ``/etc`` file.
     """
+    become = privilege_kwargs(host.family)
     yield op(
         files.transform,
         name="Ensure Listen directive",
         path=REMOTE_PATH,
         transform=ensure_listen_directive,
-        sudo=True,
-        when=is_redhat,
+        **become,
     )
     yield op(
         files.transform,
         name="Re-ensure Listen directive",
         path=REMOTE_PATH,
         transform=ensure_listen_directive,
-        sudo=True,
-        when=is_redhat,
+        **become,
     )
 
 

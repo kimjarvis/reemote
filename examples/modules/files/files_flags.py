@@ -22,8 +22,9 @@ Two properties shape the script:
   phases; each letter is validated against the ext2 vocabulary before it
   reaches the host.
 * ``chattr`` needs ``CAP_LINUX_IMMUTABLE``, so every flags request carries
-  ``sudo=True`` regardless of who owns the file. The deploy is deliberately
-  **self-reversing** -- it sets ``i`` and then clears it in the same run --
+  the family's escalation tool regardless of who owns the file. The deploy is
+  deliberately **self-reversing** -- it sets ``i`` and then clears it in the
+  same run --
   so a real execution leaves the marker exactly as it found it (not
   permanently immutable). It first creates the marker with ``files.file``
   because an absent path reads no flags, and a ``chattr`` on a missing file
@@ -33,18 +34,16 @@ The marker lives in ``/tmp``, writable by any login user, so the create is
 unprivileged; only the two ``chattr`` steps are elevated. ``files.file`` here is
 a prerequisite, not a second demonstration of that operation.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
-
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+No ``when`` guard is carried here, and the elevation is family-aware: a stock
+Alpine image ships no ``sudo`` at all -- only a passwordless ``doas`` -- so a
+hard-coded ``sudo=True`` would render on the wire and fail there. Each elevated
+request instead spreads ``privilege_kwargs(host.family)`` from the table below,
+the spelling ``files_ini_option.py`` establishes. The requests' own commands
+are family-neutral shell text, so the same deploy runs on every host in the
+inventory, and plan and log show a real command (or "no change") in each host's
+lockstep slot instead of a ``[skipped: when guard ...]`` line. The inventory is
+read from ``inventory.json`` in the current working directory; edit it there to
+target your machines.
 
 Run it with::
 
@@ -82,15 +81,22 @@ MARKER = "/tmp/reemote-flags.txt"
 # vocabulary (``_LINUX_FLAG_LETTERS``) before any command is planned.
 IMMUTABLE = ("i",)
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
 
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+# The escalation tool per OS family: the elevated half needs root, but a
+# stock Alpine image ships no sudo at all, only a passwordless doas, so the
+# sudo-only spelling that works on Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
     """
-    return host.family == "RedHat"
+    return {BECOME_METHODS.get(family, "sudo"): True}
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -101,11 +107,11 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     step. The final clear makes the run self-reversing, so nothing stays
     immutable on the host once the deploy finishes.
     """
+    become = privilege_kwargs(host.family)
     yield op(
         files.file,
         name="Create marker",
         path=MARKER,
-        when=is_redhat,
     )
     yield op(
         files.flags,
@@ -113,8 +119,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         path=MARKER,
         flags=IMMUTABLE,
         present=True,
-        sudo=True,
-        when=is_redhat,
+        **become,
     )
     yield op(
         files.flags,
@@ -122,8 +127,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         path=MARKER,
         flags=IMMUTABLE,
         present=False,
-        sudo=True,
-        when=is_redhat,
+        **become,
     )
 
 

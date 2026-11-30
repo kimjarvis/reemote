@@ -6,7 +6,7 @@
 This is a *usage* example, not part of the library. ``files.download`` is the
 general download-to-path operation every package-repository role keeps needing:
 it takes an ``http(s)`` URL and lands its body at a path the login user cannot
-write directly (anything under ``/etc``), in ONE ``sudo=True`` request. It
+write directly (anything under ``/etc``), in ONE elevated request. It
 retires the hand-rolled ``urllib.request`` + ``io.BytesIO`` workaround that
 ``dnf.key``/``apt.key``/``gpg.key`` force -- each of those *rejects* a URL
 ``src`` and pushes the fetch onto the caller -- and it is the general URL fetch
@@ -20,9 +20,11 @@ both the ``.repo`` stanza and the ASCII-armored GPG key from
 ``rpm_key`` import); here both artifacts are text, so two ``files.download``
 requests land them root-owned and converged:
 
-1. ``docker-ce.repo`` -> ``/etc/yum.repos.d/docker-ce.repo``
-2. the GPG key -> ``/etc/pki/rpm-gpg/RPM-GPG-KEY-DOCKER`` (the file the
-   downloaded ``.repo``'s ``gpgkey=`` line points dnf at)
+1. ``docker-ce.repo`` -> a demo directory under ``/etc``
+2. the GPG key -> the same directory (on a real RedHat host these land as
+   ``/etc/yum.repos.d/docker-ce.repo`` and the ``gpgkey=``-referenced
+   ``/etc/pki/rpm-gpg/RPM-GPG-KEY-DOCKER``; the demo stays neutral so every
+   family can run the same deploy)
 
 How it works -- and why it is one request, not two runs:
 
@@ -39,7 +41,8 @@ How it works -- and why it is one request, not two runs:
   spool, its owner/mode handling, its optional ``validate`` hook and its
   two-privilege-level signature: an *unprivileged* scp transfer of the spool
   plus an *elevated* ``sh -c`` install (``mkdir -p``/``cp``/optional
-  ``chown``/``chmod``/``rm -rf``). ``sudo=True`` elevates only the install half.
+  ``chown``/``chmod``/``rm -rf``). The escalation kwargs elevate only the
+  install half.
 * **Text or binary.** A text body installs through ``FileContents``
   idempotence; a binary body (a ``.phar`` launcher, a ``.rpm``) installs
   through the binary-safe ``RemoteFileSha1`` idempotence -- never the
@@ -60,12 +63,14 @@ The script downloads both artifacts, then runs the very same deploy a second
 time: the first run writes, the second reports no change on every host (the
 fetched content now equals what ``FileContents`` reads back).
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function,
-so the prepare and apply phases reach the same skip decision. On hosts outside
-the ``"RedHat"`` family neither the fetch nor the install runs, and plan and log
-render the step as ``[skipped: when guard is_redhat]`` in its lockstep slot.
+No ``when`` guard is carried here, and the elevation is family-aware: a stock
+Alpine image ships no ``sudo`` at all -- only a passwordless ``doas`` -- so a
+hard-coded ``sudo=True`` would render on the wire and fail there. Each elevated
+request instead spreads ``privilege_kwargs(host.family)`` from the table below,
+the spelling ``files_ini_option.py`` establishes. The requests' own commands
+are family-neutral shell text, so the same deploy runs on every host in the
+inventory, and plan and log show a real command (or "no change") in each host's
+lockstep slot instead of a ``[skipped: when guard ...]`` line.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
@@ -98,27 +103,37 @@ from reemote import (
 
 # The two Docker CE artifacts the role pulls from download.docker.com. Both are
 # text -- the .repo stanza and the ASCII-armored GPG key -- so both install
-# through files.download. The URLs are plain hashable strs, equal across phases.
+# through files.download. The URLs are plain hashable strs, equal across
+# phases. The destinations are a neutral demo directory -- not the
+# RedHat-only /etc/yum.repos.d and /etc/pki/rpm-gpg -- so the same deploy
+# runs on every family; point them at the real paths on your own hosts.
 REPO_URL = "https://download.docker.com/linux/centos/docker-ce.repo"
-REPO_DEST = "/etc/yum.repos.d/docker-ce.repo"
+REPO_DEST = "/etc/reemote-download-demo/docker-ce.repo"
 KEY_URL = "https://download.docker.com/linux/centos/gpg"
-KEY_DEST = "/etc/pki/rpm-gpg/RPM-GPG-KEY-DOCKER"
+KEY_DEST = "/etc/reemote-download-demo/RPM-GPG-KEY-DOCKER"
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
 
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+# The escalation tool per OS family: the elevated half needs root, but a
+# stock Alpine image ships no sudo at all, only a passwordless doas, so the
+# sudo-only spelling that works on Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
     """
-    return host.family == "RedHat"
+    return {BECOME_METHODS.get(family, "sudo"): True}
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Download the Docker CE repo stanza and GPG key to their root-owned paths.
 
-    ``sudo=True`` elevates only the install half -- the scp spool transfer
+    The become spread elevates only the install half -- the scp spool transfer
     always rides as the login user, and the fetch happens control-side before
     either. The mode defaults to "0644", the standard for both a yum repo file
     and a world-readable GPG key. Add ``checksum="sha256:<hex>"`` to pin each
@@ -127,21 +142,20 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     control-side IO stream (``src=io.BytesIO(...)``) -- not this downloaded
     path, since ``dnf.key`` rejects a filename/URL ``src``.
     """
+    become = privilege_kwargs(host.family)
     yield op(
         files.download,
         name="Download Docker CE repo",
         url=REPO_URL,
         dest=REPO_DEST,
-        sudo=True,
-        when=is_redhat,
+        **become,
     )
     yield op(
         files.download,
         name="Download Docker CE GPG key",
         url=KEY_URL,
         dest=KEY_DEST,
-        sudo=True,
-        when=is_redhat,
+        **become,
     )
 
 

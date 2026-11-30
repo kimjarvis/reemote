@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: upload an in-memory stream to two real hosts with files.put.
+"""Example: upload an in-memory stream to real hosts with files.put.
 
 This is a *usage* example, not part of the library. It shows reemote's
 first **non-shell** operation: ``files.put`` does not run a command string,
@@ -40,18 +40,15 @@ uses the *default* factory (``Host.from_inventory``): each plain ``Host``
 lazily opens an asyncssh connection, gathers the remote hash for real, and
 receives the stream's content over scp when it differs.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
-
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+No ``when`` guard is carried here: the deploy needs no OS-family eligibility
+check, because every step is family-neutral -- a ``stat``/``sha1sum`` read plus
+the unprivileged scp transfer of a module-level stream into world-writable
+``/tmp``. The same deploy therefore runs on hosts in every family in the
+inventory (``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"``), and plan and log show
+a real command (or "no change") in each host's lockstep slot instead of a
+``[skipped: when guard ...]`` line. The inventory is read from
+``inventory.json`` in the current working directory; edit it there to target
+your machines.
 
 Run it with::
 
@@ -89,17 +86,6 @@ LOCAL_SRC = io.BytesIO(b"hello from the reemote files.put example\n")
 # inventory logs in as, so the unprivileged scp transfer can create it.
 REMOTE_DEST = "/tmp/reemote-put.txt"
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
-    """
-    return host.family == "RedHat"
-
-
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Put the same stream twice: the second put proves sha1 idempotence.
 
@@ -113,14 +99,12 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Upload message",
         src=LOCAL_SRC,
         dest=REMOTE_DEST,
-        when=is_redhat,
     )
     yield op(
         files.put,
         name="Re-upload message",
         src=LOCAL_SRC,
         dest=REMOTE_DEST,
-        when=is_redhat,
     )
 
 

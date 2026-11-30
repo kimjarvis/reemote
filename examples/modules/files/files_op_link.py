@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: manage a symbolic link on real RedHat hosts with files.link.
+"""Example: manage a symbolic link on real hosts of every family with files.link.
 
 This is a *usage* example, not part of the library. It drives the
 ``files.link`` operation through reemote's two-phase execution model:
@@ -46,8 +46,8 @@ the target. Link removals of regular files need ``force=True`` or
 ``files.file`` (see ``files_op_file.py``). The link lives in ``/tmp``,
 writable by any login user, so no ``sudo``/``su`` elevation is needed;
 ``/tmp`` already exists, so ``create_remote_dir`` probes it and leaves it
-alone. A root-owned link path would instead
-carry ``sudo=True`` on the request.
+alone. A root-owned link path would instead carry the family's escalation
+tool on the request (see ``files_ini_option.py``).
 
 Unlike the pytest suite -- which injects the test framework's
 ``SimulatedHost`` via ``run``'s ``host_factory`` and never touches the
@@ -56,15 +56,15 @@ network -- this example uses the *default* factory
 connection, reads the link for real, and runs ``ln -s`` (or the
 ``rm -f`` + ``ln -s`` relink pair) when it differs.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+No ``when`` guard is carried here: the deploy needs no OS-family eligibility
+check, because every step is family-neutral -- ``ln -s``/``rm -f``/``test``
+text over a world-writable ``/tmp`` link path pointing at ``/etc/os-release``,
+which every family ships. The same deploy therefore runs on hosts in every
+family in the inventory (``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"``), and plan
+and log show a real command (or "no change") in each host's lockstep slot
+instead of a ``[skipped: when guard ...]`` line. The inventory is read from
+``inventory.json`` in the current working directory; edit it there to target
+your machines.
 
 Run it with::
 
@@ -93,20 +93,10 @@ from reemote import (
 )
 
 # The link to manage: a /tmp path, writable by whatever account the inventory
-# logs in as, so the unprivileged shell can create it, pointing at the classic
-# timezone symlink target.
+# logs in as, so the unprivileged shell can create it, pointing at the
+# release-info symlink every mainstream distro ships under /etc.
 LINK_PATH = "/tmp/reemote-link"
-LINK_TARGET = "/etc/localtime"
-
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
-    """
-    return host.family == "RedHat"
+LINK_TARGET = "/etc/os-release"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -121,14 +111,12 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Ensure link",
         path=LINK_PATH,
         target=LINK_TARGET,
-        when=is_redhat,
     )
     yield op(
         files.link,
         name="Re-ensure link",
         path=LINK_PATH,
         target=LINK_TARGET,
-        when=is_redhat,
     )
 
 

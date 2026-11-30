@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``files.FindFiles`` fact on real RedHat hosts.
+"""Example: gather the ``files.FindFiles`` fact on real hosts of every family.
 
 This is a *usage* example, not part of the library. Like
 ``examples/modules/files/files_directory.py``, it reads a single **fact**
@@ -16,16 +16,15 @@ two-phase execution model:
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Guard the gather with a ``when`` predicate: ``is_redhat`` reads only
-   **static** inventory data -- ``host.family`` -- and the fact is gathered
-   on the hosts that pass it. ``gather_fact`` itself takes no ``when``
-   parameter, so the predicate filters the host list before the fan-out --
-   the direct equivalent of a driver-side skip. Hosts outside the
-   ``\"RedHat\"`` family are named on a
-   ``== Skipped (when guard is_redhat): ... ==`` line and never connected.
-4. Gather ``FindFiles`` for the ``conf.yaml`` files under the DataDog
-   agent's ``conf.d`` (``fname="conf.yaml"``, ``maxdepth=2`` -- one check
-   directory deep) on the guarded hosts at once with the driver's
+3. Gather the fact on **every** inventory host -- no ``when`` guard filters the
+   list. ``gather_fact`` takes no ``when`` parameter of its own, and with every
+   host eligible there is nothing to skip: the read is family-neutral shell
+   text (``stat``/``ls``/``find``/``grep``/a digest tool), so hosts in the
+   ``\"Alpine\"``, ``\"Ubuntu\"`` and ``\"RedHat\"`` families all answer it and
+   no host is named on a ``== Skipped ... ==`` line.
+4. Gather ``FindFiles`` for the ``*.conf`` files under ``/etc``
+   (``fname="*.conf"``, ``maxdepth=2`` -- the top level plus one drop-in
+   directory deep) on every inventory host at once with the driver's
    ``gather_fact`` helper, which forwards the filter kwargs to every
    host's ``process`` -- then print each host's path list with
    ``json.dumps(..., indent=2)``.
@@ -33,13 +32,13 @@ two-phase execution model:
 ``FindFiles`` mirrors the baseline's ``files.FindFiles`` -- the enumeration
 fact the stat-only ``File``/``Directory`` metadata facts cannot replace:
 it discovers names the deploy author does not know. This is exactly the
-DataDog Ansible role's cleanup question, "which ``conf.d/*/conf.yaml``
-exist on the box?", whose answer minus the tracked checks is the set of
-legacy check configs to remove. One ``find <path> -type f`` plus the
+config-audit cleanup question, "which ``.conf`` files exist on the box?",
+whose answer minus the tracked configs is the set of legacy drop-ins to
+remove. One ``find <path> -type f`` plus the
 filters returns the matching paths verbatim in find's traversal order,
-always guarded with ``|| true`` so a missing start path (a host without
-the agent) reads as ``[]`` rather than a failed read. The filters are
-the baseline's set: ``fname``/``iname`` name globs, ``maxdepth``, size bounds
+always guarded with ``|| true`` so a missing start path or a subtree the
+login user cannot enter reads as ``[]`` rather than a failed read. The
+filters are the baseline's set: ``fname``/``iname`` name globs, ``maxdepth``, size bounds
 (``size``/``min_size``/``max_size``, ints or spellings like ``"1KB"``),
 ``regex``, ``path_match`` and the raw ``args`` escape hatch. The bare
 ``list[str]`` return is the agreed exception to the TypedDict guideline
@@ -75,21 +74,10 @@ from reemote import (
     validate_inventory,
 )
 
-# The DataDog agent's check-configuration root: each enabled check owns a
-# subdirectory holding its conf.yaml, so maxdepth=2 addresses exactly the
-# conf.d/<check>/conf.yaml layer the role's cleanup loop enumerates.
-CONF_D = "/etc/datadog-agent/conf.d"
-
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
-    """
-    return host.family == "RedHat"
-
+# The system configuration tree: top-level config files and one level of
+# drop-in directories, so maxdepth=2 reaches exactly the two layers a
+# cleanup loop enumerates.
+ETC = "/etc"
 
 async def main() -> None:
     hosts: list[Host] = []
@@ -99,24 +87,18 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Materialize every inventory entry up front, then guard the gather
-        # below -- a skipped host never reaches the fan-out at all.
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        # Apply the ``when`` guard before the fan-out: gather_fact has no
-        # ``when`` parameter of its own, so filtering the host list with the
-        # predicate is the equivalent of the driver skipping a guarded
-        # request on ineligible hosts -- the skipped hosts are never
-        # connected, exactly as a skipped request is never materialized.
-        hosts = [host for host in all_hosts if is_redhat(host)]
-        skipped = [host.name for host in all_hosts if host not in hosts]
-        if skipped:
-            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
-        # Gather the fact across the guarded hosts concurrently: gather_fact
+        # Gather every inventory entry: the read needs no family guard, so no
+        # host is filtered out of the fan-out and none is skipped. Hosts in the
+        # "Alpine", "Ubuntu" and "RedHat" families all answer the command with
+        # their own metadata (or their own absent/empty answer).
+        hosts = [Host.from_inventory(entry) for entry in inventory]
+        # Gather the fact across every inventory host concurrently: gather_fact
         # fans FindFiles.process out with asyncio.gather, forwarding the
         # filter kwargs to every host, and returns a host-name-keyed mapping.
         # process runs the guarded find and returns the path list verbatim
-        # ([] when the start path is absent -- a host without the agent).
-        found = await gather_fact(hosts, FindFiles, CONF_D, fname="conf.yaml", maxdepth=2)
+        # ([] when no file matches the filters -- the usual answer of a
+        # clean or unlisted tree).
+        found = await gather_fact(hosts, FindFiles, ETC, fname="*.conf", maxdepth=2)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -141,7 +123,7 @@ async def main() -> None:
         await asyncio.gather(*(host.aclose() for host in hosts))
     # Print in inventory order (gather_fact keys the results by host name).
     for host in hosts:
-        print(f"== {host.name}: files.FindFiles({CONF_D}, conf.yaml, maxdepth=2) ==")
+        print(f"== {host.name}: files.FindFiles({ETC}, *.conf, maxdepth=2) ==")
         print(json.dumps(found[host.name], indent=2))
 
 

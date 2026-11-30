@@ -69,15 +69,14 @@ injects the test framework's ``SimulatedHost`` via ``run``'s ``host_factory``
 and never touches the network -- this example uses the *default* factory
 (``Host.from_inventory``) and connects for real over asyncssh.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+No ``when`` guard is carried here: the block needs no OS-family eligibility check,
+because both halves of the write are family-neutral. ``FileContents`` reads the
+current text with ``cat``, and the result rides the connection as an unprivileged
+scp transfer to a ``/tmp`` path -- no package manager, no service manager, no
+distro-specific tool. The same deploy therefore runs on hosts in every family in
+the inventory (``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"``), and plan and log show
+a real command (or "no change") in each host's lockstep slot instead of a
+``[skipped: when guard ...]`` line.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
@@ -120,16 +119,6 @@ MARKER_END_DEFAULT = "END"
 # with a "localhost" line to see the block positioned before that line; on an
 # absent file the block simply creates it.
 REMOTE_PATH = "/tmp/reemote-block.txt"
-
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
-    """
-    return host.family == "RedHat"
 
 
 def _adjust_regex(line: str, escape_regex_characters: bool) -> str:
@@ -288,11 +277,9 @@ def ensure(host: Host) -> Generator[OperationRequest]:
         name="Ensure block",
         path=REMOTE_PATH,
         transform=ENSURE_BLOCK,
-        when=is_redhat,
     )
     yield op(
         files.edit, name="Re-ensure block", path=REMOTE_PATH, transform=ENSURE_BLOCK,
-        when=is_redhat,
     )
 
 
@@ -303,11 +290,9 @@ def remove(host: Host) -> Generator[OperationRequest]:
         name="Remove block",
         path=REMOTE_PATH,
         transform=REMOVE_BLOCK,
-        when=is_redhat,
     )
     yield op(
         files.edit, name="Re-remove block", path=REMOTE_PATH, transform=REMOVE_BLOCK,
-        when=is_redhat,
     )
 
 

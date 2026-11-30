@@ -37,12 +37,13 @@ deploy:
    be copied into place. The demo validates the staged content with
    ``grep -q '^managed = true' {spool}``; the real-world shape is
    ``nginx -t -c {spool}``, which needs root to read every file the config
-   references, so the validator inherits the request's ``sudo`` and runs
+   references, so the validator inherits the request's escalation and runs
    elevated. ``{spool}``/``{dest}`` are substituted with shell-quoted paths.
 4. Install: an ``InstallCommand`` shell runs ``mkdir -p``/``cp``/optional
    ``chown``/``chmod``/``rm -rf`` wrapped in ``sh -c``, so the request's
-   ``sudo=True`` elevates every step -- the file lands with the requested
-   owner (root when none is named) and mode and the spool directory is cleaned up.
+   family escalation tool elevates every step -- the file lands with the
+   requested owner (root when none is named) and mode and the spool
+   directory is cleaned up.
 
 ``content`` is a plain ``str`` or ``bytes`` (issue #23), so unlike
 ``files.put``'s IO source no identity-stable module-level stream is needed
@@ -64,26 +65,28 @@ already exist -- the deploy below provisions the ``www`` group and system
 user first (the same account the sibling ``files_op_file.py`` example
 uses), so the ``chown`` never fails on an unknown user. The read-back is
 two-tier: ``FileContents`` cats *unprivileged* first and re-reads elevated
-with ``sudo`` when the login user cannot read the file (a ``0640``
-service-account config), so a restrictive mode keeps content idempotence
-too -- the owned demo uses the login-readable ``0644``.
+with the host's own escalation tool when the login user cannot read the file (a
+``0640`` service-account config), so a restrictive mode keeps content
+idempotence too -- the owned demo uses the login-readable ``0644``.
 
 The script installs a demo config, an owned demo config and a demo binary,
 then runs the very same deploy a second time: the first run writes, the
 second reports no change on every host.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
-
-The inventory is read from ``inventory.json`` in the current working directory; edit it
-there to target your machines.
+No ``when`` guard is carried here, and the elevation is family-aware: a stock
+Alpine image ships no ``sudo`` at all -- only a passwordless ``doas`` -- so a
+hard-coded ``sudo=True`` would render on the wire and fail there. Each elevated
+request instead spreads ``privilege_kwargs(host.family)`` from the table below,
+the spelling ``files_ini_option.py`` establishes. The account pair does pin one
+thing per family: ``busybox=host.family == "Alpine"``. The operation's
+auto-probe keys on the ``busybox`` binary, which Ubuntu ships even though its
+``addgroup`` stays Debian's Perl script (issue #89), so the backend is named
+rather than probed there. Every other request is family-neutral shell text, so
+the same deploy runs on every host in the inventory, and plan and log show a
+real command (or "no change") in each host's lockstep slot instead of a
+``[skipped: when guard ...]`` line. The inventory is read from
+``inventory.json`` in the current working directory; edit it there to target
+your machines.
 
 Run it with::
 
@@ -120,7 +123,8 @@ CONTENT = "# Installed by reemote files.install\nmanaged = true\n"
 
 # The owned variant: installed www:www by the install chain's chown step.
 # The mode is login-readable (0644); a restrictive 0640 would stay idempotent
-# too -- FileContents re-reads an unreadable file elevated with sudo.
+# too -- FileContents re-reads an unreadable file with the family's
+# elevated tool.
 OWNED_DEST = "/etc/reemote-install-owned-demo.conf"
 OWNED_CONTENT = "# Installed by reemote files.install, owned by www\nmanaged = true\n"
 
@@ -131,22 +135,29 @@ OWNED_CONTENT = "# Installed by reemote files.install, owned by www\nmanaged = t
 BINARY_DEST = "/usr/local/bin/reemote-install-demo-bin"
 BINARY_CONTENT = b"\xff\xfe\x00reemote demo binary\n"
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
 
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+# The escalation tool per OS family: the elevated half needs root, but a
+# stock Alpine image ships no sudo at all, only a passwordless doas, so the
+# sudo-only spelling that works on Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
     """
-    return host.family == "RedHat"
+    return {BECOME_METHODS.get(family, "sudo"): True}
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Provision the www account, then install the plain and owned configs
     and the demo binary.
 
-    ``sudo=True`` elevates only the install half -- the scp spool transfer
+    The become spread elevates only the install half -- the scp spool transfer
     always rides as the login user. The mode defaults to "0644"; pass
     ``mode="0600"`` for a secret-bearing config. The first two requests
     ensure the ``www`` group and system user the owned install chowns to
@@ -154,13 +165,16 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     ``user``/``group`` so the file lands ``www:www`` in the same request
     that writes its content -- no companion ``files.file`` needed.
     """
+    become = privilege_kwargs(host.family)
     yield op(
         server.group,
         name="Ensure www group",
         group="www",
         system=True,
-        sudo=True,
-        when=is_redhat,
+        # Pin the backend per family: the Which("busybox") probe misfires on
+        # Ubuntu, which ships the binary but Debian's addgroup (issue #89).
+        busybox=host.family == "Alpine",
+        **become,
     )
     yield op(
         server.user,
@@ -170,8 +184,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         system=True,
         shell="/sbin/nologin",
         ensure_home=False,
-        sudo=True,
-        when=is_redhat,
+        busybox=host.family == "Alpine",
+        **become,
     )
     yield op(
         files.install,
@@ -182,8 +196,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         # install and leaves DEST untouched. ``grep -q`` is portable; the
         # real-world shape is ``nginx -t -c {spool}``.
         validate="grep -q '^managed = true' {spool}",
-        sudo=True,
-        when=is_redhat,
+        **become,
     )
     yield op(
         files.install,
@@ -193,8 +206,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         mode="0644",
         user="www",
         group="www",
-        sudo=True,
-        when=is_redhat,
+        **become,
     )
     yield op(
         files.install,
@@ -205,8 +217,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         # (RemoteFileSha1's sha1sum) runs unprivileged, so a login-unreadable
         # destination would re-install every deploy.
         mode="0755",
-        sudo=True,
-        when=is_redhat,
+        **become,
     )
 
 

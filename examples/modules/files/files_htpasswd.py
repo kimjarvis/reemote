@@ -47,11 +47,14 @@ via ``run``'s ``host_factory`` and never touches the network -- this example use
 the *default* factory (``Host.from_inventory``), so each plain ``Host`` lazily
 opens an asyncssh connection and really reads and writes the file.
 
-Every request carries ``when=is_ubuntu``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``"family"`` key of the inventory entry -- and is a stable module-level function,
-so the prepare and apply phases reach the same skip decision. On hosts outside the
-``"Ubuntu"`` family the steps render as ``[skipped: when guard is_ubuntu]``.
+No ``when`` guard is carried here, and the elevation is family-aware: a stock
+Alpine image ships no ``sudo`` at all -- only a passwordless ``doas`` -- so a
+hard-coded ``sudo=True`` would render on the wire and fail there. Each elevated
+request instead spreads ``privilege_kwargs(host.family)`` from the table below,
+the spelling ``files_ini_option.py`` establishes. The requests' own commands
+are family-neutral shell text, so the same deploy runs on every host in the
+inventory, and plan and log show a real command (or "no change") in each host's
+lockstep slot instead of a ``[skipped: when guard ...]`` line.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
@@ -100,15 +103,21 @@ USERS = (
 RETIRED_USER = "carol"
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
+# The escalation tool per OS family: the elevated half needs root, but a
+# stock Alpine image ships no sudo at all, only a passwordless doas, so the
+# sudo-only spelling that works on Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
     """
-    return host.family == "Ubuntu"
+    return {BECOME_METHODS.get(family, "sudo"): True}
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -118,9 +127,11 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     phases (a branch on a mutable fact would raise DeterminismError). The three
     requests share one file: the driver applies each before pulling the next, so
     by the time ``bob`` is edited the read-back already holds ``alice``'s line,
-    and the removal sees both. Each request is flagged ``sudo=True`` for the
-    install half -- the scp spool transfer always rides as the login user.
+    and the removal sees both. Each request is flagged with the family's
+    escalation tool for the install half -- the scp spool transfer always
+    rides as the login user.
     """
+    become = privilege_kwargs(host.family)
     for name, password, scheme in USERS:
         yield op(
             files.htpasswd,
@@ -132,8 +143,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
             # The default 0640 keeps the stored hashes off every local account;
             # pass owner/group to hand the file to a service user instead.
             mode="0640",
-            sudo=True,
-            when=is_ubuntu,
+            **become,
         )
     yield op(
         files.htpasswd,
@@ -141,8 +151,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         path=HTPASSWD_PATH,
         username=RETIRED_USER,
         present=False,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 

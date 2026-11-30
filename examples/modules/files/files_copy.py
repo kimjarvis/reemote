@@ -40,15 +40,15 @@ existing and nothing here is elevated; for a root-owned destination such as
 a PHP module under ``/usr/lib`` the copy request would carry ``sudo=True``
 (and ``user``/``group`` would name the owning account).
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+No ``when`` guard is carried here: the deploy needs no OS-family eligibility
+check, because every step is family-neutral -- an unprivileged scp staging
+transfer plus ``cp``/``chmod``/``stat`` text over the world-writable ``/tmp``
+and ``/var/tmp``. The same deploy therefore runs on hosts in every family in
+the inventory (``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"``), and plan and log
+show a real command (or "no change") in each host's lockstep slot instead of a
+``[skipped: when guard ...]`` line. The inventory is read from
+``inventory.json`` in the current working directory; edit it there to target
+your machines.
 
 Run it with::
 
@@ -91,20 +91,9 @@ PAYLOAD = io.StringIO("staged by the reemote files.copy example\n")
 STAGED = "/tmp/reemote-copy.txt"
 DEST = "/var/tmp/reemote-copy-renamed.txt"
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
-    """
-    return host.family == "RedHat"
-
-
 def stage(host: Host) -> Generator[OperationRequest]:
     """Run 1: stage the payload into /tmp, unprivileged, branch-free."""
-    yield op(files.put, name="Stage payload", src=PAYLOAD, dest=STAGED, when=is_redhat)
+    yield op(files.put, name="Stage payload", src=PAYLOAD, dest=STAGED)
 
 
 def install(host: Host) -> Generator[OperationRequest]:
@@ -122,7 +111,6 @@ def install(host: Host) -> Generator[OperationRequest]:
         dest=DEST,
         mode="0644",
         overwrite=True,
-        when=is_redhat,
     )
 
 

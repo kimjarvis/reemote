@@ -67,7 +67,15 @@ sub-directory. Pick a page from the navigation, or start from this table:
     and validates it up front with `validate_inventory`). The
     default guard is `is_redhat` (`host.family == "RedHat"`), keeping every
     gather and request on the two RedHat hosts (`web1`, `web2`) and
-    skipping hosts in other families with a visible reason. The
+    skipping hosts in other families with a visible reason. The one module
+    that carries no guard at all is
+    [`files`](examples/modules/files.md): apart from its cross-module
+    `dnf_put_get` scenario (which keeps its `is_redhat` guard), every
+    gather and request there is family-neutral, and the elevated ones
+    spread the host family's escalation tool (`sudo` on Ubuntu and RedHat,
+    passwordless `doas` on Alpine, which ships no sudo) — so those scripts
+    touch all four hosts, and plan and log show a real command or a
+    "no change" in every lockstep slot instead of a skipped line. The
     [`apk` examples](examples/modules/apk.md) and the
     [`openrc` examples](examples/modules/openrc.md) guard on `is_alpine`
     instead (the single `alpine` host), the

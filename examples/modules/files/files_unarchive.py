@@ -46,15 +46,21 @@ How it works:
 * **dest created when absent.** The workspace directory is created with its
   parents when missing (the issue's requirement -- pyinfra raises instead).
 * **Two privilege levels.** The extraction, mkdir, spool cleanup, ownership
-  and mode steps are shell text, so ``sudo=True`` elevates them for a
-  root-owned workspace; the scp spool transfer stays unprivileged regardless.
+  and mode steps are shell text, so the family escalation tool elevates
+  them for a root-owned workspace; the scp spool transfer stays unprivileged
+  regardless.
 * **An archive this same deploy stages (issue #73).** A remote ``src`` that is
   absent raises -- except in a materialization that can never send, where the
   request reports a plan line instead. That is what makes the Ansible
   controller-asset ``unarchive`` (``copy: yes``, a file from the role's ``files/``
   directory) expressible as one deploy: ``files.install(content=<bytes>)``
   spools the archive, ``files.unarchive`` extracts it, and ``--dry`` previews
-  both. The fourth deploy below shows that pair.
+  both. The fourth deploy below shows that pair. The *preview* is the issue
+  #73 payoff; a real run prepares before it applies, so its extraction reads
+  host state the same run's install half has not staged yet -- the script
+  therefore runs an install-only staging pass first, and in the pair run that
+  follows the install reports no change while the extraction applies against
+  a file prepare could already see.
 * **Ownership and mode.** ``user``/``group`` chown ``dest`` recursively after
   the extraction, and ``mode`` (issue #58, Ansible's ``unarchive`` ``mode:``)
   chmods it recursively after the chown -- a chown clears setuid/setgid bits,
@@ -73,15 +79,18 @@ time: the first run extracts, the second reports no change on every host (the
 ``creates`` directory now exists, so the gate short-circuits before any
 fetch). A third deploy shows the issue #58 addition -- the same extraction
 with Ansible's ``mode: 0755``, which the geerlingguy.helm role asks for. A
-fourth stages the archive itself with ``files.install`` and previews it
-``--dry`` (issue #73).
+fourth stages the archive itself with ``files.install`` and previews the pair
+``--dry`` (issue #73), then runs it for real behind an install-only staging
+pass.
 
-Every request carries ``when=is_ubuntu``, the declarative eligibility guard:
-the predicate reads only **static** inventory data -- ``host.family``, set by the ``"family"`` key of the inventory entry -- and is a stable module-level
-function, so the prepare and apply phases reach the same skip decision. On
-hosts outside the ``"Ubuntu"`` family neither the fetch nor the extraction
-runs, and plan and log render the step as ``[skipped: when guard is_ubuntu]``
-in its lockstep slot.
+No ``when`` guard is carried here, and the elevation is family-aware: a stock
+Alpine image ships no ``sudo`` at all -- only a passwordless ``doas`` -- so a
+hard-coded ``sudo=True`` would render on the wire and fail there. Each elevated
+request instead spreads ``privilege_kwargs(host.family)`` from the table below,
+the spelling ``files_ini_option.py`` establishes. The requests' own commands
+are family-neutral shell text, so the same deploy runs on every host in the
+inventory, and plan and log show a real command (or "no change") in each host's
+lockstep slot instead of a ``[skipped: when guard ...]`` line.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
@@ -92,9 +101,10 @@ Run it with::
 """
 
 import asyncio
-import gzip
+import io
 import json
 import sys
+import tarfile
 from collections.abc import Generator
 from pathlib import Path
 
@@ -129,29 +139,54 @@ HELM_DIR = f"{WORKSPACE}/helm"
 HELM_EXTRACTED = f"{HELM_DIR}/linux-amd64"
 
 # Issue #73's shape: the archive is not a URL but a file the *same deploy*
-# stages, the Ansible controller asset a role keeps in ``files/``. The bytes are
-# a placeholder -- a dry run never writes them, and the extraction below is what
-# reads them.
+# stages, the Ansible controller asset a role keeps in ``files/``. The bytes
+# are a tiny generated tarball (one ``payload`` member, built once at import
+# by ``_make_staged_archive``); the extraction below is what reads them.
 STAGE_DIR = f"{WORKSPACE}/reemote-example"
 STAGED_ARCHIVE = f"{STAGE_DIR}/payload.tar.gz"
-STAGED_CONTENT = gzip.compress(b"payload placeholder\n")
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
 
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+def _make_staged_archive() -> bytes:
+    """The ``payload.tar.gz`` bytes: one ``payload`` file member.
+
+    Computed once at import, so the ``files.install`` request hashes the same
+    bytes in both phases. ``tar -xz`` (the operation's extraction) needs a
+    real tar inside the gzip, not a bare compressed text.
     """
-    return host.family == "Ubuntu"
+    buf = io.BytesIO()
+    payload = b"payload placeholder\n"
+    with tarfile.open(fileobj=buf, mode="w:gz") as tar:
+        info = tarfile.TarInfo("payload")
+        info.size = len(payload)
+        tar.addfile(info, io.BytesIO(payload))
+    return buf.getvalue()
+
+
+STAGED_CONTENT = _make_staged_archive()
+
+
+# The escalation tool per OS family: the elevated half needs root, but a
+# stock Alpine image ships no sudo at all, only a passwordless doas, so the
+# sudo-only spelling that works on Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Untar Xdebug into the workspace, gated by the extracted source directory.
 
     One request replaces the role-migration workaround's fetch helper, spool
-    deploy and out-of-deploy ``tar`` action. ``sudo=True`` elevates the
+    deploy and out-of-deploy ``tar`` action. The become spread elevates the
     extraction (and the workspace mkdir / spool cleanup) for the root-owned
     ``/usr/local/src``; the scp spool transfer always rides as the login user,
     and the fetch happens control-side before either. ``creates=SRC_DIR`` is
@@ -159,14 +194,14 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     is a no-op and the tarball is never fetched. Add
     ``checksum="sha256:<hex>"`` to pin the tarball in production.
     """
+    become = privilege_kwargs(host.family)
     yield op(
         files.unarchive,
         name="Untar Xdebug",
         src=TARBALL_URL,
         dest=WORKSPACE,
         creates=SRC_DIR,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 
@@ -181,6 +216,7 @@ def extract_with_mode(host: Host) -> Generator[OperationRequest]:
     mode-only drift is not re-applied -- manage an already-extracted tree's
     metadata with ``files.directory(recursive=True)`` instead.
     """
+    become = privilege_kwargs(host.family)
     yield op(
         files.unarchive,
         name="Unpack the helm tarball",
@@ -188,8 +224,7 @@ def extract_with_mode(host: Host) -> Generator[OperationRequest]:
         dest=HELM_DIR,
         creates=HELM_EXTRACTED,
         mode="0755",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 
@@ -202,16 +237,17 @@ def spool_then_extract(host: Host) -> Generator[OperationRequest]:
     remote path. Before issue #73 the pair could not share one deploy: the dry
     preview read the ``File`` fact for an archive only the apply would spool and
     raised ``src ... does not exist``. Now the preview plans it, while a real
-    apply still raises if the archive is genuinely missing.
+    apply still raises if the archive is genuinely missing -- which is why
+    ``main`` stages it with ``stage_archive`` before the pair's real run.
     """
+    become = privilege_kwargs(host.family)
     yield op(
         files.install,
         name="Spool the payload archive",
         content=STAGED_CONTENT,
         dest=STAGED_ARCHIVE,
         mode="0644",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         files.unarchive,
@@ -219,8 +255,26 @@ def spool_then_extract(host: Host) -> Generator[OperationRequest]:
         src=STAGED_ARCHIVE,
         dest=STAGE_DIR,
         creates=f"{STAGE_DIR}/payload",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
+    )
+
+
+def stage_archive(host: Host) -> Generator[OperationRequest]:
+    """The install half on its own: stage the archive a clean host lacks.
+
+    A real run prepares before it applies, so the pair's extraction can only
+    see an archive an earlier run already staged. This one-request deploy puts
+    it there; the pair run that follows then converges (no-change install,
+    real extraction).
+    """
+    become = privilege_kwargs(host.family)
+    yield op(
+        files.install,
+        name="Spool the payload archive",
+        content=STAGED_CONTENT,
+        dest=STAGED_ARCHIVE,
+        mode="0644",
+        **become,
     )
 
 
@@ -272,6 +326,17 @@ async def main() -> None:
         print("\n== Plan: spool then extract (--dry) ==")
         print(format_plan(plans))
 
+        # A real run prepares before it applies, so the pair's extraction
+        # reads host state the same run's install half has not staged yet --
+        # the plan line only covers a preview that sends nothing. Stage the
+        # archive with an install-only run first.
+        plans, report, _hosts = await run(inventory, stage_archive)
+        print("\n== Log: stage the payload archive (install-only run) ==")
+        assert report is not None
+        print(format_log(report))
+
+        # The pair for real: the install is the no-op it converges to, and
+        # the extraction applies against an archive prepare could already see.
         plans, report, _hosts = await run(inventory, spool_then_extract)
         print("\n== Log: spool then extract ==")
         assert report is not None

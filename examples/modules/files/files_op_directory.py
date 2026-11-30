@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: ensure a web-root directory on real RedHat hosts with files.directory.
+"""Example: ensure a web-root directory on real hosts with files.directory.
 
 This is a *usage* example, not part of the library. It drives the
 ``files.directory`` operation through reemote's two-phase execution model:
@@ -33,10 +33,11 @@ the first request's ``mkdir``/``chmod``/``chown`` are visible
 to it through the fresh per-step fact cache -- exactly the "act, then read"
 property the lockstep apply phase provides.
 
-``/srv/web`` and the ``www`` ownership are root-owned, so both requests
-carry ``sudo=True``: the driver wraps every shell in ``sudo`` (the log
-shows ``$ sudo mkdir -p ...``). The ``www`` account is not assumed to
-exist: the deploy's first two requests ensure it with ``server.group`` and
+``/srv/web`` and the ``www`` ownership are root-owned, so both directory
+requests carry the family's escalation tool: the driver wraps every shell in
+it (the log shows ``$ sudo mkdir -p ...`` on sudo hosts, ``$ doas -n ...`` on
+Alpine). The ``www`` account is not assumed to exist: the deploy's first two
+requests ensure it with ``server.group`` and
 ``server.user`` (a system account with a nologin shell and no home), so
 the ``chown`` never fails on an unknown user -- both steps are no-ops once
 the account is there. The mode is ``755``, not ``750``: the facts read
@@ -55,15 +56,20 @@ network -- this example uses the *default* factory
 connection, stats the directory for real, and runs the elevated shells when
 a gap needs closing.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+No ``when`` guard is carried here, and the elevation is family-aware: a stock
+Alpine image ships no ``sudo`` at all -- only a passwordless ``doas`` -- so a
+hard-coded ``sudo=True`` would render on the wire and fail there. Each elevated
+request instead spreads ``privilege_kwargs(host.family)`` from the table below,
+the spelling ``files_ini_option.py`` establishes. The account pair does pin one
+thing per family: ``busybox=host.family == "Alpine"``. The operation's
+auto-probe keys on the ``busybox`` binary, which Ubuntu ships even though its
+``addgroup`` stays Debian's Perl script (issue #89), so the backend is named
+rather than probed there. Every other request is family-neutral shell text, so
+the same deploy runs on every host in the inventory, and plan and log show a
+real command (or "no change") in each host's lockstep slot instead of a
+``[skipped: when guard ...]`` line. The inventory is read from
+``inventory.json`` in the current working directory; edit it there to
+target your machines.
 
 Run it with::
 
@@ -98,15 +104,22 @@ from reemote import (
 # files_op_file.py sibling) can traverse it.
 WEB_DIR = "/srv/web"
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
 
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+# The escalation tool per OS family: the elevated half needs root, but a
+# stock Alpine image ships no sudo at all, only a passwordless doas, so the
+# sudo-only spelling that works on Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
     """
-    return host.family == "RedHat"
+    return {BECOME_METHODS.get(family, "sudo"): True}
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -122,13 +135,16 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     as already in state; ``755`` (not ``750``) keeps the directory
     traversable by the login user, whose unprivileged fact reads need it.
     """
+    become = privilege_kwargs(host.family)
     yield op(
         server.group,
         name="Ensure www group",
         group="www",
         system=True,
-        sudo=True,
-        when=is_redhat,
+        # Pin the backend per family: the Which("busybox") probe misfires on
+        # Ubuntu, which ships the binary but Debian's addgroup (issue #89).
+        busybox=host.family == "Alpine",
+        **become,
     )
     yield op(
         server.user,
@@ -138,8 +154,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         system=True,
         shell="/sbin/nologin",
         ensure_home=False,
-        sudo=True,
-        when=is_redhat,
+        busybox=host.family == "Alpine",
+        **become,
     )
     yield op(
         files.directory,
@@ -148,8 +164,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         mode="755",
         user="www",
         group="www",
-        sudo=True,
-        when=is_redhat,
+        **become,
     )
     yield op(
         files.directory,
@@ -158,8 +173,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         mode="755",
         user="www",
         group="www",
-        sudo=True,
-        when=is_redhat,
+        **become,
     )
 
 

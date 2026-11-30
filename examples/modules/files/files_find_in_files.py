@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``files.FindInFiles`` fact on real RedHat hosts.
+"""Example: gather the ``files.FindInFiles`` fact on real hosts of every family.
 
 This is a *usage* example, not part of the library. Like
 ``examples/modules/files/files_find_in_file.py``, it reads a single **fact**
@@ -16,16 +16,15 @@ two-phase execution model:
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Guard the gather with a ``when`` predicate: ``is_redhat`` reads only
-   **static** inventory data -- ``host.family`` -- and the fact is gathered
-   on the hosts that pass it. ``gather_fact`` itself takes no ``when``
-   parameter, so the predicate filters the host list before the fan-out --
-   the direct equivalent of a driver-side skip. Hosts outside the
-   ``\"RedHat\"`` family are named on a
-   ``== Skipped (when guard is_redhat): ... ==`` line and never connected.
-4. Gather ``FindInFiles`` for the ``.repo`` files under ``/etc/yum.repos.d``
-   whose *content* still names the end-of-life RedHat mirror endpoint on the
-   guarded hosts at once with the driver's ``gather_fact`` helper -- it fans
+3. Gather the fact on **every** inventory host -- no ``when`` guard filters the
+   list. ``gather_fact`` takes no ``when`` parameter of its own, and with every
+   host eligible there is nothing to skip: the read is family-neutral shell
+   text (``stat``/``ls``/``find``/``grep``/a digest tool), so hosts in the
+   ``\"Alpine\"``, ``\"Ubuntu\"`` and ``\"RedHat\"`` families all answer it and
+   no host is named on a ``== Skipped ... ==`` line.
+4. Gather ``FindInFiles`` for the files under ``/etc`` whose *content*
+   carries a ``root:`` line on every inventory host at once with the driver's
+   ``gather_fact`` helper -- it fans
    the fact's ``process`` coroutine out across the inventory with
    ``asyncio.gather`` and returns a host-name-keyed mapping -- then print
    each host's matching paths with ``json.dumps(..., indent=2)``.
@@ -41,12 +40,12 @@ missing grep binary alike to ``[]`` -- because a recursive search over a tree
 has no single "the file is missing" answer to distinguish. The pattern is an
 extended regex (``-E``); ``interpolate_variables=True`` lets the remote shell
 expand ``$VAR`` references in it instead of quoting it literally. Here the
-question is the "delete unmanaged files matching content" cleanup idiom:
-which repo files still point at ``mirrorlist.centos.org``, the endpoint retired
-when RedHat 8 reached end of life. This one-fact read feeds the gather side
-of a two-deploy split -- gather the offending paths in one deploy, then remove
-the surplus with ``files.file`` in the next -- exactly the way ``FindFiles``
-backs the conf.d cleanup.
+question is the "find files matching content" audit idiom: which files
+under ``/etc`` carry a line beginning ``root:``, the account-database
+spelling of the superuser. This one-fact read feeds the gather side
+of a two-deploy split -- gather the matching paths in one deploy, then
+act on each with ``files.file`` in the next -- exactly the way ``FindFiles``
+backs the ``.conf`` cleanup.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
@@ -75,23 +74,12 @@ from reemote import (
     validate_inventory,
 )
 
-# The RedHat repository drop-in directory and the retired mirror endpoint the
-# read hunts for: every .repo file whose content still names it is a stale,
-# unmanaged source a cleanup deploy would remove. The pattern is an extended
-# regex (grep -E), so the dots are escaped to match literally.
-REPOS_DIR = "/etc/yum.repos.d"
-PATTERN = r"mirrorlist\.centos\.org"
-
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
-    """
-    return host.family == "RedHat"
-
+# The system configuration tree and the account line the read hunts for:
+# every file under /etc whose content carries a ``root:`` line is an
+# answer worth auditing. The pattern is an extended regex (grep -E),
+# anchored at the line start.
+ETC = "/etc"
+PATTERN = r"^root:"
 
 async def main() -> None:
     hosts: list[Host] = []
@@ -101,25 +89,18 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Materialize every inventory entry up front, then guard the gather
-        # below -- a skipped host never reaches the fan-out at all.
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        # Apply the ``when`` guard before the fan-out: gather_fact has no
-        # ``when`` parameter of its own, so filtering the host list with the
-        # predicate is the equivalent of the driver skipping a guarded
-        # request on ineligible hosts -- the skipped hosts are never
-        # connected, exactly as a skipped request is never materialized.
-        hosts = [host for host in all_hosts if is_redhat(host)]
-        skipped = [host.name for host in all_hosts if host not in hosts]
-        if skipped:
-            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
-        # Gather the fact across the guarded hosts concurrently: gather_fact
+        # Gather every inventory entry: the read needs no family guard, so no
+        # host is filtered out of the fan-out and none is skipped. Hosts in the
+        # "Alpine", "Ubuntu" and "RedHat" families all answer the command with
+        # their own metadata (or their own absent/empty answer).
+        hosts = [Host.from_inventory(entry) for entry in inventory]
+        # Gather the fact across every inventory host concurrently: gather_fact
         # fans FindInFiles.process out with asyncio.gather and returns a
         # host-name-keyed mapping, so the SSH round-trips overlap instead of
         # running one host at a time. process runs the recursive grep: the
         # paths of the files whose content matches, [] when nothing matches
         # (or the directory is absent).
-        matches = await gather_fact(hosts, FindInFiles, REPOS_DIR, PATTERN)
+        matches = await gather_fact(hosts, FindInFiles, ETC, PATTERN)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -144,7 +125,7 @@ async def main() -> None:
         await asyncio.gather(*(host.aclose() for host in hosts))
     # Print in inventory order (gather_fact keys the results by host name).
     for host in hosts:
-        print(f"== {host.name}: files.FindInFiles({REPOS_DIR}, {PATTERN!r}) ==")
+        print(f"== {host.name}: files.FindInFiles({ETC}, {PATTERN!r}) ==")
         print(json.dumps(matches[host.name], indent=2))
 
 
