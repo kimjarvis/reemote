@@ -496,7 +496,7 @@ def deploy(host):
     return ApacheOutputs(version=version)
 ```
 
-The runnable program around it is [`examples/roles/apache.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/apache.py): it loads and validates `inventory.json`, resolves the role's variables (the defaults overlaid with the entry's `apache` role mapping, then the call-site `overrides`), builds the deploy from the `apache` factory and drives it with `run_waves` — a `dry=True` one-wave preview, then the real apply — and finishes with a second `resolve_vars` whose overrides are the role's own defaults, so the hosts it moved off port 80 are handed back:
+The runnable program around it is [`examples/roles/apache.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/apache.py): it loads and validates `inventory.json`, resolves the role's variables (the defaults overlaid with the entry's `apache` role mapping, then the call-site `overrides`), builds the deploy from the `apache` factory and drives it with `run_waves` — a `dry=True` one-wave preview, then the real apply — and finishes with a second `resolve_vars` whose overrides are the role's own defaults, so the hosts it moved off port 80 are handed back. That teardown runs from a `finally`, so a demo pass that failed or was interrupted still hands the port back:
 
 ```python
 from reemote import resolve_vars, run_waves, validate_inventory
@@ -508,20 +508,40 @@ APACHE_OVERRIDES = {
 }
 RESTORE_OVERRIDES = {"listen_port": 80, "vhosts": ()}
 
-async def main() -> None:
-    inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-    validate_inventory(inventory)
-    vars_set = resolve_vars(ApacheVars, "apache", inventory, overrides=APACHE_OVERRIDES)
-    deploy = apache(vars_set)
-    report, _hosts = await run_waves(inventory, deploy, dry=True)   # one-wave preview
-    print(report.tree())
-    report, _hosts = await run_waves(inventory, deploy)             # the real apply
-    print(report.tree())
+async def restore_listen_port(inventory: list[dict]) -> None:
     # The teardown, on the hosts whose port other examples wait for.
     redhat = [entry for entry in inventory if entry.get("family") == "RedHat"]
+    if not redhat:
+        return
     restore = apache(resolve_vars(ApacheVars, "apache", redhat, overrides=RESTORE_OVERRIDES))
     report, _hosts = await run_waves(redhat, restore)
     print(report.tree())
+
+async def main() -> None:
+    inventory: list[dict] | None = None
+    demo_ok = False
+    try:
+        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        vars_set = resolve_vars(ApacheVars, "apache", inventory, overrides=APACHE_OVERRIDES)
+        deploy = apache(vars_set)
+        report, _hosts = await run_waves(inventory, deploy, dry=True)   # one-wave preview
+        print(report.tree())
+        report, _hosts = await run_waves(inventory, deploy)             # the real apply
+        print(report.tree())
+        demo_ok = True
+    except (OSError, InventoryError, ValueError, CommandError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)   # grouped per error family in the program
+        raise SystemExit(1) from exc
+    finally:
+        # Converged, failed or interrupted: the hosts get their port back either way.
+        if inventory is not None:
+            try:
+                await restore_listen_port(inventory)
+            except Exception as exc:
+                print(f"ERROR: restore pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 ```
 
 Three things the wave model buys here that a plain [`run`][reemote.drivers.run] deploy cannot do:

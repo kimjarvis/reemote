@@ -196,7 +196,8 @@ standalone program with its own `main()`, no shared runner. It loads and validat
 `overrides`), builds the deploy from the `apache` factory and drives it with
 `run_waves` — a `dry=True` one-wave preview, then the real apply — printing the
 wave tree each time, and finishes with a restore pass that hands the RedHat hosts
-their port `80` back:
+their port `80` back. That last pass sits in a `finally`, so it runs even when the
+demo pass is interrupted:
 
 ```python
 from reemote import resolve_vars, run_waves, validate_inventory
@@ -208,22 +209,41 @@ APACHE_OVERRIDES = {
 }
 RESTORE_OVERRIDES = {"listen_port": 80, "vhosts": ()}
 
-async def main() -> None:
-    inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-    validate_inventory(inventory)
-    vars_set = resolve_vars(ApacheVars, "apache", inventory, overrides=APACHE_OVERRIDES)
-    deploy = apache(vars_set)
-    report, _hosts = await run_waves(inventory, deploy, dry=True)   # one-wave preview
-    print(report.tree())
-    report, _hosts = await run_waves(inventory, deploy)             # the real apply
-    print(report.tree())
-
+async def restore_listen_port(inventory: list[dict]) -> None:
     # The teardown: the same role, the default port, the RedHat entries only.
     redhat = [entry for entry in inventory if entry.get("family") == "RedHat"]
-    if redhat:
-        restore = apache(resolve_vars(ApacheVars, "apache", redhat, overrides=RESTORE_OVERRIDES))
-        report, _hosts = await run_waves(redhat, restore)
+    if not redhat:
+        return
+    restore = apache(resolve_vars(ApacheVars, "apache", redhat, overrides=RESTORE_OVERRIDES))
+    report, _hosts = await run_waves(redhat, restore)
+    print(report.tree())
+
+async def main() -> None:
+    inventory: list[dict] | None = None
+    demo_ok = False
+    try:
+        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        vars_set = resolve_vars(ApacheVars, "apache", inventory, overrides=APACHE_OVERRIDES)
+        deploy = apache(vars_set)
+        report, _hosts = await run_waves(inventory, deploy, dry=True)   # one-wave preview
         print(report.tree())
+        report, _hosts = await run_waves(inventory, deploy)             # the real apply
+        print(report.tree())
+        demo_ok = True
+    except (OSError, InventoryError, ValueError, CommandError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)   # grouped per error family in the program
+        raise SystemExit(1) from exc
+    finally:
+        # Reached whatever the demo did -- converged, failed, or Ctrl-C between
+        # two waves -- because an interrupted pass is what leaves port 80 stranded.
+        if inventory is not None:
+            try:
+                await restore_listen_port(inventory)
+            except Exception as exc:
+                print(f"ERROR: restore pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 ```
 
 From the repository root:
@@ -256,6 +276,18 @@ what other examples need: `examples/modules/server/server_op_wait.py` polls
 `server_wait_url.py` polls `http://localhost/`, and a host parked on `8080` makes
 all three time out. The Ubuntu entry is left on `8080` on purpose — see the
 shared-host note below.
+
+The teardown runs from a `finally` rather than as the last statement of `main`, so
+it also covers the run that never reached the end: a `Ctrl-C` between two waves or
+a host error part-way through the configure wave is exactly what strands a machine
+on `8080`. It is skipped only while `inventory` is still `None`, meaning
+`inventory.json` was never read and validated. Since the pass converges instead of
+assuming, a host already back on `80` — the ordinary outcome of a clean run —
+reports no change. The teardown's own failure is handled in both directions: a
+stranded port on an otherwise clean run fails the program with exit 1, while a run
+that already failed keeps its own error and status. What no
+`finally` can cover is `kill -9`; the port stays moved until the example runs
+again.
 
 `main()` prints the wave tree and maps the role's failure modes (bad inventory,
 `ValueError` from a rejected variable, a failed probe or an unsupported version,

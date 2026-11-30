@@ -62,6 +62,15 @@ change exactly as it converges any other: the ``Listen`` line in
 ``VirtualHost`` block, and the restart handler picks the config up -- so the
 machine is left serving ``80`` again.
 
+That pass lives in a ``finally`` around the demo pass, not in the last few
+statements of it, so it runs even when the demo is interrupted: Ctrl-C, a host
+error part-way through a wave or a rejected variable leaves the machine parked
+mid-detour on ``8080``, which is precisely the state the pass exists to clear.
+Because it converges rather than assumes, the ordinary case -- a host the demo
+already handed back -- reports no change. The one interruption no ``finally``
+can cover is a ``kill -9``; the process dies without unwinding, the port stays
+moved, and running this example again repairs it.
+
 Why bother: ``examples/modules/server/`` waits on precisely that port.
 ``server_op_wait.py`` polls ``Port(80)``, ``server_wait_host.py`` polls
 ``TcpEndpoint(<address>, 80)`` and ``server_wait_url.py`` polls
@@ -87,7 +96,8 @@ Run it with::
 
 ``main`` drives the demo deploy twice, exactly like an operation example -- a
 ``dry=True`` preview first, then the real apply -- and finishes with the restore
-pass above, which needs no preview of its own. The dry pass is one wave deep --
+pass above, in a ``finally`` so that it runs even when the demo is interrupted.
+The restore pass needs no preview of its own. The dry pass is one wave deep --
 ``run_waves`` plans the install requests, parks on the ``apache -v``
 version-probe barrier and stops (``barrier: apache -v -> unknown until run``),
 gathering facts over SSH but applying nothing. Convergence is what each apply is
@@ -153,10 +163,42 @@ APACHE_OVERRIDES = {
 RESTORE_OVERRIDES = {"listen_port": 80, "vhosts": ()}
 
 
+async def restore_listen_port(inventory: list[dict]) -> None:
+    """Hand the demo's port detour back on the hosts that took it.
+
+    A second view of the same inventory -- the family key of each entry is
+    inventory data, so filtering on it selects the machines to restore without
+    a fact read. Those RedHat hosts are the ones the server-module wait
+    examples probe on port 80, and the role converges the detour with itself:
+    the same ``apache`` factory, the same ``run_waves`` driver,
+    ``RESTORE_OVERRIDES`` in place of the demo's. The port change notifies, so
+    this is the pass whose handler wave restarts httpd into the restored
+    config; the Ubuntu entry keeps 8080, where apache2 and nginx do not
+    collide.
+    """
+    redhat = [entry for entry in inventory if entry.get("family") == "RedHat"]
+    if not redhat:
+        print("\n== Restore pass: no RedHat entries, nothing to hand back ==")
+        return
+    restore_vars = resolve_vars(
+        ApacheVars, "apache", redhat, overrides=RESTORE_OVERRIDES
+    )
+    report, _hosts = await run_waves(redhat, apache(restore_vars))
+    print("\n== Wave tree (restore pass: RedHat hosts back on port 80) ==")
+    print(report.tree())
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists, and read by the teardown
+    # below: while it is still ``None`` no host has been contacted, so there is
+    # no port to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
+        entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(entries)
+        inventory = entries
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
@@ -184,25 +226,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
-
-        # Restore pass: hand the listen port back. A second view of the same
-        # inventory -- the family key of each entry is inventory data, so
-        # filtering on it selects the machines to restore without a fact read.
-        # Those two RedHat hosts are the ones the server-module wait examples
-        # probe on port 80, and the role converges its own detour: the same
-        # ``apache`` factory, the same ``run_waves`` driver, ``RESTORE_OVERRIDES``
-        # in place of the demo's. The port change notifies, so this is the pass
-        # whose handler wave restarts httpd into the restored config; the Ubuntu
-        # entry keeps 8080, where apache2 and nginx do not collide.
-        redhat = [entry for entry in inventory if entry.get("family") == "RedHat"]
-        if redhat:
-            restore_vars = resolve_vars(
-                ApacheVars, "apache", redhat, overrides=RESTORE_OVERRIDES
-            )
-            restore_deploy = apache(restore_vars)
-            report, _hosts = await run_waves(redhat, restore_deploy)
-            print("\n== Wave tree (restore pass: RedHat hosts back on port 80) ==")
-            print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -231,6 +255,29 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The teardown the restructure is for: it runs whether the demo pass
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C -- and an interrupted pass is exactly when the
+        # hosts are parked mid-detour and the server-module waits would time
+        # out. Only the ``inventory is None`` case skips it, which means no
+        # host was ever contacted.
+        #
+        # Catching ``Exception`` here rather than the typed list above is
+        # deliberate: a teardown that fails for a reason the demo pass happened
+        # not to hit still gets one printed line instead of a traceback, while
+        # a second Ctrl-C stays a ``BaseException`` and escapes. Re-raising only
+        # when ``demo_ok`` is set keeps the exit status honest in both
+        # directions -- a stranded port on an otherwise clean run must fail the
+        # program, and a teardown hiccup on a run that already failed must not
+        # replace the error those handlers are propagating.
+        if inventory is not None:
+            try:
+                await restore_listen_port(inventory)
+            except Exception as exc:
+                print(f"\nERROR: restore pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":
