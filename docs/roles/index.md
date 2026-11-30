@@ -33,7 +33,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The sixty-five roles group by what they configure. The [catalogue](#the-catalogue)
+The sixty-six roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -121,6 +121,7 @@ and outputs.
 | [hosts](hosts.md) | Hostname and hosts file — the rendered `/etc/hostname` and `/etc/hosts` (loopback, default-route, additional entries, the IPv6 block), each with its metadata companion |
 | [swap](swap.md) | Swap file — the `/etc/fstab` entry, the file built at the wanted size (`dd`, `0600`, `mkswap`), activated and deactivated around removals and resizes, and `vm.swappiness` in a sysctl drop-in |
 | [systemd](systemd.md) | systemd units — the load path, the rendered unit or drop-in file, the two reload handlers, each unit's running and enabled state, and the opt-in uninstall |
+| [backup](backup.md) | Rsync backups — the `backup_user` home directory, the rendered `backup.sh` and `backup-exclude.txt` each with its attribute companion, the named cron entry in the table the login user or `root` owns, and an optional `/etc/ssh/ssh_known_hosts` line |
 
 ### Security and certificates
 
@@ -216,6 +217,7 @@ and outputs.
 | [php_redis](php_redis.md) | [`geerlingguy.php-redis`](https://github.com/geerlingguy/ansible-role-php-redis) | Ubuntu, RedHat | 3 changed / 2 converged (both families — no repository wave to lose) | none | no | 1 |
 | [samba](samba.md) | [`geerlingguy.samba`](https://github.com/geerlingguy/ansible-role-samba) | Ubuntu, RedHat | `1` on every pass, both families — no barrier at all | none | no | 1 |
 | [munin_node](munin_node.md) | [`geerlingguy.munin-node`](https://github.com/geerlingguy/ansible-role-munin-node) | Ubuntu, RedHat | 2 changed / 1 converged (both families) | none | **yes** | 1 |
+| [backup](backup.md) | [`geerlingguy.backup`](https://github.com/geerlingguy/ansible-role-backup) | Ubuntu, RedHat | `1` on every pass, both families — no barrier at all | none | no | 1 |
 
 ## Reading the columns
 
@@ -774,6 +776,16 @@ role: one barrier, one request wave, no checkpoint.
   wave. Two waves on a fresh host, one once converged, on both families; the
   package and service names are deliberately absent from the notifying set, as
   upstream's `notify`-less tasks had them.
+- **[backup](backup.md)** — the Rsync-and-Cron backup scheme: the `backup_user`
+  home directory, the rendered `backup.sh` and `backup-exclude.txt` — each install
+  paired with a `files.file` attribute companion, since Ansible's `template` also
+  enforced owner and mode — the named cron entry, and an optional
+  `/etc/ssh/ssh_known_hosts` line built by a pure `files.transform`. The
+  **family-agnostic** role: upstream ships no `vars/<OS>.yml`, no
+  `setup-<Family>.yml` and no package task at all, so an Ubuntu and a RedHat host
+  emit the identical single wave, and it installs nothing — `rsync` and `cron` are
+  the README's external requirements. `backup_mysql` is rejected at resolution
+  (D7), and so is a `backup_user` that names a third user's crontab (D5).
 
 ## Running one
 
