@@ -245,6 +245,7 @@ nav:
             - swap: roles/swap.md
             - systemd: roles/systemd.md
             - nut_client: roles/nut_client.md
+            - backup: roles/backup.md
           - Security and Certificates:
             - security: roles/security.md
             - ssh_chroot_jail: roles/ssh_chroot_jail.md

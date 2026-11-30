@@ -125,6 +125,7 @@ and outputs.
 | [swap](swap.md) | Swap file — the `/etc/fstab` entry, the file built at the wanted size (`dd`, `0600`, `mkswap`), activated and deactivated around removals and resizes, and `vm.swappiness` in a sysctl drop-in |
 | [systemd](systemd.md) | systemd units — the load path, the rendered unit or drop-in file, the two reload handlers, each unit's running and enabled state, and the opt-in uninstall |
 | [nut_client](nut_client.md) | NUT client — the one `nut-client` package (apt, or dnf from EPEL), the `MONITOR` line in the family's `upsmon.conf` and `MODE=netclient` in its `nut.conf`, each a `files.transform` with its `0640` mode companion, the unit started and enabled, one restart handler |
+| [backup](backup.md) | Rsync backups — the `backup_user` home directory, the rendered `backup.sh` and `backup-exclude.txt` each with its attribute companion, the named cron entry in the table the login user or `root` owns, and an optional `/etc/ssh/ssh_known_hosts` line |
 
 ### Security and certificates
 
@@ -223,6 +224,7 @@ and outputs.
 | [nut_client](nut_client.md) | [`geerlingguy.nut_client`](https://github.com/geerlingguy/ansible-role-nut_client) | Ubuntu, RedHat | 2 fresh / 1 converged (both families) | none | no | 1 |
 | [go](go.md) | [`geerlingguy.go`](https://github.com/geerlingguy/ansible-role-go) | Ubuntu, RedHat | exactly 2 (fresh, stale and converged; a dry pass parks at the probe, 1) | none | no | 1 |
 | [exim](exim.md) | [`geerlingguy.exim`](https://github.com/geerlingguy/ansible-role-exim) | Ubuntu, RedHat | 2 fresh / 1 converged (Ubuntu); RedHat `1` on every pass, 2 with `primary_hostname` | none | no | 1 |
+| [backup](backup.md) | [`geerlingguy.backup`](https://github.com/geerlingguy/ansible-role-backup) | Ubuntu, RedHat | `1` on every pass, both families — no barrier at all | none | no | 1 |
 | [rustup](rustup.md) | [`hurricanehrndz.rustup`](https://github.com/hurricanehrndz/ansible-rustup) | Ubuntu, RedHat | 2 fresh / 2 converged (both families; `1` while the `rustup` binary is absent) | none | no | 1 |
 
 ## Reading the columns
@@ -827,6 +829,16 @@ role: one barrier, one request wave, no checkpoint.
   notifying name moved (D5). Like `postfix` it reads nothing between its tasks: the
   one checkpoint is its only barrier, and `create: no` is answered by the install
   preceding the edits in the same wave (D7).
+- **[backup](backup.md)** — the Rsync-and-Cron backup scheme: the `backup_user`
+  home directory, the rendered `backup.sh` and `backup-exclude.txt` — each install
+  paired with a `files.file` attribute companion, since Ansible's `template` also
+  enforced owner and mode — the named cron entry, and an optional
+  `/etc/ssh/ssh_known_hosts` line built by a pure `files.transform`. The
+  **family-agnostic** role: upstream ships no `vars/<OS>.yml`, no
+  `setup-<Family>.yml` and no package task at all, so an Ubuntu and a RedHat host
+  emit the identical single wave, and it installs nothing — `rsync` and `cron` are
+  the README's external requirements. `backup_mysql` is rejected at resolution
+  (D7), and so is a `backup_user` that names a third user's crontab (D5).
 - **[rustup](rustup.md)** — the Rust toolchain: the family's build-prerequisite
   packages (`vars/Debian.yml`'s `curl`/`gcc`/`make`/`acl`, `vars/RedHat.yml`'s
   without the `acl`) and the distro `rustup` package through `apt` or `dnf` under
