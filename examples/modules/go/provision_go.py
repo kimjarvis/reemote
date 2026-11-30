@@ -1,37 +1,49 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Provision the Go toolchain on the Ubuntu demo host before the go example runs.
+"""Provision the Go toolchain on the demo hosts before the go examples run.
 
 This is a *usage* example, not part of the library. It is the shared
-prerequisite step for ``go_go_packages.py``: the reemote ``go`` module reads the
-``go install`` binaries through the ``go`` toolchain and deliberately does not
-install it, and the shared Ubuntu demo host ships neither ``go`` nor a Go
-workspace. Without the tooling the fact's compound command resolves an empty
-bin directory and answers ``[]`` -- a valid but uninteresting read -- so this
-module installs the compiler first, letting the example demonstrate the real
-``go version -m`` listing path (and any ``go install`` binaries already there).
+prerequisite step for every script in this directory: the reemote ``go`` module
+reads and mutates the ``go install`` binaries through the ``go`` toolchain and
+deliberately does not install it, and no demo host ships ``go`` or a Go
+workspace until it is asked for. Without the tooling the fact commands resolve
+an empty bin directory and answer ``[]``/``{}``/``None`` -- a valid but
+uninteresting read -- and the operation shells fail with
+``CommandNotFoundError``, so this module installs the compiler first, letting the
+examples demonstrate the real ``go version -m`` listing path (and any ``go
+install`` binaries already there). It provisions on every host family the shared
+inventory holds, because every sibling example now runs on all three of them.
 
-Provisioning is the reemote equivalent of one shell command::
+Provisioning is the reemote equivalent of one shell command per family::
 
-    sudo apt-get install -y golang-go
+    sudo apt-get install -y golang-go    # Ubuntu
+    sudo dnf -y install golang           # RedHat
+    doas apk add go                      # Alpine
 
-That single request is a real operation: ``install_golang`` yields an
-``apt.packages`` request (``packages=GO_PACKAGES``, ``sudo=True``), driven by
-``run`` over the default ``Host.from_inventory`` factory, so it installs over the
-real SSH transport and is idempotent on the ``AptPackages`` fact -- a host that
-already has the deb plans no change and sends nothing. Debian and Ubuntu package
-the ``go`` toolchain as ``golang-go`` (which provides ``/usr/bin/go``), so the
-one name puts the executable the fact's command relies on on the PATH.
+Each is a real operation: the deploy yields its family's ``*.packages`` request
+(``packages`` set to that family's name above, elevated), driven by ``run`` over
+the default ``Host.from_inventory`` factory, so it installs over the real SSH
+transport and is idempotent on that manager's installed-packages fact -- a host
+that already has the package plans no change and sends nothing. Each distribution
+names the toolchain package differently but puts the same ``/usr/bin/go`` on the
+PATH: Debian and Ubuntu ship ``golang-go`` (the deb's own binary lives at
+``/usr/lib/go-1.22/bin/go``), Enterprise Linux ships ``golang`` from AppStream
+(``/usr/lib/golang/bin/go``), and Alpine ships ``go`` (``/usr/lib/go/bin/go``).
+The one name per family is all the fact commands and the operation shells need.
 
-The example is scoped to the ``"Ubuntu"`` family: ``provision_go`` filters the
-inventory to that family before contacting anything, so the other demo hosts are
-never touched. ``install_golang`` also carries ``when=is_ubuntu`` -- the same
-static guard the sibling example uses -- so the deploy is safe to drive against
-a full inventory as well.
+The three deploys carry no ``when`` guard: the family is selected *before* the
+deploy runs, because each half needs its own package manager and its own
+escalator. ``provision_go`` groups the inventory by ``family`` and drives only
+the matching deploy, so a host is contacted exactly once and by the manager that
+exists on it. Elevation differs the same way: ``apt``/``dnf`` write a root-owned
+package database that ``sudo`` reaches, while the Alpine host has no ``sudo``
+installed at all -- ``sudo apk add`` would die with ``sh: sudo: not found``
+before reaching ``apk`` -- so its request is flagged ``doas=True`` and the driver
+runs passwordless ``doas -n``.
 
 The module is importable (``from provision_go import provision_go``) and also
-runnable on its own to provision the host without running an example::
+runnable on its own to provision the hosts without running an example::
 
     uv run python examples/modules/go/provision_go.py
 
@@ -45,7 +57,7 @@ against the wrong directory's cached helper.
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -56,30 +68,29 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    apk,
     apt,
+    dnf,
     op,
     run,
     validate_inventory,
 )
 
-# The one Ubuntu deb that puts ``go`` (the compiler and the module's fact
-# command's only dependency) on the PATH. A module-level tuple, so the request
-# kwargs stay hashable and identical in the prepare and apply phases.
-GO_PACKAGES = ("golang-go",)
+# The Ubuntu deb that puts ``go`` (the compiler and the module's fact commands'
+# only dependency) on the PATH. A module-level tuple, so the request kwargs stay
+# hashable and identical in the prepare and apply phases.
+UBUNTU_GO_PACKAGES = ("golang-go",)
+
+# The Enterprise Linux RPM that owns ``/usr/bin/go`` -- the name AppStream ships
+# the toolchain under on CentOS Stream/RHEL (``golang-go`` does not exist there).
+REDHAT_GO_PACKAGES = ("golang",)
+
+# The Alpine apk that owns ``/usr/bin/go``: Alpine names the package after the
+# language, so neither the deb's ``golang-go`` nor the RPM's ``golang`` exists.
+ALPINE_GO_PACKAGES = ("go",)
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``), never a mutable fact,
-    and stays a stable module-level function -- the two rules every ``when``
-    predicate follows so both deploy phases reach the same eligibility
-    decision and the determinism guard holds.
-    """
-    return host.family == "Ubuntu"
-
-
-def install_golang(host: Host) -> Generator[OperationRequest]:
+def install_golang_apt(host: Host) -> Generator[OperationRequest]:
     """Install the Go toolchain with ``apt.packages``.
 
     A branch-free deploy yielding one request, so the sequence is identical in
@@ -91,32 +102,73 @@ def install_golang(host: Host) -> Generator[OperationRequest]:
     yield op(
         apt.packages,
         name="Install golang-go",
-        packages=GO_PACKAGES,
+        packages=UBUNTU_GO_PACKAGES,
         sudo=True,
-        when=is_ubuntu,
     )
 
 
-async def provision_go(inventory: list[dict[str, Any]]) -> None:
-    """Install the Go toolchain on the Ubuntu hosts.
+def install_golang_dnf(host: Host) -> Generator[OperationRequest]:
+    """Install the Go toolchain with ``dnf.packages``.
 
-    The shared prerequisite the go example awaits before its own logic. Scoped
-    to the ``"Ubuntu"`` family: the inventory is filtered first, so no other
-    demo host is materialized or contacted. Returns nothing and prints nothing
-    -- it is a pure helper; the caller (the example's ``main`` or this module's)
-    owns the output.
-
-    One step only: ``run`` drives ``install_golang`` (an ``apt.packages``
-    deploy) to completion over the real SSH transport and closes the hosts it
-    opened. An unreachable host or a rejected sudo credential raises
-    ``HostConnectionError`` / ``PrivilegeError``; a failed install raises
-    ``CommandError`` naming the host and the apt command. With no Ubuntu host in
-    the inventory this is a no-op.
+    The RedHat half of the same step: ``dnf.packages`` is idempotent on the
+    installed-packages fact, and the ``golang`` RPM resolves from AppStream on
+    Enterprise Linux. The transaction writes the root-owned rpm database, hence
+    ``sudo=True``.
     """
-    ubuntu = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
-    if not ubuntu:
-        return
-    await run(ubuntu, install_golang)
+    yield op(
+        dnf.packages,
+        name="Install golang",
+        packages=REDHAT_GO_PACKAGES,
+        sudo=True,
+    )
+
+
+def install_golang_apk(host: Host) -> Generator[OperationRequest]:
+    """Install the Go toolchain with ``apk.packages``.
+
+    Alpine's half of the step asks for ``go``, the apk that owns
+    ``/usr/bin/go``; ``apk.packages`` is idempotent on
+    ``ApkInstalledPackages``. The request is flagged ``doas=True`` rather than
+    ``sudo=True``: the Alpine host has no ``sudo``, and the driver runs the
+    passwordless ``doas -n apk add go`` that its ``/etc/doas.conf`` allows.
+    """
+    yield op(
+        apk.packages,
+        name="Install go",
+        packages=ALPINE_GO_PACKAGES,
+        doas=True,
+    )
+
+
+# Each inventory family's provisioning deploy -- its package manager, its
+# toolchain package and its escalator, frozen into one request each.
+PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+    "Ubuntu": install_golang_apt,
+    "RedHat": install_golang_dnf,
+    "Alpine": install_golang_apk,
+}
+
+
+async def provision_go(inventory: list[dict[str, Any]]) -> None:
+    """Install the Go toolchain on every host of the three supported families.
+
+    The shared prerequisite the go examples await before their own logic. One
+    ``run`` per family, driven by that family's deploy from :data:`PROVISIONERS`:
+    the inventory is grouped by ``family`` first, so no host is contacted by a
+    package manager it does not have, and an entry of an unknown family is left
+    alone entirely. Returns nothing and prints nothing -- it is a pure helper;
+    the caller (an example's ``main`` or this module's) owns the output.
+
+    Each ``run`` drives its deploy to completion over the real SSH transport and
+    closes the hosts it opened. An unreachable host or a rejected escalation
+    raises ``HostConnectionError`` / ``PrivilegeError``; a failed install raises
+    ``CommandError`` naming the host and the package command. With no host of a
+    family in the inventory that family's step is skipped.
+    """
+    for family, deploy in PROVISIONERS.items():
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if entries:
+            await run(entries, deploy)
 
 
 async def main() -> None:
@@ -135,12 +187,20 @@ async def main() -> None:
     print("== Inventory loaded from inventory.json ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    ubuntu = [entry["host"] for entry in inventory if entry.get("family") == "Ubuntu"]
-    if not ubuntu:
-        print("\n== No host in the 'Ubuntu' family; nothing to provision ==")
+    provisioned = False
+    for family in PROVISIONERS:
+        hosts = [entry["host"] for entry in inventory if entry.get("family") == family]
+        if not hosts:
+            continue
+        provisioned = True
+        print(f"== Provisioning go on the {family} hosts: {', '.join(hosts)} ==")
+    if not provisioned:
+        print(
+            "\n== No host in the 'Ubuntu', 'RedHat' or 'Alpine' family; "
+            "nothing to provision =="
+        )
         return
 
-    print(f"\n== Provisioning golang-go on: {', '.join(ubuntu)} ==")
     try:
         await provision_go(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:

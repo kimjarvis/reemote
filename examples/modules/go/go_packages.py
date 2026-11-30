@@ -15,7 +15,8 @@ transport** (asyncssh):
    ``InventoryError`` naming the offending entry before any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest`` objects,
-   each guarded by a ``when`` predicate.
+   none of them guarded by a ``when`` predicate, so every host in the inventory
+   runs the same four requests.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
@@ -32,13 +33,13 @@ paths or ``<pkg>=<version>`` pins. The operation is idempotent on the
 ``GoPackages`` fact (the ``go version -m`` listing of the go bin directory): a
 pinned request is present when an installed version satisfies the pin --
 verbatim for a literal one, or by ``fnmatch`` for a wildcard such as
-``staticcheck=v0.4.*`` (issue #81, mirroring ``apt.packages``' #41 and
+``staticcheck=v0.6.*`` (issue #81, mirroring ``apt.packages``' #41 and
 ``dnf.packages``' #80) -- while an unpinned one -- and one pinned to the special
 ``latest`` -- is present when the path is installed at any version, so
-re-running is a no-op. The script yields
-the *same* install request twice and the *same* removal request twice to show
-that idempotence across the two phases: the prepare phase plans both halves of
-each pair as changes (nothing is sent yet), while the apply phase runs the first
+re-running is a no-op. The script yields each install request twice and the
+removal request twice to show that idempotence across the two phases: the
+prepare phase plans both halves of each pair as changes (nothing is sent yet),
+while the apply phase runs the first
 and reports the second as a no-op, because the fresh per-step fact cache
 re-reads the listing against the updated state. Installing and then removing the
 same tools makes the example *self-restoring*: it leaves the host's go bin
@@ -47,12 +48,26 @@ which matters because ``run_examples.py`` sweeps every example over the same
 shared hosts.
 
 The two tools show both presence rules.
-``honnef.co/go/tools/cmd/staticcheck=v0.4.5`` is reemote's one user-facing pin
+``honnef.co/go/tools/cmd/staticcheck=v0.6.1`` is reemote's one user-facing pin
 spelling -- shared with apt, dnf, apk and npm -- and rides through to the
-install shell translated into go's own grammar as ``staticcheck@v0.4.5``
+install shell translated into go's own grammar as ``staticcheck@v0.6.1``
 (pyinfra's ``@`` input spelling is deliberately not accepted);
 ``mvdan.cc/gofumpt`` is unpinned, so it is installed at whatever version
-``@latest`` resolves to and considered present at any version afterwards.
+``@latest`` resolves to and considered present at any version afterwards. The
+pin names a release that every demo toolchain can build: the families ship
+different Go versions (1.22 on Ubuntu, 1.27 on Enterprise Linux, 1.26 on
+Alpine), and an older staticcheck carries a vendored ``golang.org/x/tools``
+that fails to compile against the newer compiler.
+
+The two tools are installed by two separate requests, because ``go install``
+only accepts several arguments when they name packages of the *same module* at
+the *same version*: a pending batch mixing the ``staticcheck@v0.6.1`` token with the
+``gofumpt@latest`` one dies before either binary is built -- ``go:
+mvdan.cc/gofumpt@latest: all arguments must refer to packages in the same module
+at the same version (@v0.6.1)``. The operation passes a request's tokens through
+in one batch, pyinfra's shape, so splitting them is the caller's job. Removal
+*is* batched into a single request: ``rm -f`` has no such rule and drops both
+binaries at once.
 
 Removal is name-based, the baseline verbatim and deliberately unlike the
 version-aware removal of ``apt``/``gem``: a compiled binary carries no
@@ -71,20 +86,24 @@ keeps the baseline's documented non-idempotence, re-issuing
 ``go install <pkg>@latest`` for every installed unpinned request and reporting
 changed on every run, because there is no registry to compare against offline.
 
-Like the other examples, every request carries ``when=is_ubuntu``: the shared
-``inventory.json`` holds one host in the ``"Ubuntu"`` family alongside hosts in
-other families, so each run installs and removes on the Ubuntu host and skips
-every other one -- on a host outside the group the driver skips each request
-without materializing it, so plan and log render ``[skipped: when guard
-is_ubuntu]``. That guard is not cosmetic: the fact read is a compound command
-that is self-guarding (a host without go simply answers ``[]``), but the
-install shells are not, so on an unprovisioned host they would fail with
-``CommandNotFoundError``. go is *not* installed by default on the demo host --
-Ubuntu ships no ``go`` until you ask -- so this example provisions the tooling
-itself before deploying: ``main`` first awaits ``provision_go`` from the sibling
-``provision_go.py``, which installs the ``golang-go`` deb with ``apt.packages``
-(idempotent, so the run is cheap on a host that already has it). The example
-therefore runs even on a host where go was never installed.
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
+one -- because ``go install`` writes the *connecting user's* module cache and bin
+directory the same way on every distribution, so neither the commands nor the
+fact behind them are per-family work. Plan and log therefore show a line per
+host instead of a ``[skipped: when guard ...]`` one. That is safe only because
+of the provisioning step below: the fact read is a compound command that is
+self-guarding (a host without go simply answers ``[]``), but the install shells
+are not, so on an unprovisioned host they would fail with
+``CommandNotFoundError``. go is *not* installed by default on any demo host --
+Ubuntu ships no ``go`` until the ``golang-go`` deb is asked for, Enterprise Linux
+until the ``golang`` RPM is, and Alpine until the ``go`` apk is -- so this
+example provisions the tooling itself before deploying: ``main`` first awaits
+``provision_go`` from the sibling ``provision_go.py``, which installs that
+family's own package (``golang-go`` via ``apt.packages``, ``golang`` via
+``dnf.packages``, ``go`` via ``apk.packages``) idempotently, so the run is cheap
+on a host that already has it. The example therefore runs even on a host where
+go was never installed.
 
 Run it with::
 
@@ -121,67 +140,62 @@ if str(_HERE) not in sys.path:
 from provision_go import provision_go
 
 # The tools to install and remove again -- one ``<pkg>=<version>`` pin and one
-# bare import path, so the run shows both of the fact's presence rules. A
-# module-level tuple, so the request kwargs stay hashable and identical in the
-# prepare and apply phases.
-PACKAGES = ("honnef.co/go/tools/cmd/staticcheck=v0.4.5", "mvdan.cc/gofumpt")
-
-
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows so
-    both deploy phases reach the same eligibility decision and the determinism
-    guard holds. The Ubuntu demo host is the one ``provision_go.py`` installs
-    the go toolchain on before this example deploys (see the module docstring),
-    so the install/removal is guarded to that family; on a host outside it the
-    bare ``go install`` shells would fail before doing anything, so the driver
-    skips them all instead.
-    """
-    return host.family == "Ubuntu"
+# bare import path, so the run shows both of the fact's presence rules. They are
+# requested separately because go rejects a versioned ``go install`` whose
+# arguments name different modules (see the module docstring). Module-level
+# tuples, so the request kwargs stay hashable and identical in the prepare and
+# apply phases.
+PINNED = ("honnef.co/go/tools/cmd/staticcheck=v0.6.1",)
+UNPINNED = ("mvdan.cc/gofumpt",)
+BOTH = PINNED + UNPINNED
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Install the tools -- twice, to show idempotence -- then remove them.
+    """Install each tool -- twice, to show idempotence -- then remove both.
 
     Branch-free, so the request sequence is identical in the prepare and apply
     phases (a branch on a mutable fact would raise DeterminismError). The first
-    request installs whatever the ``GoPackages`` listing does not carry yet; the
-    second carries the same arguments and is a no-op in the apply phase once the
-    first install landed. The third removes the tools again (``present=False``)
-    and the fourth is its no-op repeat, leaving the go bin directory as found
-    so the shared-host example sweep is not polluted.
+    request of each pair installs whatever the ``GoPackages`` listing does not
+    carry yet; its twin carries the same arguments and is a no-op in the apply
+    phase once the first install landed. The fifth request removes the two tools
+    again (``present=False``) -- one batched shell, since ``rm -f`` has no
+    same-module rule -- and the sixth is its no-op repeat, leaving the go bin
+    directory as found so the shared-host example sweep is not polluted.
 
     No request is elevated: both commands work on the connecting user's go
     tree, and ``sudo`` would install into root's ``GOPATH`` instead.
     """
     yield op(
         go.packages,
-        name="Install staticcheck and gofumpt",
-        packages=PACKAGES,
-        when=is_ubuntu,
+        name="Install the pinned tool",
+        packages=PINNED,
     )
     yield op(
         go.packages,
-        name="Re-run install (no-op)",
-        packages=PACKAGES,
-        when=is_ubuntu,
+        name="Re-run pinned install (no-op)",
+        packages=PINNED,
     )
     yield op(
         go.packages,
-        name="Remove them again",
-        packages=PACKAGES,
+        name="Install the unpinned tool",
+        packages=UNPINNED,
+    )
+    yield op(
+        go.packages,
+        name="Re-run unpinned install (no-op)",
+        packages=UNPINNED,
+    )
+    yield op(
+        go.packages,
+        name="Remove them both",
+        packages=BOTH,
         present=False,
-        when=is_ubuntu,
     )
     yield op(
         go.packages,
         name="Re-run removal (no-op)",
-        packages=PACKAGES,
+        packages=BOTH,
         present=False,
-        when=is_ubuntu,
     )
 
 
@@ -192,17 +206,18 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install the go toolchain on the Ubuntu hosts before anything below
-        # reads or mutates go state, so the example runs even on a host where
-        # go was never installed (see provision_go.py).
-        print("\n== Provisioning golang-go (provision_go.py) ==")
+        # Install the go toolchain on every host, each family's own package
+        # manager, before anything below reads or mutates go state, so the
+        # example runs even on a host where go was never installed (see
+        # provision_go.py).
+        print("\n== Provisioning the go toolchain (provision_go.py) ==")
         await provision_go(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (the
         # go bin directory listing is read-only) so the plan reflects each
         # host's real pre-deployment state; no command that mutates a host is
-        # sent. A request the ``when`` guard rejects is planned as
-        # [skipped: when guard is_ubuntu] without materializing it.
+        # sent. No request carries a ``when`` guard, so every inventory host
+        # is planned.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))

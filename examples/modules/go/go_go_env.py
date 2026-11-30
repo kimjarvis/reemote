@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``go.GoEnv`` fact on a real Ubuntu server.
+"""Example: gather the ``go.GoEnv`` fact on real hosts of all three families.
 
 This is a *usage* example, not part of the library. Like
 ``examples/modules/gem/gem_gem_packages.py``, it reads a single **fact**
@@ -17,16 +17,15 @@ comes from ``inventory.json`` in the current working directory:
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Guard the gather with a ``when`` predicate: ``is_ubuntu`` reads only
-   **static** inventory data -- ``host.family`` -- and the fact is gathered on
-   the hosts that pass it. ``gather_fact`` itself takes no ``when`` parameter, so
-   the predicate filters the host list before the fan-out -- the direct
-   equivalent of a driver-side skip. The shared ``inventory.json`` holds one host
-   in the ``"Ubuntu"`` family alongside hosts in other families, so the run
-   prints its Ubuntu result plus a ``== Skipped (when guard is_ubuntu): ... ==``
-   line naming every other one.
+3. Gather on every one of them, with no ``when`` predicate filtering the host
+   list: the three families the shared ``inventory.json`` holds -- ``"Alpine"``,
+   ``"Ubuntu"`` and ``"RedHat"`` -- each ship a Go toolchain the helper below can
+   install. A family-only guard would be the wrong shape for this module: the
+   fact command is the same ``go env`` listing everywhere, so the read is not
+   per-family work but one fan-out over the whole inventory, and every host is
+   connected and printed.
 4. Gather ``GoEnv`` -- first the full listing, then a filtered read of the
-   module/cache/proxy keys -- on the guarded hosts at once with the driver's
+   module/cache/proxy keys -- on those hosts at once with the driver's
    ``gather_fact`` helper, which fans the fact's ``process`` coroutine out
    across the inventory with ``asyncio.gather`` and returns a host-name-keyed
    mapping, then print each answer with ``json.dumps(..., indent=2)``.
@@ -47,8 +46,9 @@ the requested order and drops unset variables, and a host without go -- the
 guarded command exits 0 on empty output, never 127 -- answers ``{}``. To make
 the read a *meaningful* one, this script provisions the toolchain first,
 awaiting ``provision_go`` from the sibling ``provision_go.py`` (an idempotent
-``apt.packages`` install of the ``golang-go`` deb) before the gathers, so the
-fact command runs against a real ``go`` on the demo host.
+install of the family's own package -- ``golang-go`` through ``apt.packages``,
+``golang`` through ``dnf.packages``, ``go`` through ``apk.packages``) before the
+gathers, so the fact command runs against a real ``go`` on every demo host.
 
 The filtered keys are a module-level tuple so both passes build the same
 hashable fact-cache entry.
@@ -92,19 +92,6 @@ from provision_go import provision_go
 INTERESTING_KEYS = ("GOPATH", "GOMODCACHE", "GOPROXY")
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows so
-    both deploy phases reach the same eligibility decision. The Ubuntu demo host
-    is the one ``provision_go.py`` installs the Go toolchain on before this
-    gather (see the module docstring), so the gather is guarded to that family.
-    """
-    return host.family == "Ubuntu"
-
-
 async def main() -> None:
     hosts: list[Host] = []
     try:
@@ -113,24 +100,16 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install the Go toolchain on the Ubuntu hosts before the fact is
-        # gathered, so the example reads against a real ``go`` (see
-        # provision_go.py).
-        print("\n== Provisioning golang-go (provision_go.py) ==")
+        # Install the Go toolchain on every host, each family's own package
+        # manager, before the fact is gathered, so the example reads against a
+        # real ``go`` (see provision_go.py).
+        print("\n== Provisioning the go toolchain (provision_go.py) ==")
         await provision_go(inventory)
 
-        # Materialize every inventory entry up front, then guard the gather
-        # below -- a skipped host never reaches the fan-out at all.
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        # Apply the ``when`` guard before the fan-out: gather_fact has no
-        # ``when`` parameter of its own, so filtering the host list with the
-        # predicate is the equivalent of the driver skipping a guarded request
-        # on ineligible hosts -- the skipped hosts are never connected.
-        hosts = [host for host in all_hosts if is_ubuntu(host)]
-        skipped = [host.name for host in all_hosts if host not in hosts]
-        if skipped:
-            print("\n== Skipped (when guard is_ubuntu): " + ", ".join(skipped) + " ==")
-        # Gather the full listing across the guarded hosts concurrently:
+        # Materialize every inventory entry up front: nothing is filtered out,
+        # so each family's host is connected and gets its own mapping.
+        hosts = [Host.from_inventory(entry) for entry in inventory]
+        # Gather the full listing across the hosts concurrently:
         # gather_fact fans GoEnv.process out with asyncio.gather and returns a
         # host-name-keyed mapping of every ``go env`` variable to its
         # unquoted value.
@@ -156,8 +135,9 @@ async def main() -> None:
         # rejected sudo credential as a typed error whose message already names
         # the host. A missing go binary is *not* one of them -- the fact's
         # self-guarding command reads it as an empty ``{}`` -- so the errors
-        # reaching here are the connection, privilege and apt-provisioning
-        # ones. Print that message -- no traceback -- and exit non-zero.
+        # reaching here are the connection, privilege and package-manager
+        # provisioning ones. Print that message -- no traceback -- and exit
+        # non-zero.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:

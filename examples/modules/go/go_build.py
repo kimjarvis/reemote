@@ -15,7 +15,8 @@ transport** (asyncssh):
    ``InventoryError`` naming the offending entry before any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest`` objects,
-   each guarded by a ``when`` predicate.
+   none of them guarded by a ``when`` predicate, so every host in the inventory
+   runs the same six requests.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
@@ -51,16 +52,19 @@ so the operation cannot see the previous request's ``GOOS``.
 
 No request flags ``sudo``: the module and the binary live under ``/tmp``,
 writable by the connecting user, who is also the one whose go caches the build
-reads. Like the other examples, every request carries ``when=is_ubuntu``: the
-shared ``inventory.json`` holds one host in the ``"Ubuntu"`` family alongside
-hosts in other families, so each run builds on the Ubuntu host and skips every
-other one -- plan and log render ``[skipped: when guard is_ubuntu]`` for the
-rest. The guard is not cosmetic: the ``go build`` shell is not self-guarding, so
-on an unprovisioned host it would fail with ``CommandNotFoundError``. go is
-*not* installed by default on the demo host, so ``main`` first awaits
-``provision_go`` from the sibling ``provision_go.py``, which installs the
-``golang-go`` deb with ``apt.packages`` (idempotent, so the run is cheap on a
-host that already has it).
+reads. No request carries a ``when`` guard: the deploy runs on every host the
+shared ``inventory.json`` holds -- the Alpine host, both RedHat hosts and the
+Ubuntu one -- because ``go build`` compiles a plain module the same way on every
+distribution. Plan and log therefore show a line per host instead of a
+``[skipped: when guard ...]`` one. That is safe only because of the provisioning
+step below: the ``go build`` shell is not self-guarding, so on an unprovisioned
+host it would fail with ``CommandNotFoundError``. go is *not* installed by
+default on any demo host -- Ubuntu ships no ``go`` until the ``golang-go`` deb is
+asked for, Enterprise Linux until the ``golang`` RPM is, and Alpine until the
+``go`` apk is -- so ``main`` first awaits ``provision_go`` from the sibling
+``provision_go.py``, which installs that family's own package (``golang-go`` via
+``apt.packages``, ``golang`` via ``dnf.packages``, ``go`` via ``apk.packages``)
+idempotently, so the run is cheap on a host that already has it.
 
 Run it with::
 
@@ -124,22 +128,6 @@ BINARY_PATH = f"{MODULE_DIR}/bin/hello"
 BUILD_ENV = (("CGO_ENABLED", "0"),)
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows so
-    both deploy phases reach the same eligibility decision and the determinism
-    guard holds. The Ubuntu demo host is the one ``provision_go.py`` installs
-    the go toolchain on before this example deploys (see the module docstring),
-    so the build is guarded to that family; on a host outside it the bare
-    ``go build`` shell would fail before doing anything, so the driver skips
-    every request instead.
-    """
-    return host.family == "Ubuntu"
-
-
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Stage the module, build it -- twice -- then remove the tree.
 
@@ -159,21 +147,18 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         files.directory,
         name="Stage the demo module",
         path=MODULE_DIR,
-        when=is_ubuntu,
     )
     yield op(
         files.put,
         name="Upload go.mod",
         src=GO_MOD_SRC,
         dest=f"{MODULE_DIR}/go.mod",
-        when=is_ubuntu,
     )
     yield op(
         files.put,
         name="Upload main.go",
         src=MAIN_GO_SRC,
         dest=f"{MODULE_DIR}/main.go",
-        when=is_ubuntu,
     )
     yield op(
         go.build,
@@ -181,7 +166,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         src_dir=MODULE_DIR,
         output_path=BINARY_PATH,
         env=BUILD_ENV,
-        when=is_ubuntu,
     )
     yield op(
         go.build,
@@ -189,14 +173,12 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         src_dir=MODULE_DIR,
         output_path=BINARY_PATH,
         env=BUILD_ENV,
-        when=is_ubuntu,
     )
     yield op(
         files.directory,
         name="Remove the demo tree",
         path=MODULE_DIR,
         present=False,
-        when=is_ubuntu,
     )
 
 
@@ -207,18 +189,17 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install the go toolchain on the Ubuntu hosts before anything below
-        # shells out to go, so the example runs even on a host where go was
-        # never installed (see provision_go.py).
-        print("\n== Provisioning golang-go (provision_go.py) ==")
+        # Install the go toolchain on every host, each family's own package
+        # manager, before anything below shells out to go, so the example runs
+        # even on a host where go was never installed (see provision_go.py).
+        print("\n== Provisioning the go toolchain (provision_go.py) ==")
         await provision_go(inventory)
 
         # --dry: prepare phase only. The build's fact reads (GoVersion and the
         # binary's GoBinaryBuildInfo) are gathered over SSH -- both are
         # read-only -- so the plan reflects each host's real pre-deployment
-        # state; nothing that mutates a host is sent. A request the ``when``
-        # guard rejects is planned as [skipped: when guard is_ubuntu] without
-        # materializing it.
+        # state; nothing that mutates a host is sent. No request carries a
+        # ``when`` guard, so every inventory host is planned.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))

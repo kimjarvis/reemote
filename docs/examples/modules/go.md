@@ -7,13 +7,16 @@ warning and the error-reporting contract every script follows.
 
 The provisioning helper (`provision_go.py`) is not rendered here — it is the
 shared prerequisite step the scripts below await, not a per-fact or
-per-operation demonstration:
-Ubuntu ships no `go` toolchain until the `golang-go` deb is installed, and the
-module deliberately drops the baseline's `requires_command` gating, so — because
-the fact commands are self-guarding — a host without go reads as an
-empty `[]` or `{}` — or `None` for the single-valued facts — rather than
-failing or erroring. `GoInstalledSDKs` needs no guard at all: its scan loop
-never invokes `go` itself, only the SDK binaries it finds.
+per-operation demonstration: no demo family ships a `go` toolchain until its own
+package is asked for — `golang-go` through `apt.packages` on Ubuntu, `golang`
+through `dnf.packages` on RedHat, `go` through `apk.packages` on Alpine, each
+with that family's escalator (`sudo` on the first two, passwordless `doas` on
+Alpine, which has no `sudo` at all) — and the module deliberately drops the
+baseline's `requires_command` gating, so — because the fact commands are
+self-guarding — a host without go reads as an empty `[]` or `{}` — or `None` for
+the single-valued facts — rather than failing or erroring. `GoInstalledSDKs`
+needs no guard at all: its scan loop never invokes `go` itself, only the SDK
+binaries it finds.
 
 ## Reading the installed go binaries
 
@@ -26,18 +29,18 @@ because two binaries can carry the same module built at different versions. The
 reader keeps the `dep` and `build` rows and the per-binary `<file>: go1.x`
 headers out of the answer and skips a `(devel)` version (a `go build` artifact,
 not an install), exactly like the baseline. The script gathers the fact across
-the guarded hosts with `gather_fact` — the read-only driver fan-out, no
+the whole inventory with `gather_fact` — the read-only driver fan-out, no
 two-phase plan involved — and prints each host's entry list as JSON. The fact
 takes no arguments, so each host reports its own go bin directory; a host with
 the tooling but no `go install` binaries — and a host without the tooling at
 all, where the command's own guards swallow the missing `go` — both answer
 `[]`. Like the other examples it reads the shared project-root `inventory.json`
-(validated up front with `validate_inventory`) and the gather is guarded to the
-`"Ubuntu"` family by filtering the host list — `gather_fact` has no `when`
-parameter of its own — so the other demo hosts are named in a
-`== Skipped (when guard is_ubuntu): ... ==` line and never connected. It awaits
-`provision_go.py` first, so the fact command runs against a real `go` on the
-demo host.
+(validated up front with `validate_inventory`), and the gather is unguarded:
+every entry is materialized into a `Host` and reaches the one `gather_fact`
+fan-out — the fact command is the same sweep on all three families, so no
+`== Skipped (when guard ...): ... ==` line is printed and no host is left
+unconnected. It awaits `provision_go.py` first, so the fact command runs against
+a real `go` on every demo host.
 
 ::: go_go_packages
     options:
@@ -54,9 +57,9 @@ printing bare values the parser reads by line). Absence is `None`, not an
 empty dict: a host without go — or a toolchain too old to print the expected
 three lines — has no answer at all, and the script prints the `None` alongside
 the versioned hosts. Like the other fact scripts it reads the shared
-project-root `inventory.json`, filters the gather to the `"Ubuntu"` family
-(`gather_fact` has no `when` parameter), awaits `provision_go.py` first, and
-prints each answer as JSON.
+project-root `inventory.json`, gathers on every inventory entry with no `when`
+predicate filtering the host list, awaits `provision_go.py` first, and prints
+each answer as JSON.
 
 ::: go_go_version
     options:
@@ -72,8 +75,8 @@ its keys and `process` narrows the parsed mapping, keeping the requested
 order and dropping unset variables (the design's filtered `go env <KEY>...`
 form prints bare, unparseable values — the docs page records the fix). A
 host without go answers `{}`. Same shared flow as the other fact scripts:
-`inventory.json`, the `is_ubuntu` host filter, `provision_go.py` awaited
-first, JSON output per host.
+`inventory.json`, an unguarded gather over every entry, `provision_go.py`
+awaited first, JSON output per host.
 
 ::: go_go_env
     options:
@@ -85,11 +88,16 @@ first, JSON output per host.
 scanning search directories (the defaults, `/usr/local` and `/opt`, are the
 tarball-install locations) for executable `bin/go` files and printing each
 one's version line. The script passes its own directory list so the
-parameterized command builder renders on the demo host; a version shared by
+parameterized command builder renders on every demo host; a version shared by
 two SDKs keeps the later scan, and a host with none of the directories
 answers `{}` — the loop never calls `go` itself, so this fact works even
-without a toolchain on `PATH`. One path matching both glob shapes lands
-twice and collapses in the mapping. Same shared fact-script flow.
+without a toolchain on `PATH`. The list adds `/usr/lib` to the two defaults so
+the SDK each family's provisioning package ships appears too — `/usr/lib/go` on
+Ubuntu (where the deb keeps `/usr/lib/go-1.22` beside it) and Alpine,
+`/usr/lib/golang` on Enterprise Linux — which is what the demo hosts answer once
+provisioned. One path matching both glob shapes lands twice and collapses in the
+mapping. Same shared fact-script flow — an unguarded gather over every inventory
+entry.
 
 ::: go_go_installed_sdks
     options:
@@ -103,9 +111,9 @@ deliberately dropped) — by asking go itself through the guarded
 `cd '<path>' && go mod edit -json`, the authoritative machine view that
 handles block-form `require ( ... )` without any network access. The script
 gathers it for a checkout path on each host; a directory without a parsable
-`go.mod` — or no `go` at all — reads `None`. Same shared flow, and the
-checkout path is a module-level constant so both gather passes key the fact
-cache identically.
+`go.mod` — or no `go` at all — reads `None`. Same shared flow — an unguarded
+gather over every inventory entry — and the checkout path is a
+module-level constant so both gather passes key the fact cache identically.
 
 ::: go_go_module_info
     options:
@@ -120,8 +128,14 @@ with which `settings` — so a deployment can verify the provenance of a
 service binary without mtimes or checksums. Unlike the install listing of
 `GoPackages`, a `(devel)` module version is kept: a `go build` artifact
 still reports where it came from, which is exactly the question this fact
-answers. The script reads the demo host's toolchain binary; a missing file
-or non-Go binary reads `None`. Same shared fact-script flow.
+answers. The script reads `/usr/bin/go` on every host — the entry point each
+family's provisioning package owns, a symlink into that family's toolchain
+directory which `go version -m` follows, so the compiler's own build info comes
+back; a missing file or non-Go binary reads `None`. One host-shaped caveat the
+widening lays bare: the Enterprise Linux header reads
+`go1.27.3 (Red Hat 1.27.3-1.el9)` and the parser takes the header's *last* field,
+so on the RedHat hosts `go_version` comes back empty while the `settings` rows
+still answer. Same shared fact-script flow, unguarded over the whole inventory.
 
 ::: go_go_binary_build_info
     options:
@@ -134,18 +148,29 @@ The package operation: `go.packages` installs (or with `present=False` removes)
 [`GoPackages`][reemote.modules.go.go.GoPackages] fact (the `go version -m`
 listing of the go bin directory) — a pinned request is present when an installed
 version satisfies it — verbatim for a literal pin, or by `fnmatch` for a wildcard
-pin like `staticcheck=v0.4.*` (issue #81) — and an unpinned one (or one pinned to
+pin like `staticcheck=v0.6.*` (issue #81) — and an unpinned one (or one pinned to
 the special `latest`) when the path is installed at any version, so re-running is
 a no-op.
-The script installs one pinned tool (`staticcheck=v0.4.5`) beside one unpinned
-one (`mvdan.cc/gofumpt`), then removes both again — a self-restoring cycle that
+The script installs one pinned tool (`staticcheck=v0.6.1`) and one unpinned one
+(`mvdan.cc/gofumpt`) as two separate requests, then removes both in a single
+request — a self-restoring cycle that
 leaves the host's go bin directory as it found it — yielding each request twice
 so the second of each pair is a guaranteed no-op in the apply phase through the
 fresh per-step fact cache. The pin is reemote's one user-facing spelling,
 shared with apt, dnf, apk and npm; it rides through to the install shell
-translated into go's own grammar as `staticcheck@v0.4.5`, while the unpinned
-request renders `@latest` exactly as the baseline emits it. Removal is
-name-based — a compiled binary carries no per-version state, so `rm -f` cannot
+translated into go's own grammar as `staticcheck@v0.6.1`, while the unpinned
+request renders `@latest` exactly as the baseline emits it. The pinned release
+names a build every demo toolchain can compile: the families ship different Go
+versions (1.22 on Ubuntu, 1.27 on Enterprise Linux, 1.26 on Alpine), and an older
+staticcheck carries a vendored `golang.org/x/tools` that fails to compile against
+the newer compiler. The two installs are separate requests because `go install`
+accepts several arguments only when they name packages of the *same module* at
+the *same version* — a batch mixing `staticcheck@v0.6.1` with `gofumpt@latest`
+dies with `all arguments must refer to packages in the same module at the same
+version (@v0.6.1)` before either binary is built — and the operation passes a
+request's tokens through in one batch (pyinfra's shape), so splitting them is the
+caller's job. Removal is name-based — a compiled binary carries no
+per-version state, so `rm -f` cannot
 select or spare a version (issue #81's `fnmatch` gate is presence-only, so even
 a wildcard pin requests the path): the command resolves the bin directory (`GOBIN`,
 else `$GOPATH/bin`) in the shell and drops `"$BINDIR"/<binary>`, the binary name
@@ -155,13 +180,16 @@ install into root's `GOPATH`, a tree the unprivileged fact read never sees.
 `latest=True` keeps the baseline's documented non-idempotence — an installed
 unpinned request re-issues `go install <pkg>@latest` and reports changed every
 run — which the pytest suite exercises rather than this script.
-`provision_go.py` installs the `golang-go` deb with `apt.packages` before the
-deploy runs, so the example works even on a host where go was never installed.
-Like the other examples the script reads the shared project-root
-`inventory.json` (validated up front with `validate_inventory`) and every
-request carries `when=is_ubuntu` — on a non-Ubuntu host neither the `go`
-commands nor the fact behind them run, and plan and log render
-`[skipped: when guard is_ubuntu]`.
+`provision_go.py` installs the family's own package — `golang-go` through
+`apt.packages`, `golang` through `dnf.packages`, `go` through `apk.packages` —
+before the deploy runs, so the example works even on a host where go was never
+installed. Like the other examples the script reads the shared project-root
+`inventory.json` (validated up front with `validate_inventory`) and carries no
+`when` guard — the same six requests run on the Alpine, both RedHat and the
+Ubuntu host, since `go install` writes the connecting user's own go tree the
+same way on every distribution — so plan and log hold one line per host per
+request
+rather than a `[skipped: when guard ...]` one.
 
 ::: go_packages
     options:
@@ -179,8 +207,11 @@ only for a value that drifts). The unset batch precedes the set batch, so a
 rename (clear one key, set another) reads cleanly. No request is elevated:
 `go env -w`/`-u` edit the *connecting user's* go env file, and `sudo` would
 touch root's instead. Like the other examples it reads the shared
-project-root `inventory.json` (validated with `validate_inventory`) and every
-request carries `when=is_ubuntu`.
+project-root `inventory.json` (validated with `validate_inventory`) and carries
+no `when` guard: the same requests run on the Alpine, both RedHat and the Ubuntu
+host — each family's provisioning step puts `go` on `PATH` first — so plan and
+log hold one line per host per request rather than a
+`[skipped: when guard ...]` one.
 
 ::: go_env
     options:
@@ -196,8 +227,9 @@ deploy. The script clears the build cache (`clear_build_cache`, on by default)
 then the module cache (`clear_mod_cache`) as two separate requests so the log
 shows `go clean -cache` and `go clean -modcache`; because it is stateless both
 report changed on every run. The clean empties the connecting user's
-`$GOCACHE`/`$GOMODCACHE`, so it runs unprivileged. Same shared flow and
-`when=is_ubuntu` guard as the other examples, awaiting `provision_go.py`.
+`$GOCACHE`/`$GOMODCACHE`, so it runs unprivileged. Same shared flow as the other
+examples — no `when` guard, so every host is cleaned — awaiting
+`provision_go.py`, because the `go clean` shells are not self-guarding.
 
 ::: go_cache_clean
     options:
@@ -218,8 +250,9 @@ comparison, because `go version -m` does not record the target platform unless
 the build injected it. `tags` ride as a tuple joined into one comma-separated
 `-tags` argument and `ldflags` as one `-ldflags` argument; every path is
 quoted. The build writes the output as the connecting user, so it stays
-unprivileged. Same shared flow and `when=is_ubuntu` guard, awaiting
-`provision_go.py`.
+unprivileged. Same shared flow — no `when` guard, so the staging requests and
+the build run on every inventory host — awaiting `provision_go.py` to put each
+family's own toolchain on the host first.
 
 ::: go_build
     options:

@@ -1,7 +1,8 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``go.GoBinaryBuildInfo`` fact on a real Ubuntu server.
+"""Example: gather the ``go.GoBinaryBuildInfo`` fact on real hosts of all
+three families.
 
 This is a *usage* example, not part of the library. Like
 ``examples/modules/gem/gem_gem_packages.py``, it reads a single **fact**
@@ -17,15 +18,15 @@ comes from ``inventory.json`` in the current working directory:
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Guard the gather with a ``when`` predicate: ``is_ubuntu`` reads only
-   **static** inventory data -- ``host.family`` -- and the fact is gathered on
-   the hosts that pass it. ``gather_fact`` itself takes no ``when`` parameter, so
-   the predicate filters the host list before the fan-out -- the direct
-   equivalent of a driver-side skip. The shared ``inventory.json`` holds one host
-   in the ``"Ubuntu"`` family alongside hosts in other families, so the run
-   prints its Ubuntu result plus a ``== Skipped (when guard is_ubuntu): ... ==``
-   line naming every other one.
-4. Gather ``GoBinaryBuildInfo`` for one binary path on the guarded hosts at once
+3. Gather on every one of them, with no ``when`` predicate filtering the host
+   list: the three families the shared ``inventory.json`` holds -- ``"Alpine"``,
+   ``"Ubuntu"`` and ``"RedHat"`` -- each ship a Go toolchain the helper below can
+   install, and each family's package owns the same ``/usr/bin/go`` entry point.
+   A family-only guard would be the wrong shape for this module: the fact
+   command is the same guarded ``go version -m`` everywhere, so the read is not
+   per-family work but one fan-out over the whole inventory, and every host is
+   connected and printed.
+4. Gather ``GoBinaryBuildInfo`` for one binary path on those hosts at once
    with the driver's ``gather_fact`` helper -- it fans the fact's ``process``
    coroutine out across the inventory with ``asyncio.gather`` and returns a
    host-name-keyed mapping -- then print each host's ``GoBuildInfo`` answer (or
@@ -43,17 +44,23 @@ setting -> value dictionary. Unlike the ``GoPackages`` install listing, a
 ``(devel)`` module version is *kept* here: a ``go build`` artifact still reports
 where it came from, which is exactly the question this fact answers.
 
-The demo binary is a module-level constant, and the deb-layout toolchain path
-``/usr/lib/go/bin/go`` is the one this script's own ``provision_go`` step puts
-on the host -- the toolchain binary is itself a Go binary, so the read answers
-with the compiler's own embedded build info; adjust the constant to a deployed
-service binary to check provenance instead. A missing file or a non-Go binary
--- and a host with no ``go``, whose guarded command exits 0 on empty output --
-all read ``None``, the single-valued absence rule (the ``Which`` precedent),
-where the design proposed ``{}``. ``provision_go`` from the sibling
-``provision_go.py`` (an idempotent ``apt.packages`` install of the
-``golang-go`` deb) therefore runs first, so both the reader and the read
-binary stand on the demo host.
+The demo binary is a module-level constant, and ``/usr/bin/go`` is the
+family-neutral entry point each provisioning package owns -- a symlink into that
+family's toolchain directory (``/usr/lib/go-1.22/bin/go`` on the deb, and the
+matching layout on the RPM and apk packages). ``go version -m`` follows the
+symlink, so the read answers with the compiler's own embedded build info -- with
+one family-shaped caveat worth knowing: the Enterprise Linux header line reads
+``go1.27.3 (Red Hat 1.27.3-1.el9)``, and the parser takes the header's *last*
+field (the file half may carry spaces), so there ``go_version`` comes back empty
+while the ``settings`` rows still answer in full. Adjust the constant to a
+deployed service binary to check provenance instead. A missing
+file or a non-Go binary -- and a host with no ``go``, whose guarded command exits
+0 on empty output -- all read ``None``, the single-valued absence rule (the
+``Which`` precedent), where the design proposed ``{}``. ``provision_go`` from the
+sibling ``provision_go.py`` therefore runs first (an idempotent install of the
+family's own package -- ``golang-go`` through ``apt.packages``, ``golang``
+through ``dnf.packages``, ``go`` through ``apk.packages``), so both the reader and
+the read binary stand on every demo host.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
@@ -88,24 +95,11 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from provision_go import provision_go
 
-# The binary read on every host: the deb-layout toolchain binary provision_go
+# The binary read on every host: the toolchain entry point provision_go
 # installs -- itself a Go binary, so go's own build info comes back. A
 # module-level constant so both gather passes (and the fact cache) see the
 # same question.
-BINARY_PATH = "/usr/lib/go/bin/go"
-
-
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows so
-    both deploy phases reach the same eligibility decision. The Ubuntu demo host
-    is the one ``provision_go.py`` installs the Go toolchain on before this
-    gather (see the module docstring), so the gather is guarded to that family.
-    """
-    return host.family == "Ubuntu"
+BINARY_PATH = "/usr/bin/go"
 
 
 async def main() -> None:
@@ -116,24 +110,16 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install the Go toolchain on the Ubuntu hosts before the fact is
-        # gathered -- the reader *and* the demo binary both come from the
-        # golang-go deb (see provision_go.py).
-        print("\n== Provisioning golang-go (provision_go.py) ==")
+        # Install the Go toolchain on every host, each family's own package
+        # manager, before the fact is gathered: the reader *and* the demo binary
+        # both come from the family's provisioning package (see provision_go.py).
+        print("\n== Provisioning the go toolchain (provision_go.py) ==")
         await provision_go(inventory)
 
-        # Materialize every inventory entry up front, then guard the gather
-        # below -- a skipped host never reaches the fan-out at all.
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        # Apply the ``when`` guard before the fan-out: gather_fact has no
-        # ``when`` parameter of its own, so filtering the host list with the
-        # predicate is the equivalent of the driver skipping a guarded request
-        # on ineligible hosts -- the skipped hosts are never connected.
-        hosts = [host for host in all_hosts if is_ubuntu(host)]
-        skipped = [host.name for host in all_hosts if host not in hosts]
-        if skipped:
-            print("\n== Skipped (when guard is_ubuntu): " + ", ".join(skipped) + " ==")
-        # Gather the fact across the guarded hosts concurrently: gather_fact
+        # Materialize every inventory entry up front: nothing is filtered out,
+        # so each family's host is connected and answers for itself.
+        hosts = [Host.from_inventory(entry) for entry in inventory]
+        # Gather the fact across the hosts concurrently: gather_fact
         # forwards the binary path (shlex-quoted into the guarded
         # ``go version -m`` shell) and keys the fact cache by it -- each host
         # answers its own GoBuildInfo entry, or None where the file is
@@ -154,8 +140,8 @@ async def main() -> None:
         # rejected sudo credential as a typed error whose message already names
         # the host. A missing or unreadable binary is *not* one of them -- the
         # command's guards swallow it as absence -- so the errors reaching here
-        # are the connection, privilege and apt-provisioning ones. Print that
-        # message -- no traceback -- and exit non-zero.
+        # are the connection, privilege and package-manager provisioning ones.
+        # Print that message -- no traceback -- and exit non-zero.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:

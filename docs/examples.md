@@ -67,9 +67,9 @@ sub-directory. Pick a page from the navigation, or start from this table:
     and validates it up front with `validate_inventory`). The
     default guard is `is_redhat` (`host.family == "RedHat"`), keeping every
     gather and request on the two RedHat hosts (`web1`, `web2`) and
-    skipping hosts in other families with a visible reason. The one module
-    that carries no guard at all is
-    [`files`](examples/modules/files.md): apart from its cross-module
+    skipping hosts in other families with a visible reason. The
+    [`files`](examples/modules/files.md) module carries no guard at all: apart
+    from its cross-module
     `dnf_put_get` scenario (which keeps its `is_redhat` guard), every
     gather and request there is family-neutral, and the elevated ones
     spread the host family's escalation tool (`sudo` on Ubuntu and RedHat,
@@ -88,8 +88,15 @@ sub-directory. Pick a page from the navigation, or start from this table:
     Node.js and npm there first), the `gem` examples carry no family guard at
     all (their provisioning helper installs the family's own RubyGems package
     on every host, so the deploy and the gather run on all three families),
-    the `go` examples likewise on `is_ubuntu`
-    (their provisioning helper installs the `golang-go` deb there first),
+    the `go` examples carry no family guard at
+    all (their provisioning helper installs the family's own Go toolchain
+    package — `golang-go`, `golang` or `go` — on every host, so the deploy and
+    the gather run on all three families),
+    the `hardware` examples carry no family guard at
+    all (four of the thirteen await a provisioning helper that installs the
+    family's own `util-linux` and `procps`/`procps-ng` packages — `lscpu`,
+    `lsblk`, `vmstat` and a `--show`-capable `swapon` are missing from Alpine's
+    BusyBox image — so every gather runs on all three families),
     the `cargo` examples likewise on `is_ubuntu`
     (their provisioning helper installs the `cargo` deb there first),
     the `rustup` examples likewise on `is_ubuntu`
