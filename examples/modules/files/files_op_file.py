@@ -74,15 +74,15 @@ No ``when`` guard is carried here, and the elevation is family-aware: a stock
 Alpine image ships no ``sudo`` at all -- only a passwordless ``doas`` -- so a
 hard-coded ``sudo=True`` would render on the wire and fail there. Each elevated
 request instead spreads ``privilege_kwargs(host.family)`` from the table below,
-the spelling ``files_ini_option.py`` establishes. The account pair does pin one
-thing per family: ``busybox=host.family == "Alpine"``. The operation's
-auto-probe keys on the ``busybox`` binary, which Ubuntu ships even though its
-``addgroup`` stays Debian's Perl script (issue #89), so the backend is named
-rather than probed there. Every other request is family-neutral shell text, so
-the same deploy runs on every host in the inventory, and plan and log show a
-real command (or "no change") in each host's lockstep slot instead of a
-``[skipped: when guard ...]`` line. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to
+the spelling ``files_ini_option.py`` establishes. The account pair needs no
+per-family pin: ``server.group`` and ``server.user`` probe their own backend by
+resolving the ``addgroup`` applet to the busybox binary, so the Ubuntu demo
+host -- which ships that binary beside Debian's ``addgroup`` -- still gets the
+shadow ``groupadd`` it wants (issue #89). Every other request is
+family-neutral shell text, so the same deploy runs on every host in the
+inventory, and plan and log show a real command (or "no change") in each host's
+lockstep slot instead of a ``[skipped: when guard ...]`` line. The inventory is
+read from ``inventory.json`` in the current working directory; edit it there to
 target your machines.
 
 Run it with::
@@ -164,9 +164,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Ensure www group",
         group="www",
         system=True,
-        # Pin the backend per family: the Which("busybox") probe misfires on
-        # Ubuntu, which ships the binary but Debian's addgroup (issue #89).
-        busybox=host.family == "Alpine",
         **become,
     )
     yield op(
@@ -177,7 +174,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         system=True,
         shell="/sbin/nologin",
         ensure_home=False,
-        busybox=host.family == "Alpine",
         **become,
     )
     yield op(

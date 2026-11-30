@@ -35,18 +35,21 @@ Prerequisite -- the service account
 -----------------------------------
 
 The unit runs as ``User=node_exporter``, and the role's own ``server.user``
-request is meant to create that account. On the Ubuntu demo host it does not:
-``server.user`` picks its command spelling from a ``Which("busybox")`` probe,
-and this host carries a ``/usr/bin/busybox`` binary
-while ``/usr/sbin/adduser`` is still Debian's Perl script. The rendered
-``adduser -D -h /home/node_exporter -s /sbin/nologin -H node_exporter`` is the
+request creates that account: the operation picks its command spelling by
+resolving the ``addgroup`` applet to the ``busybox`` binary, so this host --
+which carries a ``/usr/bin/busybox`` binary
+while ``/usr/sbin/adduser`` is still Debian's Perl script -- answers
+``useradd`` rather than the applets (issue #89). Before that fix the role's
+request silently missed: the rendered
+``adduser -D -h /home/node_exporter -s /sbin/nologin -H node_exporter`` was the
 BusyBox option set; the Perl script rejects ``-d`` as ambiguous (``debug``,
-``disabled-login``, ``disabled-password``), prints its usage -- and exits 0, so
-nothing raises and no account appears. systemd then fails the unit with
-``status=217/USER`` and the role's closing metrics check reports no status at
-all. The example therefore creates the account itself, one request ahead of the
-role, with the probe's answer pinned: ``busybox=False`` renders the
-``useradd -d ... -s /sbin/nologin -M`` form this host actually has. The role's
+``disabled-login``, ``disabled-password``), printed its usage -- and exited 0, so
+nothing raised and no account appeared. systemd then failed the unit with
+``status=217/USER`` and the metrics check reported no status at
+all. The example still creates the account itself, one request ahead of the
+role, and still names the backend: ``busybox=False`` renders the
+``useradd -d ... -s /sbin/nologin -M`` form without a probe round-trip, so the
+prerequisite cannot follow a host's tooling onto the applet spellings. The role's
 later request then converges on the existing account ("no change: user
 node_exporter already as requested"), and a second run needs no change from
 either request.

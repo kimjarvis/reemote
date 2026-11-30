@@ -44,9 +44,11 @@ Three families run, because the upstream tasks carry no OS branch at all: the
 Ubuntu and RedHat hosts create the account with ``/bin/bash``, the Alpine host
 with ``/bin/sh`` (deviation D2 -- a stock Alpine image ships no bash). On
 Alpine the account tooling is detected rather than assumed: BusyBox's own
-``adduser``/``deluser`` are rendered when the ``busybox`` binary is on
-``PATH`` and the shadow tools otherwise, so no ``shadow`` package is needed
-(GitHub issue #77; deviation D8). ``sudo`` is not needed either, and that too
+``adduser``/``deluser`` are rendered when the ``addgroup`` applet resolves to
+the ``busybox`` binary and the shadow tools otherwise, so no ``shadow`` package
+is needed on a stock image while an Ubuntu host carrying ``busybox-static``
+keeps ``useradd`` (GitHub issues #77, #89; deviation D8). ``sudo`` is not
+needed either, and that too
 is the library's doing rather than the role's: an operation's elevated *read*
 fallback -- the one that re-verifies a key file inside a home the login user
 cannot read -- picks its own tool, probing ``sudo`` then ``doas`` then ``su``

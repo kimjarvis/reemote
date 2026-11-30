@@ -234,10 +234,10 @@ request elevates with the host family's tool (`sudo` on Ubuntu and RedHat,
 passwordless `doas` on Alpine, which ships no sudo). The `www` account is
 not assumed to exist:
 the deploy's first two requests ensure the group and system user with
-`server.group` / `server.user`, pinning the account-tool backend with
-`busybox=host.family == "Alpine"` — the operations' auto-probe keys on the
-`busybox` binary, which Ubuntu ships even though its `addgroup` stays
-Debian's Perl script (issue #89) — so the `chown` never fails on an unknown
+`server.group` / `server.user`, needing no `busybox=` pin: the operations'
+own probe resolves the `addgroup` applet to the `busybox` binary, so the
+Ubuntu host that ships `busybox-static` beside Debian's `addgroup` still gets
+`groupadd` (issue #89) and the `chown` never fails on an unknown
 user. The mode is `755`, not `750`: facts read unprivileged, so the web
 root must stay traversable by the login user (the `files.file` sibling
 example's `File` fact reads a config file inside it).
@@ -318,8 +318,8 @@ the staged bytes with `grep -q '^managed = true' {spool}` (the real-world shape
 is `nginx -t -c {spool}`, which inherits the request's escalation so the
 validator can read every file the config references). The
 example first provisions the `www` group and system user — the account the
-sibling `files_op_file.py` uses, with the account-tool backend pinned per
-family as in the `files.directory` section — then installs a plain demo
+sibling `files_op_file.py` uses, with the backend probed rather than pinned
+as in the `files.directory` section — then installs a plain demo
 config and an owned `www:www` variant under `/etc`, elevated with the host
 family's tool (the transfer stays unprivileged regardless), plus a demo
 **binary** at `/usr/local/bin/reemote-install-demo-bin`

@@ -86,11 +86,12 @@ at, and repairing a gid never `chown`s files still owned by the old numeric
 id — the same limitation Ansible's `group` module has. Removing a group is
 the mirror image: `present=False` yields a `GroupDelCommand` only when the
 group is present. The backend is the one other static choice: `busybox=True`
-on the Alpine host, where `addgroup`/`delgroup` really are applets. Left to
-its own probe the operation only looks for a `busybox` *binary*, which the
-Ubuntu demo host happens to ship next to the shadow suite's real `groupadd`,
-and would render the applet's `addgroup -S -g` — options Debian's `addgroup`
-rejects as ambiguous.
+on the Alpine host, where `addgroup`/`delgroup` really are applets. The
+operation's own probe resolves the `addgroup` applet to the busybox binary, so
+it would answer the same on the Ubuntu demo host — which ships a `busybox`
+*binary* beside the shadow suite's real `groupadd` (issue #89) — but naming the
+backend per family costs no fact round-trip and holds the demo's commands
+fixed.
 
 ::: server_group
     options:
@@ -302,11 +303,13 @@ are its plan-time
 `CommandNotFoundError`. What the families spell differently is a static
 choice, not a guard: `login_shell` answers `/bin/ash` on the busybox Alpine
 host — which ships no `/bin/bash`, and `useradd -s` rejects a missing shell
-— and `/bin/bash` elsewhere, and `busybox_accounts` pins the operations'
+— and `/bin/bash` elsewhere, and `busybox_accounts` names the operations'
 `busybox=` backend, because Alpine manages accounts through
 `adduser`/`deluser`/`addgroup` while the Ubuntu and RedHat hosts use the
-shadow suite, and the automatic probe only looks for a `busybox` *binary*
-that the Ubuntu demo host happens to have installed. One BusyBox limit stays
+shadow suite; the automatic probe resolves the `addgroup` applet to the
+`busybox` *binary* and would give the same answer on the Ubuntu demo host that
+happens to have it installed (issue #89), but the static choice costs no fact
+round-trip. One BusyBox limit stays
 visible in the deploy: `deluser` has no `-f`, so the forced `legacy` removal
 would raise `OperationError` on a BusyBox host that actually carries the
 account — no demo host does, so that step plans no change there. The script

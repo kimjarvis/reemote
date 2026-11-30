@@ -44,11 +44,11 @@ on every Linux distribution, so the deploy runs on the ``"Alpine"``,
 is the escalator: ``is_alpine`` reads the static ``host.family`` and each
 request passes ``sudo=not doas, doas=doas``, because the Alpine demo host
 ships no ``sudo`` binary at all and its elevated commands have to ride the
-driver's passwordless ``doas -n``. The command *backend* is pinned the same
-static way (``busybox_accounts``): left to its own probe the operation looks
-for a ``busybox`` binary, which the Ubuntu demo host happens to ship next to
-the real shadow-suite ``groupadd``, and would render the applet's
-``addgroup -S -g`` -- options Debian's ``addgroup`` rejects as ambiguous.
+driver's passwordless ``doas -n``. The command *backend* is named the same
+static way (``busybox_accounts``) rather than left to the operation's own
+probe: the probe resolves the ``addgroup`` applet to the busybox binary, so it
+would answer correctly here (issue #89), but the static choice costs no fact
+round-trip and holds the demo's commands fixed whatever each host carries.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
@@ -100,10 +100,12 @@ def busybox_accounts(host: Host) -> bool:
     Reads only the static ``host.family``: the Alpine host's ``addgroup`` /
     ``delgroup`` really are busybox applets, while the Ubuntu and RedHat
     hosts use the shadow suite. Passing this as the operation's ``busybox=``
-    argument pins the backend instead of letting the automatic probe decide
-    from the mere presence of a ``busybox`` binary -- which the Ubuntu demo
-    host has installed without using it for account management. It selects
-    command spelling, not eligibility: no request is skipped on any host.
+    argument pins the backend instead of letting the automatic probe answer
+    it -- the probe resolves the ``addgroup`` applet to the busybox binary, so
+    it gets this right even on the Ubuntu demo host, which has the binary
+    installed without using it for account management (issue #89), while the
+    static choice costs no extra fact round-trip. It selects command spelling,
+    not eligibility: no request is skipped on any host.
     """
     return host.family == "Alpine"
 

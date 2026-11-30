@@ -84,10 +84,12 @@ request passes ``sudo=not doas, doas=doas``, because the Alpine demo host
 ships no ``sudo`` binary at all and its elevated commands have to ride the
 driver's passwordless ``doas -n``. The login shell is picked the same way
 (``login_shell``): the busybox Alpine host has ``/bin/ash`` and no
-``/bin/bash``, and ``useradd -s`` would reject a missing shell -- which is
-also why the account commands are pinned to a backend (``busybox_accounts``)
-instead of probed: the Ubuntu demo host ships a ``busybox`` binary next to
-the real shadow-suite tools, and the applet spellings would not work there.
+``/bin/bash``, and ``useradd -s`` would reject a missing shell. The account
+commands name their backend the same static way (``busybox_accounts``) rather
+than leaving it to the operation's own probe: the probe resolves the
+``addgroup`` applet to the busybox binary and so would answer correctly here
+(issue #89), but the static choice costs no extra fact round-trip and holds the
+demo's commands fixed whatever each host has installed.
 
 One BusyBox limit stays visible in this deploy: ``deluser`` has no ``-f``, so
 the forced ``legacy`` removal would raise ``OperationError`` on a BusyBox host
@@ -158,10 +160,12 @@ def busybox_accounts(host: Host) -> bool:
     through ``adduser``/``deluser``/``addgroup``, while the Ubuntu and RedHat
     hosts use the shadow suite (``useradd``/``usermod``/``userdel``). Passing
     it as the operations' ``busybox=`` argument pins that backend rather than
-    leaving it to the automatic probe, which only looks for a ``busybox``
-    binary -- a binary the Ubuntu demo host has installed without using it
-    for account management. It selects command spelling, not eligibility: no
-    request is skipped on any host.
+    leaving it to the automatic probe, which resolves the ``addgroup`` applet
+    to the busybox binary and so answers correctly even on the Ubuntu demo
+    host, where a ``busybox`` binary is installed without being used for
+    account management (issue #89); the static choice costs no extra fact
+    round-trip. It selects command spelling, not eligibility: no request is
+    skipped on any host.
     """
     return host.family == "Alpine"
 

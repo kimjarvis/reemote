@@ -69,10 +69,12 @@
 #   and its password come from the inventory ``privilege`` section, never from
 #   an operation argument. *Which* tool is asked for is D9.
 # * **D8** Alpine account management runs BusyBox's own tools, as upstream's
-#   ``user`` module does: :func:`~reemote.modules.server.user` probes for the
-#   ``busybox`` binary through the ``Which`` fact and renders
-#   ``adduser -D``/``deluser`` (issue #77), so a stock Alpine host needs no
-#   ``shadow`` package. Secondary membership lands as the two-argument
+#   ``user`` module does: :func:`~reemote.modules.server.user` resolves the
+#   ``addgroup`` applet to the ``busybox`` binary and renders
+#   ``adduser -D``/``deluser`` when the two are the same file (issues #77,
+#   #89), so a stock Alpine host needs no ``shadow`` package while an Ubuntu
+#   host carrying ``busybox-static`` keeps its own ``useradd``. Secondary
+#   membership lands as the two-argument
 #   ``adduser``/``delgroup`` forms; the change the role never asks for
 #   (``usermod``-style edits, forced removal) raises ``OperationError`` there
 #   rather than being silently dropped.

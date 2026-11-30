@@ -194,7 +194,9 @@ a real asyncssh transport is missing:
   ``UfwApplications``, ``UfwRules``, ``UfwStatus``,
   ``Uptime``, ``User``, ``Users`` (the server-local ``_HomeDirectory`` and
   ``_HomeIsLink`` home probes read the shared ``directory_stats`` and
-  ``link_stats`` seams), ``Which``) read as a
+  ``link_stats`` seams), ``Which``, ``_BusyboxApplets`` (the account backend
+  probe reads the dedicated ``busybox_applets`` seam, not ``command_paths``))
+  read as a
   stand-in for gathering over SSH.
 
 Holding this state is what makes the "fresh fact cache per lockstep step"
@@ -2305,6 +2307,16 @@ class SimulatedHost(Host):
     # non-zero exit of ``command -v nosuchcommand || true``. Defaults to {} --
     # a simulated machine resolves no commands until a test names them.
     command_paths: dict[str, str] = field(default_factory=dict)
+    # Whether the account applets are BusyBox applets, backing the server-local
+    # ``_BusyboxApplets`` probe behind ``server.group``/``server.user`` (issue
+    # #89). Modelled as its own flag rather than derived from ``command_paths``
+    # because that seam stores what ``command -v`` prints, not where a symlink
+    # lands, so it cannot express "``addgroup`` resolves to the busybox binary"
+    # -- the exact distinction the probe exists to make, since an Ubuntu host
+    # carries both a busybox binary and a Perl ``adduser``. Defaults to False --
+    # a simulated host using the shadow ``groupadd``/``useradd`` tools, which is
+    # every non-Alpine layout and what a test not naming BusyBox should get.
+    busybox_applets: bool = False
     # Installed rustup toolchains (toolchain name -> is the default),
     # backing ``RustupToolchains`` -- the channel half of each entry is
     # derived from the name, so the store cannot contradict it -- and

@@ -73,8 +73,9 @@
 # ``server.wait_service`` plus the ``WaitForFactCommand`` descriptor it yields.
 # ``server.group`` mirrors the baseline's ``server.group`` for ``group``,
 # ``present``, ``system`` and ``gid``: it yields ``groupadd``/``groupdel``.
-# A BusyBox host (detected once through the ``Which`` fact, overridable
-# with ``busybox=``) renders ``addgroup``/``delgroup`` instead (issue #77);
+# A BusyBox host (detected by resolving the ``addgroup`` applet to the
+# busybox binary, overridable with ``busybox=``) renders ``addgroup``/
+# ``delgroup`` instead (issues #77, #89);
 # a drifted ``gid`` raises ``OperationError`` there, BusyBox having no
 # ``groupmod``.
 # ``server.hostname`` mirrors the baseline's ``server.hostname`` for the hostname
@@ -127,7 +128,7 @@
 # ``create_home``, ``system``, ``uid``, ``comment``, ``unique`` and
 # ``password``: the requested state is compared against the ``Users`` fact
 # and one ``useradd``/``usermod``/``userdel`` is yielded only where they
-# differ; a BusyBox host (the same ``Which``-fact detection and
+# differ; a BusyBox host (the same applet-resolution detection and
 # ``busybox=`` override as ``server.group``) renders ``adduser -D`` and
 # ``deluser`` instead, pipes encrypted hashes through ``chpasswd -e`` and
 # reconciles secondary membership with the two-argument
@@ -4158,18 +4159,89 @@ class Which:
 # --- Operations --------------------------------------------------------------
 
 
+class _BusyboxApplets:
+    """Whether the account applets are BusyBox applets (server-local probe).
+
+    One shell line answers the question the ``server.group``/``server.user``
+    backend dispatch actually needs -- is ``addgroup`` the BusyBox applet --
+    by resolving both names to their final targets and comparing them: on
+    Alpine ``addgroup`` is a symlink into the busybox binary, so the two
+    resolve to the same path, while on Debian/Ubuntu ``/usr/sbin/addgroup`` is
+    the ``adduser`` package's Perl script (a different real path) even though
+    the ``busybox`` binary is installed, and a stock RHEL/CentOS host has no
+    ``addgroup`` at all. BusyBox answers with one ``busybox`` line; every other
+    layout answers with no output (issue #89).
+    """
+
+    # The probe extends ``PATH`` with the sbin directories before looking the
+    # names up: both ``/sbin/addgroup`` (Alpine) and ``/usr/sbin/addgroup``
+    # (Debian/Ubuntu) live outside the minimal PATH a non-login SSH session
+    # gets, so an unextended lookup reports a present applet as missing and
+    # answers "not BusyBox" everywhere. The extension covers the directories
+    # the account commands themselves run from once elevated; it is scoped to
+    # this one shell line, so the session's own PATH is untouched. Verified on
+    # the Alpine, Ubuntu and both CentOS demo hosts.
+    _SBIN_PATH = "/usr/local/sbin:/usr/sbin:/sbin"
+
+    #: Shell resolving the applet and the busybox binary and echoing
+    #: ``busybox`` only when they are the same file.
+    COMMAND = (
+        f'PATH="$PATH:{_SBIN_PATH}"; '
+        'a=$(readlink -f "$(command -v addgroup 2>/dev/null)" 2>/dev/null); '
+        'b=$(readlink -f "$(command -v busybox 2>/dev/null)" 2>/dev/null); '
+        '[ -n "$a" ] && [ "$a" = "$b" ] && echo busybox || true'
+    )
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> bool:
+        """Parse the probe output into the applet answer.
+
+        A ``busybox`` line means ``addgroup`` landed on the busybox binary;
+        any other output -- empty above all, which is what a host without
+        either name prints -- is not a BusyBox layout. The leading non-empty
+        guard is what keeps two *absent* names from matching as two empty
+        strings, which is why the comparison is not a bare string equality.
+        """
+        for line in output:
+            if line.strip() == "busybox":
+                return True
+        return False
+
+    @classmethod
+    async def process(cls, host: Host) -> bool:
+        applets = getattr(host, "busybox_applets", None)
+        if applets is not None:
+            # SimulatedHost seam: the account-applet layout, modelled directly
+            # because ``command_paths`` stores what ``command -v`` prints
+            # rather than a symlink's target, so it cannot express "addgroup
+            # resolves to busybox" (issue #89).
+            return applets
+        # Real transport: the resolve-and-compare probe over asyncssh.
+        stdout = await host.run_shell(cls.COMMAND)
+        return cls.parse(stdout.splitlines())
+
+
 async def _busybox_backend(ctx: OpContext, busybox: bool | None) -> bool:
     """Decide which account tooling ``server.group``/``server.user`` render.
 
     An explicit ``busybox`` argument from the caller always wins; ``None``
-    falls back to one ``Which`` fact lookup for the ``busybox`` binary --
-    the same dispatch precedent as ``Processes`` and ``Port`` (issue #77).
-    The operations call this only on branches that actually change
-    something, so a converged host never pays for the probe.
+    falls back to one ``_BusyboxApplets`` lookup, which asks whether the
+    ``addgroup`` applet *resolves to the busybox binary* rather than whether
+    the binary exists (issue #89). The ``Processes``/``Port`` precedent of
+    keying on ``Which("busybox")`` does not transfer here: those facts settle
+    the output format of a command they run through busybox themselves, while
+    this probe has to predict what a *different* command on ``PATH`` actually
+    is -- and Ubuntu ships ``/usr/bin/busybox`` (``busybox-static``) while its
+    ``addgroup``/``adduser`` stay the Debian ``adduser`` package's Perl
+    scripts, whose flag grammar rejects the BusyBox spelling: ``addgroup -S``
+    exits 51 on an ambiguous ``-s``, and the ``adduser -D`` counterpart exits
+    0 having created no user at all. The operations call this only on branches
+    that actually change something, so a converged host never pays for the
+    probe.
     """
     if busybox is not None:
         return busybox
-    return bool(await ctx.facts.get(Which, "busybox"))
+    return await ctx.facts.get(_BusyboxApplets)
 
 
 @dataclass(frozen=True)
@@ -4268,8 +4340,9 @@ async def group(
         busybox (bool | None, optional): Force the BusyBox
             (``addgroup``/``delgroup``) or shadow (``groupadd``/
             ``groupdel``) command backend; ``None`` (the default) probes
-            once with the ``Which`` fact for the ``busybox`` binary and
-            only when there is a change to make. BusyBox has no
+            once -- by resolving the ``addgroup`` applet to the busybox
+            binary, not by looking for that binary (issue #89) -- and only
+            when there is a change to make. BusyBox has no
             ``groupmod``, so reconciling a drifted ``gid`` there raises
             ``OperationError``. Defaults to None.
         **kwargs: Additional keyword arguments.
@@ -4831,8 +4904,11 @@ async def user(
         busybox (bool | None, optional): Force the BusyBox (``adduser``/
             ``deluser``/``delgroup``/``chpasswd``) or shadow (``useradd``/
             ``usermod``/``userdel``) command backend; ``None`` (the
-            default) probes once with the ``Which`` fact for the
-            ``busybox`` binary and only when there is a change to make.
+            default) probes once -- by resolving the ``addgroup`` applet to
+            the busybox binary, not by looking for that binary, so a
+            Debian/Ubuntu host whose Perl ``adduser`` ships a
+            ``busybox-static`` binary next to it is not mistaken for
+            BusyBox (issue #89) -- and only when there is a change to make.
             BusyBox cannot express every shadow option: forcing a
             removal (``force``), pinning a non-unique ``uid``
             (``unique=False``) and changing ``home``/``shell``/``group``/
@@ -4954,8 +5030,11 @@ async def user(
     # the Alpine shadow-package note) are deliberately dropped too: a missing
     # binary surfaces at apply as ``CommandNotFoundError`` (exit 127), the
     # convention every other reemote operation follows. The BusyBox backend
-    # dispatch (issue #77) is a different use of ``Which``: it probes for the
-    # ``busybox`` binary itself, never for the shadow tools. ``**kwargs``
+    # dispatch (issues #77, #89) is a different question: it resolves the
+    # ``addgroup`` applet to the busybox binary -- never to the shadow tools,
+    # which may be installed beside the applets -- because the presence of
+    # that binary says nothing about which spelling the account commands
+    # actually take. ``**kwargs``
     # absorbs any further global arguments (``op()`` already strips
     # ``name``/``sudo``/``su``).
     # ``groups``/``comment`` distinguish "unset" (``None``, leave alone) from

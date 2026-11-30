@@ -573,11 +573,18 @@ Ansible's `group` module has; that ownership pass, if needed, is separate
 work over the filesystem.
 
 A BusyBox host needs no `shadow` package (issue #77). On a branch that
-actually changes something the operation probes the `Which` fact for the
-`busybox` binary — the same dispatch `Processes` uses for its `ps` columns —
-and renders `addgroup`/`delgroup` instead; pass `busybox=True` (or `False`)
-to decide for a host whose tooling the caller knows. The same two options
-map onto the applets, `system` as `-S` and `gid` as `-g`, and the removal is
+actually changes something the operation runs the server-local
+`_BusyboxApplets` probe, which adds the sbin directories to `PATH` and asks
+whether `addgroup` resolves to the
+`busybox` binary, answering BusyBox only when the two names are the same file
+— so an Ubuntu host carrying `busybox-static` beside Debian's Perl `addgroup`
+keeps `groupadd` instead of being handed applet flags it cannot parse (issue
+#89). The answer selects `addgroup`/`delgroup`; pass `busybox=True` (or
+`False`) to decide for a host whose tooling the caller knows. This is
+deliberately not the dispatch `Processes` uses for its `ps` columns: that fact
+runs the binary it finds, so there presence is the right question. The same
+two options map onto the applets, `system` as `-S` and `gid` as `-g`, and the
+removal is
 the bare `delgroup <group>`. BusyBox has no `groupmod`, so a drifted gid
 raises [`OperationError`][reemote.core.OperationError] during the prepare
 phase rather than being silently dropped. The commands need root, so flag the
@@ -722,8 +729,10 @@ an absent account into a spurious change.
 On a **BusyBox** host — a stock Alpine, where `useradd` does not exist unless
 the `shadow` package is installed — the operation renders BusyBox's own tools
 instead, exactly as Ansible's `user` module does (issue #77). The backend is
-chosen on a branch that changes something, by probing the `Which` fact for the
-`busybox` binary; `busybox=True`/`False` decides it without the probe.
+chosen on a branch that changes something, by resolving the `addgroup` applet
+to the `busybox` binary — not by looking for the binary, which Ubuntu ships
+beside the shadow tools (issue #89); `busybox=True`/`False` decides it without
+the probe.
 Creation is `adduser -D`, with `-u` for `uid`, `-G` for the primary `group`
 (BusyBox's `-G` sets the passwd GID), `-g` for `comment`, `-h` for `home`,
 `-s` for `shell`, `-S` for `system` and `-H` when `create_home=False`.
@@ -763,8 +772,8 @@ and the `delete_keys` rewrite). The baseline's
 plan-time `Which` guards ("`useradd` is not installed", with its Alpine
 shadow-package note) are dropped as well: a missing binary surfaces at apply
 as `CommandNotFoundError` from the exit status, the convention every other
-reemote operation follows. `Which` is still read — but only for the BusyBox
-backend dispatch above, never to check whether the shadow tools exist.
+reemote operation follows. The BusyBox backend dispatch above is its own
+server-local applet probe, never a check for whether the shadow tools exist.
 
 `server.user_authorized_keys` mirrors the baseline's `server.user_authorized_keys`
 for `user`, `public_keys`, `group`, `delete_keys`, `authorized_key_directory`

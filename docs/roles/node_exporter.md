@@ -179,16 +179,18 @@ From the repository root:
 uv run python examples/roles/node_exporter.py
 ```
 
-The runner stages its own service account, because the role's `server.user`
-request cannot be trusted to create it on every Ubuntu host: the operation
-chooses its spelling from a `Which("busybox")` probe, and on a host that has a
-`/usr/bin/busybox` binary *and* Debian's Perl `/usr/sbin/adduser` it renders the
-BusyBox option set (`adduser -D … -H …`), which the Perl script rejects as an
-ambiguous `-d` — while still exiting 0. The account never appears, systemd fails
-the unit with `status=217/USER`, and the metrics check finds nothing to read.
-Passing `busybox=False` pins the probe's answer, so the request is the
-`useradd -d … -s /sbin/nologin -M` form the host actually has; the role's own
-request then reports the account as already requested.
+The runner stages its own service account, one request ahead of the role. The
+role's `server.user` request does create that account on every Ubuntu host now
+that the operation chooses its spelling by resolving the `addgroup` applet to
+the `busybox` binary (issue #89): on a host that has a `/usr/bin/busybox`
+binary *and* Debian's Perl `/usr/sbin/adduser` it answers the shadow `useradd`
+rather than the applets. Passing `busybox=False` names the backend instead of
+probing for it, so the request is the `useradd -d … -s /sbin/nologin -M` form
+without a fact round-trip; the role's own request then reports the account as
+already requested. Before issue #89 the pin was load-bearing — the BusyBox
+option set (`adduser -D … -H …`) reached the Perl script, which rejected `-d` as
+an ambiguous flag *while still exiting 0*, so the account never appeared and
+systemd failed the unit with `status=217/USER`.
 
 The `dry=True` pass plans that one request and no more: the body's next item is
 the `--version` probe, and a dry run cannot answer it, so it parks there

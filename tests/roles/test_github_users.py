@@ -556,10 +556,12 @@ async def test_alpine_host_runs_the_same_stream(canned_keys):
 async def test_alpine_busybox_host_needs_no_shadow(canned_keys):
     """A stock BusyBox Alpine converges without the ``shadow`` package (D8).
 
-    The ``busybox`` binary on ``PATH`` is the whole difference: :func:`~reemote.modules.server.user`
-    probes it once through the ``Which`` fact and renders the BusyBox applets
-    instead (issue #77), so the same two waves of the same stream deploy the
-    same end state with ``adduser``/``deluser`` and never a shadow tool.
+    The account applets being BusyBox symlinks is the whole difference:
+    :func:`~reemote.modules.server.user` probes that once -- by resolving
+    ``addgroup`` to the busybox binary, not by finding the binary, which Ubuntu
+    ships beside its own Perl ``adduser`` (issue #89) -- and renders the BusyBox
+    applets instead (issue #77), so the same two waves of the same stream deploy
+    the same end state with ``adduser``/``deluser`` and never a shadow tool.
     """
     inventory = make_family_inventory(
         "Alpine",
@@ -568,7 +570,7 @@ async def test_alpine_busybox_host_needs_no_shadow(canned_keys):
         absent=["carol"],
     )
     hosts = make_hosts(inventory)
-    hosts["alpine"].command_paths = {"busybox": "/bin/busybox"}
+    hosts["alpine"].busybox_applets = True
     report = await run_role(inventory, hosts)
 
     assert _barrier_shape(report, "alpine") == [

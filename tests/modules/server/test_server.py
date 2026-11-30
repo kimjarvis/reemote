@@ -80,7 +80,8 @@ and the ``SimulatedHost`` seam), the ``group`` operation's option set and its
 baseline's own Linux
 operation fixtures replayed over the ``SimulatedHost`` seams, idempotence,
 the Ansible-parity ``gid`` reconciliation the ``GroupDetails`` fact drives,
-the issue #77 BusyBox backend (the ``Which``-fact probe and ``busybox=``
+the issue #77 BusyBox backend (the ``_BusyboxApplets`` probe, keyed on the
+applet rather than the binary per issue #89, and the ``busybox=``
 override, the ``addgroup``/``delgroup`` rendering and the missing
 ``groupmod`` raising),
 and the end-to-end lockstep run), the ``user`` operation
@@ -93,7 +94,9 @@ dropped ``public_keys``/``delete_keys`` and ``Which`` guard cases, per-field
 update idempotence, the
 ``directory_stats``/``link_stats`` home branch, the argument-hashability
 boundary, the issue #77 BusyBox backend (probe, override, rendering, raise
-cases and the apply-then-idempotent run) and the end-to-end lockstep run), the
+cases and the apply-then-idempotent run, with the issue #89 Debian case
+where a busybox binary exists but the applets do not come from it) and the
+end-to-end lockstep run), the
 ``user_authorized_keys``
 operation and its ``AuthorizedKeysUploadCommand``/
 ``AuthorizedKeysInstallCommand`` spool-and-install pair (the baseline's own
@@ -254,6 +257,7 @@ from reemote.modules.server.server import (
     _add_keys,
     _ancestor_dirs,
     _answer_hidden,
+    _BusyboxApplets,
     _fstab_content,
     _fstab_spool_path,
     _hidden_parent_clause,
@@ -3965,17 +3969,17 @@ def test_group_busybox_command_rendering():
 
 
 async def test_group_busybox_probe_selects_addgroup_delgroup():
-    # The Which fact's busybox answer (the command_paths seam) dispatches
-    # the change branches onto the applets; a host without it keeps the
+    # The applet-resolution answer (the busybox_applets seam) dispatches
+    # the change branches onto the applets; a host without them keeps the
     # shadow tools untouched.
-    host = SimulatedHost(name="h", command_paths={"busybox": "/bin/busybox"})
+    host = SimulatedHost(name="h", busybox_applets=True)
     ctx, commands = await materialize(host, op(server.group, group="developers"))
     assert ctx.changed
     assert commands == [GroupAddCommand(group="developers", busybox=True)]
     assert commands[0].shell() == "addgroup developers"
     remove_host = SimulatedHost(
         name="h",
-        command_paths={"busybox": "/bin/busybox"},
+        busybox_applets=True,
         os_groups=["developers"],
     )
     ctx, commands = await materialize(
@@ -3995,8 +3999,85 @@ async def test_group_busybox_probe_selects_addgroup_delgroup():
     assert commands[0].shell() == "addgroup developers"
 
 
+# --- The BusyBox backend probe (issue #89) ------------------------------------
+#
+# Ubuntu 24.04 and Debian 12 ship /usr/bin/busybox from busybox-static while
+# /usr/sbin/addgroup stays the adduser package's Perl script, so the binary's
+# presence is not applet dispatch: the probe has to ask whether addgroup
+# *resolves to* the busybox binary.
+
+
+def test_busybox_applets_probe_command_shape():
+    # Both names are resolved to their final targets, and the answer is
+    # printed only when they are the same file and the applet exists at all.
+    command = _BusyboxApplets.COMMAND
+    assert 'readlink -f "$(command -v addgroup 2>/dev/null)"' in command
+    assert 'readlink -f "$(command -v busybox 2>/dev/null)"' in command
+    assert '[ -n "$a" ] && [ "$a" = "$b" ] && echo busybox' in command
+    # The sbin directories are added to PATH inside the probe: a non-login SSH
+    # session does not carry them, and both applet layouts live in one.
+    assert "/usr/local/sbin:/usr/sbin:/sbin" in command
+    # A miss is an empty answer, never a failed command.
+    assert command.endswith("|| true")
+
+
+def test_busybox_applets_parse():
+    assert _BusyboxApplets.parse(["busybox\n"]) is True
+    # Anything else -- empty (no applet, no binary, or two different files),
+    # a stray path, or a readlink error line -- is not a BusyBox layout.
+    assert _BusyboxApplets.parse([]) is False
+    assert _BusyboxApplets.parse(["\n"]) is False
+    assert _BusyboxApplets.parse(["/usr/sbin/adduser\n"]) is False
+
+
+async def test_busybox_applets_real_transport():
+    # The Alpine layout: addgroup resolves to the busybox binary.
+    assert await _BusyboxApplets.process(CannedShellHost("busybox\n")) is True
+    # The Debian/Ubuntu layout (a busybox binary, a Perl adduser behind
+    # addgroup) and the stock RHEL one (neither name) both answer no.
+    ubuntu = CannedShellHost("")
+    assert await _BusyboxApplets.process(ubuntu) is False
+    assert ubuntu.shells == [_BusyboxApplets.COMMAND]
+
+
+async def test_group_busybox_applet_probe_skips_a_debian_host_with_busybox():
+    # The issue #89 regression: Ubuntu's busybox-static answers Which("busybox")
+    # while addgroup is the Perl script, so `sudo addgroup -S www` used to fail
+    # with exit 51 "Option s is ambiguous". The applet probe keeps this host on
+    # the shadow tools.
+    host = SimulatedHost(
+        name="h",
+        command_paths={"busybox": "/usr/bin/busybox", "addgroup": "/usr/sbin/addgroup"},
+    )
+    ctx, commands = await materialize(
+        host, op(server.group, group="www", system=True)
+    )
+    assert ctx.changed
+    assert commands == [GroupAddCommand(group="www", system=True, busybox=False)]
+    assert commands[0].shell() == "groupadd -r www"
+    assert command_shell(commands[0], sudo=True) == "sudo groupadd -r www"
+
+
+async def test_user_busybox_applet_probe_skips_a_debian_host_with_busybox():
+    # The silent half of issue #89: `adduser -D` on Debian's Perl adduser
+    # printed "Option d is ambiguous", exited 0 and created no user at all, so
+    # a systemd unit carrying User=<name> died with status=217/USER far away.
+    host = SimulatedHost(
+        name="h",
+        command_paths={"busybox": "/usr/bin/busybox", "adduser": "/usr/sbin/adduser"},
+    )
+    ctx, commands = await materialize(
+        host, op(server.user, user="deploy", ensure_home=False)
+    )
+    assert ctx.changed
+    assert commands[0] == UserAddCommand(
+        user="deploy", home="/home/deploy", busybox=False
+    )
+    assert command_shell(commands[0], sudo=True).startswith("sudo useradd")
+
+
 async def test_group_busybox_renders_system_and_gid():
-    host = SimulatedHost(name="h", command_paths={"busybox": "/bin/busybox"})
+    host = SimulatedHost(name="h", busybox_applets=True)
     _ctx, commands = await materialize(
         host, op(server.group, group="lusers", system=True, gid=1500)
     )
@@ -4008,7 +4089,7 @@ async def test_group_busybox_gid_drift_raises():
     # of silently dropping it (issue #77).
     host = SimulatedHost(
         name="h",
-        command_paths={"busybox": "/bin/busybox"},
+        busybox_applets=True,
         os_groups=["developers"],
         os_group_details={"developers": {"gid": 999, "members": ()}},
     )
@@ -4036,7 +4117,7 @@ async def test_group_busybox_applies_then_idempotent():
 
     host = SimulatedHost(
         name="h",
-        command_paths={"busybox": "/bin/busybox"},
+        busybox_applets=True,
         os_groups=["wheel"],
     )
     runtimes, plans = await run_prepare([host], ensure)
@@ -4985,7 +5066,7 @@ async def test_user_busybox_creation_emits_the_applet_sequence():
     # at creation: the sequence is adduser -D, chpasswd -e, then one
     # two-argument adduser per group (the Ansible backend's order).
     host = SimulatedHost(
-        name="h", command_paths={"busybox": "/bin/busybox"}, os_groups=["wheel", "web"]
+        name="h", busybox_applets=True, os_groups=["wheel", "web"]
     )
     ctx, commands = await materialize(
         host,
@@ -5018,7 +5099,7 @@ async def test_user_busybox_creation_emits_the_applet_sequence():
 async def test_user_busybox_removal_and_force():
     host = SimulatedHost(
         name="h",
-        command_paths={"busybox": "/bin/busybox"},
+        busybox_applets=True,
         os_users={"legacy": {"home": "/home/legacy"}},
     )
     ctx, commands = await materialize(
@@ -5036,7 +5117,7 @@ async def test_user_busybox_removal_and_force():
 
 async def test_user_busybox_unique_false_raises():
     # No -o in the applet: a duplicate-uid request cannot be expressed.
-    host = SimulatedHost(name="h", command_paths={"busybox": "/bin/busybox"})
+    host = SimulatedHost(name="h", busybox_applets=True)
     with pytest.raises(OperationError, match="BusyBox adduser has no -o"):
         await materialize(
             host,
@@ -5055,7 +5136,7 @@ async def test_user_busybox_field_update_raises():
     # membership and password changes alone stay expressible (below).
     host = SimulatedHost(
         name="h",
-        command_paths={"busybox": "/bin/busybox"},
+        busybox_applets=True,
         os_users={"deploy": {"home": "/home/deploy", "shell": "/bin/sh"}},
     )
     with pytest.raises(OperationError, match="BusyBox has no usermod"):
@@ -5068,7 +5149,7 @@ async def test_user_busybox_field_update_raises():
 async def test_user_busybox_update_reconciles_membership_and_password():
     host = SimulatedHost(
         name="h",
-        command_paths={"busybox": "/bin/busybox"},
+        busybox_applets=True,
         os_users={
             "deploy": {
                 "home": "/home/deploy",
@@ -5100,7 +5181,7 @@ async def test_user_busybox_update_reconciles_membership_and_password():
 async def test_user_busybox_append_never_removes():
     host = SimulatedHost(
         name="h",
-        command_paths={"busybox": "/bin/busybox"},
+        busybox_applets=True,
         os_users={"deploy": {"home": "/home/deploy", "groups": ["ftp"]}},
     )
     ctx, commands = await materialize(
@@ -5119,7 +5200,7 @@ async def test_user_busybox_append_never_removes():
 
 async def test_user_busybox_override_wins_over_probe():
     # An explicit False keeps useradd even where the probe would answer,
-    host = SimulatedHost(name="h", command_paths={"busybox": "/bin/busybox"})
+    host = SimulatedHost(name="h", busybox_applets=True)
     _ctx, commands = await materialize(
         host, op(server.user, user="deploy", busybox=False, ensure_home=False)
     )
@@ -5178,7 +5259,7 @@ async def test_user_busybox_applies_then_idempotent():
 
     host = SimulatedHost(
         name="h",
-        command_paths={"busybox": "/bin/busybox"},
+        busybox_applets=True,
         os_users={"legacy": {"home": "/home/legacy"}},
         os_groups=["wheel"],
         directory_stats={"/home/legacy": {"user": "legacy", "mode": 755}},
