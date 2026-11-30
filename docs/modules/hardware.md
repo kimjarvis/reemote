@@ -333,6 +333,13 @@ under
 `Ipv6Addrs`, `LsBlk`, `Memory`, `NetworkDevices`, `SmbiosInfo` and `SwapEnabled` respectively
 across an inventory with
 [`gather_fact`][reemote.drivers.gather_fact] and print each host's result
-as JSON.
+as JSON. None of them guards on `host.family`: each gathers on every inventory
+entry, and the four whose command is not in every family's base install
+(`hardware_cpu_info.py`, `hardware_lsblk.py`, `hardware_memory.py` and
+`hardware_swap_enabled.py`) first await `provision_hardware.py`, which installs
+`util-linux` plus `procps`/`procps-ng` with the family's own package operation
+so `lscpu`, `lsblk`, `vmstat` and `swapon --show` exist where BusyBox omits
+them. Without the binary the read exits 127 and raises
+[`CommandNotFoundError`][reemote.hosts.CommandNotFoundError] instead.
 
 --->
