@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: allow ICMP/ICMPv6 with typed matchers on real RedHat hosts.
+"""Example: allow ICMP/ICMPv6 with typed matchers on every inventory host.
 
 This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport**
@@ -13,8 +13,9 @@ two-phase execution model end to end over a **real SSH transport**
    an ``InventoryError`` naming the offending entry, *before* any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
-   objects. Every request is flagged ``sudo=True``: iptables mutations
-   need CAP_NET_ADMIN, so the commands ride under root.
+   objects. Every request is elevated (``sudo`` on the Ubuntu/RedHat
+   hosts, ``doas`` on the sudo-less Alpine one): iptables mutations need
+   CAP_NET_ADMIN, so the commands ride under root.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 ICMP is the one matcher class a firewall ruleset cannot do without --
@@ -36,18 +37,23 @@ per-step fact cache sees the first ``-A`` and reports the rule exists.
 Adding ACCEPT rules only widens what is allowed -- it never drops the
 deploy's own SSH session -- so this example is safe to run live.
 
-The demo hosts ship without ``iptables``, so the deploy opens with an
-idempotent ``dnf.packages`` install under ``sudo=True``. The iptables
-facts are exit-masked, so the prepare phase reads them even before the
-binary is present; in apply the install runs first and the mutations that
-follow ride the freshly installed binary.
+The ``iptables`` binary is not present on every demo host -- the Alpine
+host ships neither it nor ``ipset`` -- so ``main`` first awaits
+``provision_iptables`` from the sibling ``provision_iptables.py``, which
+installs the packages through the family's own manager (``apt``/``dnf``/
+``apk``) and escalator idempotently before the deploy runs. The iptables
+facts are exit-masked, so the prepare phase reads them cleanly either way.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+No request carries a ``when`` guard: the deploy runs on every host in the
+inventory -- the Alpine host, both RedHat hosts and the Ubuntu one -- so
+plan and log show a line per host instead of a ``[skipped: when guard
+...]`` one. Elevation is picked per family in the deploy body from the
+host's static ``family`` (``is_alpine``): the Alpine demo host has no
+``sudo`` binary at all, so its commands ride the driver's passwordless
+``doas -n`` while the Ubuntu and RedHat hosts elevate through ``sudo`` --
+the same split the ``gem`` examples use. The inventory is read from
+``inventory.json`` in the current working directory; edit it there to
+target your machines.
 
 Run it with::
 
@@ -67,7 +73,6 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
-    dnf,
     format_log,
     format_plan,
     iptables,
@@ -75,6 +80,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_iptables`` resolves whether the example is
+# run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_iptables import provision_iptables
 
 # The ICMPv6 types SLAAC and ping need, by their symbolic iptables names.
 # Each normalizes to its numeric code (128..136) so the rule converges.
@@ -89,15 +102,18 @@ ICMPV6_SLAAC_TYPES = (
 
 
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but the escalator
+    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
+    elevated iptables commands need the driver's passwordless ``doas -n``,
+    while the Ubuntu and RedHat hosts elevate through ``sudo``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -106,16 +122,11 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
 
-    iptables -A needs CAP_NET_ADMIN, so every request is flagged
-    ``sudo=True`` and rides under root.
+    iptables -A needs CAP_NET_ADMIN, so every request is elevated -- with
+    ``doas`` on Alpine and ``sudo`` on the other two families, read from
+    the host's static ``family`` above.
     """
-    yield op(
-        dnf.packages,
-        name="Install iptables",
-        packages=("iptables",),
-        sudo=True,
-        when=is_redhat,
-    )
+    doas = is_alpine(host)
     # IPv4 ping: -p icmp --icmp-type echo-request, normalized to 8.
     for _ in range(2):
         yield op(
@@ -125,8 +136,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
             jump="ACCEPT",
             protocol="icmp",
             icmp_type="echo-request",
-            sudo=True,
-            when=is_redhat,
+            sudo=not doas,
+            doas=doas,
         )
     # IPv6: the echo plus neighbour-discovery/router types SLAAC needs.
     # -p ipv6-icmp loads the icmp6 match module, recorded so each rule
@@ -141,8 +152,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
                 version=6,
                 protocol="ipv6-icmp",
                 icmpv6_type=icmpv6_type,
-                sudo=True,
-                when=is_redhat,
+                sudo=not doas,
+                doas=doas,
             )
 
 
@@ -152,6 +163,13 @@ async def main() -> None:
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Install iptables on every host of the three families before the
+        # deploy below reads or mutates firewall state, so the example runs
+        # even on a host that never shipped the tools (see
+        # provision_iptables.py).
+        print("\n== Provisioning iptables (provision_iptables.py) ==")
+        await provision_iptables(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command

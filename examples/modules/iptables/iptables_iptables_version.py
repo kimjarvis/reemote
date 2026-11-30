@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``iptables.IptablesVersion`` fact on real RedHat hosts.
+"""Example: gather the ``iptables.IptablesVersion`` fact on every inventory host.
 
 This is a *usage* example, not part of the library. It reads a single
 **fact** directly over the *real SSH transport* (asyncssh) instead of
@@ -15,14 +15,11 @@ driving the two-phase execution model:
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Guard the gather with a ``when`` predicate: ``is_redhat`` reads only
-   **static** inventory data -- ``host.family`` -- and the fact is gathered
-   on the hosts that pass it. ``gather_fact`` itself takes no ``when``
-   parameter, so the predicate filters the host list before the fan-out --
-   the direct equivalent of a driver-side skip. Hosts outside the
-   ``\"RedHat\"`` family are named on a
-   ``== Skipped (when guard is_redhat): ... ==`` line and never connected.
-4. Gather ``IptablesVersion`` on the guarded hosts at once with the driver's
+3. Gather on **every** inventory entry -- there is no ``when`` guard and no
+   host-family filter. ``main`` provisions the ``iptables`` package on all
+   three families first, so the read reaches the binary on every host and each
+   contributes a result line.
+4. Gather ``IptablesVersion`` on all hosts at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out
    across the inventory with ``asyncio.gather`` and returns a
    host-name-keyed mapping -- then print each host's version info
@@ -39,13 +36,14 @@ table-reading facts this command needs no privilege and is *not*
 exit-masked: a host without the binary raises ``CommandNotFoundError``
 (a ``CommandError`` subclass), which the guard below catches and reports.
 
-The demo hosts ship without ``iptables``, and ``IptablesVersion`` is an
-unmasked read, so ``main`` first drives a tiny idempotent *install
-deploy* (``dnf.packages`` under ``sudo=True``, guarded by
-``when=is_redhat``) to put the binary on every RedHat host, then gathers
-the fact. This is the same two-run split
-``two_deploy_split.py`` demonstrates: a fact that needs prerequisite
-software must be read after that software is installed.
+The Alpine demo host ships without ``iptables``, and ``IptablesVersion`` is
+an unmasked read, so ``main`` first awaits ``provision_iptables`` from the
+sibling ``provision_iptables.py``, which installs the family's own
+``iptables`` package (via ``apt``/``dnf``/``apk``, elevated with the family's
+escalator) idempotently. The example therefore runs even on a host where the
+binary was never installed. This is the same two-run split
+``two_deploy_split.py`` demonstrates: a fact that needs prerequisite software
+must be read after that software is installed.
 
 Every host's connection is closed with ``aclose`` once the facts are
 gathered. ``gather_fact`` and ``process`` are coroutines, so ``main`` is
@@ -62,7 +60,6 @@ Run it with::
 import asyncio
 import json
 import sys
-from collections.abc import Generator
 from pathlib import Path
 
 from reemote import (
@@ -71,40 +68,18 @@ from reemote import (
     HostConnectionError,
     InventoryError,
     IptablesVersion,
-    OperationRequest,
     PrivilegeError,
-    dnf,
     gather_fact,
-    op,
-    run,
     validate_inventory,
 )
 
-
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
-    """
-    return host.family == "RedHat"
-
-
-def install(host: Host) -> Generator[OperationRequest]:
-    """Install the ``iptables`` binary the version fact reads.
-
-    Branch-free and idempotent: an already-installed package plans and
-    applies as no change.
-    """
-    yield op(
-        dnf.packages,
-        name="Install iptables",
-        packages=("iptables",),
-        sudo=True,
-        when=is_redhat,
-    )
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_iptables`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_iptables import provision_iptables
 
 
 async def main() -> None:
@@ -117,20 +92,14 @@ async def main() -> None:
 
         # Prerequisite run: IptablesVersion shells out to `iptables --version`,
         # an unmasked read that raises CommandNotFoundError on a host without
-        # the binary. Install iptables first (idempotent, sudo=True) so the
-        # fact read below succeeds on the demo hosts, which ship without it.
-        # The when guard keeps the install off the non-RedHat hosts.
-        await run(inventory, install)
-        # Materialize every inventory entry, then guard the gather below -- a
-        # skipped host never reaches the fan-out at all. gather_fact has no
-        # ``when`` parameter, so filtering the host list with the predicate is
-        # the equivalent of a driver-side skip.
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        hosts = [host for host in all_hosts if is_redhat(host)]
-        skipped = [host.name for host in all_hosts if host not in hosts]
-        if skipped:
-            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
-        # Gather the fact across the guarded hosts concurrently: gather_fact
+        # the binary. Provision iptables first (idempotent, per-family manager
+        # and escalator) so the fact read below succeeds on every demo host,
+        # including the Alpine one, which ships without it.
+        await provision_iptables(inventory)
+        # No ``when`` guard and no family filter: gather on every inventory
+        # host so each family contributes a result line.
+        hosts = [Host.from_inventory(entry) for entry in inventory]
+        # Gather the fact across every host concurrently: gather_fact
         # fans IptablesVersion.process out with asyncio.gather and returns a
         # host-name-keyed mapping. The fact takes no arguments -- it always
         # reads the binary's --version banner.

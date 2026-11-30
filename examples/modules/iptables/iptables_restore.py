@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: atomically restore an uploaded rule snapshot on real RedHat hosts.
+"""Example: atomically restore an uploaded rule snapshot on every inventory host.
 
 This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport**
@@ -14,8 +14,8 @@ two-phase execution model end to end over a **real SSH transport**
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects: first ``files.put`` uploads the snapshot (unprivileged scp
-   into ``/tmp``), then ``iptables.restore`` loads it under
-   ``sudo=True``.
+   into ``/tmp``), then ``iptables.restore`` loads it elevated (``sudo``
+   on the Ubuntu/RedHat hosts, ``doas`` on the sudo-less Alpine one).
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 ``iptables.restore`` is the atomic bulk-apply surface: iptables-restore
@@ -42,21 +42,24 @@ changes; in the apply phase the first restore loads the uploaded file
 and the second's fresh per-step fact cache sees live rules matching it
 and reports no change.
 
-The demo hosts ship without ``iptables``, so the deploy opens with an
-idempotent ``dnf.packages`` install under ``sudo=True``; the
-``IptablesPersistence`` fact is exit-masked, so prepare reads it even
-before the binary is present and the restore rides the freshly installed
-``iptables-restore``.
+The ``iptables`` binary is not present on every demo host -- the Alpine
+host ships neither it nor ``ipset`` -- so ``main`` first awaits
+``provision_iptables`` from the sibling ``provision_iptables.py``, which
+installs the packages through the family's own manager (``apt``/``dnf``/
+``apk``) and escalator idempotently; the ``IptablesPersistence`` fact is
+exit-masked, so prepare reads it cleanly and the restore rides the freshly
+installed ``iptables-restore``.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+No request carries a ``when`` guard: the deploy would run on every host in
+the inventory -- the Alpine host, both RedHat hosts and the Ubuntu one --
+so plan and log show a line per host instead of a ``[skipped: when guard
+...]`` one. Elevation is picked per family in the deploy body from the
+host's static ``family`` (``is_alpine``): the Alpine demo host has no
+``sudo`` binary at all, so its restores ride the driver's passwordless
+``doas -n`` while the Ubuntu and RedHat hosts elevate through ``sudo`` --
+the same split the ``gem`` examples use. The inventory is read from
+``inventory.json`` in the current working directory; edit it there to
+target your machines.
 
 Run it with::
 
@@ -77,7 +80,6 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
-    dnf,
     files,
     format_log,
     format_plan,
@@ -105,15 +107,27 @@ RULES_V4 = io.BytesIO(
 # iptables-restore then reads it elevated through the sh -c wrapper.
 REMOTE_RULES = "/tmp/reemote-rules.v4"
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_iptables`` resolves whether the example is
+# run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_iptables import provision_iptables
+
+
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but the escalator
+    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
+    elevated iptables commands need the driver's passwordless ``doas -n``,
+    while the Ubuntu and RedHat hosts elevate through ``sudo``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -123,35 +137,30 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     apply phases (a branch on a mutable fact would raise DeterminismError).
 
     The put is an unprivileged transfer (sudo/su do not apply to
-    transfers); the restores need CAP_NET_ADMIN and ride ``sudo=True``.
+    transfers); the restores need CAP_NET_ADMIN and are elevated --
+    ``doas`` on Alpine, ``sudo`` otherwise, read from the host's static
+    ``family`` above.
     """
-    yield op(
-        dnf.packages,
-        name="Install iptables and ipset",
-        packages=("iptables", "ipset"),
-        sudo=True,
-        when=is_redhat,
-    )
+    doas = is_alpine(host)
     yield op(
         files.put,
         name="Upload the rule snapshot",
         src=RULES_V4,
         dest=REMOTE_RULES,
-        when=is_redhat,
     )
     yield op(
         iptables.restore,
         name="Restore the rule snapshot",
         path=REMOTE_RULES,
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
     yield op(
         iptables.restore,
         name="Restore the rule snapshot (again)",
         path=REMOTE_RULES,
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
 
 
@@ -161,6 +170,13 @@ async def main() -> None:
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Install iptables on every host of the three families before the
+        # deploy below reads or mutates firewall state, so the example runs
+        # even on a host that never shipped the tools (see
+        # provision_iptables.py).
+        print("\n== Provisioning iptables (provision_iptables.py) ==")
+        await provision_iptables(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no content

@@ -23,30 +23,47 @@ reading `IptablesRules` through an attached `privilege` section, all over
 `gather_fact`) are not rendered
 here — they read a single fact, and the facts themselves are documented on
 the [`iptables` module page](../../modules/iptables.md). Like the dnf
-examples they read the shared project-root `inventory.json` and guard on
-the `"RedHat"` family: `is_redhat` filters the host list before the
-`gather_fact` fan-out, and the operation scripts below carry
-`when=is_redhat` on every request. The root-reading facts are two-tier (the
+examples they read the shared project-root `inventory.json` and gather on
+**every** host — there is no `when` guard and no family filter, so each of
+the three families (Alpine, Ubuntu, RedHat) contributes a result line.
+Because the `iptables`/`ipset` binaries are not installed on every demo
+host, each script first awaits the sibling `provision_iptables.py` helper,
+which installs the two packages through the family's own manager
+(`apt`/`dnf`/`apk`) and escalator idempotently before any fact is read. The
+root-reading facts are two-tier (the
 module's privilege note): a login-user command, a passwordless `sudo -n`
 retry, then — when the probe is *denied*, recognised by an error signature
 and never by empty output (an empty ruleset is real state) — an elevated
-re-read through the inventory's configured privilege. The plain fact scripts
+re-read through the inventory's configured privilege, which picks the
+host's own escalation tool (`sudo` on Ubuntu/RedHat, `doas` on the
+sudo-less Alpine host). The plain fact scripts
 run key-based and stop at the `sudo -n` rung; `iptables_iptables_rules_password_sudo.py`
-attaches a `sudo_user`/`sudo_password` `privilege` section so the elevated
-rung carries a credential on a password-sudo host. A refusal the elevation
+is the one deliberate exception — it stays `is_redhat`-filtered, because its
+attached `sudo_user`/`sudo_password` `privilege` section models a
+password-sudo RedHat host. A refusal the elevation
 cannot satisfy raises `PrivilegeError`; a missing `iptables-save` raises
-`CommandNotFoundError` — name your own machines in `inventory.json` in your
-working directory before executing.
+`CommandNotFoundError`. Note that iptables needs kernel netfilter: on a
+host whose running kernel ships no `nf_tables`/`ip_tables` modules (the
+Alpine demo host, booted into a netfilter-less `-virt` kernel), the
+command-backed facts (`IptablesChains`/`IptablesRules`/`IpSets`/
+`IptablesPersistence` and the `-L` listing) fail with `Failed to initialize
+nft: Protocol not supported`, while the kernel-free
+`IptablesVersion`/`IptablesTables`/`IptablesModules` facts still read — run
+these scripts on hosts with netfilter support (name your own machines in
+`inventory.json` in your working directory before executing).
 
-The nine operation scripts below open with an idempotent `dnf.packages`
-install (`iptables`, plus `ipset` where the script manages sets) under
-`sudo=True`: the demo hosts ship
-without them, and the iptables facts are exit-masked, so the prepare phase
-reads them even before the binary exists while apply installs first and
-then mutates. The two version-fact scripts
+The nine operation scripts below no longer open with an inline
+`dnf.packages` install: like the fact scripts they await the sibling
+`provision_iptables.py` helper (installing `iptables`, plus `ipset` where
+the script manages sets) before the deploy runs, so the tools are present
+on every family and the exit-masked iptables facts read cleanly in the
+prepare phase. No request carries a `when` guard, so the deploy runs on all
+three families; each request is elevated with the family's own tool —
+`sudo` on Ubuntu/RedHat, `doas` on the sudo-less Alpine host — chosen in
+the deploy body from the host's static `family`. The two version-fact scripts
 (`iptables_iptables_version.py`, `iptables_ip6tables_version.py`) read an
-*unmasked* `--version` banner, so they run a small install deploy before
-gathering the fact (the `iptables` package provides both family binaries).
+*unmasked* `--version` banner, so they too provision first
+(the `iptables` package provides both family binaries).
 Note that on the RedHat demo hosts SELinux confines sudo to `staff_t`,
 which blocks the kernel netlink socket (`/run/xtables.lock`) and `/etc`
 writes: the operation scripts are correct but need an unconfined sudo
@@ -64,8 +81,9 @@ with a rate-limited LOG and a DROP — and yields the same request twice (the
 second a guaranteed no-op in the apply phase, because the first `-N` is
 visible to it through the fresh per-step fact cache; in the prepare phase,
 where nothing is sent, both plan as changes). An unreferenced user chain
-changes no packet flow, so the script is safe to run live. The requests are
-flagged `sudo=True` (CAP_NET_ADMIN).
+changes no packet flow, so the script is safe to run live. Every request is
+elevated with the family's own tool (`sudo` on Ubuntu/RedHat, `doas` on
+Alpine; CAP_NET_ADMIN).
 
 ::: iptables_chain
     options:
@@ -82,8 +100,8 @@ chain a non-router host can safely default to DROP — twice; INPUT is
 deliberately left alone, because dropping INPUT without first allowing SSH
 would lock the deploy out of its own hosts. **Compile-checked by the test
 suite, not executed against the shared demo hosts**: changing a live
-firewall's default policy is an operator decision. The requests are flagged
-`sudo=True`.
+firewall's default policy is an operator decision. Every request is
+elevated with the family's own tool (`sudo`/`doas`).
 
 ::: iptables_policy
     options:
@@ -102,7 +120,8 @@ idempotence works unchanged. The script accepts established/related SSH
 traffic with a `comment` marker (the reliable idempotency/auditing flag)
 twice — the second a guaranteed no-op in apply. Tuple arguments keep every
 request hashable. Adding an ACCEPT rule only widens what is allowed, so the
-script is safe to run live. The requests are flagged `sudo=True`.
+script is safe to run live. Every request is elevated with the family's own
+tool (`sudo`/`doas`).
 
 ::: iptables_rule
     options:
@@ -124,8 +143,8 @@ and ping need (`echo-request`, `echo-reply`, `router-solicitation`,
 `router-advertisement`, `neighbour-solicitation`,
 `neighbour-advertisement`), each request yielded twice — the second a
 guaranteed no-op in apply. Adding ACCEPT rules only widens what is
-allowed, so the script is safe to run live. The requests are flagged
-`sudo=True`.
+allowed, so the script is safe to run live. Every request is elevated with
+the family's own tool (`sudo`/`doas`).
 
 ::: iptables_rule_icmp
     options:
@@ -143,7 +162,8 @@ rule (an RFC 5737 documentation-net source), flush the chain, then flush it
 again — the second flush's fresh per-step fact cache sees the empty chain.
 **Compile-checked by the test suite, not executed against the shared demo
 hosts**: even a chain-scoped flush is a firewall mutation an operator
-should opt into. The requests are flagged `sudo=True`.
+should opt into. Every request is elevated with the family's own tool
+(`sudo`/`doas`).
 
 ::: iptables_flush
     options:
@@ -160,8 +180,8 @@ table twice to make that contract visible — unlike the fact-driven
 operations, the second request is *not* a no-op. The audit workflow is:
 gather `IptablesRulesOrdered` (exact `-x` counters), zero, let traffic flow,
 gather again. Zeroing never touches the rule set, so the script is safe to
-run live and the Persistence facts stay synced across it. The requests are
-flagged `sudo=True`.
+run live and the Persistence facts stay synced across it. Every request is
+elevated with the family's own tool (`sudo`/`doas`).
 
 ::: iptables_zero
     options:
@@ -174,13 +194,16 @@ file, idempotent on the
 [`IptablesPersistence`][reemote.modules.iptables.iptables.IptablesPersistence]
 fact — the live `iptables-save` output is compared against the file with
 comment lines stripped (the save header's timestamp changes every run), and
-the write is skipped when they match. The script passes
-`path="/etc/sysconfig/iptables"` — the RHEL-family snapshot location whose
-parent directory already exists (`iptables.save` redirects into the file
-but does not create a missing parent, so the Debian-style default
-`/etc/iptables/rules.v4` would fail on these hosts) — twice, the second a
-guaranteed no-op in apply. The descriptor wraps the redirect in
-`sh -c` so the `sudo=True` elevation covers the write itself; run the save
+the write is skipped when they match. The script picks the snapshot
+`path` per family from the host's static `family` —
+`/etc/sysconfig/iptables` on RedHat (whose parent ships with the distro),
+`/etc/iptables/rules.v4` on Ubuntu and Alpine — and precedes each save
+with an idempotent `files.directory` op that creates the snapshot
+directory where the family does not already carry it (`iptables.save`
+redirects into the file but does not create a missing parent). The
+descriptor wraps the redirect in
+`sh -c` so the per-family elevation (`sudo`/`doas`) covers the write
+itself; run the save
 *after* the rule operations that should survive the reboot. Reloading at
 boot is the distro service's job, not this operation's.
 
@@ -196,7 +219,8 @@ the resolution of the `bulk_rule(rules=[...])` proposal that `op()`'s
 hashability rule blocks. The path is HOST-side (reemote transfers are
 IO-only), so the script first uploads a module-level `io.BytesIO` snapshot
 with [`files.put`][reemote.modules.files.files.put] (unprivileged scp into
-`/tmp`), then restores it twice under `sudo=True`, idempotent
+`/tmp`), then restores it twice — elevated with the family's own tool
+(`sudo`/`doas`), idempotent
 on the same
 [`IptablesPersistence`][reemote.modules.iptables.iptables.IptablesPersistence]
 fact. In prepare the file does not exist yet, so both restores plan as
@@ -223,7 +247,8 @@ rather than silently recreating the set. Membership is additive;
 destroys the set. The script ensures a `hash:ip` blacklist with two RFC 5737
 documentation members twice — the second a guaranteed no-op in apply.
 Creating a set changes no packet flow until a rule references it, so the
-script is safe to run live. The requests are flagged `sudo=True`.
+script is safe to run live. Every request is elevated with the family's own
+tool (`sudo`/`doas`).
 
 ::: iptables_ipset
     options:

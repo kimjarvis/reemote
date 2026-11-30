@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: persist the live iptables rules to disk on real RedHat hosts.
+"""Example: persist the live iptables rules to disk on every inventory host.
 
 This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport**
@@ -13,7 +13,8 @@ two-phase execution model end to end over a **real SSH transport**
    an ``InventoryError`` naming the offending entry, *before* any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
-   objects. Every request is flagged ``sudo=True``: writing under
+   objects. Every request is elevated (``sudo`` on the Ubuntu/RedHat
+   hosts, ``doas`` on the sudo-less Alpine one): writing under
    ``/etc`` needs root, and the descriptor wraps the redirect in
    ``sh -c`` so the elevation covers the write (a bare
    ``sudo iptables-save > /etc/...`` would open the redirect as the
@@ -41,23 +42,28 @@ The deploy yields the same save request twice: in the prepare phase
 second request's fresh per-step fact cache sees the first write and
 reports the rules already match the file.
 
-The demo hosts ship without ``iptables``, so the deploy opens with an
-idempotent ``dnf.packages`` install under ``sudo=True``. The snapshot
-path is ``/etc/sysconfig/iptables`` -- the RHEL-family location whose
-parent directory already exists. ``iptables.save`` redirects into the
-file but does not create a missing parent, so the Debian-style default
-``/etc/iptables/rules.v4`` would fail on these hosts; passing ``path=``
-selects a snapshot directory that is already present.
+The ``iptables``/``ipset`` binaries are not present on every demo host --
+the Alpine host ships neither, the Ubuntu host lacks ``ipset`` -- so
+``main`` first awaits ``provision_iptables`` from the sibling
+``provision_iptables.py``, which installs the two packages through the
+family's own manager (``apt``/``dnf``/``apk``) and escalator idempotently,
+before the deploy runs. ``iptables.save`` redirects into the snapshot but
+does not create a missing parent directory, so the deploy picks the path
+per family -- ``/etc/sysconfig/iptables`` on RedHat (whose parent ships
+with the distro), ``/etc/iptables/rules.v4`` on Ubuntu and Alpine -- and
+precedes each save with an idempotent ``files.directory`` op that creates
+that snapshot directory when the family does not already carry it.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+No request carries a ``when`` guard: the deploy runs on every host in the
+inventory -- the Alpine host, both RedHat hosts and the Ubuntu one -- so
+plan and log show a line per host instead of a ``[skipped: when guard
+...]`` one. Elevation is picked per family in the deploy body from the
+host's static ``family`` (``is_alpine``): the Alpine demo host has no
+``sudo`` binary at all, so its commands ride the driver's passwordless
+``doas -n`` while the Ubuntu and RedHat hosts elevate through ``sudo`` --
+the same split the ``gem`` examples use. The inventory is read from
+``inventory.json`` in the current working directory; edit it there to
+target your machines.
 
 Run it with::
 
@@ -77,7 +83,7 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
-    dnf,
+    files,
     format_log,
     format_plan,
     iptables,
@@ -86,47 +92,69 @@ from reemote import (
     validate_inventory,
 )
 
+# The provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_iptables`` resolves whether the example is
+# run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_iptables import provision_iptables
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- but the escalator
+    choice: the Alpine demo host ships no ``sudo`` binary at all, so its
+    elevated iptables commands need the driver's passwordless ``doas -n``,
+    while the Ubuntu and RedHat hosts elevate through ``sudo``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Save the live rules to the RHEL snapshot twice.
+    """Save the live rules to the family's snapshot path twice.
 
-    Branch-free, so the request sequence is identical in the prepare and
-    apply phases (a branch on a mutable fact would raise DeterminismError).
+    The only branch reads the host's static ``family`` (never a mutable
+    fact), so prepare and apply compute the same snapshot path and the
+    request sequence stays identical across the two phases -- a branch on
+    a fact would raise DeterminismError.
 
-    The write targets /etc/sysconfig/iptables, so every request is flagged
-    ``sudo=True`` and the sh -c-wrapped redirect rides under root.
+    The write lands under ``/etc``, so every request is elevated -- with
+    ``doas`` on Alpine and ``sudo`` on the other two families, read from
+    the host's static ``family`` above -- and the sh -c-wrapped redirect
+    rides under root.
     """
+    doas = is_alpine(host)
+    if host.family == "RedHat":
+        path = "/etc/sysconfig/iptables"
+        parent = "/etc/sysconfig"
+    else:
+        path = "/etc/iptables/rules.v4"
+        parent = "/etc/iptables"
     yield op(
-        dnf.packages,
-        name="Install iptables and ipset",
-        packages=("iptables", "ipset"),
-        sudo=True,
-        when=is_redhat,
+        files.directory,
+        name="Ensure the snapshot directory exists",
+        path=parent,
+        sudo=not doas,
+        doas=doas,
     )
     yield op(
         iptables.save,
         name="Persist the live iptables rules",
-        path="/etc/sysconfig/iptables",
-        sudo=True,
-        when=is_redhat,
+        path=path,
+        sudo=not doas,
+        doas=doas,
     )
     yield op(
         iptables.save,
         name="Persist the live iptables rules (again)",
-        path="/etc/sysconfig/iptables",
-        sudo=True,
-        when=is_redhat,
+        path=path,
+        sudo=not doas,
+        doas=doas,
     )
 
 
@@ -136,6 +164,13 @@ async def main() -> None:
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Install iptables/ipset on every host of the three families before
+        # the deploy below reads or mutates firewall state, so the example
+        # runs even on a host that never shipped the tools (see
+        # provision_iptables.py).
+        print("\n== Provisioning iptables (provision_iptables.py) ==")
+        await provision_iptables(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
