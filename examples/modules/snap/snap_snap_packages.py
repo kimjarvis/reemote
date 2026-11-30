@@ -77,6 +77,7 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
+    PrivilegeError,
     SnapPackages,
     gather_fact,
     validate_inventory,
@@ -154,12 +155,15 @@ async def main() -> None:
         # whole report -- and it fails before any host is materialized.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    except (CommandError, HostConnectionError) as exc:
-        # The library reports an unreachable host or a failed fact command as a
-        # typed error whose message already names the host. The listing gather
-        # itself tolerates a missing tool (the command ends in ``|| true``), so
-        # a CommandError here means the connection broke. Print that message
-        # -- no traceback -- and exit non-zero so the failure stays script-visible.
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        # The library reports an unreachable host, a failed fact command or a
+        # rejected sudo credential as a typed error whose message already names
+        # the host. The listing gather itself tolerates a missing tool (the
+        # command ends in ``|| true``), so a CommandError here means the
+        # connection broke or the snapd provisioning failed; PrivilegeError
+        # means the elevated install or unit bring-up was rejected. Print that
+        # message -- no traceback -- and exit non-zero so the failure stays
+        # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:

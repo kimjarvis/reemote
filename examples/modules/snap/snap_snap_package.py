@@ -1,7 +1,8 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``snap.SnapPackage`` fact for one package on real Ubuntu and RedHat servers.
+"""Example: gather the ``snap.SnapPackage`` fact for one package on real Ubuntu
+and RedHat servers.
 
 This is a *usage* example, not part of the library. Like
 ``examples/modules/apk/apk_apk_package.py``, it reads a single **fact** directly over
@@ -39,10 +40,11 @@ the current working directory:
 the package's name, publisher, store id, tracked channel and installed version.
 An absent package (or a host without ``snap``) prints no field row -- the
 command's ``2>/dev/null || true`` swallows the non-zero exit -- so it reports
-``None`` outright, the ``apt.DebPackage`` tolerance rather than the baseline's empty
-``{}``. The baseline's ``requires_command`` gating on ``snap`` is deliberately
-dropped for the same reason. The tracked ``channel`` is narrowed to
-``<track>/<risk>`` (``4.0/stable/ubuntu-20.04`` reads as ``"4.0/stable"``) and
+``None`` outright, matching the ``apt.DebPackage`` tolerance rather than the
+baseline's empty ``{}``. The baseline's ``requires_command`` gating on ``snap``
+is deliberately dropped for the same reason. The tracked ``channel`` is
+narrowed to ``<track>/<risk>`` (``4.0/stable/ubuntu-20.04`` reads as
+``"4.0/stable"``) and
 the ``version`` taken from the ``installed`` row, exactly as the baseline's capture
 groups do; the store id lands on the ``snap_id`` key, the one renames the baseline's
 hyphenated ``snap-id`` onto a valid identifier.
@@ -80,6 +82,7 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
+    PrivilegeError,
     SnapPackage,
     gather_fact,
     validate_inventory,
@@ -96,7 +99,6 @@ from provision_snap import provision_snap
 # The snap whose identity to inspect: name, publisher, store id, tracked
 # channel and installed version.
 PACKAGE = "lxd"
-
 
 
 def is_ubuntu_or_redhat(host: Host) -> bool:
@@ -161,12 +163,15 @@ async def main() -> None:
         # whole report -- and it fails before any host is materialized.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    except (CommandError, HostConnectionError) as exc:
-        # The library reports an unreachable host or a failed fact command as a
-        # typed error whose message already names the host. The info gather
-        # itself tolerates an absent package (the command ends in ``|| true``),
-        # so a CommandError here means the connection broke. Print that message
-        # -- no traceback -- and exit non-zero so the failure stays script-visible.
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        # The library reports an unreachable host, a failed fact command or a
+        # rejected sudo credential as a typed error whose message already names
+        # the host. The info gather itself tolerates an absent package (the
+        # command ends in ``|| true``), so a CommandError here means the
+        # connection broke or the snapd provisioning failed; PrivilegeError
+        # means the elevated install or unit bring-up was rejected. Print that
+        # message -- no traceback -- and exit non-zero so the failure stays
+        # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:

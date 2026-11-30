@@ -1,7 +1,8 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``flatpak.FlatpakPackage`` fact for one package on real Ubuntu and RedHat servers.
+"""Example: gather the ``flatpak.FlatpakPackage`` fact for one package on real
+Ubuntu and RedHat servers.
 
 This is a *usage* example, not part of the library. Like
 ``examples/modules/snap/snap_snap_package.py``, it reads a single **fact** directly over
@@ -45,9 +46,10 @@ exactly as the baseline's three capture groups do. An absent package (or a host
 without ``flatpak``) prints no tracked row -- the command's
 ``2>/dev/null || true`` swallows the non-zero exit and the ``error: ... not
 installed`` line goes to the suppressed stderr -- so it reports ``None``
-outright, the ``apt.DebPackage`` tolerance rather than the baseline's empty ``{}``.
-the baseline's ``requires_command`` gating on ``flatpak`` is deliberately dropped for
-the same reason. A present package that simply prints no ``Version:`` row (a
+outright, matching the ``apt.DebPackage`` tolerance rather than the baseline's
+empty ``{}``. The baseline's ``requires_command`` gating on ``flatpak`` is
+deliberately dropped for the same reason. A present package that simply prints
+no ``Version:`` row (a
 runtime) keeps the key with its empty-string default, so the entry always
 carries all three fields.
 
@@ -104,7 +106,6 @@ from install import provision_flatpak
 # The flatpak application whose identity to inspect: its ID, its install ref
 # and its installed version.
 PACKAGE = "org.videolan.VLC"
-
 
 
 def is_ubuntu_or_redhat(host: Host) -> bool:
