@@ -33,7 +33,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The sixty-five roles group by what they configure. The [catalogue](#the-catalogue)
+The sixty-six roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -90,6 +90,7 @@ and outputs.
 | [postfix](postfix.md) | Postfix — the one `postfix` package (apt or dnf), the two `main.cf` directives with their `0644` mode companion, the started and enabled unit, and one restart handler |
 | [supervisor](supervisor.md) | Supervisor — the pip-installed `supervisor` package, the `0755` log/config directories, the rendered `supervisord.conf`, the present/absent program `conf.d` files, the rendered systemd unit, and one restart handler |
 | [daemonize](daemonize.md) | daemonize — the `build-essential` toolchain, the release tarball extracted behind a `creates:` gate, and the `configure`/`make`/`make install` build gated on a `PATH` probe |
+| [exim](exim.md) | Exim — the family's package and unit (`exim4` via apt, `exim` via dnf from EPEL), the Debian-only `dc_*` pair plus the optional `primary_hostname` line in that family's config file with their `0644` mode companion, the started and enabled unit, and one restart handler |
 
 ### Vendor repositories and platforms
 
@@ -216,6 +217,7 @@ and outputs.
 | [php_redis](php_redis.md) | [`geerlingguy.php-redis`](https://github.com/geerlingguy/ansible-role-php-redis) | Ubuntu, RedHat | 3 changed / 2 converged (both families — no repository wave to lose) | none | no | 1 |
 | [samba](samba.md) | [`geerlingguy.samba`](https://github.com/geerlingguy/ansible-role-samba) | Ubuntu, RedHat | `1` on every pass, both families — no barrier at all | none | no | 1 |
 | [munin_node](munin_node.md) | [`geerlingguy.munin-node`](https://github.com/geerlingguy/ansible-role-munin-node) | Ubuntu, RedHat | 2 changed / 1 converged (both families) | none | **yes** | 1 |
+| [exim](exim.md) | [`geerlingguy.exim`](https://github.com/geerlingguy/ansible-role-exim) | Ubuntu, RedHat | 2 fresh / 1 converged (Ubuntu); RedHat `1` on every pass, 2 with `primary_hostname` | none | no | 1 |
 
 ## Reading the columns
 
@@ -774,6 +776,21 @@ role: one barrier, one request wave, no checkpoint.
   wave. Two waves on a fresh host, one once converged, on both families; the
   package and service names are deliberately absent from the notifying set, as
   upstream's `notify`-less tasks had them.
+- **[exim](exim.md)** — the Exim MTA: the family's own package and unit (`exim4`
+  and `/etc/exim4/update-exim4.conf.conf` via apt, `exim` and
+  `/etc/exim/exim.conf` via dnf, from EPEL), the two `dc_*` directives the role's
+  `lineinfile` loop writes — **Debian only** — the optional `primary_hostname`
+  line, and the `0644` both tasks asserted, then the started and enabled unit and
+  one restart handler. The **family-divergent** role: upstream's
+  `include_vars` plus `when: ansible_facts.os_family == 'Debian'` decide which
+  requests exist at all, so a frozen `FAMILIES` table carries the package, unit,
+  file *and directive list*, and the two `when:` clauses on `primary_hostname`
+  become a plan-time emptiness test. That is why the stream is five requests and a
+  restart wave on Ubuntu but two requests and **no handler wave** on a default
+  RedHat host — the checkpoint still reports the changed install, but no
+  notifying name moved (D5). Like `postfix` it reads nothing between its tasks: the
+  one checkpoint is its only barrier, and `create: no` is answered by the install
+  preceding the edits in the same wave (D7).
 
 ## Running one
 
