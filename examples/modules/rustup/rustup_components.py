@@ -15,7 +15,8 @@ transport** (asyncssh):
    ``InventoryError`` naming the offending entry before any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest`` objects,
-   each guarded by a ``when`` predicate.
+   none of them guarded by a ``when`` predicate, so every host in the inventory
+   runs the same four requests.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
@@ -27,24 +28,28 @@ inventory is read from ``inventory.json`` in the current working directory; edit
 it there to target your machines.
 
 ``rustup.components`` adds or removes components -- ``clippy``, ``rustfmt``,
-``llvm-tools-preview``, ``rust-src`` -- of one toolchain. It is the exact sibling
-of ``rustup.targets``: the idempotence reads the ``RustupComponents`` fact
+``llvm-tools``, ``rust-src`` -- of one toolchain. It is the exact sibling of
+``rustup.targets``: the idempotence reads the ``RustupComponents`` fact
 (``rustup [+<toolchain>] component list --installed``) for the toolchain the
 commands mutate, ``present=True`` adds only the missing names in one
 ``rustup component add`` batch, and ``present=False`` removes only the ones it
-reports installed. Component names carry their target suffix verbatim
-(``rustfmt-x86_64-unknown-linux-gnu``) -- the fact reports what rustup prints and
-the comparison is name-for-name -- so the bare ``clippy``/``rustfmt`` names this
-example uses are exactly what the read returns for a host toolchain.
+reports installed. The comparison is name-for-name against what rustup prints,
+and rustup prints a *target-qualified* name for every component that belongs to a
+host triple -- ``clippy-x86_64-unknown-linux-gnu`` on the two gnu families,
+``rustfmt-x86_64-unknown-linux-musl`` on Alpine -- so the lint components have no
+single spelling this example could request on all three families: a bare
+``clippy`` would be re-added on every run and never removed again. ``rust-src`` is
+the one component rustup's manifest declares target-independent, so it is listed
+under its bare name on every host and round-trips honestly through both halves of
+the gate.
 
 The requests cover setup, add, idempotence and removal. The first is a
 ``rustup.toolchains`` request that *installs stable with the minimal profile* --
-minimal deliberately omits ``clippy``/``rustfmt``, so the add below has real work
-to do and the demo is meaningful on a fresh host. The second adds the two lint
-components to ``stable``; the third repeats the same add and is the honest no-op
-the apply phase reports; the fourth removes them again (``present=False``), so the
-toolchain's component list ends where the setup step left it -- fully
-self-restoring.
+so the run behaves the same on a host that has no toolchain yet and on one that
+already carries a default-profile stable. The second adds ``rust-src`` to
+``stable``; the third repeats the same add and is the honest no-op the apply phase
+reports; the fourth removes it again (``present=False``), so the toolchain's
+component list ends where the setup step left it -- fully self-restoring.
 
 No request flags ``sudo``: ``rustup component`` writes the *connecting user's*
 ``~/.rustup`` tree, and the fact reads that same tree, so elevating would manage
@@ -52,16 +57,23 @@ root's components instead. The ``+<toolchain>`` selector is rustup's top-level
 argument and rides *before* the ``component`` subcommand (``rustup +stable
 component add ...``), the grammar the shipped ``RustupComponents`` fact follows.
 
-Like the other examples, every request carries ``when=is_ubuntu``: the shared
-``inventory.json`` holds one host in the ``"Ubuntu"`` family alongside hosts in
-other families, so each run adds and removes on the Ubuntu host and skips every
-other one -- plan and log render ``[skipped: when guard is_ubuntu]`` for the rest.
-The guard is not cosmetic: the ``rustup`` commands are not self-guarding, so on an
-unprovisioned host they fail with ``CommandNotFoundError``. rustup is *not*
-installed by default on the demo host, so ``main`` first awaits
-``provision_rustup`` from the sibling ``provision_rustup.py``, which installs the
-``rustup`` deb with ``apt.packages`` (idempotent, so the run is cheap on a host
-that already has it).
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
+one -- because ``rustup component`` manages the *connecting user's* ``~/.rustup``
+tree the same way on every distribution, so neither the commands nor the fact
+behind them are per-family work. Plan and log therefore show a line per host
+instead of a ``[skipped: when guard ...]`` one. That is safe only because of the
+provisioning step below: the ``rustup`` commands are not self-guarding, so on an
+unprovisioned host they fail with ``CommandNotFoundError``, and no demo host
+ships rustup until it is asked for -- Ubuntu the ``rustup`` deb, Alpine the
+``rustup`` apk (whose only binary is ``rustup-init``, symlinked into place),
+Enterprise Linux nothing at all, because no repository there carries a rustup
+RPM, so upstream's own static installer is downloaded. ``main`` first awaits
+``provision_rustup`` from the sibling ``provision_rustup.py``, which installs
+that family's rustup idempotently, so the run is cheap on a host that already has
+it. The one family-dependent difference is invisible here: the example asks for
+the single component rustup spells without a host triple, so the same name is
+what the read returns on every family.
 
 Run it with::
 
@@ -97,38 +109,24 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from provision_rustup import provision_rustup
 
-# The two lint components the run adds to ``stable`` and removes again, and the
-# toolchain they are added to. Module-level tuples, so the request kwargs stay
-# hashable and identical in the prepare and apply phases.
-COMPONENTS = ("clippy", "rustfmt")
+# The one component the run adds to ``stable`` and removes again, and the
+# toolchain it is added to: ``rust-src`` is target-independent, so rustup lists it
+# under this bare name on every family (see the module docstring). Module-level
+# tuple, so the request kwargs stay hashable and identical in the prepare and
+# apply phases.
+COMPONENTS = ("rust-src",)
 TOOLCHAIN = "stable"
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows so
-    both deploy phases reach the same eligibility decision and the determinism
-    guard holds. The Ubuntu demo host is the one ``provision_rustup.py`` installs
-    the rustup installer on before this example deploys (see the module
-    docstring), so the component management is guarded to that family; on a host
-    outside it the bare ``rustup`` commands -- and the fact read behind them --
-    would fail before doing anything, so the driver skips them all instead.
-    """
-    return host.family == "Ubuntu"
-
-
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Ensure a minimal stable, add two components twice, then remove them.
+    """Ensure a stable toolchain, add rust-src twice, then remove it.
 
     Branch-free, so the request sequence is identical in the prepare and apply
     phases (a branch on a mutable fact would raise DeterminismError). The first
     request is setup (a ``rustup.toolchains`` install of ``stable`` with the
-    ``minimal`` profile, which leaves clippy/rustfmt absent so the add is real);
-    the second adds the two components, the third is its no-op repeat once they
-    are present, and the fourth removes them again (``present=False``).
+    ``minimal`` profile); the second adds the component, the third is its no-op
+    repeat once it is present, and the fourth removes it again
+    (``present=False``).
 
     No request is elevated: the components live in the connecting user's
     ``~/.rustup`` tree, and ``sudo`` would manage root's instead.
@@ -139,21 +137,18 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         toolchains=(TOOLCHAIN,),
         profile="minimal",
         default=TOOLCHAIN,
-        when=is_ubuntu,
     )
     yield op(
         rustup.components,
-        name="Add clippy and rustfmt",
+        name="Add rust-src",
         components=COMPONENTS,
         toolchain=TOOLCHAIN,
-        when=is_ubuntu,
     )
     yield op(
         rustup.components,
         name="Re-run add (no-op)",
         components=COMPONENTS,
         toolchain=TOOLCHAIN,
-        when=is_ubuntu,
     )
     yield op(
         rustup.components,
@@ -161,7 +156,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         components=COMPONENTS,
         toolchain=TOOLCHAIN,
         present=False,
-        when=is_ubuntu,
     )
 
 
@@ -172,17 +166,18 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install the rustup installer on the Ubuntu hosts before anything below
-        # reads or mutates rustup state, so the example runs even on a host where
-        # rustup was never installed (see provision_rustup.py).
+        # Install the rustup toolchain manager on every host, by each family's
+        # own route, before anything below reads or mutates rustup state, so the
+        # example runs even on a host where rustup was never installed (see
+        # provision_rustup.py).
         print("\n== Provisioning rustup (provision_rustup.py) ==")
         await provision_rustup(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (the
         # installed-component listing is read-only) so the plan reflects each
         # host's real pre-deployment state; no command that mutates a host is
-        # sent. A request the ``when`` guard rejects is planned as [skipped:
-        # when guard is_ubuntu] without materializing it.
+        # sent. No request carries a ``when`` guard, so every inventory host is
+        # planned.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))

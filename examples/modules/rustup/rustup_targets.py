@@ -15,7 +15,8 @@ transport** (asyncssh):
    ``InventoryError`` naming the offending entry before any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest`` objects,
-   each guarded by a ``when`` predicate.
+   none of them guarded by a ``when`` predicate, so every host in the inventory
+   runs the same four requests.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
@@ -38,10 +39,14 @@ The requests cover setup, add, idempotence and removal. The first is a
 ``rustup.toolchains`` request that only *ensures a stable toolchain exists* -- a
 target verb needs an installed toolchain to act on, and a freshly provisioned
 rustup has none -- so the operation under demo below has something to extend.
-The second adds the ``x86_64-unknown-linux-musl`` triple to ``stable``; the third
+The second adds the ``aarch64-unknown-linux-musl`` triple to ``stable``; the third
 repeats the same add and is the honest no-op the apply phase reports; the fourth
 removes the target again (``present=False``), leaving the toolchain exactly as the
-setup step created it -- the musl target is fully self-restoring.
+setup step created it -- that triple is fully self-restoring. It is the triple the
+example picks for that reason: an ARM musl target is foreign on every demo
+family, whereas ``x86_64-unknown-linux-musl`` *is* the Alpine host's own target,
+and removing a toolchain's host target succeeds (rustup only warns "removing the
+last target") while leaving a toolchain that can no longer build anything.
 
 No request flags ``sudo``: ``rustup target`` writes the *connecting user's*
 ``~/.rustup`` tree, and the fact reads that same tree, so elevating would manage
@@ -49,16 +54,21 @@ root's targets instead. The ``+<toolchain>`` selector is rustup's top-level
 argument -- it rides *before* the ``target`` subcommand (``rustup +stable target
 add ...``), the grammar the shipped ``RustupTargets`` fact also follows.
 
-Like the other examples, every request carries ``when=is_ubuntu``: the shared
-``inventory.json`` holds one host in the ``"Ubuntu"`` family alongside hosts in
-other families, so each run adds and removes on the Ubuntu host and skips every
-other one -- plan and log render ``[skipped: when guard is_ubuntu]`` for the rest.
-The guard is not cosmetic: the ``rustup`` commands are not self-guarding, so on an
-unprovisioned host they fail with ``CommandNotFoundError``. rustup is *not*
-installed by default on the demo host, so ``main`` first awaits
-``provision_rustup`` from the sibling ``provision_rustup.py``, which installs the
-``rustup`` deb with ``apt.packages`` (idempotent, so the run is cheap on a host
-that already has it).
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
+one -- because ``rustup target`` manages the *connecting user's* ``~/.rustup``
+tree the same way on every distribution, so neither the commands nor the fact
+behind them are per-family work. Plan and log therefore show a line per host
+instead of a ``[skipped: when guard ...]`` one. That is safe only because of the
+provisioning step below: the ``rustup`` commands are not self-guarding, so on an
+unprovisioned host they fail with ``CommandNotFoundError``, and no demo host
+ships rustup until it is asked for -- Ubuntu the ``rustup`` deb, Alpine the
+``rustup`` apk (whose only binary is ``rustup-init``, symlinked into place),
+Enterprise Linux nothing at all, because no repository there carries a rustup
+RPM, so upstream's own static installer is downloaded. ``main`` first awaits
+``provision_rustup`` from the sibling ``provision_rustup.py``, which installs
+that family's rustup idempotently, so the run is cheap on a host that already has
+it.
 
 Run it with::
 
@@ -96,25 +106,12 @@ from provision_rustup import provision_rustup
 
 # The one target triple the run adds to ``stable`` and removes again, and the
 # toolchain it is added to. Module-level constants, so the request kwargs stay
-# hashable and identical in the prepare and apply phases.
-TARGETS = ("x86_64-unknown-linux-musl",)
+# hashable and identical in the prepare and apply phases. The triple is the one
+# that is foreign on all three families: ``x86_64-unknown-linux-musl`` would be
+# the *host* target of the Alpine toolchain, whose removal would leave a rustc
+# with no build target at all (see the module docstring).
+TARGETS = ("aarch64-unknown-linux-musl",)
 TOOLCHAIN = "stable"
-
-
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows so
-    both deploy phases reach the same eligibility decision and the determinism
-    guard holds. The Ubuntu demo host is the one ``provision_rustup.py`` installs
-    the rustup installer on before this example deploys (see the module
-    docstring), so the target management is guarded to that family; on a host
-    outside it the bare ``rustup`` commands -- and the fact read behind them --
-    would fail before doing anything, so the driver skips them all instead.
-    """
-    return host.family == "Ubuntu"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -123,8 +120,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     Branch-free, so the request sequence is identical in the prepare and apply
     phases (a branch on a mutable fact would raise DeterminismError). The first
     request is setup (a ``rustup.toolchains`` install of ``stable`` so the target
-    verb has a toolchain to extend); the second adds the musl triple, the third
-    is its no-op repeat once it is present, and the fourth removes it again
+    verb has a toolchain to extend); the second adds the ARM musl triple, the
+    third is its no-op repeat once it is present, and the fourth removes it again
     (``present=False``), so the toolchain's target list ends where it began.
 
     No request is elevated: the targets live in the connecting user's
@@ -135,21 +132,18 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Ensure stable toolchain (setup)",
         toolchains=(TOOLCHAIN,),
         default=TOOLCHAIN,
-        when=is_ubuntu,
     )
     yield op(
         rustup.targets,
         name="Add the musl target",
         targets=TARGETS,
         toolchain=TOOLCHAIN,
-        when=is_ubuntu,
     )
     yield op(
         rustup.targets,
         name="Re-run add (no-op)",
         targets=TARGETS,
         toolchain=TOOLCHAIN,
-        when=is_ubuntu,
     )
     yield op(
         rustup.targets,
@@ -157,7 +151,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         targets=TARGETS,
         toolchain=TOOLCHAIN,
         present=False,
-        when=is_ubuntu,
     )
 
 
@@ -168,17 +161,17 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install the rustup installer on the Ubuntu hosts before anything below
-        # reads or mutates rustup state, so the example runs even on a host where
-        # rustup was never installed (see provision_rustup.py).
+        # Install the rustup toolchain manager on every host, by each family's
+        # own route, before anything below reads or mutates rustup state, so the
+        # example runs even on a host where rustup was never installed (see
+        # provision_rustup.py).
         print("\n== Provisioning rustup (provision_rustup.py) ==")
         await provision_rustup(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (the
         # installed-target listing is read-only) so the plan reflects each host's
-        # real pre-deployment state; no command that mutates a host is sent. A
-        # request the ``when`` guard rejects is planned as [skipped: when guard
-        # is_ubuntu] without materializing it.
+        # real pre-deployment state; no command that mutates a host is sent. No
+        # request carries a ``when`` guard, so every inventory host is planned.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))

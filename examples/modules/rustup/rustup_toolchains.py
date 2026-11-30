@@ -15,7 +15,8 @@ transport** (asyncssh):
    ``InventoryError`` naming the offending entry before any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest`` objects,
-   each guarded by a ``when`` predicate.
+   none of them guarded by a ``when`` predicate, so every host in the inventory
+   runs the same three requests.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
@@ -56,18 +57,24 @@ installs -- refreshing an existing toolchain's components is
 with ``present=False`` raises ``ValueError`` up front, in the plan rather than
 in the SSH shell.
 
-Like the other examples, every request carries ``when=is_ubuntu``: the shared
-``inventory.json`` holds one host in the ``"Ubuntu"`` family alongside hosts in
-other families, so each run installs and removes on the Ubuntu host and skips
-every other one -- plan and log render ``[skipped: when guard is_ubuntu]`` for
-the rest. The guard is not cosmetic: the ``rustup`` commands are not
-self-guarding, so on an unprovisioned host they fail with
-``CommandNotFoundError``. rustup is *not* installed by default on the demo host,
-so ``main`` first awaits ``provision_rustup`` from the sibling
-``provision_rustup.py``, which installs the ``rustup`` deb with ``apt.packages``
-(idempotent, so the run is cheap on a host that already has it). The deb ships
-the installer only -- no toolchain is downloaded until this operation asks for
-one -- so the honest first ``RustupToolchains`` reading is ``{}``.
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
+one -- because ``rustup`` manages the *connecting user's* ``~/.rustup`` tree the
+same way on every distribution, so neither the commands nor the fact behind them
+are per-family work. Plan and log therefore show a line per host instead of a
+``[skipped: when guard ...]`` one. That is safe only because of the provisioning
+step below: the ``rustup`` commands are not self-guarding, so on an unprovisioned
+host they fail with ``CommandNotFoundError``, and no demo host ships rustup until
+it is asked for -- Ubuntu the ``rustup`` deb, Alpine the ``rustup`` apk (whose
+only binary is ``rustup-init``, symlinked into place), Enterprise Linux nothing
+at all, because no repository there carries a rustup RPM, so upstream's own static
+installer is downloaded. ``main`` first awaits ``provision_rustup`` from the
+sibling ``provision_rustup.py``, which installs that family's rustup
+idempotently, so the run is cheap on a host that already has it. None of the
+three downloads a *toolchain* -- fetching one is a network operation no package
+performs -- so the first ``RustupToolchains`` reading is only whatever the
+connecting user already keeps (``{}`` on a host the examples never touched) and
+the first request below is what fetches the pair.
 
 Run it with::
 
@@ -110,22 +117,6 @@ from provision_rustup import provision_rustup
 TOOLCHAINS = ("stable", "nightly")
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows so
-    both deploy phases reach the same eligibility decision and the determinism
-    guard holds. The Ubuntu demo host is the one ``provision_rustup.py`` installs
-    the rustup installer on before this example deploys (see the module
-    docstring), so the toolchain management is guarded to that family; on a host
-    outside it the bare ``rustup`` commands -- and the fact read behind them --
-    would fail before doing anything, so the driver skips them all instead.
-    """
-    return host.family == "Ubuntu"
-
-
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Install the pair with a minimal profile and a default, no-op re-run, remove nightly.
 
@@ -147,21 +138,18 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         toolchains=TOOLCHAINS,
         profile="minimal",
         default="stable",
-        when=is_ubuntu,
     )
     yield op(
         rustup.toolchains,
         name="Re-run install (no-op)",
         toolchains=TOOLCHAINS,
         default="stable",
-        when=is_ubuntu,
     )
     yield op(
         rustup.toolchains,
         name="Remove nightly again",
         toolchains=("nightly",),
         present=False,
-        when=is_ubuntu,
     )
 
 
@@ -172,17 +160,17 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install the rustup installer on the Ubuntu hosts before anything below
-        # reads or mutates rustup state, so the example runs even on a host where
-        # rustup was never installed (see provision_rustup.py).
+        # Install the rustup toolchain manager on every host, by each family's
+        # own route, before anything below reads or mutates rustup state, so the
+        # example runs even on a host where rustup was never installed (see
+        # provision_rustup.py).
         print("\n== Provisioning rustup (provision_rustup.py) ==")
         await provision_rustup(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (the
         # toolchain listing is read-only) so the plan reflects each host's real
-        # pre-deployment state; no command that mutates a host is sent. A
-        # request the ``when`` guard rejects is planned as [skipped: when guard
-        # is_ubuntu] without materializing it.
+        # pre-deployment state; no command that mutates a host is sent. No
+        # request carries a ``when`` guard, so every inventory host is planned.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))

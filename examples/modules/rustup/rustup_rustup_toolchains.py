@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``rustup.RustupToolchains`` fact on a real Ubuntu server.
+"""Example: gather the ``rustup.RustupToolchains`` fact on every family's real server.
 
 This is a *usage* example, not part of the library. Like
 ``examples/modules/cargo/cargo_cargo_packages.py``, it reads a single **fact**
@@ -17,15 +17,14 @@ inventory comes from ``inventory.json`` in the current working directory:
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Guard the gather with a ``when`` predicate: ``is_ubuntu`` reads only
-   **static** inventory data -- ``host.family`` -- and the fact is gathered on
-   the hosts that pass it. ``gather_fact`` itself takes no ``when`` parameter, so
-   the predicate filters the host list before the fan-out -- the direct
-   equivalent of a driver-side skip. The shared ``inventory.json`` holds one host
-   in the ``"Ubuntu"`` family alongside hosts in other families, so the run
-   prints its Ubuntu result plus a ``== Skipped (when guard is_ubuntu): ... ==``
-   line naming every other one.
-4. Gather ``RustupToolchains`` on the guarded hosts at once with the driver's
+3. Gather on every one of them, with no ``when`` predicate filtering the host
+   list: the three families the shared ``inventory.json`` holds --
+   ``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"`` -- each ship a rustup the helper
+   below can install. A family-only guard would be the wrong shape for this
+   module: the fact command is the same ``rustup toolchain list`` everywhere, so
+   the read is not per-family work but one fan-out over the whole inventory, and
+   every host is connected and printed.
+4. Gather ``RustupToolchains`` on those hosts at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out across
    the inventory with ``asyncio.gather`` and returns a host-name-keyed mapping --
    then print each host's toolchain-name -> ``RustupToolchainInfo`` mapping
@@ -52,13 +51,16 @@ the fact command is bare: on a host without rustup it exits 127 and the gather
 raises ``CommandNotFoundError`` (a ``CommandError``), because an environment
 without the toolchain is an error the deployer hears about, not a silently
 empty fact. To make the read a *meaningful* one, this script provisions the
-toolchain first, awaiting ``provision_rustup`` from the sibling
-``provision_rustup.py`` (an idempotent ``apt.packages`` install of the
-``rustup`` deb) before the gather. Note that the deb installs the *installer*
-only: a freshly provisioned host has downloaded no toolchain yet, so the
-honest first answer is the empty ``{}`` -- exactly the design's
-``default = dict`` -- until ``rustup default stable`` or a sibling provisioning
-step adds one.
+toolchain manager first, awaiting ``provision_rustup`` from the sibling
+``provision_rustup.py`` -- an idempotent install of each family's own rustup: the
+``rustup`` deb through ``apt.packages`` on Ubuntu, upstream's static installer
+placed at ``/usr/local/bin/rustup`` by an elevated ``Shell`` step on Enterprise
+Linux, which ships no rustup RPM in any repository, and the ``rustup`` apk plus
+the ``rustup-init`` symlink that turns it into a ``rustup`` on Alpine. Note that
+none of the three downloads a *toolchain*: a freshly provisioned host has none
+yet, so the honest first answer is the empty ``{}`` -- exactly the design's
+``default = dict`` -- until ``rustup default stable`` or one of the operation
+examples adds a toolchain.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
@@ -94,20 +96,6 @@ if str(_HERE) not in sys.path:
 from provision_rustup import provision_rustup
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows so
-    both deploy phases reach the same eligibility decision. The Ubuntu demo host
-    is the one ``provision_rustup.py`` installs the rustup toolchain on before
-    this gather (see the module docstring), so the gather is guarded to that
-    family.
-    """
-    return host.family == "Ubuntu"
-
-
 async def main() -> None:
     hosts: list[Host] = []
     try:
@@ -116,24 +104,17 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install the rustup toolchain on the Ubuntu hosts before the fact is
-        # gathered, so the example reads against a real ``rustup`` and the bare
-        # fact command never exits 127 (see provision_rustup.py).
+        # Install the rustup toolchain manager on every host of the three
+        # families before the fact is gathered, so the example reads against a
+        # real ``rustup`` and the bare fact command never exits 127 (see
+        # provision_rustup.py).
         print("\n== Provisioning rustup (provision_rustup.py) ==")
         await provision_rustup(inventory)
 
-        # Materialize every inventory entry up front, then guard the gather
-        # below -- a skipped host never reaches the fan-out at all.
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        # Apply the ``when`` guard before the fan-out: gather_fact has no
-        # ``when`` parameter of its own, so filtering the host list with the
-        # predicate is the equivalent of the driver skipping a guarded request
-        # on ineligible hosts -- the skipped hosts are never connected.
-        hosts = [host for host in all_hosts if is_ubuntu(host)]
-        skipped = [host.name for host in all_hosts if host not in hosts]
-        if skipped:
-            print("\n== Skipped (when guard is_ubuntu): " + ", ".join(skipped) + " ==")
-        # Gather the fact across the guarded hosts concurrently: gather_fact
+        # Materialize every inventory entry up front: nothing is filtered out,
+        # so each family's host is connected and gets its own listing.
+        hosts = [Host.from_inventory(entry) for entry in inventory]
+        # Gather the fact across the hosts concurrently: gather_fact
         # fans RustupToolchains.process out with asyncio.gather and returns a
         # host-name-keyed mapping. process runs ``rustup toolchain list`` over
         # SSH and parses its marker rows into a sorted name -> info mapping;

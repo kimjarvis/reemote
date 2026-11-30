@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``cargo.CargoConfig`` fact on a real Ubuntu server.
+"""Example: gather the ``cargo.CargoConfig`` fact on every family's real server.
 
 This is a *usage* example, not part of the library. Like the sibling
 ``cargo_cargo_packages.py``, it reads a single **fact** directly over the
@@ -17,15 +17,13 @@ model -- the target hosts are not hard-coded: the inventory comes from
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Guard the gather with a ``when`` predicate: ``is_ubuntu`` reads only
-   **static** inventory data -- ``host.family`` -- and the fact is gathered on
-   the hosts that pass it. ``gather_fact`` itself takes no ``when`` parameter, so
-   the predicate filters the host list before the fan-out -- the direct
-   equivalent of a driver-side skip. The shared ``inventory.json`` holds one host
-   in the ``"Ubuntu"`` family alongside hosts in other families, so the run
-   prints its Ubuntu result plus a ``== Skipped (when guard is_ubuntu): ... ==``
-   line naming every other one.
-4. Gather ``CargoConfig`` on the guarded hosts at once with the driver's
+3. Gather on every one of them, with no ``when`` predicate filtering the host
+   list: the read touches no family-specific tool at all -- it resolves
+   ``$CARGO_HOME`` and prints two plain files -- so a family-only guard would
+   only hide results rather than protect a host. The whole shared
+   ``inventory.json`` fan-out is printed: the Alpine host, both RedHat hosts and
+   the Ubuntu one.
+4. Gather ``CargoConfig`` on those hosts at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out across
    the inventory with ``asyncio.gather`` and returns a host-name-keyed mapping --
    then print each host's parsed configuration mapping with
@@ -51,9 +49,9 @@ chain never invokes the ``cargo`` binary -- it only tests and cats two files
 -- so no host can answer 127 here and the design's ``requires_command`` gate
 is dropped at no cost. That also makes the empty answer common and *honest*: a
 host whose cargo home holds no config file (the usual state on a machine where
-cargo was never configured, including the demo host) reads ``{}`` -- the
-design's ``default = dict`` -- and unparseable content reads ``{}`` too, the
-total-parser rule every fact here follows: an empty answer means "no readable
+cargo was never configured) reads ``{}`` -- the design's ``default = dict`` --
+and unparseable content reads ``{}`` too, the total-parser rule every fact
+here follows: an empty answer means "no readable
 configuration to compare against", never a crash mid-gather. That is exactly
 the check a config-writing operation performs before it writes.
 
@@ -83,19 +81,6 @@ from reemote import (
 )
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows so
-    both deploy phases reach the same eligibility decision. The gather is
-    guarded to the Ubuntu demo host (see the module docstring) to match the
-    other cargo examples, even though the file read itself works on any host.
-    """
-    return host.family == "Ubuntu"
-
-
 async def main() -> None:
     hosts: list[Host] = []
     try:
@@ -104,20 +89,12 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Materialize every inventory entry up front, then guard the gather
-        # below -- a skipped host never reaches the fan-out at all. No
-        # provisioning step: the chain only tests and cats two files, it never
+        # Materialize every inventory entry up front: nothing is filtered out,
+        # so each family's host is connected and gets its own answer. No
+        # provisioning step: the chain only tests and prints two files, it never
         # invokes the cargo binary (see the module docstring).
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        # Apply the ``when`` guard before the fan-out: gather_fact has no
-        # ``when`` parameter of its own, so filtering the host list with the
-        # predicate is the equivalent of the driver skipping a guarded request
-        # on ineligible hosts -- the skipped hosts are never connected.
-        hosts = [host for host in all_hosts if is_ubuntu(host)]
-        skipped = [host.name for host in all_hosts if host not in hosts]
-        if skipped:
-            print("\n== Skipped (when guard is_ubuntu): " + ", ".join(skipped) + " ==")
-        # Gather the fact across the guarded hosts concurrently: gather_fact
+        hosts = [Host.from_inventory(entry) for entry in inventory]
+        # Gather the fact across the hosts concurrently: gather_fact
         # fans CargoConfig.process out with asyncio.gather and returns a
         # host-name-keyed mapping. process runs the config-read chain over SSH
         # and parses the printed TOML control-side into a dict; each host

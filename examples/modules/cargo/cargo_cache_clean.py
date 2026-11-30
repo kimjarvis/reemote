@@ -15,7 +15,8 @@ transport** (asyncssh):
    ``InventoryError`` naming the offending entry before any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest`` objects,
-   each guarded by a ``when`` predicate.
+   none of them guarded by a ``when`` predicate, so every host in the inventory
+   runs the same three requests.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
@@ -54,14 +55,18 @@ elevating would empty root's instead. The ``path`` project-clean form (which
 here; this run only exercises the cache-removal descriptor, whose shell never
 calls the ``cargo`` binary at all.
 
-Like the other examples, every request carries ``when=is_ubuntu``: the shared
-``inventory.json`` holds one host in the ``"Ubuntu"`` family alongside hosts in
-other families, so each run cleans on the Ubuntu host and skips every other one
--- plan and log render ``[skipped: when guard is_ubuntu]`` for the rest. cargo is
-*not* installed by default on the demo host, so ``main`` first awaits
-``provision_cargo`` from the sibling ``provision_cargo.py``, which installs the
-``cargo`` deb with ``apt.packages`` (idempotent, so the run is cheap on a host
-that already has it) and gives the caches something real to hold.
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu one
+-- because ``cargo.cache_clean`` empties the *connecting user's* ``$CARGO_HOME``
+caches the same way on every distribution, and its shell is an ``if [ -d ]``-guarded
+``rm -rf`` chain: a host with no cargo home simply answers 0, so neither the
+commands nor the plan are per-family work. Plan and log therefore show a line per
+host instead of a ``[skipped: when guard ...]`` one. Provisioning is
+requested anyway -- ``main`` first awaits ``provision_cargo`` from the sibling
+``provision_cargo.py``, which installs that family's own cargo package (``rustup``
+via ``apt.packages``, ``cargo`` via ``dnf.packages``, ``cargo`` via
+``apk.packages``) idempotently -- so the caches the run clears are real ones
+rather than a directory that never existed.
 
 Run it with::
 
@@ -98,20 +103,6 @@ if str(_HERE) not in sys.path:
 from provision_cargo import provision_cargo
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows so
-    both deploy phases reach the same eligibility decision and the determinism
-    guard holds. The Ubuntu demo host is the one ``provision_cargo.py`` installs
-    the cargo toolchain on before this example deploys (see the module
-    docstring), so the cleans are guarded to that family.
-    """
-    return host.family == "Ubuntu"
-
-
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Clean both caches, then the registry alone, then nothing.
 
@@ -129,20 +120,17 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     yield op(
         cargo.cache_clean,
         name="Clean the registry and git caches",
-        when=is_ubuntu,
     )
     yield op(
         cargo.cache_clean,
         name="Clean the registry cache only",
         clean_git=False,
-        when=is_ubuntu,
     )
     yield op(
         cargo.cache_clean,
         name="Select nothing (no-op)",
         clean_registry=False,
         clean_git=False,
-        when=is_ubuntu,
     )
 
 
@@ -153,17 +141,16 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install the cargo toolchain on the Ubuntu hosts before anything below
-        # runs, so the example operates on a real cargo home (see
-        # provision_cargo.py).
+        # Install the cargo toolchain on every host, by its family's own route,
+        # before anything below runs, so the example operates on a real cargo
+        # home (see provision_cargo.py).
         print("\n== Provisioning cargo (provision_cargo.py) ==")
         await provision_cargo(inventory)
 
         # --dry: prepare phase only. The stateless operation consults no fact,
         # so the plan is pure request reading: both selected-cache requests show
-        # as changes and nothing is sent. A request the ``when`` guard rejects
-        # is planned as [skipped: when guard is_ubuntu] without materializing
-        # it.
+        # as changes and nothing is sent. No request carries a ``when`` guard, so
+        # every inventory host is planned.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))

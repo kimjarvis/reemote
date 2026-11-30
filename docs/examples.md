@@ -107,12 +107,18 @@ sub-directory. Pick a page from the navigation, or start from this table:
     family's own `util-linux` and `procps`/`procps-ng` packages — `lscpu`,
     `lsblk`, `vmstat` and a `--show`-capable `swapon` are missing from Alpine's
     BusyBox image — so every gather runs on all three families),
-    the `cargo` examples likewise on `is_ubuntu`
-    (their provisioning helper installs the `cargo` deb there first),
-    the `rustup` examples likewise on `is_ubuntu`
-    (their provisioning helper installs the `rustup` deb there first, and the
-    `cargo` page's `cargo_cargo_config` example guards on it too even though
-    its file read needs no provisioning),
+    the `cargo` examples carry no family guard at
+    all (their provisioning helper installs the family's own cargo package —
+    the `rustup` deb, the `cargo` RPM or the `cargo` apk — plus the C compiler
+    `cargo install` links through, on every host, so the deploy and the gather
+    run on all three families),
+    the `rustup` examples carry no family guard at
+    all (their provisioning helper puts `rustup` in place on every host: the
+    `rustup` deb on Ubuntu, the `rustup` apk — whose only binary is
+    `rustup-init`, so it is symlinked into `/usr/local/bin/rustup` — on Alpine,
+    and upstream's own static installer on Enterprise Linux, which carries no
+    rustup RPM in any repository, so the deploy and the gather run on all three
+    families),
     the `uv` examples likewise on `is_ubuntu`
     (their provisioning helper installs the `astral-uv` snap there first —
     Ubuntu's `noble` apt suite ships no `uv`, and the module deliberately

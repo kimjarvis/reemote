@@ -15,7 +15,8 @@ transport** (asyncssh):
    ``InventoryError`` naming the offending entry before any host is materialized
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest`` objects,
-   each guarded by a ``when`` predicate.
+   none of them guarded by a ``when`` predicate, so every host in the inventory
+   runs the same four requests.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
@@ -46,21 +47,27 @@ same crates makes the example *self-restoring*: it leaves the host's
 beforehand), which matters because ``run_examples.py`` sweeps every example over
 the same shared hosts.
 
-The two crates show both presence rules. ``cargo-edit=0.11.6`` is reemote's one
+The two crates show both presence rules. ``xsv=0.13.0`` is reemote's one
 user-facing pin spelling -- shared with apt, dnf, apk, npm and go -- and rides
 through to the install shell translated into cargo's own grammar as
-``cargo-edit@0.11.6`` (the baseline's ``@`` input spelling is deliberately not
-accepted); ``ripgrep`` is unpinned, so it renders as the bare crate name --
+``xsv@0.13.0`` (the baseline's ``@`` input spelling is deliberately not
+accepted); ``cargo-arch`` is unpinned, so it renders as the bare crate name --
 cargo resolves the newest version from crates.io, which has no ``latest``
-version to name (deliberately unlike go, whose shell demands ``@latest``).
+version to name (deliberately unlike go, whose shell demands ``@latest``). Both
+are pure Rust with no build script that shells out to a C library, which is what
+makes them runnable on all three families: ``cargo install`` compiles from
+source, and the heavyweight CLI crates a reader might expect here die on the
+musl host -- ``ripgrep``'s allocator and ``cargo-edit``'s TLS bindings both want
+native libraries Alpine's default image does not carry -- while these two build
+and uninstall in a minute on a two-core machine.
 
 Removal is version-aware, the baseline verbatim and deliberately unlike go's
 name-based one: cargo tracks its global installs, so a bare name removes the
 crate at any version while a pin fires for an installed version it satisfies --
 verbatim for a literal pin, by ``fnmatch`` for a wildcard one (issue #81, the
 same comparison the presence gate makes) -- and each token keeps its pin in the
-command -- the unpinned ``ripgrep`` leaves nothing behind and
-``cargo-edit=0.11.6`` uninstalls as ``cargo-edit@0.11.6``, cargo selecting the
+command -- the unpinned ``cargo-arch`` leaves nothing behind and
+``xsv=0.13.0`` uninstalls as ``xsv@0.13.0``, cargo selecting the
 version through its own package-ID spec.
 
 No request flags ``sudo``: ``cargo install`` and ``cargo uninstall`` both act
@@ -71,19 +78,20 @@ keeps the baseline's documented non-idempotence, re-issuing
 ``cargo install <crate>`` for every installed unpinned request and reporting
 changed on every run, because there is no registry to compare against offline.
 
-Like the other examples, every request carries ``when=is_ubuntu``: the shared
-``inventory.json`` holds one host in the ``"Ubuntu"`` family alongside hosts in
-other families, so each run installs and removes on the Ubuntu host and skips
-every other one -- on a host outside the group the driver skips each request
-without materializing it, so plan and log render ``[skipped: when guard
-is_ubuntu]``. That guard is not cosmetic: unlike the go module's self-guarded
-fact command, this module runs its commands bare, so on an unprovisioned host
-even the *fact* gather exits 127 and raises ``CommandNotFoundError``. cargo is
-*not* installed by default on the demo host -- Ubuntu ships no ``cargo`` until
-you ask -- so this example provisions the tooling itself before deploying:
-``main`` first awaits ``provision_cargo`` from the sibling
-``provision_cargo.py``, which installs the ``cargo`` deb with ``apt.packages``
-(idempotent, so the run is cheap on a host that already has it). The example
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu one
+-- because ``cargo install`` writes the *connecting user's* ``~/.cargo`` tree the
+same way on every distribution, so neither the commands nor the fact behind them
+are per-family work. Plan and log therefore show a line per host instead of a
+``[skipped: when guard ...]`` one. That is safe only because of the
+provisioning step below: the install and removal shells are not self-guarding, so
+on an unprovisioned host they fail with ``CommandNotFoundError``, and cargo is
+*not* installed by default on any demo host -- so this example provisions the
+tooling itself before deploying: ``main`` first awaits ``provision_cargo`` from
+the sibling ``provision_cargo.py``, which installs that family's own package
+(``rustup`` via ``apt.packages``, ``cargo`` via ``dnf.packages``, ``cargo`` via
+``apk.packages``) plus the C compiler ``cargo install`` needs to link, each
+idempotently, so the run is cheap on a host that already has it. The example
 therefore runs even on a host where cargo was never installed.
 
 Run it with::
@@ -121,26 +129,11 @@ if str(_HERE) not in sys.path:
 from provision_cargo import provision_cargo
 
 # The crates to install and remove again -- one ``<pkg>=<version>`` pin and one
-# bare crate name, so the run shows both of the fact's presence rules. A
-# module-level tuple, so the request kwargs stay hashable and identical in the
-# prepare and apply phases.
-PACKAGES = ("cargo-edit=0.11.6", "ripgrep")
-
-
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows so
-    both deploy phases reach the same eligibility decision and the determinism
-    guard holds. The Ubuntu demo host is the one ``provision_cargo.py`` installs
-    the cargo toolchain on before this example deploys (see the module
-    docstring), so the install/removal is guarded to that family; on a host
-    outside it the bare ``cargo`` commands -- and the fact read behind them --
-    would fail before doing anything, so the driver skips them all instead.
-    """
-    return host.family == "Ubuntu"
+# bare crate name, so the run shows both of the fact's presence rules. Both are
+# pure Rust, so the same pair compiles on the glibc families and on Alpine's
+# musl host (see the module docstring). A module-level tuple, so the request
+# kwargs stay hashable and identical in the prepare and apply phases.
+PACKAGES = ("xsv=0.13.0", "cargo-arch")
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -159,29 +152,25 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     """
     yield op(
         cargo.packages,
-        name="Install cargo-edit and ripgrep",
+        name="Install xsv and cargo-arch",
         packages=PACKAGES,
-        when=is_ubuntu,
     )
     yield op(
         cargo.packages,
         name="Re-run install (no-op)",
         packages=PACKAGES,
-        when=is_ubuntu,
     )
     yield op(
         cargo.packages,
         name="Remove them again",
         packages=PACKAGES,
         present=False,
-        when=is_ubuntu,
     )
     yield op(
         cargo.packages,
         name="Re-run removal (no-op)",
         packages=PACKAGES,
         present=False,
-        when=is_ubuntu,
     )
 
 
@@ -192,17 +181,16 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install the cargo toolchain on the Ubuntu hosts before anything below
-        # reads or mutates cargo state, so the example runs even on a host where
-        # cargo was never installed (see provision_cargo.py).
+        # Install the cargo toolchain on every host, by its family's own route,
+        # before anything below reads or mutates cargo state, so the example runs
+        # even on a host where cargo was never installed (see provision_cargo.py).
         print("\n== Provisioning cargo (provision_cargo.py) ==")
         await provision_cargo(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (the
         # crate listing is read-only) so the plan reflects each host's real
-        # pre-deployment state; no command that mutates a host is sent. A
-        # request the ``when`` guard rejects is planned as [skipped: when guard
-        # is_ubuntu] without materializing it.
+        # pre-deployment state; no command that mutates a host is sent. No
+        # request carries a ``when`` guard, so every inventory host is planned.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
