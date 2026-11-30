@@ -219,6 +219,7 @@ nav:
             - supervisor: roles/supervisor.md
             - daemonize: roles/daemonize.md
             - go: roles/go.md
+            - exim: roles/exim.md
             - rustup: roles/rustup.md
           - Vendor Repositories and Platforms:
             - repo_epel: roles/repo_epel.md

@@ -91,6 +91,7 @@ and outputs.
 | [supervisor](supervisor.md) | Supervisor — the pip-installed `supervisor` package, the `0755` log/config directories, the rendered `supervisord.conf`, the present/absent program `conf.d` files, the rendered systemd unit, and one restart handler |
 | [daemonize](daemonize.md) | daemonize — the `build-essential` toolchain, the release tarball extracted behind a `creates:` gate, and the `configure`/`make`/`make install` build gated on a `PATH` probe |
 | [go](go.md) | Go — the `go version` probe that gates everything, the checksum-pinned release tarball staged in `download_dest` and unpacked into `/usr/local`, and the one unconditional `/etc/profile.d` `$PATH` line |
+| [exim](exim.md) | Exim — the family's package and unit (`exim4` via apt, `exim` via dnf from EPEL), the Debian-only `dc_*` pair plus the optional `primary_hostname` line in that family's config file with their `0644` mode companion, the started and enabled unit, and one restart handler |
 | [rustup](rustup.md) | rustup — the build-toolchain requirement packages and the distro `rustup` package (apt or dnf by family), gated by a `FileExists` barrier ahead of the default toolchain (`rustup.toolchains`) and the `cargo install` crate list |
 
 ### Vendor repositories and platforms
@@ -221,6 +222,7 @@ and outputs.
 | [munin_node](munin_node.md) | [`geerlingguy.munin-node`](https://github.com/geerlingguy/ansible-role-munin-node) | Ubuntu, RedHat | 2 changed / 1 converged (both families) | none | **yes** | 1 |
 | [nut_client](nut_client.md) | [`geerlingguy.nut_client`](https://github.com/geerlingguy/ansible-role-nut_client) | Ubuntu, RedHat | 2 fresh / 1 converged (both families) | none | no | 1 |
 | [go](go.md) | [`geerlingguy.go`](https://github.com/geerlingguy/ansible-role-go) | Ubuntu, RedHat | exactly 2 (fresh, stale and converged; a dry pass parks at the probe, 1) | none | no | 1 |
+| [exim](exim.md) | [`geerlingguy.exim`](https://github.com/geerlingguy/ansible-role-exim) | Ubuntu, RedHat | 2 fresh / 1 converged (Ubuntu); RedHat `1` on every pass, 2 with `primary_hostname` | none | no | 1 |
 | [rustup](rustup.md) | [`hurricanehrndz.rustup`](https://github.com/hurricanehrndz/ansible-rustup) | Ubuntu, RedHat | 2 fresh / 2 converged (both families; `1` while the `rustup` binary is absent) | none | no | 1 |
 
 ## Reading the columns
@@ -810,6 +812,21 @@ role: one barrier, one request wave, no checkpoint.
   (D4). No checkpoint, no handler, no `reemote[templates]`, and byte-identical
   streams on both families: the guard at the body's opening `if` is the only place
   the family is read (D1).
+- **[exim](exim.md)** — the Exim MTA: the family's own package and unit (`exim4`
+  and `/etc/exim4/update-exim4.conf.conf` via apt, `exim` and
+  `/etc/exim/exim.conf` via dnf, from EPEL), the two `dc_*` directives the role's
+  `lineinfile` loop writes — **Debian only** — the optional `primary_hostname`
+  line, and the `0644` both tasks asserted, then the started and enabled unit and
+  one restart handler. The **family-divergent** role: upstream's
+  `include_vars` plus `when: ansible_facts.os_family == 'Debian'` decide which
+  requests exist at all, so a frozen `FAMILIES` table carries the package, unit,
+  file *and directive list*, and the two `when:` clauses on `primary_hostname`
+  become a plan-time emptiness test. That is why the stream is five requests and a
+  restart wave on Ubuntu but two requests and **no handler wave** on a default
+  RedHat host — the checkpoint still reports the changed install, but no
+  notifying name moved (D5). Like `postfix` it reads nothing between its tasks: the
+  one checkpoint is its only barrier, and `create: no` is answered by the install
+  preceding the edits in the same wave (D7).
 - **[rustup](rustup.md)** — the Rust toolchain: the family's build-prerequisite
   packages (`vars/Debian.yml`'s `curl`/`gcc`/`make`/`acl`, `vars/RedHat.yml`'s
   without the `acl`) and the distro `rustup` package through `apt` or `dnf` under

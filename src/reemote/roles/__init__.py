@@ -63,6 +63,7 @@ from .elasticsearch_curator import (
     ElasticsearchCuratorVars,
     elasticsearch_curator,
 )
+from .exim import EximVars, exim
 from .firewall import FirewallVars, ForwardedPort, firewall
 from .fluentd import FluentdVars, fluentd
 from .git import GitVars, git
@@ -151,6 +152,7 @@ __all__: list[str] = [
     "ElasticsearchCuratorVars",
     "ElasticsearchVars",
     "EpelVars",
+    "EximVars",
     "FirewallVars",
     "FluentdVars",
     "ForwardedPort",
@@ -240,6 +242,7 @@ __all__: list[str] = [
     "drush",
     "elasticsearch",
     "elasticsearch_curator",
+    "exim",
     "firewall",
     "fluentd",
     "git",
