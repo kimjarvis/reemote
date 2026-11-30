@@ -130,7 +130,7 @@ def test_barriers_are_frozen():
 
 def test_barrier_union_matches_all_four_and_excludes_requests():
     for req in (
-        fact(FileExists),
+        fact(FileExists, "/x"),
         act(Shell, command="x"),
         checkpoint(),
         control(_noop),
