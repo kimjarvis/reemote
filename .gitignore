@@ -235,14 +235,16 @@ __marimo__/
 !/epl-header.txt
 
 # The same root scratch habit in the other extensions probes get saved with —
-# dot-prefixed by convention (`.solr_ref.py`, `.key_rabbitmq.asc`) plus the
-# extensionless docker-context marker. Anchored and dot-prefixed, so the tracked
-# root files (README.md, inventory.json, run_examples.py, .gitignore) stay
-# tracked and would still need `git add -f` to be staged from here.
+# dot-prefixed by convention (`.solr_ref.py`, `.key_rabbitmq.asc`, scratch
+# shell scripts like `.snapshot.sh`) plus the extensionless docker-context
+# marker. Anchored and dot-prefixed, so the tracked root files (README.md,
+# inventory.json, run_examples.py, .gitignore) stay tracked and would still
+# need `git add -f` to be staged from here.
 /.*.json
 /.*.asc
 /.*.md
 /.*.py
 /.*.diff
 /.*.out
+/.*.sh
 /h-chroot-jailq

@@ -6,11 +6,13 @@ the [`postgresql`](../../modules/postgresql.md) module. See the
 warning and the error-reporting contract every script follows.
 
 Every script reads the shared project-root `inventory.json` and guards on
-the `"RedHat"` family (`is_redhat` on every operation request, a host-list
-filter before each `gather_fact` fan-out). The shared file carries no
-`privilege` section, so each operation script attaches
-`{"sudo_user": "postgres"}` to the loaded RedHat entries and the
-requests ride under `sudo`, so the `psql` client connects as the
+the `"Ubuntu"` and `"RedHat"` families (`is_postgresql_host` on every
+operation request, a host-list filter before each `gather_fact` fan-out);
+hosts in the `"Alpine"` family take no part. The shared file carries no
+`privilege` section, so each script attaches
+`{"sudo_user": "postgres"}` to the loaded Ubuntu and RedHat entries before
+any host is materialized, and the requests then ride `sudo -u postgres`, so
+the `psql` client connects as the
 `postgres` OS user through peer authentication — no password travels
 through operation arguments, plans or logs (the baseline's `psql_password`
 option and `postgresql.role`'s `password` parameter are deliberately
@@ -36,32 +38,31 @@ reading `PostgresqlSubscriptions`, each over `gather_fact`) are not
 rendered here — they read a single fact, and the facts themselves are
 documented on the [`postgresql` module page](../../modules/postgresql.md).
 
-**Host prerequisite.** Every script here needs a running PostgreSQL server.
-On the demo RedHat hosts the packages install cleanly
-(`sudo dnf install -y postgresql-server postgresql-contrib`), but the cluster
-cannot be initialized under their `staff_t`-confined sudo:
+**Host prerequisite.** Every script here needs a running PostgreSQL server, and
+each one provisions it instead of assuming it: before its own logic it awaits
+`provision_postgresql` from the sibling `provision_postgresql.py`, which
+installs the server (the `postgresql` and `postgresql-contrib` debs on Ubuntu,
+the `postgresql-server` and `postgresql-contrib` RPMs of the `postgresql:16`
+module on RedHat), initializes an Enterprise Linux cluster that has no data
+directory with `postgresql-setup --initdb`, and brings the `postgresql` unit
+up — running and enabled. Every step is idempotent, so a converged host plans
+no change and sends nothing, and no other family is contacted: the
+`"Alpine"` host is left uninstalled and, at request level, skipped.
 
-- `sudo postgresql-setup --initdb` fails with `runuser: cannot set user id:
-  Operation not permitted` — `staff_t` may not setuid to `postgres`.
-- `sudo -u postgres initdb -D /var/lib/pgsql/data` fails with
-  `/usr/bin/postgres: Permission denied` — `staff_t` may not execute the
-  `postgresql_exec_t` binary (no transition into `postgresql_t`).
+Both installs create the `postgres` OS user and a stock `pg_hba.conf` that
+admits the `postgres` role over the local socket by peer authentication only
+— that is, for that OS user only — which is why the elevated requests ride
+`sudo -u postgres` rather than root and why `pg_hba.conf` is never loosened.
+The login OS user needs no database account of its own: the fact scripts pass
+`psql_user="postgres"` to `gather_fact`, so the login-user read is denied in
+the way the fact recognizes and re-run elevated (the `FileContents`
+fallback precedent).
 
-With no initialized data directory, `postgresql.service`'s
-`ExecStartPre=postgresql-check-db-dir` fails ("Directory ... is missing or
-empty") and the server never starts, so `/var/run/postgresql/.s.PGSQL.5432`
-does not exist. Both the read-only fact scripts (which run `psql` as the login
-user) and the operations (which ride `sudo -u postgres`) therefore have no
-socket to reach. This is a stricter blocker than MySQL, where the server at
-least starts and only the client socket connection is denied.
-
-The scripts are compile-checked and exercised by the offline harness
-(`tests/test_examples.py`), not run against the shared demo hosts. To run them
-live, relax the demo hosts' sudo confinement (permissive/unconfined, then
-`sudo postgresql-setup --initdb` and `sudo systemctl start postgresql`), or
-replace `inventory.json` in your working directory with your own file of
-PostgreSQL machines whose `pg_hba.conf` admits the login user (facts) and the
-`postgres` OS user (operations).
+The scripts are compile-checked and exercised offline by
+`tests/test_examples.py`. To aim them at your own machines, replace
+`inventory.json` in your working directory with a file of PostgreSQL hosts
+whose family is `"Ubuntu"` or `"RedHat"` — provisioning, initialization and
+start-up come with the scripts.
 
 ## Managing a database
 
@@ -127,8 +128,10 @@ The dump operation: `postgresql.dump` mirrors the baseline's `postgresql.dump`,
 writing a `pg_dump` of a database to a file on the TARGET host (`dest`).
 It is stateless — the dump always runs, overwriting the destination — with
 `pg_dump` carrying the connection options. The script yields one dump
-request writing under `/var/lib/postgresql`, where the `postgres` user the
-request rides under can write.
+request writing inside the server user's home, which the two families name
+differently (`/var/lib/postgresql` on Ubuntu, `/var/lib/pgsql` on
+Enterprise Linux) and which the `postgres` user the request rides under
+owns.
 
 ::: postgresql_dump
     options:
@@ -286,11 +289,14 @@ tablespace's lifecycle. It reads
 [`PostgresqlTablespaces`][reemote.modules.postgresql.postgresql.PostgresqlTablespaces]
 to decide: an absent tablespace yields `CREATE TABLESPACE ... LOCATION`
 (with `OWNER` when given — the directory must already exist, be empty and
-be owned by the server user, so prepare it out of band first),
+be owned by the server user),
 an existing one re-owns only when the owner differs, and `present=False`
 drops it. A location change on an existing tablespace raises
 `OperationError` — PostgreSQL cannot move one; drop it first. The script
-yields the same create request twice — the second is a guaranteed no-op
+prepares the location itself — a leading `files.directory` request creates
+`tbs_fast` inside the family's server home with `postgres` ownership and
+mode `700` — and then yields the same create request twice, so the second
+is a guaranteed no-op
 in the apply phase, because the first create is visible to it through the
 fresh per-step fact cache (in the prepare phase, where nothing is sent,
 both plan as changes).

@@ -234,4 +234,16 @@ directory drive each operation through the two-phase
 inventory, yielding the same request twice so the second is a guaranteed
 apply-phase no-op.
 
+Every script in that directory also provisions the server it talks to:
+before its own logic it awaits `provision_postgresql` from the sibling
+`provision_postgresql.py`, which installs the server (the `postgresql` deb
+on Ubuntu, the `postgresql-server` RPM of the `postgresql:16` module on
+RedHat), runs `postgresql-setup --initdb` where the Enterprise Linux
+cluster has no data directory, and brings the `postgresql` unit up —
+running and enabled. Hosts in the `"Alpine"` family are never contacted by
+it and are skipped by each request's `is_postgresql_host` guard; on the
+two supported families the scripts attach `{"sudo_user": "postgres"}` to
+the `privilege` of the inventory entries, so every elevated request rides
+`sudo -u postgres` through the stock peer-authenticated local socket.
+
 --->
