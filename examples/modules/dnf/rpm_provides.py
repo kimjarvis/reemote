@@ -121,7 +121,7 @@ async def main() -> None:
         # at a time. process loops the capabilities through
         # ``rpm -q --whatprovides`` behind marker lines and parses each
         # provider row into a {capability, name, version} dictionary.
-        rpm_provides = await gather_fact(hosts, RpmProvides, *CAPABILITIES)
+        rpm_provides = await gather_fact(hosts, RpmProvides, CAPABILITIES)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
