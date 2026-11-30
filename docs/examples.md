@@ -82,8 +82,10 @@ sub-directory. Pick a page from the navigation, or start from this table:
     [`apt` examples](examples/modules/apt.md) and the
     [`flatpak` examples](examples/modules/flatpak.md) on `is_ubuntu` (the
     single
-    `ubuntu` host), the `pip` examples likewise on `is_ubuntu` (the
-    venv the example itself provisions lives on that host), the `npm`
+    `ubuntu` host), the `pip` examples carry no family guard at all (their
+    provisioning helper installs the family's own `ensurepip` wheel package —
+    `python3-venv`, `python3-pip-wheel` or `python3` — and creates the example
+    venv on every host, so the deploy runs on all three families), the `npm`
     examples likewise on `is_ubuntu` (their provisioning helper installs
     Node.js and npm there first), the `gem` examples carry no family guard at
     all (their provisioning helper installs the family's own RubyGems package

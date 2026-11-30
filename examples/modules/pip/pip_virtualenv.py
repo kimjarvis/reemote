@@ -51,22 +51,28 @@ updated state. Creating and then removing the same path makes the example
 
 No request here needs ``sudo``: the path is the SSH user's own writable
 ``/tmp/reemote-pip-virtualenv-example`` tree, so the create, the probe
-reads and the ``rm -rf`` removal all run unprivileged (creating under a
-root-owned parent would be the case for flagging the request ``sudo=True``).
-Like the other pip-facing examples, every request carries ``when=is_ubuntu``:
-the shared ``inventory.json`` holds one host in the ``"Ubuntu"`` family
-alongside hosts in other families, so each run reconciles the virtualenv on
-the Ubuntu host and skips every other one -- on a host outside the group
-the driver skips each request without materializing it, so neither the
-``virtualenv`` command nor the probe behind it runs, and plan and log
-render ``[skipped: when guard is_ubuntu]``.
+reads and the ``rm -rf`` removal all run unprivileged on every family
+(creating under a root-owned parent would be the case for flagging the
+request ``sudo=True``, or ``doas=True`` on Alpine).
 
-The tool itself is the prerequisite: Ubuntu ships ``virtualenv`` in the
-``python3-virtualenv`` deb, and a host without the binary fails the create
-with a plain ``CommandNotFoundError`` at apply. So ``main`` first drives
-its own idempotent, ``sudo``-flagged ``apt.packages`` install of that
-package (the same prerequisite pattern the sibling ``provision_pip.py``
-uses for the stdlib wheel) before the deploy below reads any facts.
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
+one -- because the ``virtualenv`` command is spelled the same way on all three
+families and the tree it writes belongs to the SSH user. Plan and log
+therefore show four lines per host instead of a ``[skipped: when guard ...]``
+one.
+
+The tool itself is the prerequisite, and each family ships it under its own
+name: Ubuntu has ``python3-virtualenv`` in the deb suite, Enterprise Linux has
+the same name in EPEL (whose build needs ``python3-wheel-wheel`` from the
+configured-but-disabled ``crb`` repo, so the request enables that repo
+additively), and Alpine calls the apk ``py3-virtualenv``. So ``main`` first
+drives its own idempotent prerequisite deploy -- one ``*.packages`` request,
+picked per family from the host's static ``family`` inside the deploy body
+(the same shape the sibling ``provision_pip.py`` uses for the stdlib wheel),
+elevated with ``sudo`` on Ubuntu/RedHat and ``doas`` on the sudo-less Alpine
+host -- before the deploy below reads any facts. A host still without the
+binary fails the create with a plain ``CommandNotFoundError`` at apply.
 
 Run it with::
 
@@ -86,7 +92,9 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    apk,
     apt,
+    dnf,
     format_log,
     format_plan,
     op,
@@ -107,44 +115,58 @@ VENV_PATH = "/tmp/reemote-pip-virtualenv-example"
 # takes it as ``-p``.
 PYTHON = "python3"
 
-# The deb that ships the ``virtualenv`` binary on Ubuntu. A module-level
+# The package that ships the ``virtualenv`` binary on Ubuntu. A module-level
 # tuple, so the prerequisite request's kwargs stay hashable.
-VIRTUALENV_PACKAGES = ("python3-virtualenv",)
+UBUNTU_VIRTUALENV_PACKAGES = ("python3-virtualenv",)
 
+# The Enterprise Linux name -- the same spelling, carried by EPEL. Its build
+# requires ``python3-wheel-wheel``, which lives in the ``crb`` repo that EL
+# configures but leaves disabled, so the request enables that repo additively.
+REDHAT_VIRTUALENV_PACKAGES = ("python3-virtualenv",)
+REDHAT_VIRTUALENV_REPOS = ("crb",)
 
-
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision and the
-    determinism guard holds. The Ubuntu demo host is the one the
-    prerequisite deploy below installs the ``virtualenv`` tool on, so both
-    deploys are guarded to that family; on a host outside it every request
-    would fail before doing anything, so the driver skips them all instead.
-    """
-    return host.family == "Ubuntu"
+# The Alpine apk that owns ``/usr/bin/virtualenv`` -- the ``py3-`` name the
+# distro gives Python 3 site packages, not the deb/RPM spelling.
+ALPINE_VIRTUALENV_PACKAGES = ("py3-virtualenv",)
 
 
 def install_virtualenv(host: Host) -> Generator[OperationRequest]:
-    """Install the ``virtualenv`` tool with ``apt.packages`` -- the prerequisite.
+    """Install the ``virtualenv`` tool with the family's own package manager.
 
-    A branch-free deploy yielding one request, so the sequence is identical
-    in the prepare and apply phases. ``apt.packages`` is idempotent on the
-    ``AptPackages`` fact: a host that already has ``python3-virtualenv``
-    plans no change. Installing writes system state, so the request is
-    flagged ``sudo=True`` and the driver elevates the rendered
-    ``apt-get -y ... install python3-virtualenv``.
+    One request per host, chosen from the host's static ``family`` --
+    ``apt.packages`` (``python3-virtualenv``, ``sudo=True``) on Ubuntu,
+    ``dnf.packages`` (the EPEL ``python3-virtualenv``, ``sudo=True``, with the
+    ``crb`` repo enabled additively through ``enable_repos``) on RedHat, and
+    ``apk.packages`` (``py3-virtualenv`` under ``doas=True``, since that host
+    ships no ``sudo``) on Alpine. Reading
+    ``host.family`` is inventory data, never a mutable fact, so the branch yields
+    the same request in both deploy phases and the determinism guard holds. Each
+    manager is idempotent on its own installed-packages fact, so a host that
+    already has the tool plans no change. Installing writes system state, hence
+    the escalation flag on every branch.
     """
-    yield op(
-        apt.packages,
-        name="Install python3-virtualenv",
-        packages=VIRTUALENV_PACKAGES,
-        sudo=True,
-        when=is_ubuntu,
-    )
+    if host.family == "Alpine":
+        yield op(
+            apk.packages,
+            name="Install py3-virtualenv",
+            packages=ALPINE_VIRTUALENV_PACKAGES,
+            doas=True,
+        )
+    elif host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Install python3-virtualenv",
+            packages=UBUNTU_VIRTUALENV_PACKAGES,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Install python3-virtualenv",
+            packages=REDHAT_VIRTUALENV_PACKAGES,
+            enable_repos=REDHAT_VIRTUALENV_REPOS,
+            sudo=True,
+        )
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -161,37 +183,33 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     leaving the host as found so the shared-host example sweep is not
     polluted.
 
-    The virtualenv lives in the SSH user's own /tmp path, so no request
-    needs elevation; creating under a root-owned parent would flag them
-    ``sudo=True``.
+    The virtualenv lives in the SSH user's own /tmp path on every family, so no
+    request needs elevation; creating under a root-owned parent would flag them
+    ``sudo=True`` (``doas=True`` on Alpine).
     """
     yield op(
         pip.virtualenv,
         name="Create the example virtualenv",
         path=VENV_PATH,
         python=PYTHON,
-        when=is_ubuntu,
     )
     yield op(
         pip.virtualenv,
         name="Re-run create (no-op)",
         path=VENV_PATH,
         python=PYTHON,
-        when=is_ubuntu,
     )
     yield op(
         pip.virtualenv,
         name="Remove the example virtualenv again",
         path=VENV_PATH,
         present=False,
-        when=is_ubuntu,
     )
     yield op(
         pip.virtualenv,
         name="Re-run removal (no-op)",
         path=VENV_PATH,
         present=False,
-        when=is_ubuntu,
     )
 
 
@@ -203,18 +221,17 @@ async def main() -> None:
         print(", ".join(entry["host"] for entry in inventory))
 
         # Install the virtualenv tool before the deploy below creates the
-        # tree: an idempotent apt deploy, so a host that already has the
-        # deb plans no change -- and the non-Ubuntu demo hosts are skipped
-        # by its when guard.
-        print("\n== Provisioning python3-virtualenv ==")
+        # tree: one idempotent package request per family, picked from the
+        # host's static family, so a host that already has the tool plans no
+        # change and no host is skipped.
+        print("\n== Provisioning the virtualenv tool ==")
         await run(inventory, install_virtualenv)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (the
         # guarded interpreter probe is read-only) so the plan reflects each
         # host's real pre-deployment state; no command that mutates a host
-        # is sent. A request the ``when`` guard rejects is planned as
-        # [skipped: when guard is_ubuntu] without materializing it, so its
-        # fact is not read on that host either.
+        # is sent. Nothing is guarded here, so every host of the inventory
+        # gets a plan line for every request.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))

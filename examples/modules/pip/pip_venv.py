@@ -48,25 +48,27 @@ updated state. Creating and then removing the same path makes the example
 ``run_examples.py`` sweeps every example over the same shared hosts.
 
 Managing the virtualenv is also why no request here needs ``sudo``: the
-path is the SSH user's own writable ``/tmp/reemote-pip-venv-example`` tree,
-so the create, the probe reads and the ``rm -rf`` removal all run
+path is the SSH user's own writable ``/tmp/reemote-pip-venv-example`` tree on
+every family, so the create, the probe reads and the ``rm -rf`` removal all run
 unprivileged (creating under a root-owned parent such as
 ``/usr/local/...`` would be the case for flagging the request
-``sudo=True``). Like the other pip-facing examples, every request carries
-``when=is_ubuntu``: the shared ``inventory.json`` holds one host in the
-``"Ubuntu"`` family alongside hosts in other families, so each run reconciles
-the venv on the Ubuntu host and skips every other one -- on a host outside
-the group the driver skips each request without materializing it, so
-neither the ``venv`` command nor the probe behind it runs, and plan and log
-render ``[skipped: when guard is_ubuntu]``.
+``sudo=True``, or ``doas=True`` on the sudo-less Alpine host).
 
-The stdlib branch has one real prerequisite on Ubuntu: the stock
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
+one -- because ``python3 -m venv`` is spelled the same way on all three and the
+tree it writes belongs to the SSH user. Plan and log therefore show four lines
+per host instead of a ``[skipped: when guard ...]`` one.
+
+The stdlib branch has one real prerequisite per family: the stock
 ``ensurepip`` wheel that ``python3 -m venv`` bootstraps into the new
-environment ships in the separate ``python3-venv`` deb, and without it
-``venv`` produces a pip-less venv (or fails outright). So ``main`` first
-awaits the sibling ``provision_pip.py``'s ``install_python3_venv`` deploy
--- the same idempotent, ``sudo``-flagged ``apt.packages`` request the
-package example's helper uses -- before its own deploy reads any facts.
+environment is a separate package on Ubuntu (``python3-venv``) and Enterprise
+Linux (``python3-pip-wheel``) and folded into the interpreter itself on Alpine
+(``python3``), and without it ``venv`` produces a pip-less venv (or fails
+outright). So ``main`` first awaits the sibling ``provision_pip.py``'s
+``install_venv_packages`` -- the same idempotent per-family ``*.packages``
+deploys the package example's helper runs, one ``run`` per family group --
+before its own deploy reads any facts.
 
 Run it with::
 
@@ -100,7 +102,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_pip import install_python3_venv
+from provision_pip import install_venv_packages
 
 # The example virtualenv: its own /tmp path, so it never disturbs the
 # shared venv the sibling ``provision_pip.py`` maintains for the package
@@ -112,23 +114,6 @@ VENV_PATH = "/tmp/reemote-pip-venv-example"
 # the interpreter check -- the probe's answer for the existing tree is
 # compared with this interpreter's own version at major.minor.
 PYTHON = "python3"
-
-
-
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision and the
-    determinism guard holds. The Ubuntu demo host is the one the sibling
-    ``provision_pip.py`` prerequisite installs the ``python3-venv`` wheel
-    package on (see the module docstring), so the reconciliation is guarded
-    to that family; on a host outside it every request below would fail
-    before doing anything, so the driver skips them all instead.
-    """
-    return host.family == "Ubuntu"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -145,37 +130,33 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     leaving the host as found so the shared-host example sweep is not
     polluted.
 
-    The venv lives in the SSH user's own /tmp path, so no request needs
-    elevation; creating under a root-owned parent would flag them
-    ``sudo=True``.
+    The venv lives in the SSH user's own /tmp path on every family, so no
+    request needs elevation; creating under a root-owned parent would flag
+    them ``sudo=True`` (``doas=True`` on Alpine).
     """
     yield op(
         pip.venv,
         name="Create the example venv",
         path=VENV_PATH,
         python=PYTHON,
-        when=is_ubuntu,
     )
     yield op(
         pip.venv,
         name="Re-run create (no-op)",
         path=VENV_PATH,
         python=PYTHON,
-        when=is_ubuntu,
     )
     yield op(
         pip.venv,
         name="Remove the example venv again",
         path=VENV_PATH,
         present=False,
-        when=is_ubuntu,
     )
     yield op(
         pip.venv,
         name="Re-run removal (no-op)",
         path=VENV_PATH,
         present=False,
-        when=is_ubuntu,
     )
 
 
@@ -186,20 +167,19 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install the ensurepip wheel package the stdlib venv bootstrap
-        # needs on Ubuntu, before the deploy below creates the tree. The
-        # deploy is the sibling helper's own idempotent apt request, so a
-        # host that already has python3-venv plans no change -- and the
-        # non-Ubuntu demo hosts are skipped by its when guard.
-        print("\n== Provisioning python3-venv (provision_pip.py) ==")
-        await run(inventory, install_python3_venv)
+        # Install the ensurepip wheel package the stdlib venv bootstrap needs,
+        # per family, before the deploy below creates the tree. Each half is the
+        # sibling helper's own idempotent ``*.packages`` deploy, so a host that
+        # already carries the wheel plans no change -- and the deploy runs on
+        # every family in the inventory rather than being guarded to one.
+        print("\n== Provisioning the venv wheel package (provision_pip.py) ==")
+        await install_venv_packages(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (the
         # guarded interpreter probe is read-only) so the plan reflects each
         # host's real pre-deployment state; no command that mutates a host
-        # is sent. A request the ``when`` guard rejects is planned as
-        # [skipped: when guard is_ubuntu] without materializing it, so its
-        # fact is not read on that host either.
+        # is sent. Nothing is guarded here, so every host of the inventory
+        # gets a plan line for every request.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))

@@ -67,25 +67,32 @@ operations, which a deploy expresses as its own request), and a venv is
 targeted by passing its interpreter as
 ``pip=<venv>/bin/pip`` instead -- the deviation ``provision_pip.py``
 provisions up front. A venv lives in the SSH user's own writable /tmp path, so all
-five requests stay unprivileged; installing into a *system* interpreter's
-site-packages would need root (``sudo=True``) and, on modern Ubuntu, a
-``--break-system-packages`` extra argument, since PEP 668 marks that
-interpreter externally managed. Like the other pip-facing examples, every
-request carries ``when=is_ubuntu``: the shared ``inventory.json`` holds one
-host in the ``"Ubuntu"`` family alongside hosts in other families, so each run
-installs and removes on the Ubuntu host and skips every other one -- on a
-host outside the group the driver skips each request without materializing
-it, so neither the ``pip`` commands nor the ``PipPackages`` fact behind them
-runs, and plan and log render ``[skipped: when guard is_ubuntu]``.
+five requests stay unprivileged on every family; installing into a *system*
+interpreter's site-packages would need root (``sudo=True``) and, on modern
+Ubuntu, a ``--break-system-packages`` extra argument, since PEP 668 marks that
+interpreter externally managed.
 
-pip is *not* enough on its own on Ubuntu -- the stock ``ensurepip`` wheel
-that ``python3 -m venv`` bootstraps ships in the separate
-``python3-venv`` package -- so this example provisions its environment
-itself before deploying: ``main`` first awaits ``provision_pip_venv`` from
-the sibling ``provision_pip.py``, which installs ``python3-venv`` with
-``apt.packages`` and creates the (``--clear``-ed, hence always fresh) venv
-with a ``Shell`` action. The example therefore runs even on a host where
-the venv was never created. Without that step the fact read
+No request carries a ``when`` guard: the deploy runs on every host the shared
+``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
+one -- because it speaks to one virtualenv interpreter through the same
+``pip`` commands on all three families, and the path it names is writable for
+every SSH user. Plan and log therefore show five lines per host instead of a
+``[skipped: when guard ...]`` one. That is safe only because of the
+provisioning step below: the ``PipPackages`` read is a bare
+``<pip> freeze --all`` (the baseline's ``requires_command`` gating is
+deliberately dropped), so on a host with no such interpreter it would exit 127
+and raise ``CommandNotFoundError`` rather than answer an empty listing.
+
+The stock ``ensurepip`` wheel that ``python3 -m venv`` bootstraps is not part of
+the interpreter package on every family -- Ubuntu ships it in the separate
+``python3-venv`` deb and Enterprise Linux in the ``python3-pip-wheel`` RPM,
+while Alpine folds it into ``python3`` itself -- so this example provisions its
+environment itself before deploying: ``main`` first awaits ``provision_pip_venv``
+from the sibling ``provision_pip.py``, which installs the host family's own
+package (``apt.packages``/``dnf.packages`` under ``sudo``, ``apk.packages`` under
+``doas`` on the sudo-less Alpine host) and creates the (``--clear``-ed, hence
+always fresh) venv with a ``Shell`` action. The example therefore runs even on a
+host where the venv was never created. Without that step the fact read
 ``/tmp/reemote-pip-example-venv/bin/pip freeze --all`` would exit 127 on the
 missing interpreter and raise ``CommandNotFoundError`` before a single
 change was planned.
@@ -136,23 +143,6 @@ PACKAGES = ("six==1.16.0",)
 PIP_EXECUTABLE = f"{VENV_PATH}/bin/pip"
 
 
-
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision and the
-    determinism guard holds. The Ubuntu demo host is the one ``provision_pip.py``
-    provisions with the example venv before this example deploys (see the
-    module docstring), so the install/removal is guarded to that family; on a
-    host outside it every request below would fail before doing anything, so
-    the driver skips them all instead.
-    """
-    return host.family == "Ubuntu"
-
-
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Install the package -- twice, to show idempotence -- force-reinstall
     it, then remove it.
@@ -169,23 +159,21 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     leaving the venv as found so the shared-host example sweep is not
     polluted.
 
-    The environment is the SSH user's own virtualenv, so no request needs
-    elevation; managing a system interpreter's site-packages instead would
-    flag them ``sudo=True``.
+    The environment is the SSH user's own virtualenv on every family, so no
+    request needs elevation; managing a system interpreter's site-packages
+    instead would flag them ``sudo=True`` (``doas=True`` on Alpine).
     """
     yield op(
         pip.packages,
         name="Install six",
         packages=PACKAGES,
         pip=PIP_EXECUTABLE,
-        when=is_ubuntu,
     )
     yield op(
         pip.packages,
         name="Re-run install (no-op)",
         packages=PACKAGES,
         pip=PIP_EXECUTABLE,
-        when=is_ubuntu,
     )
     yield op(
         pip.packages,
@@ -193,7 +181,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         packages=PACKAGES,
         forcereinstall=True,
         pip=PIP_EXECUTABLE,
-        when=is_ubuntu,
     )
     yield op(
         pip.packages,
@@ -201,7 +188,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         packages=PACKAGES,
         present=False,
         pip=PIP_EXECUTABLE,
-        when=is_ubuntu,
     )
     yield op(
         pip.packages,
@@ -209,7 +195,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         packages=PACKAGES,
         present=False,
         pip=PIP_EXECUTABLE,
-        when=is_ubuntu,
     )
 
 
@@ -220,18 +205,17 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Provision the example venv on the Ubuntu hosts before anything
-        # below reads or mutates pip state, so the example runs even on a
-        # host where the venv was never created (see provision_pip.py).
+        # Provision the example venv on every host of the three families before
+        # anything below reads or mutates pip state, so the example runs even on
+        # a host where the venv was never created (see provision_pip.py).
         print("\n== Provisioning the pip venv (provision_pip.py) ==")
         await provision_pip_venv(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (the
         # pip freeze read is read-only) so the plan reflects each host's real
-        # pre-deployment state; no command that mutates a host is sent. A
-        # request the ``when`` guard rejects is planned as
-        # [skipped: when guard is_ubuntu] without materializing it, so its
-        # fact is not read on that host either.
+        # pre-deployment state; no command that mutates a host is sent. Nothing
+        # is guarded here, so every host of the inventory gets a plan line for
+        # every request.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))

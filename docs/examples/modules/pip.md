@@ -36,14 +36,16 @@ replacement — which also keeps the whole example unprivileged, since a
 system interpreter's site-packages would need `sudo=True` and, on modern
 Ubuntu, a `--break-system-packages` extra argument (PEP 668 marks the
 system interpreter externally managed). `provision_pip.py` installs the
-`python3-venv` wheel package with `apt.packages` and creates the fresh
-(`--clear`-ed) venv through a `Shell` action before the deploy runs,
-because the fact read on a missing interpreter would otherwise raise
-`CommandNotFoundError` at plan time. Like the other examples the script
-reads the shared project-root `inventory.json` (validated up front with
-`validate_inventory`) and every request carries `when=is_ubuntu` — on a
-non-Ubuntu host neither the `pip` commands nor the fact behind them run,
-and plan and log render `[skipped: when guard is_ubuntu]`.
+family's own wheel package (`python3-venv` through `apt.packages`, the
+Enterprise Linux `python3-pip-wheel` RPM through `dnf.packages`, and the
+`python3` apk itself through `apk.packages` with `doas`, since Alpine folds the
+wheel into the interpreter) and creates the fresh (`--clear`-ed) venv through a
+`Shell` action before the deploy runs, because the fact read on a missing
+interpreter would otherwise raise `CommandNotFoundError` at plan time. The
+script reads the shared project-root `inventory.json` (validated up front with
+`validate_inventory`) and no request carries a `when` guard — on the Alpine,
+both RedHat and the Ubuntu host the five requests run, and plan and log show a
+line per host rather than `[skipped: when guard ...]`.
 
 ::: pip_packages
     options:
@@ -67,13 +69,16 @@ is given, the requested interpreter is resolved through the
 the baseline's silent no-op (upstream bug #2028) — and a micro/patch bump
 of the base interpreter never recreates. `site_packages` and
 `always_copy` render the command's flags. The tree lives in the SSH user's
-own `/tmp` path, so every request is unprivileged (a root-owned parent
-would be the case for flagging `sudo=True`). The stdlib `ensurepip`
-bootstrap needs Ubuntu's separate `python3-venv` deb, so the script first
-awaits the sibling `provision_pip.py`'s idempotent apt prerequisite deploy
-before the reconciliation reads any facts. Like every pip example the
-script validates the shared project-root `inventory.json` up front and
-every request carries `when=is_ubuntu`.
+own `/tmp` path on every family, so every request is unprivileged (a root-owned
+parent would be the case for flagging `sudo=True`, or `doas=True` on the
+sudo-less Alpine host). The stdlib `ensurepip` bootstrap needs the family's own
+wheel package — Ubuntu's separate `python3-venv` deb, Enterprise Linux's
+`python3-pip-wheel` RPM, and on Alpine nothing beyond the `python3` apk that
+bundles the wheel — so the script first awaits the sibling
+`provision_pip.py`'s idempotent per-family prerequisite deploys, one `run` per
+family group, before the reconciliation reads any facts. Like every pip example
+the script validates the shared project-root `inventory.json` up front and no
+request carries a `when` guard.
 
 ::: pip_venv
     options:
@@ -89,12 +94,17 @@ only the command shape differs (the tool takes the interpreter as `-p`
 where the stdlib branch names it before `-m venv`, and `always_copy`
 renders `--always-copy` here rather than `--copies`), so the probe, the
 mismatch-recreate policy and the reasons are exactly as in the section
-above. The prerequisite here is the tool itself: Ubuntu ships `virtualenv`
-in the `python3-virtualenv` deb, so the script drives its own idempotent,
-`sudo`-flagged `apt.packages` install of that package before deploying —
-and a host still without the binary fails the create with a bare
-`CommandNotFoundError` at apply. As in the sibling example the tree is
-unprivileged and the whole deploy carries `when=is_ubuntu`.
+above. The prerequisite here is the tool itself, and each family ships it
+under its own name: the `python3-virtualenv` deb on Ubuntu, the EPEL
+`python3-virtualenv` RPM on Enterprise Linux (whose `python3-wheel-wheel`
+dependency lives in the configured-but-disabled `crb` repo, so the request
+enables that repo additively), and the `py3-virtualenv` apk on Alpine. So the
+script drives its own idempotent prerequisite deploy first — one `*.packages`
+request per host, with the manager, package and escalator (`sudo` on
+Ubuntu/RedHat, `doas` on Alpine) picked from the host's static `family` inside
+the deploy body — and a host still without the binary fails the create with a
+bare `CommandNotFoundError` at apply. As in the sibling example the tree is
+unprivileged, and no request in either deploy carries a `when` guard.
 
 ::: pip_virtualenv
     options:
