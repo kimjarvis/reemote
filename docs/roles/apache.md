@@ -195,7 +195,8 @@ standalone program with its own `main()`, no shared runner. It loads and validat
 (the defaults overlaid with the entry's `apache` role mapping, then the call-site
 `overrides`), builds the deploy from the `apache` factory and drives it with
 `run_waves` — a `dry=True` one-wave preview, then the real apply — printing the
-wave tree each time:
+wave tree each time, and finishes with a restore pass that hands the RedHat hosts
+their port `80` back:
 
 ```python
 from reemote import resolve_vars, run_waves, validate_inventory
@@ -205,6 +206,7 @@ APACHE_OVERRIDES = {
     "listen_port": 8080,
     "vhosts": ({"servername": "example.com", "documentroot": "/var/www/vhosts/example_com"},),
 }
+RESTORE_OVERRIDES = {"listen_port": 80, "vhosts": ()}
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
@@ -215,6 +217,13 @@ async def main() -> None:
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)             # the real apply
     print(report.tree())
+
+    # The teardown: the same role, the default port, the RedHat entries only.
+    redhat = [entry for entry in inventory if entry.get("family") == "RedHat"]
+    if redhat:
+        restore = apache(resolve_vars(ApacheVars, "apache", redhat, overrides=RESTORE_OVERRIDES))
+        report, _hosts = await run_waves(redhat, restore)
+        print(report.tree())
 ```
 
 From the repository root:
@@ -237,24 +246,39 @@ inventory declare the `"RedHat"` family: since the httpd extension a live run
 **installs and configures `httpd` on them**, where the Ubuntu-only role used to
 skip them.
 
+The third pass is the teardown of that detour. `RESTORE_OVERRIDES` resolves the
+same role with its two default values — `listen_port: 80` and no vhosts — over an
+inventory view filtered on `entry.get("family") == "RedHat"`, so `httpd.conf`
+goes back to `Listen 80`, the rendered `conf.d/vhosts.conf` keeps only its
+global settings line, and the handler restart picks the config up. The port is
+what other examples need: `examples/modules/server/server_op_wait.py` polls
+`Port(80)`, `server_wait_host.py` polls `TcpEndpoint(<address>, 80)` and
+`server_wait_url.py` polls `http://localhost/`, and a host parked on `8080` makes
+all three time out. The Ubuntu entry is left on `8080` on purpose — see the
+shared-host note below.
+
 `main()` prints the wave tree and maps the role's failure modes (bad inventory,
 `ValueError` from a rejected variable, a failed probe or an unsupported version,
 `CommandError`, `HostConnectionError`, `PrivilegeError`, `OSError`, `TypeError`) to
 a one-line stderr message and exit 1.
 
-**Run the program twice.** The second run must report no change and queue no
-handler: the packages are installed, the cache stamp is fresh (Ubuntu),
+**Convergence is measured per pass, not per program run.** Re-apply the demo
+deploy against a host already parked on `8080` and it reports no change and
+queues no handler: the packages are installed, the cache stamp is fresh (Ubuntu),
 `ports.conf`/`httpd.conf` matches, every symlink and mod stub is where it
 belongs, the rendered vhosts file is byte-identical, the unit is running and
 enabled. That is the migration's idempotence claim, and the offline suite asserts
-it on both families.
+it on both families. Running the whole program twice does report the port moving
+on each run — that is the restore pass doing its job.
 
 > **Shared demo host.** The `ubuntu` demo host also runs the nginx example. This
 > example's `overrides` move Apache to port `8080`, so it no longer collides with
-> nginx's `80`/`443`; an inventory that restores the role's default
-> `listen_port: 80` in the `apache` mapping recreates the conflict, because this
-> role leaves `apache2` enabled and active. See [the nginx page](nginx.md) for
-> the stop/disable command to run afterwards.
+> nginx's `80`/`443`, and the restore pass deliberately skips that entry: an
+> inventory that restores the role's default `listen_port: 80` in the `apache`
+> mapping recreates the conflict, because this role leaves `apache2` enabled and
+> active. See [the nginx page](nginx.md) for the stop/disable command to run
+> afterwards. The RedHat hosts, which run no competing server, *are* handed back
+> on port `80` by that final pass.
 
 ### 5.1 Composing this role
 

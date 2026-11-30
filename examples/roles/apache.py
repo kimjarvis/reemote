@@ -50,6 +50,29 @@ so these overrides decide the listen port and the vhosts: Apache listens on
 ``8080``
 and serves one ``example.com`` vhost out of ``/var/www/vhosts/example_com``.
 
+Moving the port, then putting it back
+-------------------------------------
+
+That ``8080`` is a deliberate detour, and ``RESTORE_OVERRIDES`` undoes it. The
+program ends with a third pass over the ``"RedHat"`` entries only, resolving the
+same role with the model's own defaults for the two keys the demo moved
+(``listen_port`` back to ``80``, ``vhosts`` empty). The role converges its own
+change exactly as it converges any other: the ``Listen`` line in
+``conf/httpd.conf`` is rewritten, the rendered ``vhosts.conf`` loses its
+``VirtualHost`` block, and the restart handler picks the config up -- so the
+machine is left serving ``80`` again.
+
+Why bother: ``examples/modules/server/`` waits on precisely that port.
+``server_op_wait.py`` polls ``Port(80)``, ``server_wait_host.py`` polls
+``TcpEndpoint(<address>, 80)`` and ``server_wait_url.py`` polls
+``http://localhost/``, and a host parked on ``8080`` makes all three run out of
+timeout. The Ubuntu entry is deliberately *not* restored -- apache2 and nginx
+share that machine, and the detour to ``8080`` is what keeps the two servers
+apart -- so it stays enabled on its alternate port. What the run does leave
+converged is the rest of the role's state (the packages, the two ``LoadModule``
+stubs and a ``vhosts.conf`` carrying nothing but its global settings line),
+which is the point of a role example; only the port was a demonstration.
+
 Installing and running
 ----------------------
 
@@ -62,16 +85,20 @@ Run it with::
 
     uv run python examples/roles/apache.py
 
-``main`` drives the deploy twice, exactly like an operation example: a
-``dry=True`` preview first, then the real apply. The dry pass is one wave deep --
+``main`` drives the demo deploy twice, exactly like an operation example -- a
+``dry=True`` preview first, then the real apply -- and finishes with the restore
+pass above, which needs no preview of its own. The dry pass is one wave deep --
 ``run_waves`` plans the install requests, parks on the ``apache -v``
 version-probe barrier and stops (``barrier: apache -v -> unknown until run``),
-gathering facts over SSH but applying nothing. A converged rerun is the honest
-preview: run the whole program a second time and it reports no change and queues
-no restart, because the packages are installed, the cache stamp is fresh,
-``ports.conf`` (``httpd.conf`` on RedHat) matches, every mod stub and symlink is
-in place, the rendered vhosts file is byte-identical and the unit is running and
-enabled.
+gathering facts over SSH but applying nothing. Convergence is what each apply is
+measured against: re-run the demo apply against a host already parked on
+``8080`` and it reports no change and queues no restart, because the packages
+are installed, the cache stamp is fresh, ``ports.conf`` (``httpd.conf`` on
+RedHat) matches, every mod stub and symlink is in place, the rendered vhosts
+file is byte-identical and the unit is running and enabled -- the offline suite
+pins that rerun for both families. Two live runs of the *whole* program do each
+report the port moving, and that is the restore pass working rather than a
+convergence failure.
 
 The role targets both the ``"Ubuntu"`` and the ``"RedHat"`` families: an Ubuntu
 host gets the apt ``apache2`` branch, a RedHat host the dnf ``httpd`` branch
@@ -82,7 +109,8 @@ such a host returns before its first ``yield`` and appears in no wave. **The
 shipped ``inventory.json`` is live-demo data:** its ``web1``/``web2`` entries
 declare the ``"RedHat"`` family, so running this program against it installs
 and configures ``httpd`` on those machines -- they were inert while the role
-was Ubuntu-only.
+was Ubuntu-only. The restore pass then hands their listen port back, so both
+end the run serving ``80`` as they were found.
 """
 
 import asyncio
@@ -113,6 +141,16 @@ APACHE_OVERRIDES = {
         {"servername": "example.com", "documentroot": "/var/www/vhosts/example_com"},
     ),
 }
+
+# The restore pass's overrides: the two keys the demo pass moved, set back to
+# what :class:`~reemote.roles.apache.ApacheVars` defaults them to. Overriding
+# them explicitly (rather than passing no overrides at all) keeps the teardown
+# independent of any ``roles.apache`` mapping the inventory happens to carry --
+# the shipped one carries none, so both routes agree. ``listen_port`` restores
+# the ``Listen 80`` line, and the empty ``vhosts`` re-renders ``vhosts.conf``
+# with its global settings line and no ``VirtualHost`` block, so nothing
+# shadows the distro's own ``/var/www/html`` site on port 80.
+RESTORE_OVERRIDES = {"listen_port": 80, "vhosts": ()}
 
 
 async def main() -> None:
@@ -146,6 +184,25 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+
+        # Restore pass: hand the listen port back. A second view of the same
+        # inventory -- the family key of each entry is inventory data, so
+        # filtering on it selects the machines to restore without a fact read.
+        # Those two RedHat hosts are the ones the server-module wait examples
+        # probe on port 80, and the role converges its own detour: the same
+        # ``apache`` factory, the same ``run_waves`` driver, ``RESTORE_OVERRIDES``
+        # in place of the demo's. The port change notifies, so this is the pass
+        # whose handler wave restarts httpd into the restored config; the Ubuntu
+        # entry keeps 8080, where apache2 and nginx do not collide.
+        redhat = [entry for entry in inventory if entry.get("family") == "RedHat"]
+        if redhat:
+            restore_vars = resolve_vars(
+                ApacheVars, "apache", redhat, overrides=RESTORE_OVERRIDES
+            )
+            restore_deploy = apache(restore_vars)
+            report, _hosts = await run_waves(redhat, restore_deploy)
+            print("\n== Wave tree (restore pass: RedHat hosts back on port 80) ==")
+            print(report.tree())
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

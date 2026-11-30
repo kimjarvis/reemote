@@ -496,7 +496,7 @@ def deploy(host):
     return ApacheOutputs(version=version)
 ```
 
-The runnable program around it is [`examples/roles/apache.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/apache.py): it loads and validates `inventory.json`, resolves the role's variables (the defaults overlaid with the entry's `apache` role mapping, then the call-site `overrides`), builds the deploy from the `apache` factory and drives it with `run_waves` — a `dry=True` one-wave preview, then the real apply:
+The runnable program around it is [`examples/roles/apache.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/apache.py): it loads and validates `inventory.json`, resolves the role's variables (the defaults overlaid with the entry's `apache` role mapping, then the call-site `overrides`), builds the deploy from the `apache` factory and drives it with `run_waves` — a `dry=True` one-wave preview, then the real apply — and finishes with a second `resolve_vars` whose overrides are the role's own defaults, so the hosts it moved off port 80 are handed back:
 
 ```python
 from reemote import resolve_vars, run_waves, validate_inventory
@@ -506,6 +506,7 @@ APACHE_OVERRIDES = {
     "listen_port": 8080,
     "vhosts": ({"servername": "example.com", "documentroot": "/var/www/vhosts/example_com"},),
 }
+RESTORE_OVERRIDES = {"listen_port": 80, "vhosts": ()}
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
@@ -515,6 +516,11 @@ async def main() -> None:
     report, _hosts = await run_waves(inventory, deploy, dry=True)   # one-wave preview
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)             # the real apply
+    print(report.tree())
+    # The teardown, on the hosts whose port other examples wait for.
+    redhat = [entry for entry in inventory if entry.get("family") == "RedHat"]
+    restore = apache(resolve_vars(ApacheVars, "apache", redhat, overrides=RESTORE_OVERRIDES))
+    report, _hosts = await run_waves(redhat, restore)
     print(report.tree())
 ```
 
