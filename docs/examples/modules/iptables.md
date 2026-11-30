@@ -124,8 +124,11 @@ extends it with first-class matchers — `ctstate` (conntrack),
 `destination_ports`/`source_ports` (multiport), `limit`/`limit_burst`,
 `match_set` (ipset), `log_level` and `comment` — each folded into the same
 order-independent comparison, so no raw `extras` string is needed and
-idempotence works unchanged. The script accepts established/related SSH
-traffic with a `comment` marker (the reliable idempotency/auditing flag)
+idempotence works unchanged. The states inside `ctstate` are compared as a
+set too, because conntrack reprints them in its own order
+(`ESTABLISHED,RELATED` reads back as `RELATED,ESTABLISHED`) while the
+rendered command keeps the caller's. The script accepts established/related
+SSH traffic with a `comment` marker (the reliable idempotency/auditing flag)
 twice — the second a guaranteed no-op in apply. Tuple arguments keep every
 request hashable. Adding an ACCEPT rule only widens what is allowed, so the
 script is safe to run live. Every request is `sudo`-elevated and carries
