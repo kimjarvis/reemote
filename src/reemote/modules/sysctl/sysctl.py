@@ -21,7 +21,8 @@
 # (``systemd.dropin`` / ``dnf.repo``): an unprivileged scp spools the content
 # to a fixed ``/tmp`` path, then an elevated ``sh -c`` installs it ``0644``
 # and removes the spool. A scoped ``sysctl -p <file>`` reload follows a
-# changed write when ``reload`` is set. These operations are reemote
+# changed write, or repairs runtime drift when the managed file is already
+# current and ``reload`` is set. These operations are reemote
 # originals superseding the example-only ``server_op_sysctl.py`` recipe
 # (which stays as the ``server.sysctl`` demonstration).
 #
@@ -52,27 +53,30 @@ def _try_int(value: str | int) -> int | str:
         return value
 
 
-def _normalize_value(value: str | int | list[str | int]) -> tuple[str, Any]:
-    """The ``server.sysctl`` value normalization.
+_RUNTIME_SIMPLE_VALUE_RE = re.compile(r"^[a-zA-Z0-9_\-\.\s]+$")
 
-    Returns ``(string_value, normalized)``: ``string_value`` is the shell
-    spelling (a list joins its items with single spaces), ``normalized`` is
-    the comparison shape for the ``Sysctl`` fact -- each item ``try_int``-ed,
-    a single-item list collapsing to a scalar, a whitespace-separated string
-    splitting into a list, anything else a lone ``try_int``.
+
+def _parse_runtime_value(value: str) -> Any:
+    """Parse one runtime value using the ``Sysctl`` fact's comparison rules."""
+    value = value.strip()
+    if _RUNTIME_SIMPLE_VALUE_RE.match(value):
+        tokens = [_try_int(token) for token in value.split()]
+        return tokens[0] if len(tokens) == 1 else tokens
+    return value
+
+
+def _normalize_value(value: str | int | list[str | int]) -> tuple[str, Any]:
+    """Return the shell spelling and fact-shaped runtime value.
+
+    ``string_value`` is the shell spelling (a list joins its items with single
+    spaces); ``normalized`` uses the same stripping and parsing rules as the
+    ``Sysctl`` fact, so punctuated values stay strings and simple values become
+    ints or lists.
     """
     string_value = (
         " ".join(f"{v}" for v in value) if isinstance(value, list) else str(value)
     )
-    if isinstance(value, list):
-        normalized: Any = [_try_int(v) for v in value]
-        if len(normalized) == 1:
-            normalized = normalized[0]
-    elif isinstance(value, str) and len(value.split()) > 1:
-        normalized = [_try_int(v) for v in value.split()]
-    else:
-        normalized = _try_int(value)
-    return string_value, normalized
+    return string_value, _parse_runtime_value(string_value)
 
 
 def _parse_conf(text: str) -> dict[str, str]:
@@ -184,7 +188,7 @@ class Sysctl:
 
     #: Values matching this pattern are whitespace-split and int-converted;
     #: anything else stays a raw string.
-    _SIMPLE_VALUE_RE = re.compile(r"^[a-zA-Z0-9_\-\.\s]+$")
+    _SIMPLE_VALUE_RE = _RUNTIME_SIMPLE_VALUE_RE
 
     @classmethod
     def command(cls, keys: list[str] | None = None) -> str:
@@ -219,12 +223,7 @@ class Sysctl:
             if not (key and value):
                 continue
             key = key.strip()
-            value = value.strip()
-            if cls._SIMPLE_VALUE_RE.match(value):
-                tokens = [_try_int(token) for token in value.split()]
-                sysctls[key] = tokens[0] if len(tokens) == 1 else tokens
-            else:
-                sysctls[key] = value
+            sysctls[key] = _parse_runtime_value(value)
         return sysctls
 
     @classmethod
@@ -543,8 +542,9 @@ class SysctlFileRemoveCommand(Command):
 class SysctlReloadCommand(Command):
     """``sysctl -p <path>``: re-apply one config file to the running kernel.
 
-    The apply step both operations yield after a changed write when
-    ``reload`` is set. Scoped to the managed file rather than
+    The apply step both operations yield after a changed write, or when an
+    unchanged file's assignments differ from the running kernel and ``reload``
+    is set. Scoped to the managed file rather than
     ``sysctl --system`` (the developer-chosen deviation from the proposal):
     reloading every drop-in on the host would re-apply unrelated
     configuration too. Needs root: flag the request ``sudo=True``. The path
@@ -586,10 +586,12 @@ async def setting(
             a ``/etc/sysctl.d/*.conf`` drop-in keeps the legacy file
             untouched. Defaults to "/etc/sysctl.conf".
         sysctl_set (bool, optional): Whether to apply the value to the
-            running kernel (``sysctl -w``) when it differs. ``False``
-            manages only the file. Defaults to True.
+            running kernel (``sysctl -w``) when it differs. ``False`` skips
+            the direct runtime apply; ``reload`` can still apply the file.
+            Defaults to True.
         reload (bool, optional): Run ``sysctl -p <sysctl_file>`` after a
-            changed file write. Defaults to True.
+            changed file write, or to repair runtime drift when the file is
+            already current. Defaults to True.
         ignore_errors (bool, optional): Append ``|| true`` to the runtime
             command so an unknown or read-only key does not abort the run.
             Defaults to False.
@@ -676,21 +678,26 @@ async def setting(
     # The write yields a ``SysctlFileUploadCommand`` transfer spooling the
     # text to ``/tmp`` over scp, then a ``SysctlFileInstallCommand`` running
     # the elevated install (the ``systemd.dropin`` pattern), then a scoped
-    # ``SysctlReloadCommand``. Reload re-applies the file's *remaining*
-    # lines -- a removed key keeps its runtime value until reboot. Writing
-    # and applying need root: flag the request ``sudo=True`` (the transfer
-    # stays unprivileged regardless).
+    # ``SysctlReloadCommand``. An unchanged file is reloaded when runtime
+    # drift remains after the optional direct ``sysctl -w`` half. Reload
+    # re-applies the file's *remaining* lines -- a removed key keeps its
+    # runtime value until reboot. Writing and applying need root: flag the
+    # request ``sudo=True`` (the transfer stays unprivileged regardless).
     string_value, normalized = _normalize_value(value)
     reasons: list[str] = []
+    runtime_drift = False
 
-    if present and sysctl_set:
+    if present and (sysctl_set or (persist and reload)):
         live = await ctx.facts.get(Sysctl)
-        if live.get(key) != normalized:
+        runtime_drift = live.get(key) != normalized
+        if runtime_drift:
             ctx.changed = True
-            reasons.append(f"{key} not set to {string_value} at runtime, will apply")
-            yield SysctlSetCommand(
-                key=key, value=string_value, ignore_errors=ignore_errors
-            )
+            action = "apply" if sysctl_set else "reload"
+            reasons.append(f"{key} not set to {string_value} at runtime, will {action}")
+            if sysctl_set:
+                yield SysctlSetCommand(
+                    key=key, value=string_value, ignore_errors=ignore_errors
+                )
         else:
             reasons.append(f"{key} already set to {string_value} at runtime")
     elif present:
@@ -712,6 +719,12 @@ async def setting(
             yield SysctlFileInstallCommand(spool=spool, dest=sysctl_file)
             if reload:
                 yield SysctlReloadCommand(path=sysctl_file)
+        elif reload and runtime_drift and not sysctl_set:
+            ctx.changed = True
+            reasons.append(
+                f"{sysctl_file} already up to date, but {key} differs at runtime, will reload"
+            )
+            yield SysctlReloadCommand(path=sysctl_file)
         else:
             reasons.append(f"{sysctl_file} already up to date for {key}")
     else:
@@ -734,21 +747,23 @@ async def conf(
         ctx (OpContext): Execution context for the operation.
         settings (tuple[tuple[str, str | int], ...]): The ``(key, value)``
             pairs to write, one ``key = value`` line each, in the given
-            order. A tuple, not a dict: ``op()`` rejects unhashable
-            arguments.
+            order. If a key repeats, the last assignment wins when reconciling
+            runtime state, matching sysctl's file processing. A tuple, not a
+            dict: ``op()`` rejects unhashable arguments.
         sysctl_file (str): The config file to manage. Defaults to
             "/etc/sysctl.d/99-reemote.conf".
         present (bool, optional): Whether the file should exist. ``False``
             removes it (runtime values are left alone). Defaults to True.
         reload (bool, optional): Run ``sysctl -p <sysctl_file>`` after a
-            changed write so the settings apply immediately. Defaults to
-            True.
+            changed write, or to repair runtime drift when the file is
+            already current. Defaults to True.
         **kwargs: Additional keyword arguments.
 
     Yields:
         Command: The spool transfer + elevated install (+ reload) when the
-            content differs, or a removal when ``present=False`` and the
-            file exists.
+            content differs, a reload when runtime values differ from an
+            unchanged file, or a removal when ``present=False`` and the file
+            exists.
 
     **Raises:**
 
@@ -794,14 +809,16 @@ async def conf(
         Examples can be found in ``examples/modules/sysctl/sysctl_conf.py``.
     """
 
-    # A reemote original. Persistence-only bulk management: the file's
-    # entire content is the rendered settings (the ``systemd.dropin``
-    # whole-file model, not ``setting``'s keyed edit), made idempotent by
-    # the ``SysctlFile`` comparison; the runtime effect comes from the
-    # scoped ``sysctl -p`` reload rather than per-key ``sysctl -w`` steps.
-    # The default target is a ``/etc/sysctl.d`` drop-in so the legacy
-    # ``/etc/sysctl.conf`` stays untouched. Values render through ``str``
-    # verbatim (a multi-word string is written as-is; use ``setting`` for
+    # A reemote original. File-oriented bulk management: the file's entire
+    # content is the rendered settings (the ``systemd.dropin`` whole-file
+    # model, not ``setting``'s keyed edit), made idempotent by the
+    # ``SysctlFile`` comparison; the runtime effect comes from the scoped
+    # ``sysctl -p`` reload rather than per-key ``sysctl -w`` steps. An
+    # unchanged file is reloaded when any managed runtime value differs, so
+    # a reboot or another writer cannot leave persistent and kernel state
+    # silently divergent. The default target is a ``/etc/sysctl.d`` drop-in
+    # so the legacy ``/etc/sysctl.conf`` stays untouched. Values render through
+    # ``str`` verbatim (a multi-word string is written as-is; use ``setting`` for
     # the list normalization). An empty ``settings`` tuple writes an
     # empty file. ``present=False`` yields ``SysctlFileRemoveCommand`` only
     # when the file exists. Writing/removing/applying need root: flag the
@@ -819,6 +836,22 @@ async def conf(
 
     content = "".join(f"{key} = {value}\n" for key, value in settings)
     if content == current:
+        if reload and settings:
+            live = await ctx.facts.get(Sysctl)
+            desired_runtime = {
+                key: _normalize_value(value)[1] for key, value in settings
+            }
+            if any(
+                live.get(key) != normalized
+                for key, normalized in desired_runtime.items()
+            ):
+                ctx.changed = True
+                ctx.reason = (
+                    f"sysctl config {sysctl_file} already up to date, "
+                    "but runtime values differ, will reload"
+                )
+                yield SysctlReloadCommand(path=sysctl_file)
+                return
         ctx.reason = f"sysctl config already up to date ({sysctl_file})"
         return
 
