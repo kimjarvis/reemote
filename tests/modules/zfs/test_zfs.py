@@ -1179,4 +1179,3 @@ def test_properties_tuple_is_hashable_through_op():
             dataset_name="tank/home",
             properties={"compression": "lz4"},
         )
-

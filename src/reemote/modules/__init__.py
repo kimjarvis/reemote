@@ -91,6 +91,10 @@ facts (with their ``NpmPackageInfo``/``NpmOutdatedInfo`` entry types) beside
 the ``packages`` operation and the ``NpmInstallCommand``/
 ``NpmUpdateCommand``/``NpmRemoveCommand``/``NpmPackageJsonCommand``/
 ``NpmCiCommand`` descriptors it yields,
+``modules/nftables/nftables.py`` holds the ``NftablesRuleset``,
+``NftablesTables``, ``NftablesChains``, ``NftablesSets`` and ``NftablesRules``
+JSON facts beside the ``table``, ``chain``, ``set``, ``set_elements``, ``rule``
+and ``ruleset`` operations and their typed command descriptors,
 ``modules/openrc/openrc.py`` holds the ``OpenrcEnabled``,
 ``OpenrcRunlevels``, ``OpenrcServices``, ``OpenrcStatus`` and
 ``OpenrcVersion`` facts beside the ``service``, ``runlevel`` and
@@ -103,6 +107,9 @@ yield,
 ``PipRemoveCommand``/
 ``PipRequirementsCommand``/``PipVenvCreateCommand``/``PipVenvRemoveCommand``
 descriptors they yield,
+``modules/pnpm/pnpm.py`` holds the ``PnpmPackages`` fact (with its
+``PnpmPackageInfo`` entry type), ``PnpmOutdated`` (with ``PnpmOutdatedInfo``),
+``PnpmModulesUpToDate`` and ``PnpmVersion``,
 ``modules/postgresql/postgresql.py`` holds the ``PostgresqlConnections``,
 ``PostgresqlDatabases``, ``PostgresqlExtensions``, ``PostgresqlIndexes``,
 ``PostgresqlPrivileges``, ``PostgresqlPublications``,
@@ -168,10 +175,10 @@ and
 ``modules/server/server.py`` holds the ``wait_service`` operation (which
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
-``from reemote.modules import apk, apt, cargo, crontab, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, npm, openrc, pip, postgresql, rustup, selinux, snap, sysctl, systemd, ufw, uv, wireguard, zabbix, zfs, server``
+``from reemote.modules import apk, apt, cargo, crontab, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, nftables, npm, openrc, pip, pnpm, postgresql, rustup, selinux, snap, sysctl, systemd, ufw, uv, wireguard, zabbix, zfs, server``
 and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
-``iptables.IptablesChains`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
+``iptables.IptablesChains`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``nftables.NftablesRuleset`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``pnpm.PnpmOutdated`` / ``pnpm.update`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
 ``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.AvailablePythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``wireguard.WireguardInterfaces`` / ``wireguard.configure_interface`` / ``zfs.ZfsPools`` / ``zfs.dataset`` / ``zabbix.host`` / ``server.wait_service``.
 """
 
@@ -192,9 +199,11 @@ from . import (
     iptables,
     lxd,
     mysql,
+    nftables,
     npm,
     openrc,
     pip,
+    pnpm,
     postgresql,
     rustup,
     selinux,
@@ -226,9 +235,11 @@ __all__ = [
     "iptables",
     "lxd",
     "mysql",
+    "nftables",
     "npm",
     "openrc",
     "pip",
+    "pnpm",
     "postgresql",
     "rustup",
     "selinux",
