@@ -6,9 +6,9 @@ Runnable showcase scripts living in `examples/` — *usage* demonstrations
 through the public API only, never part of the library. The tree is split in
 three: `examples/modules/<namespace>/` holds one script per fact or operation
 of a library module (currently `apk`, `apt`, `cargo`, `dnf`, `files`, `firewalld`,
-`flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `iptables`, `nftables`, `lxd`, `mysql`, `npm`,
+`flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `iptables`, `lxd`, `mysql`, `nftables`, `npm`,
 `openrc`, `pip`, `pnpm`, `postgresql`, `rustup`, `selinux`,
-`server`, `snap`, `sysctl`, `systemd`, `ufw`, `uv` and `zabbix`), plus the cross-module `dnf_put_get`
+`server`, `snap`, `sysctl`, `systemd`, `ufw`, `uv`, `zabbix` and `zfs`), plus the cross-module `dnf_put_get`
 health-check scenario under `files/`,
 `examples/actions/` holds [action](actions.md) demonstrations (bespoke shell,
 staged scripts, connection waits), and
@@ -54,6 +54,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | `examples/modules/ufw/` | [Module examples: ufw](examples/modules/ufw.md) |
 | `examples/modules/uv/` | [Module examples: uv](examples/modules/uv.md) |
 | `examples/modules/zabbix/` | [Module examples: zabbix](examples/modules/zabbix.md) |
+| `examples/modules/zfs/` | [Module examples: zfs](examples/modules/zfs.md) |
 | `examples/actions/` | [Action examples](examples/actions.md) |
 | `examples/demonstrations/privilege/` | [Privilege demonstrations](examples/demonstrations/privilege.md) |
 | `examples/demonstrations/composition/` | [Composing deploys](examples/demonstrations/composition.md) |
@@ -142,7 +143,12 @@ sub-directory. Pick a page from the navigation, or start from this table:
     permitting only that escalator; the module deliberately
     drops pyinfra's `requires_command` gating, so a host without uv exits 127
     and raises `CommandNotFoundError` rather than answering an empty listing),
-    and the `server` examples on the
+    the `zfs` examples carry no family guard at all (their inventory must point
+    only at hosts where ZFS is installed, its kernel module is loaded and a pool
+    already exists; the examples do not provision any of these, and a missing
+    `zfs`/`zpool` raises `CommandNotFoundError`. The operation examples apply for
+    real after the dry plan and mutate datasets, snapshots or volumes, so review
+    the plan before running them), and the `server` examples on the
     [server page](examples/modules/server.md) carry no family guard at all
     (their shared `provision_server.py` installs whatever each script reads or
     manages — the family's own owner of `lsb_release`, its French locale data

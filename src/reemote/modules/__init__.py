@@ -155,6 +155,10 @@ pyinfra's scattered ``UvVersion``/``UvToolDir``/``UvPythonDir``/``UvTools``
 and installed-Pythons family, beside the six pyinfra operations
 (``packages``, ``pythons``, ``tools``, ``tools_upgrade_all``,
 ``tools_update_shell`` and ``venv``) and their ``Uv*Command`` descriptors,
+``modules/zfs/zfs.py`` holds the ``ZfsPools``, ``ZfsDatasets``,
+``ZfsFilesystems``, ``ZfsSnapshots`` and ``ZfsVolumes`` facts beside the
+``dataset``, ``snapshot``, ``volume`` and ``filesystem`` operations and the
+``ZfsDatasetCommand``/``ZfsSnapshotCommand`` descriptors they yield,
 ``modules/snap/snap.py`` holds the ``SnapPackage`` fact (with its
 ``SnapPackageInfo`` entry type), the ``SnapPackages`` name list and the
 ``SnapOptions`` configuration fact beside the ``package`` and ``options``
@@ -166,11 +170,11 @@ and
 ``modules/server/server.py`` holds the ``wait_service`` operation (which
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
-``from reemote.modules import apk, apt, cargo, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, npm, openrc, pip, pnpm, postgresql, rustup, selinux, snap, sysctl, systemd, ufw, uv, zabbix, server``
+``from reemote.modules import apk, apt, cargo, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, nftables, npm, openrc, pip, pnpm, postgresql, rustup, selinux, snap, sysctl, systemd, ufw, uv, zabbix, zfs, server``
 and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
-``iptables.IptablesChains`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
-``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.AvailablePythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``zabbix.host`` / ``server.wait_service``.
+``iptables.IptablesChains`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``nftables.NftablesRuleset`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``pnpm.PnpmOutdated`` / ``pnpm.update`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
+``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.AvailablePythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``zfs.ZfsPools`` / ``zfs.dataset`` / ``zabbix.host`` / ``server.wait_service``.
 """
 
 from . import (
@@ -205,6 +209,7 @@ from . import (
     ufw,
     uv,
     zabbix,
+    zfs,
 )
 
 __all__ = [
@@ -239,4 +244,5 @@ __all__ = [
     "ufw",
     "uv",
     "zabbix",
+    "zfs",
 ]
