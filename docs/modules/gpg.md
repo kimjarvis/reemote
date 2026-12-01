@@ -101,7 +101,10 @@ silently search the working directory — and runs two `find` sweeps that
 read every `.gpg`/`.kbx` binary keyring (`--keyring <file>
 --no-default-keyring`) and every `.asc` armored keyring (passed directly
 to `gpg`), each behind a `KEYRING:` marker line, mirroring the baseline's
-`gpg.GpgKeyrings`. Each readable file becomes one `GpgKeyring` entry —
+`gpg.GpgKeyrings`. Binary keyring reads run under a temporary, private
+`GNUPGHOME`, removed immediately afterwards, so a host `common.conf` with
+`use-keyboxd` (as on Alpine) cannot make gpg ignore the explicit file. Each
+readable file becomes one `GpgKeyring` entry —
 `{path, format, keys}` where `format` is the extension lowercased
 (`gpg`, `kbx` or `asc`) and `keys` are `GpgKeyInfo` entries in listing
 order; entries keep marker order (binary keyrings first, then armored
@@ -239,8 +242,11 @@ With `dest` the import is scoped to that one file
 (`--no-default-keyring --keyring <dest>`): the parent directory is
 created, gpg merges the key in additively (keys already in the file
 stay), the file is chmod'ed `0644` and the spool removed — the additive
-multi-key import `gpg.key`'s whole-file install cannot do. With `keyid`
-the import is idempotent — the id is matched against `GpgKeys`
+multi-key import `gpg.key`'s whole-file install cannot do. The import runs
+with a private, mode-`0700` `GNUPGHOME` inside the spool directory: this keeps
+a host `common.conf` with `use-keyboxd` from making gpg ignore `--keyring`
+(on Alpine, for example), and the private home is removed with the spool.
+With `keyid` the import is idempotent — the id is matched against `GpgKeys`
 (or `GpgSecretKeys` with `secret=True`), or against `dest`'s own
 `GpgKeyrings` entry when `dest` is set, and an already-imported key is
 left alone; without `keyid` it always imports and always reports a
@@ -307,7 +313,8 @@ All six keychain operations act on the *executing user's* default
 `GNUPGHOME` (no `homedir`/user parameter in v1); flag the request
 `sudo=True` for root's keychain. The one exception is `gpg.import_key`
 with `dest`, which writes the named keyring file instead of any
-keychain. Transfers stay unprivileged regardless.
+keychain; its `GpgKeyrings` idempotence reads use the same temporary-home
+isolation as the import itself. Transfers stay unprivileged regardless.
 
 ## Example
 

@@ -39,8 +39,10 @@ absorption, the ``gen_key`` ``real_name`` meta-parameter collision
 regression, the SimulatedHost keychain mutators and end-to-end
 ``run``/``run_prepare``+``run_apply`` with dry-run and determinism guards.
 ``gpg.import_key`` additionally covers its ``dest`` keyring-file mode: the
-scoped descriptor rendering, path-scoped idempotence against ``GpgKeyrings``,
-the additive SimulatedHost seam and the ``secret``/empty-``dest`` validation.
+scoped descriptor rendering, the private ``GNUPGHOME`` that isolates explicit
+keyring imports from ``use-keyboxd``, path-scoped idempotence against
+``GpgKeyrings``, the additive SimulatedHost seam and the ``secret``/empty-``dest``
+validation.
 
 ``asyncio_mode = "auto"`` lets the async tests below run without decorators.
 """
@@ -140,8 +142,10 @@ def _keyrings_command(search_locations: str) -> str:
     return (
         f"find {search_locations}"
         " -type f \\( -name '*.gpg' -o -name '*.kbx' \\) 2>/dev/null"
-        " -exec sh -c 'echo \"KEYRING:$1\";"
-        " gpg --list-keys --with-colons --keyring \"$1\" --no-default-keyring 2>/dev/null || true' _ {} \\; ;"
+        " -exec sh -c 'home=$(mktemp -d) || exit;"
+        ' trap "rm -rf \"$home\"" 0; echo "KEYRING:$1";'
+        ' GNUPGHOME="$home" gpg --list-keys --with-colons --keyring "$1"'
+        " --no-default-keyring 2>/dev/null || true' _ {} \\; ;"
         f" find {search_locations}"
         " -type f -name '*.asc' 2>/dev/null"
         " -exec sh -c 'echo \"KEYRING:$1\"; gpg --with-colons \"$1\" 2>/dev/null || true' _ {} \\;"
@@ -775,6 +779,15 @@ def test_gpg_keyrings_command_accepts_tuples():
     assert GpgKeyrings.command(("/custom/keyring/path",)) == _keyrings_command(
         '"/custom/keyring/path"'
     )
+
+
+def test_gpg_keyrings_command_isolates_binary_keyring_reads():
+    """A temporary GNUPGHOME keeps host-level keyboxd from hiding binary files."""
+    command = GpgKeyrings.command("/custom/keyring/path")
+    assert 'home=$(mktemp -d) || exit; trap "rm -rf \"$home\"" 0;' in command
+    assert 'GNUPGHOME="$home" gpg --list-keys --with-colons --keyring "$1"' in command
+    assert command.count("mktemp -d") == 1
+    assert command.count("GNUPGHOME=") == 1
 
 
 @pytest.mark.parametrize("directories", [[], "", ["/ok", ""]])
@@ -2480,12 +2493,37 @@ def test_gpg_import_command_keyring_shell_and_elevation():
     assert shell.startswith("sh -c ")
     assert shlex.split(shell)[2] == (
         "mkdir -p /etc/apt/keyrings && "
-        f"gpg --batch --yes --no-default-keyring --keyring {KEYRING_DEST}"
-        f" --import {KEYRING_IMPORT_SPOOL} && chmod 0644 {KEYRING_DEST}"
-        f" && rm -rf {KEYRING_IMPORT_SPOOL_DIR}"
+        f"mkdir -p -m 700 {KEYRING_IMPORT_SPOOL_DIR}/gnupg && "
+        f"GNUPGHOME={KEYRING_IMPORT_SPOOL_DIR}/gnupg gpg --batch --yes "
+        f"--no-default-keyring --keyring {KEYRING_DEST} --import {KEYRING_IMPORT_SPOOL}"
+        f" && chmod 0644 {KEYRING_DEST} && rm -rf {KEYRING_IMPORT_SPOOL_DIR}"
     )
     assert command_shell(cmd, sudo=True).startswith("sudo sh -c ")
     assert command_shell(cmd, su=True) == f"su -c {shlex.quote(shell)}"
+
+
+def test_gpg_import_command_keyring_isolates_keyboxd_configuration():
+    """A private GNUPGHOME keeps host-level use-keyboxd from ignoring --keyring.
+
+    Alpine's system common.conf enables keyboxd, where gpg 2.4 ignores explicit
+    --keyring files. The empty private home neither inherits that configuration
+    nor enables keyboxd itself, and normal spool cleanup removes it afterwards.
+    """
+    cmd = GpgImportCommand(spool=KEYRING_IMPORT_SPOOL, keyring=KEYRING_DEST)
+    inner = shlex.split(cmd.shell())[2]
+    home = f"{KEYRING_IMPORT_SPOOL_DIR}/gnupg"
+    assert f"mkdir -p -m 700 {home}" in inner
+    assert f"GNUPGHOME={home} gpg --batch --yes --no-default-keyring" in inner
+    assert f"--keyring {KEYRING_DEST} --import {KEYRING_IMPORT_SPOOL}" in inner
+    assert f"rm -rf {KEYRING_IMPORT_SPOOL_DIR}" in inner
+    # GnuPG 2.4 rejects --no-keyboxd/--no-use-keyboxd; isolation must not rely
+    # on either nonexistent option.
+    assert "--no-keyboxd" not in inner
+    assert "--no-use-keyboxd" not in inner
+    # Default-keychain imports must keep using the executing user's home.
+    default_inner = shlex.split(GpgImportCommand(spool=IMPORT_SPOOL).shell())[2]
+    assert "GNUPGHOME" not in default_inner
+    assert "--no-default-keyring" not in default_inner
 
 
 def test_gpg_import_command_keyring_quotes_unsafe_paths():
