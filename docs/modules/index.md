@@ -60,7 +60,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 | [selinux](selinux.md) | SELinux mode, booleans, file contexts, logins, ports, users, modules, permissive domains |
 | [server](server.md) | Users, groups, hostname, mounts, fstab entries, timezone, kernel modules, locale, `/etc/hosts`, authorized_keys, processes, ports; shell/script/wait operations |
 | [sysctl](sysctl.md) | Kernel parameters — sysctl settings and drop-in `.conf` files |
-| [crontab](crontab.md) | Scheduled cron entries — add/update/remove one crontab entry |
+| [crontab](crontab.md) | Scheduled cron entries — user crontabs and structured `/etc/cron.d` management |
 
 ## Security and keys
 

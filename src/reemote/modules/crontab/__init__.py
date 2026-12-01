@@ -3,28 +3,42 @@
 
 """The ``crontab`` module namespace.
 
-Re-exports everything from ``crontab.py`` so the ``Crontab`` whole-table fact,
-its structured ``CrontabEntries`` companion (with the ``CrontabEntry`` entry
-shape), the ``crontab`` operation and the typed command descriptors
-(``CrontabUploadCommand`` / ``CrontabInstallCommand``) are reachable through
-the package name alone. This namespace is the canonical home for everything
-crontab.
+Re-exports everything from ``crontab.py`` so user-crontab facts and
+operations, system-cron file facts (including their required ``user`` field),
+and the typed command descriptors are reachable through the package name
+alone. This namespace is the canonical home for everything crontab.
 """
 
 from .crontab import (
+    CronFile,
+    CronFileEntries,
+    CronFileEntry,
+    CronFileInstallCommand,
+    CronFileRemoveCommand,
+    CronFiles,
+    CronFileUploadCommand,
     Crontab,
     CrontabEntries,
     CrontabEntry,
     CrontabInstallCommand,
     CrontabUploadCommand,
+    cron_file,
     crontab,
 )
 
 __all__ = [
+    "CronFile",
+    "CronFileEntries",
+    "CronFileEntry",
+    "CronFileInstallCommand",
+    "CronFileRemoveCommand",
+    "CronFileUploadCommand",
+    "CronFiles",
     "Crontab",
     "CrontabEntries",
     "CrontabEntry",
     "CrontabInstallCommand",
     "CrontabUploadCommand",
+    "cron_file",
     "crontab",
 ]

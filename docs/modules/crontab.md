@@ -3,9 +3,10 @@
 <!---
 
 The `crontab` namespace is the canonical home for scheduled cron entries —
-reading and managing one entry in a user's crontab table. It migrates
-pyinfra's `crontab.crontab` operation and its `crontab.Crontab` fact (the
-structured read, as `CrontabEntries`).
+user crontab tables and system cron files such as those under `/etc/cron.d`.
+It migrates pyinfra's `crontab.crontab` operation and its `crontab.Crontab` fact
+(the structured read, as `CrontabEntries`), and adds system-file facts and
+management with Ansible's required user column.
 
 The `Crontab` fact dumps the invoking identity's whole table (`crontab -l
 2>/dev/null || true`, or the same command behind the request's `sudo`/`su`/`doas`
@@ -44,15 +45,34 @@ elevated `crontab <spool> && rm -rf <spool-dir>`. The idempotence gate is the
 whole table read back through the fact, so an entry already in the desired
 state yields nothing.
 
-pyinfra's `interpolate_variables` and `user` options are deliberately dropped.
-`interpolate_variables` controls a second shell pass over the command that
-reemote never makes, since the table is computed in Python rather than
-rendered into `sed`/`echo` scripts. Which table to edit follows the request's
-privilege — the inventory run-as user or `sudo`, never an operation parameter:
-`crontab` acts on the invoking identity, so the operation carries no `user`.
-`crontab` writes the invoking user's own table, so `sudo` is only needed to
-manage another user's crontab; the spool transfer itself is always
+For user crontabs, pyinfra's `interpolate_variables` and `user` options are
+deliberately dropped. `interpolate_variables` controls a second shell pass over
+the command that reemote never makes, since the table is computed in Python
+rather than rendered into `sed`/`echo` scripts. Which table to edit follows the
+request's privilege — the inventory run-as user or `sudo`, never an operation
+parameter: `crontab` acts on the invoking identity, so the operation carries no
+`user`. `crontab` writes the invoking user's own table, so `sudo` is only needed
+to manage another user's crontab; the spool transfer itself is always
 unprivileged.
+
+System cron files are different: their schedule lines require a user column.
+`CronFile` reads one file as raw text (`str | None`, distinguishing absent from
+empty), `CronFileEntries` parses one file into `CronFileEntry` records with a
+`user` field, and `CronFiles` gathers every non-hidden regular file directly
+under `/etc/cron.d` into a path-keyed mapping. Its NUL-delimited transport
+framing preserves files without trailing newlines and cannot be confused by
+marker-like comments. Both normal schedules and `@special` entries parse the
+user correctly; environment lines and attached comments are preserved in the
+structured view.
+
+The `cron_file` operation manages one entry in such a file. A relative `path`
+is resolved under `/etc/cron.d`; an absolute path may name another system cron
+file. `user` is required and is rendered between the schedule and command.
+Without `cron_name`, identity is the `(user, command)` pair, so the same command
+for two users remains two entries. With a marker comment, later changes to the
+user, command, or schedule update the same named entry. Writes use the same
+spool-and-install pattern, install as `root:root` with mode `0644`, and remove
+the file when its last line is removed.
 
 The **read follows the write** ([issue #86](https://github.com/kimjarvis/reemote/issues/86)):
 the driver hands the request's resolved privilege to the operation, which fetches
@@ -74,4 +94,9 @@ guarded: `PrivilegeError`.
         - Crontab
         - CrontabEntries
         - CrontabEntry
+        - CronFile
+        - CronFileEntries
+        - CronFiles
+        - CronFileEntry
         - crontab
+        - cron_file
