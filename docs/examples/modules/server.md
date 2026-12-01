@@ -707,25 +707,27 @@ and the `EndpointReady` predicate built from the request's arguments.
 `provision_server_tools` installs `curl` (absent on the Alpine base image)
 and `provision_web_server` the family's daemon before the plan is taken.
 
-Readiness is what each demo daemon actually answers with. None of the demo
-sites ships an index document, so the daemon says so: `nginx` replies `404`
-with its `"nginx"` error page (the Ubuntu build signs it `"nginx/1.24.0
-(Ubuntu)"`) and `httpd` replies `403` with the distribution's `"HTTP Server Test
-Page"`. `ready_marker` therefore picks the per-family body marker and the
-accepted `status` is `(200, 403, 404)` — the same reasoning that makes the
-`geerlingguy.jenkins` task this primitive was built for accept `200` *or* `403`,
-since the CLI there answers `403` until you are signed in. Gating on the
-document rather than the listening socket is the whole point: a status the daemon
-chose to answer with, carrying the string the daemon writes, proves it is
+Readiness is deterministic without depending on a distribution's empty-directory
+page. On Ubuntu and Alpine, `nginx` replies `404` with its `"nginx"` error page
+(the Ubuntu build signs it `"nginx/1.24.0 (Ubuntu)"`). The RedHat hosts currently
+answer an empty `/var/www/html` with `200` and an `"Index of /"` autoindex, so
+the example installs `/var/www/html/reemote-ready.txt` there and polls that
+fixed document instead. `ready_marker` picks the per-family body marker and
+`web_url` picks the per-family endpoint; the accepted `status` is `(200, 403,
+404)` — `nginx` uses `404`, the readiness document uses `200`, and `403` covers
+an application such as Jenkins while it is still starting. Gating on the
+document rather than the listening socket is the whole point: a status the
+daemon chose to answer with, carrying the expected string, proves it is
 serving. That role's other half — waiting for an upgrade page to *clear* — is
 the same predicate with `absent="Please wait while"`. Like every wait the
 request reads no facts and is always planned as a change (a zero `timeout`
 still polls once, so an already-ready endpoint always succeeds), while the
 service request beside it is the idempotent half that plans nothing on a
 converged host. The start is the family's own tool — `systemd.service` under
-`sudo`, `openrc.service` under `doas -n` — and the unit name, the marker string
-and the escalator all come from the static `host.family`, so all four hosts get
-both the start request and the poll.
+`sudo`, `openrc.service` under `doas -n` — and the unit name, marker, URL and
+escalator all come from the static `host.family`. All four hosts get the start
+request and the poll; RedHat also gets the readiness-file install that makes
+its poll deterministic.
 
 ::: server_wait_url
     options:

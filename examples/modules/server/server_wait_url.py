@@ -21,22 +21,22 @@ polls a readiness check built on two primitives:
 * the ``EndpointReady`` predicate, which decides readiness from that record.
 
 The waited-for service is the web server this example provisions -- ``httpd`` on
-the RedHat hosts, ``nginx`` on the Ubuntu and Alpine ones. The readiness check
-asks for the page each one actually answers with. None of the demo sites ships
-an index document, so the daemon says so: ``nginx`` replies ``404`` with its
-``"nginx"`` error page (the Ubuntu build signs it ``"nginx/1.24.0 (Ubuntu)"``)
-and ``httpd`` replies ``403`` with the distribution's ``"HTTP Server Test Page"``.
-``ready_marker`` therefore picks the per-family body marker, and the accepted
-``status`` is ``(200, 403, 404)`` -- the same reasoning that makes the
-``geerlingguy.jenkins`` task this primitive was built for accept ``200`` *or*
-``403``, since the CLI there answers ``403`` until you are signed in, which is
-fine for a readiness check. Gating on the document rather than the listening
-socket is the whole point: a status the daemon chose to answer with, carrying
-the string the daemon writes, proves it is serving. That role's other half --
-waiting for an upgrade page to *clear* -- is the same predicate with
-``absent="Please wait while"``. Either way it is one named in-deploy request,
-polled by the driver every ``interval`` seconds up to ``timeout`` (raising
-``WaitTimeoutError`` and aborting the run otherwise).
+the RedHat hosts, ``nginx`` on the Ubuntu and Alpine ones. Ubuntu and Alpine
+have no index document, so ``nginx`` replies ``404`` with its ``"nginx"`` error
+page (the Ubuntu build signs it ``"nginx/1.24.0 (Ubuntu)"``). The RedHat hosts
+currently answer an empty ``/var/www/html`` with ``200`` and an ``"Index of /"``
+autoindex, whose body is configuration-dependent. Rather than pin that output,
+the example installs ``/var/www/html/reemote-ready.txt`` on RedHat and polls
+that deterministic document. ``ready_marker`` therefore picks the per-family
+body marker, and the accepted ``status`` is ``(200, 403, 404)``: ``nginx`` uses
+``404``, the readiness document uses ``200``, and the ``403`` remains useful for
+the Jenkins case this primitive was built for. Gating on the document rather
+than the listening socket is the whole point: a status the daemon chose to
+answer with, carrying the expected string, proves it is serving. That role's
+other half -- waiting for an upgrade page to *clear* -- is the same predicate
+with ``absent="Please wait while"``. Either way it is one named in-deploy
+request, polled by the driver every ``interval`` seconds up to ``timeout``
+(raising ``WaitTimeoutError`` and aborting the run otherwise).
 
 ``server.wait_url`` is the third specialised wait -- the HTTP counterpart to
 ``server.wait`` (a port) and ``server.wait_service`` (a unit): a thin
@@ -64,16 +64,18 @@ reload at all.
 **Provisioning.** The example installs its own prerequisite:
 ``provision_web_server`` from ``provision_server.py`` puts ``nginx`` (plus
 ``curl`` on Alpine, which the endpoint poll needs) on the Ubuntu and Alpine hosts
-and ``httpd`` on the RedHat ones, so there is always a unit to start and a
-document to serve.
+and ``httpd`` on the RedHat ones. On RedHat the deploy then installs a small
+readiness document under the server's document root, so the HTTP check does not
+depend on the distribution's empty-directory response.
 
 The request stays deterministic because ``wait_url`` rebuilds its
 ``EndpointReady`` predicate from its arguments in both phases, and a frozen
 dataclass compares by value -- so the descriptor is identical in prepare and
 apply (a freshly built lambda would not be). The accepted ``status`` codes are a
-tuple, never a list, because the request must stay hashable, and the unit name
-and body marker come from ``web_server_unit``/``ready_marker``, static
-``host.family`` branches of the kind the ``systemd`` examples make.
+tuple, never a list, because the request must stay hashable, and the unit name,
+body marker and readiness URL come from ``web_server_unit``/``ready_marker``/
+``web_url``, static ``host.family`` branches of the kind the ``systemd``
+examples make.
 
 Stop the server by hand (``sudo systemctl stop httpd``, ``rc-service nginx
 stop``) and the same deploy shows the pair working in sequence: the service
@@ -88,9 +90,10 @@ polls the endpoint until the web server answers.
 No request carries a ``when`` guard, so no step renders as ``[skipped: when
 guard ...]`` in its lockstep slot: an HTTP answer is an HTTP answer on every
 Linux distribution, and the ``"Alpine"``, ``"Ubuntu"`` and ``"RedHat"`` hosts all
-get both the start request and the poll. What differs by family is the service
-tool, the unit name, the marker string and the escalator, since the Alpine demo
-host ships no ``sudo`` binary. All of it reads static inventory data, never a
+get both the start request and the poll, and RedHat also gets the readiness-file
+install that makes its poll deterministic. What differs by family is the service
+tool, the unit name, the marker string, the URL and the escalator, since the
+Alpine demo host ships no ``sudo`` binary. All of it reads static inventory data, never a
 mutable fact, so both deploy phases decide alike.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
@@ -105,7 +108,7 @@ import asyncio
 import json
 import sys
 from collections.abc import Generator
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 from reemote import (
     CommandError,
@@ -115,6 +118,7 @@ from reemote import (
     OperationRequest,
     PrivilegeError,
     WaitTimeoutError,
+    files,
     format_log,
     format_plan,
     op,
@@ -134,12 +138,19 @@ if str(_HERE) not in sys.path:
 from provision_server import provision_web_server
 
 # The endpoint each host probes for itself (host-local, so ``localhost`` is the
-# target's own loopback, where its web server listens).
+# target's own loopback, where its web server listens). Ubuntu and Alpine poll
+# the daemon's own error page; RedHat polls a deterministic document installed
+# by this deploy because its empty document root currently returns an autoindex.
 WEB_URL = "http://localhost/"
+REDHAT_READY_PATH = "/var/www/html/reemote-ready.txt"
+REDHAT_READY_CONTENT = "reemote ready\n"
+REDHAT_READY_URL = (
+    f"http://localhost/{PurePosixPath(REDHAT_READY_PATH).name}"
+)
 
-# Every answer the demo daemons give counts as ready: the plain success a site
-# with an index page would return, plus the 403 and 404 the httpd test page and
-# the nginx error page carry. A refused connection reports ``None`` instead, so
+# Every accepted answer proves HTTP service: nginx's 404 error page, the RedHat
+# readiness document's 200, and the 403 an application such as Jenkins can return
+# while it is still starting. A refused connection reports ``None`` instead, so
 # the wait still fails while nothing is listening.
 READY_STATUS = (200, 403, 404)
 
@@ -171,31 +182,44 @@ def web_server_unit(host: Host) -> str:
 
 
 def ready_marker(host: Host) -> str:
-    """A string in the document this family's daemon answers with.
+    """A string in the document this family's deploy waits for.
 
-    The RHEL ``httpd`` has no index page and replies ``403`` with the
-    distribution's test page (``"HTTP Server Test Page"``); the ``nginx`` on
-    Ubuntu and Alpine replies ``404`` with an error page signed ``"nginx"``.
-    Matching the daemon's own word is what separates this from the port wait:
-    it fails while nothing has answered over HTTP, even if the listen socket is
-    already open. ``host.family`` is inventory data, so both phases pick the
-    same marker.
+    RedHat polls the readiness document installed below, whose body is fixed;
+    Ubuntu and Alpine poll nginx's own ``404`` error page signed ``"nginx"``.
+    Matching the expected content separates this from the port wait: it fails
+    while nothing has answered over HTTP, even if the listen socket is already
+    open. ``host.family`` is inventory data, so both phases pick the same marker.
     """
-    return "HTTP Server Test Page" if host.family == "RedHat" else "nginx"
+    return "reemote ready" if host.family == "RedHat" else "nginx"
+
+
+def web_url(host: Host) -> str:
+    """The deterministic HTTP endpoint for this family's readiness check."""
+    return REDHAT_READY_URL if host.family == "RedHat" else WEB_URL
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Converge the web server, then wait for it to serve a page.
+    """Converge the web server, then wait for it to serve the expected page.
 
-    Two requests on every host, with the same names, so each host's sequence is
-    identical in the prepare and apply phases; ``web_server_unit`` and
-    ``ready_marker`` read only static inventory data. Only the service operation
-    is elevated -- the readiness poll runs ``curl`` as the login user -- and
-    which tool manages the unit is decided by an ``if`` on that static family,
-    never by a ``when`` guard.
+    RedHat first installs a deterministic readiness document; every host then
+    gets the service request and the HTTP poll. Each host's sequence is identical
+    in the prepare and apply phases. ``web_server_unit``, ``ready_marker`` and
+    ``web_url`` read only static inventory data. The service and readiness-file
+    requests are elevated -- the poll itself runs ``curl`` as the login user --
+    and which tool manages the unit is decided by an ``if`` on that static
+    family, never by a ``when`` guard.
     """
     doas = is_alpine(host)
     unit = web_server_unit(host)
+    if host.family == "RedHat":
+        yield op(
+            files.install,
+            name="Install the readiness document",
+            content=REDHAT_READY_CONTENT,
+            dest=REDHAT_READY_PATH,
+            mode="0644",
+            sudo=True,
+        )
     if doas:
         yield op(
             openrc.service,
@@ -223,7 +247,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     yield op(
         server.wait_url,
         name="Wait for the web server to answer over HTTP",
-        url=WEB_URL,
+        url=web_url(host),
         status=READY_STATUS,
         contains=ready_marker(host),
         timeout=60.0,
@@ -239,8 +263,8 @@ async def main() -> None:
         print(", ".join(entry["host"] for entry in inventory))
 
         # Install the family's web server (and Alpine's curl) first, so the
-        # service request below has a unit to start and the poll has a daemon to
-        # answer it.
+        # service request below has a unit to start, the poll has a daemon to
+        # answer it, and RedHat has a document root for its readiness file.
         print("\n== Provisioning the web server (provision_server.py) ==")
         await provision_web_server(inventory)
 
@@ -253,10 +277,10 @@ async def main() -> None:
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        # Real run: prepare, then apply in lockstep across hosts. Step 1 starts
-        # and enables the unit where it differs; step 2 polls each host's
-        # endpoint with curl until its site answers with the expected marker
-        # (or raises WaitTimeoutError after 60s).
+        # Real run: prepare, then apply in lockstep across hosts. RedHat first
+        # installs the readiness document; every host then starts and enables the
+        # unit where it differs and polls its endpoint with curl until the
+        # expected content is served (or raises WaitTimeoutError after 60s).
         plans, report, _hosts = await run(inventory, deploy)
         print("\n== Run log (apply phase) ==")
         assert report is not None

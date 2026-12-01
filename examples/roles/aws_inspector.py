@@ -19,9 +19,12 @@ runner and no framework:
    ``enabled``, ``role_test_mode``, ``proxy_enabled``, ``https_proxy``,
    ``http_proxy``, ``no_proxy`` -- the nine fields of
    :class:`~reemote.roles.aws_inspector.AwsInspectorVars`) is bound under the
-   bare field names, and a bad value raises before any host is contacted. No
-   call-site ``overrides`` are passed here, so precedence is just model defaults
-   < the inventory role mapping.
+   bare field names, and a bad value raises before any host is contacted. Before
+   resolution the example supplies ``role_test_mode=True`` only where the
+   inventory omits it. That is upstream's documented non-EC2 setting and keeps
+   the demo from running the vendor installer against the instance metadata
+   service; an explicit ``role_test_mode=False`` in an entry's ``roles`` mapping
+   opts that host into a real installation.
 3. Build the deploy -- ``aws_inspector(vars_set)`` is the role's whole task
    list, one per-host generator -- and drive it with ``run_waves``, the
    barrier-aware driver a role needs: its ``creates:`` ``stat`` and its
@@ -63,9 +66,10 @@ before its first ``yield`` and appears in no wave. The shipped inventory's
 Note on the real agents: upstream's README says to set
 ``aws_inspector_role_test_mode: true`` when running the role *outside* EC2 --
 the installer itself needs AWS Inspector to be enabled for the account's
-region, and demo hosts are not EC2 instances. The offline test suite covers
-both modes; a live run against non-EC2 demo hosts is honest only as a
-download/checkpoint/convergence preview.
+region, and demo hosts are not EC2 instances. The example therefore defaults
+missing inventory values to ``role_test_mode=True`` while preserving an
+explicit ``False``. The offline test suite covers both modes; the default live
+run is a download/checkpoint/convergence preview, not an agent registration.
 """
 
 import asyncio
@@ -92,10 +96,14 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Resolve the role's variables before any host is contacted: the
-        # inventory's aws_inspector role mappings over the model defaults. A
-        # rejected value -- or a key that names no field -- raises here, not
-        # mid-run.
+        # Resolve the role's variables before any host is contacted. The demo
+        # hosts are not EC2 instances, so default missing mappings to upstream's
+        # non-EC2 test mode. setdefault preserves an explicit inventory opt-in
+        # to the real installer with role_test_mode=False.
+        for entry in inventory:
+            entry.setdefault("roles", {}).setdefault("aws_inspector", {}).setdefault(
+                "role_test_mode", True
+            )
         vars_set = resolve_vars(AwsInspectorVars, "aws_inspector", inventory)
         # The role's whole task list: one per-host generator, barriers and all.
         # A plain (non-async) factory, so it is called, not awaited.

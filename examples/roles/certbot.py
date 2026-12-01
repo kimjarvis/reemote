@@ -19,9 +19,9 @@ no framework:
    ``auto_renew_options`` and the rest of the
    :class:`~reemote.roles.certbot.CertbotVars` fields) is bound under the bare
    field names, and a bad value raises before any host is contacted. This
-   script passes call-site ``overrides`` so the certificate-creation half is
-   demonstrated; the library default for ``create_if_missing`` is the role's
-   own ``false`` (install and renewal cron only).
+   script passes no call-site ``overrides``: the role defaults keep the demo on
+   its safe package-install and renewal-cron path, with certificate creation
+   disabled until an operator supplies real certificate inputs in the inventory.
 3. Build the deploy -- ``certbot(vars_set)`` is the role's whole task list, one
    per-host generator -- and drive it with ``run_waves``, the barrier-aware
    driver a role needs: the ``include_vars`` release dispatch, the RedHat
@@ -48,14 +48,15 @@ to ``systemctl``, so there is no Jinja2 and no PyYAML. Run it with::
 
     uv run python examples/roles/certbot.py
 
-**This program issues real certificates**: with the demonstrated overrides the
-apply phase runs ``certbot certonly`` against the Let's Encrypt production CA
-on every host whose configured certificate is missing or whose domains
-changed, so point ``inventory.json`` at machines you own and edit the
-``certs`` override to your domains (or set ``testmode=True`` for staging
-certs first). The target needs network egress to the ACME endpoint; ``certbot
-certonly --standalone`` binds port 80, so a web server on the host must be
-stopnable by the pre/post hooks (that is what the configured
+**By default this program only installs Certbot and manages its renewal cron
+entry**. The role's own defaults leave ``create_if_missing=False`` and
+``certs=()``, so the shared demo never sends placeholder domains or the invalid
+``email@example.com`` contact to a public ACME server. Real issuance is opt-in:
+set ``create_if_missing=True``, ``admin_email`` to an address you control, and
+``certs`` to domains you own in the inventory entry's ``roles.certbot`` mapping.
+The target then needs network egress to the ACME endpoint; ``certbot certonly
+--standalone`` binds port 80, so a web server on the host must be stoppable by
+the pre/post hooks (that is what the configured
 ``create_standalone_stop_services`` list is for -- switch ``create_method`` to
 ``webroot`` to leave it serving; on RHEL-family hosts set it to ``httpd`` if
 that is what serves). SSH access to each Ubuntu or RedHat host with
@@ -110,17 +111,9 @@ async def main() -> None:
         # inventory's certbot role mapping over the model defaults. A rejected
         # value -- a scoped-out install method, an unknown create method, a
         # cert without domains -- or a key that names no field raises here,
-        # not mid-run. The overrides demonstrate the certificate half; the
-        # library default for create_if_missing is the role's own false.
-        vars_set = resolve_vars(
-            CertbotVars,
-            "certbot",
-            inventory,
-            overrides={
-                "create_if_missing": True,
-                "certs": [{"domains": ["example.com", "www.example.com"]}],
-            },
-        )
+        # not mid-run. The defaults intentionally install Certbot and manage
+        # renewal without issuing certificates from placeholder demo inputs.
+        vars_set = resolve_vars(CertbotVars, "certbot", inventory)
         # The role's whole task list: one per-host generator, barriers and all.
         # A plain (non-async) factory, so it is called, not awaited.
         deploy = certbot(vars_set)
