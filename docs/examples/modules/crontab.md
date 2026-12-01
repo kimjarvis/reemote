@@ -60,3 +60,47 @@ fields with a cron nickname.
 ::: crontab_crontab
     options:
       members: []
+
+## Reading one raw system cron file
+
+`crontab_cron_file_raw.py` gathers [`CronFile`][reemote.modules.crontab.crontab.CronFile]
+for `/etc/cron.d/backup`. The result is the complete file text, or `None` when
+the path is absent; an existing empty file reads as `""`.
+
+::: crontab_cron_file_raw
+    options:
+      members: []
+
+## Reading structured system cron entries
+
+`crontab_cron_file_entries.py` gathers
+[`CronFileEntries`][reemote.modules.crontab.crontab.CronFileEntries] for one
+file. Every schedule entry includes the required `user` column, including
+`@special` entries, alongside environment assignments and attached comments.
+
+::: crontab_cron_file_entries
+    options:
+      members: []
+
+## Reading all /etc/cron.d files
+
+`crontab_cron_files.py` gathers
+[`CronFiles`][reemote.modules.crontab.crontab.CronFiles], returning a mapping
+from each non-hidden regular file directly under `/etc/cron.d` to its structured
+entries.
+
+::: crontab_cron_files
+    options:
+      members: []
+
+## Ensuring one system cron entry
+
+`crontab_cron_file.py` runs [`cron_file`][reemote.modules.crontab.crontab.cron_file]
+with `path="backup"`, `user="root"`, and a daily 02:00 schedule. The request is
+yielded twice to show convergence across prepare and apply. The operation
+preserves unrelated file content and installs through an unprivileged spool
+followed by an elevated `0644` file install.
+
+::: crontab_cron_file
+    options:
+      members: []

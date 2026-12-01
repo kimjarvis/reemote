@@ -278,6 +278,9 @@ from reemote.modules.cargo.cargo import (
 from reemote.modules.cargo.cargo import _is_version_glob as _is_cargo_version_glob
 from reemote.modules.cargo.cargo import _pin_satisfied_by as _cargo_pin_satisfied_by
 from reemote.modules.crontab.crontab import (
+    CronFileInstallCommand,
+    CronFileRemoveCommand,
+    CronFileUploadCommand,
     CrontabInstallCommand,
     CrontabUploadCommand,
 )
@@ -3027,6 +3030,12 @@ class SimulatedHost(Host):
                 self.remove_sysctl_conf_file(path)
             case SysctlReloadCommand(path=path):
                 self.reload_sysctl_file(path)
+            case CronFileUploadCommand(content=content, dest=dest):
+                self.put_file(io.BytesIO(content.encode()), dest)
+            case CronFileInstallCommand(spool=spool, dest=dest):
+                self.install_cron_file(spool, dest)
+            case CronFileRemoveCommand(path=path):
+                self.remove_cron_file(path)
             case CrontabUploadCommand(content=content, dest=dest):
                 self.put_file(io.BytesIO(content.encode()), dest)
             case CrontabInstallCommand(spool=spool):
@@ -5465,6 +5474,26 @@ class SimulatedHost(Host):
             return
         for key, value in _parse_conf(data.decode("utf-8")).items():
             self.set_sysctl(key, value)
+
+    def install_cron_file(self, spool: str, dest: str) -> None:
+        """Install a spooled system-cron file into the shared filesystem seams."""
+        data = self.remote_files.pop(spool, None)
+        if data is None:
+            return
+        self.remote_files[dest] = data
+        self.existing_files.add(dest)
+        self.file_stats[dest] = {
+            "user": "root",
+            "group": "root",
+            "mode": 644,
+            "size": len(data),
+        }
+
+    def remove_cron_file(self, path: str) -> None:
+        """Remove a system-cron file from the shared filesystem seams."""
+        self.remote_files.pop(path, None)
+        self.existing_files.discard(path)
+        self.file_stats.pop(path, None)
 
     def install_crontab(self, spool: str, *, elevated: bool = False) -> None:
         """Record a simulated ``crontab <spool>``: replace the whole table.

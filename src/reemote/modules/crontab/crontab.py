@@ -3,31 +3,25 @@
 
 # The ``crontab`` module: facts and operations in one source.
 #
-# This namespace is the canonical home for everything crontab. The single
-# ``Crontab`` fact reads the raw text of the invoking user's crontab
-# (``crontab -l``, the empty string when they have none), its companion
-# ``CrontabEntries`` parses that same text into one structured entry per
-# line (pyinfra's ``crontab.Crontab`` shape), and the single ``crontab``
-# operation adds, updates or removes one scheduled entry, keyed
-# either by its command or by a ``cron_name`` marker comment, and reinstalls
-# the whole table. Like the ``sysctl`` namespace (the closest reemote-native
-# precedent) the write follows the spool-and-install pattern rather than
-# pyinfra's in-place ``sed`` editing: the operation reads the current crontab
-# text through the fact, applies a pure, control-side keyed line
-# add/replace/remove that preserves every unrelated line, scp-spools the
-# result to a deterministic ``/tmp`` path, then (when the request is
-# privileged) an elevated ``sh -c`` reinstalls it with ``crontab`` and removes
-# the spool.
+# This namespace is the canonical home for everything crontab. ``Crontab``
+# reads the invoking user's whole table and ``CrontabEntries`` parses it into
+# structured entries; ``crontab`` manages one entry in that table. ``CronFile``,
+# ``CronFileEntries`` and ``CronFiles`` provide raw and structured reads of
+# system cron files, including the required user column, while ``cron_file``
+# manages one entry in such a file. Both operations key entries by command (and
+# user for system files) or by a ``cron_name`` marker comment.
 #
-# Like every namespace this one imports nothing from its siblings: the facts
-# read the same SimulatedHost crontab stores the operation's install mutator
-# writes -- ``crontab_text`` for the login user's table,
-# ``elevated_crontab_text`` for the table an elevated request manages -- so a
-# simulated install reads back immediately, as raw text through ``Crontab``,
-# structured through ``CrontabEntries``. Two stores rather than one is what
-# makes the simulator faithful: ``crontab`` edits the *invoking* user's table,
-# so a single store let an elevated write and a login-user read agree offline
-# while both diverged on a real host (issue #86).
+# Like the ``sysctl`` namespace, writes follow the spool-and-install pattern:
+# read the current text through a fact, apply a pure control-side keyed edit
+# that preserves unrelated lines, scp-spool the result to a deterministic
+# ``/tmp`` path, then install it with an elevated ``sh -c`` and remove the spool.
+#
+# Like every namespace this one imports nothing from its siblings. User-table
+# facts read the ``crontab_text``/``elevated_crontab_text`` SimulatedHost stores;
+# system-file facts read the shared ``remote_files`` store. The two user-table
+# stores keep elevated and login-user reads faithful to their real identities
+# (issue #86), while the shared file store makes a simulated system-file install
+# visible immediately through every companion fact.
 
 import hashlib
 import io
@@ -151,6 +145,48 @@ def _parse_line(line: str) -> dict[str, str | None] | None:
         "day_of_month": day_of_month,
         "month": month,
         "day_of_week": day_of_week,
+        "command": command,
+    }
+
+
+def _parse_cron_file_line(line: str) -> dict[str, str | None] | None:
+    """Parse one system-cron line, including its required user field.
+
+    System cron files use the same five schedule fields as a user crontab,
+    followed by a user and then the command. Special-time entries likewise
+    carry ``@nickname user command``. Environment assignments and malformed
+    lines return None, exactly like the user-crontab parser.
+    """
+    stripped = line.strip()
+    if not stripped or stripped.startswith("#") or ENV_REGEX.match(stripped):
+        return None
+    if stripped.startswith("@"):
+        parts = stripped.split(None, 2)
+        if len(parts) < 3:
+            return None
+        special_time, user, command = parts
+        return {
+            "special_time": special_time,
+            "minute": None,
+            "hour": None,
+            "day_of_month": None,
+            "month": None,
+            "day_of_week": None,
+            "user": user,
+            "command": command,
+        }
+    parts = stripped.split(None, 6)
+    if len(parts) < 7:
+        return None
+    minute, hour, day_of_month, month, day_of_week, user, command = parts
+    return {
+        "special_time": None,
+        "minute": minute,
+        "hour": hour,
+        "day_of_month": day_of_month,
+        "month": month,
+        "day_of_week": day_of_week,
+        "user": user,
         "command": command,
     }
 
@@ -547,6 +583,282 @@ class CrontabEntries:
         return cls.parse(await Crontab.process(host, sudo=sudo, su=su, doas=doas))
 
 
+class CronFileEntry(TypedDict):
+    """One parsed line from a system cron file such as ``/etc/cron.d``.
+
+    Schedule entries carry the five schedule fields plus the required ``user``
+    column and the command. Special-time entries carry ``special_time`` and the
+    same ``user``/``command`` pair. Environment entries carry ``env``; comments
+    and blank lines immediately preceding an entry are collected in
+    ``comments``. Inapplicable fields use their empty value.
+    """
+
+    command: str
+    env: str
+    minute: str | int
+    hour: str | int
+    day_of_month: str | int
+    month: str | int
+    day_of_week: str | int
+    special_time: str
+    user: str
+    comments: list[str]
+
+
+EMPTY_CRON_FILE_ENTRY: CronFileEntry = {
+    "command": "",
+    "env": "",
+    "minute": "",
+    "hour": "",
+    "day_of_month": "",
+    "month": "",
+    "day_of_week": "",
+    "special_time": "",
+    "user": "",
+    "comments": [],
+}
+
+
+class CronFile:
+    """The raw text of one system cron file, or None when it is absent.
+
+    **Commands:**
+
+    ```bash
+    sh -c 'test -e <path> || exit 0; printf "#reemote-cron-file\\n"; cat -- <path>'
+    sudo sh -c <command>    # flagged sudo/su/doas
+    ```
+
+    **Returns:**
+
+    ```python
+    str | None
+    ```
+
+    **Raises:**
+
+    ```python
+    HostConnectionError, PrivilegeError
+    ```
+
+    Examples:
+        Examples can be found in
+        ``examples/modules/crontab/crontab_cron_file_raw.py``.
+    """
+
+    # The marker distinguishes an existing empty file ("") from an absent one
+    # (None). Reads use the shared ``remote_files`` SimulatedHost seam, so an
+    # install through ``cron_file`` is immediately visible to both this fact and
+    # its structured companions. A flagged read elevates the whole guarded
+    # compound, allowing root-only cron files to be inspected as well.
+    MARKER = "#reemote-cron-file"
+
+    @classmethod
+    def command(cls, path: str) -> str:
+        """Print the marker and content, exiting zero only for an absent file.
+
+        The compound is self-wrapped in ``sh -c`` because ``sudo`` and ``doas``
+        execute their payload directly rather than through a shell. A bare
+        ``test -e ... && { ...; }`` would elevate only the leading ``test`` and
+        leave ``cat`` running as the login user. The explicit absence arm keeps
+        an elevated missing-file read successful without hiding a real ``cat``
+        failure.
+        """
+        quoted = shlex.quote(path)
+        inner = (
+            f'test -e {quoted} || exit 0; '
+            f'printf "{cls.MARKER}\\n"; '
+            f"cat -- {quoted}"
+        )
+        return f"sh -c {shlex.quote(inner)}"
+
+    @classmethod
+    async def process(
+        cls, host: Host, path: str, sudo: bool = False, su: bool = False, doas: bool = False
+    ) -> str | None:
+        remote_files = getattr(host, "remote_files", None)
+        if remote_files is not None:
+            data = remote_files.get(path)
+            return data.decode("utf-8") if data is not None else None
+        command = cls.command(path)
+        if sudo or su or doas:
+            stdout = await host.run_shell_privileged(
+                command, sudo=sudo, su=su, doas=doas
+            )
+        else:
+            stdout = await host.run_shell(command)
+        prefix = f"{cls.MARKER}\n"
+        if not stdout.startswith(prefix):
+            return None
+        return stdout[len(prefix) :]
+
+
+class CronFileEntries:
+    """One system cron file parsed into structured entries with user fields.
+
+    **Commands:**
+
+    ```bash
+    sh -c 'test -e <path> || exit 0; printf "#reemote-cron-file\\n"; cat -- <path>'
+    sudo sh -c <command>    # flagged sudo/su/doas
+    ```
+
+    **Returns:**
+
+    ```python
+    list[CronFileEntry]
+    ```
+
+    **Raises:**
+
+    ```python
+    HostConnectionError, PrivilegeError
+    ```
+
+    Examples:
+        Examples can be found in
+        ``examples/modules/crontab/crontab_cron_file_entries.py``.
+    """
+
+    @classmethod
+    def parse(cls, text: str) -> list[CronFileEntry]:
+        """Parse system-cron text, retaining each entry's required user."""
+        entries: list[CronFileEntry] = []
+        comments: list[str] = []
+        for line in text.splitlines():
+            stripped = line.strip()
+            if not stripped or stripped.startswith("#"):
+                comments.append(stripped)
+                continue
+            parsed = _parse_cron_file_line(line)
+            if parsed is not None:
+                entries.append(
+                    {
+                        **EMPTY_CRON_FILE_ENTRY,
+                        "command": parsed["command"] or "",
+                        "minute": (
+                            _try_int(parsed["minute"])
+                            if parsed["minute"] is not None
+                            else ""
+                        ),
+                        "hour": (
+                            _try_int(parsed["hour"])
+                            if parsed["hour"] is not None
+                            else ""
+                        ),
+                        "day_of_month": (
+                            _try_int(parsed["day_of_month"])
+                            if parsed["day_of_month"] is not None
+                            else ""
+                        ),
+                        "month": (
+                            _try_int(parsed["month"])
+                            if parsed["month"] is not None
+                            else ""
+                        ),
+                        "day_of_week": (
+                            _try_int(parsed["day_of_week"])
+                            if parsed["day_of_week"] is not None
+                            else ""
+                        ),
+                        "special_time": parsed["special_time"] or "",
+                        "user": parsed["user"] or "",
+                        "comments": comments,
+                    }
+                )
+            elif ENV_REGEX.match(stripped):
+                entries.append(
+                    {**EMPTY_CRON_FILE_ENTRY, "env": stripped, "comments": comments}
+                )
+            comments = []
+        return entries
+
+    @classmethod
+    async def process(
+        cls, host: Host, path: str, sudo: bool = False, su: bool = False, doas: bool = False
+    ) -> list[CronFileEntry]:
+        text = await CronFile.process(host, path, sudo=sudo, su=su, doas=doas)
+        return cls.parse(text or "")
+
+
+class CronFiles:
+    """Every non-hidden regular file directly under ``/etc/cron.d``, parsed by path.
+
+    **Commands:**
+
+    ```bash
+    sh -c 'for f in /etc/cron.d/*; do test -f "$f" || continue; printf "#reemote-cron-files\\000%s\\000" "$f"; cat -- "$f" || exit $?; printf "\\000"; done'
+    sudo sh -c <command>    # flagged sudo/su/doas
+    ```
+
+    **Returns:**
+
+    ```python
+    dict[str, list[CronFileEntry]]
+    ```
+
+    **Raises:**
+
+    ```python
+    HostConnectionError, PrivilegeError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/crontab/crontab_cron_files.py``.
+    """
+
+    MARKER = "#reemote-cron-files"
+    _COMMAND = (
+        'for f in /etc/cron.d/*; do '
+        'test -f "$f" || continue; '
+        f'printf "{MARKER}\\000%s\\000" "$f"; '
+        'cat -- "$f" || exit $?; '
+        'printf "\\000"; done'
+    )
+    COMMAND = f"sh -c {shlex.quote(_COMMAND)}"
+
+    @classmethod
+    def parse(cls, output: str) -> dict[str, list[CronFileEntry]]:
+        """Parse NUL-delimited ``marker, path, content`` records.
+
+        Length-independent NUL framing keeps a file without a trailing newline
+        from merging into the next record and prevents marker-like comments in
+        the file itself from being mistaken for section headers.
+        """
+        if not output:
+            return {}
+        records = output.split("\0")
+        if records and records[-1] == "":
+            records.pop()
+        files: dict[str, list[CronFileEntry]] = {}
+        for index in range(0, len(records) - 2, 3):
+            marker, path, text = records[index : index + 3]
+            if marker == cls.MARKER:
+                files[path] = CronFileEntries.parse(text)
+        return files
+
+    @classmethod
+    async def process(
+        cls, host: Host, sudo: bool = False, su: bool = False, doas: bool = False
+    ) -> dict[str, list[CronFileEntry]]:
+        remote_files = getattr(host, "remote_files", None)
+        if remote_files is not None:
+            root = PurePosixPath("/etc/cron.d")
+            return {
+                path: CronFileEntries.parse(remote_files[path].decode("utf-8"))
+                for path in sorted(remote_files)
+                if PurePosixPath(path).parent == root
+                and not PurePosixPath(path).name.startswith(".")
+            }
+        if sudo or su or doas:
+            stdout = await host.run_shell_privileged(
+                cls.COMMAND, sudo=sudo, su=su, doas=doas
+            )
+        else:
+            stdout = await host.run_shell(cls.COMMAND)
+        return cls.parse(stdout)
+
+
 # --- Operations --------------------------------------------------------------
 
 
@@ -764,11 +1076,296 @@ async def crontab(
         yield CrontabInstallCommand(spool=spool)
 
 
+def _cron_file_path(path: str) -> str:
+    """Resolve a relative cron-file name under ``/etc/cron.d``."""
+    if not path:
+        raise ValueError("cron file path must not be empty")
+    return path if path.startswith("/") else f"/etc/cron.d/{path}"
+
+
+def _render_cron_file(
+    fields: dict[str, str | None], user: str, command: str
+) -> str:
+    """Render one system-cron line, including its required user column."""
+    if fields["special_time"]:
+        return f"{fields['special_time']} {user} {command}"
+    return (
+        f"{fields['minute']} {fields['hour']} {fields['day_of_month']} "
+        f"{fields['month']} {fields['day_of_week']} {user} {command}"
+    )
+
+
+def _find_cron_file_entry(
+    lines: list[str], command: str, cron_name: str | None, user: str
+) -> tuple[int, int | None, dict[str, str | None]] | None:
+    """Locate a system-cron entry by marker or by command and user."""
+    name_comment = f"{NAME_MARKER}{cron_name}" if cron_name is not None else None
+    pending: list[tuple[int, str]] = []
+    for idx, line in enumerate(lines):
+        stripped = line.strip()
+        if not stripped:
+            continue
+        if stripped.startswith("#"):
+            pending.append((idx, stripped))
+            continue
+        parsed = _parse_cron_file_line(line)
+        if parsed is not None:
+            if name_comment is not None:
+                match = next((ci for ci, text in pending if text == name_comment), None)
+                if match is not None:
+                    return idx, match, parsed
+            elif parsed["command"] == command and parsed["user"] == user:
+                return idx, None, parsed
+        pending = []
+    return None
+
+
+def _edit_cron_file(
+    text: str | None,
+    *,
+    command: str,
+    user: str,
+    present: bool,
+    cron_name: str | None,
+    desired: dict[str, str | None],
+) -> tuple[str | None, bool, str]:
+    """Add, update or remove one system-cron entry, preserving other lines."""
+    lines = (text or "").splitlines()
+    found = _find_cron_file_entry(lines, command, cron_name, user)
+    identity = f"{user} {command}"
+
+    if not present:
+        if found is None:
+            return text, False, f"cron file entry {identity} already absent"
+        idx, comment_idx, _parsed = found
+        for i in sorted({idx, comment_idx} - {None}, reverse=True):
+            del lines[i]
+        new_text = _join(lines)
+        # Ansible removes an otherwise empty cron_file after its last entry is
+        # removed. Comments/env lines still keep the file, so they are never
+        # discarded merely because no active jobs remain.
+        return new_text or None, True, f"cron file entry {identity} present, will remove"
+
+    line_text = _render_cron_file(desired, user, command)
+    if found is None:
+        if lines and lines[-1].strip():
+            lines.append("")
+        if cron_name is not None:
+            lines.append(f"{NAME_MARKER}{cron_name}")
+        lines.append(line_text)
+        return _join(lines), True, f"cron file entry {identity} absent, will add"
+
+    idx, comment_idx, parsed = found
+    command_differs = parsed["command"] != command
+    user_differs = parsed["user"] != user
+    comment_differs = (comment_idx is not None) != (cron_name is not None)
+    if not (
+        _fields_differ(parsed, desired)
+        or command_differs
+        or user_differs
+        or comment_differs
+    ):
+        return text, False, f"cron file entry {identity} already up to date"
+
+    lines[idx] = line_text
+    if cron_name is not None and comment_idx is None:
+        lines.insert(idx, f"{NAME_MARKER}{cron_name}")
+    elif cron_name is None and comment_idx is not None:
+        del lines[comment_idx]
+    return _join(lines), True, f"cron file entry {identity} differs, will update"
+
+
+def _cron_file_spool_path(dest: str) -> str:
+    """The deterministic ``/tmp`` spool path for one managed cron file."""
+    digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
+    return f"/tmp/reemote-cron-file-{digest}/cron.d"
+
+
+@dataclass(frozen=True)
+class CronFileUploadCommand(TransferCommand):
+    """Spool one complete system-cron file to a deterministic ``/tmp`` path."""
+
+    content: str
+    dest: str
+
+    def __str__(self) -> str:
+        return f"scp <cron.d file> -> {self.dest}"
+
+    async def transfer(self, host: Host) -> None:
+        parent = shlex.quote(str(PurePosixPath(self.dest).parent))
+        await host.run_shell(f"mkdir -p {parent}")
+        await host.upload_file(io.BytesIO(self.content.encode()), self.dest)
+
+
+@dataclass(frozen=True)
+class CronFileInstallCommand(Command):
+    """Install a spooled system-cron file as root with mode ``0644``."""
+
+    spool: str
+    dest: str
+
+    def shell(self) -> str:
+        spool = shlex.quote(self.spool)
+        dest = shlex.quote(self.dest)
+        parent = shlex.quote(str(PurePosixPath(self.dest).parent))
+        spool_dir = shlex.quote(str(PurePosixPath(self.spool).parent))
+        inner = (
+            f"mkdir -p {parent} && cp -- {spool} {dest} && "
+            f"chown root:root {dest} && chmod 0644 {dest} && rm -rf {spool_dir}"
+        )
+        return f"sh -c {shlex.quote(inner)}"
+
+
+@dataclass(frozen=True)
+class CronFileRemoveCommand(Command):
+    """Remove an empty managed system-cron file."""
+
+    path: str
+
+    def shell(self) -> str:
+        return f"rm -f -- {shlex.quote(self.path)}"
+
+
+async def cron_file(
+    ctx: OpContext,
+    path: str,
+    command: str,
+    user: str,
+    present: bool = True,
+    cron_name: str | None = None,
+    minute: str | int | list[str | int] | None = None,
+    hour: str | int | list[str | int] | None = None,
+    month: str | int | list[str | int] | None = None,
+    day_of_week: str | int | list[str | int] | None = None,
+    day_of_month: str | int | list[str | int] | None = None,
+    special_time: str | None = None,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Add, update or remove one entry in a system cron file.
+
+    Manages files such as those under ``/etc/cron.d``. A relative ``path`` is
+    resolved under ``/etc/cron.d``; an absolute path may name any system cron
+    file. Unlike a user crontab, every schedule line requires a ``user`` field,
+    which is rendered between the schedule and command and used together with
+    the command as the entry's identity unless ``cron_name`` is supplied.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        path (str): Absolute cron-file path, or a name under ``/etc/cron.d``.
+        command (str): The command the cron runs.
+        user (str): Required system-cron user column.
+        present (bool, optional): Whether the entry should exist. Defaults to True.
+        cron_name (str | None, optional): Marker-comment identity. Defaults to None.
+        minute (str | int | list[str | int] | None, optional): Minute field;
+            lists are comma-joined. Defaults to None (``*``).
+        hour (str | int | list[str | int] | None, optional): Hour field.
+            Defaults to None (``*``).
+        month (str | int | list[str | int] | None, optional): Month field.
+            Defaults to None (``*``).
+        day_of_week (str | int | list[str | int] | None, optional): Weekday field.
+            Defaults to None (``*``).
+        day_of_month (str | int | list[str | int] | None, optional): Day-of-month
+            field. Defaults to None (``*``).
+        special_time (str | None, optional): Cron nickname used instead of the
+            five schedule fields. Defaults to None.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: A spool transfer plus elevated install when the file changes,
+            or a removal when its last line is removed; nothing when in state.
+
+    **Raises:**
+
+    ```python
+    ValueError, HostConnectionError, PrivilegeError
+    ```
+
+    Examples:
+        ```python
+        from reemote import op, crontab
+
+        # Ensure a root job in /etc/cron.d/backup (the user column is required)
+        yield op(
+            crontab.cron_file,
+            name="Nightly system backup",
+            path="backup",
+            command="/usr/local/bin/backup.sh",
+            user="root",
+            minute=0,
+            hour=2,
+            sudo=True,
+        )
+
+        # A special-time entry running as the service account
+        yield op(
+            crontab.cron_file,
+            path="/etc/cron.d/app",
+            command="/usr/local/bin/app-maintenance.sh",
+            user="app",
+            cron_name="app-maintenance",
+            special_time="@weekly",
+            sudo=True,
+        )
+
+        # Remove the entry; an otherwise empty file is removed too
+        yield op(
+            crontab.cron_file,
+            path="backup",
+            command="/usr/local/bin/backup.sh",
+            user="root",
+            present=False,
+            sudo=True,
+        )
+        ```
+
+        Examples can be found in ``examples/modules/crontab/crontab_cron_file.py``.
+    """
+
+    dest = _cron_file_path(path)
+    if not user or any(char.isspace() for char in user):
+        raise ValueError("system cron user must be one non-empty token")
+    if not command:
+        raise ValueError("system cron command must not be empty")
+
+    current = await ctx.facts.get(
+        CronFile, dest, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
+    )
+    desired = _desired_fields(
+        minute, hour, day_of_month, month, day_of_week, special_time
+    )
+    new_text, changed, reason = _edit_cron_file(
+        current,
+        command=command,
+        user=user,
+        present=present,
+        cron_name=cron_name,
+        desired=desired,
+    )
+    ctx.changed = changed
+    ctx.reason = reason
+    if not changed:
+        return
+    if new_text is None:
+        yield CronFileRemoveCommand(path=dest)
+        return
+    spool = _cron_file_spool_path(dest)
+    yield CronFileUploadCommand(content=new_text, dest=spool)
+    yield CronFileInstallCommand(spool=spool, dest=dest)
+
+
 __all__ = [
+    "CronFile",
+    "CronFileEntries",
+    "CronFileEntry",
+    "CronFileInstallCommand",
+    "CronFileRemoveCommand",
+    "CronFileUploadCommand",
+    "CronFiles",
     "Crontab",
     "CrontabEntries",
     "CrontabEntry",
     "CrontabInstallCommand",
     "CrontabUploadCommand",
+    "cron_file",
     "crontab",
 ]

@@ -22,6 +22,7 @@ guards; and the exports.
 """
 
 import hashlib
+import shlex
 from collections.abc import Generator
 
 import pytest
@@ -45,17 +46,30 @@ from reemote.drivers import (
 from reemote.hosts import Host
 from reemote.modules import crontab
 from reemote.modules.crontab.crontab import (
+    CronFile,
+    CronFileEntries,
+    CronFileEntry,
+    CronFileInstallCommand,
+    CronFileRemoveCommand,
+    CronFiles,
+    CronFileUploadCommand,
     Crontab,
     CrontabEntries,
     CrontabEntry,
     CrontabInstallCommand,
     CrontabUploadCommand,
+    _cron_file_path,
+    _cron_file_spool_path,
     _desired_fields,
+    _edit_cron_file,
     _edit_crontab,
     _fields_differ,
+    _find_cron_file_entry,
     _find_entry,
+    _parse_cron_file_line,
     _parse_line,
     _render,
+    _render_cron_file,
     _schedule_value,
     _spool_path,
 )
@@ -98,6 +112,7 @@ class CannedPrivilegedHost(Host):
         super().__init__(name="canned")
         self._stdout = stdout
         self.privileged: list[dict[str, bool]] = []
+        self.shells: list[str] = []
 
     async def run_shell(self, shell: str, *, check: bool = False) -> str:
         raise AssertionError("a flagged crontab read must not use the login tier")
@@ -106,6 +121,7 @@ class CannedPrivilegedHost(Host):
         self, shell: str, *, sudo: bool = False, su: bool = False, doas: bool = False
     ) -> str:
         self.privileged.append({"sudo": sudo, "su": su, "doas": doas})
+        self.shells.append(shell)
         return self._stdout
 
 
@@ -972,6 +988,434 @@ async def test_branching_on_live_state_raises_determinism_error():
         await run_apply(runtimes, plans=plans)
 
 
+# --- System cron files ---------------------------------------------------------
+
+
+_SYSTEM_SPOOL = _cron_file_spool_path("/etc/cron.d/backup")
+
+
+def test_parse_cron_file_line_requires_and_extracts_user():
+    parsed = _parse_cron_file_line("05 1 * * 0 root /bin/job --force")
+    assert parsed == {
+        "special_time": None,
+        "minute": "05",
+        "hour": "1",
+        "day_of_month": "*",
+        "month": "*",
+        "day_of_week": "0",
+        "user": "root",
+        "command": "/bin/job --force",
+    }
+    special = _parse_cron_file_line("@daily app /bin/app --maintain")
+    assert special["special_time"] == "@daily"
+    assert special["user"] == "app"
+    assert special["command"] == "/bin/app --maintain"
+    assert _parse_cron_file_line("* * * * * /bin/missing-user") is None
+    assert _parse_cron_file_line("@daily /bin/missing-user") is None
+    assert _parse_cron_file_line("MAILTO=root") is None
+
+
+def test_render_cron_file_places_user_before_command():
+    fields = _desired_fields(0, 2, None, None, None, None)
+    assert _render_cron_file(fields, "root", "/bin/job") == (
+        "0 2 * * * root /bin/job"
+    )
+    fields = _desired_fields(None, None, None, None, None, "@reboot")
+    assert _render_cron_file(fields, "app", "/bin/app") == "@reboot app /bin/app"
+
+
+def test_cron_file_path_resolves_relative_names():
+    assert _cron_file_path("backup") == "/etc/cron.d/backup"
+    assert _cron_file_path("/var/spool/cron/backend") == "/var/spool/cron/backend"
+    with pytest.raises(ValueError):
+        _cron_file_path("")
+
+
+def test_find_cron_file_entry_distinguishes_users():
+    lines = [
+        "* * * * * root /bin/job",
+        "* * * * * app /bin/job",
+        "# reemote-name=nightly",
+        "@daily root /bin/old",
+    ]
+    assert _find_cron_file_entry(lines, "/bin/job", None, "root")[0] == 0
+    assert _find_cron_file_entry(lines, "/bin/job", None, "app")[0] == 1
+    named = _find_cron_file_entry(lines, "/bin/new", "nightly", "app")
+    assert named is not None
+    assert named[0] == 3
+    assert named[1] == 2
+
+
+def test_edit_cron_file_add_update_and_remove_preserves_other_lines():
+    existing = (
+        "# managed by hand\n"
+        "MAILTO=root\n"
+        "* * * * * app /bin/other\n"
+    )
+    desired = _desired_fields(0, 2, None, None, None, None)
+    text, changed, _ = _edit_cron_file(
+        existing,
+        command="/bin/job",
+        user="root",
+        present=True,
+        cron_name="backup",
+        desired=desired,
+    )
+    assert changed
+    assert text == (
+        existing
+        + "\n# reemote-name=backup\n0 2 * * * root /bin/job\n"
+    )
+    # The same command for another user is a distinct entry.
+    assert _find_cron_file_entry(text.splitlines(), "/bin/job", None, "app") is None
+    # Updating the named entry changes both schedule and user in place.
+    desired = _desired_fields(30, 3, None, None, None, None)
+    text, changed, reason = _edit_cron_file(
+        text,
+        command="/bin/new",
+        user="app",
+        present=True,
+        cron_name="backup",
+        desired=desired,
+    )
+    assert changed
+    assert reason.endswith("differs, will update")
+    assert "30 3 * * * app /bin/new\n" in text
+    assert "MAILTO=root\n" in text
+    # Removing the last line removes the file; unrelated content keeps it.
+    only_entry = "# reemote-name=backup\n0 2 * * * root /bin/job\n"
+    text, changed, _ = _edit_cron_file(
+        only_entry,
+        command="/bin/job",
+        user="root",
+        present=False,
+        cron_name="backup",
+        desired=desired,
+    )
+    assert changed
+    assert text is None
+    text, changed, _ = _edit_cron_file(
+        "MAILTO=root\n0 2 * * * root /bin/job\n",
+        command="/bin/job",
+        user="root",
+        present=False,
+        cron_name=None,
+        desired=desired,
+    )
+    assert changed
+    assert text == "MAILTO=root\n"
+
+
+def test_cron_file_entries_parses_users_special_times_env_and_comments():
+    entries = CronFileEntries.parse(
+        "# system jobs\n"
+        "MAILTO=root\n"
+        "05 1 * * 0 root /bin/job --force\n"
+        "@daily app /bin/app\n"
+        "* * * * * /bin/malformed\n"
+    )
+    assert entries == [
+        {
+            "command": "",
+            "env": "MAILTO=root",
+            "minute": "",
+            "hour": "",
+            "day_of_month": "",
+            "month": "",
+            "day_of_week": "",
+            "special_time": "",
+            "user": "",
+            "comments": ["# system jobs"],
+        },
+        {
+            "command": "/bin/job --force",
+            "env": "",
+            "minute": 5,
+            "hour": 1,
+            "day_of_month": "*",
+            "month": "*",
+            "day_of_week": 0,
+            "special_time": "",
+            "user": "root",
+            "comments": [],
+        },
+        {
+            "command": "/bin/app",
+            "env": "",
+            "minute": "",
+            "hour": "",
+            "day_of_month": "",
+            "month": "",
+            "day_of_week": "",
+            "special_time": "@daily",
+            "user": "app",
+            "comments": [],
+        },
+    ]
+
+
+def test_cron_file_command_self_wraps_and_preserves_cat_failures():
+    command = CronFile.command("/etc/cron.d/backup")
+    assert command == (
+        "sh -c 'test -e /etc/cron.d/backup || exit 0; "
+        "printf \"#reemote-cron-file\\n\"; cat -- /etc/cron.d/backup'"
+    )
+    payload = shlex.split(CronFile.command("/etc/cron.d/my file"))[2]
+    assert "test -e '/etc/cron.d/my file' || exit 0" in payload
+    assert "cat -- '/etc/cron.d/my file'" in payload
+
+
+async def test_cron_file_fact_distinguishes_absent_empty_and_present():
+    path = "/etc/cron.d/backup"
+    assert await CronFile.process(SimulatedHost(name="h"), path) is None
+    assert await CronFile.process(SimulatedHost(name="h", remote_files={path: b""}), path) == ""
+    text = "0 2 * * * root /bin/job\n"
+    host = SimulatedHost(name="h", remote_files={path: text.encode()})
+    assert await CronFile.process(host, path) == text
+    # The real-transport path uses the marker to make the same distinction.
+    canned = CannedShellHost("#reemote-cron-file\n" + text)
+    assert await CronFile.process(canned, path) == text
+    assert canned.shells == [CronFile.command(path)]
+    assert await CronFile.process(CannedShellHost(""), path) is None
+
+
+async def test_cron_file_fact_forwards_privilege_flags():
+    host = CannedPrivilegedHost("#reemote-cron-file\n@daily root /bin/job\n")
+    assert await CronFile.process(host, "/etc/cron.d/backup", sudo=True) == (
+        "@daily root /bin/job\n"
+    )
+    assert host.privileged == [{"sudo": True, "su": False, "doas": False}]
+    assert host.shells == [CronFile.command("/etc/cron.d/backup")]
+    assert host.shells[0].startswith("sh -c ")
+
+    absent = CannedPrivilegedHost("")
+    assert await CronFile.process(absent, "/etc/cron.d/missing", sudo=True) is None
+    assert absent.shells == [CronFile.command("/etc/cron.d/missing")]
+
+
+async def test_cron_file_entries_reads_through_raw_fact():
+    path = "/etc/cron.d/backup"
+    host = SimulatedHost(
+        name="h", remote_files={path: b"0 2 * * * root /bin/job\n"}
+    )
+    entries = await CronFileEntries.process(host, path)
+    assert entries[0]["user"] == "root"
+    assert entries[0]["command"] == "/bin/job"
+    assert await CronFileEntries.process(SimulatedHost(name="h"), path) == []
+
+
+def test_cron_files_command_self_wraps_with_unambiguous_records():
+    command = CronFiles.COMMAND
+    assert command.startswith("sh -c ")
+    payload = shlex.split(command)[2]
+    assert 'test -f "$f" || continue' in payload
+    assert 'printf "#reemote-cron-files\\000%s\\000" "$f"' in payload
+    assert 'cat -- "$f" || exit $?' in payload
+    assert payload.endswith('printf "\\000"; done')
+
+
+def test_cron_files_parses_nul_records_without_trailing_newlines():
+    output = (
+        "#reemote-cron-files\0/etc/cron.d/a\0"
+        "0 2 * * * root /bin/a\n"
+        "#reemote-cron-files /etc/cron.d/not-a-record\0"
+        "#reemote-cron-files\0/etc/cron.d/b\0"
+        "@daily app /bin/b\0"
+        "#reemote-cron-files\0/etc/cron.d/empty\0"
+        "\0"
+    )
+    files = CronFiles.parse(output)
+    assert list(files) == ["/etc/cron.d/a", "/etc/cron.d/b", "/etc/cron.d/empty"]
+    assert len(files["/etc/cron.d/a"]) == 1
+    assert files["/etc/cron.d/a"][0]["command"] == "/bin/a"
+    assert files["/etc/cron.d/b"][0]["special_time"] == "@daily"
+    assert files["/etc/cron.d/empty"] == []
+    assert CronFiles.parse("") == {}
+
+
+async def test_cron_files_projects_only_direct_non_hidden_regular_files():
+    host = SimulatedHost(
+        name="h",
+        remote_files={
+            "/etc/cron.d/b": b"@daily app /bin/b\n",
+            "/etc/cron.d/a": b"0 2 * * * root /bin/a\n",
+            "/etc/cron.d/nested/c": b"0 2 * * * root /bin/c\n",
+            "/etc/cron.d/.hidden": b"0 2 * * * root /bin/hidden\n",
+            "/tmp/other": b"ignored",
+        },
+    )
+    files = await CronFiles.process(host)
+    assert list(files) == ["/etc/cron.d/a", "/etc/cron.d/b"]
+    canned = CannedShellHost(
+        "#reemote-cron-files\0/etc/cron.d/a\0"
+        "0 2 * * * root /bin/a\n\0"
+    )
+    assert await CronFiles.process(canned) == {
+        "/etc/cron.d/a": CronFiles.parse(canned._stdout)["/etc/cron.d/a"]
+    }
+    assert canned.shells == [CronFiles.COMMAND]
+
+
+async def test_cron_files_fact_elevates_one_self_wrapped_shell():
+    host = CannedPrivilegedHost("")
+    assert await CronFiles.process(host, sudo=True) == {}
+    assert host.privileged == [{"sudo": True, "su": False, "doas": False}]
+    assert host.shells == [CronFiles.COMMAND]
+    assert host.shells[0].startswith("sh -c ")
+
+
+def test_cron_file_descriptors_render_and_hash():
+    upload = CronFileUploadCommand(content="0 2 * * * root /bin/job\n", dest=_SYSTEM_SPOOL)
+    install = CronFileInstallCommand(spool=_SYSTEM_SPOOL, dest="/etc/cron.d/backup")
+    remove = CronFileRemoveCommand(path="/etc/cron.d/backup")
+    assert str(upload) == f"scp <cron.d file> -> {_SYSTEM_SPOOL}"
+    assert hash(upload) == hash(
+        CronFileUploadCommand(content=upload.content, dest=_SYSTEM_SPOOL)
+    )
+    spool_dir = _SYSTEM_SPOOL.rsplit("/", 1)[0]
+    assert install.shell() == (
+        f"sh -c 'mkdir -p /etc/cron.d && cp -- {_SYSTEM_SPOOL} /etc/cron.d/backup && "
+        f"chown root:root /etc/cron.d/backup && chmod 0644 /etc/cron.d/backup && "
+        f"rm -rf {spool_dir}'"
+    )
+    assert remove.shell() == "rm -f -- /etc/cron.d/backup"
+    assert _cron_file_spool_path("/etc/cron.d/backup") == _SYSTEM_SPOOL
+    assert _cron_file_spool_path("/etc/cron.d/other") != _SYSTEM_SPOOL
+
+
+async def test_cron_file_operation_adds_required_user_and_is_idempotent():
+    host = SimulatedHost(name="h")
+    request = op(
+        crontab.cron_file,
+        path="backup",
+        command="/bin/job",
+        user="root",
+        minute=0,
+        hour=2,
+        sudo=True,
+    )
+    ctx, commands = await materialize(host, request)
+    assert ctx.changed
+    assert commands == [
+        CronFileUploadCommand(
+            content="0 2 * * * root /bin/job\n", dest=_SYSTEM_SPOOL
+        ),
+        CronFileInstallCommand(spool=_SYSTEM_SPOOL, dest="/etc/cron.d/backup"),
+    ]
+    for command in commands:
+        await send_command(host, command, sudo=True)
+    assert host.remote_files["/etc/cron.d/backup"] == b"0 2 * * * root /bin/job\n"
+    assert _SYSTEM_SPOOL not in host.remote_files
+    ctx, commands = await materialize(host, request)
+    assert not ctx.changed
+    assert commands == []
+
+
+async def test_cron_file_install_repairs_existing_ownership():
+    path = "/etc/cron.d/backup"
+    host = SimulatedHost(
+        name="h",
+        remote_files={path: b"0 2 * * * root /bin/old\n", _SYSTEM_SPOOL: b"new"},
+        existing_files={path},
+        file_stats={
+            path: {"user": "app", "group": "app", "mode": 600, "size": 25}
+        },
+    )
+    await send_command(
+        host,
+        CronFileInstallCommand(spool=_SYSTEM_SPOOL, dest=path),
+        sudo=True,
+    )
+    assert host.remote_files[path] == b"new"
+    assert host.file_stats[path]["user"] == "root"
+    assert host.file_stats[path]["group"] == "root"
+    assert host.file_stats[path]["mode"] == 644
+
+
+async def test_cron_file_operation_updates_user_schedule_and_command():
+    path = "/etc/cron.d/backup"
+    host = SimulatedHost(
+        name="h",
+        remote_files={path: b"# reemote-name=backup\n0 2 * * * root /bin/old\n"},
+    )
+    ctx, commands = await materialize(
+        host,
+        op(
+            crontab.cron_file,
+            path=path,
+            command="/bin/new",
+            user="app",
+            cron_name="backup",
+            minute=30,
+            hour=3,
+        ),
+    )
+    assert ctx.changed
+    assert commands[0].content == (
+        "# reemote-name=backup\n30 3 * * * app /bin/new\n"
+    )
+
+
+async def test_cron_file_operation_removes_last_entry_and_file():
+    path = "/etc/cron.d/backup"
+    host = SimulatedHost(
+        name="h", remote_files={path: b"0 2 * * * root /bin/job\n"}
+    )
+    request = op(
+        crontab.cron_file,
+        path=path,
+        command="/bin/job",
+        user="root",
+        present=False,
+        sudo=True,
+    )
+    ctx, commands = await materialize(host, request)
+    assert ctx.changed
+    assert commands == [CronFileRemoveCommand(path=path)]
+    await send_command(host, commands[0], sudo=True)
+    assert path not in host.remote_files
+    assert path not in host.existing_files
+    ctx, commands = await materialize(host, request)
+    assert not ctx.changed
+    assert commands == []
+
+
+async def test_cron_file_operation_validates_required_user():
+    host = SimulatedHost(name="h")
+    for user in ("", "root user", "root\n"):
+        with pytest.raises(ValueError, match="one non-empty token"):
+            await materialize(
+                host,
+                op(crontab.cron_file, path="backup", command="/bin/job", user=user),
+            )
+
+
+def schedule_system_backup(host: Host) -> Generator[OperationRequest]:
+    yield op(
+        crontab.cron_file,
+        name="System backup",
+        path="backup",
+        command="/bin/job",
+        user="root",
+        minute=0,
+        hour=2,
+        sudo=True,
+    )
+
+
+async def test_cron_file_end_to_end_plan_apply_and_convergence():
+    plans, report, hosts = await run(
+        INVENTORY, schedule_system_backup, host_factory=empty_factory
+    )
+    assert [p.changed for p in plans["web1"]] == [True]
+    assert report is not None
+    for host in hosts:
+        assert host.remote_files["/etc/cron.d/backup"] == b"0 2 * * * root /bin/job\n"
+        assert host.file_stats["/etc/cron.d/backup"]["mode"] == 644
+    _runtimes, plans = await run_prepare(hosts, schedule_system_backup)
+    assert [p.changed for p in plans["web1"]] == [False]
+
+
 # --- Exports -------------------------------------------------------------------
 
 
@@ -982,6 +1426,12 @@ def test_crontab_exports():
 
     # The fact and descriptors are exported from the namespace and the top level.
     for symbol in (
+        CronFile,
+        CronFileEntries,
+        CronFiles,
+        CronFileUploadCommand,
+        CronFileInstallCommand,
+        CronFileRemoveCommand,
         Crontab,
         CrontabEntries,
         CrontabUploadCommand,
@@ -992,9 +1442,12 @@ def test_crontab_exports():
     # The entry shape rides along on the namespace (its docs home), like the
     # other modules' entry TypedDicts.
     assert crontab.CrontabEntry is CrontabEntry
+    assert crontab.CronFileEntry is CronFileEntry
     # The operation is reached through the namespace; the ``crontab`` name in
     # the top-level ``__all__`` is the namespace package, not the operation.
     assert inspect.isasyncgenfunction(crontab.crontab)
+    assert inspect.isasyncgenfunction(crontab.cron_file)
+    assert "cron_file" in crontab.__all__
     assert "crontab" in crontab.__all__
     assert "crontab" in reemote.__all__
     assert reemote.crontab is crontab
