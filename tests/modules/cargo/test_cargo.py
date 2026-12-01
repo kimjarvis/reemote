@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Tests for the cargo module: the ``CargoPackages`` and ``CargoConfig`` facts and ``cargo.packages``.
+"""Tests for the cargo module's facts and package/cache operations.
 
 Covers ``reemote.modules.cargo.cargo.CargoPackages`` -- the globally
 installed ``cargo install`` crates as ``CargoPackageInfo`` entries -- both
@@ -10,6 +10,10 @@ over the real-transport path (a ``CannedShellHost`` returning canned
 verbatim: the command string, the ``- <path>`` binary-line and blank-line
 ignores) and through the ``SimulatedHost`` seam, plus the parser's widened
 name/version character classes, the ``gather_fact`` fan-out and the exports.
+
+``CargoAvailableVersion`` is covered over the same two paths: the exact-name
+``cargo search`` row, fuzzy-result rejection, command quoting, the simulated
+registry seam and the driver fan-out.
 
 Also covers ``reemote.modules.cargo.cargo.CargoConfig`` -- the parsed TOML
 of the host's ``$CARGO_HOME`` ``config.toml`` (legacy ``config`` fallback) --
@@ -23,7 +27,7 @@ The ``cargo.packages`` operation -- a pyinfra port reading ``CargoPackages``
 ``cargo uninstall <pkg>[@<version>] ...`` with the pins kept), the shared
 ``<pkg>=<version>`` pin translated to cargo's ``@`` token, pyinfra's two
 operation fixtures verbatim, the version-aware removal (deliberately unlike
-go's name-based one), the documented non-idempotent ``latest`` path, the
+go's name-based one), the fact-gated idempotent ``latest`` path, the
 ``SimulatedHost`` seam dispatch, and end to end through ``run`` /
 ``run_prepare`` + ``run_apply``.
 
@@ -31,10 +35,11 @@ go's name-based one), the documented non-idempotent ``latest`` path, the
 """
 
 import shlex
+from types import SimpleNamespace
 
 import pytest
 
-from reemote.core import FactCache, OpContext, op
+from reemote.core import FactCache, OpContext, OperationError, op
 from reemote.drivers import (
     command_shell,
     format_log,
@@ -44,9 +49,10 @@ from reemote.drivers import (
     run_prepare,
     send_command,
 )
-from reemote.hosts import Host
+from reemote.hosts import CommandError, Host
 from reemote.modules import cargo
 from reemote.modules.cargo.cargo import (
+    CargoAvailableVersion,
     CargoCacheRemoveCommand,
     CargoCleanCommand,
     CargoConfig,
@@ -68,14 +74,20 @@ class CannedShellHost(Host):
     """Returns fixed stdout from ``run_shell``, recording the shell it was
     given so the command parity check can assert on it."""
 
-    def __init__(self, stdout: str):
+    def __init__(self, stdout: str, *, exit_status: int = 0, stderr: str = ""):
         super().__init__(name="canned")
         self._stdout = stdout
+        self._exit_status = exit_status
+        self._stderr = stderr
         self.last_shell: str | None = None
 
-    async def run_shell(self, shell: str) -> str:
+    async def _run_shell(self, shell: str) -> SimpleNamespace:
         self.last_shell = shell
-        return self._stdout
+        return SimpleNamespace(
+            exit_status=self._exit_status,
+            stdout=self._stdout,
+            stderr=self._stderr,
+        )
 
 
 def _entry(name: str, version: str) -> CargoPackageInfo:
@@ -245,6 +257,78 @@ async def test_gather_fact_cargo_packages_fans_out():
     assert answers == {
         "web1": [_entry("ripgrep", "14.1.0")],
         "web2": [],
+    }
+
+
+# --- CargoAvailableVersion fact --------------------------------------------------
+
+
+def test_cargo_available_version_command_searches_and_quotes():
+    """The fact searches the configured registry for one quoted crate name."""
+    assert CargoAvailableVersion.command("ripgrep") == (
+        "cargo search ripgrep --limit 100"
+    )
+    hostile = "ripgrep; echo unsafe"
+    assert CargoAvailableVersion.command(hostile, "/opt/cargo home") == (
+        f"CARGO_HOME='/opt/cargo home' cargo search {shlex.quote(hostile)} "
+        "--limit 100"
+    )
+
+
+def test_cargo_available_version_parse_requires_an_exact_name():
+    """``cargo search`` is fuzzy: only the requested crate's own row counts."""
+    output = [
+        'ripgrep-tool = "9.0.0" # similarly named crate',
+        'ripgrep = "14.2.0" # recursively search directories for files',
+    ]
+    assert CargoAvailableVersion.parse(output, "ripgrep") == "14.2.0"
+    assert CargoAvailableVersion.parse(output[:1], "ripgrep") is None
+    assert CargoAvailableVersion.parse(["not a search row"], "ripgrep") is None
+    assert CargoAvailableVersion.parse([], "ripgrep") is None
+
+
+async def test_cargo_available_version_reads_the_real_transport():
+    """The real-transport path searches broadly and parses the exact row."""
+    host = CannedShellHost(
+        'ripgrep-tool = "9.0.0" # similarly named crate\n'
+        'ripgrep = "14.2.0" # line-oriented search tool\n'
+    )
+    assert await CargoAvailableVersion.process(host, "ripgrep") == "14.2.0"
+    assert host.last_shell == "cargo search ripgrep --limit 100"
+    assert await CargoAvailableVersion.process(CannedShellHost(""), "ripgrep") is None
+
+
+async def test_cargo_available_version_registry_failure_is_not_not_found():
+    """A registry failure must not be misreported as an absent crate."""
+    host = CannedShellHost(
+        "", exit_status=101, stderr="error: registry unavailable"
+    )
+    with pytest.raises(CommandError, match="registry unavailable") as excinfo:
+        await CargoAvailableVersion.process(host, "ripgrep")
+    assert excinfo.value.exit_status == 101
+    assert host.last_shell == "cargo search ripgrep --limit 100"
+
+
+async def test_cargo_available_version_reads_the_simulated_registry():
+    """A SimulatedHost answers from its registry seam without running a shell."""
+    host = SimulatedHost(
+        name="h", cargo_available_versions={"ripgrep": "14.2.0"}
+    )
+    assert await CargoAvailableVersion.process(
+        host, "ripgrep", cargo_home="/ignored"
+    ) == "14.2.0"
+    assert await CargoAvailableVersion.process(host, "missing") is None
+
+
+async def test_gather_fact_cargo_available_version_fans_out():
+    """The fact's required crate-name argument reaches every host's seam."""
+    host1 = SimulatedHost(
+        name="web1", cargo_available_versions={"ripgrep": "14.2.0"}
+    )
+    host2 = SimulatedHost(name="web2")
+    assert await gather_fact([host1, host2], CargoAvailableVersion, "ripgrep") == {
+        "web1": "14.2.0",
+        "web2": None,
     }
 
 
@@ -715,12 +799,12 @@ async def test_cargo_packages_none_is_a_noop():
     assert commands == []
 
 
-# --- Operation: latest (pyinfra's documented non-idempotence) ---------------------
+# --- Operation: latest (registry version comparison) -----------------------------
 
 
 async def test_cargo_packages_latest_not_installed_installs():
     """With nothing installed the request is an install, not an upgrade --
-    one command."""
+    one command and no registry lookup is needed to plan it."""
     host = SimulatedHost(name="h")
     ctx = _ctx(host)
     commands = [
@@ -731,10 +815,13 @@ async def test_cargo_packages_latest_not_installed_installs():
 
 
 async def test_cargo_packages_latest_upgrades_installed_unpinned():
-    """An installed, unversioned crate re-runs ``cargo install`` even at the
-    newest version -- the documented non-idempotence (no registry to compare
-    against), through pyinfra's same-form ``upgrade_command``."""
-    host = SimulatedHost(name="h", cargo_packages={"ripgrep": ["14.1.0"]})
+    """An installed crate upgrades only when the registry reports a version
+    that is not already installed."""
+    host = SimulatedHost(
+        name="h",
+        cargo_packages={"ripgrep": ["14.1.0"]},
+        cargo_available_versions={"ripgrep": "14.2.0"},
+    )
     ctx = _ctx(host)
     commands = [
         c async for c in cargo.packages(ctx, packages=("ripgrep",), latest=True)
@@ -744,11 +831,131 @@ async def test_cargo_packages_latest_upgrades_installed_unpinned():
     assert commands == [CargoInstallCommand(packages=("ripgrep",), force=True)]
 
 
+async def test_cargo_packages_latest_up_to_date_is_a_noop():
+    """The registry's latest version already installed means no command and
+    no change -- the idempotence contract."""
+    host = SimulatedHost(
+        name="h",
+        cargo_packages={"ripgrep": ["13.0.0", "14.2.0"]},
+        cargo_available_versions={"ripgrep": "14.2.0"},
+    )
+    ctx = _ctx(host)
+    commands = [
+        c async for c in cargo.packages(ctx, packages=("ripgrep",), latest=True)
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_cargo_packages_latest_pin_uses_the_same_registry_comparison():
+    """``=latest`` is an unpinned latest request for comparison purposes."""
+    host = SimulatedHost(
+        name="h",
+        cargo_packages={"ripgrep": ["14.1.0"]},
+        cargo_available_versions={"ripgrep": "14.2.0"},
+    )
+    ctx = _ctx(host)
+    commands = [
+        c
+        async for c in cargo.packages(
+            ctx, packages=("ripgrep=latest",), latest=True
+        )
+    ]
+    assert commands == [CargoInstallCommand(packages=("ripgrep",), force=True)]
+
+
+async def test_cargo_packages_latest_upgrades_only_outdated_unpinned_names():
+    """Current and explicitly pinned crates stay out of the upgrade batch."""
+    host = SimulatedHost(
+        name="h",
+        cargo_packages={
+            "current": ["2.0.0"],
+            "old": ["1.0.0"],
+            "pinned": ["1.0.0"],
+        },
+        cargo_available_versions={
+            "current": "2.0.0",
+            "old": "2.0.0",
+            "pinned": "9.0.0",
+        },
+    )
+    ctx = _ctx(host)
+    commands = [
+        c
+        async for c in cargo.packages(
+            ctx,
+            packages=("current", "old", "pinned=1.0.0"),
+            latest=True,
+        )
+    ]
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to upgrade"
+    assert commands == [CargoInstallCommand(packages=("old",), force=True)]
+
+
+async def test_cargo_packages_latest_missing_registry_answer_is_an_error():
+    """A nullable governing fact must not become a false no-op or a blind
+    reinstall when no published version can be resolved."""
+    host = SimulatedHost(name="h", cargo_packages={"ripgrep": ["14.1.0"]})
+    ctx = _ctx(host)
+    with pytest.raises(OperationError, match="no published version found"):
+        [
+            c
+            async for c in cargo.packages(
+                ctx, packages=("ripgrep",), latest=True
+            )
+        ]
+
+
+async def test_cargo_packages_latest_scopes_fact_reads_and_upgrade():
+    """The request's cargo home reaches both governing facts and the emitted
+    upgrade command, so comparison and mutation address one registry."""
+
+    class ScopedHost(Host):
+        def __init__(self) -> None:
+            super().__init__(name="scoped")
+            self.shells: list[str] = []
+
+        async def run_shell(self, shell: str, *, check: bool = False) -> str:
+            assert check is (" cargo search " in shell)
+            self.shells.append(shell)
+            if shell == CargoPackages.command("/opt/cargo"):
+                return "ripgrep v14.1.0:\n    /opt/cargo/bin/rg\n"
+            if shell == CargoAvailableVersion.command("ripgrep", "/opt/cargo"):
+                return 'ripgrep = "14.2.0" # search tool\n'
+            raise AssertionError(f"unexpected shell: {shell}")
+
+    host = ScopedHost()
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in cargo.packages(
+            ctx,
+            packages=("ripgrep",),
+            latest=True,
+            cargo_home="/opt/cargo",
+        )
+    ]
+    assert host.shells == [
+        "CARGO_HOME=/opt/cargo cargo install --list",
+        "CARGO_HOME=/opt/cargo cargo search ripgrep --limit 100",
+    ]
+    assert commands == [
+        CargoInstallCommand(
+            packages=("ripgrep",), force=True, cargo_home="/opt/cargo"
+        )
+    ]
+
+
 async def test_cargo_packages_latest_batches_install_before_upgrade():
-    """pyinfra emits the install and upgrade commands separately, in that
-    order (both the same ``cargo install`` form); a pinned request joins the
-    install batch when missing but is never an upgrade candidate."""
-    host = SimulatedHost(name="h", cargo_packages={"foo": ["1.0"]})
+    """Install and upgrade commands stay separate, in that order; a pinned
+    request joins the install batch when missing but is never upgraded."""
+    host = SimulatedHost(
+        name="h",
+        cargo_packages={"foo": ["1.0"]},
+        cargo_available_versions={"foo": "2.0"},
+    )
     ctx = _ctx(host)
     commands = [
         c
@@ -858,12 +1065,50 @@ async def test_cargo_install_seam_records_versions():
     assert host.cargo_packages == {"ripgrep": ["15.0.0"], "cargo-edit": [""]}
 
 
-async def test_cargo_install_seam_bare_keeps_recorded_version():
-    """An installed crate re-served as a bare name keeps its recorded
-    version: the simulation has no registry to resolve a newer one."""
+async def test_cargo_install_seam_bare_keeps_recorded_version_without_registry():
+    """Without a seeded registry answer, a bare re-install keeps the recorded
+    version because the simulation has no newer version to resolve."""
     host = SimulatedHost(name="h", cargo_packages={"ripgrep": ["14.1.0"]})
     await send_command(host, CargoInstallCommand(packages=("ripgrep",)))
     assert host.cargo_packages == {"ripgrep": ["14.1.0"]}
+
+
+async def test_cargo_install_seam_bare_uses_the_available_version():
+    """A bare install resolves to the seeded registry version, allowing a
+    fact-gated latest upgrade to converge on the next pass."""
+    host = SimulatedHost(
+        name="h",
+        cargo_packages={"ripgrep": ["14.1.0"]},
+        cargo_available_versions={"ripgrep": "14.2.0"},
+    )
+    await send_command(host, CargoInstallCommand(packages=("ripgrep",)))
+    assert host.cargo_packages == {"ripgrep": ["14.2.0"]}
+
+
+async def test_cargo_install_seam_git_ignores_the_available_version():
+    """A git install has no registry version to resolve: an installed crate
+    keeps its recorded version and an absent crate gets the placeholder, even
+    when the simulated registry seam is seeded."""
+    host = SimulatedHost(
+        name="h",
+        cargo_packages={"ripgrep": ["14.1.0"]},
+        cargo_available_versions={
+            "ripgrep": "14.2.0",
+            "cargo-edit": "0.12.0",
+        },
+    )
+    await send_command(
+        host,
+        CargoInstallCommand(
+            packages=("ripgrep", "cargo-edit"),
+            git="https://example.test/rust-crates.git",
+            force=True,
+        ),
+    )
+    assert host.cargo_packages == {
+        "ripgrep": ["14.1.0"],
+        "cargo-edit": [""],
+    }
 
 
 async def test_cargo_remove_seam_is_version_aware():
@@ -957,10 +1202,9 @@ async def test_cargo_packages_end_to_end_removal_cycle():
     assert host.cargo_packages == {}
 
 
-async def test_cargo_packages_latest_stays_changed_across_runs():
-    """The documented non-idempotence through the driver: ``latest=True``
-    re-plans the upgrade even after the host converged, because nothing
-    tells the operation whether a newer crate version exists."""
+async def test_cargo_packages_latest_converges_across_runs():
+    """Through the driver, an outdated crate changes once and the next run is
+    a no-op after the simulated install records the available version."""
 
     def update_deploy(host):
         yield op(
@@ -970,20 +1214,29 @@ async def test_cargo_packages_latest_stays_changed_across_runs():
             latest=True,
         )
 
-    host = SimulatedHost(name="h", cargo_packages={"ripgrep": ["14.1.0"]})
+    host = SimulatedHost(
+        name="h",
+        cargo_packages={"ripgrep": ["14.1.0"]},
+        cargo_available_versions={"ripgrep": "14.2.0"},
+    )
 
     def factory(entry: dict) -> SimulatedHost:
         return host
 
-    plans1, _report, _hosts = await run(
+    plans1, report1, _hosts = await run(
         INVENTORY, update_deploy, host_factory=factory
     )
     assert plans1["h"][0].changed
-    plans2, _report2, _hosts = await run(
+    assert "cargo install --force ripgrep" in format_log(report1)
+    assert host.cargo_packages == {"ripgrep": ["14.2.0"]}
+
+    plans2, report2, _hosts = await run(
         INVENTORY, update_deploy, host_factory=factory
     )
-    assert plans2["h"][0].changed
-    assert plans2["h"][0].reason == "1 package(s) to upgrade"
+    assert not plans2["h"][0].changed
+    assert plans2["h"][0].reason == "all packages present"
+    assert "[no change: all packages present]" in format_log(report2)
+    assert "$ " not in format_log(report2)
 
 
 # --- Operation: CI/source option rendering --------------------------------------
@@ -1140,7 +1393,102 @@ async def test_cargo_packages_ignores_git_on_removal():
     assert commands == [CargoRemoveCommand(packages=("ripgrep",))]
 
 
-# --- Fact: cargo_home parity ------------------------------------------------------
+def test_cargo_install_command_renders_a_root():
+    """``root`` selects the installation tree with cargo's ``--root`` and
+    composes with the cargo-home prefix and the other install flags."""
+    assert CargoInstallCommand(packages=("ripgrep",), root="/usr/local").shell() == (
+        "cargo install --root /usr/local ripgrep"
+    )
+    hostile = "/srv/root; echo unsafe"
+    assert CargoInstallCommand(
+        packages=("ripgrep",), cargo_home="/opt/cargo", root=hostile, locked=True
+    ).shell() == (
+        f"CARGO_HOME=/opt/cargo cargo install --root {shlex.quote(hostile)} "
+        "--locked ripgrep"
+    )
+
+
+def test_cargo_remove_command_renders_a_root():
+    """Removal addresses the same custom installation root as the install."""
+    assert CargoRemoveCommand(
+        packages=("ripgrep@14.1.0",), root="/usr/local"
+    ).shell() == "cargo uninstall --root /usr/local ripgrep@14.1.0"
+
+
+async def test_cargo_packages_installs_under_a_root():
+    """The operation forwards ``root`` to its install descriptor."""
+    ctx = _ctx(SimulatedHost(name="h"))
+    commands = [
+        c
+        async for c in cargo.packages(
+            ctx, packages=("ripgrep",), root="/usr/local"
+        )
+    ]
+    assert ctx.changed
+    assert commands == [
+        CargoInstallCommand(packages=("ripgrep",), root="/usr/local")
+    ]
+    assert commands[0].shell() == "cargo install --root /usr/local ripgrep"
+
+
+async def test_cargo_packages_root_read_covers_the_same_tree():
+    """The real-transport comparison reads ``cargo install --list --root``,
+    so packages installed in another root do not suppress the install."""
+    host = CannedShellHost("")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in cargo.packages(ctx, packages=("ripgrep",), root="/opt/rust")
+    ]
+    assert host.last_shell == "cargo install --list --root /opt/rust"
+    assert commands == [CargoInstallCommand(packages=("ripgrep",), root="/opt/rust")]
+
+
+async def test_cargo_packages_root_already_installed_is_a_noop():
+    """An installed package in the selected root needs no install command."""
+    host = SimulatedHost(name="h", cargo_packages={"ripgrep": ["14.1.0"]})
+    ctx = _ctx(host)
+    commands = [
+        c
+        async for c in cargo.packages(
+            ctx, packages=("ripgrep",), root="/usr/local"
+        )
+    ]
+    assert not ctx.changed
+    assert commands == []
+
+
+async def test_cargo_packages_removes_from_a_root():
+    """Removal carries the same ``root`` into the comparison and uninstall."""
+    host = SimulatedHost(name="h", cargo_packages={"ripgrep": ["14.1.0"]})
+    ctx = _ctx(host)
+    commands = [
+        c
+        async for c in cargo.packages(
+            ctx, packages=("ripgrep",), present=False, root="/usr/local"
+        )
+    ]
+    assert commands == [
+        CargoRemoveCommand(packages=("ripgrep",), root="/usr/local")
+    ]
+
+
+async def test_cargo_packages_git_install_keeps_the_root():
+    """The non-idempotent git path receives ``root`` like every install."""
+    ctx = _ctx(SimulatedHost(name="h"))
+    commands = [
+        c
+        async for c in cargo.packages(
+            ctx, git="https://g/x.git", root="/usr/local"
+        )
+    ]
+    assert commands == [
+        CargoInstallCommand(
+            packages=(), git="https://g/x.git", force=True, root="/usr/local"
+        )
+    ]
+
+
+# --- Fact: cargo_home/root parity ------------------------------------------------
 
 
 async def test_cargo_packages_command_scopes_the_read():
@@ -1155,6 +1503,27 @@ async def test_cargo_packages_command_scopes_the_read():
         _entry("ripgrep", "14.1.0")
     ]
     assert host.last_shell == "CARGO_HOME=/opt/cargo cargo install --list"
+
+
+async def test_cargo_packages_root_fact_quotes_and_scopes_the_read():
+    """The root is one ``shlex``-quoted argument and composes with cargo_home;
+    the simulated store answers regardless of the selected root."""
+    assert CargoPackages.command(root="/usr/local") == (
+        "cargo install --list --root /usr/local"
+    )
+    hostile = "/srv/root; echo unsafe"
+    assert CargoPackages.command("/opt/cargo", hostile) == (
+        f"CARGO_HOME=/opt/cargo cargo install --list --root {shlex.quote(hostile)}"
+    )
+    host = CannedShellHost("ripgrep v14.1.0:\n")
+    assert await CargoPackages.process(host, root="/usr/local") == [
+        _entry("ripgrep", "14.1.0")
+    ]
+    assert host.last_shell == "cargo install --list --root /usr/local"
+    simulated = SimulatedHost(name="h", cargo_packages={"ripgrep": ["14.1.0"]})
+    assert await CargoPackages.process(simulated, root="/usr/local") == [
+        _entry("ripgrep", "14.1.0")
+    ]
 
 
 # --- Operation: cargo.cache_clean --------------------------------------------------
@@ -1247,6 +1616,7 @@ def test_cargo_module_exports():
     CargoPackages`` work, exports the descriptors and keeps the ``cargo``
     namespace importable."""
     assert cargo.CargoPackages is CargoPackages
+    assert cargo.CargoAvailableVersion is CargoAvailableVersion
     assert cargo.CargoPackageInfo is CargoPackageInfo
     assert cargo.CargoConfig is CargoConfig
     assert cargo.packages.__name__ == "packages"
@@ -1259,6 +1629,7 @@ def test_cargo_module_exports():
     import reemote
 
     assert reemote.CargoPackages is CargoPackages
+    assert reemote.CargoAvailableVersion is CargoAvailableVersion
     assert reemote.CargoPackageInfo is CargoPackageInfo
     assert reemote.CargoConfig is CargoConfig
     assert reemote.CargoInstallCommand is CargoInstallCommand
@@ -1267,6 +1638,7 @@ def test_cargo_module_exports():
     assert reemote.CargoCacheRemoveCommand is CargoCacheRemoveCommand
     assert reemote.cargo is cargo
     for name in (
+        "CargoAvailableVersion",
         "CargoCacheRemoveCommand",
         "CargoCleanCommand",
         "CargoConfig",
