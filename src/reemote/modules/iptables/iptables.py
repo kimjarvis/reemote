@@ -128,18 +128,18 @@ def _parse_extras(tokens: Iterable[str]) -> list[list[str]]:
     """Parse tokens into a sorted list of ``[flag, value]`` pairs.
 
     Tokens that don't start with
-    ``-`` are joined as the value of the preceding flag, and the pairs
-    are sorted so two rules differing only in argument order compare
-    equal. The value inside a pair is left exactly as the host printed
-    it; ``_canonical_extras`` normalizes the set-valued matchers when two
-    definitions are compared. Pure and testable.
+    ``-`` (or ``! -`` for a negated flag) are joined as the value of the
+    preceding flag, and the pairs are sorted so two rules differing only
+    in argument order compare equal. The value inside a pair is left exactly
+    as the host printed it; ``_canonical_extras`` normalizes the set-valued
+    matchers when two definitions are compared. Pure and testable.
     """
     extras: list[list[str]] = []
     current_flag: str | None = None
     current_values: list[str] = []
 
     for token in tokens:
-        if token.startswith("-"):
+        if token.startswith(("-", "! -")):
             if current_flag is not None:
                 extras.append([current_flag, " ".join(current_values)])
             current_flag = token
@@ -168,7 +168,7 @@ def _canonical_extras(extras: Iterable[list[str]]) -> list[list[str]]:
     canonical: list[list[str]] = []
     for pair in extras:
         flag, value = pair[0], pair[1]
-        if flag in _UNORDERED_MATCHER_FLAGS:
+        if flag.removeprefix("! ") in _UNORDERED_MATCHER_FLAGS:
             value = ",".join(sorted(value.split(",")))
         canonical.append([flag, value])
     return sorted(canonical)
@@ -196,7 +196,8 @@ def _parse_iptables_rule(line: str) -> "IptablesRule":
     Each flag maps through
     ``_IPTABLES_ARGS`` to a named key (a preceding ``!`` prefixes the key
     with ``not_``), and unmapped flags collect into the sorted ``extras``
-    pair list. Pure and testable.
+    pair list. An unmapped negated flag keeps its ``!`` in the extras flag
+    so it cannot compare equal to the positive matcher. Pure and testable.
     """
     bits = shlex.split(line)
 
@@ -214,7 +215,7 @@ def _parse_iptables_rule(line: str) -> "IptablesRule":
             definition_key = f"not_{_IPTABLES_ARGS[key]}" if not_arg else _IPTABLES_ARGS[key]
             definition[definition_key] = arg_string
         elif key:
-            extra_tokens.append(key)
+            extra_tokens.append(f"! {key}" if not_arg else key)
             extra_tokens.extend(args)
 
     for bit in bits:
@@ -718,7 +719,8 @@ class IptablesRule(TypedDict):
         to_ports: The REDIRECT target's ``--to-ports`` value, when set.
         extras: Every unmapped flag as sorted ``[flag, value]`` pairs
             (``-m`` modules, ``--dport``, ``--comment``, ``--log-level``,
-            ...), absent when the rule carried none.
+            ...), with negation retained in the flag (``! --dport``),
+            absent when the rule carried none.
     """
 
     # One parsed ``iptables-save`` rule line (``IptablesRules``' entry),

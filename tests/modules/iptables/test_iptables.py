@@ -436,6 +436,37 @@ def test_parse_iptables_rule_negations_and_named_keys():
     }
 
 
+def test_rules_parse_preserves_negated_unmapped_matchers():
+    """Negation changes rule identity even when the matcher has no named
+    definition key, while the negated ctstate value remains orderless."""
+    positive, negated = IptablesRules.parse(
+        [
+            "-A INPUT -p tcp -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT",
+            "-A INPUT -p tcp -m conntrack ! --ctstate RELATED,ESTABLISHED -j ACCEPT",
+        ]
+    )
+
+    assert positive["extras"] == [
+        ["--ctstate", "RELATED,ESTABLISHED"],
+        ["-m", "conntrack"],
+    ]
+    assert negated["extras"] == [
+        ["! --ctstate", "RELATED,ESTABLISHED"],
+        ["-m", "conntrack"],
+    ]
+    assert _canonical_rule(positive) != _canonical_rule(negated)
+    assert _canonical_rule(negated) == _canonical_rule(
+        IptablesRules.parse(
+            [
+                (
+                    "-A INPUT -p tcp -m conntrack ! --ctstate "
+                    "ESTABLISHED,RELATED -j ACCEPT"
+                )
+            ]
+        )[0]
+    )
+
+
 def test_rules_parse_ignores_non_rule_lines():
     """Only ``-``-prefixed lines are rules: the table marker, chain
     lines, COMMIT and comments contribute nothing."""
