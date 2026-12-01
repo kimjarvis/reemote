@@ -593,6 +593,7 @@ from reemote.modules.selinux.selinux import (
     AUTORELABEL_PATH,
     AutorelabelCommand,
     ChconCommand,
+    GrubbyCommand,
     ModeInfo,
     Module,
     RestoreconCommand,
@@ -2415,6 +2416,11 @@ class SimulatedHost(Host):
             mode="enforcing", config_mode="enforcing", policy="targeted"
         )
     )
+    # One bool per configured boot entry (True means no ``selinux=0``),
+    # backing ``KernelEnabled``. The non-None default keeps unseeded fact
+    # reads offline; an empty or mixed tuple projects to None. The grubby
+    # mutator replaces it with one uniform entry state.
+    selinux_kernel_entries: tuple[bool, ...] = (True,)
     # Linux login -> SELinux user mappings, backing ``SELogin``.
     # ``manage_selinux_login`` (the simulated ``semanage login -a/-m/-d``)
     # edits it.
@@ -3150,6 +3156,8 @@ class SimulatedHost(Host):
                 self.manage_selinux_port(cmd)
             case SetenforceCommand(mode=mode):
                 self.set_selinux_mode(mode)
+            case GrubbyCommand(enabled=enabled):
+                self.set_selinux_kernel_enabled(enabled)
             case SemanageLoginCommand():
                 self.manage_selinux_login(cmd)
             case SemoduleInstallCommand(source=source, priority=priority):
@@ -7286,6 +7294,10 @@ class SimulatedHost(Host):
         for entry in self.selinux_modules:
             if entry["name"] == name:
                 entry["enabled"] = present
+
+    def set_selinux_kernel_enabled(self, enabled: bool) -> None:
+        """Record ``grubby --update-kernel=ALL`` making every entry uniform."""
+        self.selinux_kernel_entries = (enabled,)
 
     def manage_selinux_permissive(self, cmd: SemanagePermissiveCommand) -> None:
         """Record a simulated ``semanage permissive -a/-d``.

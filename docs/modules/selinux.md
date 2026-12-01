@@ -7,6 +7,7 @@
         - Booleans
         - FileContext
         - FileContextMapping
+        - KernelEnabled
         - Mode
         - ModeInfo
         - Module
@@ -26,6 +27,7 @@
         - config
         - file_context
         - file_context_mapping
+        - kernel_enabled
         - login
         - mode
         - module
@@ -43,13 +45,12 @@ operations in a single source, covering the core toolchain of
 `semodule` and `restorecon` for complete control over and visibility of
 SELinux on RHEL-family hosts. Five facts port the baseline's baseline
 (`SEBoolean`, `FileContext`, `FileContextMapping`, `SEPorts`, `SEPort`) and
-seven are reemote originals filling the gaps the baseline leaves (`Mode`,
-`Booleans`, `SELogin`, `SEUser`, `Modules`, `PermissiveDomains`,
-`SelinuxConfigFile`); four
-operations port the baseline's baseline (`boolean`, `file_context`,
-`file_context_mapping`, `port` — the latter three enhanced) and seven are
-originals (`mode`, `login`, `module`, `permissive_domain`, `restorecon`,
-`autorelabel`, `config`).
+eight are reemote originals filling the gaps the baseline leaves (`Mode`,
+`Booleans`, `KernelEnabled`, `SELogin`, `SEUser`, `Modules`,
+`PermissiveDomains`, `SelinuxConfigFile`); four operations port the baseline's
+baseline (`boolean`, `file_context`, `file_context_mapping`, `port` — the
+latter three enhanced) and eight are originals (`mode`, `kernel_enabled`,
+`login`, `module`, `permissive_domain`, `restorecon`, `autorelabel`, `config`).
 
 Deliberately absent: an `audit2allow` operation — auto-generating policy
 from audit denials is a troubleshooting workflow, not a declarative state,
@@ -128,6 +129,10 @@ the modern equivalents of the proposal's name-and-version shape.
 `PermissiveDomains` runs `semanage permissive -l` and keeps the domain
 names as a deduplicated list, skipping the builtin-types heading — the
 domains exempted from enforcement despite a globally enforcing policy.
+`KernelEnabled` runs `grubby --info=ALL` and reports whether every configured
+boot entry enables SELinux: `True` when none carries `selinux=0`, `False` when
+all carry it, and `None` for mixed, incomplete, or unreadable entries. It
+describes bootloader state, not the running mode or `/etc/selinux/config`.
 
 ## Operations
 
@@ -195,6 +200,11 @@ always does. A key whose only assignment already is the wanted line keeps
 the file byte-for-byte, so a matching config is a no-op; the edit takes
 effect at the *next reboot*, and switching a disabled subsystem to
 enforcing additionally needs `selinux.autorelabel` before that reboot.
+`selinux.kernel_enabled` (original) reconciles `selinux=0` across every boot
+entry with `grubby --update-kernel=ALL`: `enabled=True` removes the argument
+and `enabled=False` adds it. It is idempotent on `KernelEnabled`; a mixed or
+unknown result is normalized to the requested state. The change takes effect
+at the next boot, never changes the runtime mode and never issues a reboot.
 `selinux.login` (original) manages the Linux-user → SELinux-user
 mapping (`semanage login -a/-m/-d`), idempotent on `SELogin` comparing
 both user and range (the service column is never managed).
@@ -227,7 +237,9 @@ hosts (the dnf convention — every target is an SELinux host, and the
 `selinux_se_ports.py` (full table plus a protocol/type-filtered gather),
 `selinux_se_port.py`, `selinux_mode.py`, `selinux_se_login.py`,
 `selinux_se_user.py`, `selinux_modules.py` and
-`selinux_permissive_domains.py`.
+`selinux_permissive_domains.py`. The kernel-parameter example
+`selinux_op_kernel_enabled.py` also captures `KernelEnabled` before its
+restore-safe demonstration.
 
 The operation scripts beside them demonstrate `selinux.boolean`
 (`selinux_boolean.py`), `selinux.file_context`
@@ -235,7 +247,8 @@ The operation scripts beside them demonstrate `selinux.boolean`
 request), `selinux.file_context_mapping`
 (`selinux_op_file_context_mapping.py`, composed with `restorecon`),
 `selinux.port` (`selinux_port.py`), `selinux.mode` (`selinux_op_mode.py`),
-`selinux.login` (`selinux_login.py`), `selinux.module`
+`selinux.kernel_enabled` (`selinux_op_kernel_enabled.py`, change → no-op →
+restore), `selinux.login` (`selinux_login.py`), `selinux.module`
 (`selinux_module.py`), `selinux.permissive_domain`
 (`selinux_permissive_domain.py`, a full add → no-op → remove cycle),
 `selinux.restorecon` (`selinux_restorecon.py`, the stateless contract),
