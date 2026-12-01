@@ -7,7 +7,7 @@ through the public API only, never part of the library. The tree is split in
 three: `examples/modules/<namespace>/` holds one script per fact or operation
 of a library module (currently `apk`, `apt`, `cargo`, `dnf`, `files`, `firewalld`,
 `flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `iptables`, `lxd`, `mysql`, `nftables`, `npm`,
-`openrc`, `pip`, `pnpm`, `postgresql`, `rustup`, `selinux`,
+`openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `rustup`, `selinux`,
 `server`, `snap`, `sysctl`, `systemd`, `ufw`, `uv`, `wireguard`, `zabbix` and `zfs`), plus the cross-module `dnf_put_get`
 health-check scenario under `files/`,
 `examples/actions/` holds [action](actions.md) demonstrations (bespoke shell,
@@ -44,6 +44,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | `examples/modules/openrc/` | [Module examples: openrc](examples/modules/openrc.md) |
 | `examples/modules/pip/` | [Module examples: pip](examples/modules/pip.md) |
 | `examples/modules/pnpm/` | [Module examples: pnpm](examples/modules/pnpm.md) |
+| `examples/modules/podman/` | [Module examples: podman](examples/modules/podman.md) |
 | `examples/modules/postgresql/` | [Module examples: postgresql](examples/modules/postgresql.md) |
 | `examples/modules/rustup/` | [Module examples: rustup](examples/modules/rustup.md) |
 | `examples/modules/selinux/` | [Module examples: selinux](examples/modules/selinux.md) |
@@ -151,7 +152,12 @@ sub-directory. Pick a page from the navigation, or start from this table:
     already exists; the examples do not provision any of these, and a missing
     `zfs`/`zpool` raises `CommandNotFoundError`. The operation examples apply for
     real after the dry plan and mutate datasets, snapshots or volumes, so review
-    the plan before running them), and the `server` examples on the
+    the plan before running them),
+    the `podman` examples also carry no family guard and do not provision
+    Podman: target only hosts where it is installed and usable by the inventory
+    user (quadlets need Podman 5.6.0 or newer). The operation examples apply for
+    real after the dry plan, so review the plan before running them), and the
+    `server` examples on the
     [server page](examples/modules/server.md) carry no family guard at all
     (their shared `provision_server.py` installs whatever each script reads or
     manages — the family's own owner of `lsb_release`, its French locale data

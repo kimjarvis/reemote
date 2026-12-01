@@ -84,6 +84,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 | Module | Purpose |
 | --- | --- |
 | [lxd](lxd.md) | LXD instances, images, profiles, projects, networks, storage pools/volumes, snapshots, operations |
+| [podman](podman.md) | Podman system information, containers, images, volumes, pods, quadlets and networks — raw JSON facts |
 
 ## Monitoring
 

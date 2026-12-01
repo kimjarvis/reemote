@@ -110,6 +110,11 @@ descriptors they yield,
 ``modules/pnpm/pnpm.py`` holds the ``PnpmPackages`` fact (with its
 ``PnpmPackageInfo`` entry type), ``PnpmOutdated`` (with ``PnpmOutdatedInfo``),
 ``PnpmModulesUpToDate`` and ``PnpmVersion``,
+``modules/podman/podman.py`` holds the ``PodmanSystemInfo``, ``PodmanPs``,
+``PodmanImages``, ``PodmanVolumes``, ``PodmanPods``, ``PodmanQuadlets`` and
+``PodmanNetworks`` JSON facts beside the ``container``, ``image``,
+``build``, ``volume``, ``network``, ``prune``, ``compose`` and
+``container_exec`` operations and their typed command descriptors,
 ``modules/postgresql/postgresql.py`` holds the ``PostgresqlConnections``,
 ``PostgresqlDatabases``, ``PostgresqlExtensions``, ``PostgresqlIndexes``,
 ``PostgresqlPrivileges``, ``PostgresqlPublications``,
@@ -175,7 +180,7 @@ and
 ``modules/server/server.py`` holds the ``wait_service`` operation (which
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
-``from reemote.modules import apk, apt, cargo, crontab, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, nftables, npm, openrc, pip, pnpm, postgresql, rustup, selinux, snap, sysctl, systemd, ufw, uv, wireguard, zabbix, zfs, server``
+``from reemote.modules import apk, apt, cargo, crontab, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, nftables, npm, openrc, pip, pnpm, podman, postgresql, rustup, selinux, snap, sysctl, systemd, ufw, uv, wireguard, zabbix, zfs, server``
 and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
 ``iptables.IptablesChains`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``nftables.NftablesRuleset`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``pnpm.PnpmOutdated`` / ``pnpm.update`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
@@ -204,6 +209,7 @@ from . import (
     openrc,
     pip,
     pnpm,
+    podman,
     postgresql,
     rustup,
     selinux,
@@ -240,6 +246,7 @@ __all__ = [
     "openrc",
     "pip",
     "pnpm",
+    "podman",
     "postgresql",
     "rustup",
     "selinux",
