@@ -10,9 +10,8 @@
 # phase-unaware: its ``process`` coroutine just gathers the raw value.
 #
 # Operation side: ``pip.packages`` installs, upgrades, force-reinstalls or
-# removes pip packages -- bare names, ``<pkg>==<version>`` pins (a wildcard pin
-# such as ``six==1.16.*`` satisfies any installed version matching the pattern,
-# and reaches pip quoted intact, issue #81) or a
+# removes pip packages -- bare names, PEP 508 requirements (exact/wildcard
+# ``==`` pins, compound ranges, exclusions and compatible releases) or a
 # requirements file -- through its ``PipInstallCommand``/
 # ``PipUpgradeCommand``/``PipForceReinstallCommand``/``PipRemoveCommand``/
 # ``PipRequirementsCommand`` descriptors, and
@@ -29,8 +28,11 @@ import re
 import shlex
 from collections.abc import AsyncGenerator, Iterable
 from dataclasses import dataclass
-from fnmatch import fnmatchcase
 from typing import Any, ClassVar, TypedDict
+
+from packaging.requirements import InvalidRequirement, Requirement
+from packaging.specifiers import InvalidSpecifier, SpecifierSet
+from packaging.version import InvalidVersion
 
 from ...commands import Command
 from ...core import OpContext
@@ -43,6 +45,72 @@ from ..server.server import PythonVersion, PythonVersionInfo
 #: the ``-``, `_`, `.` and `+` punctuation a name may carry. The token run of
 #: this class extracts the bare name out of any spec, pinned or not.
 _NAME_TOKEN_REGEX = re.compile(r"^[A-Za-z0-9._+\-]+")
+
+#: Pip inputs that are not named PEP 508 requirements: supported URI/VCS
+#: schemes, filesystem paths and command-line options. Only these retain the
+#: legacy fallback when ``Requirement`` cannot parse them; malformed named
+#: requirements must surface as errors rather than becoming name-only checks.
+_PIP_OPTION_PREFIX_REGEX = re.compile(r"^-")
+_PIP_PATH_PREFIX_REGEX = re.compile(r"^[./~]")
+_PIP_URI_SCHEME_REGEX = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+_PIP_DIRECT_URI_PREFIXES = ("http://", "https://", "ftp://", "file:")
+_PIP_VCS_URI_PREFIXES = (
+    "git+http://",
+    "git+https://",
+    "git+ssh://",
+    "git+git://",
+    "git+file://",
+    "hg+http://",
+    "hg+https://",
+    "hg+ssh://",
+    "hg+static-http://",
+    "hg+file://",
+    "svn+http://",
+    "svn+https://",
+    "svn+ssh://",
+    "svn+svn://",
+    "svn+svn+ssh://",
+    "bzr+http://",
+    "bzr+https://",
+    "bzr+ssh://",
+    "bzr+sftp://",
+    "bzr+ftp://",
+    "bzr+file://",
+    "bzr+lp:",
+)
+_PIP_SUPPORTED_URI_PREFIXES = _PIP_DIRECT_URI_PREFIXES + _PIP_VCS_URI_PREFIXES
+_PIP_WINDOWS_PATH_REGEX = re.compile(r"^[A-Za-z]:")
+_PIP_PATH_SEPARATOR_REGEX = re.compile(r"[/\\]")
+_REQUIREMENT_SYNTAX_REGEX = re.compile(r"[\[\]<>=!~;@]")
+
+
+def _has_supported_uri_scheme(token: str) -> bool:
+    """Whether a token starts with a URI prefix pip can resolve."""
+    return token.lower().startswith(_PIP_SUPPORTED_URI_PREFIXES)
+
+
+def _is_uri_or_path_input(spec: str) -> bool:
+    """Whether a token is a supported URI/VCS reference or filesystem path."""
+    token = spec.lstrip()
+    if _PIP_WINDOWS_PATH_REGEX.match(token):
+        return True
+    if _PIP_URI_SCHEME_REGEX.match(token):
+        return _has_supported_uri_scheme(token)
+    if _PIP_PATH_PREFIX_REGEX.match(token):
+        return True
+    separator = _PIP_PATH_SEPARATOR_REGEX.search(token)
+    return (
+        separator is not None
+        and _REQUIREMENT_SYNTAX_REGEX.search(token[: separator.start()]) is None
+    )
+
+
+def _is_non_requirement_pip_input(spec: str) -> bool:
+    """Whether an invalid requirement token is another pip-accepted input form."""
+    token = spec.lstrip()
+    return _PIP_OPTION_PREFIX_REGEX.match(token) is not None or _is_uri_or_path_input(
+        token
+    )
 
 
 def _normalize_name(name: str) -> str:
@@ -60,16 +128,13 @@ def _normalize_name(name: str) -> str:
 
 
 def _split_pin(spec: str) -> tuple[str, str | None]:
-    """Split a requirement spec into ``(name, version)``; version is None unless pinned.
+    """Legacy fallback split for inputs that are not PEP 508 requirements.
 
-    An ``==`` pin splits at its *first* occurrence -- the ``<pkg>==<version>``
-    spelling pip itself documents -- and both halves are returned verbatim so
-    the caller can quote the pin through to the shell. Any other PEP 508
-    specifier (``>=``, ``~=``, ``!=``, ``<``) is deliberately *not*
-    interpreted: reemote carries no ``packaging`` dependency, so the leading
-    name token is returned with version ``None`` and presence degrades to the
-    name-only check -- the same treatment pyinfra gives an unsupported
-    multi-specifier requirement, minus its warning. Pure and testable.
+    PEP 508 parsing is the primary path. This fallback keeps URLs, local paths
+    and other pip-accepted non-requirement tokens usable without interpreting
+    their version syntax for legacy helper callers. The operation itself does
+    not use name-only fallback to prove these inputs installed; it passes them
+    through to pip.
     """
     name, sep, version = spec.partition("==")
     if sep:
@@ -78,58 +143,82 @@ def _split_pin(spec: str) -> tuple[str, str | None]:
     return (match.group(), None) if match else (spec, None)
 
 
-# The glob metacharacters a pinned version may carry (``six==1.16.*``, the
-# wildcard PEP 440 defines for ``==`` and Ansible's ``pip`` module documents).
-# None of them can appear in an installed version -- ``pip freeze`` prints the
-# normalized form, which allows only alphanumerics plus ``.`` and ``-`` -- so a
-# pin containing one is a pattern, never a literal version to compare (the
-# ``apt.packages`` helpers for issue #41 and ``dnf.packages``' for #80, mirrored
-# here for issue #81).
-_VERSION_GLOB_CHARS = "*?["
+def _parse_requirement(spec: str) -> Requirement | None:
+    """Parse a named PEP 508 requirement, or return None for other pip inputs.
 
-
-def _is_version_glob(pin: str) -> bool:
-    """Whether a pinned version is a glob pattern (``1.16.*``) rather than a
-    literal version.
-
-    Bracket classes count as glob too, so ``1.16.[0-9]`` is read as the pattern
-    it spells; a version ``pip freeze`` printed carries none of the three
-    characters.
+    Direct references are valid PEP 508 too, but their installed distribution
+    identity cannot be recovered from the URL here. Their URL must still be a
+    supported URI/VCS reference or filesystem path. They retain the legacy
+    fallback rather than being treated as ordinary named requirements. URLs,
+    paths and pip options that are not requirement grammar retain that same
+    fallback; malformed named requirements raise ``ValueError``. Markers are
+    deliberately not evaluated: this predicate answers whether the named
+    distribution is installed at a satisfying version, leaving target
+    environment selection to pip.
     """
-    return any(char in pin for char in _VERSION_GLOB_CHARS)
+    try:
+        requirement = Requirement(spec)
+    except InvalidRequirement as exc:
+        if _is_non_requirement_pip_input(spec):
+            return None
+        raise ValueError(f"invalid PEP 508 requirement: {spec!r}") from exc
+    if requirement.url is not None:
+        if not _is_uri_or_path_input(requirement.url):
+            raise ValueError(f"invalid PEP 508 requirement: {spec!r}")
+        return None
+    return requirement
+
+
+def _requirement_name(spec: str) -> str:
+    """The distribution name used for named-requirement lookup and removal."""
+    requirement = _parse_requirement(spec)
+    return requirement.name if requirement is not None else _split_pin(spec)[0]
+
+
+def _has_version_constraint(spec: str) -> bool:
+    """Whether a token constrains its version rather than naming only a package."""
+    requirement = _parse_requirement(spec)
+    if requirement is not None:
+        return bool(requirement.specifier)
+    return _split_pin(spec)[1] is not None
 
 
 def _pin_satisfied_by(pin: str, version: str) -> bool:
-    """Whether one installed ``version`` satisfies a pinned ``pin``.
+    """Whether an installed version satisfies an exact or wildcard PEP 440 pin.
 
-    A literal pin must appear verbatim (pip's original exact-match rule, the
-    ``apt.packages`` one before issue #41); a glob pin is matched with
-    :func:`fnmatch.fnmatchcase`, so ``1.16.*`` is satisfied by ``1.16.0``.
-    Case-sensitive on purpose, so the comparison never inherits the
-    controller's path-case conventions.
-
-    Two mismatches with PEP 440's own prefix semantics are accepted on purpose,
-    because the gate only has to be *sufficiently* conservative -- pip resolves
-    the very same token in the shell. fnmatch's ``1.16.*`` requires the dot and
-    at least one character after it, where PEP 440's ``==1.16.*`` also matches a
-    bare ``1.16``; and the wildcard is only meaningful with ``==``, so
-    ``_split_pin`` still ignores ``~=``/``>=``/``!=`` as name-only specs.
+    PEP 440 equality normalizes equivalent spellings (``1.16`` equals
+    ``1.16.0``) and defines ``==1.16.*`` as a prefix match that also accepts a
+    bare ``1.16``. Invalid installed versions never satisfy a constraint.
     """
-    if _is_version_glob(pin):
-        return fnmatchcase(version, pin)
-    return version == pin
+    try:
+        return SpecifierSet(f"=={pin}").contains(version, prereleases=True)
+    except (InvalidSpecifier, InvalidVersion):
+        return False
 
 
 def _pin_satisfied_by_any(pin: str, versions: Iterable[str]) -> bool:
-    """Whether any of a package's installed ``versions`` satisfies a ``pin``.
-
-    The presence test ``pip.packages`` runs against the versions
-    ``PipPackages`` reports for a (normalized) name: an installed version
-    satisfying a wildcard pin makes the request present, which is what lets
-    ``six==1.16.*`` converge on the second pass instead of reinstalling every
-    run (issue #81, mirroring ``apt.packages`` #41 and ``dnf.packages`` #80).
-    """
+    """Whether any installed version satisfies a pinned ``pin``."""
     return any(_pin_satisfied_by(pin, version) for version in versions)
+
+
+def _requirement_satisfied_by(spec: str, version: str) -> bool:
+    """Whether one installed version satisfies a package requirement token.
+
+    Named PEP 508 requirements use their complete specifier set, including
+    compound ranges, exclusions, compatible releases and wildcard pins. A
+    non-requirement pip input uses the legacy exact-pin/name-only fallback; a
+    malformed named requirement raises ``ValueError``.
+    """
+    requirement = _parse_requirement(spec)
+    if requirement is None:
+        pin = _split_pin(spec)[1]
+        return pin is None or _pin_satisfied_by(pin, version)
+    if not requirement.specifier:
+        return True
+    try:
+        return requirement.specifier.contains(version, prereleases=True)
+    except InvalidVersion:
+        return False
 
 
 # --- Facts -------------------------------------------------------------------
@@ -471,18 +560,18 @@ async def packages(
         ctx (OpContext): Execution context for the operation.
         packages (str | list[str] | tuple[str, ...] | None, optional): Packages
             to ensure. Prefer tuples when building requests via ``op()``, since
-            ``OperationRequest`` kwargs must stay hashable. Versions can be
-            pinned as ``<pkg>==<version>``, and the pin may be a wildcard
-            pattern (``six==1.16.*``, PEP 440's own prefix spelling) -- any
-            installed version matching the pattern satisfies the request, and
-            the token reaches pip quoted intact. Defaults to None.
+            ``OperationRequest`` kwargs must stay hashable. Named PEP 508
+            requirements are supported, including compound ranges
+            (``requests>=2.31,<3``), exclusions (``django!=4.2``), compatible
+            releases and exact/wildcard ``==`` pins (``six==1.16.*``). The
+            original token reaches pip quoted intact. Defaults to None.
         present (bool, optional): Whether the packages should be installed.
             Defaults to True.
         latest (bool, optional): Whether to upgrade installed packages without
             a pinned version. Defaults to False.
         forcereinstall (bool, optional): Whether to run
             ``pip install --force-reinstall`` on every requested package even
-            when its exact pinned version is already installed -- Ansible's
+            when its constrained version is already installed -- Ansible's
             ``state=forcereinstall``. Stateless like ``requirements``: it
             reads no fact, supersedes ``latest`` and always reports a change;
             it is ignored when ``present=False`` and does not affect the
@@ -503,7 +592,7 @@ async def packages(
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandNotFoundError, HostConnectionError, ValueError
     ```
 
     Examples:
@@ -519,12 +608,19 @@ async def packages(
             sudo=True,
         )
 
-        # Pin a version range -- a wildcard pin converges on any installed
-        # 1.16.x (pip install 'six==1.16.*', PEP 440's prefix spelling)
+        # Stay on six 1.16.x (PEP 440's prefix wildcard)
         yield op(
             pip.packages,
             name="Stay on six 1.16.x",
             packages=("six==1.16.*",),
+            sudo=True,
+        )
+
+        # Require a version range; an out-of-range install is reconciled
+        yield op(
+            pip.packages,
+            name="Keep requests on the 2.x line",
+            packages=("requests>=2.31,<3",),
             sudo=True,
         )
 
@@ -572,26 +668,19 @@ async def packages(
         Examples can be found in ``examples/modules/pip/pip_packages.py``.
     """
 
-    # pyinfra ``pip.packages`` parity.
+    # Named PEP 508 requirements are parsed with ``packaging``. A pinned or
+    # ranged request is present only when an installed version satisfies its
+    # complete PEP 440 specifier set; an unpinned one when the name is installed
+    # at any version. Tokens outside the named-requirement grammar (URLs,
+    # local paths, pip options) retain the legacy name-only/exact-pin fallback;
+    # malformed named requirements raise ValueError. The original token always
+    # rides through to pip, shell-quoted.
     #
-    # The ``PipPackages`` fact reports the installed version per name, so the
-    # comparison is version-aware (the ``apt.packages`` precedent): a pinned
-    # ``<pkg>==<version>`` is present only when an installed version satisfies
-    # the pin -- verbatim for a literal pin (the ``ensure_packages`` version
-    # match), or by ``fnmatch`` for a wildcard pin such as ``six==1.16.*``
-    # (PEP 440's own prefix spelling, issue #81, mirroring the ``apt.packages``
-    # fix for #41 and the ``dnf.packages`` fix for #80), so "any 1.16.x"
-    # converges instead of reinstalling every run. Unlike apk, pip needs no
-    # translation: ``==1.16.*`` is a requirement specifier pip resolves itself,
-    # so the token keeps riding through to the shell quoted, exactly as apt and
-    # dnf pass their wildcard pins. ``latest`` follows
-    # pyinfra's legacy behavior: every installed, unpinned package is
-    # upgraded with ``--upgrade`` without checking whether an upgrade
-    # actually exists -- and a wildcard pin is still a pin, so it is never an
-    # upgrade candidate. Requests and fact entries meet at the PEP 503
-    # normalized name, so ``Zope-Interface`` and ``zope.interface`` are one
-    # package -- pyinfra lowercases only, which a ``_``/``.`` spelling would
-    # miss.
+    # ``latest`` follows pyinfra's legacy behavior: every installed, unpinned
+    # package is upgraded with ``--upgrade`` without checking whether an upgrade
+    # actually exists -- and any version constraint, including a range or a
+    # wildcard pin, is never an upgrade candidate. Requests and fact entries
+    # meet at the PEP 503 normalized name.
     #
     # The ``requirements`` option is stateless: like pyinfra, a given file
     # always yields its command and never compares against installed state
@@ -604,12 +693,10 @@ async def packages(
     # auto-creation belongs to ``pip.virtualenv``/``pip.venv``, which a
     # deploy expresses as its own request instead of a hidden side effect of
     # this one. A virtualenv is targeted here by passing its interpreter as
-    # ``pip=<venv>/bin/pip``. Other PEP 508
-    # specifiers (``>=``, ``~=``) are not interpreted -- reemote carries no
-    # ``packaging`` dependency -- so they fall back to name-only presence via
-    # ``_split_pin``. And the removal direction feeds pip *bare names*, not
-    # the ``<pkg>==<version>`` tokens pyinfra passes to ``pip uninstall``,
-    # which pip rejects.
+    # ``pip=<venv>/bin/pip``. Tokens outside the named PEP 508 grammar (URLs,
+    # local paths) retain the legacy fallback. And the removal direction feeds
+    # pip *bare names*, not the ``<pkg>==<version>`` tokens pyinfra passes to
+    # ``pip uninstall``, which pip rejects.
     #
     # ``forcereinstall`` is Ansible's ``state=forcereinstall`` parity (issue
     # #79; pyinfra has no such direction): the whole requested set rides one
@@ -670,13 +757,18 @@ async def packages(
             versions_by_name.setdefault(entry["name"], []).append(entry["version"])
 
         def is_installed(spec: str) -> bool:
-            name, version = _split_pin(spec)
+            requirement = _parse_requirement(spec)
+            if requirement is None:
+                # Paths, URLs and options have no reliable installed
+                # distribution identity. Let pip resolve the original token
+                # instead of matching a fragment such as ``dist`` in
+                # ``dist/demo`` or ``https`` in a URL.
+                return False
+            name = requirement.name
             versions = versions_by_name.get(_normalize_name(name))
             if versions is None:
                 return False
-            # A literal pin must appear verbatim; a glob pin (``1.16.*``) is
-            # satisfied by any installed version ``fnmatch`` matches (issue #81).
-            return version is None or _pin_satisfied_by_any(version, versions)
+            return any(_requirement_satisfied_by(spec, version) for version in versions)
 
         if present:
             to_install = tuple(pkg for pkg in requested if not is_installed(pkg))
@@ -685,7 +777,7 @@ async def packages(
                 tuple(
                     pkg
                     for pkg in requested
-                    if _split_pin(pkg)[1] is None and is_installed(pkg)
+                    if not _has_version_constraint(pkg) and is_installed(pkg)
                 )
                 if latest
                 else ()
@@ -705,15 +797,13 @@ async def packages(
             if not to_install and not to_upgrade:
                 reasons.append("all packages present")
         else:
-            # Version-aware like pyinfra (a pin is removed only when an
-            # installed version satisfies it, wildcard pins by ``fnmatch``,
-            # issue #81), but fed to pip as bare names, since
-            # ``pip uninstall`` rejects ``==`` requirement tokens.
+            # Version-aware: a constrained request removes only when an
+            # installed version satisfies its complete specifier set. The
+            # command still receives bare names, since ``pip uninstall`` rejects
+            # requirement specifiers.
             to_remove = tuple(
                 dict.fromkeys(
-                    _split_pin(pkg)[0]
-                    for pkg in requested
-                    if is_installed(pkg)
+                    _requirement_name(pkg) for pkg in requested if is_installed(pkg)
                 )
             )
             if to_remove:

@@ -540,10 +540,11 @@ from reemote.modules.pip.pip import (
     PipVenvCreateCommand,
     PipVenvRemoveCommand,
     _normalize_name,
+    _parse_requirement,
+    _requirement_name,
+    _requirement_satisfied_by,
     _split_pin,
 )
-from reemote.modules.pip.pip import _is_version_glob as _is_pip_version_glob
-from reemote.modules.pip.pip import _pin_satisfied_by as _pip_pin_satisfied_by
 from reemote.modules.postgresql.postgresql import (
     _PRIVILEGE_ALIASES,
     PostgresqlConnection,
@@ -8709,47 +8710,48 @@ class SimulatedHost(Host):
         if updates is not None:
             updates.difference_update(packages)
 
-    def _resolve_pip_pin(self, name: str, version: str) -> str:
-        """The version a pinned pip install records for ``name``.
+    def _resolve_pip_pin(self, name: str, constraint: str) -> str:
+        """The version a constrained pip install records for ``name``.
 
-        ``name`` is already the normalized key. A literal pin is stored
-        verbatim. A *wildcard* pin (``1.16.*``, issue #81) names no concrete
-        version, so it resolves from the state the simulation does hold: the
-        recorded version when the pattern matches it (what real pip resolves
-        the PEP 440 prefix to), otherwise the pattern verbatim -- which
-        satisfies its own pin on the next pass, the convergence a real
-        resolved ``1.16.0`` gives.
+        The simulation has no package-index metadata. When the recorded
+        version satisfies the PEP 440 constraint it keeps that concrete
+        version; a wildcard otherwise gets a concrete synthetic match. Other
+        constraints retain their text because no candidate can be inferred.
+        Real pip always resolves a concrete candidate.
         """
-        if not _is_pip_version_glob(version):
-            return version
         found = self.pip_packages.get(name)
-        if found is not None and _pip_pin_satisfied_by(version, found):
+        if found is not None and _requirement_satisfied_by(
+            f"{name}{constraint}", found
+        ):
             return found
+        version = constraint.removeprefix("==")
+        if version.endswith(".*"):
+            return version.removesuffix(".*") + ".0"
         return version
 
     def install_pip_packages(self, packages: tuple[str, ...]) -> None:
         """Record a simulated ``pip install``: mark the packages installed.
 
         ``pip.packages``' install mutation. ``PipForceReinstallCommand``
-        routes here too -- a ``--force-reinstall`` of a pin records the same
-        version the command installs. A ``<pkg>==<version>`` pin (split
-        with the operation's own ``_split_pin``) records exactly that version
-        in ``pip_packages`` (the normalized-name -> version store
-        ``PipPackages`` reads), OVERWRITING any version already there -- pip
-        replaces the distribution on a re-pin -- so a repeat pinned install
-        is a no-op; a *wildcard* pin resolves through ``_resolve_pip_pin``
-        (issue #81). An unpinned name carries no index metadata to resolve a
-        version from, so a new name gets the ``""`` placeholder (apk's
-        precedent) and an installed name keeps its recorded version. Names
-        are stored ``_normalize_name``-normalized, as the fact normalizes.
+        routes here too. A named PEP 508 requirement records its name in the
+        normalized-name store; a constrained token resolves through
+        ``_resolve_pip_pin``. An unpinned name carries no index metadata to
+        resolve a version from, so a new name gets the ``""`` placeholder and
+        an installed name keeps its recorded version.
         """
         for package in packages:
-            name, version = _split_pin(package)
-            key = _normalize_name(name)
-            if version is None:
+            requirement = _parse_requirement(package)
+            key = _normalize_name(
+                requirement.name if requirement else _requirement_name(package)
+            )
+            constraint = str(requirement.specifier) if requirement else None
+            if not constraint and requirement is None:
+                pin = _split_pin(package)[1]
+                constraint = f"=={pin}" if pin else None
+            if not constraint:
                 self.pip_packages.setdefault(key, "")
             else:
-                self.pip_packages[key] = self._resolve_pip_pin(key, version)
+                self.pip_packages[key] = self._resolve_pip_pin(key, constraint)
 
     def remove_pip_packages(self, packages: tuple[str, ...]) -> None:
         """Record a simulated ``pip uninstall``: drop the packages.
@@ -8760,19 +8762,20 @@ class SimulatedHost(Host):
         ``==`` pin token -- which only a requirements line or a direct caller
         can bring here, since pip's uninstall rejects it and the operation
         strips it -- drops the name only when the recorded version satisfies
-        the pin, verbatim for a literal pin or by ``fnmatch`` for a wildcard
-        one (issue #81), the same comparison the operation's presence gate
-        makes. An absent name is tolerated (the real command would exit
-        non-zero, but the operation's fact check never yields that removal).
+        the pin, using the operation's PEP 440 constraint matcher. An absent
+        name is tolerated (the real command would exit non-zero, but the
+        operation's fact check never yields that removal).
         """
         for package in packages:
-            name, version = _split_pin(package)
-            key = _normalize_name(name)
-            if version is None:
+            requirement = _parse_requirement(package)
+            key = _normalize_name(
+                requirement.name if requirement else _requirement_name(package)
+            )
+            if requirement is not None and not requirement.specifier:
                 self.pip_packages.pop(key, None)
                 continue
             found = self.pip_packages.get(key)
-            if found is not None and _pip_pin_satisfied_by(version, found):
+            if found is not None and _requirement_satisfied_by(package, found):
                 self.pip_packages.pop(key, None)
 
     def apply_pip_requirements(self, path: str, present: bool) -> None:
@@ -8799,7 +8802,7 @@ class SimulatedHost(Host):
             if present:
                 self.install_pip_packages((line,))
             else:
-                self.remove_pip_packages((_split_pin(line)[0],))
+                self.remove_pip_packages((_requirement_name(line),))
 
     def create_virtualenv(self, cmd: PipVenvCreateCommand) -> None:
         """Record a simulated ``venv``/``virtualenv`` create.

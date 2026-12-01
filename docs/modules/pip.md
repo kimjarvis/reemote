@@ -37,24 +37,24 @@ on the PATH or a virtualenv's `bin/pip` — and defaults to `"pip"`.
 
 `pip.packages` is the operation counterpart of the baseline's
 `pip.packages`: it installs, upgrades, force-reinstalls or removes packages
-given as bare names or `<pkg>==<version>` pins, or applies a `requirements`
+given as bare names, named PEP 508 requirements (exact and wildcard `==`
+pins, compound ranges, exclusions and compatible releases), or a `requirements`
 file. Its
-idempotence reads `PipPackages` once, so a pinned package is present only when
-an installed version satisfies the pin — verbatim for a literal pin (the
-`ensure_packages` rule `apt.packages` follows), or by `fnmatch` for a wildcard
-pin like `six==1.16.*` (issue #81, mirroring the `apt.packages` fix for #41 and
-the `dnf.packages` one for #80) — and an unpinned one when the
-name is installed at any version. Unlike apk, pip needs no translation:
-`==1.16.*` is PEP 440's own prefix spelling, so the token rides through to the
-command shell-quoted and pip resolves the candidate itself. Two mismatches with
-PEP 440's prefix semantics are accepted on purpose, because the gate only has to
-be *sufficiently* conservative: `fnmatch`'s `1.16.*` needs the dot plus one
-character where PEP 440 would also take a bare `1.16`, and a wildcard is only
-meaningful with `==` — other PEP 508 specifiers (`>=`, `~=`) are
-not interpreted — reemote carries no `packaging` dependency — and degrade to
-that name-only presence. `latest=True` follows the baseline's legacy
-behavior and upgrades every installed, unpinned package with `pip install
---upgrade`. `forcereinstall=True` is Ansible's `state=forcereinstall` parity
+idempotence reads `PipPackages` once, so a constrained package is present only
+when an installed version satisfies its complete PEP 440 specifier set — for
+example `requests>=2.31,<3`, `django!=4.2`, or `six==1.16.*`. PEP 440 equality
+normalizes equivalent releases (`==1.16` matches `1.16.0`), and its prefix
+wildcard also matches a bare `1.16`. An unpinned package is present when its name
+is installed at any version. Unlike apk, pip needs no translation: requirement
+tokens ride through to the command shell-quoted and pip resolves the candidate
+itself. Supported direct URLs, VCS references and local paths outside the
+named-requirement grammar are passed through to pip rather than matched against
+installed distribution names; malformed named requirements and unsupported
+direct-reference schemes raise `ValueError` instead of degrading to name-only
+presence.
+`latest=True` follows the baseline's legacy
+behavior and upgrades every installed, unconstrained package with `pip install
+--upgrade`; a range or wildcard pin is never an upgrade candidate. `forcereinstall=True` is Ansible's `state=forcereinstall` parity
 (issue #79, beyond the baseline): the whole requested set rides one
 `pip install --force-reinstall` even when every exact pin is installed, and
 the direction is stateless — it reads no fact at all, supersedes `latest`,

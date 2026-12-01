@@ -27,15 +27,15 @@ machines.
 
 ``pip.packages`` is reemote's port of the baseline's ``pip.packages``: it
 installs, upgrades, force-reinstalls or removes Python packages given as
-bare names or ``<pkg>==<version>`` pins, or applies a ``requirements`` file.
+bare names, named PEP 508 requirements (exact/wildcard pins, ranges, exclusions
+and compatible releases), or applies a ``requirements`` file.
 The operation is idempotent on the ``PipPackages`` fact (``<pip> freeze
---all``): a pinned request is present when a frozen version satisfies the pin
--- verbatim for a literal one, or by ``fnmatch`` for a wildcard such as
-``six==1.16.*`` (issue #81, mirroring ``apt.packages``' #41 and
-``dnf.packages``' #80) -- and an unpinned one when the name is installed at any
-version. Unlike apk, pip needs no translation: ``==1.16.*`` is PEP 440's own
-prefix spelling, so the token reaches the shell quoted and pip resolves the
-candidate. The
+--all``): a constrained request is present when a frozen version satisfies its
+complete PEP 440 specifier set, and an unpinned one when the name is installed at
+any version. PEP 440 equality normalizes equivalent releases (``1.16`` matches
+``1.16.0``), and ``six==1.16.*`` is a prefix wildcard that also matches a bare
+``1.16``. Requirement tokens need no translation: they reach the shell quoted
+and pip resolves the candidate. The
 script yields the *same* install request twice and the *same* removal request
 twice to show that idempotence across the two phases: the prepare phase plans
 both halves of each pair as changes (nothing is sent yet), while the apply
