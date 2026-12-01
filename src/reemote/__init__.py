@@ -119,6 +119,7 @@ from .modules import (
     ufw,
     uv,
     zabbix,
+    zfs,
 )
 from .modules.apk.apk import (
     ApkAutoremovablePackages,
@@ -829,6 +830,15 @@ from .modules.uv.uv import (
     UvToolUpgradeCommand,
     UvVenvCreateCommand,
     UvVenvRemoveCommand,
+)
+from .modules.zfs.zfs import (
+    ZfsDatasetCommand,
+    ZfsDatasets,
+    ZfsFilesystems,
+    ZfsPools,
+    ZfsSnapshotCommand,
+    ZfsSnapshots,
+    ZfsVolumes,
 )
 from .rolevars import (
     RoleVarsError,
@@ -1556,6 +1566,13 @@ __all__ = [
     "WaveReport",
     "WhenPredicate",
     "Which",
+    "ZfsDatasetCommand",
+    "ZfsDatasets",
+    "ZfsFilesystems",
+    "ZfsPools",
+    "ZfsSnapshotCommand",
+    "ZfsSnapshots",
+    "ZfsVolumes",
     "act",
     "apk",
     "apt",
@@ -1611,4 +1628,5 @@ __all__ = [
     "uv",
     "validate_inventory",
     "zabbix",
+    "zfs",
 ]
