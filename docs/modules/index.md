@@ -61,6 +61,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 | [server](server.md) | Users, groups, hostname, mounts, fstab entries, timezone, kernel modules, locale, `/etc/hosts`, authorized_keys, processes, ports; shell/script/wait operations |
 | [sysctl](sysctl.md) | Kernel parameters — sysctl settings and drop-in `.conf` files |
 | [crontab](crontab.md) | Scheduled cron entries — user crontabs and structured `/etc/cron.d` management |
+| [zfs](zfs.md) | ZFS storage pools, datasets, filesystems, snapshots and volumes — raw properties from `zpool get`/`zfs get` |
 
 ## Security and keys
 
