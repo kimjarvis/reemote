@@ -34,7 +34,10 @@ can apply a ``package.json`` manifest. The operation is idempotent on the
 present when an installed version satisfies the pin -- verbatim for a literal
 one, or by ``fnmatch`` for a wildcard such as ``minimist=1.2.*`` (issue #81,
 mirroring ``apt.packages``' #41 and ``dnf.packages``' #80) -- and an unpinned
-one when the name is installed at any version, so re-running is a no-op. The
+one when the name is installed at any version, so re-running is a no-op. With
+``latest=True`` the operation additionally reads ``NpmOutdated`` (``npm outdated
+--json``) and updates only installed, unpinned packages whose ``wanted`` version
+differs from ``current``, so an already-current package reports no change. The
 script yields the *same* install request twice and the *same* removal request
 twice to show
 that idempotence across the two phases: the prepare phase plans both halves of
@@ -70,11 +73,14 @@ have: ``prefix`` renders ``NPM_CONFIG_PREFIX`` to relocate (and so separately
 track) a global tree, which matters when a host keeps more than one, and
 ``unsafe_perm`` renders ``NPM_CONFIG_UNSAFE_PERM=true`` to let npm run a
 dependency's lifecycle scripts while elevated -- neither package here ships one.
-The project scope (``global_=False`` with ``directory=``) and the stateless
-``package_json=`` manifest direction are exercised by the pytest suite and
-described on the module page instead of here, because building a real project
-tree would leave ``node_modules`` behind on the shared host -- exactly what the
-self-restoring cycle above exists to avoid.
+``executable`` can select a non-PATH npm binary and ``registry`` passes
+``--registry`` to both fact reads and commands; ``ignore_scripts`` and
+``production`` are available for install, update, manifest and ``ci=True``
+lockfile rebuilds. The project scope (``global_=False`` with ``directory=``),
+the stateless ``package_json=`` manifest direction and ``ci=True`` are exercised
+by the pytest suite and described on the module page instead of here, because
+building a real project tree would leave ``node_modules`` behind on the shared
+host -- exactly what the self-restoring cycle above exists to avoid.
 
 Like the other examples, every request carries ``when=is_ubuntu_or_redhat``: the
 shared ``inventory.json`` holds one host in the ``"Ubuntu"`` family and two in

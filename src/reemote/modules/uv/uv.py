@@ -10,9 +10,11 @@
 # executable on the PATH and the resolved tool, tool-bin, python and cache
 # directories -- into one ``InstallInfo`` record gathered in a single
 # chained shell. ``Tools`` reads ``uv tool list`` into sorted ``ToolInfo``
-# entries (name, version, exposed entrypoints), and ``Pythons`` lists the
+# entries (name, version, exposed entrypoints), ``Pythons`` lists the
 # interpreters present on the host as ``PythonInfo`` entries, flagging each
-# one uv-managed or system-discovered. Which environment ``Packages``
+# one uv-managed or system-discovered, and ``AvailablePythons`` lists uv's
+# downloadable CPython/PyPy catalogue as ``AvailablePythonInfo`` entries.
+# Which environment ``Packages"
 # reports -- an active or discovered ``.venv``, or the interpreter uv falls
 # back to -- is uv's own resolution, exactly as pyinfra leaves it to the
 # tool, unless the fact's optional ``venv`` argument names one (uv's
@@ -39,6 +41,8 @@ from collections.abc import AsyncGenerator, Iterable
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from typing import Any, ClassVar, TypedDict
+
+from packaging.version import InvalidVersion, Version
 
 from ...commands import Command
 from ...core import OpContext
@@ -673,6 +677,117 @@ class Pythons:
         return cls.parse(stdout.splitlines())
 
 
+class AvailablePythonInfo(TypedDict):
+    """
+    Attributes:
+        key: uv's interpreter key, including implementation, version, platform
+            and architecture (``"cpython-3.13.5-linux-x86_64-gnu"``).
+        implementation: The implementation named by the key (``"cpython"``,
+            ``"pypy"``).
+        version: The available interpreter version (``"3.13.5"``,
+            ``"3.15.0a5"``).
+    """
+
+    # One downloadable interpreter in uv's catalogue. Unlike ``PythonInfo``,
+    # this record has no path or managed flag: an available release need not
+    # be installed anywhere on the host.
+
+    key: str
+    implementation: str
+    version: str
+
+
+class AvailablePythons:
+    """The Python interpreters uv can download, as ``AvailablePythonInfo`` entries.
+
+    **Commands:**
+
+    ```bash
+    uv python list --only-downloads --output-format=json
+    ```
+
+    **Returns:**
+
+    ```python
+    list[AvailablePythonInfo]
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/uv/uv_available_pythons.py``.
+    """
+
+    # The companion to ``Pythons``: the JSON listing filtered to downloadable
+    # releases answers what can be installed rather than what is already
+    # present. ``--only-downloads`` is essential -- the unrestricted listing
+    # also includes installed-only system interpreters with no download URL.
+    # uv defaults to the current platform and architecture; its
+    # ``--all-platforms``/``--all-arches`` expansions are deliberately not
+    # requested because ``uv.pythons(latest=True)`` must choose a build this
+    # host can install. Parsing follows ``Pythons``: total, deterministic and
+    # unique on uv's key, which already includes version/platform/architecture.
+
+    COMMAND: ClassVar[str] = "uv python list --only-downloads --output-format=json"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> list[AvailablePythonInfo]:
+        """Parse uv's downloadable catalogue into sorted, unique entries.
+
+        Leading noise is discarded by locating the first JSON array. Invalid
+        output, a non-list document, or rows without string ``key``,
+        ``implementation`` and ``version`` values contribute nothing. A repeated
+        key keeps its last row, and the result is sorted by key. Pure and
+        testable.
+        """
+        text = "\n".join(output)
+        start = text.find("[")
+        if start == -1:
+            return []
+        try:
+            decoded = json.loads(text[start:])
+        except (json.JSONDecodeError, TypeError, UnicodeDecodeError, RecursionError):
+            return []
+        if not isinstance(decoded, list):
+            return []
+        by_key: dict[str, AvailablePythonInfo] = {}
+        for entry in decoded:
+            if not isinstance(entry, dict):
+                continue
+            key = entry.get("key")
+            implementation = entry.get("implementation")
+            version = entry.get("version")
+            if all(isinstance(value, str) for value in (key, implementation, version)):
+                by_key[key] = {
+                    "key": key,
+                    "implementation": implementation,
+                    "version": version,
+                }
+        return [by_key[key] for key in sorted(by_key)]
+
+    @classmethod
+    async def process(cls, host: Host) -> list[AvailablePythonInfo]:
+        uv_available_pythons = getattr(host, "uv_available_pythons", None)
+        if uv_available_pythons is not None:
+            # SimulatedHost seam: copy each record so callers cannot mutate
+            # the catalogue through a fact result. Partial records receive the
+            # same empty defaults as the real parser's string fields.
+            return [
+                {
+                    "key": key,
+                    "implementation": record.get("implementation", ""),
+                    "version": record.get("version", ""),
+                }
+                for key, record in sorted(uv_available_pythons.items())
+            ]
+        stdout = await host.run_shell(cls.COMMAND)
+        return cls.parse(stdout.splitlines())
+
+
 # --- Operations --------------------------------------------------------------
 
 #: The characters that begin a PEP 508 requirement name: letters, digits and
@@ -771,6 +886,34 @@ def _version_requested_matches(requested: str, installed: str) -> bool:
     """
     parts = requested.split(".")
     return installed.split(".")[: len(parts)] == parts
+
+
+def _latest_available_python(
+    requested: str, available: Iterable[AvailablePythonInfo]
+) -> str:
+    """Return the newest downloadable CPython satisfying ``requested``.
+
+    Version-only requests select CPython, matching ``uv python install``'s
+    default implementation. ``packaging.version.Version`` supplies numeric and
+    prerelease ordering (``3.13.10`` after ``3.13.9``, a final release after its
+    release candidates); malformed catalogue versions cannot become a target.
+    A request with no downloadable match raises before any command is yielded.
+    """
+    candidates: list[tuple[Version, str]] = []
+    for entry in available:
+        if entry["implementation"] != "cpython":
+            continue
+        version = entry["version"]
+        if not _version_requested_matches(requested, version):
+            continue
+        try:
+            parsed = Version(version)
+        except InvalidVersion:
+            continue
+        candidates.append((parsed, version))
+    if not candidates:
+        raise ValueError(f"Python version {requested!r} is not available from uv")
+    return max(candidates)[1]
 
 
 @dataclass(frozen=True)
@@ -1135,21 +1278,26 @@ async def pythons(
     present: bool = True,
     managed: bool = True,
     extra_args: str | None = None,
+    latest: bool = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Install or remove uv-managed Python interpreter versions.
+    """Install, upgrade or remove uv-managed Python interpreter versions.
 
     Args:
         ctx (OpContext): Execution context for the operation.
         versions (str | list[str] | tuple[str, ...] | None, optional): Python
             version requests to ensure -- a major, ``major.minor`` or full
-            ``major.minor.micro`` (``"3.13"``, ``"3.13.4"``). Prefer tuples via
-            ``op()``. Defaults to None.
+            ``major.minor.micro`` (``"3.13"``, ``"3.13.4"``), optionally with a
+            prerelease suffix. Prefer tuples via ``op()``. Defaults to None.
         present (bool, optional): Whether the versions should be installed.
             Defaults to True.
         managed (bool, optional): Whether only uv-managed interpreters (the
             default) or every interpreter uv knows about count as installed.
             Defaults to True.
+        latest (bool, optional): With ``present=True``, install the newest
+            downloadable CPython satisfying each request when it is not already
+            installed. Reads ``AvailablePythons`` and is ignored for removal.
+            Defaults to False.
         extra_args (str | None, optional): Free-form arguments appended
             (unquoted) to the install/uninstall command. Defaults to None.
         **kwargs: Additional keyword arguments.
@@ -1160,7 +1308,7 @@ async def pythons(
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandNotFoundError, HostConnectionError, ValueError
     ```
 
     Examples:
@@ -1189,13 +1337,23 @@ async def pythons(
     # One descriptor per version (uv takes one request at a time), the order
     # pyinfra emits. Installs/removals write to uv's own download directory and
     # are unprivileged. ``**kwargs`` absorbs pyinfra's global arguments.
+    #
+    # ``latest`` is the community.general.uv_python ``state=latest`` direction:
+    # resolve every target from the downloadable catalogue before yielding, so
+    # an unavailable request cannot leave a partially planned batch. Only
+    # installed CPython can satisfy these CPython targets. Unlike Ansible it
+    # installs the resolved exact patch through the existing descriptor, not
+    # ``uv python upgrade``. Removal ignores ``latest``.
     reasons: list[str] = []
     requested = _as_tuple(versions)
 
     if requested:
         installed = await ctx.facts.get(Pythons)
         candidates = {
-            entry["version"] for entry in installed if entry["managed"] or not managed
+            entry["version"]
+            for entry in installed
+            if (entry["managed"] or not managed)
+            and (not (latest and present) or entry["implementation"] == "cpython")
         }
 
         def satisfied(version: str) -> bool:
@@ -1203,21 +1361,36 @@ async def pythons(
                 _version_requested_matches(version, have) for have in candidates
             )
 
-        for version in requested:
+        targets = requested
+        if latest and present:
+            available = await ctx.facts.get(AvailablePythons)
+            targets = tuple(
+                _latest_available_python(version, available) for version in requested
+            )
+
+        for version, target in zip(requested, targets, strict=True):
             if present:
-                if satisfied(version):
+                if latest:
+                    if target in candidates:
+                        reasons.append(f"python {version} already latest at {target}")
+                    else:
+                        ctx.changed = True
+                        reasons.append(f"python {version} to install latest {target}")
+                        yield UvPythonInstallCommand(
+                            version=target, extra_args=extra_args
+                        )
+                elif satisfied(target):
                     reasons.append(f"python {version} already installed")
                 else:
                     ctx.changed = True
                     reasons.append(f"python {version} to install")
-                    yield UvPythonInstallCommand(version=version, extra_args=extra_args)
+                    yield UvPythonInstallCommand(version=target, extra_args=extra_args)
+            elif satisfied(target):
+                ctx.changed = True
+                reasons.append(f"python {version} to remove")
+                yield UvPythonRemoveCommand(version=version, extra_args=extra_args)
             else:
-                if satisfied(version):
-                    ctx.changed = True
-                    reasons.append(f"python {version} to remove")
-                    yield UvPythonRemoveCommand(version=version, extra_args=extra_args)
-                else:
-                    reasons.append(f"python {version} not installed")
+                reasons.append(f"python {version} not installed")
     else:
         reasons.append("no Python versions requested")
 
@@ -1894,6 +2067,8 @@ async def venv(
 
 
 __all__ = [
+    "AvailablePythonInfo",
+    "AvailablePythons",
     "Info",
     "InstallInfo",
     "PackageInfo",

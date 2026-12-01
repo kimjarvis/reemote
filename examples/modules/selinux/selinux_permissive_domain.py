@@ -46,6 +46,16 @@ through the fresh per-step fact cache. The third request removes the
 exception again, showing the bidirectional pair -- leave it out (or keep
 only the first request) to keep the domain permissive while you work.
 
+Why the undo below is belt-and-braces: ``semanage permissive -l`` -- the
+fact's read -- queries the root-owned policy store, which an enforcing
+host denies the login user outright; the ``PermissiveDomains`` fact
+re-runs that listing elevated when the denial comes back, so the
+gated removal genuinely sees the exemption the demo added. The script
+still undoes through an *unconditional* elevated ``Shell`` action: if the
+demo failed between the add and its own remove request, no fact-gated
+step would run at all, and a bare ``-d || true`` enforces the domain
+regardless of what the store lists.
+
 ``semanage permissive`` writes the root-owned policy store, so every
 request is flagged ``sudo=True`` and the driver elevates its commands over
 SSH.
@@ -59,6 +69,16 @@ the commands nor the facts behind them run, and plan and log render the step as
 ``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
 ``inventory.json`` in the current working directory; edit it there to target your
 machines.
+
+The host never comes back permissive: ``main`` first reads the exempt list
+*elevated* -- one ``Shell`` action running the ``PermissiveDomains``
+command with ``sudo=True`` -- and records per host whether ``httpd_t`` was
+already exempt. A ``finally``-driven undo then runs
+``semanage permissive -d httpd_t || true`` elevated on exactly the hosts
+where the domain was enforcing before, unconditionally and without any
+gated fact read in between, so even an interrupted demo returns them to
+full enforcement; a host that already exempted the domain is left as it
+was found.
 
 Run it with::
 
@@ -77,9 +97,12 @@ from reemote import (
     HostConnectionError,
     InventoryError,
     OperationRequest,
+    PermissiveDomains,
     PrivilegeError,
+    Shell,
     format_log,
     format_plan,
+    gather_action,
     op,
     run,
     selinux,
@@ -88,6 +111,14 @@ from reemote import (
 
 # The domain to exempt while troubleshooting: the web server's.
 PERMISSIVE_DOMAIN = "httpd_t"
+
+# Whether the domain was already permissive before the demo ran, captured
+# *elevated* by ``main`` (the policy store denies the unprivileged
+# listing; the capture rides the elevated action directly instead of
+# spending a connection tier on the fact's escalation). The
+# undo filters on this static snapshot, and offline it is empty -- nothing
+# is undone.
+ORIGINAL_PRESENCE: dict[str, bool] = {}
 
 def is_redhat(host: Host) -> bool:
     """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
@@ -138,11 +169,34 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
 
 async def main() -> None:
+    hosts: list[Host] = []
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        all_hosts = [Host.from_inventory(entry) for entry in inventory]
+        hosts = [host for host in all_hosts if is_redhat(host)]
+        skipped = [host.name for host in all_hosts if host not in hosts]
+        if skipped:
+            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+
+        # Capture the exempt list *elevated*: actions have no ``when``, so
+        # the filtered host list is the guard. Each gather_action call
+        # re-connects the hosts and closes them again when it finishes.
+        probe = await gather_action(
+            hosts, Shell, command=PermissiveDomains.COMMAND, sudo=True
+        )
+        ORIGINAL_PRESENCE.update(
+            {
+                name: PERMISSIVE_DOMAIN
+                in PermissiveDomains.parse(result["stdout"].splitlines())
+                for name, result in probe.items()
+            }
+        )
+        print("\n== Domain already permissive (captured for the undo) ==")
+        print(json.dumps(ORIGINAL_PRESENCE, indent=2))
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
@@ -175,6 +229,31 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo runs even when the demo failed midway -- a partially
+        # applied ``semanage permissive -a`` is still enforced back down. It
+        # targets only the hosts whose elevated capture showed the domain
+        # enforcing before, and never trusts a fact read: an unconditional
+        # ``-d || true`` (absent exemption exits non-zero, which the
+        # swallow turns into "already enforcing again").
+        targets = [host for host in hosts if ORIGINAL_PRESENCE.get(host.name) is False]
+        if targets:
+            print(f"\n== Restore pass (enforce {PERMISSIVE_DOMAIN} again) ==")
+            try:
+                results = await gather_action(
+                    targets,
+                    Shell,
+                    command=f"semanage permissive -d {PERMISSIVE_DOMAIN} || true",
+                    sudo=True,
+                )
+            except (CommandError, HostConnectionError, PrivilegeError) as exc:
+                # A failed undo leaves the domain permissive -- a security
+                # state change -- so it must exit non-zero even when the
+                # demo itself succeeded.
+                print(f"\nERROR: restore pass failed: {exc}", file=sys.stderr)
+                raise SystemExit(1) from exc
+            for name, result in results.items():
+                print(f"{name}: exit={result['exit_status']}")
 
 
 if __name__ == "__main__":

@@ -84,10 +84,11 @@ compare against exactly this shape. `UfwRules` parses the `[ N]` rows of
 `ufw status numbered` into `UfwRule` entries: the 1-based `number`,
 `action` (ALLOW/DENY/REJECT/LIMIT), `direction` (IN/OUT/FWD), the
 decomposed To column (`to_addr`/`port`/`protocol`/`app`), `from_addr`,
-`interface`, the `(log)`/`(out)` attributes, the `(v6)` family marker and
-the trailing `# comment`. The numbered form keeps application profiles
-collapsed to one row per rule and carries the numbers inserts address;
-ufw lists v4 rows first, then their v6 twins. `UfwApplications` keeps
+`from_port`, the bound `interface` and routed `interface_out`, the
+`(log)`/`(out)` attributes, the `(v6)` family marker and the trailing
+`# comment`. The numbered form keeps application profiles collapsed to one
+row per rule and carries the numbers inserts address; ufw lists v4 rows
+first, then their v6 twins. `UfwApplications` keeps
 the profile names `ufw app list` prints under its `Available
 applications:` header — the names `rule(app=...)` references.
 
@@ -95,9 +96,10 @@ An inactive firewall prints no numbered rows, but its ruleset still lives
 as `### tuple ###` lines in `/etc/ufw/user.rules` (v4) and
 `/etc/ufw/user6.rules` (v6) — exactly the state a demo builds while the
 firewall is down — so `UfwRules` follows an empty listing with a read of
-those files (the direction token carries an `_interface` suffix, a comment
-rides as hex-encoded `comment=`), giving the same `UfwRule` entries the
-active listing would.
+those files (the tuple field order is action, protocol, destination port,
+destination address, source port, source address and interfaces; a routed
+pair uses `in_<iface>!out_<iface>`, and a comment rides as hex-encoded
+`comment=`), giving the same `UfwRule` entries the active listing would.
 
 ## Operations
 
@@ -128,10 +130,12 @@ logging is off.
 `ufw.rule` is the workhorse: it normalizes the desired rule (a port int,
 a `"8000:8010"` range or a tuple of ports for a multiport rule; protocol,
 action allow/deny/reject/limit, direction in/out, `route`, source and
-destination addresses, an `app` profile, an interface binding, `log`,
-`comment`, an `insert` position), reads `UfwRules` and yields the add
-form only when no matching rule exists — ufw happily accepts duplicates,
-so the comparison is what keeps a ruleset clean. Address family is part
+destination addresses, source ports through `from_port`, an `app`
+profile, an ordinary `interface` binding or routed `interface_in`/
+`interface_out` bindings, `log`, `comment`, an `insert` position), reads
+`UfwRules` and yields the add form only when no matching rule exists — ufw
+happily accepts duplicates, so the comparison is what keeps a ruleset
+clean. Address family is part
 of the match: an address-less or IPv4 rule matches the v4 row (ufw
 maintains the `(v6)` twin itself), while any colon address — including
 `::/0` — is v6-specific and matches only v6 rows. `present=False`
@@ -170,9 +174,10 @@ The operation scripts beside them demonstrate `ufw.state`
 `ufw.logging` (`ufw_logging.py`, the low level twice), `ufw.reset`
 (`ufw_reset.py`, the stateless destructive contract, yielded once) and
 `ufw.rule` (`ufw_rule.py`, the SSH lockout guard twice plus a multiport
-HTTP/HTTPS tuple rule from a trusted subnet). Each captures the state it
-is about to change (the ruleset via `UfwRules`, the active flag via
-`UfwStatus`, and the file-backed defaults/`LOGLEVEL` that read empty
+HTTP/HTTPS tuple rule from a trusted subnet, a source-port-restricted DNS
+rule and a routed rule with explicit input/output interfaces). Each captures
+the state it is about to change (the ruleset via `UfwRules`, the active flag
+via `UfwStatus`, and the file-backed defaults/`LOGLEVEL` that read empty
 while the firewall is down) and drives a `finally`-run restore pass that
 undoes its own mutations, so they leave the shared hosts as they found
 them; all are compile-checked and rendered on the

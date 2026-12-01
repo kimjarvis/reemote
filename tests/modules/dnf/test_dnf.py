@@ -27,6 +27,7 @@ import copy
 import hashlib
 import io
 import shlex
+import subprocess
 from collections.abc import Generator
 from pathlib import Path
 from types import SimpleNamespace
@@ -71,6 +72,7 @@ from reemote.modules.dnf.dnf import (
     DnfModuleDisableCommand,
     DnfModuleEnableCommand,
     DnfPackages,
+    DnfPackageUpgrade,
     DnfRemoveCommand,
     DnfRepoFile,
     DnfRepoInstallCommand,
@@ -79,6 +81,7 @@ from reemote.modules.dnf.dnf import (
     DnfRepositories,
     DnfRepoUploadCommand,
     DnfUpdateCommand,
+    DnfUpgradable,
     RpmGpgKeys,
     RpmInstallCommand,
     RpmPackage,
@@ -89,6 +92,8 @@ from reemote.modules.dnf.dnf import (
     _pin_satisfied_by,
     _pin_satisfied_by_any,
     _repo_spool_path,
+    _rpmvercmp,
+    _sort_rpm_versions,
 )
 from reemote.modules.files.files import FileCommand, FileLink, LinkCommand
 from tests.simulated_host import SimulatedHost
@@ -187,6 +192,176 @@ async def test_dnf_packages_seam_read_is_a_sorted_copy():
     result[0]["versions"].append("mutated")
     result.append({"name": "mutated", "versions": []})
     assert host.packages == {"vim": ["9.0"], "nginx": ["1.24.0", "1.20.0"]}
+
+
+def test_dnf_rpm_version_ordering_matches_rpm_semantics():
+    assert _sort_rpm_versions(
+        [
+            "1.10.0",
+            "1.9.0",
+            "1.0^git",
+            "1.0",
+            "1.0a",
+            "1.0~rc1",
+            "2.0-10",
+            "2.0-2",
+            "1:0.1",
+        ]
+    ) == [
+        "1.0~rc1",
+        "1.0",
+        "1.0a",
+        "1.0^git",
+        "1.9.0",
+        "1.10.0",
+        "2.0-2",
+        "2.0-10",
+        "1:0.1",
+    ]
+    assert _rpmvercmp("1.0^git", "1.0a") > 0
+    assert _rpmvercmp("1.0a", "1.0^git") < 0
+
+
+# --- DnfUpgradable fact --------------------------------------------------------
+
+
+def test_dnf_upgradable_parses_headerless_check_update_rows():
+    """DNF 4's bare ``check-update`` rows become sorted upgrade entries.
+
+    Dotted names and epoch-prefixed versions stay intact, the architecture is
+    dropped, a following non-upgrade section is ignored, and a repeated name
+    keeps its last row.
+    """
+    output = [
+        "Last metadata expiration check: 0:01:00 ago on Tue Dec 1 00:00:00 2026.",
+        "python3-pip.noarch 24.0-1.el9 updates",
+        "vim-enhanced.x86_64 2:9.1-2.el9 updates",
+        "vim-enhanced.x86_64 2:9.1-3.el9 updates",
+        "kernel.x86_64 5.14.0-502.11.1.el9_5 updates",
+        "Obsoleting Packages",
+        "legacy.x86_64 1.0-1.el9 updates",
+    ]
+    assert DnfUpgradable.parse(output) == [
+        {"name": "kernel", "installed": "", "candidate": "5.14.0-502.11.1.el9_5"},
+        {
+            "name": "python3-pip",
+            "installed": "",
+            "candidate": "24.0-1.el9",
+        },
+        {"name": "vim-enhanced", "installed": "", "candidate": "2:9.1-3.el9"},
+    ]
+
+
+def test_dnf_upgradable_parse_preserves_a_caret_candidate():
+    assert DnfUpgradable.parse(
+        ["pkg.x86_64 1.0^git1-1.el9 updates"]
+    ) == [
+        {"name": "pkg", "installed": "", "candidate": "1.0^git1-1.el9"}
+    ]
+
+
+def test_dnf_upgradable_parse_accepts_an_optional_upgrade_header():
+    output = [
+        "Obsoleting Packages:",
+        "old-name.x86_64 1.0-1.el9 updates",
+        "Available Upgrades:",
+        "git.x86_64 2.0-1.el9 updates",
+        "Obsoleting Packages:",
+        "legacy.x86_64 1.0-1.el9 updates",
+    ]
+    assert DnfUpgradable.parse(output) == [
+        {"name": "git", "installed": "", "candidate": "2.0-1.el9"}
+    ]
+
+
+def test_dnf_upgradable_parse_empty_or_unrelated_output_is_empty():
+    assert DnfUpgradable.parse([]) == []
+    assert DnfUpgradable.parse(["Nothing to do.", "Available Upgrades:"]) == []
+    assert DnfUpgradable.parse(
+        ["Obsoleting Packages:", "old-name.x86_64 1.0-1.el9 updates"]
+    ) == []
+
+
+def test_dnf_upgradable_command_normalizes_exit_100_but_preserves_errors():
+    """The shell wrapper treats dnf's "updates available" status as success."""
+    available = subprocess.run(
+        [
+            "sh",
+            "-c",
+            "dnf() { printf 'git.x86_64 2.0-1.el9 updates\\n'; return 100; }; "
+            + DnfUpgradable.COMMAND,
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert available.returncode == 0
+    assert available.stdout == "git.x86_64 2.0-1.el9 updates\n"
+
+    failed = subprocess.run(
+        ["sh", "-c", "dnf() { return 1; }; " + DnfUpgradable.COMMAND],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert failed.returncode == 1
+
+
+async def test_dnf_upgradable_process_joins_installed_versions():
+    host = ScriptedShellHost(
+        {
+            "check-update": (
+                "git.x86_64 2.0-1.el9 updates\n"
+                "missing.x86_64 3.0-1.el9 updates\n"
+            ),
+            DnfPackages.COMMAND: "git 1.0-1.el9\ngit 1.5-1.el9\n",
+        }
+    )
+    assert await DnfUpgradable.process(host) == [
+        {"name": "git", "installed": "1.5-1.el9", "candidate": "2.0-1.el9"}
+    ]
+    assert host.shells == [DnfUpgradable.COMMAND, DnfPackages.COMMAND]
+
+
+async def test_dnf_upgradable_process_uses_rpm_order_for_installed_version():
+    host = ScriptedShellHost(
+        {
+            "check-update": "pkg.x86_64 1.11.0 repo\n",
+            DnfPackages.COMMAND: "pkg 1.10.0\npkg 1.9.0\n",
+        }
+    )
+    assert await DnfUpgradable.process(host) == [
+        {"name": "pkg", "installed": "1.10.0", "candidate": "1.11.0"}
+    ]
+
+
+async def test_dnf_upgradable_seam_defaults_empty_and_returns_a_sorted_copy():
+    host = SimulatedHost(name="h")
+    assert await DnfUpgradable.process(host) == []
+    host.dnf_upgradable = [
+        {"name": "vim", "installed": "9.0", "candidate": "9.1"},
+        {"name": "git", "installed": "1.0", "candidate": "2.0"},
+    ]
+    result = await DnfUpgradable.process(host)
+    assert [entry["name"] for entry in result] == ["git", "vim"]
+    result[0]["candidate"] = "mutated"
+    assert host.dnf_upgradable[1]["candidate"] == "2.0"
+
+
+async def test_gather_fact_dnf_upgradable_returns_host_aligned_rows():
+    hosts = [
+        SimulatedHost(
+            name="web1",
+            dnf_upgradable=[
+                {"name": "git", "installed": "1.0", "candidate": "2.0"}
+            ],
+        ),
+        SimulatedHost(name="web2"),
+    ]
+    assert await gather_fact(hosts, DnfUpgradable) == {
+        "web1": [{"name": "git", "installed": "1.0", "candidate": "2.0"}],
+        "web2": [],
+    }
 
 
 # --- DnfRepositories fact (baseline parity) -----------------------------------
@@ -760,6 +935,29 @@ async def test_rpm_provides_parses_canned_shell_output():
     ]
 
 
+async def test_rpm_provides_real_and_simulated_paths_use_rpm_version_order():
+    marker = RpmProvides.CAPABILITY_MARKER
+    output = [
+        f"{marker} virtual-foo",
+        "provider 1.10.0",
+        "provider 1.9.0",
+        "provider 1.10.0",
+    ]
+    expected = [
+        {"capability": "virtual-foo", "name": "provider", "version": "1.9.0"},
+        {"capability": "virtual-foo", "name": "provider", "version": "1.10.0"},
+    ]
+    assert RpmProvides.parse(output) == expected
+    host = SimulatedHost(
+        name="h",
+        packages={"provider": ["1.10.0", "1.9.0"]},
+        rpm_provides=[
+            {"capability": "virtual-foo", "name": "provider", "version": "1.0"}
+        ],
+    )
+    assert await RpmProvides.process(host, ("virtual-foo",)) == expected
+
+
 async def test_rpm_provides_seam_answers_only_the_requested_capabilities():
     """The seam projects the seeded rows down to the capabilities asked for,
     so a test seeds the whole database and the fact reports just its query."""
@@ -797,6 +995,81 @@ async def test_rpm_provides_seam_read_is_a_sorted_copy():
     assert result == [dict(row) for row in EL9_CLAMAV_PROVIDES]
     result[0]["name"] = "mutated"
     assert host.rpm_provides == seeded
+
+
+@pytest.mark.parametrize(
+    ("versions", "rpm_files", "group_packages", "command", "expected_versions"),
+    [
+        pytest.param([""], {}, None, None, ["1.0"], id="unknown-placeholder"),
+        pytest.param(
+            ["1.0"],
+            {},
+            None,
+            DnfInstallCommand(packages=("provider=2.0",)),
+            ["2.0"],
+            id="pinned-install",
+        ),
+        pytest.param(
+            ["1.9.0", "1.10.0", "1.11.0"],
+            {},
+            None,
+            DnfRemoveCommand(packages=("provider=1.11.0",)),
+            ["1.9.0", "1.10.0"],
+            id="partial-removal",
+        ),
+        pytest.param(
+            ["1.0"],
+            {},
+            None,
+            DnfRemoveCommand(packages=("provider",)),
+            [],
+            id="full-removal",
+        ),
+        pytest.param(
+            ["1.0"],
+            {"/tmp/provider.rpm": {"name": "provider", "version": "3.0"}},
+            None,
+            RpmInstallCommand(src="/tmp/provider.rpm"),
+            ["3.0"],
+            id="rpm-install",
+        ),
+        pytest.param(
+            ["1.9.0", "1.10.0"],
+            {},
+            ("provider",),
+            DnfGroupInstallCommand(group="group"),
+            ["1.9.0", "1.10.0"],
+            id="group-concrete-version",
+        ),
+        pytest.param(
+            [""],
+            {},
+            ("provider",),
+            DnfGroupInstallCommand(group="group"),
+            ["1.0"],
+            id="group-unknown-version",
+        ),
+    ],
+)
+async def test_rpm_provides_seam_tracks_package_mutations(
+    versions, rpm_files, group_packages, command, expected_versions
+):
+    host = SimulatedHost(
+        name="h",
+        packages={"provider": list(versions)},
+        rpm_provides=[
+            {"capability": "virtual-foo", "name": "provider", "version": "1.0"}
+        ],
+        rpm_files=rpm_files,
+        available_groups={"group"} if group_packages else set(),
+        group_packages={"group": group_packages} if group_packages else {},
+    )
+    if command is not None:
+        await send_command(host, command)
+    assert await RpmProvides.process(host, ("virtual-foo",)) == [
+        {"capability": "virtual-foo", "name": "provider", "version": version}
+        for version in expected_versions
+    ]
 
 
 async def test_rpm_provides_empty_request_issues_no_shell():
@@ -2283,7 +2556,13 @@ async def test_dnf_packages_exclude_renders_on_update_and_latest_upgrades():
     """``exclude`` rides both update shapes: the bare ``update=True`` full
     system upgrade and the ``latest`` per-package upgrades (Ansible scopes
     exclude to updates and installs)."""
-    host = SimulatedHost(name="h", packages={"nginx": ["1.24.0"]})
+    host = SimulatedHost(
+        name="h",
+        packages={"nginx": ["1.24.0"]},
+        dnf_upgradable=[
+            {"name": "nginx", "installed": "1.24.0", "candidate": "1.26.0"}
+        ],
+    )
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [
         c
@@ -2552,8 +2831,15 @@ async def test_dnf_packages_update_cache_is_a_noop_second_run_only_when_unset():
 
 
 async def test_dnf_packages_latest_upgrades_installed_unpinned_packages():
-    """``latest`` upgrades present, unpinned packages; missing ones install."""
-    host = SimulatedHost(name="h", packages={"nginx": [""]})
+    """``latest`` upgrades present, unpinned packages with pending updates;
+    missing ones still install."""
+    host = SimulatedHost(
+        name="h",
+        packages={"nginx": [""]},
+        dnf_upgradable=[
+            {"name": "nginx", "installed": "1.24.0", "candidate": "1.26.0"}
+        ],
+    )
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [
         c async for c in dnf.packages(ctx, packages=("nginx", "vim"), latest=True)
@@ -2564,7 +2850,451 @@ async def test_dnf_packages_latest_upgrades_installed_unpinned_packages():
     ]
     assert commands[1].shell() == "dnf update -y nginx"
     assert ctx.changed
-    assert ctx.reason == "1 package(s) to install; 1 package(s) to upgrade"
+    assert ctx.reason == (
+        "1 package(s) to install; 1 package(s) to upgrade (nginx -> 1.26.0)"
+    )
+
+
+async def test_dnf_packages_latest_no_pending_upgrade_is_a_noop():
+    """An installed, unpinned package with no pending upgrade is converged."""
+    host = SimulatedHost(name="h", packages={"nginx": ["1.24.0"]})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in dnf.packages(ctx, packages=("nginx",), latest=True)
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_dnf_packages_latest_skips_an_excluded_pending_upgrade():
+    """``exclude`` prevents the transaction as well as the simulated mutation,
+    so an excluded package must not keep reporting a pending change."""
+    host = SimulatedHost(
+        name="h",
+        packages={"nginx": ["1.24.0"]},
+        dnf_upgradable=[
+            {"name": "nginx", "installed": "1.24.0", "candidate": "1.26.0"}
+        ],
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in dnf.packages(
+            ctx, packages=("nginx",), latest=True, exclude=("nginx",)
+        )
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_dnf_packages_latest_upgrades_only_pending_names():
+    host = SimulatedHost(
+        name="h",
+        packages={"git": ["1.0"], "curl": ["8.0"]},
+        dnf_upgradable=[
+            {"name": "git", "installed": "1.0", "candidate": "2.0"},
+            {"name": "other", "installed": "1.0", "candidate": "2.0"},
+        ],
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in dnf.packages(ctx, packages=["git", "curl"], latest=True)
+    ]
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to upgrade (git -> 2.0)"
+    assert commands == [DnfUpdateCommand(packages=("git",))]
+
+
+async def test_dnf_packages_latest_reason_names_candidates_in_request_order():
+    host = SimulatedHost(
+        name="h",
+        packages={"git": ["1.0"], "vim": ["2:9.1-1"]},
+        dnf_upgradable=[
+            {"name": "git", "installed": "1.0", "candidate": "2.0"},
+            {"name": "vim", "installed": "2:9.1-1", "candidate": "2:9.1-2"},
+        ],
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in dnf.packages(ctx, packages=["vim", "git"], latest=True)
+    ]
+    assert ctx.changed
+    assert ctx.reason == "2 package(s) to upgrade (vim -> 2:9.1-2, git -> 2.0)"
+    assert commands == [DnfUpdateCommand(packages=("vim", "git"))]
+
+
+async def test_dnf_packages_latest_upgrades_a_virtual_package_provider():
+    """A virtual request upgrades the real provider named by ``DnfUpgradable``."""
+    candidate = "1.4.7-1.el9"
+    host = SimulatedHost(
+        name="h",
+        packages=dict(EL9_CLAMAV_PACKAGES),
+        rpm_provides=[dict(row) for row in EL9_CLAMAV_PROVIDES],
+        dnf_upgradable=[
+            {
+                "name": "clamav-freshclam",
+                "installed": EL9_CLAMAV_VERSION,
+                "candidate": candidate,
+            }
+        ],
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in dnf.packages(
+            ctx, packages=("clamav-update",), latest=True
+        )
+    ]
+    assert commands == [DnfUpdateCommand(packages=("clamav-freshclam",))]
+    assert commands[0].shell() == "dnf update -y clamav-freshclam"
+    assert ctx.changed
+    assert ctx.reason == (
+        f"1 package(s) to upgrade (clamav-freshclam -> {candidate})"
+    )
+
+
+async def test_dnf_packages_latest_exclude_matches_a_virtual_provider_name():
+    """``exclude`` filters the real package name sent to dnf, not its alias."""
+    host = SimulatedHost(
+        name="h",
+        packages=dict(EL9_CLAMAV_PACKAGES),
+        rpm_provides=[dict(row) for row in EL9_CLAMAV_PROVIDES],
+        dnf_upgradable=[
+            {
+                "name": "clamav-freshclam",
+                "installed": EL9_CLAMAV_VERSION,
+                "candidate": "1.4.7-1.el9",
+            }
+        ],
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in dnf.packages(
+            ctx,
+            packages=("clamav-update",),
+            latest=True,
+            exclude=("clamav-freshclam",),
+        )
+    ]
+    assert commands == []
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+
+
+async def test_dnf_virtual_provider_version_tracks_simulated_updates():
+    host = SimulatedHost(
+        name="h",
+        packages={"provider": ["1.0"]},
+        rpm_provides=[
+            {"capability": "virtual-foo", "name": "provider", "version": "1.0"}
+        ],
+        dnf_upgradable=[
+            {"name": "provider", "installed": "1.0", "candidate": "2.0"}
+        ],
+    )
+    await send_command(host, DnfUpdateCommand(packages=("provider",)))
+    assert await RpmProvides.process(host, ("virtual-foo",)) == [
+        {"capability": "virtual-foo", "name": "provider", "version": "2.0"}
+    ]
+
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in dnf.packages(ctx, packages=("virtual-foo=2.0",))
+    ]
+    assert commands == []
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+
+
+async def test_dnf_packages_latest_deduplicates_a_virtual_request_and_its_provider():
+    host = SimulatedHost(
+        name="h",
+        packages={"provider": ["1.0"]},
+        rpm_provides=[
+            {"capability": "virtual-foo", "name": "provider", "version": "1.0"}
+        ],
+        dnf_upgradable=[
+            {"name": "provider", "installed": "1.0", "candidate": "2.0"}
+        ],
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in dnf.packages(
+            ctx, packages=("virtual-foo", "provider"), latest=True
+        )
+    ]
+    assert commands == [DnfUpdateCommand(packages=("provider",))]
+    assert ctx.reason == "1 package(s) to upgrade (provider -> 2.0)"
+
+
+async def test_dnf_packages_latest_second_apply_is_a_noop():
+    """The first apply installs the candidate and retires its pending row; the
+    second full run reports no commands and no change."""
+
+    def latest_deploy(host):
+        yield op(
+            dnf.packages, name="latest", packages=("git",), latest=True, sudo=True
+        )
+
+    host = SimulatedHost(
+        name="h",
+        packages={"git": ["1.0"]},
+        dnf_upgradable=[
+            {"name": "git", "installed": "1.0", "candidate": "2.0"}
+        ],
+    )
+
+    def factory(entry):
+        return host
+
+    inventory = [{"host": "h", "family": "RedHat", "connection": {}}]
+    _plans, report, _hosts = await run(
+        inventory, latest_deploy, host_factory=factory
+    )
+    (entry,) = report.log
+    assert entry.changed
+    assert entry.commands == (DnfUpdateCommand(packages=("git",)),)
+    assert host.packages == {"git": ["2.0"]}
+    assert host.dnf_upgradable == []
+
+    _plans2, report2, _hosts2 = await run(
+        inventory, latest_deploy, host_factory=factory
+    )
+    (entry2,) = report2.log
+    assert not entry2.changed
+    assert entry2.reason == "all packages present"
+    assert entry2.commands == ()
+
+
+async def test_dnf_update_seam_applies_only_selected_non_excluded_upgrades():
+    host = SimulatedHost(
+        name="h",
+        packages={"git": ["1.0"], "curl": ["8.0"]},
+        dnf_upgradable=[
+            {"name": "git", "installed": "1.0", "candidate": "2.0"},
+            {"name": "curl", "installed": "8.0", "candidate": "9.0"},
+        ],
+    )
+    await send_command(host, DnfUpdateCommand(packages=("git",)))
+    assert host.packages == {"git": ["2.0"], "curl": ["8.0"]}
+    assert host.dnf_upgradable == [
+        {"name": "curl", "installed": "8.0", "candidate": "9.0"}
+    ]
+    await send_command(host, DnfUpdateCommand(exclude=("curl",)))
+    assert host.packages["curl"] == ["8.0"]
+    await send_command(host, DnfUpdateCommand())
+    assert host.packages["curl"] == ["9.0"]
+    assert host.dnf_upgradable == []
+
+
+async def test_dnf_install_seam_retires_only_a_matching_pending_upgrade():
+    pending: DnfPackageUpgrade = {
+        "name": "nodejs",
+        "installed": "16.19.0",
+        "candidate": "16.20.2",
+    }
+    host = SimulatedHost(
+        name="h", packages={"nodejs": ["16.19.0"]}, dnf_upgradable=[pending]
+    )
+    await send_command(host, DnfInstallCommand(packages=("nodejs=15.*",)))
+    assert host.packages == {"nodejs": ["15.*"]}
+    assert host.dnf_upgradable == [
+        {"name": "nodejs", "installed": "15.*", "candidate": "16.20.2"}
+    ]
+    await send_command(host, DnfInstallCommand(packages=("nodejs=16.*",)))
+    assert host.packages == {"nodejs": ["16.20.2"]}
+    assert host.dnf_upgradable == []
+
+
+@pytest.mark.parametrize(
+    ("versions", "rpm_files", "group_packages", "command", "expected_packages"),
+    [
+        pytest.param(
+            ["1.0"],
+            {},
+            None,
+            DnfInstallCommand(packages=("pkg=3.0",)),
+            {"pkg": ["3.0"]},
+            id="pinned-install",
+        ),
+        pytest.param(
+            ["1.0"],
+            {},
+            None,
+            DnfInstallCommand(packages=("pkg=1:1.0",)),
+            {"pkg": ["1:1.0"]},
+            id="epoch-newer-than-candidate",
+        ),
+        pytest.param(
+            ["1.0"],
+            {"/tmp/pkg.rpm": {"name": "pkg", "version": "3.0"}},
+            None,
+            RpmInstallCommand(src="/tmp/pkg.rpm"),
+            {"pkg": ["3.0"]},
+            id="rpm-install",
+        ),
+        pytest.param(
+            ["1.0", "3.0"],
+            {},
+            None,
+            DnfRemoveCommand(packages=("pkg=1.0",)),
+            {"pkg": ["3.0"]},
+            id="partial-removal",
+        ),
+        pytest.param(
+            ["1.0", "3.0"],
+            {},
+            ("pkg",),
+            DnfGroupInstallCommand(group="group"),
+            {"pkg": ["1.0", "3.0"]},
+            id="group-install",
+        ),
+    ],
+)
+async def test_dnf_mutations_retire_pending_upgrade_when_newer_than_candidate(
+    versions, rpm_files, group_packages, command, expected_packages
+):
+    host = SimulatedHost(
+        name="h",
+        packages={"pkg": list(versions)},
+        dnf_upgradable=[
+            {"name": "pkg", "installed": "1.0", "candidate": "2.0"}
+        ],
+        rpm_files=rpm_files,
+        available_groups={"group"} if group_packages else set(),
+        group_packages={"group": group_packages} if group_packages else {},
+    )
+    await send_command(host, command)
+    assert host.packages == expected_packages
+    assert host.dnf_upgradable == []
+
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in dnf.packages(ctx, packages=("pkg",), latest=True)]
+    assert commands == []
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+
+
+async def test_dnf_remove_seam_retires_pending_upgrade_when_package_is_removed():
+    host = SimulatedHost(
+        name="h",
+        packages={"git": ["1.0"]},
+        dnf_upgradable=[
+            {"name": "git", "installed": "1.0", "candidate": "2.0"}
+        ],
+    )
+    await send_command(host, DnfRemoveCommand(packages=("git",)))
+    assert host.packages == {}
+    assert host.dnf_upgradable == []
+
+
+async def test_dnf_remove_seam_keeps_pending_upgrade_for_a_remaining_version():
+    host = SimulatedHost(
+        name="h",
+        packages={"nodejs": ["16.19.0", "16.20.1"]},
+        dnf_upgradable=[
+            {"name": "nodejs", "installed": "16.20.1", "candidate": "16.20.2"}
+        ],
+    )
+    await send_command(host, DnfRemoveCommand(packages=("nodejs=16.19.0",)))
+    assert host.packages == {"nodejs": ["16.20.1"]}
+    assert host.dnf_upgradable == [
+        {"name": "nodejs", "installed": "16.20.1", "candidate": "16.20.2"}
+    ]
+
+
+async def test_dnf_remove_seam_updates_pending_installed_version_after_partial_removal():
+    host = SimulatedHost(
+        name="h",
+        packages={"nodejs": ["16.19.0", "16.20.1"]},
+        dnf_upgradable=[
+            {"name": "nodejs", "installed": "16.20.1", "candidate": "16.20.2"}
+        ],
+    )
+    await send_command(host, DnfRemoveCommand(packages=("nodejs=16.20.1",)))
+    assert host.packages == {"nodejs": ["16.19.0"]}
+    assert host.dnf_upgradable == [
+        {"name": "nodejs", "installed": "16.19.0", "candidate": "16.20.2"}
+    ]
+
+
+async def test_dnf_remove_seam_uses_rpm_order_for_remaining_pending_version():
+    host = SimulatedHost(
+        name="h",
+        packages={"pkg": ["1.9.0", "1.10.0", "1.11.0"]},
+        dnf_upgradable=[
+            {"name": "pkg", "installed": "1.11.0", "candidate": "1.12.0"}
+        ],
+    )
+    await send_command(host, DnfRemoveCommand(packages=("pkg=1.11.0",)))
+    assert host.packages == {"pkg": ["1.9.0", "1.10.0"]}
+    assert host.dnf_upgradable == [
+        {"name": "pkg", "installed": "1.10.0", "candidate": "1.12.0"}
+    ]
+
+
+async def test_dnf_rpm_install_seam_reconciles_pending_upgrade():
+    candidate = RPM_FILE_VERSION
+    pending: DnfPackageUpgrade = {
+        "name": RPM_FILE_NAME,
+        "installed": "0.9-1.el9",
+        "candidate": candidate,
+    }
+    host = SimulatedHost(
+        name="h",
+        packages={RPM_FILE_NAME: ["0.9-1.el9"]},
+        rpm_files={RPM_FILE_PATH: RPM_FILE_INFO},
+        dnf_upgradable=[pending],
+    )
+    await send_command(host, RpmInstallCommand(src=RPM_FILE_PATH))
+    assert host.packages == {RPM_FILE_NAME: [candidate]}
+    assert host.dnf_upgradable == []
+
+    older = SimulatedHost(
+        name="h",
+        packages={RPM_FILE_NAME: ["0.9-1.el9"]},
+        rpm_files={RPM_FILE_PATH: {"name": RPM_FILE_NAME, "version": "1.0-1.el9"}},
+        dnf_upgradable=[
+            {"name": RPM_FILE_NAME, "installed": "0.9-1.el9", "candidate": "2.0-1.el9"}
+        ],
+    )
+    await send_command(older, RpmInstallCommand(src=RPM_FILE_PATH))
+    assert older.packages == {RPM_FILE_NAME: ["1.0-1.el9"]}
+    assert older.dnf_upgradable == [
+        {"name": RPM_FILE_NAME, "installed": "1.0-1.el9", "candidate": "2.0-1.el9"}
+    ]
+
+
+async def test_dnf_downgrade_seam_updates_pending_installed_version():
+    host = SimulatedHost(
+        name="h",
+        packages={"nodejs": ["18.19.0"]},
+        dnf_upgradable=[
+            {"name": "nodejs", "installed": "18.19.0", "candidate": "18.20.2"}
+        ],
+    )
+    await send_command(host, DnfDowngradeCommand(packages=("nodejs=17.0.0",)))
+    assert host.packages == {"nodejs": ["17.0.0"]}
+    assert host.dnf_upgradable == [
+        {"name": "nodejs", "installed": "17.0.0", "candidate": "18.20.2"}
+    ]
+
+
+async def test_dnf_downgrade_seam_retires_pending_upgrade_at_candidate():
+    host = SimulatedHost(
+        name="h",
+        packages={"git": ["1.0"]},
+        dnf_upgradable=[
+            {"name": "git", "installed": "1.0", "candidate": "2.0"}
+        ],
+    )
+    await send_command(host, DnfDowngradeCommand(packages=("git=2.0",)))
+    assert host.packages == {"git": ["2.0"]}
+    assert host.dnf_upgradable == []
 
 
 async def test_dnf_packages_latest_skips_version_pins():
@@ -2572,7 +3302,13 @@ async def test_dnf_packages_latest_skips_version_pins():
     version-aware comparison now treats a mismatch against the installed
     version as not present, so it routes to an install rather than the old
     name-only no-op."""
-    host = SimulatedHost(name="h", packages={"nginx": [""]})
+    host = SimulatedHost(
+        name="h",
+        packages={"nginx": [""]},
+        dnf_upgradable=[
+            {"name": "nginx", "installed": "1.24.0", "candidate": "1.26.0"}
+        ],
+    )
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [
         c async for c in dnf.packages(ctx, packages=("nginx=1.23.0",), latest=True)
@@ -2701,7 +3437,17 @@ async def test_dnf_packages_latest_skips_a_glob_pinned_name():
     """A wildcard pin still declares a version, so the name is *pinned* and
     never joins the ``latest`` upgrade set -- even though the presence gate
     now matches its installed 16.x and reports the request present."""
-    host = SimulatedHost(name="h", packages={"nodejs": ["16.19.0-1.el9"]})
+    host = SimulatedHost(
+        name="h",
+        packages={"nodejs": ["16.19.0-1.el9"]},
+        dnf_upgradable=[
+            {
+                "name": "nodejs",
+                "installed": "16.19.0-1.el9",
+                "candidate": "16.20.2-1.el9",
+            }
+        ],
+    )
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [
         c async for c in dnf.packages(ctx, packages=("nodejs=16.*",), latest=True)
@@ -5445,6 +6191,40 @@ async def test_dnf_group_install_seam_seeds_group_packages():
     await send_command(host, DnfGroupInstallCommand(group=GROUP_NAME))
     assert host.installed_groups == {GROUP_NAME}
     assert host.packages == {"bash": ["5.1.8"], "gcc": [""], "make": [""]}
+
+
+async def test_dnf_group_install_seam_reconciles_member_pending_upgrades():
+    """Group install preserves member versions and reconciles stale pending rows."""
+    host = SimulatedHost(
+        name="h",
+        available_groups={GROUP_NAME},
+        group_packages={GROUP_NAME: ("gcc", "make")},
+        packages={"gcc": ["11.0"], "make": ["12.0"]},
+        dnf_upgradable=[
+            {"name": "gcc", "installed": "11.0", "candidate": "12.0"},
+            {"name": "make", "installed": "11.0", "candidate": "12.0"},
+        ],
+    )
+    await send_command(host, DnfGroupInstallCommand(group=GROUP_NAME))
+    assert host.packages == {"gcc": ["11.0"], "make": ["12.0"]}
+    assert host.dnf_upgradable == [
+        {"name": "gcc", "installed": "11.0", "candidate": "12.0"}
+    ]
+
+
+async def test_dnf_group_install_seam_retires_pending_upgrade_at_rpm_newest_candidate():
+    host = SimulatedHost(
+        name="h",
+        available_groups={GROUP_NAME},
+        group_packages={GROUP_NAME: ("pkg",)},
+        packages={"pkg": ["1.9.0", "1.10.0"]},
+        dnf_upgradable=[
+            {"name": "pkg", "installed": "1.9.0", "candidate": "1.10.0"}
+        ],
+    )
+    await send_command(host, DnfGroupInstallCommand(group=GROUP_NAME))
+    assert host.packages == {"pkg": ["1.9.0", "1.10.0"]}
+    assert host.dnf_upgradable == []
 
 
 async def test_dnf_group_remove_simulated_seam_mutates_state():

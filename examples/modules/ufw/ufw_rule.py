@@ -19,9 +19,11 @@ two-phase execution model end to end over a **real SSH transport**
 
 ``ufw.rule`` is the workhorse: it normalizes the desired rule (``port``
 as an int, a ``"8000:8010"`` range or a tuple of ports for a multiport
-rule; ``protocol``, ``action`` allow/deny/reject/limit, ``direction``
-in/out, ``route``, ``from_ip``/``to_ip``, ``app`` profile, ``interface``,
-``log``, ``comment``, ``insert`` position), reads the ``UfwRules`` fact
+rule; ``from_port`` for a source-port restriction; ``protocol``, ``action``
+allow/deny/reject/limit, ``direction`` in/out, ``route``,
+``from_ip``/``to_ip``, ``app`` profile, ``interface``/``interface_in`` and
+``interface_out``, ``log``, ``comment``, ``insert`` position), reads the
+``UfwRules`` fact
 and yields ``ufw allow ...`` only when no matching rule exists. ufw
 maintains IPv4 and IPv6 rules side by side, so one add creates both the
 plain row and its ``(v6)`` twin and the operation matches either family
@@ -33,10 +35,11 @@ twin.
 The deploy allows SSH first -- the lockout guard every firewall deploy
 needs -- then opens HTTP/HTTPS from a trusted subnet with one multiport
 rule (``port=(80, 443)``: a tuple, because request arguments must stay
-hashable). The SSH request is yielded twice: in the prepare phase (where
-nothing is sent) both plan as changes, but in the apply phase the second
-request's fresh per-step fact cache sees the first add and reports the
-rule already exists.
+hashable), allows DNS replies from high client source ports, and forwards
+HTTP between explicit routed interfaces. The SSH request is yielded twice:
+in the prepare phase (where nothing is sent) both plan as changes, but in
+the apply phase the second request's fresh per-step fact cache sees the
+first add and reports the rule already exists.
 
 The demo hosts ship without ufw (EPEL-only on RHEL-family), so ``main``
 first drives a small idempotent *install deploy* (``dnf.packages`` for
@@ -95,7 +98,7 @@ from reemote import (
     validate_inventory,
 )
 
-# The demo ruleset: two allow rules, spelled as the ``ufw.rule`` kwargs so
+# The demo ruleset: four allow rules, spelled as the ``ufw.rule`` kwargs so
 # the demo deploy, the capture signature and the restore all agree on one
 # identity. The SSH request is repeated (a distinct ``name``, identical
 # arguments) to show the per-step cache reporting the second as a no-op.
@@ -106,6 +109,20 @@ DEMO_RULES = (
         "protocol": "tcp",
         "from_ip": "192.168.0.0/24",
         "comment": "Allow HTTP/HTTPS from internal subnet",
+    },
+    {
+        "port": 53,
+        "from_port": 1024,
+        "protocol": "udp",
+        "comment": "Allow DNS replies from client ports",
+    },
+    {
+        "port": 80,
+        "protocol": "tcp",
+        "route": True,
+        "interface_in": "lo",
+        "interface_out": "lo",
+        "comment": "Route HTTP through explicit interfaces",
     },
 )
 
@@ -123,7 +140,14 @@ def _port_token(port: int | str | tuple) -> str:
 
 
 def rule_identity(
-    action: str, direction: str, port: str, protocol: str, from_addr: str
+    action: str,
+    direction: str,
+    port: str,
+    protocol: str,
+    from_addr: str,
+    from_port: str,
+    interface: str,
+    interface_out: str,
 ) -> frozenset:
     """The delete-matched identity of a rule, as a hashable frozenset.
 
@@ -142,6 +166,9 @@ def rule_identity(
             ("port", port),
             ("protocol", protocol),
             ("from_addr", from_addr),
+            ("from_port", from_port),
+            ("interface", interface),
+            ("interface_out", interface_out),
         )
     )
 
@@ -150,17 +177,27 @@ def demo_identity(rule: dict) -> frozenset:
     """The identity signature of one demo rule's ``ufw.rule`` kwargs."""
     return rule_identity(
         "ALLOW",
-        "IN",
+        "FWD" if rule.get("route") else "IN",
         _port_token(rule["port"]),
         rule["protocol"],
         rule.get("from_ip") or "Anywhere",
+        _port_token(rule.get("from_port")) if rule.get("from_port") is not None else "",
+        rule.get("interface_in") or rule.get("interface") or "",
+        rule.get("interface_out") or "",
     )
 
 
 def captured_identity(rule: dict) -> frozenset:
     """The identity signature of one parsed ``UfwRules`` row."""
     return rule_identity(
-        rule["action"], rule["direction"], rule["port"], rule["protocol"], rule["from_addr"]
+        rule["action"],
+        rule["direction"],
+        rule["port"],
+        rule["protocol"],
+        rule["from_addr"],
+        rule["from_port"],
+        rule["interface"],
+        rule["interface_out"],
     )
 
 
@@ -210,7 +247,7 @@ def install(host: Host) -> Generator[OperationRequest]:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Allow SSH (twice), then HTTP/HTTPS from the trusted subnet.
+    """Allow SSH (twice), HTTP/HTTPS, DNS replies and a routed HTTP rule.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
@@ -231,6 +268,23 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         sudo=True,
         when=is_redhat,
         **DEMO_RULES[1],
+    )
+    # A source-port restriction: DNS replies from clients using high ports.
+    yield op(
+        ufw.rule,
+        name="Allow DNS replies from client ports",
+        sudo=True,
+        when=is_redhat,
+        **DEMO_RULES[2],
+    )
+    # A routed rule with explicit input and output interfaces. Loopback keeps
+    # the demo runnable on hosts without a second Ethernet interface.
+    yield op(
+        ufw.rule,
+        name="Route HTTP through explicit interfaces",
+        sudo=True,
+        when=is_redhat,
+        **DEMO_RULES[3],
     )
 
 
@@ -257,10 +311,14 @@ def restore_deploy(host: Host) -> Generator[OperationRequest]:
         if key not in snapshot:
             yield op(
                 ufw.rule,
-                name=f"Remove demo rule on port {rule['port']}",
+                name=f"Remove demo rule: {rule['comment']}",
                 port=rule["port"],
                 protocol=rule["protocol"],
                 from_ip=rule.get("from_ip"),
+                from_port=rule.get("from_port"),
+                route=rule.get("route", False),
+                interface_in=rule.get("interface_in"),
+                interface_out=rule.get("interface_out"),
                 present=False,
                 sudo=True,
                 when=is_redhat,

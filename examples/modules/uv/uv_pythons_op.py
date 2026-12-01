@@ -29,14 +29,23 @@ compares dotted components: a request is satisfied when its components are a
 prefix of some installed version, so ``"3.13"`` converges once any ``3.13.*``
 interpreter is present. ``managed=True`` (the default) counts only the entries the
 fact flagged uv-managed as installed; ``managed=False`` counts every interpreter
-present. The script yields the *same* install request twice and the *same*
-removal request twice to show that idempotence across the two phases: prepare
-plans both halves of each pair as changes, while apply runs the first and reports
-the second as a no-op against the fresh per-step fact cache. Installing and then
-removing the interpreter makes the example *self-restoring*.
+present.
+
+``latest=True`` instead reads ``AvailablePythons`` (``uv python list
+--output-format=json``) and installs the newest downloadable CPython satisfying
+the request, using its exact patch version. Version ordering is numeric and
+PEP 440-aware, so ``3.13.10`` follows ``3.13.9`` and a final release follows its
+prereleases. This is an install of the resolved patch, not ``uv python upgrade``.
+The script yields the *same* latest request twice to show convergence: when an
+older ``3.13`` is present, apply installs the newest patch and reports the second
+request as a no-op against the fresh per-step fact cache; when the newest patch
+is already present, both are no-ops. It then removes ``3.13`` twice, the second
+removal converging after the first. Installing and then removing the interpreter
+makes the example *self-restoring*.
 
 Each version rides through to the shell shell-quoted (``uv python install
---no-progress 3.13``), and installs/removals write to uv's own per-user download
+--no-progress 3.13`` for a normal request, or the resolved patch for ``latest``),
+and installs/removals write to uv's own per-user download
 directory, so they are unprivileged on every family -- no request carries
 ``sudo`` (``doas=True`` would only be needed for a root-owned download directory).
 
@@ -99,27 +108,30 @@ VERSIONS = ("3.13",)
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Install the interpreter -- twice, to show idempotence -- then remove it.
+    """Install the newest requested interpreter -- twice, to show convergence.
 
     Branch-free, so the request sequence is identical in the prepare and apply
-    phases. The first request installs whatever uv does not yet list; the second
-    carries the same arguments and is a no-op in the apply phase once the first
-    download landed it. The third removes the interpreter again
-    (``present=False``) and the fourth is its no-op repeat, leaving uv's download
-    directory as found so the shared-host sweep is not polluted.
+    phases. The first request installs the newest downloadable CPython matching
+    ``3.13`` unless that exact patch is already managed by uv; the second carries
+    the same arguments and is a no-op in the apply phase once the first download
+    landed it. The third removes the interpreter again (``present=False``) and the
+    fourth is its no-op repeat, leaving uv's download directory as found so the
+    shared-host sweep is not polluted. ``latest`` is ignored for removal.
 
     uv installs to its own per-user download directory on every family, so no
     request needs elevation.
     """
     yield op(
         uv.pythons,
-        name="Install Python 3.13",
+        name="Install latest Python 3.13",
         versions=VERSIONS,
+        latest=True,
     )
     yield op(
         uv.pythons,
-        name="Re-run install (no-op)",
+        name="Re-run latest install (no-op)",
         versions=VERSIONS,
+        latest=True,
     )
     yield op(
         uv.pythons,

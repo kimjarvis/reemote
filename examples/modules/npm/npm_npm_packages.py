@@ -58,7 +58,13 @@ project's own tree instead -- ``! test -d <directory> || (cd <directory> && npm
 ls --depth=0 --json)``, guarded so a directory that does not exist yet answers
 ``[]`` rather than failing. Both are the same arguments ``npm.packages`` passes
 when it reads the fact, so an operation and this gather always describe the same
-store.
+store. The sibling ``NpmOutdated`` fact uses the same scope arguments to
+report pending updates; ``npm.packages(latest=True)`` updates an entry only when
+its ``wanted`` version differs from ``current``.
+
+The optional ``executable`` and ``registry`` arguments select the npm binary and
+registry for the fact command; ``NpmPackages`` leaves both at their defaults
+because this demo uses the host's default npm installation.
 
 npm is *not* installed by default on any of the guarded demo hosts, and the
 baseline's ``requires_command`` gating is deliberately dropped here: a bare

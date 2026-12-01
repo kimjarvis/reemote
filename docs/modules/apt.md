@@ -4,7 +4,11 @@
     options:
       show_root_heading: false
       members:
+        - AptAutocleanPending
         - AptAutoremovable
+        - AptBrokenDependencies
+        - AptBrokenPackage
+        - AptBrokenPackages
         - AptHeldPackages
         - AptKey
         - AptKeys
@@ -22,8 +26,12 @@
         - DebPackage
         - DebPackageInfo
         - auto_remove
+        - autoclean
+        - build_dep
+        - clean
         - deb
         - dist_upgrade
+        - fix_broken
         - key
         - mark
         - packages
@@ -40,7 +48,8 @@
 no-longer-needed packages an autoremove would clean up, parsed from the
 `Remv` rows of an `apt-get --just-print autoremove` simulation into plain
 `AptPackageInfo` TypedDict-shaped dicts (name and a one-element versions
-list), `AptHeldPackages`, the
+list), `AptAutocleanPending`, whether `apt-get --simulate autoclean` proposes
+deleting cached archives (True when its output contains a `Del` row), `AptHeldPackages`, the
 package names marked as held via `apt-mark hold`, parsed from
 `apt-mark showhold` into plain `AptPackageInfo` TypedDict-shaped dicts
 with an empty versions list,
@@ -78,7 +87,12 @@ refresh the index after a real change (`update_cache`, issue #54);
 `apt.dist_upgrade`, which upgrades every package with `dist-upgrade` when
 `SimulateOperationWillChange` proposes changes; `apt.auto_remove`, the
 standalone cleanup of orphaned dependencies, idempotent on
-`AptAutoremovable`; `apt.key`, which installs a GPG key stream as a
+`AptAutoremovable`; `apt.clean` and `apt.autoclean`, the standalone cached
+package-file cleanup steps; `apt.fix_broken`, which repairs incomplete dpkg packages
+and unsatisfied dependencies when `AptBrokenPackages` or
+`AptBrokenDependencies` reports a problem; `apt.build_dep`, which installs a
+source package's build dependencies when its dry run proposes changes;
+`apt.key`, which installs a GPG key stream as a
 keyring file under `/etc/apt/keyrings/` for `signed-by=` references —
 idempotent when `keyid` names the key (gated on `AptKeys`, like `dnf.key`
 since #25) and stateless without one; `apt.mark`, which holds
@@ -139,6 +153,29 @@ effect — the `apt.auto_remove` operation performs that cleanup. The
 simulation needs no root, and a missing `apt-get` exits
 127 — reported as
 [`CommandNotFoundError`][reemote.hosts.CommandNotFoundError].
+
+`AptAutocleanPending` takes no arguments and runs the read-only
+`LC_ALL=C apt-get --simulate autoclean`. It returns True only when apt prints
+a `Del <name> <version> [<size>]` row, matching the signal Ansible uses for
+`autoclean: yes` changed reporting. An unprivileged simulation that exits
+nonzero after apt denies access to the root-owned archive directories is
+retried once with the host's selected escalation tool; a missing `apt-get`
+remains `CommandNotFoundError`, and other simulation failures propagate.
+
+`AptBrokenPackages` takes no arguments and reads dpkg's status database with
+`dpkg-query`, returning sorted `AptBrokenPackage` entries — `{name, version,
+status}` — for incomplete states such as `half-configured`, `half-installed`,
+`unpacked`, `triggers-awaited` and `triggers-pending`, and for any package whose
+error flag is not `ok`. Healthy `installed`, `config-files` and `not-installed`
+rows are excluded, so an intact database returns `[]`. `AptBrokenDependencies`
+complements it with a read-only `LC_ALL=C apt-get -s check`: it returns True when
+apt reports unmet or inconsistent dependencies, even if every dpkg package state
+looks installed. The simulation needs no root and never changes package state;
+a missing `dpkg-query` or `apt-get` is reported as `CommandNotFoundError`.
+Together the facts answer two different repair questions: dpkg may need to
+finish configuring a package, or apt may need to resolve its dependency graph.
+The `apt.fix_broken` operation reads both and repairs only when at least one
+reports a problem.
 
 `AptHeldPackages`
 takes no arguments and runs `apt-mark showhold`, which prints one held
@@ -471,6 +508,22 @@ behaves as above; removing packages needs root, so flag the request
 `apt.auto_remove` in one deploy composes the upgrade-then-cleanup flow
 the baseline expresses with a single `auto_remove=True` flag — each half an
 explicit, separately plannable step.
+
+`apt.clean` and `apt.autoclean` map Ansible's standalone `clean: yes` and
+`autoclean: yes` steps onto separate commands. `apt.clean` runs `apt-get clean`,
+removing all retrieved package files from apt's archives, including `partial`.
+`apt.autoclean` first reads `AptAutocleanPending`, then runs `apt-get autoclean`
+only when the simulation proposes deleting cached package files that can no
+longer be downloaded; files still available from a configured repository are
+kept. Neither operation uninstalls packages, and neither is the same as
+`apt.auto_remove`, which removes orphaned installed dependencies. `apt.clean`
+remains deliberately **stateless**, like Ansible's standalone clean step: it
+always reports a change when requested. `apt.autoclean` is **idempotent**, also
+matching Ansible: an empty simulation reports no change and yields nothing.
+The bare `apt-get` commands need root, so flag the requests `sudo=True` (or
+`su=True`). Yield `apt.clean` or `apt.autoclean` before a package operation to
+reproduce Ansible's pre-install cleanup ordering, or as a standalone step
+after it.
 
 `apt.key` installs a GPG keyring file for APT — the install half of
 the baseline's `apt.key`, the modern replacement for the deprecated `apt-key

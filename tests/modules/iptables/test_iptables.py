@@ -93,6 +93,7 @@ from reemote.modules.iptables.iptables import (
     _normalize_icmp_type,
     _parse_extras,
     _parse_iptables_rule,
+    _wait_args,
 )
 from tests.simulated_host import SimulatedHost
 
@@ -959,6 +960,166 @@ async def test_gather_fact_tables_over_canned_shells():
     assert tables == {"web1": ["filter", "nat"], "web2": []}
     assert host1.last_shell == IptablesTables.COMMAND
     assert host2.last_shell == IptablesTables.COMMAND
+
+
+# --- xtables lock wait -------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("wait", "expected"),
+    [(False, ()), (True, ("-w",)), (0, ("-w", "0")), (5, ("-w", "5"))],
+)
+def test_wait_args_render_native_xtables_options(wait, expected):
+    """False preserves fail-fast behavior, True waits forever, and an
+    integer renders the native bounded wait."""
+    assert _wait_args(wait) == expected
+
+
+@pytest.mark.parametrize("wait", [-1, 1.5, "5", None])
+def test_wait_args_reject_invalid_values(wait):
+    """Only booleans and non-negative integers are valid wait values."""
+    with pytest.raises(ValueError) as excinfo:
+        _wait_args(wait)
+    assert str(excinfo.value) == (
+        f"wait must be a boolean or a non-negative integer (got {wait!r})"
+    )
+
+
+@pytest.mark.parametrize("wait", [True, 5])
+def test_wait_commands_render_native_xtables_options(wait):
+    """Every mutation descriptor renders -w in the native command, with
+    restore keeping it inside the elevated sh wrapper."""
+    suffix = " -w" if wait is True else f" -w {wait}"
+    cases = [
+        (
+            IptablesChainCommand(chain="MYCHAIN", present=False, wait=wait),
+            "iptables -t filter -X MYCHAIN" + suffix,
+        ),
+        (
+            IptablesPolicyCommand(chain="INPUT", policy="DROP", wait=wait),
+            "iptables -t filter -P INPUT DROP" + suffix,
+        ),
+        (
+            IptablesRuleCommand(
+                action="-I",
+                chain="INPUT",
+                spec=("-j", "ACCEPT"),
+                position=2,
+                wait=wait,
+            ),
+            "iptables -t filter -I INPUT 2" + suffix + " -j ACCEPT",
+        ),
+        (
+            IptablesFlushCommand(chain="INPUT", version=6, wait=wait),
+            "ip6tables -t filter -F INPUT" + suffix,
+        ),
+        (
+            IptablesZeroCommand(table="nat", wait=wait),
+            "iptables -t nat -Z" + suffix,
+        ),
+        (
+            IptablesRestoreCommand(
+                path="/tmp/rules.v6", version=6, noflush=True, wait=wait
+            ),
+            "sh -c 'ip6tables-restore" + suffix + " -n < /tmp/rules.v6'",
+        ),
+    ]
+    for command, expected in cases:
+        assert command.shell() == expected
+
+
+async def test_chain_wait_applies_to_create_and_policy():
+    """A combined create/policy request waits for both commands."""
+    ctx = make_ctx(SimulatedHost(name="h"))
+    commands = [c async for c in iptables.chain(ctx, "INPUT", policy="DROP", wait=30)]
+    assert [c.shell() for c in commands] == [
+        "iptables -t filter -N INPUT -w 30",
+        "iptables -t filter -P INPUT DROP -w 30",
+    ]
+
+
+async def test_policy_wait_is_forwarded():
+    """The standalone policy operation forwards its public wait value."""
+    host = SimulatedHost(name="h", iptables_chains={"filter": {"INPUT": "ACCEPT"}})
+    ctx = make_ctx(host)
+    commands = [c async for c in iptables.policy(ctx, "INPUT", "DROP", wait=True)]
+    assert commands == [IptablesPolicyCommand(chain="INPUT", policy="DROP", wait=True)]
+    assert commands[0].shell() == "iptables -t filter -P INPUT DROP -w"
+
+
+async def test_rule_wait_is_forwarded_without_affecting_idempotence():
+    """Wait changes command execution only, not rule comparison state."""
+    host = SimulatedHost(name="h")
+    ctx = make_ctx(host)
+    commands = [
+        c
+        async for c in iptables.rule(
+            ctx, "INPUT", "ACCEPT", append=False, position=1, version=6, wait=5
+        )
+    ]
+    assert commands[0].shell() == "ip6tables -t filter -I INPUT 1 -w 5 -j ACCEPT"
+    await send_command(host, commands[0])
+    ctx2 = make_ctx(host)
+    again = [
+        c
+        async for c in iptables.rule(
+            ctx2, "INPUT", "ACCEPT", append=False, position=1, version=6, wait=5
+        )
+    ]
+    assert not ctx2.changed
+    assert again == []
+
+
+async def test_flush_and_zero_wait_are_forwarded():
+    """Both counter/rule reset operations forward wait to their command."""
+    host = SimulatedHost(
+        name="h", iptables_rules={"filter": [{"chain": "INPUT", "jump": "ACCEPT"}]}
+    )
+    ctx = make_ctx(host)
+    commands = [c async for c in iptables.flush(ctx, "INPUT", wait=10)]
+    assert commands == [IptablesFlushCommand(chain="INPUT", wait=10)]
+    assert commands[0].shell() == "iptables -t filter -F INPUT -w 10"
+    ctx = make_ctx(host)
+    commands = [c async for c in iptables.zero(ctx, "INPUT", wait=True)]
+    assert commands == [IptablesZeroCommand(chain="INPUT", wait=True)]
+    assert commands[0].shell() == "iptables -t filter -Z INPUT -w"
+
+
+async def test_restore_wait_is_forwarded_with_noflush():
+    """Restore combines the wait and no-flush options inside sh -c."""
+    ctx = make_ctx(SimulatedHost(name="h"))
+    commands = [
+        c
+        async for c in iptables.restore(
+            ctx, "/tmp/rules.v6", version=6, noflush=True, wait=15
+        )
+    ]
+    assert commands == [
+        IptablesRestoreCommand(
+            path="/tmp/rules.v6", version=6, noflush=True, wait=15
+        )
+    ]
+    assert commands[0].shell() == "sh -c 'ip6tables-restore -w 15 -n < /tmp/rules.v6'"
+
+
+@pytest.mark.parametrize(
+    ("operation", "args"),
+    [
+        (iptables.chain, ("INPUT",)),
+        (iptables.policy, ("INPUT", "DROP")),
+        (iptables.rule, ("INPUT", "ACCEPT")),
+        (iptables.flush, ()),
+        (iptables.zero, ()),
+        (iptables.restore, ("/tmp/rules.v4",)),
+    ],
+)
+async def test_invalid_wait_fails_before_reading_facts(operation, args):
+    """Every wait-aware operation validates before its first transport read."""
+    host = CannedShellHost("")
+    ctx = make_ctx(host)
+    with pytest.raises(ValueError, match="wait must be a boolean or a non-negative integer"):
+        [c async for c in operation(ctx, *args, wait=-1)]
+    assert host.shells == []
 
 
 # --- Command descriptors ---------------------------------------------------------------------
@@ -2783,6 +2944,46 @@ async def test_rule_end_to_end_add_then_noop():
     assert plans2["h"][0].reason == "iptables INPUT rule exists"
 
 
+async def test_rule_end_to_end_wait_true_add_then_noop():
+    """The elevated -w form reaches the apply log and converges on the
+    second prepare without making wait part of the compared rule state."""
+
+    def ssh_deploy(host):
+        yield op(
+            iptables.rule,
+            name="Allow SSH with xtables wait",
+            chain="INPUT",
+            jump="ACCEPT",
+            protocol="tcp",
+            destination_port=22,
+            wait=True,
+            sudo=True,
+        )
+
+    host = SimulatedHost(name="h")
+    runtimes, plans = await run_prepare([host], ssh_deploy)
+    assert plans["h"][0].changed
+    report = await run_apply(runtimes, plans=plans)
+    (entry,) = report.log
+    assert entry.changed
+    assert entry.commands == (
+        IptablesRuleCommand(
+            action="-A",
+            chain="INPUT",
+            spec=("-p", "tcp", "--dport 22", "-j", "ACCEPT"),
+            wait=True,
+        ),
+    )
+    assert (
+        "$ sudo iptables -t filter -A INPUT -w -p tcp --dport 22 -j ACCEPT"
+        in format_log(report)
+    )
+    assert host.iptables_rules["filter"][0]["jump"] == "ACCEPT"
+    _runtimes, plans2 = await run_prepare([host], ssh_deploy)
+    assert not plans2["h"][0].changed
+    assert plans2["h"][0].reason == "iptables INPUT rule exists"
+
+
 async def test_firewall_composition_end_to_end():
     """The documented composition: create the LOG_DROP chain, add the
     rate-limited LOG rule into it, save the snapshot. The lockstep apply
@@ -2855,6 +3056,46 @@ async def test_restore_end_to_end_bulk_recipe():
     (entry,) = report.log
     assert entry.commands == (IptablesRestoreCommand(path="/tmp/rules.v4"),)
     assert "$ sudo sh -c 'iptables-restore < /tmp/rules.v4'" in format_log(report)
+    assert host.iptables_chains["filter"]["INPUT"] == "DROP"
+    assert len(host.iptables_rules["filter"]) == 1
+    _runtimes, plans2 = await run_prepare([host], bulk_deploy)
+    assert not plans2["h"][0].changed
+    assert plans2["h"][0].reason == "iptables rules already match /tmp/rules.v4"
+
+
+async def test_restore_end_to_end_wait_true_restore_then_noop():
+    """The restore wait stays inside the elevated sh wrapper through the
+    driver, and the restored snapshot converges on the second prepare."""
+
+    def bulk_deploy(host):
+        yield op(
+            iptables.restore,
+            name="Apply the firewall snapshot with xtables wait",
+            path="/tmp/rules.v4",
+            wait=True,
+            sudo=True,
+        )
+
+    snapshot = (
+        "*filter\n"
+        ":INPUT DROP [0:0]\n"
+        ":FORWARD ACCEPT [0:0]\n"
+        ":OUTPUT ACCEPT [0:0]\n"
+        "-A INPUT -p tcp -m tcp --dport 22 -j ACCEPT\n"
+        "COMMIT\n"
+    )
+    host = SimulatedHost(
+        name="h", remote_files={"/tmp/rules.v4": snapshot.encode()}
+    )
+    runtimes, plans = await run_prepare([host], bulk_deploy)
+    assert plans["h"][0].changed
+    report = await run_apply(runtimes, plans=plans)
+    (entry,) = report.log
+    assert entry.changed
+    assert entry.commands == (
+        IptablesRestoreCommand(path="/tmp/rules.v4", wait=True),
+    )
+    assert "$ sudo sh -c 'iptables-restore -w < /tmp/rules.v4'" in format_log(report)
     assert host.iptables_chains["filter"]["INPUT"] == "DROP"
     assert len(host.iptables_rules["filter"]) == 1
     _runtimes, plans2 = await run_prepare([host], bulk_deploy)

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Tests for the go module: the six facts and ``go.packages``.
+"""Tests for the go module: the seven facts and ``go.packages``.
 
 Covers ``reemote.modules.go.go.GoPackages`` -- the ``go install`` binaries
 as ``GoPackageInfo`` entries -- both over the real-transport path (a
@@ -24,8 +24,8 @@ exercised over its two command descriptors (``GoInstallCommand`` /
 the BINDIR-resolving ``rm -f "$BINDIR"/<binary>`` with the Semantic-Import-
 Versioning ``/vN`` strip), the shared ``<pkg>=<version>`` pin translated to
 go's ``@`` token, pyinfra's eleven operation fixtures verbatim, the
-name-based (pin-agnostic) removal, the documented non-idempotent ``latest``
-path, the ``SimulatedHost`` seam dispatch, and end to end through ``run`` /
+name-based (pin-agnostic) removal, registry-aware idempotent ``latest``,
+the ``SimulatedHost`` seam dispatch, and end to end through ``run`` /
 ``run_prepare`` + ``run_apply``.
 
 ``asyncio_mode = "auto"`` lets the async tests run without decorators.
@@ -33,6 +33,9 @@ path, the ``SimulatedHost`` seam dispatch, and end to end through ``run`` /
 
 import json
 import shlex
+from types import SimpleNamespace
+
+import pytest
 
 from reemote.core import FactCache, OpContext, op
 from reemote.drivers import (
@@ -44,7 +47,7 @@ from reemote.drivers import (
     run_prepare,
     send_command,
 )
-from reemote.hosts import Host
+from reemote.hosts import CommandError, Host
 from reemote.modules import go
 from reemote.modules.go.go import (
     GoBinaryBuildInfo,
@@ -56,6 +59,7 @@ from reemote.modules.go.go import (
     GoEnvUnsetCommand,
     GoInstallCommand,
     GoInstalledSDKs,
+    GoLatestVersion,
     GoModInfo,
     GoModuleInfo,
     GoPackageInfo,
@@ -64,7 +68,6 @@ from reemote.modules.go.go import (
     GoVersion,
     GoVersionInfo,
     _binary_name,
-    _go_install_batches,
     _go_package_spec,
     _go_split_spec,
     _is_version_glob,
@@ -79,14 +82,20 @@ class CannedShellHost(Host):
     """Returns fixed stdout from ``run_shell``, recording the shell it was
     given so the command parity check can assert on it."""
 
-    def __init__(self, stdout: str):
+    def __init__(self, stdout: str, *, exit_status: int = 0, stderr: str = ""):
         super().__init__(name="canned")
         self._stdout = stdout
+        self._exit_status = exit_status
+        self._stderr = stderr
         self.last_shell: str | None = None
 
-    async def run_shell(self, shell: str) -> str:
+    async def _run_shell(self, shell: str) -> SimpleNamespace:
         self.last_shell = shell
-        return self._stdout
+        return SimpleNamespace(
+            exit_status=self._exit_status,
+            stdout=self._stdout,
+            stderr=self._stderr,
+        )
 
 
 def _entry(path: str, version: str) -> GoPackageInfo:
@@ -96,20 +105,19 @@ def _entry(path: str, version: str) -> GoPackageInfo:
 
 # --- Fact: command parity ------------------------------------------------------
 
-# pyinfra's own fact fixture (tests/facts/go.GoPackages/packages.yaml): the
-# command string it asserts on, verbatim.
+# pyinfra's compound command, widened to use only the first GOPATH entry.
 PYINFRA_COMMAND = (
-    'BINDIR=$(go env GOBIN); [ -z "$BINDIR" ] && '
-    'BINDIR="$(go env GOPATH)/bin"; ! test -d "$BINDIR" || '
+    "BINDIR=$(go env GOBIN); "
+    'if [ -z "$BINDIR" ]; then '
+    'GOPATH=$(go env GOPATH); [ -n "$GOPATH" ] || exit 0; '
+    'BINDIR="${GOPATH%%:*}/bin"; fi; ! test -d "$BINDIR" || '
     'find "$BINDIR" -maxdepth 1 -type f -perm -u+x '
     "-exec go version -m {} + 2>/dev/null"
 )
 
 
-def test_go_packages_command_is_pyinfra_verbatim():
-    """The fact issues pyinfra's compound command unchanged: resolve the go
-    bin directory (GOBIN, else $GOPATH/bin), list its executables through
-    ``go version -m`` only when the directory exists."""
+def test_go_packages_command_uses_first_gopath_entry():
+    """The fact resolves GOBIN, else only the first GOPATH entry's bin dir."""
     assert GoPackages.COMMAND == PYINFRA_COMMAND
 
 
@@ -284,9 +292,7 @@ async def test_go_packages_seam_returns_copies():
 async def test_gather_fact_go_packages_fans_out():
     """Across a simulated fleet each host answers from its own seam store,
     keyed by host name."""
-    host1 = SimulatedHost(
-        name="web1", go_packages={"example.com/tool": ["v1.0.0"]}
-    )
+    host1 = SimulatedHost(name="web1", go_packages={"example.com/tool": ["v1.0.0"]})
     host2 = SimulatedHost(name="web2")
     answers = await gather_fact([host1, host2], GoPackages)
     assert answers == {
@@ -303,7 +309,10 @@ def test_split_version_splits_at_the_last_equals():
     gem: the split is at the *last* ``=``, so a version carrying one stays
     whole."""
     assert _split_version("github.com/foo/bar") == ("github.com/foo/bar", None)
-    assert _split_version("github.com/foo/bar=v1.2.3") == ("github.com/foo/bar", "v1.2.3")
+    assert _split_version("github.com/foo/bar=v1.2.3") == (
+        "github.com/foo/bar",
+        "v1.2.3",
+    )
     assert _split_version("odd=1=2") == ("odd=1", "2")
 
 
@@ -320,32 +329,11 @@ def test_go_split_spec_inverts_the_translation():
     """The seam's reader splits at the *first* ``@`` -- pyinfra's
     ``partition("@")`` rule -- because a go import path carries no ``@``;
     a bare path yields no version."""
-    assert _go_split_spec("github.com/foo/bar@v1.2.3") == ("github.com/foo/bar", "v1.2.3")
+    assert _go_split_spec("github.com/foo/bar@v1.2.3") == (
+        "github.com/foo/bar",
+        "v1.2.3",
+    )
     assert _go_split_spec("github.com/foo/bar") == ("github.com/foo/bar", None)
-
-
-def test_go_install_batches_isolates_pins_and_runs_latest_together():
-    """Issue #90's grouping rule: ``go install`` rejects several arguments that
-    name different modules at concrete versions, so a pinned token always
-    stands alone while a consecutive run of ``@latest`` tokens shares one
-    batch -- all in request order, so the plan stays deterministic."""
-    assert _go_install_batches(()) == []
-    assert _go_install_batches(("a.co/x@v1.0.0",)) == [("a.co/x@v1.0.0",)]
-    assert _go_install_batches(("a.co/x@latest", "b.co/y@latest")) == [
-        ("a.co/x@latest", "b.co/y@latest"),
-    ]
-    assert _go_install_batches(("a.co/x@v1.0.0", "b.co/y@latest")) == [
-        ("a.co/x@v1.0.0",),
-        ("b.co/y@latest",),
-    ]
-    # A pin breaks the run; the latest tokens after it batch again.
-    assert _go_install_batches(
-        ("a.co/x@latest", "b.co/y@v1", "c.co/z@latest", "d.co/w@latest")
-    ) == [
-        ("a.co/x@latest",),
-        ("b.co/y@v1",),
-        ("c.co/z@latest", "d.co/w@latest"),
-    ]
 
 
 def test_binary_name_strips_the_major_version_suffix():
@@ -366,16 +354,11 @@ def test_binary_name_strips_the_major_version_suffix():
 
 def test_go_install_command_shells_as_go_install():
     """Tokens pass through ``go install`` in order; safe module paths need no
-    quoting, so the render matches pyinfra's command verbatim. The batched
-    shape is all-``@latest`` (issue #90): go accepts several arguments only
-    when they name the same module at the same version, and the operation
-    groups its tokens with ``_go_install_batches``."""
-    cmd = GoInstallCommand(
-        packages=("github.com/bitmagnet-io/bitmagnet@latest",)
-    )
+    quoting, so the render matches pyinfra's command verbatim."""
+    cmd = GoInstallCommand(packages=("github.com/bitmagnet-io/bitmagnet@latest",))
     assert cmd.shell() == "go install github.com/bitmagnet-io/bitmagnet@latest"
-    batched = GoInstallCommand(packages=("a.co/x@latest", "b.co/y@latest"))
-    assert batched.shell() == "go install a.co/x@latest b.co/y@latest"
+    multiple = GoInstallCommand(packages=("a.co/x@latest", "b.co/y@latest"))
+    assert multiple.shell() == "go install a.co/x@latest b.co/y@latest"
 
 
 def test_go_install_command_omits_empty_lists():
@@ -398,13 +381,17 @@ def test_go_remove_command_shells_as_the_bindir_removal():
     directory, then ``rm -f`` each binary under it."""
     cmd = GoRemoveCommand(packages=("github.com/foo/bar/cmd/mytool",))
     assert cmd.shell() == (
-        'BINDIR=$(go env GOBIN); [ -z "$BINDIR" ] && '
-        'BINDIR="$(go env GOPATH)/bin"; rm -f "$BINDIR"/mytool'
+        "BINDIR=$(go env GOBIN); "
+        'if [ -z "$BINDIR" ]; then '
+        'GOPATH=$(go env GOPATH); [ -n "$GOPATH" ] || exit 0; '
+        'BINDIR="${GOPATH%%:*}/bin"; fi; rm -f "$BINDIR"/mytool'
     )
     # A major-version suffix is stripped from the file, not kept.
     assert GoRemoveCommand(packages=("github.com/foo/bar/v2",)).shell() == (
-        'BINDIR=$(go env GOBIN); [ -z "$BINDIR" ] && '
-        'BINDIR="$(go env GOPATH)/bin"; rm -f "$BINDIR"/bar'
+        "BINDIR=$(go env GOBIN); "
+        'if [ -z "$BINDIR" ]; then '
+        'GOPATH=$(go env GOPATH); [ -n "$GOPATH" ] || exit 0; '
+        'BINDIR="${GOPATH%%:*}/bin"; fi; rm -f "$BINDIR"/bar'
     )
 
 
@@ -412,8 +399,10 @@ def test_go_remove_command_omits_empty_lists():
     """With no paths the command still stands bare (``rm -f`` alone), never
     with a dangling space."""
     assert GoRemoveCommand(packages=()).shell() == (
-        'BINDIR=$(go env GOBIN); [ -z "$BINDIR" ] && '
-        'BINDIR="$(go env GOPATH)/bin"; rm -f'
+        "BINDIR=$(go env GOBIN); "
+        'if [ -z "$BINDIR" ]; then '
+        'GOPATH=$(go env GOPATH); [ -n "$GOPATH" ] || exit 0; '
+        'BINDIR="${GOPATH%%:*}/bin"; fi; rm -f'
     )
 
 
@@ -444,9 +433,7 @@ async def test_go_packages_installs_missing_package():
     ctx = _ctx(host)
     commands = [
         c
-        async for c in go.packages(
-            ctx, packages=("github.com/bitmagnet-io/bitmagnet",)
-        )
+        async for c in go.packages(ctx, packages=("github.com/bitmagnet-io/bitmagnet",))
     ]
     assert ctx.changed
     assert ctx.reason == "1 package(s) to install"
@@ -502,18 +489,14 @@ async def test_go_packages_pin_present_only_on_exact_version():
     host = SimulatedHost(name="h", go_packages={"github.com/foo/bar": ["v1.2.3"]})
     ctx = _ctx(host)
     commands = [
-        c
-        async for c in go.packages(ctx, packages=("github.com/foo/bar=v1.2.3",))
+        c async for c in go.packages(ctx, packages=("github.com/foo/bar=v1.2.3",))
     ]
     assert not ctx.changed
     assert commands == []
     commands = [
-        c
-        async for c in go.packages(ctx, packages=("github.com/foo/bar=v2.0.0",))
+        c async for c in go.packages(ctx, packages=("github.com/foo/bar=v2.0.0",))
     ]
-    assert commands == [
-        GoInstallCommand(packages=("github.com/foo/bar@v2.0.0",))
-    ]
+    assert commands == [GoInstallCommand(packages=("github.com/foo/bar@v2.0.0",))]
 
 
 # --- Operation: wildcard version pins (issue #81) --------------------------------
@@ -643,13 +626,9 @@ async def test_go_install_seam_glob_pin_resolves_a_matching_version():
     it records the pattern verbatim -- which satisfies its own pin on the next
     pass -- and, as with a literal pin, replaces the path's single version."""
     host = SimulatedHost(name="h", go_packages={"github.com/foo/bar": ["v0.9.0"]})
-    await send_command(
-        host, GoInstallCommand(packages=("github.com/foo/bar@v0.9.*",))
-    )
+    await send_command(host, GoInstallCommand(packages=("github.com/foo/bar@v0.9.*",)))
     assert host.go_packages == {"github.com/foo/bar": ["v0.9.0"]}
-    await send_command(
-        host, GoInstallCommand(packages=("github.com/foo/bar@v1.*",))
-    )
+    await send_command(host, GoInstallCommand(packages=("github.com/foo/bar@v1.*",)))
     assert host.go_packages == {"github.com/foo/bar": ["v1.*"]}
 
 
@@ -665,9 +644,7 @@ async def test_go_packages_glob_pin_end_to_end_converges():
             packages=("github.com/foo/bar=v0.9.*",),
         )
 
-    satisfied = SimulatedHost(
-        name="h", go_packages={"github.com/foo/bar": ["v0.9.0"]}
-    )
+    satisfied = SimulatedHost(name="h", go_packages={"github.com/foo/bar": ["v0.9.0"]})
     _runtimes, plans = await run_prepare([satisfied], glob_deploy)
     assert not plans["h"][0].changed
     assert plans["h"][0].reason == "all packages present"
@@ -692,10 +669,7 @@ async def test_go_packages_accepts_a_bare_string():
     shorthand for a one-item list."""
     host = SimulatedHost(name="h")
     ctx = _ctx(host)
-    commands = [
-        c
-        async for c in go.packages(ctx, packages="github.com/foo/bar")
-    ]
+    commands = [c async for c in go.packages(ctx, packages="github.com/foo/bar")]
     assert commands == [GoInstallCommand(packages=("github.com/foo/bar@latest",))]
 
 
@@ -709,7 +683,7 @@ async def test_go_packages_none_is_a_noop():
     assert commands == []
 
 
-# --- Operation: latest (pyinfra's documented non-idempotence) -------------------
+# --- Operation: latest (registry-aware idempotence) ----------------------------
 
 
 async def test_go_packages_latest_not_installed_installs():
@@ -718,26 +692,22 @@ async def test_go_packages_latest_not_installed_installs():
     host = SimulatedHost(name="h")
     ctx = _ctx(host)
     commands = [
-        c
-        async for c in go.packages(
-            ctx, packages=("github.com/foo/bar",), latest=True
-        )
+        c async for c in go.packages(ctx, packages=("github.com/foo/bar",), latest=True)
     ]
     assert commands == [GoInstallCommand(packages=("github.com/foo/bar@latest",))]
     assert ctx.reason == "1 package(s) to install"
 
 
 async def test_go_packages_latest_upgrades_installed_unpinned():
-    """pyinfra's ``upgrade_packages``: an installed, unversioned package
-    re-runs ``go install <pkg>@latest`` even at the newest version -- the
-    documented non-idempotence (no registry to compare against)."""
-    host = SimulatedHost(name="h", go_packages={"github.com/foo/bar": ["v1.2.3"]})
+    """An installed package upgrades when its registry version is newer."""
+    host = SimulatedHost(
+        name="h",
+        go_packages={"github.com/foo/bar": ["v1.2.3"]},
+        go_latest_versions={"github.com/foo/bar": "v1.3.0"},
+    )
     ctx = _ctx(host)
     commands = [
-        c
-        async for c in go.packages(
-            ctx, packages=("github.com/foo/bar",), latest=True
-        )
+        c async for c in go.packages(ctx, packages=("github.com/foo/bar",), latest=True)
     ]
     assert ctx.changed
     assert ctx.reason == "1 package(s) to upgrade"
@@ -745,10 +715,8 @@ async def test_go_packages_latest_upgrades_installed_unpinned():
 
 
 async def test_go_packages_splits_a_batch_of_different_modules():
-    """Issue #90: a request mixing a pin with other tokens no longer renders
-    one ``go install`` that go rejects -- the pinned token gets its own
-    command, the consecutive ``@latest`` tokens share one, and the reason
-    still counts the whole pending set."""
+    """Every missing package gets its own command, in request order: go
+    rejects a versioned batch spanning different modules, even at latest."""
     host = SimulatedHost(name="h")
     ctx = _ctx(host)
     commands = [
@@ -766,8 +734,31 @@ async def test_go_packages_splits_a_batch_of_different_modules():
     assert ctx.reason == "3 package(s) to install"
     assert commands == [
         GoInstallCommand(packages=("honnef.co/go/tools/cmd/staticcheck@v0.6.1",)),
-        GoInstallCommand(packages=("mvdan.cc/gofumpt@latest", "github.com/x/y@latest")),
+        GoInstallCommand(packages=("mvdan.cc/gofumpt@latest",)),
+        GoInstallCommand(packages=("github.com/x/y@latest",)),
     ]
+
+
+async def test_go_packages_installs_each_latest_module_separately():
+    """Two missing modules need separate commands, even at ``@latest``."""
+    host = SimulatedHost(name="h")
+    ctx = _ctx(host)
+    commands = [
+        c
+        async for c in go.packages(
+            ctx,
+            packages=(
+                "golang.org/x/tools/cmd/stringer",
+                "mvdan.cc/gofumpt",
+            ),
+        )
+    ]
+    assert commands == [
+        GoInstallCommand(packages=("golang.org/x/tools/cmd/stringer@latest",)),
+        GoInstallCommand(packages=("mvdan.cc/gofumpt@latest",)),
+    ]
+    assert ctx.changed
+    assert ctx.reason == "2 package(s) to install"
 
 
 async def test_go_packages_removal_stays_batched():
@@ -792,7 +783,11 @@ async def test_go_packages_latest_batches_install_before_upgrade():
     """pyinfra emits the install and upgrade commands separately, in that
     order; a pinned request joins the install direction (issue #90: as its
     own batch) when missing but is never an upgrade candidate."""
-    host = SimulatedHost(name="h", go_packages={"github.com/foo/bar": ["v1.2.3"]})
+    host = SimulatedHost(
+        name="h",
+        go_packages={"github.com/foo/bar": ["v1.2.3"]},
+        go_latest_versions={"github.com/foo/bar": "v1.3.0"},
+    )
     ctx = _ctx(host)
     commands = [
         c
@@ -808,6 +803,42 @@ async def test_go_packages_latest_batches_install_before_upgrade():
         GoInstallCommand(packages=("github.com/foo/bar@latest",)),
     ]
     assert ctx.reason == "2 package(s) to install; 1 package(s) to upgrade"
+
+
+async def test_go_packages_latest_upgrades_each_module_separately():
+    """Go rejects multi-module arguments even when every token is @latest."""
+    host = SimulatedHost(
+        name="h",
+        go_packages={
+            "golang.org/x/tools/cmd/stringer": ["v0.30.0"],
+            "mvdan.cc/gofumpt": ["v0.7.0"],
+        },
+        go_package_modules={
+            "golang.org/x/tools/cmd/stringer": "golang.org/x/tools",
+        },
+        go_latest_versions={
+            "golang.org/x/tools": "v0.31.0",
+            "mvdan.cc/gofumpt": "v0.8.0",
+        },
+    )
+    ctx = _ctx(host)
+    commands = [
+        c
+        async for c in go.packages(
+            ctx,
+            packages=(
+                "golang.org/x/tools/cmd/stringer",
+                "mvdan.cc/gofumpt",
+            ),
+            latest=True,
+        )
+    ]
+    assert commands == [
+        GoInstallCommand(packages=("golang.org/x/tools/cmd/stringer@latest",)),
+        GoInstallCommand(packages=("mvdan.cc/gofumpt@latest",)),
+    ]
+    assert ctx.changed
+    assert ctx.reason == "2 package(s) to upgrade"
 
 
 # --- Operation: removal ----------------------------------------------------------
@@ -828,15 +859,20 @@ async def test_go_packages_removes_installed_packages():
         c
         async for c in go.packages(
             ctx,
-            packages=("github.com/foo/bar/cmd/mytool", "honnef.co/go/tools/cmd/staticcheck"),
+            packages=(
+                "github.com/foo/bar/cmd/mytool",
+                "honnef.co/go/tools/cmd/staticcheck",
+            ),
             present=False,
         )
     ]
     assert ctx.changed
     assert ctx.reason == "2 package(s) to remove"
     assert commands[0].shell() == (
-        'BINDIR=$(go env GOBIN); [ -z "$BINDIR" ] && '
-        'BINDIR="$(go env GOPATH)/bin"; '
+        "BINDIR=$(go env GOBIN); "
+        'if [ -z "$BINDIR" ]; then '
+        'GOPATH=$(go env GOPATH); [ -n "$GOPATH" ] || exit 0; '
+        'BINDIR="${GOPATH%%:*}/bin"; fi; '
         'rm -f "$BINDIR"/mytool "$BINDIR"/staticcheck'
     )
 
@@ -862,7 +898,8 @@ async def test_go_packages_removal_of_an_absent_package_is_a_noop():
     host = SimulatedHost(name="h")
     ctx = _ctx(host)
     commands = [
-        c async for c in go.packages(ctx, packages=("github.com/foo/bar",), present=False)
+        c
+        async for c in go.packages(ctx, packages=("github.com/foo/bar",), present=False)
     ]
     assert not ctx.changed
     assert ctx.reason == "no packages to remove"
@@ -924,9 +961,7 @@ async def test_go_install_seam_latest_keeps_recorded_version():
     """An installed path re-served ``@latest`` keeps its recorded version:
     the simulation has no registry to resolve a newer one."""
     host = SimulatedHost(name="h", go_packages={"github.com/foo/bar": ["v1.0.0"]})
-    await send_command(
-        host, GoInstallCommand(packages=("github.com/foo/bar@latest",))
-    )
+    await send_command(host, GoInstallCommand(packages=("github.com/foo/bar@latest",)))
     assert host.go_packages == {"github.com/foo/bar": ["v1.0.0"]}
 
 
@@ -946,7 +981,11 @@ async def test_go_remove_seam_drops_the_paths():
 # One inventory entry, so ``run`` materializes one simulated host through the
 # injected factory and hands it back for the state assertions.
 INVENTORY = [
-    {"host": "h", "family": "Ubuntu", "connection": {"address": "127.0.0.1", "username": "u"}}
+    {
+        "host": "h",
+        "family": "Ubuntu",
+        "connection": {"address": "127.0.0.1", "username": "u"},
+    }
 ]
 
 
@@ -959,9 +998,8 @@ def install_deploy(host):
 
 
 async def test_go_packages_end_to_end_install_then_noop():
-    """The dry run plans the install (issue #90: split into two go-valid
-    batches), sends nothing, the applied run converges the host, and the
-    second pass reports no change."""
+    """The dry run plans separate install commands, sends nothing, the
+    applied run converges the host, and the second pass reports no change."""
     host = SimulatedHost(name="h")
 
     def factory(entry: dict) -> SimulatedHost:
@@ -992,6 +1030,53 @@ async def test_go_packages_end_to_end_install_then_noop():
     assert "$ " not in log2
 
 
+async def test_go_packages_end_to_end_latest_install_then_noop():
+    """Two missing modules install separately at latest, then converge."""
+
+    def install_deploy(host):
+        yield op(
+            go.packages,
+            name="Install latest tools",
+            packages=(
+                "golang.org/x/tools/cmd/stringer",
+                "mvdan.cc/gofumpt",
+            ),
+            latest=True,
+        )
+
+    host = SimulatedHost(
+        name="h",
+        go_package_modules={
+            "golang.org/x/tools/cmd/stringer": "golang.org/x/tools",
+        },
+        go_latest_versions={
+            "golang.org/x/tools": "v0.31.0",
+            "mvdan.cc/gofumpt": "v0.8.0",
+        },
+    )
+    runtimes, plans = await run_prepare([host], install_deploy)
+    assert plans["h"][0].changed
+    assert plans["h"][0].reason == "2 package(s) to install"
+    report = await run_apply(runtimes, plans=plans)
+    (entry,) = report.log
+    assert entry.commands == (
+        GoInstallCommand(packages=("golang.org/x/tools/cmd/stringer@latest",)),
+        GoInstallCommand(packages=("mvdan.cc/gofumpt@latest",)),
+    )
+    assert host.go_packages == {
+        "golang.org/x/tools/cmd/stringer": ["v0.31.0"],
+        "mvdan.cc/gofumpt": ["v0.8.0"],
+    }
+
+    runtimes2, plans2 = await run_prepare([host], install_deploy)
+    assert not plans2["h"][0].changed
+    assert plans2["h"][0].reason == "all packages present"
+    report2 = await run_apply(runtimes2, plans=plans2)
+    (entry2,) = report2.log
+    assert not entry2.changed
+    assert entry2.commands == ()
+
+
 async def test_go_packages_end_to_end_removal_cycle():
     """One deploy installs then removes: the apply log shows both shells and
     the removal -- a fresh step with its own fact cache -- sees the install's
@@ -1017,16 +1102,16 @@ async def test_go_packages_end_to_end_removal_cycle():
     log = format_log(report)
     assert "$ go install github.com/foo/bar@latest" in log
     assert (
-        '$ BINDIR=$(go env GOBIN); [ -z "$BINDIR" ] && '
-        'BINDIR="$(go env GOPATH)/bin"; rm -f "$BINDIR"/bar' in log
+        "$ BINDIR=$(go env GOBIN); "
+        'if [ -z "$BINDIR" ]; then '
+        'GOPATH=$(go env GOPATH); [ -n "$GOPATH" ] || exit 0; '
+        'BINDIR="${GOPATH%%:*}/bin"; fi; rm -f "$BINDIR"/bar' in log
     )
     assert host.go_packages == {}
 
 
-async def test_go_packages_latest_stays_changed_across_runs():
-    """The documented non-idempotence through the driver: ``latest=True``
-    re-plans the upgrade even after the host converged, because nothing
-    tells the operation whether a newer module version exists."""
+async def test_go_packages_latest_converges_across_runs():
+    """The first run upgrades to the registry version; the second is a no-op."""
 
     def update_deploy(host):
         yield op(
@@ -1036,20 +1121,228 @@ async def test_go_packages_latest_stays_changed_across_runs():
             latest=True,
         )
 
-    host = SimulatedHost(name="h", go_packages={"github.com/foo/bar": ["v1.0.0"]})
+    host = SimulatedHost(
+        name="h",
+        go_packages={"github.com/foo/bar": ["v1.0.0"]},
+        go_latest_versions={"github.com/foo/bar": "v1.1.0"},
+    )
 
     def factory(entry: dict) -> SimulatedHost:
         return host
 
-    plans1, _report, _hosts = await run(
-        INVENTORY, update_deploy, host_factory=factory
-    )
+    plans1, _report, _hosts = await run(INVENTORY, update_deploy, host_factory=factory)
     assert plans1["h"][0].changed
     assert plans1["h"][0].reason == "1 package(s) to upgrade"
-    plans2, _report2, _hosts2 = await run(
-        INVENTORY, update_deploy, host_factory=factory
+    assert host.go_packages == {"github.com/foo/bar": ["v1.1.0"]}
+    plans2, report2, _hosts2 = await run(INVENTORY, update_deploy, host_factory=factory)
+    assert not plans2["h"][0].changed
+    assert plans2["h"][0].reason == "all packages present"
+    assert "$ " not in format_log(report2)
+
+
+async def test_go_packages_latest_multi_module_two_pass_converges():
+    """Two outdated modules upgrade in separate commands, then converge."""
+
+    def update_deploy(host):
+        yield op(
+            go.packages,
+            name="Update tools",
+            packages=(
+                "golang.org/x/tools/cmd/stringer",
+                "mvdan.cc/gofumpt",
+            ),
+            latest=True,
+        )
+
+    host = SimulatedHost(
+        name="h",
+        go_packages={
+            "golang.org/x/tools/cmd/stringer": ["v0.30.0"],
+            "mvdan.cc/gofumpt": ["v0.7.0"],
+        },
+        go_package_modules={
+            "golang.org/x/tools/cmd/stringer": "golang.org/x/tools",
+        },
+        go_latest_versions={
+            "golang.org/x/tools": "v0.31.0",
+            "mvdan.cc/gofumpt": "v0.8.0",
+        },
     )
-    assert plans2["h"][0].changed
+    runtimes, plans = await run_prepare([host], update_deploy)
+    assert plans["h"][0].changed
+    assert plans["h"][0].reason == "2 package(s) to upgrade"
+    report = await run_apply(runtimes, plans=plans)
+    (entry,) = report.log
+    assert entry.commands == (
+        GoInstallCommand(packages=("golang.org/x/tools/cmd/stringer@latest",)),
+        GoInstallCommand(packages=("mvdan.cc/gofumpt@latest",)),
+    )
+    assert host.go_packages == {
+        "golang.org/x/tools/cmd/stringer": ["v0.31.0"],
+        "mvdan.cc/gofumpt": ["v0.8.0"],
+    }
+
+    runtimes2, plans2 = await run_prepare([host], update_deploy)
+    assert not plans2["h"][0].changed
+    assert plans2["h"][0].reason == "all packages present"
+    report2 = await run_apply(runtimes2, plans=plans2)
+    (entry2,) = report2.log
+    assert not entry2.changed
+    assert entry2.commands == ()
+
+
+async def test_go_packages_retains_command_package_module_path():
+    """A command package reports its owning module for registry lookups."""
+    output = (
+        "/go/bin/stringer: go1.22.0\n"
+        "\tpath\tgolang.org/x/tools/cmd/stringer\n"
+        "\tmod\tgolang.org/x/tools\tv0.30.0\th1:x\n"
+    )
+    assert await GoPackages.process(CannedShellHost(output)) == [
+        {
+            "path": "golang.org/x/tools/cmd/stringer",
+            "version": "v0.30.0",
+            "module_path": "golang.org/x/tools",
+        }
+    ]
+
+
+async def test_go_packages_seam_projects_optional_module_path():
+    """The simulation attaches module_path only for differing module rows."""
+    host = SimulatedHost(
+        name="h",
+        go_packages={"example.com/cmd/tool": ["v1"], "example.com/app": ["v2"]},
+        go_package_modules={"example.com/cmd/tool": "example.com"},
+    )
+    entries = await GoPackages.process(host)
+    assert entries == [
+        {"path": "example.com/app", "version": "v2"},
+        {
+            "path": "example.com/cmd/tool",
+            "version": "v1",
+            "module_path": "example.com",
+        },
+    ]
+    entries[1]["module_path"] = "tampered"
+    assert (await GoPackages.process(host))[1]["module_path"] == "example.com"
+
+
+# --- Fact: GoLatestVersion ------------------------------------------------------
+
+
+def test_go_latest_version_command_quotes_the_module():
+    assert GoLatestVersion.command("example.com/tools") == (
+        "go list -m -json example.com/tools@latest"
+    )
+    assert GoLatestVersion.command("example.com/a'b;echo bad") == (
+        "go list -m -json 'example.com/a'\"'\"'b;echo bad@latest'"
+    )
+
+
+def test_go_latest_version_parses_version_and_rejects_bad_answers():
+    assert (
+        GoLatestVersion.parse(['{"Path": "example.com/x", "Version": "v1.2.3"}'])
+        == "v1.2.3"
+    )
+    for output in (
+        [],
+        ["not json"],
+        ["[]"],
+        ["{}"],
+        ['{"Version": ""}'],
+        ['{"Version": 3}'],
+    ):
+        assert GoLatestVersion.parse(output) is None
+
+
+async def test_go_latest_version_uses_checked_shell_query():
+    host = CannedShellHost('{"Version": "v1.2.3"}')
+    assert await GoLatestVersion.process(host, "example.com/x") == "v1.2.3"
+    assert host.last_shell == GoLatestVersion.command("example.com/x")
+
+
+async def test_go_latest_version_registry_failure_raises_command_error():
+    host = CannedShellHost("", exit_status=1, stderr="registry unavailable")
+    with pytest.raises(CommandError):
+        await GoLatestVersion.process(host, "example.com/x")
+
+
+async def test_go_latest_version_simulation_seam():
+    host = SimulatedHost(name="h", go_latest_versions={"example.com/x": "v2"})
+    assert await GoLatestVersion.process(host, "example.com/x") == "v2"
+    assert await GoLatestVersion.process(host, "example.com/missing") is None
+
+
+async def test_go_packages_latest_current_is_a_noop():
+    host = SimulatedHost(
+        name="h",
+        go_packages={"example.com/tool": ["v1", "v2"]},
+        go_latest_versions={"example.com/tool": "v2"},
+    )
+    ctx = _ctx(host)
+    commands = [
+        c
+        async for c in go.packages(
+            ctx, packages=("example.com/tool=latest",), latest=True
+        )
+    ]
+    assert commands == []
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+
+
+async def test_go_packages_latest_uses_module_path_for_registry():
+    host = SimulatedHost(
+        name="h",
+        go_packages={"golang.org/x/tools/cmd/stringer": ["v0.30.0"]},
+        go_package_modules={"golang.org/x/tools/cmd/stringer": "golang.org/x/tools"},
+        go_latest_versions={"golang.org/x/tools": "v0.31.0"},
+    )
+    ctx = _ctx(host)
+    commands = [
+        c
+        async for c in go.packages(
+            ctx, packages=("golang.org/x/tools/cmd/stringer",), latest=True
+        )
+    ]
+    assert commands == [
+        GoInstallCommand(packages=("golang.org/x/tools/cmd/stringer@latest",))
+    ]
+    assert ctx.changed
+
+
+async def test_go_packages_latest_missing_registry_answer_is_an_error():
+    from reemote.core import OperationError
+
+    host = SimulatedHost(name="h", go_packages={"example.com/tool": ["v1"]})
+    ctx = _ctx(host)
+    with pytest.raises(OperationError, match="no latest version found"):
+        _ = [
+            c
+            async for c in go.packages(ctx, packages=("example.com/tool",), latest=True)
+        ]
+    assert not ctx.changed
+
+
+async def test_go_packages_latest_never_upgrades_a_pinned_request():
+    host = SimulatedHost(
+        name="h",
+        go_packages={"example.com/tool": ["v1"]},
+        go_latest_versions={"example.com/tool": "v2"},
+    )
+    ctx = _ctx(host)
+    commands = [
+        c
+        async for c in go.packages(ctx, packages=("example.com/tool=v1",), latest=True)
+    ]
+    assert commands == []
+    assert ctx.reason == "all packages present"
+
+
+async def test_go_latest_install_records_registry_version_in_simulation():
+    host = SimulatedHost(name="h", go_latest_versions={"example.com/tool": "v2"})
+    await send_command(host, GoInstallCommand(packages=("example.com/tool@latest",)))
+    assert host.go_packages == {"example.com/tool": ["v2"]}
 
 
 # --- Fact: GoVersion ------------------------------------------------------------
@@ -1060,8 +1353,7 @@ def test_go_version_command_is_self_guarded():
     without go exits 0 with empty output -- never 127 -- and the fact reads
     absence from it."""
     assert GoVersion.COMMAND == (
-        "command -v go >/dev/null 2>&1 || exit 0; "
-        "go version && go env GOOS GOARCH"
+        "command -v go >/dev/null 2>&1 || exit 0; go version && go env GOOS GOARCH"
     )
 
 
@@ -1069,9 +1361,7 @@ async def test_go_version_parses_the_real_output():
     """Fixture shaped like real ``go version``/``go env`` output (verified
     against a go 1.24 toolchain): the header's ``go``-prefixed third field
     is the stripped version, the two bare env lines are the target."""
-    host = CannedShellHost(
-        "go version go1.23.4 linux/amd64\nlinux\namd64\n"
-    )
+    host = CannedShellHost("go version go1.23.4 linux/amd64\nlinux\namd64\n")
     assert await GoVersion.process(host) == {
         "version": "1.23.4",
         "raw": "go version go1.23.4 linux/amd64",
@@ -1088,19 +1378,14 @@ async def test_go_version_short_output_reads_absent():
     precedent)."""
     assert GoVersion.parse([]) is None
     assert await GoVersion.process(CannedShellHost("")) is None
-    assert (
-        await GoVersion.process(CannedShellHost("go version go1.23.4\n"))
-        is None
-    )
+    assert await GoVersion.process(CannedShellHost("go version go1.23.4\n")) is None
 
 
 async def test_go_version_devel_build_reports_empty_version():
     """A ``devel`` toolchain header carries no ``go``-prefixed version
     field: the answer keeps the raw line and the target with an empty
     ``version``."""
-    assert GoVersion.parse(
-        ["go version devel linux/arm64", "linux", "arm64"]
-    ) == {
+    assert GoVersion.parse(["go version devel linux/arm64", "linux", "arm64"]) == {
         "version": "",
         "raw": "go version devel linux/arm64",
         "goos": "linux",
@@ -1238,9 +1523,7 @@ async def test_go_installed_sdks_parses_version_rows():
 async def test_go_installed_sdks_seam_whole_host():
     """The store models the whole host, so ``search_dirs`` does not filter
     it; the default empty store answers {} -- no SDKs found."""
-    host = SimulatedHost(
-        name="h", go_sdks={"1.22.10": "/usr/local/go1.22.10/bin/go"}
-    )
+    host = SimulatedHost(name="h", go_sdks={"1.22.10": "/usr/local/go1.22.10/bin/go"})
     assert await GoInstalledSDKs.process(host, search_dirs=("/nowhere",)) == {
         "1.22.10": "/usr/local/go1.22.10/bin/go"
     }
@@ -1435,7 +1718,12 @@ async def test_gather_fact_keys_the_parameterized_facts():
     host1 = SimulatedHost(
         name="web1",
         go_modules={"/srv/a": {"module": "a", "go": "1.23", "require": {}}},
-        go_version={"version": "1.23.4", "raw": "go version", "goos": "linux", "goarch": "amd64"},
+        go_version={
+            "version": "1.23.4",
+            "raw": "go version",
+            "goos": "linux",
+            "goarch": "amd64",
+        },
     )
     host2 = SimulatedHost(name="web2")
     cache = FactCache(host1, phase="prepare")
@@ -1467,9 +1755,7 @@ def test_go_env_set_command_renders_sorted_pairs():
     )
     assert cmd.shell() == "go env -w 'GOFLAGS=-mod=vendor -trimpath' GOPROXY=off"
     # Same pairs, other spelling order: identical shell (sorted rendering).
-    same = GoEnvSetCommand(
-        assignments=(("GOFLAGS", "-mod=vendor"), ("GOPROXY", "off"))
-    )
+    same = GoEnvSetCommand(assignments=(("GOFLAGS", "-mod=vendor"), ("GOPROXY", "off")))
     assert same.shell() == "go env -w GOFLAGS=-mod=vendor GOPROXY=off"
 
 
@@ -1522,9 +1808,7 @@ def test_go_build_command_minimal_and_bare_output():
         "sh -c 'mkdir -p /out && cd /srv/app && go build -o /out/app .'"
     )
     bare = GoBuildCommand(src_dir="/srv/app", output_path="app")
-    assert bare.shell() == (
-        "sh -c 'mkdir -p . && cd /srv/app && go build -o app .'"
-    )
+    assert bare.shell() == ("sh -c 'mkdir -p . && cd /srv/app && go build -o app .'")
 
 
 def test_go_build_command_env_and_sudo_wrap_the_shell():
@@ -1532,9 +1816,7 @@ def test_go_build_command_env_and_sudo_wrap_the_shell():
     ``sh -c`` wrapper (so it applies to the whole build, not just the leading
     ``mkdir``) and ``sudo`` elevates the entire command."""
     cmd = GoBuildCommand(src_dir="/srv/app", output_path="/out/bin/app")
-    plain = (
-        "sh -c 'mkdir -p /out/bin && cd /srv/app && go build -o /out/bin/app .'"
-    )
+    plain = "sh -c 'mkdir -p /out/bin && cd /srv/app && go build -o /out/bin/app .'"
     assert command_shell(cmd) == plain
     assert command_shell(cmd, sudo=True, env={"GOOS": "linux"}) == (
         f"sudo env GOOS=linux {plain}"
@@ -1560,10 +1842,7 @@ async def test_go_env_noop_when_already_in_place():
     host = SimulatedHost(name="h", go_env={"GOPROXY": "off", "GOFLAGS": "-x"})
     ctx = _ctx(host)
     commands = [
-        c
-        async for c in go.env(
-            ctx, settings=(("GOPROXY", "off"), ("GOFLAGS", "-x"))
-        )
+        c async for c in go.env(ctx, settings=(("GOPROXY", "off"), ("GOFLAGS", "-x")))
     ]
     assert not ctx.changed
     assert ctx.reason == "settings already in place"
@@ -1576,10 +1855,7 @@ async def test_go_env_sets_changed_value_only():
     host = SimulatedHost(name="h", go_env={"GOPROXY": "on", "GOFLAGS": "-x"})
     ctx = _ctx(host)
     commands = [
-        c
-        async for c in go.env(
-            ctx, settings=(("GOPROXY", "off"), ("GOFLAGS", "-x"))
-        )
+        c async for c in go.env(ctx, settings=(("GOPROXY", "off"), ("GOFLAGS", "-x")))
     ]
     assert ctx.changed
     assert commands == [GoEnvSetCommand(assignments=(("GOPROXY", "off"),))]
@@ -1603,9 +1879,7 @@ async def test_go_env_skips_unset_of_absent_key():
     ctx = _ctx(host)
     commands = [
         c
-        async for c in go.env(
-            ctx, settings=(("GOFLAGS", None), ("GONOSUMCHECK", None))
-        )
+        async for c in go.env(ctx, settings=(("GOFLAGS", None), ("GONOSUMCHECK", None)))
     ]
     assert not ctx.changed
     assert ctx.reason == "settings already in place"
@@ -1618,10 +1892,7 @@ async def test_go_env_batches_unset_before_set():
     host = SimulatedHost(name="h", go_env={"GOOLD": "keep"})
     ctx = _ctx(host)
     commands = [
-        c
-        async for c in go.env(
-            ctx, settings=(("GOOLD", None), ("GONEW", "v"))
-        )
+        c async for c in go.env(ctx, settings=(("GOOLD", None), ("GONEW", "v")))
     ]
     assert ctx.changed
     assert ctx.reason == "unset GOOLD; set GONEW"
@@ -1662,9 +1933,7 @@ async def test_go_cache_clean_selects_module_cache():
     ctx = _ctx(host)
     commands = [
         c
-        async for c in go.cache_clean(
-            ctx, clear_build_cache=True, clear_mod_cache=True
-        )
+        async for c in go.cache_clean(ctx, clear_build_cache=True, clear_mod_cache=True)
     ]
     assert commands == [GoCleanCommand(build_cache=True, mod_cache=True)]
     assert ctx.reason == "clean build cache, module cache"
@@ -1701,10 +1970,7 @@ async def test_go_build_missing_binary_builds():
     host = SimulatedHost(name="h", go_version=dict(_BUILD_VERSION))
     ctx = _ctx(host)
     commands = [
-        c
-        async for c in go.build(
-            ctx, src_dir="/srv/app", output_path="/out/bin/app"
-        )
+        c async for c in go.build(ctx, src_dir="/srv/app", output_path="/out/bin/app")
     ]
     assert ctx.changed
     assert ctx.reason == "/out/bin/app missing, will build"
@@ -1737,10 +2003,7 @@ async def test_go_build_matches_current_toolchain_is_noop():
     )
     ctx = _ctx(host)
     commands = [
-        c
-        async for c in go.build(
-            ctx, src_dir="/srv/app", output_path="/out/bin/app"
-        )
+        c async for c in go.build(ctx, src_dir="/srv/app", output_path="/out/bin/app")
     ]
     assert not ctx.changed
     assert ctx.reason == "/out/bin/app already built with the current toolchain"
@@ -1765,10 +2028,7 @@ async def test_go_build_toolchain_mismatch_rebuilds():
     )
     ctx = _ctx(host)
     commands = [
-        c
-        async for c in go.build(
-            ctx, src_dir="/srv/app", output_path="/out/bin/app"
-        )
+        c async for c in go.build(ctx, src_dir="/srv/app", output_path="/out/bin/app")
     ]
     assert ctx.changed
     assert ctx.reason == "/out/bin/app built by go1.20.0, will rebuild"
@@ -1792,10 +2052,7 @@ async def test_go_build_unknown_current_version_keeps_binary():
     )
     ctx = _ctx(host)
     commands = [
-        c
-        async for c in go.build(
-            ctx, src_dir="/srv/app", output_path="/out/bin/app"
-        )
+        c async for c in go.build(ctx, src_dir="/srv/app", output_path="/out/bin/app")
     ]
     assert not ctx.changed
     assert ctx.reason == "/out/bin/app already built with the current toolchain"
@@ -1865,9 +2122,7 @@ async def test_go_env_set_unset_seam_mutates_store():
     """``send_command`` maps the two env descriptors onto the ``go_env``
     store: a set persists the pair, an unset drops the key."""
     host = SimulatedHost(name="h", go_env={"GOFLAGS": "-x"})
-    await send_command(
-        host, GoEnvSetCommand(assignments=(("GOPROXY", "off"),))
-    )
+    await send_command(host, GoEnvSetCommand(assignments=(("GOPROXY", "off"),)))
     assert host.go_env == {"GOFLAGS": "-x", "GOPROXY": "off"}
     await send_command(host, GoEnvUnsetCommand(keys=("GOFLAGS",)))
     assert host.go_env == {"GOPROXY": "off"}
@@ -1932,15 +2187,11 @@ async def test_go_env_end_to_end_set_then_unset_cycle():
     assert plans["h"][0].reason == "set GOPROXY"
     assert host.go_env == {}  # a dry run sends nothing
 
-    _plans, report, _hosts = await run(
-        INVENTORY, env_deploy, host_factory=factory
-    )
+    _plans, report, _hosts = await run(INVENTORY, env_deploy, host_factory=factory)
     assert "$ go env -w GOPROXY=off" in format_log(report)
     assert host.go_env == {"GOPROXY": "off"}
 
-    plans2, report2, _hosts2 = await run(
-        INVENTORY, env_deploy, host_factory=factory
-    )
+    plans2, report2, _hosts2 = await run(INVENTORY, env_deploy, host_factory=factory)
     assert not plans2["h"][0].changed
     assert "[no change: settings already in place]" in format_log(report2)
 
@@ -1966,13 +2217,9 @@ async def test_go_cache_clean_end_to_end_always_fires():
     assert plans["h"][0].changed
     assert plans["h"][0].reason == "clean build cache"
 
-    _plans, report, _hosts = await run(
-        INVENTORY, clean_deploy, host_factory=factory
-    )
+    _plans, report, _hosts = await run(INVENTORY, clean_deploy, host_factory=factory)
     assert "$ go clean -cache" in format_log(report)
-    plans2, report2, _hosts2 = await run(
-        INVENTORY, clean_deploy, host_factory=factory
-    )
+    plans2, report2, _hosts2 = await run(INVENTORY, clean_deploy, host_factory=factory)
     assert plans2["h"][0].changed
     assert "$ go clean -cache" in format_log(report2)
 
@@ -1994,18 +2241,14 @@ async def test_go_build_end_to_end_build_then_noop():
     assert plans["h"][0].reason == "/out/bin/app missing, will build"
     assert host.go_binaries == {}  # a dry run sends nothing
 
-    _plans, report, _hosts = await run(
-        INVENTORY, build_deploy, host_factory=factory
-    )
+    _plans, report, _hosts = await run(INVENTORY, build_deploy, host_factory=factory)
     assert (
         "$ sh -c 'mkdir -p /out/bin && cd /srv/app && "
         "go build -o /out/bin/app .'" in format_log(report)
     )
     assert host.go_binaries["/out/bin/app"]["go_version"] == "go1.23.4"
 
-    plans2, report2, _hosts2 = await run(
-        INVENTORY, build_deploy, host_factory=factory
-    )
+    plans2, report2, _hosts2 = await run(INVENTORY, build_deploy, host_factory=factory)
     assert not plans2["h"][0].changed
     assert "[no change: /out/bin/app already built with the current toolchain]" in (
         format_log(report2)
@@ -2033,6 +2276,7 @@ def test_go_module_exports():
     for name in (
         "GoVersion",
         "GoVersionInfo",
+        "GoLatestVersion",
         "GoEnv",
         "GoInstalledSDKs",
         "GoModuleInfo",
@@ -2050,6 +2294,7 @@ def test_go_module_exports():
     for name in (
         "GoVersion",
         "GoVersionInfo",
+        "GoLatestVersion",
         "GoEnv",
         "GoInstalledSDKs",
         "GoModuleInfo",

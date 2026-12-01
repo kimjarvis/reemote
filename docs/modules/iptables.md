@@ -162,6 +162,40 @@ it decides a change is needed, and yields one descriptor per command that
 would mutate the host. Every operation here writes kernel firewall state
 (or a root-owned snapshot file), so flag the request `sudo=True`.
 
+### Waiting for the xtables lock
+
+The `chain`, `policy`, `rule`, `flush`, `zero` and `restore` operations accept
+`wait: bool | int = False`. The value maps to the native xtables option:
+
+- `False` (the default) omits `-w`, preserving iptables' fail-fast behavior.
+- `True` renders `-w`, waiting indefinitely for the xtables lock.
+- A non-negative integer renders `-w <seconds>`, bounding the wait; `0`
+  renders `-w 0`.
+
+Negative integers and values that are neither booleans nor integers raise
+`ValueError` before any fact is read. For example:
+
+```python
+yield op(
+    iptables.rule,
+    name="Allow HTTPS after other firewall managers",
+    chain="INPUT",
+    jump="ACCEPT",
+    protocol="tcp",
+    destination_port=443,
+    wait=30,
+    sudo=True,
+)
+```
+
+`chain(..., policy=...)` applies the same wait to both its chain and policy
+commands. `restore` places `-w` inside the elevated `sh -c` wrapper and
+combines it with `noflush=True` when requested. Wait affects command
+execution only; it is not part of firewall-state comparison and therefore
+does not change idempotence. Read-only facts, `save` (which does not acquire
+the mutation lock) and the separate `ipset` command family do not take this
+option.
+
 `iptables.chain` (baseline parity) creates (`-N`) or deletes (`-X`) a chain,
 idempotent on `IptablesChains`, and optionally sets a built-in chain's
 policy in the same request (the baseline's coupled form; the kernel rejects

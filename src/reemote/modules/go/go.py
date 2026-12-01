@@ -32,10 +32,10 @@ import shlex
 from collections.abc import AsyncGenerator, Iterable, Sequence
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
-from typing import Any, TypedDict
+from typing import Any, NotRequired, TypedDict
 
 from ...commands import Command
-from ...core import OpContext
+from ...core import OpContext, OperationError
 from ...hosts import Host
 
 # --- Shared helpers ----------------------------------------------------------
@@ -80,32 +80,6 @@ def _go_split_spec(token: str) -> tuple[str, str | None]:
     """
     name, sep, version = token.partition("@")
     return (name, version) if sep else (token, None)
-
-
-def _go_install_batches(tokens: Sequence[str]) -> list[tuple[str, ...]]:
-    """Group pending ``go install`` tokens into batches go accepts.
-
-    ``go install`` rejects several arguments unless they all name packages of
-    the *same module* at the *same version* -- a batch mixing a pinned token
-    with any other module dies before either binary is built (issue #90). The
-    one multi-module form go resolves per module is every token carrying
-    ``@latest``. The control side cannot know module boundaries from an
-    import path, so only the all-``@latest`` case is safe to batch: a
-    consecutive run of ``@latest`` tokens shares one command and every
-    pinned token gets a command of its own, all in request order. Pure and
-    testable.
-    """
-    batches: list[list[str]] = []
-    for token in tokens:
-        if (
-            batches
-            and token.endswith("@latest")
-            and batches[-1][-1].endswith("@latest")
-        ):
-            batches[-1].append(token)
-        else:
-            batches.append([token])
-    return [tuple(batch) for batch in batches]
 
 
 # The glob metacharacters a pinned version may carry (``v0.9.*``, the
@@ -186,6 +160,9 @@ class GoPackageInfo(TypedDict):
         version: One module version the binary was built at (``"v0.9.0"``).
             A path rebuilt at several versions -- or shared by several
             binaries -- contributes one entry per version.
+        module_path: The module path from the ``mod`` row, present only when
+            it differs from ``path``. Registry lookups use this provenance
+            rather than the binary's command subpackage import path.
     """
 
     # One installed Go binary's module at one version -- the entry of the
@@ -201,6 +178,18 @@ class GoPackageInfo(TypedDict):
 
     path: str
     version: str
+    module_path: NotRequired[str]
+
+
+#: The go bin directory resolver both the fact and the removal command run
+#: first: ``GOBIN`` when go reports one, else the first ``GOPATH`` entry's
+#: ``bin`` directory (the same first-entry rule as Ansible).
+_GO_BINDIR_GUARD = (
+    "BINDIR=$(go env GOBIN); "
+    'if [ -z "$BINDIR" ]; then '
+    'GOPATH=$(go env GOPATH); [ -n "$GOPATH" ] || exit 0; '
+    'BINDIR="${GOPATH%%:*}/bin"; fi; '
+)
 
 
 class GoPackages:
@@ -209,7 +198,7 @@ class GoPackages:
     **Commands:**
 
     ```bash
-    BINDIR=$(go env GOBIN); [ -z "$BINDIR" ] && BINDIR="$(go env GOPATH)/bin"; ! test -d "$BINDIR" || find "$BINDIR" -maxdepth 1 -type f -perm -u+x -exec go version -m {} + 2>/dev/null
+    BINDIR=$(go env GOBIN); if [ -z "$BINDIR" ]; then GOPATH=$(go env GOPATH); [ -n "$GOPATH" ] || exit 0; BINDIR="${GOPATH%%:*}/bin"; fi; ! test -d "$BINDIR" || find "$BINDIR" -maxdepth 1 -type f -perm -u+x -exec go version -m {} + 2>/dev/null
     ```
 
     **Returns:**
@@ -229,7 +218,8 @@ class GoPackages:
     """
 
     # Mirrors pyinfra's ``go.GoPackages``: the same compound command resolves
-    # the go bin directory (``GOBIN``, else ``$GOPATH/bin``), and -- only when
+    # the go bin directory (``GOBIN``, else the first ``GOPATH`` entry's
+    # ``bin``), and -- only when
     # that directory exists -- runs ``go version -m`` over every regular
     # executable in it; ``parse`` then keeps each binary's ``path`` row paired
     # with its ``mod`` row's version. ``dep``/``build`` rows, the
@@ -252,10 +242,10 @@ class GoPackages:
     # unparsable silence as ``[]``. That is exactly the answer pyinfra's
     # ``default = dict`` gate produces, reached without the gate.
 
-    #: Shell used to gather the value over SSH (pyinfra's command verbatim).
+    #: Shell used to gather the value over SSH (pyinfra's command with
+    #: first-entry GOPATH resolution).
     COMMAND = (
-        'BINDIR=$(go env GOBIN); [ -z "$BINDIR" ] && '
-        'BINDIR="$(go env GOPATH)/bin"; ! test -d "$BINDIR" || '
+        f'{_GO_BINDIR_GUARD}! test -d "$BINDIR" || '
         'find "$BINDIR" -maxdepth 1 -type f -perm -u+x '
         "-exec go version -m {} + 2>/dev/null"
     )
@@ -274,7 +264,7 @@ class GoPackages:
         output with no complete pair reads as ``[]``. Entries are
         de-duplicated and sorted by ``(path, version)``. Pure and testable.
         """
-        rows: set[tuple[str, str]] = set()
+        rows: set[tuple[str, str, str]] = set()
         current_path: str | None = None
         for line in output:
             if not line.startswith("\t"):
@@ -291,9 +281,16 @@ class GoPackages:
                 # ``(devel)`` is ``go build`` output, not ``go install`` --
                 # skip it so the fact only reports versioned installs.
                 if version != "(devel)":
-                    rows.add((current_path, version))
+                    rows.add((current_path, parts[2], version))
                 current_path = None
-        return [{"path": path, "version": version} for path, version in sorted(rows)]
+        return [
+            {
+                "path": path,
+                "version": version,
+                **({"module_path": module} if module != path else {}),
+            }
+            for path, module, version in sorted(rows)
+        ]
 
     @classmethod
     async def process(cls, host: Host) -> list[GoPackageInfo]:
@@ -302,13 +299,72 @@ class GoPackages:
             # SimulatedHost seam: the import path -> installed-version-list
             # store, projected into sorted entries. Freshly built dicts so
             # callers never mutate simulated state.
-            return [
-                {"path": path, "version": version}
-                for path, versions in sorted(go_packages.items())
-                for version in sorted(set(versions))
-            ]
+            modules = getattr(host, "go_package_modules", {})
+            entries: list[GoPackageInfo] = []
+            for path, versions in sorted(go_packages.items()):
+                module = modules.get(path, path)
+                for version in sorted(set(versions)):
+                    entry: GoPackageInfo = {"path": path, "version": version}
+                    if module != path:
+                        entry["module_path"] = module
+                    entries.append(entry)
+            return entries
         # Real transport: gather over asyncssh from the host's connection.
         stdout = await host.run_shell(cls.COMMAND)
+        return cls.parse(stdout.splitlines())
+
+
+class GoLatestVersion:
+    """The latest published version of a Go module in its registry.
+
+    **Commands:**
+
+    ```bash
+    go list -m -json 'golang.org/x/tools@latest'
+    ```
+
+    **Returns:**
+
+    ```python
+    str | None
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandError
+    HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/go/go_go_latest_version.py``.
+    """
+
+    @classmethod
+    def command(cls, module: str) -> str:
+        """Query one module's latest registry version, quoted literally."""
+        return f"go list -m -json {shlex.quote(module + '@latest')}"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> str | None:
+        """Read ``Version`` from ``go list -m -json``; invalid data is None."""
+        try:
+            data = json.loads("\n".join(output))
+        except json.JSONDecodeError:
+            return None
+        if not isinstance(data, dict):
+            return None
+        version = data.get("Version")
+        return version if isinstance(version, str) and version else None
+
+    @classmethod
+    async def process(cls, host: Host, module: str) -> str | None:
+        latest = getattr(host, "go_latest_versions", None)
+        if latest is not None:
+            # SimulatedHost seam: module path -> registry version. An absent
+            # entry is no answer, like a registry response without Version.
+            return latest.get(module)
+        stdout = await host.run_shell(cls.command(module), check=True)
         return cls.parse(stdout.splitlines())
 
 
@@ -380,8 +436,7 @@ class GoVersion:
 
     #: Shell used to gather the value over SSH.
     COMMAND = (
-        "command -v go >/dev/null 2>&1 || exit 0; "
-        "go version && go env GOOS GOARCH"
+        "command -v go >/dev/null 2>&1 || exit 0; go version && go env GOOS GOARCH"
     )
 
     @classmethod
@@ -573,7 +628,7 @@ class GoInstalledSDKs:
             f'for d in {dirs}; do for b in "$d"/go*/bin/go "$d"/*/bin/go; '
             "do "
             '[ -x "$b" ] && '
-            "printf '%s\\t%s\\n' \"$b\" \"$(\"$b\" version 2>/dev/null)\"; "
+            'printf \'%s\\t%s\\n\' "$b" "$("$b" version 2>/dev/null)"; '
             "done; done"
         )
 
@@ -856,7 +911,7 @@ class GoBinaryBuildInfo:
         module_path = ""
         module_version = ""
         settings: dict[str, str] = {}
-        for line in lines[header_index + 1:]:
+        for line in lines[header_index + 1 :]:
             if not line.startswith("\t"):
                 continue
             row = line.split("\t")
@@ -903,13 +958,6 @@ class GoBinaryBuildInfo:
 
 # --- Operations --------------------------------------------------------------
 
-#: The go bin directory resolver both the fact and the removal command run
-#: first: ``GOBIN`` when go reports one, else ``$GOPATH/bin``.
-_GO_BINDIR_GUARD = (
-    'BINDIR=$(go env GOBIN); [ -z "$BINDIR" ] && '
-    'BINDIR="$(go env GOPATH)/bin"; '
-)
-
 
 @dataclass(frozen=True)
 class GoInstallCommand(Command):
@@ -917,15 +965,14 @@ class GoInstallCommand(Command):
 
     The install *and* the ``latest`` re-install direction of ``go.packages``
     -- go has no ``update`` verb, so pyinfra builds the same ``go install``
-    command twice, and so does the operation: one descriptor per valid batch.
+    command twice, and so does the operation: one descriptor per package.
     ``packages`` holds go's own tokens -- ``<path>@<version>`` pins and
     ``<path>@latest`` alike, translated from the request's
-    ``<path>=<version>`` spelling by ``_go_package_spec`` -- grouped by
-    ``_go_install_batches`` so a batch either carries a single pinned token
-    or only ``@latest`` tokens (issue #90; go rejects a versioned batch
-    whose arguments name different modules). Every token is
-    ``shlex``-quoted, so a metacharacter can never reach the remote shell
-    unescaped.
+    ``<path>=<version>`` spelling by ``_go_package_spec``. The operation
+    keeps each token in its own command because a versioned batch must name
+    packages of one module, even when every token carries ``@latest``. Every
+    token is ``shlex``-quoted, so a metacharacter can never reach the remote
+    shell unescaped.
     """
 
     packages: tuple[str, ...]
@@ -946,8 +993,9 @@ class GoRemoveCommand(Command):
     ``GoPackages`` fact does and deletes the files. ``packages`` holds the
     import paths; each renders as ``_binary_name`` spells the executable go
     linked it as (the last path segment, minus a Semantic-Import-Versioning
-    ``/vN`` suffix). The guard prefix and the ``"$BINDIR"`` quoting are
-    pyinfra's verbatim; each binary name is ``shlex``-quoted on top.
+    ``/vN`` suffix). The shared guard prefix and ``"$BINDIR"`` quoting follow
+    pyinfra with first-entry GOPATH resolution; each binary name is
+    ``shlex``-quoted on top.
     """
 
     packages: tuple[str, ...]
@@ -984,11 +1032,9 @@ async def packages(
             for. Defaults to None.
         present (bool, optional): Whether the packages should be installed.
             Defaults to True.
-        latest (bool, optional): Whether to re-install installed packages
-            without a pinned version. Not idempotent: without a registry to
-            compare against, an installed unversioned package re-runs
-            ``go install`` and reports changed on every run. Defaults to
-            False.
+        latest (bool, optional): Whether to upgrade installed packages without
+            a pinned version to the registry's latest module version. Already
+            current packages are unchanged. Defaults to False.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -998,6 +1044,7 @@ async def packages(
 
     ```python
     HostConnectionError
+    OperationError
     ```
 
     Examples:
@@ -1031,9 +1078,8 @@ async def packages(
             present=False,
         )
 
-        # Re-install installed, unpinned binaries with the newest version
-        # (this direction is not idempotent) ->
-        # go install golang.org/x/tools/cmd/stringer@latest
+        # Upgrade an installed, unpinned binary only when the registry's
+        # latest version differs -> go install golang.org/x/tools/cmd/stringer@latest
         yield op(
             go.packages,
             name="Update stringer",
@@ -1062,19 +1108,18 @@ async def packages(
     # ``@latest`` survives as the ``=latest`` pin, treated exactly like no
     # version at all in both the comparison and the token.
     #
-    # ``latest`` keeps pyinfra's documented non-idempotence (unlike apt, go
-    # has no pending-upgrade view to gate on): every installed, unversioned
-    # request re-yields ``go install <pkg>@latest`` and reports changed, the
-    # npm/gem legacy-``latest`` behavior. The install batch and the upgrade
-    # batch are pyinfra's two separate commands of the same form -- emitted
-    # as ``GoInstallCommand``s, install first -- because go has no ``update``
-    # verb. Unlike pyinfra's single batched shell, the install batch is
-    # grouped by ``_go_install_batches`` (issue #90): go rejects several
-    # ``go install`` arguments that name different modules at concrete
-    # versions, so a pinned token gets its own command and only consecutive
-    # ``@latest`` tokens share one. The upgrade batch is all-``@latest`` by
-    # construction (a pinned request is never an upgrade candidate), so it
-    # stays a single command.
+    # ``latest`` queries the registry for every installed, unversioned request
+    # and upgrades only when its module's latest version is not among the
+    # installed versions. The query uses the binary's embedded module path
+    # (``module_path`` when it differs from its command import path), matching
+    # Ansible's registry-aware idempotence. A missing answer is an error, not
+    # a blind reinstall or a false no-op. Install and upgrade directions are
+    # pyinfra's two separate phases of the same form -- emitted as
+    # ``GoInstallCommand``s, install first -- because go has no ``update``
+    # verb. Both emit one package per command: a versioned ``go install``
+    # requires every argument to belong to the same module, even when all
+    # tokens carry ``@latest``, and import paths alone do not prove module
+    # identity.
     #
     # Removal is name-based, exactly pyinfra's and deliberately unlike the
     # version-aware apt/gem removal: a binary carries no per-version state to
@@ -1122,31 +1167,42 @@ async def packages(
 
         if present:
             to_install = tuple(pkg for pkg in requested if not is_installed(pkg))
-            # ``latest``: installed, unversioned requests are re-install
-            # candidates; a pinned request never is.
-            to_upgrade = (
-                tuple(
-                    pkg
-                    for pkg in requested
-                    if _split_version(pkg)[1] in (None, "latest")
-                    and is_installed(pkg)
-                )
-                if latest
-                else ()
-            )
+            # ``latest``: query only installed, unversioned candidates. Use
+            # the embedded module path when the binary is a command package,
+            # then compare against every version reported for that path.
+            to_upgrade: list[str] = []
+            if latest:
+                modules_by_path = {
+                    entry["path"]: entry.get("module_path", entry["path"])
+                    for entry in installed
+                }
+                for pkg in requested:
+                    name, version = _split_version(pkg)
+                    if version not in (None, "latest") or not is_installed(pkg):
+                        continue
+                    module = modules_by_path[name]
+                    available = await ctx.facts.get(GoLatestVersion, module)
+                    if available is None:
+                        raise OperationError(
+                            f"go: no latest version found for module {module!r}"
+                        )
+                    if available not in versions_by_path[name]:
+                        to_upgrade.append(pkg)
             if to_install:
                 ctx.changed = True
                 reasons.append(f"{len(to_install)} package(s) to install")
-                for batch in _go_install_batches(
-                    tuple(_go_package_spec(pkg) for pkg in to_install)
-                ):
-                    yield GoInstallCommand(packages=batch)
+                for pkg in to_install:
+                    yield GoInstallCommand(packages=(_go_package_spec(pkg),))
             if to_upgrade:
                 ctx.changed = True
                 reasons.append(f"{len(to_upgrade)} package(s) to upgrade")
-                yield GoInstallCommand(
-                    packages=tuple(_go_package_spec(pkg) for pkg in to_upgrade)
-                )
+                # A multi-argument versioned go install requires one module,
+                # including when every argument is @latest. Without a
+                # same-module guarantee, each upgrade must run separately.
+                for pkg in to_upgrade:
+                    yield GoInstallCommand(
+                        packages=(_go_package_spec(pkg),)
+                    )
             if not to_install and not to_upgrade:
                 reasons.append("all packages present")
         else:

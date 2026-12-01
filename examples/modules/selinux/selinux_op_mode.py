@@ -61,6 +61,15 @@ the commands nor the facts behind them run, and plan and log render the step as
 ``inventory.json`` in the current working directory; edit it there to target your
 machines.
 
+The script leaves no host in a mode it was not found in: ``main`` reads every
+RedHat host's runtime mode through the ``Mode`` fact *before* the demo deploy
+runs, and a restore pass driven from a ``finally`` runs ``selinux.mode`` again
+with each host's captured mode -- so even an interrupted or partially failed
+demo hands the host back. A host that started permissive ends permissive; a
+host that already enforced SELinux plans no change in either pass. Hosts whose
+captured mode is not a valid ``setenforce`` target (``disabled``, or never
+captured) are skipped -- the demo raised for those before changing anything.
+
 Run it with::
 
     uv run python examples/modules/selinux/selinux_op_mode.py
@@ -77,10 +86,12 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
+    Mode,
     OperationRequest,
     PrivilegeError,
     format_log,
     format_plan,
+    gather_fact,
     op,
     run,
     selinux,
@@ -91,6 +102,12 @@ from reemote import (
 # identical operation kwargs (only the log ``name`` differs), which makes
 # the second a guaranteed no-op in the apply phase.
 TARGET_MODE = "enforcing"
+
+# Each host's runtime mode captured before the demo deploy ran, filled by
+# ``main`` from the ``Mode`` fact. ``restore_deploy`` reads only this static
+# snapshot, so its prepare and apply phases agree, and offline it is empty --
+# the restore generator then builds nothing.
+ORIGINAL_MODE: dict[str, str] = {}
 
 def is_redhat(host: Host) -> bool:
     """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
@@ -132,12 +149,49 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
+def restore_deploy(host: Host) -> Generator[OperationRequest]:
+    """Hand each host back the runtime mode the capture found it in.
+
+    Branches only on ``ORIGINAL_MODE`` -- a snapshot taken before the demo
+    deploy ran -- so the restore pass is as deterministic across its two
+    phases as any other deploy. A host that already enforced the target mode
+    plans no change here either; a host whose captured mode is not a valid
+    ``setenforce`` target (``disabled`` or empty) yielded no demo change
+    either and is left alone.
+    """
+    original = ORIGINAL_MODE.get(host.name, "")
+    if original in ("enforcing", "permissive"):
+        yield op(
+            selinux.mode,
+            name=f"Restore {original} mode",
+            mode=original,
+            sudo=True,
+            when=is_redhat,
+        )
+
+
 async def main() -> None:
+    hosts: list[Host] = []
+    restore_needed = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Capture each RedHat host's runtime mode *before* the demo touches
+        # anything: the read is the plain ``Mode`` fact gather over the
+        # inventory's own connections, which are closed below.
+        all_hosts = [Host.from_inventory(entry) for entry in inventory]
+        hosts = [host for host in all_hosts if is_redhat(host)]
+        skipped = [host.name for host in all_hosts if host not in hosts]
+        if skipped:
+            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+        for name, info in (await gather_fact(hosts, Mode)).items():
+            ORIGINAL_MODE[name] = info["mode"]
+        print("\n== Original runtime modes (captured for the restore pass) ==")
+        print(json.dumps(ORIGINAL_MODE, indent=2))
+        restore_needed = bool(ORIGINAL_MODE)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
@@ -170,6 +224,22 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # Close the capture connections the demo's ``run`` never owned.
+        await asyncio.gather(*(host.aclose() for host in hosts))
+        # The undo pass runs even when the demo failed midway -- as much of
+        # the captured state as still holds gets handed back either way.
+        if restore_needed:
+            print("\n== Restore pass (undo the demo) ==")
+            try:
+                _, restore_report, _ = await run(inventory, restore_deploy)
+                assert restore_report is not None
+                print(format_log(restore_report))
+            except (CommandError, HostConnectionError, PrivilegeError) as exc:
+                # A failed restore leaves the host altered, so it must exit
+                # non-zero even when the demo itself succeeded.
+                print(f"\nERROR: restore pass failed: {exc}", file=sys.stderr)
+                raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

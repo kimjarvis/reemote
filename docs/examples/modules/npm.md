@@ -31,7 +31,7 @@ scoped name (`@scope/name`), a prerelease (`1.1.0-beta.4`) and a dist-tag
 leading `npm warn` line a live npm prints ahead of the document is discarded.
 The script gathers the fact across the guarded hosts with `gather_fact` — the
 read-only driver fan-out, no two-phase plan involved — and prints each host's
-entry list as JSON. It passes neither of the fact's two optional scope
+entry list as JSON. It passes neither of the fact's scope
 arguments, `directory` and `prefix`, so each host reports its own default
 global tree — `/usr/lib/node_modules` on Ubuntu, whose deb sets the prefix to
 `/usr`, and `/usr/local/lib/node_modules` on Enterprise Linux; run
@@ -47,6 +47,23 @@ has no `when` parameter of its own — so the Alpine demo host is named in a
     options:
       members: []
 
+## Reading pending npm updates
+
+`NpmOutdated` runs `npm outdated --json` (or `npm outdated -g --json`) and
+reports each installed package that has an update as a
+[`NpmOutdatedInfo`][reemote.modules.npm.npm.NpmOutdatedInfo] entry. `current` is
+the installed version, `wanted` is the newest version allowed by the manifest's
+range, and `latest` is the newest published version. This is the fact
+`npm.packages(latest=True)` reads before scheduling `npm update`; only an entry
+whose `wanted` differs from `current` is updated, so a converged package produces
+no command and no change. The example uses the same guarded
+`gather_fact` fan-out as the installed-package listing and prints each host's
+pending entries as JSON.
+
+::: npm_outdated
+    options:
+      members: []
+
 ## Installing and removing global npm packages
 
 The package operation: `npm.packages` installs (or with `present=False`
@@ -55,7 +72,9 @@ removes) Node.js packages by bare name or `<pkg>=<version>` pin, reading the
 (`npm ls -g --depth=0 --json`) — a pinned request is present when an installed
 version satisfies it — verbatim for a literal pin, or by `fnmatch` for a
 wildcard pin like `minimist=1.2.*` (issue #81) — and an unpinned one when the
-name is installed at any version, so re-running is a no-op. The script installs one pinned package
+name is installed at any version, so re-running is a no-op. With `latest=True`,
+only installed, unpinned names whose `wanted` version differs from `current` in
+[`NpmOutdated`][reemote.modules.npm.npm.NpmOutdated] are updated. The script installs one pinned package
 (`minimist=1.2.8`) beside one unpinned one (`ms`), then removes both again — a
 self-restoring cycle that leaves the host's global tree as it found it —
 yielding each request twice so the second of each pair is a guaranteed no-op in
@@ -69,10 +88,13 @@ install writes into npm's root-owned prefix; the fact read is unprivileged. The
 two environment parameters are left alone here: `prefix` exists to relocate (and
 so separately track) a global tree on a host that keeps more than one, and
 `unsafe_perm` to let npm run a dependency's lifecycle scripts while elevated —
-neither package here ships one. Nor does the script use the project scope
-(`global_=False` with `directory=`) or the stateless `package_json=` manifest
-direction, because a real project tree would leave `node_modules` behind on the
-shared host. `provision_npm.py` installs whatever owns `npm` on each family —
+neither package here ships one. `executable` selects an alternative npm binary,
+`registry` passes `--registry` to facts and commands, and `ignore_scripts` plus
+`production` control lifecycle scripts and development dependencies for install,
+update, manifest and `ci=True` lockfile rebuilds. Nor does the script use the
+project scope (`global_=False` with `directory=`), the stateless `package_json=`
+manifest direction or `ci=True`, because a real project tree would leave
+`node_modules` behind on the shared host. `provision_npm.py` installs whatever owns `npm` on each family —
 the `nodejs` deb with `apt.packages` on Ubuntu, the `nodejs`/`npm` RPM pair with
 `dnf.packages` on the RedHat hosts — before the deploy runs, so the example works
 even on a host where npm was never installed. Like the other examples the script

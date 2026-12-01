@@ -6,9 +6,10 @@ Scripts under `examples/modules/snap/` — one per fact or operation of the
 warning and the error-reporting contract every script follows.
 
 The read-only fact-gathering examples (`snap_snap_package.py` reading
-`SnapPackage` for one package over `gather_fact`, and `snap_snap_packages.py`
-reading `SnapPackages` for the whole installed name list, both guarded to the
-`Ubuntu` and `RedHat` families) are not rendered here — they read single facts,
+`SnapPackage` for one package, `snap_snap_packages.py` reading `SnapPackages`
+for the whole installed name list, and `snap_snap_options.py` reading per-snap
+and `system` configuration, all guarded to the `Ubuntu` and `RedHat` families)
+are not rendered here — they read single facts,
 and the facts themselves are documented on the
 [`snap` module page](../../modules/snap.md).
 
@@ -49,6 +50,27 @@ behind them run. As the operation mutates shared system state on the demo hosts,
 this example ships verified (compile-checked and exercised end to end against
 `SimulatedHost` in the pytest suite), not by being run against that shared
 inventory.
+
+## Configuring snap options
+
+`snap.options` reads [`SnapOptions`][reemote.modules.snap.snap.SnapOptions] for
+each requested namespace and emits `snap set -s` only when a value is missing or
+different. String storage keeps JSON-looking values such as `true`, `false`,
+and `null` unchanged. Bare `key=value` entries apply to every requested snap;
+`snap:key=value` scopes an entry to one snap. The virtual `system` namespace
+configures snapd itself, including its proxy settings. Configuration writes are
+elevated; fact reads use `snap get -d` and retry snapd's access-denied response
+with the host-selected escalation tool, so an already-configured host converges.
+
+The script yields a snap configuration request and a system proxy request, then
+repeats both. The second request in each pair is a no-op during apply because
+the first write is visible through the next step's fresh fact cache. Like the
+package example, it is offline-tested rather than run against the shared demo
+inventory.
+
+::: snap_options
+    options:
+      members: []
 
 ::: snap_package
     options:

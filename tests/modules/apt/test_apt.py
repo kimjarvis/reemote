@@ -103,6 +103,7 @@ import io
 import json
 import shlex
 from datetime import UTC, datetime, timedelta
+from types import SimpleNamespace
 
 import pytest
 
@@ -118,12 +119,17 @@ from reemote.drivers import (
     run_prepare,
     send_command,
 )
-from reemote.hosts import Host
+from reemote.hosts import CommandError, CommandNotFoundError, Host
 from reemote.modules import apt
 from reemote.modules.apt import apt as apt_module
 from reemote.modules.apt.apt import (
+    AptAutocleanPending,
     AptAutoremovable,
     AptAutoRemoveCommand,
+    AptBrokenDependencies,
+    AptBrokenPackages,
+    AptBuildDepCommand,
+    AptCleanCommand,
     AptDistUpgradeCommand,
     AptHeldPackages,
     AptInstallCommand,
@@ -172,14 +178,22 @@ from tests.simulated_host import SimulatedHost
 class CannedShellHost(Host):
     """Returns fixed stdout from ``run_shell`` instead of connecting."""
 
-    def __init__(self, stdout: str):
+    def __init__(self, stdout: str, exit_status: int = 0, stderr: str = ""):
         super().__init__(name="canned")
         self._stdout = stdout
+        self.exit_status = exit_status
+        self.stderr = stderr
         self.last_shell: str | None = None
 
     async def run_shell(self, shell: str) -> str:
         self.last_shell = shell
         return self._stdout
+
+    async def run_shell_result(self, shell: str) -> SimpleNamespace:
+        self.last_shell = shell
+        return SimpleNamespace(
+            exit_status=self.exit_status, stdout=self._stdout, stderr=self.stderr
+        )
 
 
 # --- Command parity (the baseline's apt.AptKeys / gpg.GpgKeyrings fixtures) --------
@@ -1164,6 +1178,91 @@ async def test_gather_fact_apt_sources_reads_simulated_seams():
     host1 = SimulatedHost(name="web1", apt_sources=sources)
     host2 = SimulatedHost(name="web2")
     assert await gather_fact([host1, host2], AptSources) == {"web1": sources, "web2": []}
+
+
+# --- AptAutocleanPending: Ansible-compatible autoclean idempotence ---------------
+
+
+AUTOCLEAN_DELETIONS = """\
+NOTE: This is only a simulation!
+Del hello 2.10-3 [52.1 kB]
+Del libfoo:amd64 1:1.2-4 [310 kB]
+"""
+
+
+@pytest.mark.parametrize(
+    ("output", "expected"),
+    [
+        (AUTOCLEAN_DELETIONS.splitlines(), True),
+        (["NOTE: This is only a simulation!", "", "Del "], False),
+        (["  Del indented-noise 1.0 [1 kB]"], False),
+        ([], False),
+    ],
+)
+def test_apt_autoclean_pending_parses_only_del_rows(output, expected):
+    assert AptAutocleanPending.parse(output) is expected
+
+
+async def test_apt_autoclean_pending_real_transport_and_seam():
+    host = CannedShellHost(AUTOCLEAN_DELETIONS)
+    assert await AptAutocleanPending.process(host) is True
+    assert host.last_shell == AptAutocleanPending.COMMAND
+    assert await AptAutocleanPending.process(SimulatedHost(name="h")) is False
+    assert (
+        await AptAutocleanPending.process(
+            SimulatedHost(name="h", apt_autoclean_pending=True)
+        )
+        is True
+    )
+
+
+async def test_gather_fact_apt_autoclean_pending_reads_simulated_seams():
+    host1 = SimulatedHost(name="web1", apt_autoclean_pending=True)
+    host2 = SimulatedHost(name="web2")
+    assert await gather_fact([host1, host2], AptAutocleanPending) == {
+        "web1": True,
+        "web2": False,
+    }
+
+
+async def test_apt_autoclean_pending_retries_denied_simulation_elevated():
+    class DeniedAutocleanHost(CannedShellHost):
+        def __init__(self):
+            super().__init__(
+                AUTOCLEAN_DELETIONS,
+                exit_status=100,
+                stderr=(
+                    "E: Unable to read /var/cache/apt/archives/partial/ - "
+                    "open (13: Permission denied)"
+                ),
+            )
+            self.elevated_shells: list[str] = []
+
+        async def run_shell_privileged_auto(self, shell: str) -> str:
+            self.elevated_shells.append(shell)
+            return AUTOCLEAN_DELETIONS
+
+    host = DeniedAutocleanHost()
+    assert await AptAutocleanPending.process(host) is True
+    assert host.last_shell == AptAutocleanPending.COMMAND
+    assert host.elevated_shells == [
+        f"sh -c {shlex.quote(AptAutocleanPending.COMMAND)}"
+    ]
+
+
+async def test_apt_autoclean_pending_missing_apt_get_is_not_silenced():
+    host = CannedShellHost("", exit_status=127, stderr="apt-get: not found")
+    with pytest.raises(CommandNotFoundError) as excinfo:
+        await AptAutocleanPending.process(host)
+    assert excinfo.value.exit_status == 127
+    assert excinfo.value.command == AptAutocleanPending.COMMAND
+
+
+async def test_apt_autoclean_pending_other_simulation_errors_are_not_silenced():
+    host = CannedShellHost("", exit_status=100, stderr="E: Unable to read cache")
+    with pytest.raises(CommandError) as excinfo:
+        await AptAutocleanPending.process(host)
+    assert excinfo.value.exit_status == 100
 
 
 # --- AptHeldPackages: command (a reemote original, no baseline fixture) -------
@@ -2888,6 +2987,476 @@ async def test_apt_dist_upgrade_then_auto_remove_in_one_deploy():
     assert host.apt_autoremovable == []
     log = format_log(report)
     assert log.index(f"sudo {DIST_UPGRADE_SHELL}") < log.index(f"sudo {AUTOREMOVE_SHELL}")
+
+
+# --- apt.clean / apt.autoclean operations --------------------------------------
+
+
+def test_apt_clean_command_renders_both_ansible_modes():
+    clean = AptCleanCommand()
+    autoclean = AptCleanCommand(autoclean=True)
+    assert clean.command_phrase == "clean"
+    assert clean.shell() == "apt-get clean"
+    assert autoclean.command_phrase == "autoclean"
+    assert autoclean.shell() == "apt-get autoclean"
+    assert command_shell(clean, sudo=True) == "sudo apt-get clean"
+    assert command_shell(autoclean, sudo=True) == "sudo apt-get autoclean"
+
+
+async def test_apt_clean_is_stateless():
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    assert [c async for c in apt.clean(ctx, future_flag=True)] == [AptCleanCommand()]
+    assert ctx.changed
+    assert ctx.reason == "apt clean"
+
+
+async def test_apt_autoclean_empty_cache_is_noop():
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    assert [c async for c in apt.autoclean(ctx)] == []
+    assert not ctx.changed
+    assert ctx.reason == "no obsolete cached apt packages"
+
+
+async def test_apt_autoclean_pending_cache_yields_command():
+    host = SimulatedHost(name="h", apt_autoclean_pending=True)
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    assert [c async for c in apt.autoclean(ctx)] == [AptCleanCommand(autoclean=True)]
+    assert ctx.changed
+    assert ctx.reason == "obsolete cached apt packages will be removed"
+
+
+async def test_apt_cache_cleaning_simulation_does_not_change_installed_packages():
+    host = SimulatedHost(
+        name="h",
+        apt_packages={"hello": ["2.10"]},
+        apt_autoclean_pending=True,
+    )
+    await send_command(host, AptCleanCommand(autoclean=True))
+    assert host.apt_packages == {"hello": ["2.10"]}
+    assert host.apt_autoclean_pending is False
+
+
+async def test_apt_clean_remains_stateless_on_every_run():
+    def clean_cache(host):
+        yield op(apt.clean, name="Clear apt package cache", sudo=True)
+
+    host = SimulatedHost(name="h", apt_packages={"hello": ["2.10"]})
+    inventory = [{"host": "h", "family": "Ubuntu", "connection": {}}]
+    for _ in range(2):
+        _plans, report, _hosts = await run(
+            inventory, clean_cache, host_factory=lambda entry: host
+        )
+        clean = report.log[0]
+        assert clean.changed
+        assert clean.commands == (AptCleanCommand(),)
+    assert host.apt_packages == {"hello": ["2.10"]}
+
+
+async def test_apt_autoclean_end_to_end_remove_then_noop():
+    def cleanup_deploy(host):
+        yield op(apt.autoclean, name="Clear obsolete apt package cache", sudo=True)
+        yield op(apt.autoclean, name="Clear obsolete apt package cache", sudo=True)
+
+    host = SimulatedHost(
+        name="h",
+        apt_packages={"hello": ["2.10"]},
+        apt_autoclean_pending=True,
+    )
+    runtimes, plans = await run_prepare([host], cleanup_deploy)
+    assert [plan.changed for plan in plans["h"]] == [True, True]
+    report = await run_apply(runtimes, plans=plans)
+    first, second = report.log
+    assert first.changed
+    assert first.commands == (AptCleanCommand(autoclean=True),)
+    assert not second.changed
+    assert second.commands == ()
+    assert host.apt_autoclean_pending is False
+    assert host.apt_packages == {"hello": ["2.10"]}
+
+    _plans, report, _hosts = await run(
+        [{"host": "h", "family": "Ubuntu", "connection": {}}],
+        cleanup_deploy,
+        host_factory=lambda entry: host,
+    )
+    assert len(report.log) == 2
+    assert all(not entry.changed and entry.commands == () for entry in report.log)
+
+
+@pytest.mark.parametrize(
+    ("operation_name", "operation"),
+    (("clean", apt_module.clean), ("autoclean", apt_module.autoclean)),
+)
+def test_apt_cache_cleaning_public_exports(operation_name, operation):
+    assert operation_name in apt.__all__
+    assert getattr(apt, operation_name) is operation
+    assert "AptCleanCommand" in apt.__all__
+    assert apt.AptCleanCommand is AptCleanCommand
+    assert "AptAutocleanPending" in apt.__all__
+    assert apt.AptAutocleanPending is AptAutocleanPending
+
+
+# --- Broken-package facts and apt.fix_broken ------------------------------------
+
+BROKEN_PACKAGES = [
+    {
+        "name": "libc6:i386",
+        "version": "2.39-0ubuntu8",
+        "status": "install ok half-configured",
+    },
+    {
+        "name": "nginx",
+        "version": "1.24.0-2ubuntu7",
+        "status": "install reinstreq half-installed",
+    },
+]
+
+DPKG_STATUS_OUTPUT = (
+    "bash\t5.2.21-2ubuntu4\tinstall ok installed\n"
+    "libc6:i386\t2.39-0ubuntu8\tinstall ok half-configured\n"
+    "nginx\t1.24.0-2ubuntu7\tinstall reinstreq half-installed\n"
+    "old-package\t1.0\tdeinstall ok config-files\n"
+    "virtual-package\t\tunknown ok not-installed\n"
+    "triggered\t1.0\tinstall ok triggers-pending\n"
+    "noise\n"
+)
+
+
+def test_apt_broken_packages_parses_only_unhealthy_states():
+    parsed = AptBrokenPackages.parse(DPKG_STATUS_OUTPUT.splitlines())
+    assert parsed == [
+        BROKEN_PACKAGES[0],
+        {
+            "name": "nginx",
+            "version": "1.24.0-2ubuntu7",
+            "status": "install reinstreq half-installed",
+        },
+        {"name": "triggered", "version": "1.0", "status": "install ok triggers-pending"},
+    ]
+
+
+def test_apt_broken_packages_healthy_and_malformed_rows_are_empty():
+    assert AptBrokenPackages.parse(
+        [
+            "bash\t5.2\tinstall ok installed",
+            "old\t1.0\tdeinstall ok config-files",
+            "unknown\t\tunknown ok not-installed",
+            "broken\t1.0\tinstall ok",
+            "noise",
+        ]
+    ) == []
+    assert AptBrokenPackages.parse([]) == []
+
+
+async def test_apt_broken_packages_real_transport_and_simulated_seam():
+    host = CannedShellHost(DPKG_STATUS_OUTPUT)
+    assert await AptBrokenPackages.process(host) == AptBrokenPackages.parse(
+        DPKG_STATUS_OUTPUT.splitlines()
+    )
+    assert host.last_shell == AptBrokenPackages.COMMAND
+    simulated = SimulatedHost(name="h", apt_broken_packages=BROKEN_PACKAGES)
+    result = await AptBrokenPackages.process(simulated)
+    assert result == BROKEN_PACKAGES
+    result[0]["name"] = "mutated"
+    assert simulated.apt_broken_packages == BROKEN_PACKAGES
+    assert await AptBrokenPackages.process(SimulatedHost(name="healthy")) == []
+
+
+@pytest.mark.parametrize(
+    ("output", "expected"),
+    [
+        ("NOTE: This is only a simulation!\n__REEMOTE_APT_CHECK_RC__:0\n", False),
+        (
+            (
+                "E: Unmet dependencies. Try 'apt --fix-broken install'.\n"
+                "__REEMOTE_APT_CHECK_RC__:100\n"
+            ),
+            True,
+        ),
+        ("Reading package lists...\n__REEMOTE_APT_CHECK_RC__:1\n", True),
+        ("E: Unable to locate package foo\n", True),
+        ("Reading package lists...\n", False),
+    ],
+)
+def test_apt_broken_dependencies_parses_exit_status(output, expected):
+    assert AptBrokenDependencies.parse(output.splitlines()) is expected
+
+
+async def test_apt_broken_dependencies_real_transport_and_simulated_seam():
+    healthy = CannedShellHost("NOTE: simulation\n__REEMOTE_APT_CHECK_RC__:0\n")
+    assert await AptBrokenDependencies.process(healthy) is False
+    assert healthy.last_shell == AptBrokenDependencies.COMMAND
+    broken = CannedShellHost(
+        "E: Unmet dependencies\n__REEMOTE_APT_CHECK_RC__:100\n"
+    )
+    assert await AptBrokenDependencies.process(broken) is True
+    assert await AptBrokenDependencies.process(SimulatedHost(name="h")) is False
+    assert (
+        await AptBrokenDependencies.process(
+            SimulatedHost(name="broken", apt_broken_dependencies=True)
+        )
+        is True
+    )
+
+
+async def test_apt_broken_dependencies_missing_apt_get_is_not_silenced():
+    host = CannedShellHost(
+        "sh: apt-get: not found\n__REEMOTE_APT_CHECK_RC__:127\n"
+    )
+    with pytest.raises(CommandNotFoundError) as excinfo:
+        await AptBrokenDependencies.process(host)
+    assert excinfo.value.exit_status == 127
+    assert excinfo.value.command == AptBrokenDependencies.COMMAND
+
+
+async def test_apt_fix_broken_healthy_host_is_noop():
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    assert [c async for c in apt.fix_broken(ctx)] == []
+    assert not ctx.changed
+    assert ctx.reason == "no broken packages or dependencies"
+
+
+@pytest.mark.parametrize(
+    ("packages", "dependencies", "reason"),
+    [
+        (BROKEN_PACKAGES, False, "broken packages: libc6:i386, nginx"),
+        ([], True, "broken dependencies"),
+        (BROKEN_PACKAGES, True, "broken packages: libc6:i386, nginx; broken dependencies"),
+    ],
+)
+async def test_apt_fix_broken_yields_repair_for_either_problem(
+    packages, dependencies, reason
+):
+    host = SimulatedHost(
+        name="h", apt_broken_packages=packages, apt_broken_dependencies=dependencies
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in apt.fix_broken(ctx, wait_for_lock=30, future_flag=True)]
+    assert ctx.changed
+    assert ctx.reason == f"apt repair needed ({reason})"
+    assert commands == [AptInstallFixCommand(wait_for_lock=30)]
+    assert "install -f" in commands[0].shell()
+    assert "-o DPkg::Lock::Timeout=30" in commands[0].shell()
+
+
+async def test_apt_fix_broken_simulated_mutation_converges():
+    host = SimulatedHost(
+        name="h", apt_broken_packages=BROKEN_PACKAGES, apt_broken_dependencies=True
+    )
+    await send_command(host, AptInstallFixCommand())
+    assert host.apt_broken_packages == []
+    assert host.apt_broken_dependencies is False
+
+    def repair(host):
+        yield op(apt.fix_broken, name="Repair broken packages", sudo=True)
+        yield op(apt.fix_broken, name="Repair again (no-op)", sudo=True)
+
+    host = SimulatedHost(
+        name="h", apt_broken_packages=BROKEN_PACKAGES, apt_broken_dependencies=True
+    )
+    plans, report, _hosts = await run(
+        [{"host": "h", "family": "Ubuntu", "connection": {}}],
+        repair,
+        host_factory=lambda entry: host,
+    )
+    assert all(step.changed for step in plans["h"])
+    first, second = report.log
+    assert first.changed
+    assert first.commands == (AptInstallFixCommand(),)
+    assert not second.changed
+    assert second.reason == "no broken packages or dependencies"
+    assert host.apt_broken_packages == []
+    assert host.apt_broken_dependencies is False
+
+
+def test_apt_broken_repair_public_exports():
+    for name in (
+        "AptBrokenPackage",
+        "AptBrokenPackages",
+        "AptBrokenDependencies",
+        "fix_broken",
+    ):
+        assert name in apt.__all__
+        assert getattr(apt, name) is getattr(apt_module, name)
+
+
+# --- apt.build_dep operation --------------------------------------------------
+
+BUILD_DEP_CHANGES = {
+    "upgraded": 1,
+    "newly_installed": 23,
+    "removed": 0,
+    "not_upgraded": 2,
+}
+
+
+def test_apt_build_dep_command_quotes_package_and_renders_lock_timeout():
+    command = AptBuildDepCommand(package="hello; echo unsafe", wait_for_lock=15)
+    assert command.command_phrase == "build-dep 'hello; echo unsafe'"
+    assert command.shell() == (
+        "DEBIAN_FRONTEND=noninteractive apt-get -y -o DPkg::Lock::Timeout=15 "
+        '-o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" '
+        "build-dep 'hello; echo unsafe'"
+    )
+    assert command_shell(command, sudo=True) == f"sudo {command.shell()}"
+
+
+async def test_apt_build_dep_yields_when_simulation_proposes_changes():
+    host = SimulatedHost(
+        name="h", apt_simulations={"build-dep hello": BUILD_DEP_CHANGES}
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in apt.build_dep(ctx, "hello", future_flag=True)]
+    assert ctx.changed
+    assert ctx.reason == (
+        "build dependencies will change packages (1 upgraded, "
+        "23 newly installed, 0 to remove)"
+    )
+    assert commands == [AptBuildDepCommand(package="hello")]
+
+
+async def test_apt_build_dep_noop_when_dependencies_are_present():
+    host = SimulatedHost(
+        name="h", apt_simulations={"build-dep hello": SIM_ZERO_FACT}
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    assert [c async for c in apt.build_dep(ctx, "hello")] == []
+    assert not ctx.changed
+    assert ctx.reason == "build dependencies already present"
+
+
+async def test_apt_build_dep_noop_ignores_unrelated_not_upgraded_packages():
+    host = SimulatedHost(
+        name="h",
+        apt_simulations={
+            "build-dep hello": {
+                "upgraded": 0,
+                "newly_installed": 0,
+                "removed": 0,
+                "not_upgraded": 30,
+            }
+        },
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    assert [c async for c in apt.build_dep(ctx, "hello")] == []
+    assert not ctx.changed
+    assert ctx.reason == "build dependencies already present"
+
+
+async def test_apt_build_dep_missing_simulation_runs_real_command():
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    assert [c async for c in apt.build_dep(ctx, "hello")] == [
+        AptBuildDepCommand(package="hello")
+    ]
+    assert ctx.changed
+    assert ctx.reason == "build-dependency simulation failed, will run anyway"
+
+
+async def test_apt_build_dep_rejects_empty_package():
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    with pytest.raises(ValueError, match="package must not be empty"):
+        _ = [c async for c in apt.build_dep(ctx, "  ")]
+
+
+async def test_apt_build_dep_update_cache_skips_pre_refresh_simulation(monkeypatch):
+    host = SimulatedHost(
+        name="h", apt_simulations={"build-dep hello": SIM_ZERO_FACT}
+    )
+
+    async def unexpected_simulation(cls, host, command):
+        pytest.fail("build_dep must not simulate against pre-refresh indexes")
+
+    monkeypatch.setattr(
+        SimulateOperationWillChange,
+        "process",
+        classmethod(unexpected_simulation),
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in apt.build_dep(
+            ctx, "hello", update_cache=True, wait_for_lock=True
+        )
+    ]
+    assert commands == [
+        AptUpdateCommand(wait_for_lock=True),
+        AptBuildDepCommand(package="hello", wait_for_lock=True),
+    ]
+    assert ctx.changed
+    assert ctx.reason == (
+        "apt update; build dependencies will be installed after index refresh"
+    )
+
+
+async def test_apt_build_dep_fresh_cache_skips_only_the_update():
+    host = SimulatedHost(
+        name="h",
+        apt_update_stamp=datetime.now(UTC).replace(tzinfo=None),
+        apt_simulations={"build-dep hello": BUILD_DEP_CHANGES},
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in apt.build_dep(
+            ctx, "hello", update_cache=True, cache_valid_time=3600
+        )
+    ]
+    assert commands == [AptBuildDepCommand(package="hello")]
+    assert ctx.reason == (
+        "apt update skipped, cache is fresh; build dependencies will change "
+        "packages (1 upgraded, 23 newly installed, 0 to remove)"
+    )
+
+
+async def test_apt_build_dep_simulated_mutation_retires_simulation():
+    host = SimulatedHost(
+        name="h", apt_simulations={"build-dep hello": BUILD_DEP_CHANGES}
+    )
+    await send_command(host, AptBuildDepCommand(package="hello"))
+    assert host.apt_simulations["build-dep hello"] == SIM_ZERO_FACT
+
+
+async def test_apt_build_dep_end_to_end_install_then_noop():
+    def install_build_deps(host):
+        yield op(
+            apt.build_dep,
+            package="hello",
+            name="Install build dependencies",
+            sudo=True,
+        )
+        yield op(
+            apt.build_dep,
+            package="hello",
+            name="Build dependencies already present",
+            sudo=True,
+        )
+
+    host = SimulatedHost(
+        name="h", apt_simulations={"build-dep hello": BUILD_DEP_CHANGES}
+    )
+    plans, report, _hosts = await run(
+        [{"host": "h", "family": "Ubuntu", "connection": {}}],
+        install_build_deps,
+        host_factory=lambda entry: host,
+    )
+    assert all(step.changed for step in plans["h"])
+    first, second = report.log
+    assert first.changed
+    assert first.commands == (AptBuildDepCommand(package="hello"),)
+    assert not second.changed
+    assert second.reason == "build dependencies already present"
+    assert host.apt_simulations["build-dep hello"] == SIM_ZERO_FACT
+
+
+def test_apt_build_dep_public_exports():
+    assert "AptBuildDepCommand" in apt.__all__
+    assert apt.AptBuildDepCommand is AptBuildDepCommand
+    assert "build_dep" in apt.__all__
+    assert apt.build_dep is apt_module.build_dep
 
 
 # --- apt.key operation (the baseline apt.key, install half) ------------------------

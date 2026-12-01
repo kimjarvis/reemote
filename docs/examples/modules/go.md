@@ -21,11 +21,13 @@ binaries it finds.
 ## Reading the installed go binaries
 
 The fact on its own: `GoPackages` resolves the go bin directory (`GOBIN`, else
-`$GOPATH/bin`) in the shell, runs `go version -m` over every regular executable
+the first `GOPATH` entry's `bin`) in the shell, runs `go version -m` over every regular executable
 in it, and pairs each binary's `path` row with its `mod` row's version into
 sorted [`GoPackageInfo`][reemote.modules.go.go.GoPackageInfo] entries — an
 import `path` plus one installed `version`, one entry per path/version pair
-because two binaries can carry the same module built at different versions. The
+because two binaries can carry the same module built at different versions. A
+command package whose owning module differs also carries `module_path`, which
+registry-aware upgrades use for the lookup. The
 reader keeps the `dep` and `build` rows and the per-binary `<file>: go1.x`
 headers out of the answer and skips a `(devel)` version (a `go build` artifact,
 not an install), exactly like the baseline. The script gathers the fact across
@@ -62,6 +64,21 @@ predicate filtering the host list, awaits `provision_go.py` first, and prints
 each answer as JSON.
 
 ::: go_go_version
+    options:
+      members: []
+
+## Reading a module's latest registry version
+
+`GoLatestVersion` queries one module with checked
+`go list -m -json '<module>@latest'` and reads the response's `Version`. The
+script gathers `golang.org/x/tools` across every inventory host and prints each
+answer as JSON; `None` means a successful response carried no version, while a
+registry or transport failure raises `CommandError` rather than a misleading
+absence. Pass the owning module path, not a command package such as
+`golang.org/x/tools/cmd/stringer`. The shared provisioning helper runs first so
+every host has a real `go`.
+
+::: go_go_latest_version
     options:
       members: []
 
@@ -163,23 +180,26 @@ request renders `@latest` exactly as the baseline emits it. The pinned release
 names a build every demo toolchain can compile: the families ship different Go
 versions (1.22 on Ubuntu, 1.27 on Enterprise Linux, 1.26 on Alpine), and an older
 staticcheck carries a vendored `golang.org/x/tools` that fails to compile against
-the newer compiler. One mixed request is fine because the operation groups the
-pending tokens into batches `go install` accepts (issue #90): `go install`
-accepts several arguments only when they name packages of the *same module* at
-the *same version* — a batch mixing `staticcheck@v0.6.1` with `gofumpt@latest`
-dies with `all arguments must refer to packages in the same module at the same
-version (@v0.6.1)` before either binary is built — so the pinned token gets its
-own command and only consecutive `@latest` tokens share one. Removal is name-based — a compiled binary carries no
+the newer compiler. One mixed request is fine because the operation emits each
+pending package as its own `go install` command: go accepts several arguments
+only when they name packages of the *same module* at the *same version*, so a
+batch mixing `staticcheck@v0.6.1` with `gofumpt@latest` dies before either binary
+is built. The same-module rule also rejects an all-`@latest` batch spanning
+multiple modules. Removal is name-based — a compiled binary carries no
 per-version state, so `rm -f` cannot
 select or spare a version (issue #81's `fnmatch` gate is presence-only, so even
 a wildcard pin requests the path): the command resolves the bin directory (`GOBIN`,
-else `$GOPATH/bin`) in the shell and drops `"$BINDIR"/<binary>`, the binary name
+else the first `GOPATH` entry's `bin`) in the shell and drops `"$BINDIR"/<binary>`, the binary name
 stripping a trailing Semantic-Import-Versioning `/vN` segment. No request is
 elevated: both commands work on the connecting user's go tree, and `sudo` would
 install into root's `GOPATH`, a tree the unprivileged fact read never sees.
-`latest=True` keeps the baseline's documented non-idempotence — an installed
-unpinned request re-issues `go install <pkg>@latest` and reports changed every
-run — which the pytest suite exercises rather than this script.
+`latest=True` is registry-aware and idempotent: an installed unpinned request
+is upgraded only when `GoLatestVersion` reports a module version absent from the
+installed versions. The lookup uses the binary's embedded `module_path` when it
+is a command package. A registry answer with no version raises `OperationError`.
+Each pending install and upgrade runs in its own command because go rejects
+multi-module argument lists even when every token is `@latest`. The pytest suite
+exercises both multi-module two-pass convergence and the current no-op.
 `provision_go.py` installs the family's own package — `golang-go` through
 `apt.packages`, `golang` through `dnf.packages`, `go` through `apk.packages` —
 before the deploy runs, so the example works even on a host where go was never

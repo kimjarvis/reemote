@@ -1,7 +1,7 @@
 # Module examples: uv
 
 Scripts under `examples/modules/uv/` — one per fact and one per operation of
-the [`uv`](../../modules/uv.md) module, whose four facts and six operations
+the [`uv`](../../modules/uv.md) module, whose five facts and six operations
 mirror pyinfra's `uv` namespace, plus a container script that puts
 `uv.packages`' `venv=` argument to work. See the
 [Examples overview](../../examples.md) for the shared "connects for real"
@@ -112,6 +112,24 @@ by that pair.
     options:
       members: []
 
+## Listing the Python versions uv can download
+
+The fact example for `AvailablePythons`: `uv python list --only-downloads
+--output-format=json` reports uv's downloadable catalogue for the host's
+platform and architecture. The filter excludes installed-only interpreters,
+which have no downloadable artifact. Each
+[`AvailablePythonInfo`][reemote.modules.uv.uv.AvailablePythonInfo] entry carries
+the `key`, `implementation` and `version`, with no path or managed flag because
+the release need not be installed. Entries are unique by key and sorted by key.
+The script awaits `provision_uv.py`, gathers on every inventory host and prints
+each catalogue as JSON. This is the same fact `uv.pythons(latest=True)` reads to
+resolve an exact newest-patch install; `Pythons` above remains the installed-only
+view.
+
+::: uv_available_pythons
+    options:
+      members: []
+
 ## Installing and removing uv packages
 
 The operation example for [`uv.packages`](../../modules/uv.md): the `uv pip`
@@ -202,14 +220,19 @@ container it did not create.
 ## Installing and removing a uv-managed interpreter
 
 The operation example for [`uv.pythons`](../../modules/uv.md): one `uv python
-install`/`uv python uninstall` command per version. The script installs `3.13`
-twice and removes it twice to show idempotence, awaiting `provision_uv.py` and
-running unguarded on every inventory host. Where pyinfra keys its comparison on
-the exact version string — so a `"3.13"` request never matches an installed
-`"3.13.4"` and reinstalls forever — reemote compares dotted components, so
-`3.13` converges once any `3.13.*` interpreter is present; `managed=True` (the
-default) counts only the entries the `Pythons` fact flagged uv-managed. Installs
-write to uv's own download
+install`/`uv python uninstall` command per version. The script requests the newest
+`3.13` twice with `latest=True`, then removes `3.13` twice to show convergence,
+awaiting `provision_uv.py` and running unguarded on every inventory host. Where
+pyinfra keys its normal comparison on the exact version string -- so a `"3.13"`
+request never matches an installed `"3.13.4"` and reinstalls forever -- reemote
+compares dotted components, so `3.13` converges once any `3.13.*` interpreter is
+present. `latest=True` instead reads `AvailablePythons` and resolves the newest
+matching CPython with PEP 440 ordering (`3.13.10` after `3.13.9`, a final after
+its prereleases), then installs that exact patch -- not `uv python upgrade`. An
+older managed patch therefore upgrades, the repeat no-ops against fresh state,
+and removal ignores `latest`. `managed=True` (the default) counts only entries
+the `Pythons` fact flagged uv-managed; `managed=False` also accepts system
+interpreters. Installs write to uv's own download
 directory and are unprivileged. The unguarded run is safe because uv never needs
 the distribution's interpreter: it downloads a managed build of its own, and the
 musl Alpine host and the glibc Ubuntu and Enterprise Linux hosts accept the very

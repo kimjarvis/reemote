@@ -4,31 +4,37 @@
 """The ``snap`` module namespace.
 
 Re-exports everything from ``snap.py`` so the facts
-(``snap.SnapPackage``, returning its ``snap.SnapPackageInfo`` entry type, and
-``snap.SnapPackages``, the bare installed-snap name list), the
-``snap.package`` operation and its typed command descriptors
-(``snap.SnapInstallCommand``, ``snap.SnapRefreshCommand``,
-``snap.SnapRemoveCommand``) are reachable through the package name alone.
+(``snap.SnapPackage``, returning its ``snap.SnapPackageInfo`` entry type,
+``snap.SnapPackages``, the bare installed-snap name list, and
+``snap.SnapOptions``, the configuration of one snap or the ``system``
+namespace), the ``snap.package`` and ``snap.options`` operations and their typed
+command descriptors are reachable through the package name alone.
 """
 
 from . import snap
 from .snap import (
     SnapInstallCommand,
+    SnapOptions,
+    SnapOptionsSetCommand,
     SnapPackage,
     SnapPackageInfo,
     SnapPackages,
     SnapRefreshCommand,
     SnapRemoveCommand,
+    options,
     package,
 )
 
 __all__ = [
     "SnapInstallCommand",
+    "SnapOptions",
+    "SnapOptionsSetCommand",
     "SnapPackage",
     "SnapPackageInfo",
     "SnapPackages",
     "SnapRefreshCommand",
     "SnapRemoveCommand",
+    "options",
     "package",
     "snap",
 ]

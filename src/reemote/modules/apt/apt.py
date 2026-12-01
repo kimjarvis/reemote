@@ -5,7 +5,9 @@
 #
 # Fact side: ``AptAutoremovable``, the no-longer-needed packages an
 # autoremove would clean up, parsed from the ``Remv`` rows of an
-# ``apt-get --just-print autoremove`` simulation, ``AptHeldPackages``, the
+# ``apt-get --just-print autoremove`` simulation, ``AptAutocleanPending``,
+# whether ``apt-get --simulate autoclean`` proposes deleting cached archives,
+# parsed from its ``Del`` rows, ``AptHeldPackages``, the
 # package names marked as held via ``apt-mark hold``, parsed from
 # ``apt-mark showhold``, and ``AptPackages``, the installed packages with
 # their versions, parsed from ``apt list --installed`` -- all three into
@@ -39,7 +41,8 @@
 # Operation side: ``apt.deb`` plus the typed command descriptors it yields
 # (``DebInstallCommand``/``AptInstallFixCommand``/``AptRemoveCommand``),
 # ``apt.dist_upgrade`` (``AptDistUpgradeCommand``), ``apt.auto_remove``
-# (``AptAutoRemoveCommand``), ``apt.key``
+# (``AptAutoRemoveCommand``), ``apt.clean`` / ``apt.autoclean``
+# (``AptCleanCommand``), ``apt.key``
 # (``AptKeyUploadCommand``/``AptKeyInstallCommand``), ``apt.mark``
 # (``AptMarkHoldCommand``/``AptMarkUnholdCommand``), ``apt.packages``
 # (``AptUpdateCommand``/``AptUpgradeCommand``/``AptInstallCommand`` plus the
@@ -59,7 +62,10 @@
 # when nothing would change), with the baseline's ``auto_remove`` parameter
 # split out into the standalone ``apt.auto_remove`` operation -- a reemote
 # original that cleans up orphaned dependencies without an upgrade,
-# idempotent on ``AptAutoremovable``. ``apt.key`` mirrors the install half
+# idempotent on ``AptAutoremovable``. ``apt.clean`` / ``apt.autoclean`` expose
+# Ansible's standalone cache-cleaning steps, removing every retrieved package
+# file or only those no longer downloadable; ``apt.autoclean`` is idempotent on
+# ``AptAutocleanPending``. ``apt.key`` mirrors the install half
 # of the baseline's ``apt.key``: a GPG key stream is spooled over scp and
 # installed as a keyring file for ``signed-by=`` references, dearmored on
 # the target when the content is ASCII-armored; the install is idempotent
@@ -117,7 +123,7 @@ from urllib.parse import urlparse
 
 from ...commands import Command, TransferCommand
 from ...core import OpContext
-from ...hosts import Host
+from ...hosts import CommandError, CommandNotFoundError, Host
 
 # --- Shared helpers ------------------------------------------------------------
 
@@ -185,6 +191,116 @@ class AptPackageInfo(TypedDict):
 
     name: str
     versions: list[str]
+
+
+class AptBrokenPackage(TypedDict):
+    """One package in an incomplete or inconsistent dpkg state.
+
+    **Attributes:**
+        name: The binary package name, architecture suffix intact.
+        version: The version recorded in the dpkg database.
+        status: The full dpkg status triplet, such as
+            ``install ok half-configured`` or ``install reinstreq half-installed``.
+    """
+
+    name: str
+    version: str
+    status: str
+
+
+class AptBrokenPackages:
+    """Packages needing dpkg configuration or reinstallation.
+
+    Reads ``dpkg-query`` and reports incomplete states (``unpacked``,
+    ``half-installed``, ``half-configured``, ``triggers-awaited`` and
+    ``triggers-pending``) plus any package whose error flag is not ``ok``.
+    Normal ``installed``, ``config-files`` and ``not-installed`` rows are
+    excluded. The result is sorted by package name; a healthy database
+    returns ``[]``.
+
+    **Returns:**
+
+        list[AptBrokenPackage]: Name, version and status for each broken package.
+
+    **Raises:**
+
+        CommandNotFoundError, HostConnectionError
+    """
+
+    COMMAND = (
+        "dpkg-query -W -f='${binary:Package}\\t${Version}\\t${Status}\\n' 2>/dev/null"
+    )
+    HEALTHY_STATES = frozenset({"installed", "config-files", "not-installed"})
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> list[AptBrokenPackage]:
+        """Parse tab-separated dpkg-query rows into broken-package entries."""
+        broken: dict[str, AptBrokenPackage] = {}
+        for line in output:
+            fields = line.rstrip("\n").split("\t", 2)
+            if len(fields) != 3:
+                continue
+            name, version, status = (field.strip() for field in fields)
+            parts = status.split()
+            if len(parts) != 3 or (parts[2] in cls.HEALTHY_STATES and parts[1] == "ok"):
+                continue
+            broken[name] = {"name": name, "version": version, "status": status}
+        return [broken[name] for name in sorted(broken)]
+
+    @classmethod
+    async def process(cls, host: Host) -> list[AptBrokenPackage]:
+        apt_broken_packages = getattr(host, "apt_broken_packages", None)
+        if apt_broken_packages is not None:
+            return [dict(entry) for entry in apt_broken_packages]
+        stdout = await host.run_shell(cls.COMMAND)
+        return cls.parse(stdout.splitlines())
+
+
+class AptBrokenDependencies:
+    """Whether apt reports an unsatisfied or inconsistent dependency graph.
+
+    Runs a read-only ``apt-get -s check`` with a stable locale. The command's
+    exit status is captured in a trailing marker rather than propagated,
+    because a broken dependency graph is a fact value, not a transport error.
+    A missing ``apt-get`` still raises ``CommandNotFoundError``. The check
+    needs no root and never repairs anything.
+
+    **Returns:**
+
+        bool: True when the check fails or apt prints an ``E:`` diagnostic.
+
+    **Raises:**
+
+        CommandNotFoundError, HostConnectionError
+    """
+
+    COMMAND = (
+        "LC_ALL=C apt-get -s check 2>&1; "
+        "printf '\\n__REEMOTE_APT_CHECK_RC__:%s\\n' \"$?\""
+    )
+    RC_REGEX = re.compile(r"^__REEMOTE_APT_CHECK_RC__:(\d+)$", re.MULTILINE)
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> bool:
+        """Return whether a captured dependency check reports a problem."""
+        lines = list(output)
+        markers = list(cls.RC_REGEX.finditer("\n".join(lines)))
+        if markers:
+            failed = int(markers[-1].group(1)) != 0
+            return failed or any(line.startswith("E:") for line in lines)
+        # Also accept raw check output for callers testing the parser alone.
+        return any(line.startswith("E:") for line in lines)
+
+    @classmethod
+    async def process(cls, host: Host) -> bool:
+        apt_broken_dependencies = getattr(host, "apt_broken_dependencies", None)
+        if apt_broken_dependencies is not None:
+            return apt_broken_dependencies
+        stdout = await host.run_shell(cls.COMMAND)
+        markers = list(cls.RC_REGEX.finditer(stdout))
+        if markers and int(markers[-1].group(1)) == 127:
+            raise CommandNotFoundError(host.name, cls.COMMAND, 127, stdout)
+        return cls.parse(stdout.splitlines())
 
 
 class AptAutoremovable:
@@ -294,6 +410,76 @@ class AptAutoremovable:
         # Real transport: simulate the autoremove over asyncssh.
         stdout = await host.run_shell(cls.COMMAND)
         return cls.parse(stdout.splitlines())
+
+
+class AptAutocleanPending:
+    """Whether ``apt-get autoclean`` would remove cached package files.
+
+    **Commands:**
+
+    ```bash
+    LC_ALL=C apt-get --simulate autoclean
+    ```
+
+    **Returns:**
+
+    ```python
+    bool
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, CommandError, HostConnectionError
+    ```
+    """
+
+    # Ansible decides ``autoclean: yes`` changed status from the simulation's
+    # ``Del <name> <version> [<size>]`` rows. The same read gates reemote's
+    # operation: an empty simulation is a no-op, while one proposed deletion
+    # yields the real command. ``LC_ALL=C`` keeps the ``Del`` token stable.
+    # Unprivileged apt can print those rows yet exit 100 because the archive's
+    # ``partial`` directory is root-only; that denial gets one elevated,
+    # read-only re-run rather than a false no-op. A missing ``apt-get`` still
+    # exits 127 and is reported as ``CommandNotFoundError``.
+
+    #: Read-only autoclean simulation over SSH.
+    COMMAND = "LC_ALL=C apt-get --simulate autoclean"
+
+    #: One cached archive the simulation proposes to delete.
+    DEL_REGEX = re.compile(r"^Del\s+\S+")
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> bool:
+        """Return whether any autoclean-simulation row proposes a deletion.
+
+        Only a line beginning with the ``Del`` token and a package name
+        contributes. Progress output, the simulation notice and blank lines
+        are ignored. Pure and testable.
+        """
+        return any(cls.DEL_REGEX.match(line) for line in output)
+
+    @classmethod
+    async def process(cls, host: Host) -> bool:
+        pending = getattr(host, "apt_autoclean_pending", None)
+        if pending is not None:
+            # SimulatedHost seam: bool is immutable, so no copy is needed.
+            return pending
+        result = await host.run_shell_result(cls.COMMAND)
+        if result.exit_status == 127:
+            raise CommandNotFoundError(host.name, cls.COMMAND, 127, result.stderr)
+        if result.exit_status == 0:
+            return cls.parse((result.stdout or "").splitlines())
+        combined = f"{result.stdout or ''} {result.stderr or ''}".lower()
+        if any(
+            marker in combined
+            for marker in ("permission denied", "root privileges", "needs root")
+        ):
+            stdout = await host.run_shell_privileged_auto(
+                f"sh -c {shlex.quote(cls.COMMAND)}"
+            )
+            return cls.parse(stdout.splitlines())
+        raise CommandError(host.name, cls.COMMAND, result.exit_status, result.stderr)
 
 
 class AptHeldPackages:
@@ -2316,6 +2502,290 @@ async def auto_remove(
         yield AptAutoRemoveCommand(wait_for_lock=wait_for_lock)
     else:
         ctx.reason = "no autoremovable packages"
+
+
+# --- apt.clean / apt.autoclean ------------------------------------------------
+
+
+@dataclass(frozen=True)
+class AptCleanCommand(Command):
+    """``apt-get clean`` or ``apt-get autoclean``: remove cached package files.
+
+    ``autoclean=False`` (the default) removes every retrieved package file;
+    ``autoclean=True`` keeps files that are still downloadable from a
+    configured repository. Neither form changes installed packages.
+    """
+
+    autoclean: bool = False
+
+    @property
+    def command_phrase(self) -> str:
+        return "autoclean" if self.autoclean else "clean"
+
+    def shell(self) -> str:
+        return f"apt-get {self.command_phrase}"
+
+
+async def clean(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
+    """Remove all cached apt package files with ``apt-get clean``.
+
+    This is Ansible's standalone ``clean: yes`` step. It removes retrieved
+    package files from apt's archives, including the ``partial`` directory,
+    without uninstalling packages. The operation is stateless: like
+    ``apt.update`` and ``dnf.clean``, it always reports a change and runs the
+    command when requested.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: The ``apt-get clean`` command.
+
+    **Raises:**
+
+        CommandNotFoundError, HostConnectionError
+
+    Examples:
+        ```python
+        from reemote import op, apt
+
+        # Remove every cached .deb file
+        yield op(apt.clean, name="Clear apt package cache", sudo=True)
+        ```
+
+        Examples can be found in ``examples/modules/apt/apt_clean.py``.
+    """
+
+    ctx.changed = True
+    ctx.reason = "apt clean"
+    yield AptCleanCommand()
+
+
+async def autoclean(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
+    """Remove cached apt package files that are no longer downloadable.
+
+    This is Ansible's standalone ``autoclean: yes`` step. Unlike ``apt.clean``,
+    it keeps cached package files still available from a configured
+    repository. ``AptAutocleanPending`` simulates the cleanup first: an empty
+    result is a no-op, while proposed deletions run ``apt-get autoclean`` and
+    report a change. This matches Ansible's changed reporting and converges on
+    an already-clean host.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: The ``apt-get autoclean`` command when obsolete archives exist.
+
+    **Raises:**
+
+        CommandNotFoundError, CommandError, HostConnectionError
+
+    Examples:
+        ```python
+        from reemote import op, apt
+
+        # Remove only obsolete cached .deb files
+        yield op(apt.autoclean, name="Clear obsolete apt package cache", sudo=True)
+        ```
+
+        Examples can be found in ``examples/modules/apt/apt_autoclean.py``.
+    """
+
+    # Like Ansible, gate autoclean on the simulation's ``Del`` rows rather
+    # than treating the request itself as a change. The real command needs
+    # root, so flag the request ``sudo=True`` (or ``su=True``); the fact's
+    # read-only simulation retries elevated only when apt denies access to
+    # the root-owned archive directories. ``**kwargs`` absorbs global op()
+    # arguments.
+    pending = await ctx.facts.get(AptAutocleanPending)
+    if not pending:
+        ctx.reason = "no obsolete cached apt packages"
+        return
+    ctx.changed = True
+    ctx.reason = "obsolete cached apt packages will be removed"
+    yield AptCleanCommand(autoclean=True)
+
+
+async def fix_broken(
+    ctx: OpContext,
+    wait_for_lock: bool | int = False,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Repair broken packages and unsatisfied apt dependencies.
+
+    Reads ``AptBrokenPackages`` and ``AptBrokenDependencies`` and runs
+    ``apt-get install -f`` only when either reports a problem. A healthy host
+    is a no-op, so repeating the operation converges.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        wait_for_lock (bool | int, optional): Wait for the apt lock instead of
+            failing instantly; ``True`` waits up to 60 seconds, an int sets
+            the timeout in seconds. Defaults to False.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: One non-interactive apt dependency-repair command when needed.
+
+    **Raises:**
+
+        CommandNotFoundError, HostConnectionError
+
+    Examples:
+        ```python
+        from reemote import op, apt
+
+        # Repair incomplete packages and unsatisfied dependencies
+        yield op(
+            apt.fix_broken,
+            name="Repair broken packages",
+            sudo=True,
+        )
+        ```
+
+        Examples can be found in ``examples/modules/apt/apt_fix_broken.py``.
+    """
+
+    broken = await ctx.facts.get(AptBrokenPackages)
+    dependencies_broken = await ctx.facts.get(AptBrokenDependencies)
+    if not broken and not dependencies_broken:
+        ctx.reason = "no broken packages or dependencies"
+        return
+    ctx.changed = True
+    reasons = []
+    if broken:
+        names = ", ".join(entry["name"] for entry in broken)
+        reasons.append(f"broken packages: {names}")
+    if dependencies_broken:
+        reasons.append("broken dependencies")
+    ctx.reason = f"apt repair needed ({'; '.join(reasons)})"
+    yield AptInstallFixCommand(wait_for_lock=wait_for_lock)
+
+
+@dataclass(frozen=True)
+class AptBuildDepCommand(Command):
+    """``apt-get ... build-dep <package>``: install a source package's build deps.
+
+    ``package`` is shell-quoted. ``wait_for_lock`` adds the
+    ``DPkg::Lock::Timeout`` option (``True`` -> 60s, an int -> that many
+    seconds) so apt waits for its lock instead of failing instantly.
+    """
+
+    package: str
+    wait_for_lock: bool | int = False
+
+    @property
+    def command_phrase(self) -> str:
+        """The matching ``SimulateOperationWillChange`` cache key."""
+        return f"build-dep {shlex.quote(self.package)}"
+
+    def shell(self) -> str:
+        return _noninteractive_apt(self.command_phrase, self.wait_for_lock)
+
+
+async def build_dep(
+    ctx: OpContext,
+    package: str,
+    update_cache: bool = False,
+    cache_valid_time: int = 0,
+    wait_for_lock: bool | int = False,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Install the build dependencies of a source package.
+
+    Runs ``apt-get build-dep`` only when its dry run proposes package changes,
+    unless an index refresh is required first. The target must have source
+    repositories (``deb-src``) enabled; reemote does not add them automatically.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        package (str): Source package whose build dependencies should be present.
+        update_cache (bool, optional): Refresh package indexes before resolving
+            build dependencies. When a refresh is required, the real command
+            runs without first simulating against stale indexes. Defaults to False.
+        cache_valid_time (int, optional): With ``update_cache=True``, skip the
+            refresh when apt's update stamp is younger than this many seconds.
+            Defaults to 0 (always refresh).
+        wait_for_lock (bool | int, optional): Wait for the apt lock instead of
+            failing instantly; ``True`` waits up to 60 seconds, an int sets
+            the timeout in seconds. Defaults to False.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: An optional index refresh followed by the build-dependency install.
+
+    **Raises:**
+
+        CommandNotFoundError, HostConnectionError
+
+    Examples:
+        ```python
+        from reemote import op, apt
+
+        # Install the build dependencies declared by the hello source package
+        yield op(
+            apt.build_dep,
+            package="hello",
+            name="Install build dependencies",
+            sudo=True,
+        )
+        ```
+
+        Examples can be found in ``examples/modules/apt/apt_build_dep.py``.
+    """
+
+    if not package.strip():
+        raise ValueError("package must not be empty")
+
+    # Build-dependency resolution reads source-package metadata, so the optional
+    # refresh precedes the simulation just as apt.packages(update=True) does.
+    if update_cache:
+        fresh = False
+        if cache_valid_time > 0:
+            stamp = await ctx.facts.get(AptUpdateStamp)
+            now = datetime.now(UTC).replace(tzinfo=None)
+            fresh = (
+                stamp is not None
+                and (now - stamp).total_seconds() < cache_valid_time
+            )
+        if fresh:
+            ctx.reason = "apt update skipped, cache is fresh"
+        else:
+            ctx.changed = True
+            ctx.reason = (
+                "apt update; build dependencies will be installed after index refresh"
+            )
+            yield AptUpdateCommand(wait_for_lock=wait_for_lock)
+            yield AptBuildDepCommand(package=package, wait_for_lock=wait_for_lock)
+            return
+
+    command = AptBuildDepCommand(package=package, wait_for_lock=wait_for_lock)
+    changes = await ctx.facts.get(SimulateOperationWillChange, command.command_phrase)
+    # ``not_upgraded`` counts unrelated packages held back across the host;
+    # only proposed mutations make this operation non-idempotent.
+    if changes is not None and not any(
+        changes[key] for key in ("upgraded", "newly_installed", "removed")
+    ):
+        ctx.reason = (
+            f"{ctx.reason}; " if ctx.reason else ""
+        ) + "build dependencies already present"
+        return
+
+    ctx.changed = True
+    reason = (
+        "build-dependency simulation failed, will run anyway"
+        if changes is None
+        else (
+            f"build dependencies will change packages ({changes['upgraded']} upgraded, "
+            f"{changes['newly_installed']} newly installed, "
+            f"{changes['removed']} to remove)"
+        )
+    )
+    ctx.reason = f"{ctx.reason}; {reason}" if ctx.reason else reason
+    yield command
 
 
 # --- apt.key -------------------------------------------------------------------
@@ -4405,7 +4875,13 @@ async def sources_file(
 
 __all__ = [
     "AptAutoRemoveCommand",
+    "AptAutocleanPending",
     "AptAutoremovable",
+    "AptBrokenDependencies",
+    "AptBrokenPackage",
+    "AptBrokenPackages",
+    "AptBuildDepCommand",
+    "AptCleanCommand",
     "AptDistUpgradeCommand",
     "AptHeldPackages",
     "AptInstallCommand",
@@ -4441,8 +4917,12 @@ __all__ = [
     "DebPackageInfo",
     "SimulateOperationWillChange",
     "auto_remove",
+    "autoclean",
+    "build_dep",
+    "clean",
     "deb",
     "dist_upgrade",
+    "fix_broken",
     "key",
     "mark",
     "packages",

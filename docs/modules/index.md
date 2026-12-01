@@ -21,7 +21,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 | [apt](apt.md) | Debian/Ubuntu `apt` — packages, sources, keys, PPAs, `.deb` files, holds, upgrades |
 | [dnf](dnf.md) | Fedora/RHEL `dnf` — packages, modules, groups, repositories, GPG keys, `.rpm` files |
 | [pip](pip.md) | Python `pip` — packages, requirements files, virtualenvs via the stdlib `venv` module or the `virtualenv` tool |
-| [uv](uv.md) | Python `uv` — the installation record, packages of the environment `uv pip list` resolves, installed tools and their entrypoints, interpreters present on the host |
+| [uv](uv.md) | Python `uv` — the installation record, packages of the environment `uv pip list` resolves, installed tools and their entrypoints, interpreters present on the host and the downloadable catalogue, newest-exact interpreter upgrades |
 | [npm](npm.md) | Node.js `npm` — global and project packages, prefixes, `package.json` manifests |
 | [gem](gem.md) | RubyGems `gem` — installed and remote version facts, newest-exact upgrades, version pins, repositories/local artifacts, native-build controls and installation-directory overrides |
 | [go](go.md) | Go `go install` binaries — import paths and module versions from the go bin directory |
