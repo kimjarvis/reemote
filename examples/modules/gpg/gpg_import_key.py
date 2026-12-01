@@ -38,8 +38,11 @@ key.
 ``dest=...`` imports into an explicit keyring *file* instead of the
 keychain (``gpg --no-default-keyring --keyring <dest> --import``): the
 merge is additive -- keys already in the file stay -- and with ``keyid``
-idempotence is decided against that file's ``GpgKeyrings`` entry. The two
-``dest`` requests below import the same key into
+idempotence is decided against that file's ``GpgKeyrings`` entry. A private,
+mode-``0700`` ``GNUPGHOME`` inside the spool directory isolates this import
+from a host-level ``use-keyboxd`` setting (as on Alpine) that would otherwise
+make gpg ignore ``--keyring``; the private home is removed with the spool.
+The two ``dest`` requests below import the same key into
 ``/tmp/docker-archive-keyring.gpg`` and then repeat it: the first changes,
 the second is a no-op in the apply log. ``/tmp`` is deliberate -- it keeps
 the keyring-file demo applicable on every family without touching a

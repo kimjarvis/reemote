@@ -308,7 +308,7 @@ class GpgKeyrings:
     **Commands:**
 
     ```bash
-    find "<directories>" -type f \( -name '*.gpg' -o -name '*.kbx' \) 2>/dev/null -exec sh -c 'echo "KEYRING:$1"; gpg --list-keys --with-colons --keyring "$1" --no-default-keyring 2>/dev/null || true' _ {} \; ; find "<directories>" -type f -name '*.asc' 2>/dev/null -exec sh -c 'echo "KEYRING:$1"; gpg --with-colons "$1" 2>/dev/null || true' _ {} \;
+    find "<directories>" -type f \( -name '*.gpg' -o -name '*.kbx' \) 2>/dev/null -exec sh -c 'home=$(mktemp -d) || exit; trap "rm -rf \"$home\"" 0; echo "KEYRING:$1"; GNUPGHOME="$home" gpg --list-keys --with-colons --keyring "$1" --no-default-keyring 2>/dev/null || true' _ {} \; ; find "<directories>" -type f -name '*.asc' 2>/dev/null -exec sh -c 'echo "KEYRING:$1"; gpg --with-colons "$1" 2>/dev/null || true' _ {} \;
     ```
 
     **Returns:**
@@ -364,6 +364,9 @@ class GpgKeyrings:
     # a missing ``gpg`` is swallowed by each
     # exec's ``|| true`` and reads as ``[]``, while a missing ``find``
     # exits 127, which ``run_shell`` reports as ``CommandNotFoundError``.
+    # Binary keyring reads use a temporary, private ``GNUPGHOME`` so a host
+    # ``common.conf`` with ``use-keyboxd`` cannot make gpg ignore ``--keyring``;
+    # the home is removed when that file's subshell exits.
 
     #: Marker prefixing each keyring's ``gpg`` output, naming the keyring
     #: file (the ``KEYRING:`` echo).
@@ -375,11 +378,12 @@ class GpgKeyrings:
 
         Two separate ``find``+``-exec`` calls avoid bash-specific syntax:
         binary keyrings (``.gpg``, ``.kbx``) are read with ``--keyring`` /
-        ``--no-default-keyring``, armored keyrings (``.asc``) are passed
-        directly to ``gpg``. Each file's output is prefixed with a
-        ``KEYRING:`` marker line; a file ``gpg`` cannot read contributes
-        its marker only (the ``|| true`` swallows the failure). A single
-        string is treated as one directory; an empty argument raises
+        ``--no-default-keyring`` under a temporary private ``GNUPGHOME`` (so
+        host-level ``use-keyboxd`` cannot hide them), armored keyrings
+        (``.asc``) are passed directly to ``gpg``. Each file's output is
+        prefixed with a ``KEYRING:`` marker line; a file ``gpg`` cannot read
+        contributes its marker only (the ``|| true`` swallows the failure). A
+        single string is treated as one directory; an empty argument raises
         ``ValueError``.
         """
         if isinstance(directories, str):
@@ -392,8 +396,9 @@ class GpgKeyrings:
 
         return (
             f"find {search_locations} -type f \\( -name '*.gpg' -o -name '*.kbx' \\) 2>/dev/null"
-            f' -exec sh -c \'echo "{marker}$1";'
-            f' gpg --list-keys --with-colons --keyring "$1" --no-default-keyring 2>/dev/null || true\' _ {{}} \\; ;'
+            f' -exec sh -c \'home=$(mktemp -d) || exit;'
+            f' trap "rm -rf \"$home\"" 0; echo "{marker}$1";'
+            f' GNUPGHOME="$home" gpg --list-keys --with-colons --keyring "$1" --no-default-keyring 2>/dev/null || true\' _ {{}} \\; ;'
             f" find {search_locations} -type f -name '*.asc' 2>/dev/null"
             f' -exec sh -c \'echo "{marker}$1"; gpg --with-colons "$1" 2>/dev/null || true\' _ {{}} \\;'
         )
@@ -1688,7 +1693,10 @@ class GpgImportCommand(Command):
     ``GpgKeyDeleteKeysCommand`` form): the destination directory is created,
     gpg merges the key into the file -- additive, the keys already there
     stay -- the file is chmod'ed ``0644`` (the fixed mode, the
-    ``GpgKeyInstallCommand`` precedent) and the spool removed. Wrapped in
+    ``GpgKeyInstallCommand`` precedent) and the spool removed. The import
+    uses a private, root-owned ``GNUPGHOME`` inside the spool directory so
+    a host ``common.conf`` with ``use-keyboxd`` cannot make gpg ignore the
+    explicit ``--keyring`` file. Wrapped in
     ``sh -c`` so a ``sudo``-flagged request elevates every step of the
     ``&&`` chain -- though the keychain operations normally run as the login
     user, whose ``GNUPGHOME`` they act on. All paths are shell-quoted.
@@ -1705,10 +1713,14 @@ class GpgImportCommand(Command):
         if self.keyring:
             keyring = shlex.quote(self.keyring)
             parent = shlex.quote(str(PurePosixPath(self.keyring).parent))
+            gnupg_home = shlex.quote(
+                str(PurePosixPath(self.spool).parent / "gnupg")
+            )
             inner = (
-                f"mkdir -p {parent} && "
-                f"gpg --batch --yes --no-default-keyring --keyring {keyring}"
-                f" --import {spool} && chmod 0644 {keyring} && rm -rf {spool_dir}"
+                f"mkdir -p {parent} && mkdir -p -m 700 {gnupg_home} && "
+                f"GNUPGHOME={gnupg_home} gpg --batch --yes --no-default-keyring"
+                f" --keyring {keyring} --import {spool} && chmod 0644 {keyring}"
+                f" && rm -rf {spool_dir}"
             )
         else:
             inner = f"gpg --batch --yes --import {spool} && rm -rf {spool_dir}"
@@ -1743,7 +1755,10 @@ async def import_key(
         dest (str | None, optional): Path of a keyring file on the target
             host to import into instead of the default keychain
             (``--no-default-keyring --keyring``); its parent directory is
-            created when missing and the file is chmod'ed ``0644``. The
+            created when missing and the file is chmod'ed ``0644``. A
+            private ``GNUPGHOME`` inside the spool directory isolates the
+            import from a host ``use-keyboxd`` setting that would otherwise
+            ignore ``--keyring``. The
             import is additive -- keys already in the file stay -- and with
             ``keyid`` idempotence is decided against that file's
             ``GpgKeyrings`` entry. Defaults to None (the executing user's
@@ -1826,7 +1841,9 @@ async def import_key(
     # (``--no-default-keyring --keyring``): gpg merges the key into the
     # file, leaving the keys already there in place -- the additive import
     # ``gpg.key``'s whole-file install cannot do -- and the file is
-    # chmod'ed ``0644`` (the ``GpgKeyInstallCommand`` precedent); flag the
+    # chmod'ed ``0644`` (the ``GpgKeyInstallCommand`` precedent); a private
+    # ``GNUPGHOME`` inside the spool directory keeps a host ``use-keyboxd``
+    # setting from making gpg ignore the explicit keyring. Flag the
     # request ``sudo=True`` when ``dest`` lives in a system directory.
     # ``dest`` cannot combine with ``secret``: gpg keeps secret material in
     # ``GNUPGHOME``, never in an explicit keyring file. With ``keyid`` the

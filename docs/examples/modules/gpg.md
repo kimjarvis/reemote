@@ -94,8 +94,12 @@ The script's two `dest` requests import the same key into
 second is a no-op in the apply log (idempotence against that file's
 `GpgKeyrings` entry). `/tmp` keeps them applicable on every host — no
 SELinux or permission story involved; a real deployment would point
-`dest` at `/etc/apt/keyrings` or `/usr/share/keyrings`. All requests
-carry `sudo=not doas, doas=doas`; the spool transfer stays unprivileged.
+`dest` at `/etc/apt/keyrings` or `/usr/share/keyrings`. Each `dest` import
+uses a private, mode-`0700` `GNUPGHOME` inside the spool directory, so a
+host-level `use-keyboxd` setting (as on Alpine) cannot make gpg ignore the
+explicit `--keyring` file; the private home is removed with the spool. All
+requests carry `sudo=not doas, doas=doas`; the spool transfer stays
+unprivileged.
 
 ::: gpg_import_key
     options:
