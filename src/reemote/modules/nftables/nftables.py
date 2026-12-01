@@ -10,6 +10,7 @@
 # ``ruleset(..., flush=True)`` replaces the whole ruleset.
 
 import json
+import re
 import shlex
 from collections.abc import AsyncGenerator, Iterable
 from copy import deepcopy
@@ -82,8 +83,71 @@ def _parse_json(output: Iterable[str]) -> dict[str, Any]:
     return data
 
 
+_TIME_UNITS = {
+    "": 1,
+    "s": 1,
+    "sec": 1,
+    "second": 1,
+    "seconds": 1,
+    "m": 60,
+    "min": 60,
+    "minute": 60,
+    "minutes": 60,
+    "h": 3600,
+    "hour": 3600,
+    "hours": 3600,
+    "d": 86400,
+    "day": 86400,
+    "days": 86400,
+    "w": 604800,
+    "week": 604800,
+    "weeks": 604800,
+}
+
+
+def _normalize_timeout(value: Any) -> str:
+    text = str(value).strip()
+    match = re.fullmatch(r"(\d+(?:\.\d+)?)\s*([A-Za-z]*)", text)
+    if match is None:
+        raise ValueError(f"invalid nftables timeout {value!r}")
+    amount, unit = match.groups()
+    try:
+        seconds = float(amount) * _TIME_UNITS[unit.lower()]
+    except KeyError:
+        raise ValueError(f"invalid nftables timeout {value!r}") from None
+    return f"{seconds:g}s"
+
+
+def _normalize_element_text(value: str) -> str:
+    tokens = shlex.split(value)
+    normalized: list[str] = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token == "timeout" and index + 1 < len(tokens):
+            normalized.extend(("timeout", _normalize_timeout(tokens[index + 1])))
+            index += 2
+            continue
+        if token == "comment" and index + 1 < len(tokens):
+            normalized.extend(("comment", shlex.quote(tokens[index + 1])))
+            index += 2
+            continue
+        normalized.append(token)
+        index += 1
+    return " ".join(normalized)
+
+
 def _element_text(value: Any) -> str:
-    return value if isinstance(value, str) else json.dumps(value, sort_keys=True)
+    if isinstance(value, str):
+        return _normalize_element_text(value)
+    if isinstance(value, dict) and "val" in value:
+        parts = [_json_value(value["val"])]
+        if value.get("timeout") is not None:
+            parts.extend(("timeout", _normalize_timeout(value["timeout"])))
+        if value.get("comment") is not None:
+            parts.extend(("comment", shlex.quote(str(value["comment"]))))
+        return _normalize_element_text(" ".join(parts))
+    return json.dumps(value, sort_keys=True)
 
 
 def _normalize_set(value: dict[str, Any]) -> dict[str, Any]:
@@ -397,6 +461,22 @@ def _object_scope(family: str, table: str) -> str:
     return f"{family} {shlex.quote(table)}"
 
 
+def _nft_transaction_shell(commands: Iterable[str], *, check: bool = False) -> str:
+    """Render one atomic nft transaction, self-wrapped for whole-shell elevation."""
+    lines = tuple(commands)
+    if not lines:
+        raise ValueError("nftables transaction requires at least one command")
+    if any("\n" in line or "\r" in line or "\x00" in line for line in lines):
+        raise ValueError("nftables transaction commands must be single-line strings")
+    check_flag = "-c " if check else ""
+    inner = (
+        "printf '%s\\n' "
+        + " ".join(shlex.quote(line) for line in lines)
+        + f" | nft {check_flag}-f -"
+    )
+    return f"sh -c {shlex.quote(inner)}"
+
+
 def _rule_comment(rule: dict[str, Any]) -> str | None:
     for expression in rule.get("expr", []):
         if isinstance(expression.get("comment"), str):
@@ -450,10 +530,23 @@ def _expression_text(expression: dict[str, Any]) -> str:
         if key in expression:
             if key == "counter":
                 value = expression[key]
-                return f"counter packets {value.get('packets', 0)} bytes {value.get('bytes', 0)}"
+                name = value.get("name") if isinstance(value, dict) else None
+                return "counter" + (f" name {name}" if name else "")
             if key in ("jump", "goto"):
                 return f"{key} {expression[key]['target']}"
             return key
+    if "limit" in expression:
+        value = expression["limit"]
+        if isinstance(value, str):
+            return f"limit name {value}"
+        rate_unit = value.get("rate_unit", "packets")
+        unit = "" if rate_unit in ("packet", "packets") else f" {rate_unit}"
+        rendered = f"limit rate {value['rate']}{unit}/{value.get('per', 'second')}"
+        if value.get("burst"):
+            rendered += f" burst {value['burst']}"
+        if value.get("inv"):
+            rendered += " over"
+        return rendered
     if "not" in expression:
         return f"not {_expression_text(expression['not'])}"
     if "comment" in expression:
@@ -474,6 +567,38 @@ def _normalize_rule(rule: str, *, ignore_comment: bool = False) -> str:
         if token == "comment" and index + 1 < len(tokens):
             if not ignore_comment:
                 comments.extend((token, tokens[index + 1]))
+            index += 2
+            continue
+        if token == "counter":
+            normalized.append(token)
+            index += 1
+            if index < len(tokens) and tokens[index] == "name" and index + 1 < len(tokens):
+                normalized.extend(("name", tokens[index + 1]))
+                index += 2
+            elif index + 3 < len(tokens) and tokens[index : index + 4 : 2] == [
+                "packets",
+                "bytes",
+            ]:
+                index += 4
+            continue
+        if token == "rate" and index + 1 < len(tokens):
+            rate = tokens[index + 1]
+            if "/" not in rate and index + 2 < len(tokens) and "/" in tokens[index + 2]:
+                rate += " " + tokens[index + 2]
+                index += 1
+            if "/" in rate:
+                amount, per = rate.split("/", 1)
+                amount = amount.strip().removesuffix(" packets")
+                unit = ""
+            else:
+                amount, per, unit = rate, "second", "/second"
+            if per in ("seconds", "secs"):
+                per = "second"
+            elif per in ("minutes", "mins"):
+                per = "minute"
+            elif per in ("hours", "hrs"):
+                per = "hour"
+            normalized.extend(("rate", f"{amount}{unit}/{per}"))
             index += 2
             continue
         normalized.append(token)
@@ -524,10 +649,21 @@ class NftablesChainCommand(Command):
         if self.action == "policy":
             if not self.definition:
                 raise ValueError("policy command requires a definition")
-            return f"nft chain {scope} {shlex.quote(self.name)}{self.definition}"
+            return _nft_transaction_shell(
+                (f"chain {scope} {shlex.quote(self.name)}{self.definition}",)
+            )
         if not self.present:
             return f"nft delete chain {scope} {shlex.quote(self.name)}"
-        return f"nft add chain {scope} {shlex.quote(self.name)}{self.definition or ''}"
+        add = f"add chain {scope} {shlex.quote(self.name)}{self.definition or ''}"
+        if self.action == "replace":
+            return _nft_transaction_shell(
+                (f"delete chain {scope} {shlex.quote(self.name)}", add)
+            )
+        if self.action != "add":
+            raise ValueError(f"unsupported chain action {self.action!r}")
+        if self.definition:
+            return _nft_transaction_shell((add,))
+        return f"nft add chain {scope} {shlex.quote(self.name)}"
 
 
 @dataclass(frozen=True)
@@ -537,10 +673,20 @@ class NftablesSetCommand(Command):
     name: str = ""
     present: bool = True
     definition: str | None = None
+    action: str = "add"
 
     def shell(self) -> str:
         scope = _object_scope(self.family, self.table)
         action = "add" if self.present else "delete"
+        if self.action == "replace" and self.present:
+            return _nft_transaction_shell(
+                (
+                    f"delete set {scope} {shlex.quote(self.name)}",
+                    f"add set {scope} {shlex.quote(self.name)}{self.definition or ''}",
+                )
+            )
+        if self.action not in ("add", "delete"):
+            raise ValueError(f"unsupported set action {self.action!r}")
         return f"nft {action} set {scope} {shlex.quote(self.name)}{self.definition or ''}"
 
 
@@ -557,11 +703,12 @@ class NftablesElementsCommand(Command):
         commands = []
         for action, values in (("add", self.add), ("delete", self.delete)):
             if values:
-                elements = ", ".join(shlex.quote(value) for value in values)
+                elements = ", ".join(values)
                 commands.append(f"nft {action} element {scope} {{ {elements} }}")
         if not commands:
             raise ValueError("elements command requires additions or deletions")
-        return "\n".join(commands)
+        transaction = tuple(command.removeprefix("nft ") for command in commands)
+        return _nft_transaction_shell(transaction)
 
 
 @dataclass(frozen=True)
@@ -573,6 +720,8 @@ class NftablesRuleCommand(Command):
     rule: str = ""
     handle: int | None = None
     comment: str | None = None
+    handles: tuple[int, ...] = ()
+    insert: bool = False
 
     def shell(self) -> str:
         scope = f"{_object_scope(self.family, self.table)} {shlex.quote(self.chain)}"
@@ -580,9 +729,18 @@ class NftablesRuleCommand(Command):
             if self.handle is None:
                 raise ValueError("deleting a rule requires its handle")
             return f"nft delete rule {scope} handle {self.handle}"
-        if self.action not in ("add", "insert"):
+        if self.action not in ("add", "insert", "replace"):
             raise ValueError(f"unsupported rule action {self.action!r}")
-        return f"nft {self.action} rule {scope} {self.rule}"
+        verb = "insert" if self.action == "insert" or self.insert else "add"
+        add = f"{verb} rule {scope} {self.rule}"
+        if self.action == "replace":
+            if not self.handles:
+                raise ValueError("replacing a rule requires at least one handle")
+            deletes = tuple(
+                f"delete rule {scope} handle {handle}" for handle in self.handles
+            )
+            return _nft_transaction_shell((*deletes, add))
+        return _nft_transaction_shell((add,))
 
 
 @dataclass(frozen=True)
@@ -602,15 +760,17 @@ class NftablesRulesetCommand(Command):
             source = shlex.quote(self.src)
             if self.flush:
                 check = "-c " if self.validate else ""
-                return (
+                inner = (
                     "{ printf '%s\\n' 'flush ruleset'; cat "
                     + source
                     + f"; }} | nft {check}-f -"
                 )
+                return f"sh -c {shlex.quote(inner)}"
             check = "-c " if self.validate else ""
             return f"nft {check}-f {source}"
         check = "-c " if self.validate else ""
-        return f"printf '%s\\n' {shlex.quote(text)} | nft {check}-f -"
+        inner = f"printf '%s\\n' {shlex.quote(text)} | nft {check}-f -"
+        return f"sh -c {shlex.quote(inner)}"
 
 
 async def table(
@@ -664,6 +824,11 @@ def _priority_value(priority: int | str) -> int | str:
         raise ValueError(f"unsupported nftables priority {priority!r}") from None
 
 
+def _validate_policy(policy: str | None) -> None:
+    if policy is not None and policy not in ("accept", "drop"):
+        raise ValueError(f"unsupported nftables policy {policy!r}")
+
+
 def _chain_definition(
     chain_type: str | None,
     hook: str | None,
@@ -678,6 +843,7 @@ def _chain_definition(
     if priority is not None:
         parts.append(f"priority {_priority_value(priority)};")
     if policy is not None:
+        _validate_policy(policy)
         parts.append(f"policy {shlex.quote(policy)};")
     if not parts:
         return ""
@@ -693,7 +859,7 @@ def _chain_state(
 ) -> bool:
     requested_priority = _priority_value(priority) if priority is not None else None
     current_priority = current.get("priority", current.get("prio"))
-    if requested_priority is not None:
+    if requested_priority is not None and current_priority is not None:
         try:
             current_priority = int(current_priority)
         except (TypeError, ValueError):
@@ -736,7 +902,7 @@ async def chain(
         **kwargs: Additional keyword arguments.
 
     Yields:
-        Command: Generated chain command, or delete and add when its binding differs.
+        Command: Generated chain command, or one atomic replacement when its binding differs.
 
     **Raises:**
 
@@ -753,6 +919,7 @@ async def chain(
         raise ValueError("chain_type and hook must be supplied together")
     if priority is not None:
         _priority_value(priority)
+    _validate_policy(policy)
     definition = _chain_definition(chain_type, hook, priority, policy)
     chains = await ctx.facts.get(NftablesChains, family=family, table=table)
     current = chains.get((family, table, chain_name))
@@ -785,16 +952,21 @@ async def chain(
         ctx.changed = True
         ctx.reason = f"chain {chain_name} policy differs, will update"
         yield NftablesChainCommand(
-            family, table, chain_name, definition=f" {{ policy {policy}; }}", action="policy"
+            family,
+            table,
+            chain_name,
+            definition=_chain_definition(None, None, None, policy),
+            action="policy",
         )
         return
     if _chain_state(current, chain_type, hook, priority, policy):
         ctx.reason = f"chain {chain_name} already in requested state"
         return
     ctx.changed = True
-    ctx.reason = f"chain {chain_name} settings differ, will recreate"
-    yield NftablesChainCommand(family, table, chain_name, present=False)
-    yield NftablesChainCommand(family, table, chain_name, definition=definition)
+    ctx.reason = f"chain {chain_name} settings differ, will atomically replace"
+    yield NftablesChainCommand(
+        family, table, chain_name, definition=definition, action="replace"
+    )
 
 
 def _set_definition(set_type: str, flags: tuple[str, ...], timeout: str | None) -> str:
@@ -831,7 +1003,7 @@ async def set(
         **kwargs: Additional keyword arguments.
 
     Yields:
-        Command: Generated set command, or delete and add when its definition differs.
+        Command: Generated set command, or one atomic replacement when its definition differs.
 
     **Raises:**
 
@@ -868,12 +1040,14 @@ async def set(
         return
     if current is not None:
         ctx.changed = True
-        ctx.reason = f"set {set_name} definition differs, will recreate"
-        yield NftablesSetCommand(family, table, set_name, present=False)
+        ctx.reason = f"set {set_name} definition differs, will atomically replace"
+        yield NftablesSetCommand(
+            family, table, set_name, definition=definition, action="replace"
+        )
     else:
         ctx.changed = True
         ctx.reason = f"set {set_name} absent, will create"
-    yield NftablesSetCommand(family, table, set_name, definition=definition)
+        yield NftablesSetCommand(family, table, set_name, definition=definition)
 
 
 async def set_elements(
@@ -897,7 +1071,7 @@ async def set_elements(
         **kwargs: Additional keyword arguments.
 
     Yields:
-        Command: One batched add/delete element command when membership differs.
+        Command: One atomic batched add/delete element transaction when membership differs.
 
     **Raises:**
 
@@ -910,16 +1084,22 @@ async def set_elements(
     """
     _object_scope(family, table)
     _validate_name(set_name, "set_name")
-    wanted = {*elements}
+    for element in elements:
+        if not element.strip():
+            raise ValueError("elements must be non-empty nft expressions")
+        if any(marker in element for marker in ("\x00", "\n", "\r")):
+            raise ValueError("elements must be single-line nft expressions")
+    requested = {_normalize_element_text(element): element for element in elements}
+    wanted = {*requested}
     sets = await ctx.facts.get(NftablesSets, family=family, table=table)
     current = sets.get((family, table, set_name))
     if current is None:
-        additions = tuple(sorted(wanted))
+        additions = tuple(sorted(requested.values()))
         deletions: tuple[str, ...] = ()
     else:
-        existing = {*current.get("elements", [])}
-        additions = tuple(sorted(wanted - existing))
-        deletions = tuple(sorted(existing - wanted)) if exclusive else ()
+        existing = {_element_text(element): element for element in current.get("elements", [])}
+        additions = tuple(sorted(requested[value] for value in wanted - {*existing}))
+        deletions = tuple(sorted(existing[value] for value in {*existing} - wanted)) if exclusive else ()
     if not additions and not deletions:
         ctx.reason = f"set {set_name} already has the requested elements"
         return
@@ -955,7 +1135,7 @@ async def rule(
         **kwargs: Additional keyword arguments.
 
     Yields:
-        Command: Rule mutation; a changed commented rule is deleted then added.
+        Command: Rule mutation; a changed rule is atomically replaced.
 
     **Raises:**
 
@@ -1003,9 +1183,19 @@ async def rule(
         return
     ctx.changed = True
     ctx.reason = "rule absent or changed, will reconcile"
-    for item in matched:
-        yield NftablesRuleCommand(family, table, chain, "delete", handle=int(item["handle"]))
     action = "insert" if position == "insert" else "add"
+    if matched:
+        yield NftablesRuleCommand(
+            family,
+            table,
+            chain,
+            "replace",
+            full_rule,
+            comment=comment,
+            handles=tuple(int(item["handle"]) for item in matched),
+            insert=position == "insert",
+        )
+        return
     yield NftablesRuleCommand(family, table, chain, action, full_rule, comment=comment)
 
 

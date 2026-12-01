@@ -4,6 +4,9 @@
 """Tests for nftables JSON facts and targeted operations."""
 
 import json
+import os
+import shlex
+import subprocess
 from types import SimpleNamespace
 
 import pytest
@@ -122,6 +125,31 @@ def make_ctx(host: Host) -> OpContext:
     return OpContext(host=host, facts=FactCache(host, phase="prepare"))
 
 
+def shell_inner(shell: str) -> str:
+    parts = shlex.split(shell)
+    assert parts[:2] == ["sh", "-c"]
+    return parts[2]
+
+
+def run_fake_nft(shell: str, tmp_path):
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir(parents=True)
+    capture = tmp_path / "nft.capture"
+    script = bin_dir / "nft"
+    script.write_text(
+        "#!/bin/sh\n"
+        f"printf 'CALL\\n' >> {shlex.quote(str(capture))}\n"
+        f"printf 'ARG:%s\\n' \"$@\" >> {shlex.quote(str(capture))}\n"
+        f"cat >> {shlex.quote(str(capture))}\n"
+    )
+    script.chmod(0o755)
+    env = dict(os.environ, PATH=f"{bin_dir}:{os.environ.get('PATH', '')}")
+    result = subprocess.run(
+        ["bash", "-c", shell], capture_output=True, text=True, env=env, check=False
+    )
+    return result, capture.read_text()
+
+
 def seeded_host() -> SimulatedHost:
     return SimulatedHost(name="h", nftables_ruleset=NftablesRuleset.parse([RULESET_JSON]))
 
@@ -214,14 +242,6 @@ async def test_missing_binary_and_elevated_refusal_fail_loud():
             "nft add set inet filter trusted",
         ),
         (
-            NftablesElementsCommand(table="filter", name="trusted", add=("192.0.2.1",)),
-            "nft add element inet filter trusted { 192.0.2.1 }",
-        ),
-        (
-            NftablesRuleCommand(table="filter", chain="input", rule="tcp dport 22 accept"),
-            "nft add rule inet filter input tcp dport 22 accept",
-        ),
-        (
             NftablesRuleCommand(table="filter", chain="input", action="delete", handle=9),
             "nft delete rule inet filter input handle 9",
         ),
@@ -262,9 +282,9 @@ async def test_chain_create_reconcile_and_remove():
             ctx, "input", "filter", chain_type="filter", hook="input", priority=10
         )
     ]
-    assert len(commands) == 2 and ctx.changed
-    for command in commands:
-        await send_command(host, command)
+    assert len(commands) == 1 and ctx.changed
+    assert commands[0].action == "replace"
+    await send_command(host, commands[0])
     ctx = make_ctx(host)
     assert [
         command
@@ -287,7 +307,7 @@ async def test_chain_policy_update_preserves_rules():
     ]
     assert len(commands) == 1 and ctx.changed
     assert commands[0].action == "policy"
-    assert commands[0].shell() == "nft chain inet filter input { policy drop; }"
+    assert "chain inet filter input { policy drop; }" in shell_inner(commands[0].shell())
     await send_command(host, commands[0])
     assert len(await NftablesRules.process(host)) == 1
     ctx = make_ctx(host)
@@ -305,6 +325,8 @@ async def test_chain_validation_before_fact_read():
     ctx = make_ctx(host)
     with pytest.raises(ValueError, match="supplied together"):
         [command async for command in nftables.chain(ctx, "input", "filter", hook="input")]
+    with pytest.raises(ValueError, match="policy"):
+        [command async for command in nftables.chain(ctx, "input", "filter", policy="drop; id")]
     assert host.shells == []
 
 
@@ -370,9 +392,12 @@ async def test_rule_comment_identity_update_and_handle_removal():
             ctx, "input", "filter", "tcp dport 443 accept", comment="reemote:ssh"
         )
     ]
-    assert len(commands) == 2
-    for command in commands:
-        await send_command(host, command)
+    assert len(commands) == 1
+    assert commands[0].action == "replace"
+    inner = shell_inner(commands[0].shell())
+    assert "delete rule inet filter input handle 1" in inner
+    assert "add rule inet filter input tcp dport 443 accept comment reemote:ssh" in inner
+    await send_command(host, commands[0])
     assert len(await NftablesRules.process(host)) == 1
     current = (await NftablesRules.process(host))[0]
     ctx = make_ctx(host)
@@ -402,21 +427,24 @@ async def test_rule_exact_match_without_comment_and_insert():
             ctx, "input", "filter", "ip saddr 192.0.2.1 drop", position="insert"
         )
     ]
-    assert commands[0].shell().startswith("nft insert rule")
+    assert "insert rule inet filter input ip saddr 192.0.2.1 drop" in shell_inner(
+        commands[0].shell()
+    )
 
 
 def test_ruleset_commands_validate_inline_and_host_path():
     inline = NftablesRulesetCommand(ruleset="table inet filter {}", flush=True)
-    assert inline.shell() == (
+    assert shell_inner(inline.shell()) == (
         "printf '%s\\n' 'flush ruleset\ntable inet filter {}' | nft -c -f -"
     )
-    assert NftablesRulesetCommand(ruleset="", validate=False).shell() == (
+    assert shell_inner(NftablesRulesetCommand(ruleset="", validate=False).shell()) == (
         "printf '%s\\n' '' | nft -f -"
     )
     assert NftablesRulesetCommand(src="/etc/nftables.conf", validate=True).shell() == (
         "nft -c -f /etc/nftables.conf"
     )
-    assert NftablesRulesetCommand(src="/etc/nftables.conf", flush=True).shell() == (
+    flushed = NftablesRulesetCommand(src="/etc/nftables.conf", flush=True)
+    assert shell_inner(flushed.shell()) == (
         "{ printf '%s\\n' 'flush ruleset'; cat /etc/nftables.conf; } | nft -c -f -"
     )
 
@@ -425,9 +453,231 @@ async def test_ruleset_operation_yields_fixed_validation_then_apply():
     ctx = make_ctx(SimulatedHost(name="h"))
     commands = [command async for command in nftables.ruleset(ctx, ruleset="")]
     assert len(commands) == 2 and ctx.changed
-    assert "-c -f -" in commands[0].shell()
-    assert commands[1].shell().endswith("| nft -f -")
+    assert "-c -f -" in shell_inner(commands[0].shell())
+    assert shell_inner(commands[1].shell()).endswith("| nft -f -")
     ctx = make_ctx(SimulatedHost(name="h"))
     assert len([command async for command in nftables.ruleset(ctx, src="/tmp/rules")]) == 2
     with pytest.raises(ValueError, match="exactly one"):
         [command async for command in nftables.ruleset(ctx)]
+
+
+def test_chain_definition_is_one_valid_privilege_wrapped_transaction(tmp_path):
+    command = NftablesChainCommand(
+        table="filter",
+        name="input",
+        definition=" { type filter hook input priority 0; policy accept; }",
+    )
+    result, capture = run_fake_nft(command.shell(), tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert capture.count("CALL\n") == 1
+    assert "add chain inet filter input { type filter hook input priority 0; policy accept; }" in capture
+    assert command_shell(command, sudo=True).startswith("sudo sh -c ")
+    assert command_shell(command, doas=True).startswith("doas -n sh -c ")
+
+
+def test_ruleset_pipelines_are_one_privilege_wrapped_transaction(tmp_path):
+    inline = NftablesRulesetCommand(ruleset="table inet filter {}", flush=True)
+    result, capture = run_fake_nft(inline.shell(), tmp_path / "inline")
+    assert result.returncode == 0, result.stderr
+    assert capture.count("CALL\n") == 1
+    assert "flush ruleset\ntable inet filter {}\n" in capture
+    assert command_shell(inline, sudo=True).startswith("sudo sh -c ")
+
+    source = tmp_path / "rules.nft"
+    source.write_text("table inet filter {}\n")
+    flushed = NftablesRulesetCommand(src=str(source), flush=True)
+    result, capture = run_fake_nft(flushed.shell(), tmp_path / "src")
+    assert result.returncode == 0, result.stderr
+    assert capture.count("CALL\n") == 1
+    assert "flush ruleset\ntable inet filter {}\n" in capture
+    assert command_shell(flushed, sudo=True).startswith("sudo sh -c ")
+
+
+def test_elements_add_and_delete_are_one_atomic_transaction(tmp_path):
+    command = NftablesElementsCommand(
+        table="filter",
+        name="trusted",
+        add=("192.0.2.1 timeout 1m",),
+        delete=("192.0.2.2",),
+    )
+    result, capture = run_fake_nft(command.shell(), tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert capture.count("CALL\n") == 1
+    assert "add element inet filter trusted { 192.0.2.1 timeout 1m }" in capture
+    assert "delete element inet filter trusted { 192.0.2.2 }" in capture
+    assert command_shell(command, sudo=True).startswith("sudo sh -c ")
+
+
+async def test_rule_replacement_preserves_insert_position():
+    host = seeded_host()
+    ctx = make_ctx(host)
+    commands = [
+        command
+        async for command in nftables.rule(
+            ctx,
+            "input",
+            "filter",
+            "tcp dport 443 accept",
+            comment="reemote:ssh",
+            position="insert",
+        )
+    ]
+    assert len(commands) == 1 and commands[0].action == "replace"
+    assert commands[0].insert
+    assert "insert rule inet filter input tcp dport 443 accept comment reemote:ssh" in shell_inner(
+        commands[0].shell()
+    )
+
+
+async def test_set_definition_change_is_one_atomic_replacement():
+    host = seeded_host()
+    ctx = make_ctx(host)
+    commands = [
+        command
+        async for command in nftables.set(ctx, "trusted", "filter", set_type="ipv6_addr")
+    ]
+    assert len(commands) == 1 and commands[0].action == "replace"
+    inner = shell_inner(commands[0].shell())
+    assert "delete set inet filter trusted" in inner
+    assert "add set inet filter trusted { type ipv6_addr }" in inner
+    await send_command(host, commands[0])
+    ctx = make_ctx(host)
+    assert [
+        command
+        async for command in nftables.set(ctx, "trusted", "filter", set_type="ipv6_addr")
+    ] == []
+
+
+@pytest.mark.parametrize(
+    ("expression", "requested"),
+    [
+        ({"counter": {"packets": 9, "bytes": 1024}}, "counter accept"),
+        ({"counter": {"packets": 9, "bytes": 1024}}, "counter packets 1 bytes 2 accept"),
+        (
+            {"limit": {"rate": 10, "rate_unit": "packets", "per": "second"}},
+            "limit rate 10/second accept",
+        ),
+        (
+            {"limit": {"rate": 10, "rate_unit": "packets", "per": "second"}},
+            "limit rate 10 packets/second accept",
+        ),
+    ],
+)
+async def test_mutable_and_limit_rules_are_idempotent(expression, requested):
+    state = {
+        "tables": {},
+        "chains": {},
+        "sets": {},
+        "maps": {},
+        "rules": [
+            {
+                "family": "inet",
+                "table": "filter",
+                "chain": "input",
+                "expr": [expression, {"accept": None}],
+                "handle": 7,
+            }
+        ],
+    }
+    host = SimulatedHost(name="h", nftables_ruleset=state)
+    ctx = make_ctx(host)
+    assert [
+        command async for command in nftables.rule(ctx, "input", "filter", requested)
+    ] == []
+    assert not ctx.changed
+
+
+async def test_structured_set_elements_round_trip_and_delete_canonically(tmp_path):
+    element = {"val": "192.0.2.1", "timeout": 60, "expires": 30, "comment": "foo bar"}
+    parsed = NftablesRuleset.parse(
+        [
+            json.dumps(
+                {
+                    "nftables": [
+                        {
+                            "set": {
+                                "family": "inet",
+                                "table": "filter",
+                                "name": "trusted",
+                                "type": "ipv4_addr",
+                                "elem": [element],
+                            }
+                        }
+                    ]
+                }
+            )
+        ]
+    )
+    canonical = "192.0.2.1 timeout 60s comment 'foo bar'"
+    assert parsed["sets"][("inet", "filter", "trusted")]["elements"] == [canonical]
+
+    host = SimulatedHost(name="h", nftables_ruleset=parsed)
+    ctx = make_ctx(host)
+    assert [
+        command
+        async for command in nftables.set_elements(
+            ctx, "trusted", "filter", ('192.0.2.1 timeout 1m comment "foo bar"',)
+        )
+    ] == []
+    assert not ctx.changed
+
+    ctx = make_ctx(host)
+    commands = [
+        command
+        async for command in nftables.set_elements(
+            ctx, "trusted", "filter", (), exclusive=True
+        )
+    ]
+    assert commands[0].delete == (canonical,)
+    result, capture = run_fake_nft(commands[0].shell(), tmp_path)
+    assert result.returncode == 0, result.stderr
+    assert f"delete element inet filter trusted {{ {canonical} }}\n" in capture
+
+
+async def test_chain_without_current_priority_is_recreated_without_crashing():
+    state = {
+        "tables": {},
+        "chains": {
+            ("inet", "filter", "input"): {
+                "family": "inet",
+                "table": "filter",
+                "name": "input",
+                "type": "filter",
+                "hook": "input",
+                "policy": "accept",
+                "handle": 2,
+            }
+        },
+        "sets": {},
+        "maps": {},
+        "rules": [],
+    }
+    host = SimulatedHost(name="h", nftables_ruleset=state)
+    ctx = make_ctx(host)
+    commands = [
+        command
+        async for command in nftables.chain(
+            ctx,
+            "input",
+            "filter",
+            chain_type="filter",
+            hook="input",
+            priority=0,
+            policy="accept",
+        )
+    ]
+    assert len(commands) == 1 and commands[0].action == "replace"
+    await send_command(host, commands[0])
+    ctx = make_ctx(host)
+    assert [
+        command
+        async for command in nftables.chain(
+            ctx,
+            "input",
+            "filter",
+            chain_type="filter",
+            hook="input",
+            priority=0,
+            policy="accept",
+        )
+    ] == []

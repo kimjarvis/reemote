@@ -7937,6 +7937,10 @@ class SimulatedHost(Host):
                     " { policy "
                 ).removesuffix("; }")
             return
+        if cmd.action == "replace":
+            self.manage_nftables_chain(
+                NftablesChainCommand(cmd.family, cmd.table, cmd.name, present=False)
+            )
         state["chains"][key] = {
             "family": cmd.family,
             "table": cmd.table,
@@ -7960,6 +7964,10 @@ class SimulatedHost(Host):
         if not cmd.present:
             state["sets"].pop(key, None)
             return
+        if cmd.action == "replace":
+            self.manage_nftables_set(
+                NftablesSetCommand(cmd.family, cmd.table, cmd.name, present=False)
+            )
         state["sets"][key] = {
             "family": cmd.family,
             "table": cmd.table,
@@ -7985,6 +7993,10 @@ class SimulatedHost(Host):
         if cmd.action == "delete":
             rules[:] = [rule for rule in rules if rule.get("handle") != cmd.handle]
             return
+        if cmd.action == "replace":
+            rules[:] = [
+                rule for rule in rules if rule.get("handle") not in cmd.handles
+            ]
         handle = max((int(rule.get("handle", 0)) for rule in rules), default=0) + 1
         rules.append(
             {
