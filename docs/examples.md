@@ -7,7 +7,7 @@ through the public API only, never part of the library. The tree is split in
 three: `examples/modules/<namespace>/` holds one script per fact or operation
 of a library module (currently `apk`, `apt`, `cargo`, `dnf`, `files`, `firewalld`,
 `flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `iptables`, `nftables`, `lxd`, `mysql`, `npm`,
-`openrc`, `pip`, `postgresql`, `rustup`, `selinux`,
+`openrc`, `pip`, `pnpm`, `postgresql`, `rustup`, `selinux`,
 `server`, `snap`, `sysctl`, `systemd`, `ufw`, `uv` and `zabbix`), plus the cross-module `dnf_put_get`
 health-check scenario under `files/`,
 `examples/actions/` holds [action](actions.md) demonstrations (bespoke shell,
@@ -43,6 +43,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | `examples/modules/npm/` | [Module examples: npm](examples/modules/npm.md) |
 | `examples/modules/openrc/` | [Module examples: openrc](examples/modules/openrc.md) |
 | `examples/modules/pip/` | [Module examples: pip](examples/modules/pip.md) |
+| `examples/modules/pnpm/` | [Module examples: pnpm](examples/modules/pnpm.md) |
 | `examples/modules/postgresql/` | [Module examples: postgresql](examples/modules/postgresql.md) |
 | `examples/modules/rustup/` | [Module examples: rustup](examples/modules/rustup.md) |
 | `examples/modules/selinux/` | [Module examples: selinux](examples/modules/selinux.md) |
@@ -97,7 +98,9 @@ sub-directory. Pick a page from the navigation, or start from this table:
     the PATH of each of those three hosts — the `nodejs` deb through
     `apt.packages` on Ubuntu, the `nodejs`/`npm` RPM pair through `dnf.packages`
     on `web1` and `web2` — and knows no Alpine entry,
-    so the `alpine` host is skipped), the
+    so the `alpine` host is skipped), the `pnpm` examples use the same guard
+    (their shared helper first provisions Node.js and npm, then installs pnpm
+    globally through `npm.packages`, so the `alpine` host is skipped), the
     [`mysql` examples](examples/modules/mysql.md) on `is_mysql_host` (Ubuntu and
     RedHat: their provisioning helper installs the `mysql-server` RPM and brings
     the `mysqld` unit up on `web1` and `web2`, while the demo `ubuntu` host

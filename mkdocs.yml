@@ -59,6 +59,7 @@ plugins:
             - examples/modules/npm
             - examples/modules/openrc
             - examples/modules/pip
+            - examples/modules/pnpm
             - examples/modules/postgresql
             - examples/modules/rustup
             - examples/modules/selinux
@@ -140,6 +141,7 @@ nav:
             - go: modules/go.md
             - npm: modules/npm.md
             - pip: modules/pip.md
+            - pnpm: modules/pnpm.md
             - rustup: modules/rustup.md
             - snap: modules/snap.md
             - uv: modules/uv.md
@@ -285,6 +287,7 @@ nav:
 #          - npm: examples/modules/npm.md
 #          - openrc: examples/modules/openrc.md
 #          - pip: examples/modules/pip.md
+#          - pnpm: examples/modules/pnpm.md
 #          - postgresql: examples/modules/postgresql.md
 #          - rustup: examples/modules/rustup.md
 #          - selinux: examples/modules/selinux.md

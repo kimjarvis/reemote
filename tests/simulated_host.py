@@ -86,7 +86,10 @@ a real asyncssh transport is missing:
   / ``mysql_plugins`` / ``mysql_replication`` / ``mysql_status``
   / ``mysql_tables`` / ``mysql_user_grants`` / ``mysql_users``
   / ``mysql_variables``
-  / ``network_devices`` / ``npm_packages`` / ``openrc_runlevels``
+  / ``network_devices`` / ``npm_packages`` / ``pnpm_packages``
+  / ``elevated_pnpm_packages`` / ``elevated_pnpm_modules_up_to_date``
+  / ``pnpm_modules_up_to_date`` / ``pnpm_outdated``
+  / ``elevated_pnpm_outdated`` / ``pnpm_version`` / ``openrc_runlevels``
   / ``openrc_service_states``
   / ``openrc_version`` / ``pip_packages``
   / ``processes``
@@ -168,7 +171,11 @@ a real asyncssh transport is missing:
   probe behind ``uv.tools_update_shell`` read the ``uv_venvs`` and
   ``uv_shell_configured`` seams),
   ``PipPackages`` (the pip-local ``_VirtualenvPython`` probe reads the
-  ``virtualenv_python_versions`` seam), ``Port``, ``Processes``,
+  ``virtualenv_python_versions`` seam), ``PnpmModulesUpToDate``,
+  ``PnpmPackages`` (these two read ``pnpm_modules_up_to_date`` / ``pnpm_packages``
+  for login requests, or their ``elevated_pnpm_*`` counterparts for flagged
+  requests), ``PnpmOutdated`` (reads ``pnpm_outdated`` or
+  ``elevated_pnpm_outdated``), ``PnpmVersion``, ``Port``, ``Processes``,
   ``PythonVersion``,
   ``Pythons`` (the uv fact reads the ``uv_pythons`` seam),
   ``AvailablePythons`` (reads ``uv_available_pythons``),
@@ -563,6 +570,18 @@ from reemote.modules.pip.pip import (
     _requirement_name,
     _requirement_satisfied_by,
     _split_pin,
+)
+from reemote.modules.pnpm.pnpm import (
+    PnpmInstallCommand,
+    PnpmProjectInstallCommand,
+    PnpmProjectUpdateCommand,
+    PnpmRemoveCommand,
+    PnpmRunCommand,
+    PnpmUpdateCommand,
+    _pnpm_split_spec,
+)
+from reemote.modules.pnpm.pnpm import (
+    _scope_key as _pnpm_scope_key,
 )
 from reemote.modules.postgresql.postgresql import (
     _PRIVILEGE_ALIASES,
@@ -1545,6 +1564,40 @@ class SimulatedHost(Host):
     # pending updates. ``update_npm_packages`` applies ``wanted`` and retires the
     # entries it updates so ``npm.packages(latest=True)`` converges.
     npm_outdated: dict[str, dict[str, tuple[str, str]]] = field(default_factory=dict)
+    # Installed pnpm packages -- one name -> installed-version-list mapping per
+    # scope (``global`` or ``directory=<path>``), which ``PnpmPackages.process``
+    # projects into sorted ``PnpmPackageInfo`` entries. Versions are retained
+    # verbatim, including pnpm's ``link:<path>`` values. Defaults to no packages
+    # in any tree. Package operation descriptors mutate the matching scope.
+    # Elevated requests use ``elevated_pnpm_packages`` instead: the global tree
+    # and a project's node_modules can differ between the login user and root.
+    pnpm_packages: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    elevated_pnpm_packages: dict[str, dict[str, list[str]]] = field(
+        default_factory=dict
+    )
+    # Whether each project's installed pnpm lockfile matches its current
+    # ``pnpm-lock.yaml``, keyed by project directory. An absent directory reads
+    # False, like missing lockfiles. ``PnpmProjectInstallCommand`` marks the
+    # addressed project up to date. Elevated requests read and mutate the
+    # separate ``elevated_pnpm_modules_up_to_date`` store.
+    pnpm_modules_up_to_date: dict[str, bool] = field(default_factory=dict)
+    elevated_pnpm_modules_up_to_date: dict[str, bool] = field(default_factory=dict)
+    # Pending pnpm registry updates and deprecations, keyed by project directory
+    # and package name. Each row is ``(current, wanted, latest, dependency_type,
+    # is_deprecated)`` and backs ``PnpmOutdated``. Elevated reads use the separate
+    # ``elevated_pnpm_outdated`` store. ``PnpmProjectUpdateCommand`` moves
+    # version-pending packages to ``latest``, retires those rows, preserves
+    # deprecation-only rows, and marks the project's installed lockfile current.
+    pnpm_outdated: dict[str, dict[str, tuple[str, str, str, str, bool]]] = field(
+        default_factory=dict
+    )
+    elevated_pnpm_outdated: dict[str, dict[str, tuple[str, str, str, str, bool]]] = (
+        field(default_factory=dict)
+    )
+    # The active pnpm client version backing ``PnpmVersion``. The empty default
+    # keeps an unseeded simulated read off the real transport and matches the
+    # fact's empty-output answer. A read-only seam: a test seeds it directly.
+    pnpm_version: str = ""
     # Installed pip packages -- the state store the fact reads, kept as the
     # PEP 503-normalized name -> version mapping the mutators edit (e.g.
     # ``six`` -> ``"1.16.0"``), which ``PipPackages.process`` projects into the
@@ -3511,6 +3564,23 @@ class SimulatedHost(Host):
                 self.apply_npm_package_json(path, production)
             case NpmCiCommand(directory=directory, production=production):
                 self.ci_npm_packages(directory, production)
+            case PnpmInstallCommand(packages=packages, directory=directory):
+                self.install_pnpm_packages(packages, directory, elevated)
+            case PnpmUpdateCommand(packages=packages, directory=directory):
+                self.update_pnpm_packages(packages, directory, elevated)
+            case PnpmRemoveCommand(packages=packages, directory=directory):
+                self.remove_pnpm_packages(packages, directory, elevated)
+            case PnpmProjectInstallCommand(directory=directory):
+                store = (
+                    self.elevated_pnpm_modules_up_to_date
+                    if elevated
+                    else self.pnpm_modules_up_to_date
+                )
+                store[directory] = True
+            case PnpmProjectUpdateCommand(directory=directory):
+                self.update_pnpm_project(directory, elevated)
+            case PnpmRunCommand():
+                pass  # script execution has no fact-visible state in the simulation
             case SnapInstallCommand(packages=packages, channel=channel):
                 self.install_snap_packages(packages, channel)
             case SnapRefreshCommand(packages=packages, channel=channel):
@@ -9477,6 +9547,80 @@ class SimulatedHost(Host):
             name = _npm_split_spec(package)[0]
             store.pop(name, None)
             pending.pop(name, None)
+
+    def install_pnpm_packages(
+        self,
+        packages: tuple[str, ...],
+        directory: str | None,
+        elevated: bool = False,
+    ) -> None:
+        """Record ``pnpm add`` in the addressed package tree.
+
+        Native ``<pkg>@<version>`` tokens replace the recorded version list,
+        making a repeat pinned install a no-op. Bare names keep an existing
+        version or receive the empty placeholder when no registry version is
+        modelled. Elevated writes update only the elevated tree.
+        """
+        packages_store = self.elevated_pnpm_packages if elevated else self.pnpm_packages
+        store = packages_store.setdefault(_pnpm_scope_key(directory), {})
+        for package in packages:
+            name, version = _pnpm_split_spec(package)
+            if version is None:
+                store.setdefault(name, [""])
+            else:
+                store[name] = [version]
+
+    def update_pnpm_packages(
+        self,
+        packages: tuple[str, ...],
+        directory: str | None,
+        elevated: bool = False,
+    ) -> None:
+        """Record ``pnpm update --latest`` without inventing registry versions."""
+        packages_store = self.elevated_pnpm_packages if elevated else self.pnpm_packages
+        store = packages_store.setdefault(_pnpm_scope_key(directory), {})
+        for package in packages:
+            store.setdefault(_pnpm_split_spec(package)[0], [""])
+
+    def update_pnpm_project(self, directory: str, elevated: bool = False) -> None:
+        """Record ``pnpm update --latest`` for one project and identity.
+
+        Version-pending rows install their ``latest`` version and leave the
+        outdated map. Deprecation-only rows remain because updating cannot
+        remove a package's deprecated status. The project's installed lockfile
+        becomes current, while every other project and identity is untouched.
+        """
+        packages_store = self.elevated_pnpm_packages if elevated else self.pnpm_packages
+        outdated_store = self.elevated_pnpm_outdated if elevated else self.pnpm_outdated
+        modules_store = (
+            self.elevated_pnpm_modules_up_to_date
+            if elevated
+            else self.pnpm_modules_up_to_date
+        )
+        scope = _pnpm_scope_key(directory)
+        packages = packages_store.setdefault(scope, {})
+        pending = outdated_store.setdefault(directory, {})
+        for name, (current, _wanted, latest, _kind, _deprecated) in list(
+            pending.items()
+        ):
+            if current != latest:
+                packages[name] = [latest]
+                pending.pop(name)
+        modules_store[directory] = True
+
+    def remove_pnpm_packages(
+        self,
+        packages: tuple[str, ...],
+        directory: str | None,
+        elevated: bool = False,
+    ) -> None:
+        """Record ``pnpm remove`` by dropping each name from its package tree."""
+        packages_store = self.elevated_pnpm_packages if elevated else self.pnpm_packages
+        store = packages_store.get(_pnpm_scope_key(directory))
+        if store is None:
+            return
+        for package in packages:
+            store.pop(_pnpm_split_spec(package)[0], None)
 
     def apply_npm_package_json(self, path: str, production: bool = False) -> None:
         """Record a simulated ``npm install`` driven by a package.json.

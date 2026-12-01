@@ -186,7 +186,7 @@ To remove the greeting when you are finished, replace the request in `deploy` wi
     )
 ```
 
-Preview and apply as before. This removes only the named regular file. For packages and services, choose operations matching the target: `apt.packages` for an APT system, `dnf.packages` for a DNF system, and `systemd.service` for systemd. Native nftables hosts can inspect structured firewall state with [`NftablesRuleset`][reemote.modules.nftables.nftables.NftablesRuleset] and manage targeted resources through the [nftables module](modules/nftables.md). The [guide's server example](guide.md#configure-a-small-web-server) combines packages, files and a service with the required privileges.
+Preview and apply as before. This removes only the named regular file. For packages and services, choose operations matching the target: `apt.packages` for an APT system, `dnf.packages` for a DNF system, and `systemd.service` for systemd. Node.js projects can use [`pnpm.packages`][reemote.modules.pnpm.pnpm.packages] for global or project dependencies, [`pnpm.install`][reemote.modules.pnpm.pnpm.install] for lockfile-based installs, [`PnpmOutdated`][reemote.modules.pnpm.pnpm.PnpmOutdated] to inspect registry updates, and [`pnpm.update`][reemote.modules.pnpm.pnpm.update] for a project-wide latest upgrade. Native nftables hosts can inspect structured firewall state with [`NftablesRuleset`][reemote.modules.nftables.nftables.NftablesRuleset] and manage targeted resources through the [nftables module](modules/nftables.md). The [guide's server example](guide.md#configure-a-small-web-server) combines packages, files and a service with the required privileges.
 
 ## Where to go next
 
