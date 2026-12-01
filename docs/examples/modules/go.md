@@ -163,13 +163,12 @@ request renders `@latest` exactly as the baseline emits it. The pinned release
 names a build every demo toolchain can compile: the families ship different Go
 versions (1.22 on Ubuntu, 1.27 on Enterprise Linux, 1.26 on Alpine), and an older
 staticcheck carries a vendored `golang.org/x/tools` that fails to compile against
-the newer compiler. One mixed request is fine because the operation groups the
-pending tokens into batches `go install` accepts (issue #90): `go install`
-accepts several arguments only when they name packages of the *same module* at
-the *same version* — a batch mixing `staticcheck@v0.6.1` with `gofumpt@latest`
-dies with `all arguments must refer to packages in the same module at the same
-version (@v0.6.1)` before either binary is built — so the pinned token gets its
-own command and only consecutive `@latest` tokens share one. Removal is name-based — a compiled binary carries no
+the newer compiler. One mixed request is fine because the operation emits each
+pending package as its own `go install` command: go accepts several arguments
+only when they name packages of the *same module* at the *same version*, so a
+batch mixing `staticcheck@v0.6.1` with `gofumpt@latest` dies before either binary
+is built. The same-module rule also rejects an all-`@latest` batch spanning
+multiple modules. Removal is name-based — a compiled binary carries no
 per-version state, so `rm -f` cannot
 select or spare a version (issue #81's `fnmatch` gate is presence-only, so even
 a wildcard pin requests the path): the command resolves the bin directory (`GOBIN`,

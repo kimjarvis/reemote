@@ -82,32 +82,6 @@ def _go_split_spec(token: str) -> tuple[str, str | None]:
     return (name, version) if sep else (token, None)
 
 
-def _go_install_batches(tokens: Sequence[str]) -> list[tuple[str, ...]]:
-    """Group pending ``go install`` tokens into batches go accepts.
-
-    ``go install`` rejects several arguments unless they all name packages of
-    the *same module* at the *same version* -- a batch mixing a pinned token
-    with any other module dies before either binary is built (issue #90). The
-    one multi-module form go resolves per module is every token carrying
-    ``@latest``. The control side cannot know module boundaries from an
-    import path, so only the all-``@latest`` case is safe to batch: a
-    consecutive run of ``@latest`` tokens shares one command and every
-    pinned token gets a command of its own, all in request order. Pure and
-    testable.
-    """
-    batches: list[list[str]] = []
-    for token in tokens:
-        if (
-            batches
-            and token.endswith("@latest")
-            and batches[-1][-1].endswith("@latest")
-        ):
-            batches[-1].append(token)
-        else:
-            batches.append([token])
-    return [tuple(batch) for batch in batches]
-
-
 # The glob metacharacters a pinned version may carry (``v0.9.*``, the
 # wildcard reemote's one user-facing pin spelling accepts, exactly as the
 # ``apt``/``dnf``/``pip`` pins do). None of them can appear in a module
@@ -917,15 +891,14 @@ class GoInstallCommand(Command):
 
     The install *and* the ``latest`` re-install direction of ``go.packages``
     -- go has no ``update`` verb, so pyinfra builds the same ``go install``
-    command twice, and so does the operation: one descriptor per valid batch.
+    command twice. Initial installs use one descriptor per package.
     ``packages`` holds go's own tokens -- ``<path>@<version>`` pins and
     ``<path>@latest`` alike, translated from the request's
-    ``<path>=<version>`` spelling by ``_go_package_spec`` -- grouped by
-    ``_go_install_batches`` so a batch either carries a single pinned token
-    or only ``@latest`` tokens (issue #90; go rejects a versioned batch
-    whose arguments name different modules). Every token is
-    ``shlex``-quoted, so a metacharacter can never reach the remote shell
-    unescaped.
+    ``<path>=<version>`` spelling by ``_go_package_spec``. The operation
+    keeps each token in its own command because a versioned batch must name
+    packages of one module, even when every token carries ``@latest``. Every
+    token is ``shlex``-quoted, so a metacharacter can never reach the remote
+    shell unescaped.
     """
 
     packages: tuple[str, ...]
@@ -1068,13 +1041,11 @@ async def packages(
     # npm/gem legacy-``latest`` behavior. The install batch and the upgrade
     # batch are pyinfra's two separate commands of the same form -- emitted
     # as ``GoInstallCommand``s, install first -- because go has no ``update``
-    # verb. Unlike pyinfra's single batched shell, the install batch is
-    # grouped by ``_go_install_batches`` (issue #90): go rejects several
-    # ``go install`` arguments that name different modules at concrete
-    # versions, so a pinned token gets its own command and only consecutive
-    # ``@latest`` tokens share one. The upgrade batch is all-``@latest`` by
-    # construction (a pinned request is never an upgrade candidate), so it
-    # stays a single command.
+    # verb. Unlike pyinfra's single batched shell, the install direction
+    # emits one package per command: go rejects a versioned batch spanning
+    # different modules, even when every token carries ``@latest``. The
+    # upgrade batch is all-``@latest`` by construction (a pinned request is
+    # never an upgrade candidate), so it stays a single command.
     #
     # Removal is name-based, exactly pyinfra's and deliberately unlike the
     # version-aware apt/gem removal: a binary carries no per-version state to
@@ -1137,10 +1108,8 @@ async def packages(
             if to_install:
                 ctx.changed = True
                 reasons.append(f"{len(to_install)} package(s) to install")
-                for batch in _go_install_batches(
-                    tuple(_go_package_spec(pkg) for pkg in to_install)
-                ):
-                    yield GoInstallCommand(packages=batch)
+                for pkg in to_install:
+                    yield GoInstallCommand(packages=(_go_package_spec(pkg),))
             if to_upgrade:
                 ctx.changed = True
                 reasons.append(f"{len(to_upgrade)} package(s) to upgrade")

@@ -146,11 +146,10 @@ version-checked `latest` of `apt.packages`). Install and upgrade directions are
 yielded as separate `GoInstallCommand`s, installs first, mirroring the
 baseline's two identical `go install` commands — go has no update verb — and a
 pinned request joins the install direction when missing but is never an upgrade
-candidate. Unlike the baseline's single batched shell, the install tokens are
-grouped into batches go accepts (issue #90): `go install` rejects several
-arguments that name different modules at concrete versions, so a pinned token
-carries its own command and only consecutive `@latest` tokens share one; the
-upgrade batch is all-`@latest` by construction and stays a single command.
+candidate. Unlike the baseline's single batched shell, each install token
+gets its own command: `go install` rejects a versioned batch spanning different
+modules, even when every token is `@latest`. The upgrade batch is all-`@latest`
+by construction and stays a single command.
 
 Removal is name-based, the baseline verbatim and deliberately unlike the
 version-aware removal of `apt`/`gem`/`cargo`: a compiled binary carries no
