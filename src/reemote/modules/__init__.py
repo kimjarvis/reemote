@@ -28,7 +28,8 @@ command descriptors it yields, ``modules/files/files.py`` holds
 ``FirewalldDefaultZone``, ``FirewalldZones``, ``FirewalldServices``,
 ``FirewalldIpSets`` and ``FirewalldPolicies`` facts beside the ``zone``,
 ``zone_service``, ``port``, ``interface``, ``source``, ``rich_rule``,
-``protocol``, ``icmp_block``, ``forward_port``, ``masquerade``,
+``protocol``, ``icmp_block``, ``icmp_block_inversion``, ``forward``,
+``forward_port``, ``masquerade``,
 ``service``, ``ipset``, ``default_zone``, ``lockdown``, ``panic`` and
 ``reload`` operations and the typed command descriptors they yield,
 ``modules/flatpak/flatpak.py`` holds the ``FlatpakPackage`` fact (with its

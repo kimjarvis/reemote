@@ -170,7 +170,9 @@ the shared demo hosts.** The requests are flagged `sudo=True`.
 The ICMP block operation: `firewalld.icmp_block` blocks an ICMP type by
 name — here `echo-request` in `public`, stopping ping answers. A zone
 with `icmp-block-inversion` enabled treats the block list as an *allow*
-list instead; the operation manages the list only, and the
+list instead; [`firewalld.icmp_block_inversion`][reemote.modules.firewalld.firewalld.icmp_block_inversion]
+manages that interpretation, while this operation manages the list only.
+The
 [`FirewalldZones`][reemote.modules.firewalld.firewalld.FirewalldZones]
 fact's `icmp_block_inversion` field shows which interpretation is in
 force. **Compile-checked by the test suite, not executed against the
@@ -178,6 +180,43 @@ shared demo hosts**: silencing ping breaks monitoring an operator may
 rely on. The requests are flagged `sudo=True`.
 
 ::: firewalld_icmp_block
+    options:
+      members: []
+
+## Inverting the ICMP block list
+
+The inversion operation:
+[`firewalld.icmp_block_inversion`][reemote.modules.firewalld.firewalld.icmp_block_inversion]
+turns the zone's ICMP block list into an **allow list** — every unlisted type
+is blocked. The script enables inversion on the built-in `drop` zone, which
+is normally unbound, twice to demonstrate change-then-no-op through the fresh
+apply-phase fact cache. It compares the `icmp_block_inversion` boolean in
+[`FirewalldZones`][reemote.modules.firewalld.firewalld.FirewalldZones] per
+scope; `enabled=False` renders the `--remove-icmp-block-inversion` pair.
+The restore pass captures and restores both scopes, not just permanent state.
+**Compile-checked by the test suite, not executed against the shared demo
+hosts**: binding traffic you need to a zone with inversion enabled and no
+allow-list entries blocks its ICMP. The requests are flagged `sudo=True`.
+
+::: firewalld_icmp_block_inversion
+    options:
+      members: []
+
+## Enabling intra-zone forwarding
+
+The forwarding switch:
+[`firewalld.forward`][reemote.modules.firewalld.firewalld.forward] permits
+traffic to route between interfaces bound to the same zone. It is distinct
+from `forward_port`: no individual destination or port rule is changed. The
+script enables the `public` zone's `forward` boolean twice and compares the
+[`FirewalldZones`][reemote.modules.firewalld.firewalld.FirewalldZones] fact
+per scope; `enabled=False` renders `--remove-forward`. Its restore pass
+captures and restores both runtime and permanent state. **Compile-checked by
+the test suite, not executed against the shared demo hosts**: review the
+zone's interfaces before enabling routing on a live host. The requests are
+flagged `sudo=True`.
+
+::: firewalld_forward
     options:
       members: []
 

@@ -16,8 +16,10 @@
         - FirewalldZone
         - FirewalldZones
         - default_zone
+        - forward
         - forward_port
         - icmp_block
+        - icmp_block_inversion
         - interface
         - ipset
         - lockdown
@@ -42,10 +44,10 @@ Fedora, openSUSE and friends — through the `firewall-cmd` CLI. The baseline
 ships **no firewalld module at all**, so every fact and operation here is a
 reemote original: six facts (`FirewalldStatus`, `FirewalldDefaultZone`,
 `FirewalldZones`, `FirewalldServices`, `FirewalldIpSets`,
-`FirewalldPolicies`), five entry records and sixteen operations (`zone`,
+`FirewalldPolicies`), five entry records and eighteen operations (`zone`,
 `zone_service`, `port`, `interface`, `source`, `rich_rule`, `protocol`,
-`icmp_block`, `forward_port`, `masquerade`, `service`, `ipset`,
-`default_zone`, `lockdown`, `panic`, `reload`). The transport is the CLI,
+`icmp_block`, `icmp_block_inversion`, `forward`, `forward_port`, `masquerade`,
+`service`, `ipset`, `default_zone`, `lockdown`, `panic`, `reload`). The transport is the CLI,
 not D-Bus: no `dbus-python` dependency on the target, and every read is a
 single shell round-trip (the multi-object facts loop `--info-service` /
 `--info-ipset` / `--info-policy` behind echo markers inside one `sh -c`).
@@ -181,7 +183,11 @@ member lists, per scope, permanent first. `interface` renders
 `--change-interface` for the present direction (an interface lives in
 exactly one zone, so binding moves it); `forward_port` builds the canonical
 `port=…:proto=…:toport=…:toaddr=…` spelling itself so the comparison never
-depends on how the rule was typed. `masquerade` toggles the zone boolean.
+depends on how the rule was typed. The three zone-boolean operations —
+`forward`, `icmp_block_inversion` and `masquerade` — compare their respective
+`FirewalldZones` fields per scope. `forward` controls intra-zone routing
+between interfaces, not port redirection; `icmp_block_inversion` turns the
+ICMP block list into an allow list, while `icmp_block` manages its entries.
 `service` and `ipset` manage the permanent-only definitions plus their
 additive members; `default_zone`, `lockdown` and `panic` are the
 single-setting daemon switches; `reload` is the stateless bridge between
@@ -207,6 +213,9 @@ The operation scripts beside them demonstrate `firewalld.zone`
 `firewalld.rich_rule` (`firewalld_rich_rule.py`, the exact-string SSH
 rule), `firewalld.protocol` (`firewalld_protocol.py`, gre),
 `firewalld.icmp_block` (`firewalld_icmp_block.py`, echo-request),
+`firewalld.icmp_block_inversion`
+(`firewalld_icmp_block_inversion.py`, inversion on the unbound drop zone),
+`firewalld.forward` (`firewalld_forward.py`, intra-zone forwarding),
 `firewalld.forward_port` (`firewalld_forward_port.py`, 80 to 8080),
 `firewalld.masquerade` (`firewalld_masquerade.py`), `firewalld.service`
 (`firewalld_service.py`, the webapp bundle), `firewalld.ipset`

@@ -291,6 +291,8 @@ from .modules.files.files import (
 from .modules.firewalld.firewalld import (
     FirewalldDefaultZone,
     FirewalldDefaultZoneCommand,
+    FirewalldForwardCommand,
+    FirewalldIcmpBlockInversionCommand,
     FirewalldIpSet,
     FirewalldIpsetCommand,
     FirewalldIpsetEntryCommand,
@@ -1010,6 +1012,8 @@ __all__ = [
     "FipsEnabled",
     "FirewalldDefaultZone",
     "FirewalldDefaultZoneCommand",
+    "FirewalldForwardCommand",
+    "FirewalldIcmpBlockInversionCommand",
     "FirewalldIpSet",
     "FirewalldIpSets",
     "FirewalldIpsetCommand",

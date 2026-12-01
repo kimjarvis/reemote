@@ -340,6 +340,8 @@ from reemote.modules.firewalld.firewalld import (
     _SERVICE_MEMBER_FIELDS,
     _ZONE_MEMBER_FIELDS,
     FirewalldDefaultZoneCommand,
+    FirewalldForwardCommand,
+    FirewalldIcmpBlockInversionCommand,
     FirewalldIpSet,
     FirewalldIpsetCommand,
     FirewalldIpsetEntryCommand,
@@ -3180,6 +3182,10 @@ class SimulatedHost(Host):
                 self.set_firewalld_zone_text(cmd)
             case FirewalldZoneEntryCommand():
                 self.manage_firewalld_zone_entry(cmd)
+            case FirewalldIcmpBlockInversionCommand():
+                self.set_firewalld_icmp_block_inversion(cmd)
+            case FirewalldForwardCommand():
+                self.set_firewalld_forward(cmd)
             case FirewalldMasqueradeCommand():
                 self.set_firewalld_masquerade(cmd)
             case FirewalldServiceCommand():
@@ -7665,6 +7671,20 @@ class SimulatedHost(Host):
                 members.append(cmd.value)
         elif cmd.value in members:
             members.remove(cmd.value)
+
+    def set_firewalld_icmp_block_inversion(
+        self, cmd: FirewalldIcmpBlockInversionCommand
+    ) -> None:
+        """Record a simulated ICMP block-list inversion toggle in one scope."""
+        record = self._firewalld_zone_store(cmd.permanent).get(cmd.zone)
+        if record is not None:
+            record["icmp_block_inversion"] = cmd.enabled
+
+    def set_firewalld_forward(self, cmd: FirewalldForwardCommand) -> None:
+        """Record a simulated ``--add-forward``/``--remove-forward`` in one scope."""
+        record = self._firewalld_zone_store(cmd.permanent).get(cmd.zone)
+        if record is not None:
+            record["forward"] = cmd.enabled
 
     def set_firewalld_masquerade(self, cmd: FirewalldMasqueradeCommand) -> None:
         """Record a simulated ``--add-masquerade``/``--remove-masquerade``."""
