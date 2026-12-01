@@ -92,6 +92,16 @@ SNAPSHOT_ARGS = {
         "examples/modules/lxd/lxd_image_alias.py",
         "build_alias_image",
     ): lambda name: {name: "0" * 64},
+    # The SELinux kernel example snapshots one consistent Boolean per host; True
+    # makes both its flip-and-no-op demo and its restore pass build requests.
+    (
+        "examples/modules/selinux/selinux_op_kernel_enabled.py",
+        "build_deploy",
+    ): lambda name: {name: True},
+    (
+        "examples/modules/selinux/selinux_op_kernel_enabled.py",
+        "build_restore_deploy",
+    ): lambda name: {name: True},
     # The fetch_url example freezes the Composer installer signature main()
     # fetches control-side into the download's checksum; a 96-char hex str is
     # the sha384 shape main() reads.

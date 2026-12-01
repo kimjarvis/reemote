@@ -10,9 +10,10 @@
 # one target expression (``semanage fcontext -n -l`` grepped), the
 # protocol -> port -> type label map (``semanage port -ln``, ranges
 # expanded) and the type of one protocol/port pair (``sepolicy network``).
-# Seven reemote originals widen the visibility that set leaves missing:
+# Eight reemote originals widen the visibility that set leaves missing:
 # ``Booleans`` (every boolean at once, ``getsebool -a``), ``Mode`` (the
 # runtime mode plus the config-file mode and loaded policy, ``sestatus``),
+# ``KernelEnabled`` (whether every boot entry enables SELinux, ``grubby``),
 # ``SELogin`` (Linux user -> SELinux user mappings, ``semanage login -ln``),
 # ``SEUser`` (SELinux user definitions, ``semanage user -ln``), ``Modules``
 # (the installed policy modules with priority, format and enabled state,
@@ -28,9 +29,11 @@
 # SELinux operations through typed command descriptors, reading the facts
 # above for idempotence; ``file_context`` gains optional full-context
 # components (user, role, level beside the type) and ``port`` keeps
-# the ``-m`` modify branch. Seven reemote originals complete the
+# the ``-m`` modify branch. Eight reemote originals complete the
 # toolchain: ``selinux.mode`` (runtime ``setenforce``, idempotent on
-# ``Mode``), ``selinux.login`` (``semanage login -a/-m/-d``), ``selinux.module``
+# ``Mode``), ``selinux.kernel_enabled`` (``grubby`` boot arguments,
+# idempotent on ``KernelEnabled``), ``selinux.login`` (``semanage login -a/-m/-d``),
+# ``selinux.module``
 # (``semodule -i/-r/-e/-d`` with present/absent/enabled/disabled states),
 # ``selinux.permissive_domain`` (``semanage permissive -a/-d``),
 # ``selinux.restorecon`` (stateless relabel of a path tree),
@@ -79,6 +82,17 @@ _PORT_LINE_REGEX = re.compile(r"^([\w_]+)\s+(\w+)\s+([\w\-,\s]+)$")
 # ``user:role:type:level`` of a mapping row (the leading path expression and
 # file-type columns are consumed by ``.*\s+``).
 _MAPPING_CONTEXT_REGEX = re.compile(r"^.*\s+(\w+):(\w+):(\w+):(\w+)")
+
+
+def _kernel_enabled(entries: Iterable[bool | None]) -> bool | None:
+    """Project per-boot-entry states to one all-kernel answer."""
+    states = tuple(entries)
+    if not states:
+        return None
+    first = states[0]
+    if first is None or any(state is None or state != first for state in states[1:]):
+        return None
+    return first
 
 
 def _filter_ports(
@@ -737,6 +751,102 @@ class Mode:
             # Copy so callers never mutate simulated state.
             return dict(mode)  # type: ignore[return-value]
         # Real transport: query sestatus over asyncssh.
+        stdout = await host.run_shell(cls.COMMAND)
+        return cls.parse(stdout.splitlines())
+
+
+class KernelEnabled:
+    """Whether every configured kernel boot enables SELinux.
+
+    **Commands:**
+
+    ```bash
+    grubby --info=ALL
+    ```
+
+    **Returns:**
+
+    ```python
+    bool | None
+    ```
+
+    ``True`` means no boot entry carries ``selinux=0``; ``False`` means
+    every entry carries it; ``None`` means the entries are mixed, incomplete,
+    or too malformed to determine their SELinux state.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/selinux/selinux_op_kernel_enabled.py``.
+    """
+
+    COMMAND = "grubby --info=ALL"
+    _ARGS_REGEX = re.compile(r'^args="(.*)"$')
+    _ARGS_ASSIGNMENT_REGEX = re.compile(r"^args\s*=")
+
+    @classmethod
+    def _entries(cls, output: Iterable[str]) -> tuple[bool | None, ...]:
+        """Parse one state per complete, ``index=``-delimited boot record."""
+        entries: list[bool | None] = []
+        in_entry = False
+        args_seen = False
+        malformed = False
+        state: bool | None = None
+
+        for raw in output:
+            line = raw.strip()
+            if not line:
+                continue
+            if line.startswith("index="):
+                if in_entry:
+                    entries.append(None if malformed or not args_seen else state)
+                in_entry = True
+                args_seen = False
+                malformed = False
+                state = None
+                continue
+            if cls._ARGS_ASSIGNMENT_REGEX.match(line):
+                if not in_entry:
+                    # An argument line outside a record cannot be attributed to
+                    # a boot entry, so the overall answer is unknowable.
+                    entries.append(None)
+                    continue
+                if args_seen:
+                    # Exactly one args line is required per boot record.
+                    malformed = True
+                    continue
+                args_seen = True
+                match = cls._ARGS_REGEX.match(line)
+                if match is None:
+                    malformed = True
+                    continue
+                try:
+                    args = shlex.split(match.group(1))
+                except ValueError:
+                    malformed = True
+                    continue
+                state = "selinux=0" not in args
+
+        if in_entry:
+            entries.append(None if malformed or not args_seen else state)
+        return tuple(entries)
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> bool | None:
+        """Return the all-kernel state, or ``None`` when it is inconsistent."""
+        return _kernel_enabled(cls._entries(output))
+
+    @classmethod
+    async def process(cls, host: Host) -> bool | None:
+        entries = getattr(host, "selinux_kernel_entries", None)
+        if entries is not None:
+            # SimulatedHost seam: one bool per boot entry. The non-None
+            # default keeps unseeded simulated reads off the real transport.
+            return _kernel_enabled(entries)
         stdout = await host.run_shell(cls.COMMAND)
         return cls.parse(stdout.splitlines())
 
@@ -1889,6 +1999,97 @@ async def mode(
         ctx.reason = f"SELinux already in {mode} mode"
 
 
+# --- selinux.kernel_enabled ---------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class GrubbyCommand(Command):
+    """``grubby --update-kernel=ALL``: reconcile SELinux on every boot entry.
+
+    Enabling removes ``selinux=0``; disabling adds it. The change affects the
+    next boot only and never changes the running SELinux mode.
+    """
+
+    enabled: bool
+
+    def shell(self) -> str:
+        if self.enabled:
+            return "grubby --update-kernel=ALL --remove-args selinux=0"
+        return "grubby --update-kernel=ALL --args selinux=0"
+
+
+async def kernel_enabled(
+    ctx: OpContext,
+    enabled: bool = True,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Ensure SELinux is enabled or disabled in every kernel boot entry.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        enabled (bool, optional): Whether boot entries should enable SELinux.
+            True removes ``selinux=0``; False adds it. Defaults to True.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated grubby commands.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, TypeError
+    ```
+
+    Examples:
+        ```python
+        from reemote import op, selinux
+
+        # Remove selinux=0 from every boot entry (effective at the next reboot)
+        yield op(
+            selinux.kernel_enabled,
+            name="Enable SELinux at boot",
+            enabled=True,
+            sudo=True,
+        )
+
+        # Disable SELinux at the next boot without changing the running mode
+        yield op(
+            selinux.kernel_enabled,
+            name="Disable SELinux at boot",
+            enabled=False,
+            sudo=True,
+        )
+        ```
+
+        Examples can be found in ``examples/modules/selinux/selinux_op_kernel_enabled.py``.
+    """
+
+    # ``grubby --info=ALL`` reads every boot entry. A mixed result (None) is
+    # normalized to the requested state, matching ansible.posix.selinux's
+    # update_kernel_param behavior. The command writes bootloader state, so
+    # callers flag the request ``sudo=True``. It never issues a reboot and
+    # never changes the runtime mode; ``selinux.config`` manages the separate
+    # /etc/selinux/config setting.
+    if not isinstance(enabled, bool):
+        raise TypeError("enabled must be a boolean")
+    current = await ctx.facts.get(KernelEnabled)
+    if current is enabled:
+        ctx.reason = f"SELinux is already {'enabled' if enabled else 'disabled'} in every kernel boot entry"
+        return
+    ctx.changed = True
+    if current is None:
+        ctx.reason = (
+            "kernel boot entries have mixed or unknown SELinux state, "
+            f"will make SELinux {'enabled' if enabled else 'disabled'} in every entry"
+        )
+    else:
+        ctx.reason = (
+            f"SELinux is {'enabled' if current else 'disabled'} in every kernel boot "
+            f"entry, will make it {'enabled' if enabled else 'disabled'}"
+        )
+    yield GrubbyCommand(enabled=enabled)
+
+
 # --- selinux.login -----------------------------------------------------------------
 
 
@@ -2785,6 +2986,8 @@ __all__ = [
     "ChconCommand",
     "FileContext",
     "FileContextMapping",
+    "GrubbyCommand",
+    "KernelEnabled",
     "Mode",
     "ModeInfo",
     "Module",
@@ -2816,6 +3019,7 @@ __all__ = [
     "config",
     "file_context",
     "file_context_mapping",
+    "kernel_enabled",
     "login",
     "mode",
     "module",
