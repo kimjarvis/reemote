@@ -66,6 +66,7 @@ plugins:
             - examples/modules/server
             - examples/modules/snap
             - examples/modules/sysctl
+            - examples/modules/tailscale
             - examples/modules/systemd
             - examples/modules/ufw
             - examples/modules/uv
@@ -156,6 +157,8 @@ nav:
             - iptables: modules/iptables.md
             - nftables: modules/nftables.md
             - ufw: modules/ufw.md
+          - Networking:
+            - tailscale: modules/tailscale.md
           - System Configuration:
             - crontab: modules/crontab.md
             - hardware: modules/hardware.md

@@ -54,6 +54,12 @@ operations; typed entry shapes describe returned data, not extra commands.
 | [nftables](nftables.md) | Native nftables JSON facts; tables, chains, sets, rules and atomic ruleset loading |
 | [ufw](ufw.md) | Ubuntu UFW — rules, state, logging, default policy, applications |
 
+## Networking
+
+| Module | Purpose |
+| --- | --- |
+| [tailscale](tailscale.md) | Tailscale daemon/node facts, authentication, connection state, runtime preferences and forwarding |
+
 ## System configuration
 
 | Module | Purpose |
