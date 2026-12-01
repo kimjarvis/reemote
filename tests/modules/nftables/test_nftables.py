@@ -1,0 +1,433 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Tests for nftables JSON facts and targeted operations."""
+
+import json
+from types import SimpleNamespace
+
+import pytest
+
+from reemote import (
+    NftablesChainCommand,
+    NftablesChains,
+    NftablesElementsCommand,
+    NftablesRuleCommand,
+    NftablesRules,
+    NftablesRuleset,
+    NftablesRulesetCommand,
+    NftablesSetCommand,
+    NftablesSets,
+    NftablesTableCommand,
+    NftablesTables,
+    nftables,
+)
+from reemote.core import FactCache, OpContext
+from reemote.drivers import command_shell, send_command
+from reemote.hosts import CommandNotFoundError, Host, PrivilegeError
+from tests.simulated_host import SimulatedHost
+
+
+class CannedShellHost(Host):
+    def __init__(
+        self,
+        stdout: str = "",
+        *,
+        exit_status: int = 0,
+        stderr: str = "",
+        elevated_stdout: str | None = None,
+    ):
+        super().__init__(name="canned")
+        self.stdout = stdout
+        self.exit_status = exit_status
+        self.stderr = stderr
+        self.elevated_stdout = elevated_stdout
+        self.shells: list[str] = []
+
+    async def _run_shell(self, shell: str):
+        self.shells.append(shell)
+        if shell.startswith("sudo ") and self.elevated_stdout is not None:
+            return SimpleNamespace(
+                exit_status=0, stdout=self.elevated_stdout, stderr=""
+            )
+        return SimpleNamespace(
+            exit_status=self.exit_status, stdout=self.stdout, stderr=self.stderr
+        )
+
+
+RULESET_JSON = json.dumps(
+    {
+        "nftables": [
+            {"metainfo": {"version": "1.0.9"}},
+            {"table": {"family": "inet", "name": "filter", "handle": 1}},
+            {
+                "chain": {
+                    "family": "inet",
+                    "table": "filter",
+                    "name": "input",
+                    "type": "filter",
+                    "hook": "input",
+                    "prio": 0,
+                    "policy": "accept",
+                    "handle": 2,
+                }
+            },
+            {
+                "set": {
+                    "family": "inet",
+                    "table": "filter",
+                    "name": "trusted",
+                    "type": "ipv4_addr",
+                    "flags": ["interval"],
+                    "timeout": "5m",
+                    "elem": ["10.0.0.0/8", "192.0.2.1"],
+                    "handle": 3,
+                }
+            },
+            {
+                "map": {
+                    "family": "inet",
+                    "table": "filter",
+                    "name": "ports",
+                    "type": "inet_service",
+                    "map": True,
+                    "handle": 4,
+                }
+            },
+            {
+                "rule": {
+                    "family": "inet",
+                    "table": "filter",
+                    "chain": "input",
+                    "expr": [
+                        {
+                            "match": {
+                                "op": "==",
+                                "left": {"payload": {"protocol": "tcp", "field": "dport"}},
+                                "right": 22,
+                            }
+                        },
+                        {"comment": "reemote:ssh"},
+                        {"accept": None},
+                    ],
+                    "handle": 5,
+                }
+            },
+        ]
+    }
+)
+
+
+def make_ctx(host: Host) -> OpContext:
+    return OpContext(host=host, facts=FactCache(host, phase="prepare"))
+
+
+def seeded_host() -> SimulatedHost:
+    return SimulatedHost(name="h", nftables_ruleset=NftablesRuleset.parse([RULESET_JSON]))
+
+
+def test_ruleset_normalizes_every_resource_kind():
+    result = NftablesRuleset.parse(RULESET_JSON.splitlines())
+    assert result["tables"][("inet", "filter")]["handle"] == 1
+    assert result["chains"][("inet", "filter", "input")]["priority"] == 0
+    assert result["sets"][("inet", "filter", "trusted")]["elements"] == [
+        "10.0.0.0/8",
+        "192.0.2.1",
+    ]
+    assert result["maps"][("inet", "filter", "ports")]["set_type"] == "inet_service"
+    assert result["rules"][0]["handle"] == 5
+
+
+@pytest.mark.parametrize("empty", ["", "   ", '{"nftables": []}'])
+def test_ruleset_empty_output_is_real_empty_state(empty):
+    assert NftablesRuleset.parse([empty]) == {
+        "tables": {},
+        "chains": {},
+        "sets": {},
+        "maps": {},
+        "rules": [],
+    }
+
+
+def test_ruleset_rejects_invalid_json_and_non_object():
+    with pytest.raises(ValueError):
+        NftablesRuleset.parse(["not json"])
+    with pytest.raises(TypeError):
+        NftablesRuleset.parse(["[]"])
+
+
+async def test_facts_real_transport_and_filters():
+    host = CannedShellHost(RULESET_JSON)
+    assert (await NftablesTables.process(host))[("inet", "filter")]["handle"] == 1
+    assert await NftablesTables.process(host, "ip") == {}
+    assert (await NftablesChains.process(host, "inet", "filter"))[(
+        "inet", "filter", "input"
+    )]["policy"] == "accept"
+    assert (await NftablesSets.process(host))[("inet", "filter", "trusted")]["flags"] == [
+        "interval"
+    ]
+    assert (await NftablesSets.process(host))[("inet", "filter", "ports")]["set_type"] == (
+        "inet_service"
+    )
+    assert len(await NftablesRules.process(host, chain="input")) == 1
+    assert await NftablesRules.process(host, chain="output") == []
+    assert set(host.shells) == {NftablesRuleset.COMMAND}
+
+
+async def test_denied_read_reloads_elevated_and_seam_copies():
+    host = CannedShellHost(
+        "", exit_status=1, stderr="sudo: a password is required", elevated_stdout=RULESET_JSON
+    )
+    assert (await NftablesTables.process(host))[("inet", "filter")]["handle"] == 1
+    assert host.shells[-1] == "sudo nft -j list ruleset"
+    simulated = seeded_host()
+    simulated.firewall_reads_denied = True
+    result = await NftablesSets.process(simulated)
+    result[("inet", "filter", "trusted")]["elements"].append("bad")
+    assert "bad" not in simulated.nftables_ruleset["sets"][
+        ("inet", "filter", "trusted")
+    ]["elements"]
+
+
+async def test_missing_binary_and_elevated_refusal_fail_loud():
+    with pytest.raises(CommandNotFoundError):
+        await NftablesRuleset.process(
+            CannedShellHost("", exit_status=1, stderr="nft: command not found")
+        )
+    with pytest.raises(PrivilegeError):
+        await NftablesRuleset.process(
+            CannedShellHost("", exit_status=1, stderr="sudo: a password is required")
+        )
+
+
+@pytest.mark.parametrize(
+    ("command", "expected"),
+    [
+        (NftablesTableCommand(table="filter"), "nft add table inet filter"),
+        (NftablesTableCommand(table="filter", present=False), "nft delete table inet filter"),
+        (
+            NftablesChainCommand(table="filter", name="input"),
+            "nft add chain inet filter input",
+        ),
+        (
+            NftablesSetCommand(table="filter", name="trusted"),
+            "nft add set inet filter trusted",
+        ),
+        (
+            NftablesElementsCommand(table="filter", name="trusted", add=("192.0.2.1",)),
+            "nft add element inet filter trusted { 192.0.2.1 }",
+        ),
+        (
+            NftablesRuleCommand(table="filter", chain="input", rule="tcp dport 22 accept"),
+            "nft add rule inet filter input tcp dport 22 accept",
+        ),
+        (
+            NftablesRuleCommand(table="filter", chain="input", action="delete", handle=9),
+            "nft delete rule inet filter input handle 9",
+        ),
+    ],
+)
+def test_descriptor_shells(command, expected):
+    assert command.shell() == expected
+
+
+def test_descriptor_quotes_names_and_elevates():
+    command = NftablesTableCommand(table="a;b")
+    assert command.shell() == "nft add table inet 'a;b'"
+    assert command_shell(command, sudo=True) == "sudo nft add table inet 'a;b'"
+
+
+async def test_table_create_noop_remove():
+    host = SimulatedHost(name="h")
+    ctx = make_ctx(host)
+    commands = [command async for command in nftables.table(ctx, "filter")]
+    assert ctx.changed and len(commands) == 1
+    await send_command(host, commands[0])
+    assert (await NftablesTables.process(host))[("inet", "filter")]["name"] == "filter"
+    ctx = make_ctx(host)
+    assert [command async for command in nftables.table(ctx, "filter")] == []
+    assert not ctx.changed
+    ctx = make_ctx(host)
+    commands = [command async for command in nftables.table(ctx, "filter", present=False)]
+    await send_command(host, commands[0])
+    assert await NftablesTables.process(host) == {}
+
+
+async def test_chain_create_reconcile_and_remove():
+    host = seeded_host()
+    ctx = make_ctx(host)
+    commands = [
+        command
+        async for command in nftables.chain(
+            ctx, "input", "filter", chain_type="filter", hook="input", priority=10
+        )
+    ]
+    assert len(commands) == 2 and ctx.changed
+    for command in commands:
+        await send_command(host, command)
+    ctx = make_ctx(host)
+    assert [
+        command
+        async for command in nftables.chain(
+            ctx, "input", "filter", chain_type="filter", hook="input", priority=10
+        )
+    ] == []
+    assert not ctx.changed
+
+
+async def test_chain_policy_update_preserves_rules():
+    host = seeded_host()
+    ctx = make_ctx(host)
+    commands = [
+        command
+        async for command in nftables.chain(
+            ctx, "input", "filter", chain_type="filter", hook="input",
+            priority="filter", policy="drop",
+        )
+    ]
+    assert len(commands) == 1 and ctx.changed
+    assert commands[0].action == "policy"
+    assert commands[0].shell() == "nft chain inet filter input { policy drop; }"
+    await send_command(host, commands[0])
+    assert len(await NftablesRules.process(host)) == 1
+    ctx = make_ctx(host)
+    assert [
+        command
+        async for command in nftables.chain(
+            ctx, "input", "filter", chain_type="filter", hook="input",
+            priority="filter", policy="drop",
+        )
+    ] == []
+
+
+async def test_chain_validation_before_fact_read():
+    host = CannedShellHost()
+    ctx = make_ctx(host)
+    with pytest.raises(ValueError, match="supplied together"):
+        [command async for command in nftables.chain(ctx, "input", "filter", hook="input")]
+    assert host.shells == []
+
+
+async def test_set_definition_and_element_reconciliation():
+    host = SimulatedHost(name="h")
+    ctx = make_ctx(host)
+    commands = [
+        command
+        async for command in nftables.set(ctx, "trusted", "filter", flags=("interval",))
+    ]
+    await send_command(host, commands[0])
+    ctx = make_ctx(host)
+    commands = [
+        command
+        async for command in nftables.set_elements(
+            ctx, "trusted", "filter", ("10.0.0.0/8", "192.0.2.1")
+        )
+    ]
+    assert len(commands) == 1 and ctx.changed
+    await send_command(host, commands[0])
+    ctx = make_ctx(host)
+    assert [
+        command
+        async for command in nftables.set_elements(
+            ctx, "trusted", "filter", ("10.0.0.0/8", "192.0.2.1"), exclusive=True
+        )
+    ] == []
+    ctx = make_ctx(host)
+    commands = [
+        command
+        async for command in nftables.set_elements(
+            ctx, "trusted", "filter", ("192.0.2.1",), exclusive=True
+        )
+    ]
+    assert commands[0].delete == ("10.0.0.0/8",)
+    await send_command(host, commands[0])
+    assert (await NftablesSets.process(host))[("inet", "filter", "trusted")][
+        "elements"
+    ] == ["192.0.2.1"]
+
+
+async def test_rule_comment_identity_update_and_handle_removal():
+    host = SimulatedHost(name="h")
+    ctx = make_ctx(host)
+    commands = [
+        command
+        async for command in nftables.rule(
+            ctx, "input", "filter", "tcp dport 22 accept", comment="reemote:ssh"
+        )
+    ]
+    await send_command(host, commands[0])
+    ctx = make_ctx(host)
+    assert [
+        command
+        async for command in nftables.rule(
+            ctx, "input", "filter", "tcp dport 22 accept", comment="reemote:ssh"
+        )
+    ] == []
+    ctx = make_ctx(host)
+    commands = [
+        command
+        async for command in nftables.rule(
+            ctx, "input", "filter", "tcp dport 443 accept", comment="reemote:ssh"
+        )
+    ]
+    assert len(commands) == 2
+    for command in commands:
+        await send_command(host, command)
+    assert len(await NftablesRules.process(host)) == 1
+    current = (await NftablesRules.process(host))[0]
+    ctx = make_ctx(host)
+    commands = [
+        command
+        async for command in nftables.rule(
+            ctx, "input", "filter", "unused", comment="reemote:ssh", present=False,
+            handle=current["handle"],
+        )
+    ]
+    assert commands[0].handle == current["handle"]
+    await send_command(host, commands[0])
+    assert await NftablesRules.process(host) == []
+
+
+async def test_rule_exact_match_without_comment_and_insert():
+    host = seeded_host()
+    ctx = make_ctx(host)
+    assert [
+        command
+        async for command in nftables.rule(ctx, "input", "filter", "tcp dport 22 accept comment reemote:ssh")
+    ] == []
+    ctx = make_ctx(host)
+    commands = [
+        command
+        async for command in nftables.rule(
+            ctx, "input", "filter", "ip saddr 192.0.2.1 drop", position="insert"
+        )
+    ]
+    assert commands[0].shell().startswith("nft insert rule")
+
+
+def test_ruleset_commands_validate_inline_and_host_path():
+    inline = NftablesRulesetCommand(ruleset="table inet filter {}", flush=True)
+    assert inline.shell() == (
+        "printf '%s\\n' 'flush ruleset\ntable inet filter {}' | nft -c -f -"
+    )
+    assert NftablesRulesetCommand(ruleset="", validate=False).shell() == (
+        "printf '%s\\n' '' | nft -f -"
+    )
+    assert NftablesRulesetCommand(src="/etc/nftables.conf", validate=True).shell() == (
+        "nft -c -f /etc/nftables.conf"
+    )
+    assert NftablesRulesetCommand(src="/etc/nftables.conf", flush=True).shell() == (
+        "{ printf '%s\\n' 'flush ruleset'; cat /etc/nftables.conf; } | nft -c -f -"
+    )
+
+
+async def test_ruleset_operation_yields_fixed_validation_then_apply():
+    ctx = make_ctx(SimulatedHost(name="h"))
+    commands = [command async for command in nftables.ruleset(ctx, ruleset="")]
+    assert len(commands) == 2 and ctx.changed
+    assert "-c -f -" in commands[0].shell()
+    assert commands[1].shell().endswith("| nft -f -")
+    ctx = make_ctx(SimulatedHost(name="h"))
+    assert len([command async for command in nftables.ruleset(ctx, src="/tmp/rules")]) == 2
+    with pytest.raises(ValueError, match="exactly one"):
+        [command async for command in nftables.ruleset(ctx)]

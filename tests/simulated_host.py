@@ -523,6 +523,15 @@ from reemote.modules.mysql.mysql import (
     MysqlUserCommand,
     MysqlVariableCommand,
 )
+from reemote.modules.nftables.nftables import (
+    NftablesChainCommand,
+    NftablesElementsCommand,
+    NftablesRuleCommand,
+    NftablesRulesetCommand,
+    NftablesSetCommand,
+    NftablesTableCommand,
+    _empty_ruleset,
+)
 from reemote.modules.npm.npm import (
     NpmCiCommand,
     NpmInstallCommand,
@@ -1968,6 +1977,10 @@ class SimulatedHost(Host):
     # ``set_iptables_policy`` maintain it alongside the other iptables_*
     # seams.
     iptables_chains: dict[str, dict[str, str]] = field(default_factory=dict)
+    # Normalized nftables ruleset backing all five Nftables* fact projections.
+    # The command mutators below keep tables, chains, sets, maps and rules in
+    # sync, so a second apply observes the first one's changes.
+    nftables_ruleset: dict[str, Any] = field(default_factory=_empty_ruleset)
     # Loaded ``xt_*`` match-extension module names, backing
     # ``IptablesModules``. Defaults to [] -- a simulated machine with no
     # extension modules listed. A read-only seam: loading a module is
@@ -3267,6 +3280,18 @@ class SimulatedHost(Host):
                 self.install_selinux_config_file(spool, dest)
             case IptablesChainCommand():
                 self.manage_iptables_chain(cmd)
+            case NftablesTableCommand():
+                self.manage_nftables_table(cmd)
+            case NftablesChainCommand():
+                self.manage_nftables_chain(cmd)
+            case NftablesSetCommand():
+                self.manage_nftables_set(cmd)
+            case NftablesElementsCommand():
+                self.manage_nftables_elements(cmd)
+            case NftablesRuleCommand():
+                self.manage_nftables_rule(cmd)
+            case NftablesRulesetCommand():
+                self.apply_nftables_ruleset(cmd)
             case IptablesPolicyCommand():
                 self.set_iptables_policy(cmd)
             case IptablesRuleCommand():
@@ -7614,6 +7639,111 @@ class SimulatedHost(Host):
         _, _, _, persistence = self._iptables_seams(version)
         for path in persistence:
             persistence[path] = False
+
+    def manage_nftables_table(self, cmd: NftablesTableCommand) -> None:
+        state = self.nftables_ruleset
+        key = (cmd.family, cmd.table)
+        if cmd.present:
+            state["tables"].setdefault(
+                key, {"family": cmd.family, "name": cmd.table, "handle": 1}
+            )
+            return
+        state["tables"].pop(key, None)
+        for category in ("chains", "sets", "maps"):
+            for child in [
+                child_key for child_key in state[category] if child_key[:2] == key
+            ]:
+                del state[category][child]
+        state["rules"][:] = [
+            rule
+            for rule in state["rules"]
+            if (rule.get("family"), rule.get("table")) != key
+        ]
+
+    def manage_nftables_chain(self, cmd: NftablesChainCommand) -> None:
+        state = self.nftables_ruleset
+        key = (cmd.family, cmd.table, cmd.name)
+        if not cmd.present:
+            state["chains"].pop(key, None)
+            state["rules"][:] = [
+                rule
+                for rule in state["rules"]
+                if (rule.get("family"), rule.get("table"), rule.get("chain")) != key
+            ]
+            return
+        if cmd.action == "policy":
+            record = state["chains"].get(key)
+            if record is not None:
+                record["policy"] = cmd.definition.removeprefix(
+                    " { policy "
+                ).removesuffix("; }")
+            return
+        state["chains"][key] = {
+            "family": cmd.family,
+            "table": cmd.table,
+            "name": cmd.name,
+            "handle": 2,
+            "_definition": cmd.definition or "",
+        }
+        definition = cmd.definition or ""
+        for attribute in ("type", "hook", "policy"):
+            match = re.search(rf"\b{attribute}\s+([^; }}]+)", definition)
+            if match:
+                state["chains"][key][attribute] = match.group(1)
+        priority = re.search(r"\bpriority\s+(-?\d+)", definition)
+        if priority:
+            state["chains"][key]["prio"] = int(priority.group(1))
+            state["chains"][key]["priority"] = int(priority.group(1))
+
+    def manage_nftables_set(self, cmd: NftablesSetCommand) -> None:
+        state = self.nftables_ruleset
+        key = (cmd.family, cmd.table, cmd.name)
+        if not cmd.present:
+            state["sets"].pop(key, None)
+            return
+        state["sets"][key] = {
+            "family": cmd.family,
+            "table": cmd.table,
+            "name": cmd.name,
+            "handle": 3,
+            "set_type": "",
+            "flags": [],
+            "elements": [],
+            "_definition": cmd.definition or "",
+        }
+
+    def manage_nftables_elements(self, cmd: NftablesElementsCommand) -> None:
+        record = self.nftables_ruleset["sets"].get((cmd.family, cmd.table, cmd.name))
+        if record is None:
+            return
+        elements = set(record["elements"])
+        elements.difference_update(cmd.delete)
+        elements.update(cmd.add)
+        record["elements"] = sorted(elements)
+
+    def manage_nftables_rule(self, cmd: NftablesRuleCommand) -> None:
+        rules = self.nftables_ruleset["rules"]
+        if cmd.action == "delete":
+            rules[:] = [rule for rule in rules if rule.get("handle") != cmd.handle]
+            return
+        handle = max((int(rule.get("handle", 0)) for rule in rules), default=0) + 1
+        rules.append(
+            {
+                "family": cmd.family,
+                "table": cmd.table,
+                "chain": cmd.chain,
+                "expr": [{"comment": cmd.comment}] if cmd.comment is not None else [],
+                "handle": handle,
+                "_requested": cmd.rule,
+            }
+        )
+
+    def apply_nftables_ruleset(self, cmd: NftablesRulesetCommand) -> None:
+        # The simulator does not parse nft syntax. Flush is still observable;
+        # targeted-resource tests seed their normalized ruleset directly.
+        if cmd.flush:
+            self.nftables_ruleset.clear()
+            self.nftables_ruleset.update(_empty_ruleset())
 
     def manage_iptables_chain(self, cmd: IptablesChainCommand) -> None:
         """Record a simulated ``iptables -N/-X``: create or delete a chain.

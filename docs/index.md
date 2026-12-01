@@ -186,7 +186,7 @@ To remove the greeting when you are finished, replace the request in `deploy` wi
     )
 ```
 
-Preview and apply as before. This removes only the named regular file. For packages and services, choose operations matching the target: `apt.packages` for an APT system, `dnf.packages` for a DNF system, and `systemd.service` for systemd. The [guide's server example](guide.md#configure-a-small-web-server) combines packages, files and a service with the required privileges.
+Preview and apply as before. This removes only the named regular file. For packages and services, choose operations matching the target: `apt.packages` for an APT system, `dnf.packages` for a DNF system, and `systemd.service` for systemd. Native nftables hosts can inspect structured firewall state with [`NftablesRuleset`][reemote.modules.nftables.nftables.NftablesRuleset] and manage targeted resources through the [nftables module](modules/nftables.md). The [guide's server example](guide.md#configure-a-small-web-server) combines packages, files and a service with the required privileges.
 
 ## Where to go next
 

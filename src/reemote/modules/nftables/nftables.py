@@ -1,0 +1,1070 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+# Facts and targeted operations for nftables.
+#
+# The five proposal facts share one ``nft -j list ruleset`` transport and a pure
+# normalizer. Reading needs CAP_NET_ADMIN, so every fact uses the firewall
+# family's two-tier read: a passwordless sudo retry, then the inventory-selected
+# privileged transport. Mutations are targeted; only an explicit
+# ``ruleset(..., flush=True)`` replaces the whole ruleset.
+
+import json
+import shlex
+from collections.abc import AsyncGenerator, Iterable
+from copy import deepcopy
+from dataclasses import dataclass
+from typing import Any
+
+from ...commands import Command
+from ...core import OpContext
+from ...hosts import CommandNotFoundError, Host, PrivilegeUnavailableError
+
+
+class _ReadDenied:
+    """Sentinel for a root read neither local nor passwordless sudo could make."""
+
+
+_DENIED = _ReadDenied()
+_DENIAL_MARKERS = (
+    "permission denied",
+    "operation not permitted",
+    "must be root",
+    "need to be root",
+    "need root",
+    "a password is required",
+    "not authorized",
+)
+_FAMILIES = frozenset({"ip", "ip6", "inet", "arp", "bridge", "netdev"})
+_PRIORITIES = {
+    "raw": -300,
+    "mangle": -150,
+    "dstnat": -100,
+    "filter": 0,
+    "security": 50,
+    "srcnat": 100,
+}
+
+
+async def _root_read(host: Host, command: str) -> str | _ReadDenied:
+    """Run the cheap probe, preserving missing-binary and denial outcomes."""
+    shell = f"{command} || sudo -n {command}"
+    result = await host.run_shell_result(shell)
+    if result.exit_status != 0:
+        combined = f"{result.stdout or ''}\n{result.stderr or ''}".lower()
+        target = "\n".join(
+            line
+            for line in combined.splitlines()
+            if not any(
+                marker in line
+                for marker in ("sudo: not found", "sudo: command not found")
+            )
+        )
+        target_missing = "command not found" in target or ": not found" in target
+        if target_missing or (result.exit_status == 127 and target == combined):
+            raise CommandNotFoundError(host.name, shell, result.exit_status, result.stderr)
+        if target != combined or any(marker in combined for marker in _DENIAL_MARKERS):
+            return _DENIED
+    return result.stdout or ""
+
+
+def _empty_ruleset() -> dict[str, Any]:
+    return {"tables": {}, "chains": {}, "sets": {}, "maps": {}, "rules": []}
+
+
+def _parse_json(output: Iterable[str]) -> dict[str, Any]:
+    text = "\n".join(output).strip()
+    if not text:
+        return {}
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise TypeError("nftables JSON must be an object")
+    return data
+
+
+def _element_text(value: Any) -> str:
+    return value if isinstance(value, str) else json.dumps(value, sort_keys=True)
+
+
+def _normalize_set(value: dict[str, Any]) -> dict[str, Any]:
+    result = dict(value)
+    result["set_type"] = value.get("type", "")
+    result["flags"] = list(value.get("flags", []))
+    result["elements"] = sorted(_element_text(v) for v in value.get("elem", []))
+    return result
+
+
+def _normalize_chain(value: dict[str, Any]) -> dict[str, Any]:
+    result = dict(value)
+    if "prio" in value:
+        result["priority"] = value["prio"]
+    return result
+
+
+def _parse_ruleset(output: Iterable[str]) -> dict[str, Any]:
+    """Normalize ``nft -j list ruleset`` without textual scraping."""
+    result = _empty_ruleset()
+    for item in _parse_json(output).get("nftables", []):
+        if not isinstance(item, dict):
+            continue
+        if "table" in item:
+            value = item["table"]
+            result["tables"][(value["family"], value["name"])] = dict(value)
+        elif "chain" in item:
+            value = item["chain"]
+            result["chains"][(value["family"], value["table"], value["name"])] = (
+                _normalize_chain(value)
+            )
+        elif "set" in item or "map" in item:
+            kind = "maps" if "map" in item else "sets"
+            value = item[kind[:-1]]
+            result[kind][(value["family"], value["table"], value["name"])] = (
+                _normalize_set(value)
+            )
+        elif "rule" in item:
+            result["rules"].append(dict(item["rule"]))
+    return result
+
+
+def _validate_family(family: str) -> None:
+    if family not in _FAMILIES:
+        raise ValueError(f"unsupported nftables family {family!r}")
+
+
+def _validate_name(value: str, label: str) -> None:
+    if not value or "\x00" in value:
+        raise ValueError(f"{label} must be non-empty and contain no NUL")
+
+
+def _scope(family: str | None, table: str | None) -> tuple[str | None, str | None]:
+    if family is not None:
+        _validate_family(family)
+    return family, table
+
+
+def _matches(key: tuple[str, ...], family: str | None, table: str | None) -> bool:
+    return (family is None or key[0] == family) and (
+        table is None or key[1] == table
+    )
+
+
+class _NftablesFact:
+    """Shared seam and elevated real-transport implementation."""
+
+    COMMAND = "nft -j list ruleset || sudo -n nft -j list ruleset"
+    SEAM = "nftables_ruleset"
+    CATEGORY = ""
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> Any:
+        return _parse_ruleset(output)[cls.CATEGORY]
+
+    @classmethod
+    async def _read(cls, host: Host, *, privileged: bool = False) -> Any:
+        state = getattr(host, cls.SEAM, None)
+        if state is not None:
+            if not privileged and getattr(host, "firewall_reads_denied", False):
+                return _DENIED
+            return deepcopy(state)
+        if privileged:
+            try:
+                stdout = await host.run_shell_privileged_auto("nft -j list ruleset")
+            except PrivilegeUnavailableError:
+                return _DENIED
+        else:
+            stdout = await _root_read(host, "nft -j list ruleset")
+            if stdout is _DENIED:
+                return _DENIED
+        return _parse_ruleset(stdout.splitlines())
+
+    @classmethod
+    async def process(cls, host: Host) -> Any:
+        value = await cls._read(host)
+        if value is _DENIED:
+            value = await cls._read(host, privileged=True)
+            if value is _DENIED:
+                value = cls.parse([])
+        return value if cls.CATEGORY == "ruleset" else value[cls.CATEGORY]
+
+
+class NftablesRuleset(_NftablesFact):
+    """The normalized active nftables ruleset.
+
+    **Commands:**
+
+    ```bash
+    nft -j list ruleset || sudo -n nft -j list ruleset
+    ```
+
+    **Returns:**
+
+    ```python
+    dict[str, Any]
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/nftables/nftables_ruleset.py``.
+    """
+
+    CATEGORY = "ruleset"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> dict[str, Any]:
+        return _parse_ruleset(output)
+
+
+class NftablesTables(_NftablesFact):
+    """Active nftables tables keyed by ``(family, name)``.
+
+    **Commands:**
+
+    ```bash
+    nft -j list ruleset || sudo -n nft -j list ruleset
+    ```
+
+    **Returns:**
+
+    ```python
+    dict[tuple[str, str], dict[str, Any]]
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/nftables/nftables_tables.py``.
+    """
+
+    CATEGORY = "tables"
+
+    @classmethod
+    async def process(
+        cls, host: Host, family: str | None = None
+    ) -> dict[tuple[str, str], dict[str, Any]]:
+        tables = await super().process(host)
+        return {
+            key: value
+            for key, value in tables.items()
+            if _matches((*key, ""), *_scope(family, None))
+        }
+
+
+class NftablesChains(_NftablesFact):
+    """Active chains keyed by ``(family, table, name)``.
+
+    **Commands:**
+
+    ```bash
+    nft -j list ruleset || sudo -n nft -j list ruleset
+    ```
+
+    **Returns:**
+
+    ```python
+    dict[tuple[str, str, str], dict[str, Any]]
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/nftables/nftables_chains.py``.
+    """
+
+    CATEGORY = "chains"
+
+    @classmethod
+    async def process(
+        cls, host: Host, family: str | None = None, table: str | None = None
+    ) -> dict[tuple[str, str, str], dict[str, Any]]:
+        chains = await super().process(host)
+        return {
+            key: value
+            for key, value in chains.items()
+            if _matches(key, *_scope(family, table))
+        }
+
+
+class NftablesSets(_NftablesFact):
+    """Named sets and maps keyed by ``(family, table, name)``.
+
+    **Commands:**
+
+    ```bash
+    nft -j list ruleset || sudo -n nft -j list ruleset
+    ```
+
+    **Returns:**
+
+    ```python
+    dict[tuple[str, str, str], dict[str, Any]]
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/nftables/nftables_sets.py``.
+    """
+
+    CATEGORY = "sets"
+
+    @classmethod
+    async def process(
+        cls, host: Host, family: str | None = None, table: str | None = None
+    ) -> dict[tuple[str, str, str], dict[str, Any]]:
+        state = await cls._read(host)
+        if state is _DENIED:
+            state = await cls._read(host, privileged=True)
+            if state is _DENIED:
+                state = _empty_ruleset()
+        rows = {**state["sets"], **state["maps"]}
+        return {
+            key: value
+            for key, value in rows.items()
+            if _matches(key, *_scope(family, table))
+        }
+
+
+class NftablesRules(_NftablesFact):
+    """Rules with their handles, expressions and counters.
+
+    **Commands:**
+
+    ```bash
+    nft -j list ruleset || sudo -n nft -j list ruleset
+    ```
+
+    **Returns:**
+
+    ```python
+    list[dict[str, Any]]
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/nftables/nftables_rules.py``.
+    """
+
+    CATEGORY = "rules"
+
+    @classmethod
+    async def process(
+        cls,
+        host: Host,
+        family: str | None = None,
+        table: str | None = None,
+        chain: str | None = None,
+    ) -> list[dict[str, Any]]:
+        rules = await super().process(host)
+        family, table = _scope(family, table)
+        return [
+            rule
+            for rule in rules
+            if (family is None or rule.get("family") == family)
+            and (table is None or rule.get("table") == table)
+            and (chain is None or rule.get("chain") == chain)
+        ]
+
+
+# --- Operations --------------------------------------------------------------
+
+
+def _object_scope(family: str, table: str) -> str:
+    _validate_family(family)
+    _validate_name(family, "family")
+    _validate_name(table, "table")
+    return f"{family} {shlex.quote(table)}"
+
+
+def _rule_comment(rule: dict[str, Any]) -> str | None:
+    for expression in rule.get("expr", []):
+        if isinstance(expression.get("comment"), str):
+            return expression["comment"]
+        match = expression.get("match")
+        if match and match.get("left", {}).get("comment") is not None:
+            value = match.get("right")
+            if isinstance(value, str):
+                return value
+    return None
+
+
+def _json_value(value: Any) -> str:
+    if isinstance(value, dict):
+        if "set" in value:
+            return "{ " + ", ".join(sorted(_json_value(v) for v in value["set"])) + " }"
+        if "prefix" in value:
+            return f"{_json_value(value['prefix']['addr'])}/{value['prefix']['len']}"
+        if "concat" in value:
+            return " . ".join(_json_value(v) for v in value["concat"])
+        return json.dumps(value, sort_keys=True)
+    if isinstance(value, list):
+        return ", ".join(_json_value(v) for v in value)
+    if isinstance(value, bool):
+        return str(value).lower()
+    if isinstance(value, str):
+        return value
+    return str(value)
+
+
+def _expression_text(expression: dict[str, Any]) -> str:
+    """Render common nft JSON expressions back to nft syntax for exact matching."""
+    if "match" in expression:
+        match = expression["match"]
+        left = match["left"]
+        operator = match.get("op", "==")
+        payload = left.get("payload", {})
+        if payload:
+            left_text = " ".join(
+                part for part in (payload.get("protocol"), payload.get("field")) if part
+            )
+        else:
+            left_text = (
+                left.get("meta", {}).get("key")
+                or left.get("ct", {}).get("key")
+                or str(left)
+            )
+        comparison_operator = "" if operator == "==" else f" {operator}"
+        return f"{left_text}{comparison_operator} {_json_value(match['right'])}"
+    for key in ("accept", "drop", "return", "queue", "jump", "goto", "counter"):
+        if key in expression:
+            if key == "counter":
+                value = expression[key]
+                return f"counter packets {value.get('packets', 0)} bytes {value.get('bytes', 0)}"
+            if key in ("jump", "goto"):
+                return f"{key} {expression[key]['target']}"
+            return key
+    if "not" in expression:
+        return f"not {_expression_text(expression['not'])}"
+    if "comment" in expression:
+        return f"comment {shlex.quote(expression['comment'])}"
+    return json.dumps(expression, sort_keys=True)
+
+
+def _normalize_rule(rule: str, *, ignore_comment: bool = False) -> str:
+    tokens = shlex.split(rule)
+    normalized: list[str] = []
+    comments: list[str] = []
+    index = 0
+    while index < len(tokens):
+        token = tokens[index]
+        if token == "==":
+            index += 1
+            continue
+        if token == "comment" and index + 1 < len(tokens):
+            if not ignore_comment:
+                comments.extend((token, tokens[index + 1]))
+            index += 2
+            continue
+        normalized.append(token)
+        index += 1
+    return " ".join([*normalized, *comments])
+
+
+def _rules_equal(
+    current: dict[str, Any], requested: str, *, ignore_comment: bool = False
+) -> bool:
+    return _normalize_rule(
+        _rule_text(current), ignore_comment=ignore_comment
+    ) == _normalize_rule(requested, ignore_comment=ignore_comment)
+
+
+def _rule_text(rule: dict[str, Any]) -> str:
+    if "_requested" in rule:
+        return rule["_requested"]
+    return " ".join(_expression_text(expression) for expression in rule.get("expr", []))
+
+
+def _quoted_comment(comment: str) -> str:
+    return f"comment {shlex.quote(comment)}"
+
+
+@dataclass(frozen=True)
+class NftablesTableCommand(Command):
+    family: str = "inet"
+    table: str = ""
+    present: bool = True
+
+    def shell(self) -> str:
+        action = "add" if self.present else "delete"
+        return f"nft {action} table {_object_scope(self.family, self.table)}"
+
+
+@dataclass(frozen=True)
+class NftablesChainCommand(Command):
+    family: str = "inet"
+    table: str = ""
+    name: str = ""
+    present: bool = True
+    definition: str | None = None
+    action: str = "add"
+
+    def shell(self) -> str:
+        scope = _object_scope(self.family, self.table)
+        if self.action == "policy":
+            if not self.definition:
+                raise ValueError("policy command requires a definition")
+            return f"nft chain {scope} {shlex.quote(self.name)}{self.definition}"
+        if not self.present:
+            return f"nft delete chain {scope} {shlex.quote(self.name)}"
+        return f"nft add chain {scope} {shlex.quote(self.name)}{self.definition or ''}"
+
+
+@dataclass(frozen=True)
+class NftablesSetCommand(Command):
+    family: str = "inet"
+    table: str = ""
+    name: str = ""
+    present: bool = True
+    definition: str | None = None
+
+    def shell(self) -> str:
+        scope = _object_scope(self.family, self.table)
+        action = "add" if self.present else "delete"
+        return f"nft {action} set {scope} {shlex.quote(self.name)}{self.definition or ''}"
+
+
+@dataclass(frozen=True)
+class NftablesElementsCommand(Command):
+    family: str = "inet"
+    table: str = ""
+    name: str = ""
+    add: tuple[str, ...] = ()
+    delete: tuple[str, ...] = ()
+
+    def shell(self) -> str:
+        scope = f"{_object_scope(self.family, self.table)} {shlex.quote(self.name)}"
+        commands = []
+        for action, values in (("add", self.add), ("delete", self.delete)):
+            if values:
+                elements = ", ".join(shlex.quote(value) for value in values)
+                commands.append(f"nft {action} element {scope} {{ {elements} }}")
+        if not commands:
+            raise ValueError("elements command requires additions or deletions")
+        return "\n".join(commands)
+
+
+@dataclass(frozen=True)
+class NftablesRuleCommand(Command):
+    family: str = "inet"
+    table: str = ""
+    chain: str = ""
+    action: str = "add"
+    rule: str = ""
+    handle: int | None = None
+    comment: str | None = None
+
+    def shell(self) -> str:
+        scope = f"{_object_scope(self.family, self.table)} {shlex.quote(self.chain)}"
+        if self.action == "delete":
+            if self.handle is None:
+                raise ValueError("deleting a rule requires its handle")
+            return f"nft delete rule {scope} handle {self.handle}"
+        if self.action not in ("add", "insert"):
+            raise ValueError(f"unsupported rule action {self.action!r}")
+        return f"nft {self.action} rule {scope} {self.rule}"
+
+
+@dataclass(frozen=True)
+class NftablesRulesetCommand(Command):
+    ruleset: str | None = None
+    src: str | None = None
+    flush: bool = False
+    validate: bool = True
+
+    def shell(self) -> str:
+        if (self.ruleset is None) == (self.src is None):
+            raise ValueError("exactly one of ruleset or src is required")
+        text = self.ruleset or ""
+        if self.flush:
+            text = "flush ruleset\n" + text
+        if self.src is not None:
+            source = shlex.quote(self.src)
+            if self.flush:
+                check = "-c " if self.validate else ""
+                return (
+                    "{ printf '%s\\n' 'flush ruleset'; cat "
+                    + source
+                    + f"; }} | nft {check}-f -"
+                )
+            check = "-c " if self.validate else ""
+            return f"nft {check}-f {source}"
+        check = "-c " if self.validate else ""
+        return f"printf '%s\\n' {shlex.quote(text)} | nft {check}-f -"
+
+
+async def table(
+    ctx: OpContext,
+    table_name: str,
+    family: str = "inet",
+    present: bool = True,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Ensure an nftables table exists or is absent.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        table_name (str): Table name.
+        family (str, optional): Address family. Defaults to "inet".
+        present (bool, optional): Whether the table should exist. Defaults to True.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated nftables table command.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/nftables/nftables_table.py``.
+    """
+    _object_scope(family, table_name)
+    tables = await ctx.facts.get(NftablesTables, family=family)
+    key = (family, table_name)
+    exists = key in tables
+    if exists == present:
+        ctx.reason = f"table {family} {table_name} already {'present' if present else 'absent'}"
+        return
+    ctx.changed = True
+    ctx.reason = f"table {family} {table_name} {'present, will remove' if exists else 'absent, will create'}"
+    yield NftablesTableCommand(family=family, table=table_name, present=present)
+
+
+def _priority_value(priority: int | str) -> int | str:
+    if isinstance(priority, int):
+        return priority
+    try:
+        return int(priority)
+    except ValueError:
+        if priority in _PRIORITIES:
+            return _PRIORITIES[priority]
+        raise ValueError(f"unsupported nftables priority {priority!r}") from None
+
+
+def _chain_definition(
+    chain_type: str | None,
+    hook: str | None,
+    priority: int | str | None,
+    policy: str | None,
+) -> str:
+    parts = []
+    if chain_type is not None:
+        parts.append(f"type {shlex.quote(chain_type)}")
+    if hook is not None:
+        parts.append(f"hook {shlex.quote(hook)}")
+    if priority is not None:
+        parts.append(f"priority {_priority_value(priority)};")
+    if policy is not None:
+        parts.append(f"policy {shlex.quote(policy)};")
+    if not parts:
+        return ""
+    return " { " + " ".join(parts) + " }"
+
+
+def _chain_state(
+    current: dict[str, Any],
+    chain_type: str | None,
+    hook: str | None,
+    priority: int | str | None,
+    policy: str | None,
+) -> bool:
+    requested_priority = _priority_value(priority) if priority is not None else None
+    current_priority = current.get("priority", current.get("prio"))
+    if requested_priority is not None:
+        try:
+            current_priority = int(current_priority)
+        except (TypeError, ValueError):
+            current_priority = _priority_value(str(current_priority))
+    return (
+        (chain_type is None or current.get("type") == chain_type)
+        and (hook is None or current.get("hook") == hook)
+        and (
+            requested_priority is None
+            or current_priority == requested_priority
+        )
+        and (policy is None or current.get("policy") == policy)
+    )
+
+
+async def chain(
+    ctx: OpContext,
+    chain_name: str,
+    table: str,
+    family: str = "inet",
+    chain_type: str | None = None,
+    hook: str | None = None,
+    priority: int | str | None = None,
+    policy: str | None = None,
+    present: bool = True,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Ensure an nftables chain has the requested base-chain settings.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        chain_name (str): Chain name.
+        table (str): Containing table name.
+        family (str, optional): Address family. Defaults to "inet".
+        chain_type (str | None, optional): Chain type, such as "filter". Defaults to None.
+        hook (str | None, optional): Base-chain hook, such as "input". Defaults to None.
+        priority (int | str | None, optional): Hook priority or named priority. Defaults to None.
+        policy (str | None, optional): Base-chain policy. Defaults to None.
+        present (bool, optional): Whether the chain should exist. Defaults to True.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated chain command, or delete and add when its binding differs.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/nftables/nftables_chain.py``.
+    """
+    _object_scope(family, table)
+    _validate_name(chain_name, "chain_name")
+    if (chain_type is None) != (hook is None):
+        raise ValueError("chain_type and hook must be supplied together")
+    if priority is not None:
+        _priority_value(priority)
+    definition = _chain_definition(chain_type, hook, priority, policy)
+    chains = await ctx.facts.get(NftablesChains, family=family, table=table)
+    current = chains.get((family, table, chain_name))
+    if not present:
+        if current is None:
+            ctx.reason = f"chain {chain_name} already absent"
+            return
+        ctx.changed = True
+        ctx.reason = f"chain {chain_name} present, will remove"
+        yield NftablesChainCommand(family, table, chain_name, present=False)
+        return
+    if current is None:
+        ctx.changed = True
+        ctx.reason = f"chain {chain_name} absent, will create"
+        yield NftablesChainCommand(family, table, chain_name, definition=definition)
+        return
+    current_priority = current.get("priority", current.get("prio"))
+    priority_matches = priority is None
+    if priority is not None and current_priority is not None:
+        try:
+            priority_matches = _priority_value(priority) == int(current_priority)
+        except (TypeError, ValueError):
+            priority_matches = False
+    binding_matches = (
+        (chain_type is None or current.get("type") == chain_type)
+        and (hook is None or current.get("hook") == hook)
+        and priority_matches
+    )
+    if policy is not None and binding_matches and current.get("policy") != policy:
+        ctx.changed = True
+        ctx.reason = f"chain {chain_name} policy differs, will update"
+        yield NftablesChainCommand(
+            family, table, chain_name, definition=f" {{ policy {policy}; }}", action="policy"
+        )
+        return
+    if _chain_state(current, chain_type, hook, priority, policy):
+        ctx.reason = f"chain {chain_name} already in requested state"
+        return
+    ctx.changed = True
+    ctx.reason = f"chain {chain_name} settings differ, will recreate"
+    yield NftablesChainCommand(family, table, chain_name, present=False)
+    yield NftablesChainCommand(family, table, chain_name, definition=definition)
+
+
+def _set_definition(set_type: str, flags: tuple[str, ...], timeout: str | None) -> str:
+    parts = ["type", shlex.quote(set_type)]
+    if flags:
+        parts.append("flags " + ", ".join(shlex.quote(flag) for flag in flags))
+    if timeout is not None:
+        parts.append(f"timeout {shlex.quote(timeout)}")
+    return " { " + " ".join(parts) + " }"
+
+
+async def set(
+    ctx: OpContext,
+    set_name: str,
+    table: str,
+    family: str = "inet",
+    set_type: str = "ipv4_addr",
+    flags: tuple[str, ...] = (),
+    timeout: str | None = None,
+    present: bool = True,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Ensure a named nftables set exists with the requested definition.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        set_name (str): Set name.
+        table (str): Containing table name.
+        family (str, optional): Address family. Defaults to "inet".
+        set_type (str, optional): Element type, such as "ipv4_addr". Defaults to "ipv4_addr".
+        flags (tuple[str, ...], optional): Set flags, such as ("interval",). Defaults to ().
+        timeout (str | None, optional): Default element timeout. Defaults to None.
+        present (bool, optional): Whether the set should exist. Defaults to True.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated set command, or delete and add when its definition differs.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/nftables/nftables_set.py``.
+    """
+    _object_scope(family, table)
+    _validate_name(set_name, "set_name")
+    _validate_name(set_type, "set_type")
+    definition = _set_definition(set_type, tuple(flags), timeout)
+    sets = await ctx.facts.get(NftablesSets, family=family, table=table)
+    current = sets.get((family, table, set_name))
+    if not present:
+        if current is None:
+            ctx.reason = f"set {set_name} already absent"
+            return
+        ctx.changed = True
+        ctx.reason = f"set {set_name} present, will remove"
+        yield NftablesSetCommand(family, table, set_name, present=False)
+        return
+    if current is not None and (
+        current.get("_definition") == definition
+        or (
+            current.get("set_type") == set_type
+            and current.get("flags", []) == list(flags)
+            and str(current.get("timeout")) == str(timeout)
+        )
+    ):
+        ctx.reason = f"set {set_name} already in requested state"
+        return
+    if current is not None:
+        ctx.changed = True
+        ctx.reason = f"set {set_name} definition differs, will recreate"
+        yield NftablesSetCommand(family, table, set_name, present=False)
+    else:
+        ctx.changed = True
+        ctx.reason = f"set {set_name} absent, will create"
+    yield NftablesSetCommand(family, table, set_name, definition=definition)
+
+
+async def set_elements(
+    ctx: OpContext,
+    set_name: str,
+    table: str,
+    elements: tuple[str, ...],
+    family: str = "inet",
+    exclusive: bool = False,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Ensure the requested elements belong to an nftables set.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        set_name (str): Existing set name.
+        table (str): Containing table name.
+        elements (tuple[str, ...]): Element expressions. Defaults to ().
+        family (str, optional): Address family. Defaults to "inet".
+        exclusive (bool, optional): Remove elements not requested. Defaults to False.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: One batched add/delete element command when membership differs.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/nftables/nftables_set_elements.py``.
+    """
+    _object_scope(family, table)
+    _validate_name(set_name, "set_name")
+    wanted = {*elements}
+    sets = await ctx.facts.get(NftablesSets, family=family, table=table)
+    current = sets.get((family, table, set_name))
+    if current is None:
+        additions = tuple(sorted(wanted))
+        deletions: tuple[str, ...] = ()
+    else:
+        existing = {*current.get("elements", [])}
+        additions = tuple(sorted(wanted - existing))
+        deletions = tuple(sorted(existing - wanted)) if exclusive else ()
+    if not additions and not deletions:
+        ctx.reason = f"set {set_name} already has the requested elements"
+        return
+    ctx.changed = True
+    ctx.reason = f"set {set_name} membership differs, will add {len(additions)} and delete {len(deletions)}"
+    yield NftablesElementsCommand(family, table, set_name, additions, deletions)
+
+
+async def rule(
+    ctx: OpContext,
+    chain: str,
+    table: str,
+    rule: str,
+    family: str = "inet",
+    comment: str | None = None,
+    position: str = "append",
+    handle: int | None = None,
+    present: bool = True,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Ensure a rule is present or absent in an nftables chain.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        chain (str): Chain name.
+        table (str): Containing table name.
+        rule (str): nft rule expression, without the leading ``nft`` command.
+        family (str, optional): Address family. Defaults to "inet".
+        comment (str | None, optional): Ownership comment used for matching. Defaults to None.
+        position (str, optional): "append" or "insert". Defaults to "append".
+        handle (int | None, optional): Delete only this handle when absent. Defaults to None.
+        present (bool, optional): Whether the rule should exist. Defaults to True.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Rule mutation; a changed commented rule is deleted then added.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, TypeError, ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/nftables/nftables_rule.py``.
+    """
+    _object_scope(family, table)
+    _validate_name(chain, "chain")
+    if position not in ("append", "insert"):
+        raise ValueError('position must be "append" or "insert"')
+    if not rule.strip():
+        raise ValueError("rule must be non-empty")
+    rules = await ctx.facts.get(NftablesRules, family=family, table=table, chain=chain)
+    if comment is not None:
+        matched = [item for item in rules if _rule_comment(item) == comment]
+        full_rule = rule if f"comment {shlex.quote(comment)}" in rule else f"{rule} {_quoted_comment(comment)}"
+    else:
+        matched = [
+            item
+            for item in rules
+            if _rules_equal(item, rule, ignore_comment=comment is not None)
+        ]
+        full_rule = rule
+    if handle is not None:
+        matched = [item for item in matched if item.get("handle") == handle]
+    if not present:
+        if not matched:
+            ctx.reason = "rule already absent"
+            return
+        ctx.changed = True
+        ctx.reason = f"{len(matched)} matching rule(s) present, will remove"
+        for item in matched:
+            yield NftablesRuleCommand(
+                family, table, chain, "delete", handle=int(item["handle"])
+            )
+        return
+    if len(matched) == 1 and _rules_equal(
+        matched[0], full_rule, ignore_comment=comment is not None
+    ):
+        ctx.reason = "rule already present"
+        return
+    ctx.changed = True
+    ctx.reason = "rule absent or changed, will reconcile"
+    for item in matched:
+        yield NftablesRuleCommand(family, table, chain, "delete", handle=int(item["handle"]))
+    action = "insert" if position == "insert" else "add"
+    yield NftablesRuleCommand(family, table, chain, action, full_rule, comment=comment)
+
+
+async def ruleset(
+    ctx: OpContext,
+    ruleset: str | None = None,
+    src: str | None = None,
+    flush: bool = False,
+    validate: bool = True,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Validate and atomically load a complete nftables ruleset.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        ruleset (str | None, optional): Inline ruleset text. Defaults to None.
+        src (str | None, optional): Host-side ruleset path. Defaults to None.
+        flush (bool, optional): Prepend ``flush ruleset``. Defaults to False.
+        validate (bool, optional): Use ``nft -c`` before loading. Defaults to True.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Validation and/or atomic load command, always.
+
+    **Raises:**
+
+    ```python
+    ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/nftables/nftables_ruleset_apply.py``.
+    """
+    if (ruleset is None) == (src is None):
+        raise ValueError("exactly one of ruleset or src is required")
+    if src is not None:
+        _validate_name(src, "src")
+    ctx.changed = True
+    ctx.reason = "will atomically load the requested ruleset"
+    if validate:
+        yield NftablesRulesetCommand(ruleset, src, flush, True)
+    yield NftablesRulesetCommand(ruleset, src, flush, False)
+
+
+__all__ = [
+    "NftablesChainCommand",
+    "NftablesChains",
+    "NftablesElementsCommand",
+    "NftablesRuleCommand",
+    "NftablesRules",
+    "NftablesRuleset",
+    "NftablesRulesetCommand",
+    "NftablesSetCommand",
+    "NftablesSets",
+    "NftablesTableCommand",
+    "chain",
+    "rule",
+    "ruleset",
+    "set",
+    "set_elements",
+    "table",
+]

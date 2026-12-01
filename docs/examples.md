@@ -6,7 +6,7 @@ Runnable showcase scripts living in `examples/` — *usage* demonstrations
 through the public API only, never part of the library. The tree is split in
 three: `examples/modules/<namespace>/` holds one script per fact or operation
 of a library module (currently `apk`, `apt`, `cargo`, `dnf`, `files`, `firewalld`,
-`flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `iptables`, `lxd`, `mysql`, `npm`,
+`flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `iptables`, `nftables`, `lxd`, `mysql`, `npm`,
 `openrc`, `pip`, `postgresql`, `rustup`, `selinux`,
 `server`, `snap`, `sysctl`, `systemd`, `ufw`, `uv` and `zabbix`), plus the cross-module `dnf_put_get`
 health-check scenario under `files/`,
@@ -37,6 +37,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | `examples/modules/gpg/` | [Module examples: gpg](examples/modules/gpg.md) |
 | `examples/modules/hardware/` | [Module examples: hardware](examples/modules/hardware.md) |
 | `examples/modules/iptables/` | [Module examples: iptables](examples/modules/iptables.md) |
+| `examples/modules/nftables/` | [Module examples: nftables](examples/modules/nftables.md) |
 | `examples/modules/lxd/` | [Module examples: lxd](examples/modules/lxd.md) |
 | `examples/modules/mysql/` | [Module examples: mysql](examples/modules/mysql.md) |
 | `examples/modules/npm/` | [Module examples: npm](examples/modules/npm.md) |

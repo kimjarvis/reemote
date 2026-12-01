@@ -91,6 +91,10 @@ facts (with their ``NpmPackageInfo``/``NpmOutdatedInfo`` entry types) beside
 the ``packages`` operation and the ``NpmInstallCommand``/
 ``NpmUpdateCommand``/``NpmRemoveCommand``/``NpmPackageJsonCommand``/
 ``NpmCiCommand`` descriptors it yields,
+``modules/nftables/nftables.py`` holds the ``NftablesRuleset``,
+``NftablesTables``, ``NftablesChains``, ``NftablesSets`` and ``NftablesRules``
+JSON facts beside the ``table``, ``chain``, ``set``, ``set_elements``, ``rule``
+and ``ruleset`` operations and their typed command descriptors,
 ``modules/openrc/openrc.py`` holds the ``OpenrcEnabled``,
 ``OpenrcRunlevels``, ``OpenrcServices``, ``OpenrcStatus`` and
 ``OpenrcVersion`` facts beside the ``service``, ``runlevel`` and
@@ -183,6 +187,7 @@ from . import (
     iptables,
     lxd,
     mysql,
+    nftables,
     npm,
     openrc,
     pip,
@@ -215,6 +220,7 @@ __all__ = [
     "iptables",
     "lxd",
     "mysql",
+    "nftables",
     "npm",
     "openrc",
     "pip",

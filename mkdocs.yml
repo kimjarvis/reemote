@@ -55,6 +55,7 @@ plugins:
             - examples/modules/iptables
             - examples/modules/lxd
             - examples/modules/mysql
+            - examples/modules/nftables
             - examples/modules/npm
             - examples/modules/openrc
             - examples/modules/pip
@@ -151,6 +152,7 @@ nav:
           - Firewalls:
             - firewalld: modules/firewalld.md
             - iptables: modules/iptables.md
+            - nftables: modules/nftables.md
             - ufw: modules/ufw.md
           - System Configuration:
             - crontab: modules/crontab.md
