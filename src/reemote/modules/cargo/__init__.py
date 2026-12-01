@@ -4,7 +4,8 @@
 """The ``cargo`` module namespace.
 
 Re-exports everything from ``cargo.py`` so the facts (``cargo.CargoPackages``
-with its ``cargo.CargoPackageInfo`` entry type, and ``cargo.CargoConfig``)
+with its ``cargo.CargoPackageInfo`` entry type, ``cargo.CargoAvailableVersion``,
+and ``cargo.CargoConfig``)
 and the operations (``cargo.packages`` with its ``cargo.CargoInstallCommand``/
 ``cargo.CargoRemoveCommand`` descriptors, ``cargo.cache_clean`` with its
 ``cargo.CargoCleanCommand``/``cargo.CargoCacheRemoveCommand`` descriptors) are
@@ -13,6 +14,7 @@ reachable through the package name alone.
 
 from . import cargo
 from .cargo import (
+    CargoAvailableVersion,
     CargoCacheRemoveCommand,
     CargoCleanCommand,
     CargoConfig,
@@ -25,6 +27,7 @@ from .cargo import (
 )
 
 __all__ = [
+    "CargoAvailableVersion",
     "CargoCacheRemoveCommand",
     "CargoCleanCommand",
     "CargoConfig",

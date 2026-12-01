@@ -12,8 +12,8 @@ command descriptors they yield,
 ``modules/apt/apt.py`` holds the apt fact classes (``AptKeys``,
 ``AptPackages``, ``AptUpgradable``, ``AptAutoremovable``),
 ``modules/cargo/cargo.py`` holds the ``CargoPackages`` (with its
-``CargoPackageInfo`` entry type) and ``CargoConfig`` facts beside the
-``packages`` operation and the
+``CargoPackageInfo`` entry type), ``CargoAvailableVersion`` and ``CargoConfig``
+facts beside the ``packages`` operation and the
 ``CargoInstallCommand``/``CargoRemoveCommand`` descriptors it yields,
 ``modules/crontab/crontab.py`` holds the ``Crontab`` whole-table fact and
 its structured ``CrontabEntries`` companion beside the ``crontab``
@@ -152,7 +152,7 @@ and
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
 ``from reemote.modules import apk, apt, cargo, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, npm, openrc, pip, postgresql, rustup, selinux, snap, sysctl, systemd, ufw, uv, zabbix, server``
-and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``cargo.CargoPackages`` / ``cargo.packages`` / ``dnf.packages`` /
+and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
 ``iptables.IptablesChains`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``npm.NpmPackages`` / ``openrc.OpenrcStatus`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
 ``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``zabbix.host`` / ``server.wait_service``.

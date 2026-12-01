@@ -46,6 +46,23 @@ awaits `provision_cargo.py` first, so the fact command runs against a real
     options:
       members: []
 
+## Reading the latest published crate version
+
+The registry fact: [`CargoAvailableVersion`][reemote.modules.cargo.cargo.CargoAvailableVersion]
+runs `cargo search <package> --limit 100` and returns the version from the exact
+crate-name row, or `None` when no matching crate is published. Exact-name
+matching matters because cargo search is fuzzy: a similarly named result is not
+the requested crate and must never become an upgrade target. Registry command
+failures raise `CommandError` instead of looking like an absent crate. The
+script gathers `ripgrep`'s available version across every host with `gather_fact`
+and prints each answer as JSON. It awaits `provision_cargo.py` first because the command is
+bare and needs a real cargo binary, then leaves `cargo_home` unset so each host
+queries the registry configured in its own cargo home.
+
+::: cargo_cargo_available_version
+    options:
+      members: []
+
 ## Installing and removing crates
 
 The package operation: `cargo.packages` installs (or with `present=False`
@@ -76,10 +93,19 @@ verbatim, wildcard by `fnmatch` (issue #81) — and each token keeps its pin in
 `xsv@0.13.0`, cargo selecting the version through its package-ID spec.
 No request is elevated: both commands work on the connecting user's cargo
 tree, and `sudo` would install into root's `~/.cargo`, a tree the
-unprivileged fact read never sees. `latest=True` keeps the baseline's
-documented non-idempotence — an installed unpinned request re-issues
-`cargo install <crate>` and reports changed every run — which the pytest suite
-exercises rather than this script. `provision_cargo.py` installs the family's own
+unprivileged fact read never sees. For a shared installation, `root="/usr/local"`
+passes `--root /usr/local` to the fact read and both commands, putting binaries in
+`/usr/local/bin`; the selected root must be writable by the connecting user. This
+example leaves `root` unset so its install/remove cycle stays self-restoring.
+`latest=True` is fact-gated and idempotent for registry installs: an installed
+unpinned request reads [`CargoAvailableVersion`][reemote.modules.cargo.cargo.CargoAvailableVersion]
+and upgrades only when that published version is not already installed. A
+current crate produces no command and no change; literal and wildcard pins are
+never upgrade candidates, and a missing registry answer raises `OperationError`.
+Git installs remain unconditional because their installed source revision is not
+available as a fact. The pytest suite exercises the upgrade and two-pass
+convergence paths rather than this self-restoring install/remove script.
+`provision_cargo.py` installs the family's own
 cargo package with `apt`/`dnf`/`apk.packages` before the deploy runs, so the
 example works even on a host where cargo was never installed. Like the other
 examples the script reads

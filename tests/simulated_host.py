@@ -1215,6 +1215,10 @@ class SimulatedHost(Host):
     # ``remove_cargo_packages`` maintain it through ``execute_command``, and
     # a test may seed it directly too.
     cargo_packages: dict[str, list[str]] = field(default_factory=dict)
+    # Latest published crate versions, backing ``CargoAvailableVersion`` and
+    # resolving bare simulated installs to the version a real cargo would pick.
+    # An absent name reads as None; a test seeds this registry view directly.
+    cargo_available_versions: dict[str, str] = field(default_factory=dict)
     # The cargo configuration (the parsed TOML of the simulated host's
     # ``config.toml``, or legacy ``config``, inside its default CARGO home) --
     # the state store ``CargoConfig`` reads. Defaults to {} -- a simulated
@@ -3255,8 +3259,8 @@ class SimulatedHost(Host):
                 pass  # the simulation models no cache contents to clear
             case GoBuildCommand(output_path=built_path):
                 self.build_go_binary(built_path)
-            case CargoInstallCommand(packages=packages):
-                self.install_cargo_packages(packages)
+            case CargoInstallCommand(packages=packages, git=git):
+                self.install_cargo_packages(packages, use_registry=git is None)
             case CargoRemoveCommand(packages=packages):
                 self.remove_cargo_packages(packages)
             case CargoCleanCommand():
@@ -9214,7 +9218,9 @@ class SimulatedHost(Host):
                 return found
         return version
 
-    def install_cargo_packages(self, packages: tuple[str, ...]) -> None:
+    def install_cargo_packages(
+        self, packages: tuple[str, ...], *, use_registry: bool = True
+    ) -> None:
         """Record a simulated ``cargo install``: mark the crates installed.
 
         ``cargo.packages``' install mutation (the ``latest`` re-install batch
@@ -9227,12 +9233,22 @@ class SimulatedHost(Host):
         (npm's overwrite precedent) -- while a bare name carries no registry
         metadata to resolve a version from, so an absent crate gets the
         ``[""]`` placeholder (pip's/apk's/gem's precedent) and an installed
-        crate keeps its recorded version.
+        crate keeps its recorded version. When the simulated registry has an
+        available version, a non-git bare install records that version instead,
+        which makes the fact-gated ``latest`` upgrade converge across passes. A
+        git install never resolves a registry version, so it follows the same
+        placeholder/keep-recorded rule even when the registry seam is seeded.
         """
         for package in packages:
             name, version = _cargo_split_spec(package)
             if version is None:
-                self.cargo_packages.setdefault(name, [""])
+                available = (
+                    self.cargo_available_versions.get(name) if use_registry else None
+                )
+                if available is not None:
+                    self.cargo_packages[name] = [available]
+                else:
+                    self.cargo_packages.setdefault(name, [""])
             else:
                 self.cargo_packages[name] = [self._resolve_cargo_pin(name, version)]
 

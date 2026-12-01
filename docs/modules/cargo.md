@@ -6,6 +6,7 @@
       members:
         - CargoPackageInfo
         - CargoPackages
+        - CargoAvailableVersion
         - CargoConfig
         - packages
         - cache_clean
@@ -44,6 +45,15 @@ runs the command bare, so a missing cargo exits 127 and surfaces as
 deployer hears about, not a silently empty fact (the npm/gem precedent). A
 host with cargo but nothing installed still reads the natural `[]`.
 
+`CargoAvailableVersion` answers the other half of an upgrade decision: the
+latest version published for one crate in cargo's configured registry. It runs
+`cargo search <package> --limit 100` and accepts only an exact crate-name row,
+because search is fuzzy and a similarly named result must never become the
+upgrade target. No matching row reads as `None`; a registry command failure
+raises `CommandError` instead of being misreported as absence. An explicit
+`cargo_home` scopes the registry lookup with the same `CARGO_HOME=<quoted>` prefix
+as the other cargo facts.
+
 `CargoConfig` answers a different question — the configuration cargo itself
 reads — so an operation can check configured registries, build settings or
 target paths before writing changes. Like the rustup facts it comes from a
@@ -76,7 +86,8 @@ for a wildcard pin like `ripgrep=14.1.*` (issue #81, mirroring the
 `apt.packages` fix for #41, the `dnf.packages` one for #80 and the
 `pip.packages`/`apk.packages` ones for #81), while an
 unpinned one — and one pinned to the special `latest` — is present when the
-crate is installed at any version. Unlike apk, a wildcard pin needs no token
+crate is installed at any version unless `latest=True` asks for the registry
+comparison below. Unlike apk, a wildcard pin needs no token
 translation: it rides through in the quoted `<pkg>@14.1.*` token and cargo
 resolves the glob itself, so fixing the gate alone converges. The pin spelling is reemote's one
 user-facing format, `<pkg>=<version>`, translated for the shell by
@@ -88,15 +99,17 @@ resolves the newest version from the registry, and crates.io has no `latest`
 version to name, so the baseline would emit a literal `react@latest` token
 cargo rejects.
 
-`latest=True` keeps the baseline's documented non-idempotence: with no registry
-to compare against, an installed unpinned request re-issues
-`cargo install <crate>` and reports changed on every run (the legacy latest
-behavior `pip.packages`/`gem.packages` follow, deliberately unlike the
-version-checked `latest` of `apt.packages`). Install and upgrade batches are
-yielded as two separate `CargoInstallCommand`s, installs first, mirroring the
-baseline's two identical `cargo install` commands — cargo has no update verb —
-and a pinned request joins the install batch when missing but is never an
-upgrade candidate.
+`latest=True` is idempotent for registry installs. For each installed,
+unpinned request (including the special `=latest` spelling), the operation reads
+`CargoAvailableVersion` and compares it with every installed version of that
+crate. If the available version is already installed, the request produces no
+command and no change; otherwise it joins a forced `cargo install <crate>`
+upgrade batch. A literal or wildcard version pin is never an upgrade candidate.
+When no published version can be resolved for an installed candidate, the
+operation raises `OperationError` rather than blindly reinstalling or falsely
+reporting the crate current. Install and upgrade batches are yielded as two
+separate `CargoInstallCommand`s, installs first, and git installs remain
+unconditional because there is no installed-source revision fact to compare.
 
 Removal is version-aware, the baseline verbatim and deliberately unlike go's
 name-based one: cargo tracks its global installs, so a bare name removes the
@@ -109,24 +122,30 @@ react test@1.1 ansible`), cargo selecting the version through its package-ID
 spec. Exact duplicate tokens collapse to
 one, in request order, keeping the request sequence deterministic.
 
-Both commands act on the connecting user's cargo tree, so the operation runs
-unprivileged: flagging `sudo=True` would install into root's `~/.cargo`, a tree
-the unprivileged fact read never sees. The `CargoInstallCommand` and
+Both commands act on the connecting user's cargo installation tree, so the default-root request runs unprivileged: flagging `sudo=True` would install into root's `~/.cargo`, a tree the unprivileged fact read never sees. The `CargoInstallCommand` and
 `CargoRemoveCommand` descriptors render every package token `shlex`-quoted,
 byte-identical to the baseline's `QuoteString` output. All three baseline
 options map — `packages`, `present` and `latest` — with the
 single-package-as-string shorthand and the `packages=None` no-op kept; `cargo`
 has no further baseline options to drop.
 
+`root` selects an installation root independently of `cargo_home`, matching
+Ansible's `community.general.cargo` `path` option: `root="/usr/local"` passes
+`--root /usr/local` and installs binaries below `/usr/local/bin`, while cargo's
+registry and configuration remain under `CARGO_HOME`. The same `--root` is
+passed to the `CargoPackages` comparison read and to removal, so the operation
+checks and mutates the same installation tree. The root must be writable by the
+connecting user; a shared root normally needs the request's privilege options.
+
 Beyond the baseline, a design note extends `cargo.packages` toward real CI and
 deployment installs, and these options are the module's first non-pyinfra
 surface. `locked`, `features` (one comma-joined `--features`), `all_features`
 and `no_default_features` ride on every install command of the request — they
 choose *how* the crate is built, so the version comparison is untouched and a
-changed feature selection on an installed crate is what `latest` re-installs.
+changed feature selection alone does not trigger a `latest` re-install.
 `git` installs from a repository (`cargo install --git <url> [crate…]`, whose
-cargo grammar takes *names*, so a pin drops to its bare name) and, like
-`latest`, is deliberately non-idempotent — with no installed-source revision
+cargo grammar takes *names*, so a pin drops to its bare name) and remains
+deliberately non-idempotent — with no installed-source revision
 view to compare, a git request always re-yields, always with `--force`: the
 re-run installs over the binary its previous git install left, which cargo
 refuses unprompted; it means only the install
@@ -138,7 +157,9 @@ refused up front with `ValueError` (the note's pyinfra-idiomatic
 the plan fails rather than the SSH shell. `cargo_home` scopes the whole
 request, forwarding to the `CargoPackages` read *and* both descriptors as one
 `CARGO_HOME=<quoted>` env prefix — the `gem.packages` invariant that the fact
-reads and the commands mutate one tree. The note's `latest` re-install also
+reads and the commands mutate one tree. `root` follows the same invariant via
+cargo's `--root`, selecting the installation tree below `<root>/bin` without
+moving cargo's registry or configuration. The note's `latest` re-install also
 does not exist in pyinfra and adopts cargo's own `--force`: without it cargo
 refuses to overwrite a current
 crate's binary, so a bare re-install could never actually update on a host

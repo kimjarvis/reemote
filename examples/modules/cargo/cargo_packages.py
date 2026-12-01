@@ -72,11 +72,18 @@ version through its own package-ID spec.
 
 No request flags ``sudo``: ``cargo install`` and ``cargo uninstall`` both act
 on the *connecting user's* ``~/.cargo`` tree, and elevating them would install
-into root's tree -- one the unprivileged ``CargoPackages`` read never sees. One
-behavior is demonstrated by the pytest suite rather than here: ``latest=True``
-keeps the baseline's documented non-idempotence, re-issuing
-``cargo install <crate>`` for every installed unpinned request and reporting
-changed on every run, because there is no registry to compare against offline.
+into root's tree -- one the unprivileged ``CargoPackages`` read never sees. For a
+shared installation, ``root="/usr/local"`` passes ``--root /usr/local`` to the
+comparison read and both commands, putting binaries in ``/usr/local/bin``; that
+root must be writable by the connecting user. The cycle below leaves ``root``
+unset so it restores the user's own install tree. ``latest=True`` is
+fact-gated and idempotent for registry installs: an installed unpinned request
+reads ``CargoAvailableVersion`` and upgrades only when the published version is
+not already installed. A current crate yields no command and no change; pinned
+requests are never upgraded, and a missing registry answer raises
+``OperationError``. Git installs remain unconditional because their installed
+source revision is not available as a fact. The pytest suite exercises those
+upgrade and convergence paths rather than this self-restoring script.
 
 No request carries a ``when`` guard: the deploy runs on every host the shared
 ``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu one

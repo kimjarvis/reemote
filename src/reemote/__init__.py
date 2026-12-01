@@ -180,6 +180,7 @@ from .modules.apt.apt import (
     SimulateOperationWillChange,
 )
 from .modules.cargo.cargo import (
+    CargoAvailableVersion,
     CargoCacheRemoveCommand,
     CargoCleanCommand,
     CargoConfig,
@@ -890,6 +891,7 @@ __all__ = [
     "BlockDevice",
     "BlockDevices",
     "Booleans",
+    "CargoAvailableVersion",
     "CargoCacheRemoveCommand",
     "CargoCleanCommand",
     "CargoConfig",

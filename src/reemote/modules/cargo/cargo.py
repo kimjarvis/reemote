@@ -6,7 +6,8 @@
 # Fact side: ``CargoPackages`` reports the crates installed globally via
 # ``cargo install`` as ``CargoPackageInfo`` entries (crate name plus one
 # installed version), parsed from the ``<crate> v<version>`` header rows of
-# the ``cargo install --list`` output, and ``CargoConfig`` reports the parsed
+# the ``cargo install --list`` output, ``CargoAvailableVersion`` reports the
+# latest published version of one crate, and ``CargoConfig`` reports the parsed
 # TOML of one ``CARGO_HOME``'s ``config.toml`` (legacy ``config`` fallback).
 # Like every fact they are phase-unaware: their ``process`` coroutines just
 # gather the raw value.
@@ -16,7 +17,9 @@
 # source and with feature/lockfile selection -- through its
 # ``CargoInstallCommand``/``CargoRemoveCommand`` descriptors, and
 # ``cargo.cache_clean`` empties the cargo caches (``CargoCacheRemoveCommand``)
-# or one project's build directory (``CargoCleanCommand``). Operations are
+# or one project's build directory (``CargoCleanCommand``). Both package
+# commands accept ``root`` to select cargo's install tree independently of the
+# connecting user's home. Operations are
 # async generators that receive an ``OpContext``, await facts, set
 # ``ctx.changed``/``ctx.reason``, and yield command descriptors; they never
 # touch the host directly.
@@ -30,7 +33,7 @@ from fnmatch import fnmatchcase
 from typing import Any, ClassVar, TypedDict
 
 from ...commands import Command
-from ...core import OpContext
+from ...core import OpContext, OperationError
 from ...hosts import Host
 
 # --- Shared helpers ----------------------------------------------------------
@@ -167,6 +170,7 @@ class CargoPackages:
     ```bash
     cargo install --list
     CARGO_HOME='<cargo home>' cargo install --list
+    cargo install --list --root '<root>'
     ```
 
     **Returns:**
@@ -208,14 +212,11 @@ class CargoPackages:
     # the deployer hears about, not a silently empty fact (the npm/gem
     # precedent).
     #
-    # The design-note extension adds one optional argument, ``cargo_home``:
-    # the listing then runs under a ``CARGO_HOME=<quoted> `` env prefix, and
-    # ``cargo.packages`` forwards its own ``cargo_home`` here so the fact
-    # read and the install/uninstall commands operate on one tree -- the
-    # ``gem.packages`` scope invariant (its ``GEM_HOME`` rides through to
-    # ``GemPackages`` the same way). On a ``SimulatedHost`` the single
-    # ``cargo_packages`` store models the host's install tree whatever it is
-    # mounted at, so the argument does not filter it.
+    # The ``root`` extension adds cargo's ``--root`` to the listing: it selects
+    # the installation tree whose binaries live below ``<root>/bin``, just as
+    # ``cargo.packages`` forwards it to both package commands. On a
+    # ``SimulatedHost`` the single ``cargo_packages`` store models the host's
+    # install tree whatever it is mounted at, so neither scope argument filters it.
 
     #: Shell used to gather the value over SSH (pyinfra's command verbatim).
     COMMAND = "cargo install --list"
@@ -232,18 +233,23 @@ class CargoPackages:
     )
 
     @classmethod
-    def command(cls, cargo_home: str | None = None) -> str:
-        """Shell listing the crates installed under one cargo home.
+    def command(cls, cargo_home: str | None = None, root: str | None = None) -> str:
+        """Shell listing the crates installed under one cargo home and root.
 
         Without ``cargo_home`` the host resolves ``$CARGO_HOME`` (default
         ``$HOME/.cargo``) itself and ``COMMAND`` runs bare; with it, the path
         rides as a ``shlex``-quoted ``CARGO_HOME=<quoted> `` env prefix --
         the ``CargoConfig`` resolution and the ``rustup`` facts' ``RUSTUP_HOME``
-        prefix shape, so a relocated install tree is listable too.
+        prefix shape, so a relocated install tree is listable too. ``root``
+        adds cargo's ``--root`` and selects the installation tree below
+        ``<root>/bin`` independently of ``cargo_home``.
         """
+        command = cls.COMMAND
+        if root is not None:
+            command += f" --root {shlex.quote(root)}"
         if cargo_home is None:
-            return cls.COMMAND
-        return f"CARGO_HOME={shlex.quote(cargo_home)} {cls.COMMAND}"
+            return command
+        return f"CARGO_HOME={shlex.quote(cargo_home)} {command}"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[CargoPackageInfo]:
@@ -267,14 +273,15 @@ class CargoPackages:
 
     @classmethod
     async def process(
-        cls, host: Host, cargo_home: str | None = None
+        cls, host: Host, cargo_home: str | None = None, root: str | None = None
     ) -> list[CargoPackageInfo]:
         cargo_packages = getattr(host, "cargo_packages", None)
         if cargo_packages is not None:
             # SimulatedHost seam: the crate name -> installed-version-list
             # store, projected into sorted entries (the ``go_packages``
-            # shape). ``cargo_home`` cannot narrow a store that models the
-            # host's single install tree (the ``GoInstalledSDKs`` rule).
+            # shape). Neither ``cargo_home`` nor ``root`` can narrow a store
+            # that models the host's single install tree (the
+            # ``GoInstalledSDKs`` rule).
             # Freshly built dicts so callers never mutate simulated state.
             return [
                 {"name": name, "version": version}
@@ -282,8 +289,77 @@ class CargoPackages:
                 for version in sorted(set(versions))
             ]
         # Real transport: gather over asyncssh from the host's connection.
-        stdout = await host.run_shell(cls.command(cargo_home))
+        stdout = await host.run_shell(cls.command(cargo_home, root))
         return cls.parse(stdout.splitlines())
+
+
+class CargoAvailableVersion:
+    """The latest published version of one crate, or ``None`` when not found.
+
+    **Commands:**
+
+    ```bash
+    cargo search '<package>' --limit 100
+    CARGO_HOME='<cargo home>' cargo search '<package>' --limit 100
+    ```
+
+    **Returns:**
+
+    ```python
+    str | None
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, CommandError, HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in
+        ``examples/modules/cargo/cargo_cargo_available_version.py``.
+    """
+
+    # A reemote original: cargo has no installed-package command that reports
+    # the registry's latest version. ``cargo search`` queries the configured
+    # registry, and only an exact crate-name row counts -- search is fuzzy, so a
+    # similarly named crate must never become the upgrade target. Empty output,
+    # an unmatched name or unparseable rows read as None. Search is capped at
+    # cargo's maximum 100 results so the exact row is not truncated behind a
+    # leading fuzzy match. Registry failures are checked errors, not "absent".
+
+    #: One search result: ``<crate> = "<version>" # <description>``.
+    PACKAGE_REGEX: ClassVar[re.Pattern[str]] = re.compile(
+        r'^([A-Za-z0-9_-]+)\s+=\s+"([^"\s]+)"'
+    )
+
+    @classmethod
+    def command(cls, package: str, cargo_home: str | None = None) -> str:
+        """Shell searching the configured registry for one exact crate."""
+        command = f"cargo search {shlex.quote(package)} --limit 100"
+        if cargo_home is not None:
+            return f"CARGO_HOME={shlex.quote(cargo_home)} {command}"
+        return command
+
+    @classmethod
+    def parse(cls, output: Iterable[str], package: str) -> str | None:
+        """Return the version from the exact-name row, if the search has one."""
+        for line in output:
+            match = cls.PACKAGE_REGEX.match(line.strip())
+            if match is not None and match.group(1) == package:
+                return match.group(2)
+        return None
+
+    @classmethod
+    async def process(
+        cls, host: Host, package: str, cargo_home: str | None = None
+    ) -> str | None:
+        available_versions = getattr(host, "cargo_available_versions", None)
+        if available_versions is not None:
+            # SimulatedHost seam: one registry answer per crate name.
+            return available_versions.get(package)
+        stdout = await host.run_shell(cls.command(package, cargo_home), check=True)
+        return cls.parse(stdout.splitlines(), package)
 
 
 class CargoConfig:
@@ -398,7 +474,7 @@ class CargoConfig:
 
 @dataclass(frozen=True)
 class CargoInstallCommand(Command):
-    """``cargo install [--git <url> [--branch|--tag|--rev <ref>]] [--force] [--locked] [--features ...] <pkg> ...``.
+    """``cargo install [--root <root>] [--git <url> [--branch|--tag|--rev <ref>]] [--force] [--locked] [--features ...] <pkg> ...``.
 
     The install, the ``latest`` re-install and (with ``git``) the source
     direction of ``cargo.packages`` -- cargo has no separate update verb, so
@@ -410,8 +486,9 @@ class CargoInstallCommand(Command):
     token, git URL and ref selector is ``shlex``-quoted, so a metacharacter
     can never reach the remote shell unescaped. The feature/lockfile flags
     and ``force`` render once each when selected; ``cargo_home`` rides as a
-    ``CARGO_HOME=<quoted> `` env prefix mirroring the fact read, and all
-    fields default to cargo's own behavior when unset.
+    ``CARGO_HOME=<quoted> `` env prefix mirroring the fact read, and ``root``
+    selects the install tree through ``--root``. All fields default to cargo's
+    own behavior when unset.
     """
 
     packages: tuple[str, ...]
@@ -437,6 +514,8 @@ class CargoInstallCommand(Command):
     rev: str | None = None
     #: Explicit cargo home (``CARGO_HOME=<quoted> `` env prefix).
     cargo_home: str | None = None
+    #: Install below this root (``--root``); binaries land in ``<root>/bin``.
+    root: str | None = None
 
     def shell(self) -> str:
         prefix = (
@@ -454,6 +533,8 @@ class CargoInstallCommand(Command):
             ):
                 if value is not None:
                     parts += [f"--{flag}", shlex.quote(value)]
+        if self.root is not None:
+            parts += ["--root", shlex.quote(self.root)]
         if self.force:
             parts.append("--force")
         if self.locked:
@@ -470,7 +551,7 @@ class CargoInstallCommand(Command):
 
 @dataclass(frozen=True)
 class CargoRemoveCommand(Command):
-    """``cargo uninstall <pkg>[@<version>] ...``.
+    """``cargo uninstall [--root <root>] <pkg>[@<version>] ...``.
 
     The ``present=False`` direction of ``cargo.packages`` (pyinfra's
     ``uninstall_command``). Unlike go -- where the binary *is* the
@@ -480,12 +561,15 @@ class CargoRemoveCommand(Command):
     spec selects exactly that installed version, pyinfra's fixture shape.
     Every token is ``shlex``-quoted, and ``cargo_home`` rides as the same
     ``CARGO_HOME=<quoted> `` env prefix the install and the fact read use,
-    so a relocated tree is uninstalled from the tree it was listed in.
+    so a relocated tree is uninstalled from the tree it was listed in;
+    ``root`` keeps removal in the same installation root as the install.
     """
 
     packages: tuple[str, ...]
     #: Explicit cargo home (``CARGO_HOME=<quoted> `` env prefix).
     cargo_home: str | None = None
+    #: Uninstall from this install root (``--root``).
+    root: str | None = None
 
     def shell(self) -> str:
         prefix = (
@@ -494,6 +578,8 @@ class CargoRemoveCommand(Command):
             else ""
         )
         parts = ["cargo", "uninstall"]
+        if self.root is not None:
+            parts += ["--root", shlex.quote(self.root)]
         parts.extend(shlex.quote(package) for package in self.packages)
         return prefix + " ".join(parts)
 
@@ -512,6 +598,7 @@ async def packages(
     tag: str | None = None,
     rev: str | None = None,
     cargo_home: str | None = None,
+    root: str | None = None,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Install or remove crates installed via ``cargo install``.
@@ -530,11 +617,10 @@ async def packages(
         present (bool, optional): Whether the packages should be installed.
             Defaults to True.
         latest (bool, optional): Whether to re-install installed packages
-            without a pinned version, forcing the overwrite cargo otherwise
-            refuses (``--force``). Not idempotent: without a registry
-            comparison, an installed unversioned crate re-runs
-            ``cargo install`` and reports changed on every run. Defaults to
-            False.
+            whose latest published version differs from the installed version.
+            Pinned packages are never upgraded. Idempotent for registry
+            installs: up-to-date packages produce no command and no change.
+            Git installs remain unconditional. Defaults to False.
         locked (bool, optional): Pass ``--locked`` so cargo asserts the
             packaged ``Cargo.lock`` is current -- CI reproducibility.
             Defaults to False.
@@ -563,6 +649,11 @@ async def packages(
             comparison read and every command run under a
             ``CARGO_HOME=<quoted> `` env prefix, so fact and commands reach
             one tree. Defaults to None (the host's own resolution).
+        root (str | None, optional): Installation root passed as cargo's
+            ``--root`` to the comparison read and both install and uninstall
+            commands. Binaries are installed below ``<root>/bin``, so
+            ``/usr/local`` selects ``/usr/local/bin``. Independent of
+            ``cargo_home``. Defaults to None (cargo's default root).
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -571,7 +662,7 @@ async def packages(
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    CommandNotFoundError, HostConnectionError, OperationError, ValueError
     ```
 
     Examples:
@@ -599,9 +690,8 @@ async def packages(
             present=False,
         )
 
-        # Re-install installed, unpinned crates with the newest version
-        # (this direction is not idempotent)
-        # -> cargo install --force ripgrep
+        # Upgrade only crates whose latest published version is not installed
+        # -> cargo install --force ripgrep   (only when outdated)
         yield op(
             cargo.packages,
             name="Update ripgrep",
@@ -643,14 +733,13 @@ async def packages(
     # comparison and the bare-name token (crates.io has no ``latest``
     # version to name).
     #
-    # ``latest`` keeps pyinfra's documented non-idempotence (like go, cargo
-    # has no pending-upgrade view to gate on): every installed, unversioned
-    # request re-yields ``cargo install`` and reports changed. The design
-    # note adds cargo's ``--force`` to that re-install -- a deviation from
-    # pyinfra's literal command string and a fix: without it cargo refuses
-    # to overwrite its own binary, so the baseline's upgrade batch could
-    # never actually re-install on a host where the crate is current. The
-    # install batch and the upgrade batch are pyinfra's two separate commands
+    # ``latest`` is idempotent for registry installs: every installed,
+    # unversioned candidate is compared with ``CargoAvailableVersion`` and only
+    # a differing version joins the forced upgrade batch. A pinned request is
+    # never an upgrade candidate. Missing registry answers raise ``OperationError``
+    # rather than blindly reinstalling or claiming the package is current.
+    #
+    # The install batch and the upgrade batch are pyinfra's two separate commands
     # of the same form -- it passes ``upgrade_command`` as the very same
     # ``cargo install`` string as ``install_command`` -- emitted as two
     # ``CargoInstallCommand``s, install first.
@@ -659,9 +748,9 @@ async def packages(
     # surface (pyinfra's cargo has none of them). ``locked``, ``features``,
     # ``all_features`` and ``no_default_features`` ride on every install
     # command of the request -- they choose *how* the crate is built, so the
-    # comparison stays version-only and a changed feature selection on an
-    # installed crate is what ``latest`` re-installs. ``git`` makes the
-    # install non-idempotent like ``latest``: with no installed-source
+    # comparison stays version-only; changing a feature selection alone does not
+    # trigger a ``latest`` re-install. ``git`` makes the install
+    # non-idempotent: with no installed-source
     # revision view to compare, a git request always re-yields (cargo's
     # ``--git <url> [crate...]`` grammar takes *names*, so pins drop to bare
     # names there) and always carries ``--force``, because re-running against
@@ -679,7 +768,10 @@ async def packages(
     # than the SSH shell. ``cargo_home`` scopes the whole request: it
     # forwards to the ``CargoPackages`` read *and* both descriptors as one
     # ``CARGO_HOME=<quoted> `` env prefix, the ``gem.packages`` invariant
-    # that the fact reads and the commands mutate one tree.
+    # that the fact reads and the commands mutate one tree. ``root`` follows
+    # the same rule through cargo's ``--root`` on the fact read and both
+    # descriptors, selecting the install tree below ``<root>/bin`` without
+    # changing where cargo keeps its registry and configuration.
     #
     # Removal is version-aware, exactly pyinfra's and like apt/gem (deliberately
     # *not* go's name-based removal): a bare name is removed when the crate has
@@ -737,11 +829,13 @@ async def packages(
         "all_features": all_features,
         "no_default_features": no_default_features,
         "cargo_home": cargo_home,
+        "root": root,
     }
 
     if present and git is not None:
-        # Non-registry source: always (re-)install, the same documented
-        # non-idempotence as ``latest`` (see the parity note). Git installs
+        # Non-registry source: always (re-)install. There is no installed-source
+        # revision fact to compare, so this path remains deliberately
+        # non-idempotent. Git installs
         # name packages inside the cloned repository, so any pin drops to
         # its bare name; no names means cargo's repository-default package.
         # Duplicate names collapse to one, in request order -- the request
@@ -777,7 +871,7 @@ async def packages(
         # The comparison read and the commands below mutate one tree: the
         # request's ``cargo_home`` forwards to the fact (the ``gem.packages``
         # scope invariant above).
-        installed = await ctx.facts.get(CargoPackages, cargo_home=cargo_home)
+        installed = await ctx.facts.get(CargoPackages, cargo_home=cargo_home, root=root)
         # The fact reports one entry per installed crate/version pair; group
         # the versions by name so the lookups below read as the version-list
         # comparison ``ensure_packages`` does.
@@ -802,18 +896,28 @@ async def packages(
 
         if present:
             to_install = tuple(pkg for pkg in requested if not is_installed(pkg))
-            # ``latest``: installed, unversioned requests are re-install
-            # candidates; a pinned request never is.
-            to_upgrade = (
-                tuple(
+            # ``latest``: installed, unversioned requests are upgrade candidates,
+            # but only those whose latest published version is absent from the
+            # installed version list actually upgrade. A pinned request never does.
+            to_upgrade: list[str] = []
+            if latest:
+                candidates = tuple(
                     pkg
                     for pkg in requested
                     if _split_version(pkg)[1] in (None, "latest")
                     and is_installed(pkg)
                 )
-                if latest
-                else ()
-            )
+                for package in candidates:
+                    name = _split_version(package)[0]
+                    available = await ctx.facts.get(
+                        CargoAvailableVersion, name, cargo_home=cargo_home
+                    )
+                    if available is None:
+                        raise OperationError(
+                            f"cargo: no published version found for package {name!r}"
+                        )
+                    if available not in versions_by_name[name]:
+                        to_upgrade.append(package)
             if to_install:
                 ctx.changed = True
                 reasons.append(f"{len(to_install)} package(s) to install")
@@ -836,9 +940,9 @@ async def packages(
                 reasons.append(f"{len(to_upgrade)} package(s) to upgrade")
                 yield CargoInstallCommand(
                     packages=tuple(_cargo_package_spec(pkg) for pkg in to_upgrade),
-                    # ``--force``: the crate is installed and current, which
-                    # is exactly what cargo refuses to overwrite unprompted
-                    # (see the parity note above).
+                    # ``--force``: the crate is installed, which is exactly what
+                    # cargo refuses to overwrite unprompted (see the parity note
+                    # above).
                     force=True,
                     **install_kwargs,
                 )
@@ -856,7 +960,7 @@ async def packages(
                 ctx.changed = True
                 reasons.append(f"{len(to_remove)} package(s) to remove")
                 yield CargoRemoveCommand(
-                    packages=tuple(to_remove), cargo_home=cargo_home
+                    packages=tuple(to_remove), cargo_home=cargo_home, root=root
                 )
             else:
                 reasons.append("no packages to remove")
@@ -1017,6 +1121,7 @@ async def cache_clean(
 
 
 __all__ = [
+    "CargoAvailableVersion",
     "CargoCacheRemoveCommand",
     "CargoCleanCommand",
     "CargoConfig",
