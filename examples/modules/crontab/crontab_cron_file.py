@@ -13,6 +13,13 @@ Writes use the spool-and-install pattern: an unprivileged scp stages the
 complete file in ``/tmp`` and an elevated install copies it into place with
 mode ``0644``. Unrelated entries, comments, and environment lines are kept.
 
+The elevation is family-aware, with no ``when`` guard: a stock Alpine image
+ships no ``sudo`` at all -- only a passwordless ``doas`` -- so a hard-coded
+``sudo=True`` would die on the first elevated read there. Each request
+instead spreads ``privilege_kwargs(host.family)`` from the table below, the
+spelling ``files_download.py`` establishes, and the fact reads and the
+install inside the operation ride the request's own escalation.
+
 The inventory is read from ``inventory.json`` in the current working directory.
 
 Run it with::
@@ -41,9 +48,26 @@ from reemote import (
     validate_inventory,
 )
 
+# The escalation tool per OS family: the read-back and the install need root,
+# but a stock Alpine image ships no sudo at all, only a passwordless doas, so
+# the sudo-only spelling that works on Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Ensure the same root backup entry twice to demonstrate convergence."""
+    become = privilege_kwargs(host.family)
     yield op(
         crontab.cron_file,
         name="Nightly system backup",
@@ -52,7 +76,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user="root",
         minute=0,
         hour=2,
-        sudo=True,
+        **become,
     )
     yield op(
         crontab.cron_file,
@@ -62,7 +86,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user="root",
         minute=0,
         hour=2,
-        sudo=True,
+        **become,
     )
 
 

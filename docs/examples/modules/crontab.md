@@ -22,6 +22,12 @@ root-owned `/etc` write and no confined-sudo host-policy prerequisite: the
 spool lands in world-writable `/tmp` and the install runs `crontab <spool>` as
 that user.
 
+The four `/etc/cron.d` scripts below read and write root-owned files, so each
+escalates with the inventory family's own tool — `sudo` on Ubuntu and RedHat,
+`doas` on Alpine, which ships no `sudo` binary — selected per family from a
+`BECOME_METHODS` table rather than a `when` guard, the spelling
+`files_download.py` establishes.
+
 ## Reading the parsed crontab
 
 The crontab fact-gathering example: `crontab_crontab_entries.py` reads each
