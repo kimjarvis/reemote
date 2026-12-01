@@ -8,7 +8,8 @@ warning and the error-reporting contract every script follows.
 The read-only fact-gathering examples (`apk_apk_packages.py` reading
 `ApkInstalledPackages`, `apk_apk_explicit_packages.py` reading
 `ApkExplicitPackages`, `apk_apk_autoremovable.py` reading
-`ApkAutoremovablePackages`, `apk_apk_repositories.py` reading `ApkRepositories`
+`ApkAutoremovablePackages`, `apk_apk_upgradable.py` reading `ApkUpgradable`,
+`apk_apk_repositories.py` reading `ApkRepositories`
 and `apk_apk_package.py` reading `ApkPackage` for one package, all over
 `gather_fact`) are not rendered here — they read a single fact, and the facts
 themselves are documented on the [`apk` module page](../../modules/apk.md).
@@ -34,7 +35,9 @@ wildcard pin is still a pin, so it stays out of that set). apk never prompts, so
 commands carry no `-y` flag, unlike the apt and dnf package examples. Where
 the baseline's `apk.packages` also takes
 `update`/`upgrade` options that prefix a whole-system `apk update` /
-`apk upgrade`, reemote deliberately drops both. Two apk-native install
+`apk upgrade`, reemote drops both from this operation: use the standalone
+[`apk.update`](../../modules/apk.md) and [`apk.upgrade`](../../modules/apk.md)
+operations below instead. Two apk-native install
 modifiers ride on the add/upgrade verbs: `no_cache` adds `--no-cache` (bypass
 the package cache entirely) and `no_scripts` adds `--no-scripts` (skip
 post-install triggers and scriptlets); both flow into the `latest` upgrade
@@ -70,6 +73,49 @@ necessity: `gather_fact` takes no
 fan-out.
 
 ::: apk_packages
+    options:
+      members: []
+
+## Refreshing repository indexes
+
+The refresh operation: `apk.update` runs `apk update` to download repository
+indexes, optionally with `--no-cache` to bypass `/var/cache/apk` entirely. It is
+stateless like the default mode of `apt.update`: every invocation reports a
+change and yields the command, so a repeated request is *not* a no-op. Sequence
+it before `apk.packages` or `apk.upgrade` when an install needs newly published
+repository metadata; it is not an implicit prefix of either operation.
+
+The script yields the refresh twice with `no_cache=True`, demonstrating that
+stateless behavior rather than convergence. Both requests carry `doas=True`
+and `when=is_alpine`, so only the inventory's Alpine host refreshes its
+root-owned package cache.
+
+::: apk_update
+    options:
+      members: []
+
+## Upgrading the whole system
+
+The upgrade operation: `apk.upgrade` upgrades every installed package, but
+first reads the public
+[`ApkUpgradable`][reemote.modules.apk.apk.ApkUpgradable] fact, which runs a
+read-only `apk upgrade --simulate` using the same `available`, `no_cache` and
+`no_scripts` flags as the real command. Action rows in the simulation mean the
+real upgrade is needed; a successful `OK:` footer with no action rows makes the
+request a no-op. If the simulation has no `OK:` footer, the fact returns `None`
+and the operation runs the real command anyway so apk's genuine error is
+reported.
+
+`available=True` matches `community.general.apk`: apk may replace, downgrade or
+remove packages whose installed versions are no longer available. Without it,
+the default upgrade keeps apk's normal version-selection rules. The script
+yields the same request twice: in the prepare phase both plan as changes, while
+the apply phase upgrades on the first and reports the second as a no-op once
+the fresh per-step simulation sees a converged system. The requests carry
+`doas=True` and `when=is_alpine`; only the real upgrade is elevated, not the
+read-only simulation.
+
+::: apk_upgrade
     options:
       members: []
 

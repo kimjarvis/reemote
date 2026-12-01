@@ -10,14 +10,18 @@
         - ApkInstalledPackages
         - ApkPackage
         - ApkPackageInfo
+        - ApkPackageUpgrade
         - ApkPackageVersion
         - ApkRepositories
         - ApkRepositoriesFile
         - ApkRepository
+        - ApkUpgradable
         - autoremove
         - hold
         - packages
         - repository
+        - update
+        - upgrade
         - virtual
 
 
@@ -28,7 +32,9 @@
 single source. The facts are `ApkAutoremovablePackages`, the orphaned packages an
 `apk add --purge` would remove — each one an `ApkPackageVersion` dict
 naming it and its version-and-release — parsed from the `(N/M) Purging
-<name>-<version>` rows of its `--simulate` sibling, `ApkInstalledPackages`,
+<name>-<version>` rows of its `--simulate` sibling, `ApkUpgradable`, the
+complete package-action plan from `apk upgrade --simulate` as
+`ApkPackageUpgrade` entries, `ApkInstalledPackages`,
 the installed Alpine Linux (apk) packages as `ApkPackageVersion` entries of
 a name and one installed version each, parsed from the
 `name-version arch {origin} (license) [installed]` rows of
@@ -63,10 +69,13 @@ and the `apk.repository` operation, a reemote original modeled on
 `apt.repo` that ensures one repository line in `/etc/apk/repositories`
 with entry-aware idempotence against `ApkRepositories`, rewriting the file
 through the spool-and-install pair (`ApkRepositoriesFile` for its current
-text) rather than patching it in place. The baseline's `apk`
-namespace ships only `upgrade`, `update` and `packages` — it has no
-repository or key operation at all — and its remaining `apk.upgrade` is
-not migrated.
+text) rather than patching it in place. The `apk.update` operation refreshes
+repository indexes and always runs; `apk.upgrade` upgrades the whole system,
+first simulating the same command to no-op when no package changes are
+proposed. Both are first-class operations matching the baseline's whole-system
+`apk.update` and `apk.upgrade`; the baseline has no repository or key operation.
+The remaining namespace additions — `apk.repository`, `apk.virtual`, `apk.hold`
+and `apk.autoremove` — are reemote originals.
 
 ## Facts
 
@@ -136,6 +145,24 @@ dependency is invisible in it too: `ApkExplicitPackages` reports the world
 names. Neither a row's `{origin}` nor its `apk list` presence says anything
 about a single package's dependencies, size or description either:
 `ApkPackage` queries one package's detail directly.
+
+`ApkUpgradable` runs `apk upgrade [--available] [--no-cache] [--no-scripts]
+--simulate` and reports every action in the solver's plan as an
+`ApkPackageUpgrade` entry. Each entry carries the package `name`, the planned
+`action` (`upgrade`, `downgrade`, `install`, `remove`, `purge`, `replace`,
+`reinstall` or `update_pinning`), and the `installed` and `candidate` versions where
+apk prints them. A same-version replacement or reinstall therefore carries the
+version in both fields; an `update_pinning` row changes only the repository tag,
+so its one printed version is likewise both fields. A new install has no
+`installed` version, and a removal has no `candidate`. The parser accepts padded
+`(N/M)` counters, ignores warning and progress noise, de-duplicates by name and
+action (the last row wins), and sorts the result by name and action. A complete
+simulation ending in `OK:` with no action rows returns `[]`, meaning the host is
+converged. If the footer is absent, or a counter-prefixed action row is not
+recognized, the fact returns `None` because the output cannot be trusted as a
+complete plan; `apk.upgrade` then runs the real command rather than risking a
+false no-op. The fact is read-only, needs no root, and is the same public fact
+`apk.upgrade` uses to decide whether to yield the real command.
 
 `ApkExplicitPackages` takes no arguments and cats `/etc/apk/world` — apk's
 *world*, the list of constraints the package selection must fulfil —
@@ -361,11 +388,30 @@ the request `sudo=True`, `doas=True` or `su=True`. Stock Alpine ships no
 `sudo`, so on an apk host `doas` is usually the escalator to reach for:
 reemote runs it passwordless as `doas -n`, which needs a `permit nopass`
 rule for the login user in `/etc/doas.conf` and raises `PrivilegeError`
-without one. Two the baseline options are deliberately
-dropped: `update` and `upgrade`, which prefix the operation with a
-whole-system `apk update` / `apk upgrade` — reemote keeps the whole-system
-refresh/upgrade out of the package operation, so both keywords are absorbed
-by `**kwargs` with no effect.
+without one. Two of the baseline options are deliberately
+dropped from this operation: `update` and `upgrade`, which prefix the
+package operation with a whole-system `apk update` / `apk upgrade` — use the
+standalone [`apk.update`][reemote.modules.apk.apk.update] and
+[`apk.upgrade`][reemote.modules.apk.apk.upgrade] operations instead. Both
+keywords remain absorbed by `**kwargs` with no effect inside `apk.packages`.
+
+`apk.update` refreshes the repository indexes with `apk update`. It is
+stateless like the default mode of `apt.update`: every run reports a change and
+yields an `ApkUpdateCommand`, optionally carrying `--no-cache`. Sequence it
+before `apk.packages` or `apk.upgrade` when newly published repository metadata
+is required. It writes the root-owned apk cache, so flag the request `doas=True`.
+
+`apk.upgrade` upgrades every installed package. Before planning the mutation it
+reads the public `ApkUpgradable` fact, which runs the matching `apk upgrade
+[--available] [--no-cache] [--no-scripts] --simulate`; action rows propose a
+change, while a successful simulation with no action rows is a no-op. A
+simulation without apk's `OK:` footer returns `None` and runs the real command
+anyway, so its genuine failure is reported rather than hidden. `available=True`
+permits apk to replace, downgrade, or remove packages whose installed versions
+are no longer available, matching
+`community.general.apk`. The real upgrade writes the root-owned apk database,
+so flag the request `doas=True`. Use `apk.update` separately when the indexes
+need refreshing first.
 
 `apk.virtual` manages an apk *virtual package* group — a reemote original:
 the baseline's `apk` namespace ships only `upgrade`, `update` and `packages`, with
@@ -456,8 +502,8 @@ drops a tagged line carrying it; gate removals on the exact line when both
 variants are configured, and note the same match gates the append — which is
 why the comment case above writes nothing. There is no `filename` option — apk
 reads exactly one repositories file, with no `sources.list.d` drop-in directory
-— and refreshing the package index after a change is out of scope: sequence an
-`apk update` (e.g. `server.shell`) after the operation when needed. Like
+— and refreshing the package index after a change is out of scope: sequence the
+[`apk.update`][reemote.modules.apk.apk.update] operation after it when needed. Like
 `apt.repo`, the write replaced the baseline's in-place `echo >>`/`sed -i` idiom, so
 its timestamped sed backup is gone too (the timestamp would differ between the
 prepare and apply phases, breaking the determinism guard) and the file's other
@@ -479,7 +525,8 @@ before any host is materialized — and guard the gather with an `is_alpine`
 since `gather_fact` takes no `when` parameter of its own. They gather
 `ApkInstalledPackages` (`apk_apk_packages.py`), `ApkExplicitPackages`
 (`apk_apk_explicit_packages.py`), `ApkAutoremovablePackages`
-(`apk_apk_autoremovable.py`), `ApkRepositories`
+(`apk_apk_autoremovable.py`), `ApkUpgradable`
+(`apk_apk_upgradable.py`), `ApkRepositories`
 (`apk_apk_repositories.py`) or `ApkPackage` for one package
 (`apk_apk_package.py`) on the Alpine hosts only with
 [`gather_fact`][reemote.drivers.gather_fact], printing each result as
@@ -495,7 +542,12 @@ guaranteed no-op once the first cleanup left nothing purgable. The
 `apk_repository.py` script demonstrates `apk.repository`: it ensures the
 community repository line — unprivileged spool transfer plus elevated install
 in one request — yielding the same request twice so the second is a guaranteed
-no-op once the first install landed. All are
+no-op once the first install landed. The `apk_update.py` script demonstrates
+the stateless `apk.update` operation: it refreshes repository indexes on every
+run, optionally with `--no-cache`.
+The `apk_upgrade.py` script demonstrates `apk.upgrade`: it yields the same
+simulation-gated upgrade twice, so the second is a no-op in the apply phase once
+the first upgrade converged. All scripts are
 rendered on the [apk examples page](../examples/modules/apk.md).
 
 --->

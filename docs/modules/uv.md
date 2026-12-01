@@ -12,6 +12,8 @@
         - Tools
         - PythonInfo
         - Pythons
+        - AvailablePythonInfo
+        - AvailablePythons
         - packages
         - pythons
         - tools
@@ -104,6 +106,16 @@ by uv's `key`, that key repeats for one interpreter discovered at several paths,
 so a keyed dict silently overwrites; reemote returns `PythonInfo` entries unique
 on `(key, path)` and sorted by that pair.
 
+`AvailablePythons` is the companion downloadable catalogue: `uv python list
+--only-downloads --output-format=json`, scoped to uv's default platform and
+architecture. The filter excludes installed-only interpreters, which have no
+downloadable artifact. Each `AvailablePythonInfo` carries `key`,
+`implementation` and `version`, but no path or managed flag -- an available
+release need not be
+installed anywhere. Entries are unique by key and sorted by key. The fact is
+additive: `Pythons` still answers only what is installed, with its existing
+`PythonInfo` shape.
+
 The six operations are the ports of pyinfra's `uv` operations, each reading
 the fact above it for idempotence and yielding `uv ...` shells through the
 module's frozen command descriptors (rendered byte-exact to pyinfra's own
@@ -121,8 +133,8 @@ mirroring the `apt.packages` fix for #41, the `dnf.packages` one for #80 and
 installed at any version. Like pip and unlike apk, uv needs no translation:
 `==1.16.*` is PEP 440's own prefix spelling, so the token rides through to the
 command shell-quoted and uv resolves the candidate itself. Other PEP 508
-specifiers (`>=`, `~=`) are not interpreted — reemote carries no
-`packaging` dependency — so they degrade to that name-only presence. Unlike
+specifiers (`>=`, `~=`) are not interpreted -- their version is left to uv --
+so they degrade to that name-only presence. Unlike
 `pip.packages` (which normalizes PEP 503), a request and a fact entry meet at
 the *lowercased* name alone: uv already prints each distribution's canonical
 name, so `-`/`_`/`.` folding would be wrong. `latest=True` upgrades every
@@ -171,6 +183,19 @@ and the operation converges (uv resolves the same partial request). pyinfra's
 fact dropped that flag (it hides every system interpreter), so here `managed`
 is purely the idempotence filter — `True` counts only the `managed` entries,
 `False` counts every interpreter present.
+
+`latest=True` adds the `community.general.uv_python` `state: latest` direction:
+resolve every requested version against `AvailablePythons`, then install the
+newest matching CPython by its exact patch version. Requests retain the same
+dotted-component matching as the normal direction; version comparison uses PEP
+440 ordering, so `3.13.10` follows `3.13.9` and a final release follows its
+prereleases. Malformed catalogue versions are ignored and an unavailable request
+raises `ValueError` before any command in the batch is yielded. The operation uses
+`uv python install <resolved-patch>`, not `uv python upgrade`, and reports no change
+only when that exact target is already installed as CPython and satisfies the
+`managed` filter. Thus an older
+installed patch is upgraded, while a system interpreter satisfies latest only
+with `managed=False`. Removal ignores `latest`.
 
 `uv.tools` installs, upgrades or removes isolated CLI tools and reads `Tools`,
 one descriptor per tool. Presence is dict membership for a bare name, not a

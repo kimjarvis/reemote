@@ -8,6 +8,7 @@ warning and the error-reporting contract every script follows.
 The read-only fact-gathering examples (`systemd_systemd_status.py` reading
 `SystemdStatus`, `systemd_systemd_enabled.py` reading `SystemdEnabled`,
 `systemd_systemd_unit_properties.py` reading `SystemdUnitProperties`,
+`systemd_systemd_unit_status.py` reading `SystemdUnitStatus`,
 `systemd_systemd_failed_units.py` reading `SystemdFailedUnits`,
 `systemd_systemd_timers.py` reading `SystemdTimers`,
 `systemd_systemd_unit_files.py` reading `SystemdUnitFiles`,
@@ -138,7 +139,14 @@ writes only when the content differs (idempotent through the in-namespace
 content fact), then chains `daemon-reload`; `restart=True` would also restart
 the unit. The write follows the `dnf.repo` spool pattern — an unprivileged scp
 transfer to `/tmp` then an elevated install — and the file-name parameter is
-`filename`, not the reserved `op` meta-parameter `name`. System-scope only.
+`filename`, not the reserved `op` meta-parameter `name`. The default path is
+`/etc/systemd/system/<unit>.d/`; `global_scope=True` selects
+`/etc/systemd/user/<unit>.d/` and performs only the file transfer/install or
+removal. Global drop-ins cannot chain `daemon-reload` or `restart`, because
+`systemctl --global` is a unit-file scope rather than a manager scope; the new
+configuration is picked up by a later user-manager reload or login. For system
+scope, `no_block` and `force` are forwarded to the chained daemon-reload and
+restart commands.
 
 ::: systemd_dropin
     options:

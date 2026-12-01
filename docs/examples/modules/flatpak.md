@@ -31,12 +31,15 @@ removes) flatpak applications by their reverse-domain IDs, reading the
 once for name-membership idempotence — flatpak application IDs carry no
 version to compare, so a listed ID is present — and re-running is a no-op.
 An optional `remote` names the source to install from (e.g. `flathub`),
-applied to the install direction only, as in the baseline. The script installs
+applied to the install direction only, as in the baseline. The default
+`method="system"` renders an explicit `--system` scope on the facts and commands;
+`method="user"` renders `--user` and manages the invoking login user's
+applications instead. The script installs
 one application from `flathub`, then removes it again — a self-restoring
 cycle that leaves the three shared demo hosts' flatpak state as it found it —
 yielding each request twice so the second of each pair is a guaranteed
 no-op in the apply phase through the fresh per-step fact cache. Installing
-and removing both write system state, so the requests are
+and removing system applications write root-owned state, so the requests are
 flagged `sudo=True`. Like the other flatpak examples the script reads the
 shared project-root `inventory.json` (validated up front with
 `validate_inventory`) and every request carries `when=is_ubuntu_or_redhat`,

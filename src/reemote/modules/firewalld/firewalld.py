@@ -12,9 +12,10 @@
 # Fact side: ``FirewalldStatus`` (running flag and daemon version),
 # ``FirewalldDefaultZone`` (the zone unbound connections land in),
 # ``FirewalldZones`` (every zone's complete configuration -- target,
-# interfaces, sources, services, ports, protocols, masquerade,
-# forward-ports, source-ports, icmp-blocks, icmp-block-inversion and
-# rich rules -- with a ``permanent`` argument selecting the runtime or
+# interfaces, sources, services, ports, protocols, masquerade, intra-zone
+# forwarding, forward-ports, source-ports, icmp-blocks,
+# icmp-block-inversion and rich rules -- with a ``permanent`` argument
+# selecting the runtime or
 # the on-disk configuration), ``FirewalldServices`` (the permanent
 # service definitions and their port/protocol bundles),
 # ``FirewalldIpSets`` (the ipset containers, their options and entries,
@@ -2296,10 +2297,9 @@ async def icmp_block(
     # the FirewalldZones fact's icmp_blocks list, dual-apply per scope.
     # The parameter is ``icmp_type`` because ``type`` would shadow the
     # builtin and ``name`` is op()'s reserved plan-label
-    # meta-parameter. Inversion (block everything *except* the listed
-    # types) is zone-level state the fact exposes but no operation
-    # manages -- a rare switch left to the Shell action. The commands
-    # need root: flag the request ``sudo=True``.
+    # meta-parameter. ``icmp_block_inversion`` separately manages whether
+    # the list is a block list or an allow list. The commands need root:
+    # flag the request ``sudo=True``.
     reasons: list[str] = []
     async for cmd in _manage_zone_member(
         ctx, zone, "icmp-block", icmp_type, present, permanent, "icmp-block", reasons
@@ -2307,6 +2307,121 @@ async def icmp_block(
         ctx.changed = True
         yield cmd
     ctx.reason = "; ".join(reasons)
+
+
+# --- firewalld.icmp_block_inversion ---------------------------------------------
+
+
+@dataclass(frozen=True)
+class FirewalldIcmpBlockInversionCommand(Command):
+    """``--add-icmp-block-inversion``/``--remove-icmp-block-inversion``.
+
+    The descriptor ``firewalld.icmp_block_inversion`` yields, once per
+    configuration scope that differs. The zone name is ``shlex``-quoted.
+    """
+
+    zone: str
+    enabled: bool = True
+    permanent: bool = True
+
+    def shell(self) -> str:
+        action = (
+            "--add-icmp-block-inversion"
+            if self.enabled
+            else "--remove-icmp-block-inversion"
+        )
+        return (
+            f"firewall-cmd {_permanent_flag(self.permanent)}"
+            f"--zone={shlex.quote(self.zone)} {action}"
+        )
+
+
+async def icmp_block_inversion(
+    ctx: OpContext,
+    zone: str,
+    enabled: bool = True,
+    permanent: bool = True,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Enable or disable inversion of a zone's ICMP block list.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        zone (str): The zone whose ICMP filtering to manage.
+        enabled (bool, optional): When True, the ICMP block list becomes
+            an allow list: every type is blocked except those listed.
+            False restores the normal block-list interpretation.
+            Defaults to True.
+        permanent (bool, optional): Whether the change also applies to
+            the permanent configuration (False is runtime-only).
+            Defaults to True.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated ICMP-block-inversion commands.
+
+    **Raises:**
+
+    ```python
+    HostConnectionError
+    ```
+
+    Examples:
+        ```python
+        from reemote import op, firewalld
+
+        # Block every ICMP type except the zone's listed icmp_blocks entries
+        yield op(
+            firewalld.icmp_block_inversion,
+            name="Allow only selected ICMP types in drop",
+            zone="drop",
+            enabled=True,
+            sudo=True,
+        )
+
+        # Restore the normal interpretation (block only the listed types)
+        yield op(
+            firewalld.icmp_block_inversion,
+            name="Restore normal ICMP blocking",
+            zone="drop",
+            enabled=False,
+            sudo=True,
+        )
+        ```
+
+        Examples can be found in
+        ``examples/modules/firewalld/firewalld_icmp_block_inversion.py``.
+    """
+
+    # Idempotent on FirewalldZones.icmp_block_inversion per scope, with the
+    # same permanent-first dual-apply contract as the membership operations.
+    # This operation changes only the interpretation of the existing list;
+    # pair it with icmp_block to manage that list's entries. The commands
+    # need root: flag the request ``sudo=True``.
+    reasons: list[str] = []
+    word = "enabled" if enabled else "disabled"
+    for perm, zones in await _zone_scopes(ctx, permanent):
+        scope = "permanent" if perm else "runtime"
+        record = zones.get(zone)
+        if record is None:
+            reasons.append(f"zone {zone} not found in {scope} configuration")
+            continue
+        if record["icmp_block_inversion"] != enabled:
+            ctx.changed = True
+            reasons.append(
+                f"icmp-block-inversion will be {word} on zone {zone} ({scope})"
+            )
+            yield FirewalldIcmpBlockInversionCommand(
+                zone=zone, enabled=enabled, permanent=perm
+            )
+        else:
+            reasons.append(
+                f"icmp-block-inversion already {word} on zone {zone} ({scope})"
+            )
+    ctx.reason = "; ".join(reasons)
+
+
+# --- firewalld.forward_port ---------------------------------------------------------
 
 
 async def forward_port(
@@ -2413,6 +2528,106 @@ async def forward_port(
     ):
         ctx.changed = True
         yield cmd
+    ctx.reason = "; ".join(reasons)
+
+
+# --- firewalld.forward -------------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class FirewalldForwardCommand(Command):
+    """``firewall-cmd [--permanent] --zone --add-forward|--remove-forward``.
+
+    The descriptor ``firewalld.forward`` yields, once per configuration
+    scope that differs. The zone name is ``shlex``-quoted.
+    """
+
+    zone: str
+    enabled: bool = True
+    permanent: bool = True
+
+    def shell(self) -> str:
+        action = "--add-forward" if self.enabled else "--remove-forward"
+        return (
+            f"firewall-cmd {_permanent_flag(self.permanent)}"
+            f"--zone={shlex.quote(self.zone)} {action}"
+        )
+
+
+async def forward(
+    ctx: OpContext,
+    zone: str,
+    enabled: bool = True,
+    permanent: bool = True,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Enable or disable forwarding between interfaces within a zone.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        zone (str): The zone whose intra-zone forwarding to manage.
+        enabled (bool, optional): Whether traffic may be forwarded
+            between interfaces bound to this zone. Defaults to True.
+        permanent (bool, optional): Whether the change also applies to
+            the permanent configuration (False is runtime-only).
+            Defaults to True.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated intra-zone forwarding commands.
+
+    **Raises:**
+
+    ```python
+    HostConnectionError
+    ```
+
+    Examples:
+        ```python
+        from reemote import op, firewalld
+
+        # Let the internal zone route between its bound interfaces
+        yield op(
+            firewalld.forward,
+            name="Enable intra-zone forwarding",
+            zone="internal",
+            enabled=True,
+            sudo=True,
+        )
+
+        # Stop forwarding between interfaces in the zone
+        yield op(
+            firewalld.forward,
+            name="Disable intra-zone forwarding",
+            zone="internal",
+            enabled=False,
+            sudo=True,
+        )
+        ```
+
+        Examples can be found in
+        ``examples/modules/firewalld/firewalld_forward.py``.
+    """
+
+    # Idempotent on FirewalldZones.forward per scope, permanent first. This
+    # is firewalld's intra-zone forwarding switch (available since 0.9.0),
+    # not forward_port: it controls routing between interfaces in the same
+    # zone without changing the zone's explicit allow/block rules. The
+    # commands need root: flag the request ``sudo=True``.
+    reasons: list[str] = []
+    word = "enabled" if enabled else "disabled"
+    for perm, zones in await _zone_scopes(ctx, permanent):
+        scope = "permanent" if perm else "runtime"
+        record = zones.get(zone)
+        if record is None:
+            reasons.append(f"zone {zone} not found in {scope} configuration")
+            continue
+        if record["forward"] != enabled:
+            ctx.changed = True
+            reasons.append(f"forward will be {word} on zone {zone} ({scope})")
+            yield FirewalldForwardCommand(zone=zone, enabled=enabled, permanent=perm)
+        else:
+            reasons.append(f"forward already {word} on zone {zone} ({scope})")
     ctx.reason = "; ".join(reasons)
 
 
@@ -3336,6 +3551,8 @@ async def reload(
 __all__ = [
     "FirewalldDefaultZone",
     "FirewalldDefaultZoneCommand",
+    "FirewalldForwardCommand",
+    "FirewalldIcmpBlockInversionCommand",
     "FirewalldIpSet",
     "FirewalldIpSets",
     "FirewalldIpsetCommand",
@@ -3360,8 +3577,10 @@ __all__ = [
     "FirewalldZoneTextCommand",
     "FirewalldZones",
     "default_zone",
+    "forward",
     "forward_port",
     "icmp_block",
+    "icmp_block_inversion",
     "interface",
     "ipset",
     "lockdown",

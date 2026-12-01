@@ -579,8 +579,11 @@ async def test_gem_scope_selects_flags_and_privilege():
     # its bindir knob.
     system_shell = system.commands[0].shell()
     user_shell = user.commands[0].shell()
-    assert "gem install --no-user-install sass" == system_shell
-    assert user_shell == "gem install --user-install --bindir /usr/local/bin colorize"
+    assert "gem install --norc --no-user-install --no-document sass" == system_shell
+    assert user_shell == (
+        "gem install --norc --user-install --bindir /usr/local/bin "
+        "--no-document colorize"
+    )
     assert system.sudo is True
     assert user.sudo is False
     # Each scope mutated its own store.
@@ -852,17 +855,17 @@ GEM_PASS_TREE = """(root)
     barrier: FileExists → True
   wave 1
     web1: Install Bundler.         [changed: 1 package(s) to install]
-        $ sudo gem install --no-user-install bundler
+        $ sudo gem install --norc --no-user-install --no-document bundler
     centos: Install Bundler.         [changed: 1 package(s) to install]
-        $ sudo gem install --no-user-install bundler
+        $ sudo gem install --norc --no-user-install --no-document bundler
     web1: Ensure gem rake is installed. [changed: 1 package(s) to install]
-        $ sudo gem install --no-user-install rake:13.2.1
+        $ sudo gem install --norc --no-user-install --no-document rake:13.2.1
     centos: Ensure gem rake is installed. [changed: 1 package(s) to install]
-        $ sudo gem install --no-user-install rake:13.2.1
+        $ sudo gem install --norc --no-user-install --no-document rake:13.2.1
     web1: Ensure gem colorize is installed. [changed: 1 package(s) to install]
-        $ gem install --user-install colorize
+        $ gem install --norc --user-install --no-document colorize
     centos: Ensure gem colorize is installed. [changed: 1 package(s) to install]
-        $ gem install --user-install colorize"""
+        $ gem install --norc --user-install --no-document colorize"""
 
 CONVERGED_TREE = """(root)
   wave 0

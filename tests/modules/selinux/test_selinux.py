@@ -37,6 +37,7 @@ composition and a dry run).
 """
 
 import shlex
+from types import SimpleNamespace
 
 import pytest
 
@@ -50,7 +51,7 @@ from reemote.drivers import (
     run_prepare,
     send_command,
 )
-from reemote.hosts import Host
+from reemote.hosts import CommandNotFoundError, Host
 from reemote.modules import selinux
 from reemote.modules.selinux.selinux import (
     AUTORELABEL_PATH,
@@ -106,6 +107,46 @@ class CannedShellHost(Host):
     async def run_shell(self, shell: str) -> str:
         self.last_shell = shell
         return self._stdout
+
+    async def run_shell_result(self, shell: str) -> SimpleNamespace:
+        # The store facts' _store_stdout rides this seam: the canned host
+        # reports the fixed stdout under a plain success exit, so the
+        # denial escalation below never fires on an ordinary read.
+        self.last_shell = shell
+        return SimpleNamespace(exit_status=0, stdout=self._stdout, stderr="")
+
+
+class DenialShellHost(Host):
+    """A policy store that denies the unprivileged read but answers root.
+
+    Models the live enforcing-host shape the store facts must survive:
+    every unprivileged ``semanage``/``semodule`` listing exits 1 with its
+    denial diagnostic, and only the elevated re-read prints rows. The
+    library escalates through ``run_shell_privileged_auto``, which selects
+    the tool from ``privilege_method`` (seeded via the constructor's
+    ``privilege`` mapping) and then funnels the wrapped shell here.
+    ``elevated_shells`` records exactly what the escalation layer was
+    handed -- ``run_shell_privileged`` is what the real transport builds
+    the ``sudo`` wire from, so recording its argument proves the
+    ``sh -c`` wrap survives to it.
+    """
+
+    def __init__(self, denial_stderr: str = "", denial_stdout: str = ""):
+        super().__init__(name="denier", privilege={"method": "sudo"})
+        self.denial_stderr = denial_stderr
+        self.denial_stdout = denial_stdout
+        self.plain_shells: list[str] = []
+        self.elevated_shells: list[str] = []
+
+    async def run_shell_result(self, shell: str) -> SimpleNamespace:
+        self.plain_shells.append(shell)
+        return SimpleNamespace(
+            exit_status=1, stdout=self.denial_stdout, stderr=self.denial_stderr
+        )
+
+    async def run_shell_privileged(self, shell, *, sudo=False, su=False, doas=False):
+        self.elevated_shells.append(shell)
+        return SEMANAGE_PORT_OUTPUT
 
 
 # --- SEBoolean: the baseline's fixture ------------------------------------------------
@@ -693,6 +734,122 @@ async def test_permissive_domains_seam_is_copied_on_read():
     result = await PermissiveDomains.process(host)
     result.append("my_daemon_t")
     assert host.selinux_permissive_domains == ["cupsd_t"]
+
+
+# --- Store-read escalation: _store_stdout on a denying host ---------------------------
+
+SEMANAGE_PORT_OUTPUT = """\
+http_port_t                    tcp      80, 81, 443, 488, 8080, 8008, 8009, 8443, 9000
+ssh_port_t                     tcp      22
+"""
+
+SEMANAGE_SEMANTIC_ERROR = (
+    "ValueError: SELinux policy is not managed or store cannot be accessed.\n"
+)
+SEMODULE_DENIED_ERROR = (
+    "libsemanage.semanage_create_store: Could not read from module store, "
+    "active modules subdirectory at /var/lib/selinux/targeted/active/modules. "
+    "(Permission denied).\n"
+)
+
+
+async def test_seports_denied_unprivileged_re_reads_elevated():
+    """The live enforcing-host shape: the unprivileged listing exits 1 with
+    semanage's ``store cannot be accessed`` ValueError, and the fact
+    re-reads the same command elevated instead of parsing empty stdout."""
+    host = DenialShellHost(denial_stderr=SEMANAGE_SEMANTIC_ERROR)
+    ports = await SEPorts.process(host)
+    assert ports == {
+        "tcp": {
+            80: "http_port_t", 81: "http_port_t", 443: "http_port_t",
+            488: "http_port_t", 8080: "http_port_t", 8008: "http_port_t",
+            8009: "http_port_t", 8443: "http_port_t", 9000: "http_port_t",
+            22: "ssh_port_t",
+        }
+    }
+    assert host.plain_shells == [SEPorts.COMMAND]
+    # The elevated re-read runs the *same* listing, wrapped whole in
+    # ``sh -c`` so sudo elevates the compound read, not its first token.
+    assert host.elevated_shells == [f"sh -c {shlex.quote(SEPorts.COMMAND)}"]
+
+
+async def test_semodule_denial_marker_detected_in_stdout():
+    """``semodule -lfull`` prints its ``Could not read`` libsemanage
+    diagnostic to stdout on the demo hosts: the marker is searched in
+    both streams, so a stdout-only denial still escalates. The canned
+    elevated answer carries no valid module rows, which the total parser
+    reads as the empty list -- the escalated shell itself is the proof."""
+    host = DenialShellHost(denial_stdout=SEMODULE_DENIED_ERROR)
+    modules = await Modules.process(host)
+    assert modules == []
+    assert host.elevated_shells == [f"sh -c {shlex.quote(Modules.COMMAND)}"]
+
+
+async def test_file_context_mapping_denial_escalates_keeping_the_pipeline():
+    """The fcontext read is a compound ``set -o pipefail && ... | grep``
+    pipeline: the elevated re-read wraps it in ``sh -c`` verbatim."""
+    host = DenialShellHost(denial_stderr=SEMANAGE_SEMANTIC_ERROR)
+    await FileContextMapping.process(host, "/web(/.*)?")
+    assert host.plain_shells == [FileContextMapping.command("/web(/.*)?")]
+    command = FileContextMapping.command("/web(/.*)?")
+    assert host.elevated_shells == [f"sh -c {shlex.quote(command)}"]
+
+
+async def test_store_denial_in_stderr_only_still_escalates():
+    """A denial carried only in stderr escalates the same way (the
+    combined-stream search covers either stream)."""
+    host = DenialShellHost(denial_stderr="semanage: Policy store cannot be accessed.\n")
+    await SELogin.process(host)
+    assert host.elevated_shells == [f"sh -c {shlex.quote(SELogin.COMMAND)}"]
+
+
+async def test_store_read_success_never_escalates():
+    """When the unprivileged read succeeds (a permissive or disabled
+    host), no elevated shell is ever requested."""
+    host = CannedShellHost(SEMANAGE_PORT_OUTPUT)
+    await SEPorts.process(host)
+    assert host.last_shell == SEPorts.COMMAND
+
+
+async def test_store_read_other_failure_does_not_escalate():
+    """A non-zero exit carrying no denial marker keeps its plain stdout --
+    unrelated failures are not swept into the escalation path."""
+    host = DenialShellHost(denial_stderr="some other failure\n")
+    assert await SEPorts.process(host) == {}
+    assert host.elevated_shells == []
+
+
+async def test_store_read_missing_command_still_raises_not_found():
+    """Exit 127 on a store read keeps the documented contract: a missing
+    semanage raises ``CommandNotFoundError`` instead of escalating."""
+
+    class AbsentSemanageHost(Host):
+        def __init__(self):
+            super().__init__(name="plain")
+
+        async def run_shell_result(self, shell):
+            return SimpleNamespace(
+                exit_status=127, stdout="", stderr="semanage: command not found"
+            )
+
+    with pytest.raises(CommandNotFoundError):
+        await SEPorts.process(AbsentSemanageHost())
+
+
+async def test_store_denial_without_privilege_degrades_to_empty():
+    """A host with no escalation tool cannot make the store observable:
+    the fact degrades to its empty answer instead of failing the gather."""
+
+    class NoPrivilegeHost(DenialShellHost):
+        def __init__(self):
+            super().__init__(denial_stderr=SEMANAGE_SEMANTIC_ERROR)
+            self.name = "nopriv"
+            self.privilege = {}
+
+        async def privilege_tool_probe(self, tool):
+            return "absent"
+
+    assert await SEPorts.process(NoPrivilegeHost()) == {}
 
 
 # --- Facts: gather_fact fan-out ------------------------------------------------------

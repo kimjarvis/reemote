@@ -36,8 +36,17 @@ system-wide (the default) or into the invoking user's gem directory
 versions satisfies the pin -- verbatim for a literal one, or by ``fnmatch`` for
 a wildcard such as ``rainbow=3.1.*`` (issue #81, mirroring ``apt.packages``' #41
 and ``dnf.packages``' #80) -- and an unpinned one when the name is installed at
-any version, so re-running is a no-op. The script yields the *same* install
-request
+any version, so re-running is a no-op. With ``latest=True``, every unpinned
+request instead reads ``GemRemoteVersions`` and converges on the newest
+*exact* remote version: missing gems install that version directly, outdated
+gems join a later exact-pinned install batch, and an already-newest gem is a
+no-op even when older versions remain installed. Pinned and wildcard-pinned
+requests are never upgrade candidates. The script leaves ``latest`` at its
+default so its pinned demonstration stays fixed; the sibling
+``gem_gem_remote_versions.py``
+shows the remote fact that drives this mode.
+
+The script yields the *same* install request
 twice and the *same* removal request twice to show that idempotence across the
 two phases: the prepare phase plans both halves of each pair as changes (nothing
 is sent yet), while the apply phase runs the first and reports the second as a
@@ -83,6 +92,14 @@ store or name a non-default ``gem`` (an rbenv/rvm shim) -- ``user_install`` and 
 explicit ``gem_home``/``gem_path`` are mutually exclusive, so the operation
 refuses the ambiguous combination with a ``ValueError``. Those paths are exercised
 by the pytest suite and described on the module page instead of here.
+``repository``/``pre_release`` select a source and allow prereleases,
+``include_dependencies``/``force``/``include_doc``/``env_shebang`` control
+installation, and ``build_flags`` carries trusted native-build arguments after
+``--``. A ``gem_source`` local artifact install always reports a change because
+the installed fact has no source provenance; it is not used by this
+self-restoring registry demo. Fedora's ``override_platform_install_dir``
+resolves the user gem directory and passes it explicitly as ``--install-dir``
+instead of selecting ``--user-install``.
 
 No request carries a ``when`` guard: the deploy runs on every host the shared
 ``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu

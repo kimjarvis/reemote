@@ -228,12 +228,17 @@ reproduce.
 check out; `pull` (default `True`) toggles the update pull and `rebase`
 passes `--rebase` to it; `depth` truncates clone, fetch and pull history to
 `N` commits; `fetch_tags` adds `--tags` to the fetch; `force` adds `--force`
-to fetch, checkout and pull; and `update_submodules` runs
-`git submodule update --init` at the end, with `recursive_submodules`
-appending `--recursive`. The operation branches on whether `dest/.git` is a
-directory (read through the git-local `_DirectoryExists` fact) so it is
-idempotent in both directions. When the repository is **absent** it yields
-one clone command carrying `branch` and `depth`. When the repository **exists**
+to fetch, checkout and pull; `clone=False` rejects a missing repository with
+`OperationError` instead of creating it; and `update=False` suppresses origin
+reconciliation, fetch, remote-tip lookup and pull for an existing repository,
+while still checking out an already-local branch or tag. `update_submodules`
+runs `git submodule update --init` at the end even when `update=False`, with
+`recursive_submodules` appending `--recursive`. The operation branches on
+whether `dest/.git` is a directory (read through the git-local
+`_DirectoryExists` fact) so it is idempotent in both directions. When the
+repository is **absent** and `clone=True` it yields one clone command carrying
+`branch` and `depth`; `update=False` does not prevent this initial clone. When
+the repository **exists**
 it reconciles `origin` against `src` — reading `GitConfig`'s
 `remote.origin.url` key, the baseline's GH #1763 check — and yields one
 `git remote set-url origin <src>` command only when that URL exists and
@@ -313,6 +318,12 @@ The `git_config.py` operation script under
 through the two-phase [`run`][reemote.drivers.run] — a dry-run plan then a
 real apply — over an inventory, yielding the same request twice so the second
 is a guaranteed apply-phase no-op.
+
+The `git_repo_local_update.py` operation script under
+[`examples/modules/git/`](../examples/modules/git.md) bootstraps a checkout and
+then drives `git.repo` with `clone=False, update=False`, yielding the guarded
+request twice so the apply phase proves both that the existing checkout is
+accepted and that no remote update commands are sent.
 
 The `git_repo.py` operation script under
 [`examples/modules/git/`](../examples/modules/git.md) drives `git.repo`

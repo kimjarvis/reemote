@@ -8,6 +8,7 @@
         - GoPackages
         - GoVersionInfo
         - GoVersion
+        - GoLatestVersion
         - GoEnv
         - GoInstalledSDKs
         - GoModInfo
@@ -28,16 +29,19 @@
 binaries installed via `go install` as `GoPackageInfo` entries — the binary's
 main-package import `path` plus one module `version` — parsed from the
 `go version -m` rows the fact prints for every regular executable in the go
-bin directory (`GOBIN`, else `$GOPATH/bin`). It mirrors the baseline's
-`go.GoPackages` fact and runs its compound command verbatim: the listing
+bin directory (`GOBIN`, else the first `GOPATH` entry's `bin`). The command
+follows the baseline with one deliberate correction: the listing
 resolves the bin directory in the shell, short-circuits to nothing when that
 directory is absent, and `2>/dev/null` hides `go version` failures on binaries
 it cannot read. `parse` keeps each binary's `path` row paired with the version
 of the `mod` row that follows it; `dep` and `build` rows, the per-binary
 `<file>: go1.x` header lines and blank lines contribute nothing, and a
 `(devel)` version — `go build` output, not an install — is skipped so only
-versioned installs are reported. A per-binary header closes the current path,
-so a `mod` row never attaches to the previous binary's `path`.
+versioned installs are reported. When the `mod` row names a module different
+from the command package's `path`, the entry also carries `module_path`; this
+provenance lets registry-aware operations query the owning module rather than
+a `cmd/...` subpackage. A per-binary header closes the current path, so a `mod`
+row never attaches to the previous binary's `path`.
 
 Two deliberate deviations beyond the parser. The baseline returns a
 `dict[str, set[str]]` keyed by import path; reemote reports sorted, unique
@@ -67,6 +71,12 @@ gate the way `GoPackages` does — the command leads with
 exits 127 — and a single-valued fact answers `None` when absent (the `Which`
 precedent), so callers branch on the answer directly. A `devel` toolchain
 header still answers, with an empty `version` and the raw line intact.
+
+`GoLatestVersion` answers the registry side of an upgrade check: given a
+module path, it runs checked `go list -m -json '<module>@latest'` and returns the
+JSON `Version`, or `None` when the answer carries none. Unlike the local,
+self-guarding facts, registry failures raise `CommandError`: silently treating a
+network or proxy failure as "already current" would be unsafe.
 
 `GoEnv` reads the effective `go env` configuration as a `KEY -> value`
 mapping — hosts override `GOPATH`, `GOBIN`, `GOMODCACHE` or `GOPROXY` in
@@ -138,25 +148,24 @@ user-facing format, `<pkg>=<version>`, translated for the shell by
 precedent); the baseline's `@` input spelling is therefore not accepted, and
 an unpinned request renders `@latest` exactly as the baseline emits it.
 
-`latest=True` keeps the baseline's documented non-idempotence: with no
-registry to compare against, an installed unpinned request re-issues
-`go install <pkg>@latest` and reports changed on every run (the legacy latest
-behavior `pip.packages`/`gem.packages` follow, deliberately unlike the
-version-checked `latest` of `apt.packages`). Install and upgrade directions are
-yielded as separate `GoInstallCommand`s, installs first, mirroring the
-baseline's two identical `go install` commands — go has no update verb — and a
-pinned request joins the install direction when missing but is never an upgrade
-candidate. Unlike the baseline's single batched shell, each install token
-gets its own command: `go install` rejects a versioned batch spanning different
-modules, even when every token is `@latest`. The upgrade batch is all-`@latest`
-by construction and stays a single command.
+`latest=True` is registry-aware and idempotent. For each installed unpinned
+request (including an explicit `=latest`), the operation queries `GoLatestVersion`
+using the entry's `module_path`, falling back to `path` for a root package. It
+emits an upgrade only when the latest registry version is absent from that
+path's installed versions. A missing registry answer raises `OperationError`
+rather than reporting a false no-op or reinstalling blindly. A pinned request
+never becomes an upgrade candidate. Install and upgrade directions are yielded
+as separate `GoInstallCommand`s, installs first — go has no update verb. Both
+emit one package per command: a multi-argument versioned `go install` requires
+all arguments to belong to the same module even when every token is `@latest`,
+and import paths alone do not prove module identity.
 
 Removal is name-based, the baseline verbatim and deliberately unlike the
 version-aware removal of `apt`/`gem`/`cargo`: a compiled binary carries no
 per-version state, so `rm -f` cannot select or spare a version — a pin, literal
 or wildcard, on removal requests the path, not the version (issue #81's
 `fnmatch` gate is presence-only here). The `GoRemoveCommand` resolves the bin directory in the
-shell (`GOBIN`, else `$GOPATH/bin`, the fact's own guard) and removes
+shell (`GOBIN`, else the first `GOPATH` entry's `bin`, the fact's own guard) and removes
 `"$BINDIR"/<binary>` for each requested path, where the binary name drops a
 trailing Semantic-Import-Versioning `/vN` segment (`github.com/foo/bar/v2`
 installs `bar`). Two distinct import paths can share a binary name — mirroring
@@ -166,8 +175,7 @@ requested paths but not resolved names.
 Both commands act on the connecting user's go tree, so the operation runs
 unprivileged: flagging `sudo=True` would install into root's `GOPATH`, a tree
 the unprivileged fact read never sees. The `GoInstallCommand`/`GoRemoveCommand`
-descriptors render every package token `shlex`-quoted, byte-identical to the
-baseline's `QuoteString` output. All three baseline options map — `packages`,
+descriptors render every package token `shlex`-quoted. All three baseline options map — `packages`,
 `present` and `latest` — with the single-package-as-string shorthand and the
 `packages=None` no-op kept; `go` has no further baseline options to drop.
 

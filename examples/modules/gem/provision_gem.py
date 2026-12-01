@@ -4,14 +4,15 @@
 """Provision RubyGems on the demo hosts before the gem examples run.
 
 This is a *usage* example, not part of the library. It is the shared
-prerequisite step for ``gem_packages.py`` and ``gem_gem_packages.py``: the
-reemote ``gem`` module drives the ``gem`` client and deliberately does not
+prerequisite step for ``gem_packages.py``, ``gem_gem_packages.py`` and
+``gem_gem_remote_versions.py``: the reemote ``gem`` module drives the ``gem``
+client and deliberately does not
 install it (the baseline's ``requires_command`` gating is dropped, so a missing
 gem surfaces as ``CommandNotFoundError`` rather than a silently empty fact), and
 no demo host ships a usable ``gem`` until it is asked for. Every fact read and
 every command the gem examples send would therefore fail before doing anything,
 so this module installs the tooling first -- on every host family the shared
-inventory holds, because both sibling examples run on all three of them.
+inventory holds, because all three sibling examples run on all of them.
 
 Provisioning is the reemote equivalent of one shell command per family::
 
@@ -154,7 +155,7 @@ PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
 async def provision_gem(inventory: list[dict[str, Any]]) -> None:
     """Install RubyGems on every host of the three supported families.
 
-    The shared prerequisite both gem examples await before their own logic. One
+    The shared prerequisite all gem examples await before their own logic. One
     ``run`` per family, driven by that family's deploy from :data:`PROVISIONERS`:
     the inventory is grouped by ``family`` first, so no host is contacted by a
     package manager it does not have, and an entry of an unknown family is left
@@ -191,9 +192,7 @@ async def main() -> None:
 
     provisioned = False
     for family in PROVISIONERS:
-        hosts = [
-            entry["host"] for entry in inventory if entry.get("family") == family
-        ]
+        hosts = [entry["host"] for entry in inventory if entry.get("family") == family]
         if not hosts:
             continue
         provisioned = True

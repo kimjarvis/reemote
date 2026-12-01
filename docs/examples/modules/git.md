@@ -88,6 +88,26 @@ the prepare phase, where nothing is sent, both plan as changes).
     options:
       members: []
 
+## Requiring an existing checkout without remote updates
+
+The guarded repository operation: `git_repo_local_update.py` first bootstraps
+`/tmp/reemote-local-update` with an ordinary clone, then yields the same
+`git.repo` request twice with `clone=False` and `update=False`. `clone=False`
+means the checkout must already exist; `update=False` means an existing checkout
+is not reconciled with `src`, fetched or pulled, although an already-local
+branch or tag can still be checked out. The requested submodule update remains
+independent and still runs when explicitly enabled. Because the bootstrap has
+already created the `master` checkout, both guarded requests plan and apply as
+no-ops, proving that the operation neither reclones nor contacts the remote. A
+missing destination with `clone=False` raises `OperationError` during prepare.
+The script installs `git` through each family's package manager first and reads
+`inventory.json` from the current working directory, like the other operation
+examples.
+
+::: git_repo_local_update
+    options:
+      members: []
+
 ## Managing a linked git worktree
 
 The worktree operation: `git.worktree` mirrors the baseline's `git.worktree`,

@@ -3,7 +3,7 @@
 
 """Tests for the firewalld module: ``FirewalldStatus``, ``FirewalldDefaultZone``,
 ``FirewalldZones``, ``FirewalldServices``, ``FirewalldIpSets`` and
-``FirewalldPolicies``, plus all sixteen operations.
+``FirewalldPolicies``, plus all eighteen operations.
 
 the baseline ships no firewalld module, so every fact and operation here is a
 reemote original with no upstream fixtures to replay. The facts are fed
@@ -34,6 +34,7 @@ from typing import Any
 
 import pytest
 
+import reemote
 from reemote.commands import Command
 from reemote.core import FactCache, OpContext, op
 from reemote.drivers import (
@@ -52,6 +53,8 @@ from reemote.modules import firewalld
 from reemote.modules.firewalld.firewalld import (
     FirewalldDefaultZone,
     FirewalldDefaultZoneCommand,
+    FirewalldForwardCommand,
+    FirewalldIcmpBlockInversionCommand,
     FirewalldIpSet,
     FirewalldIpsetCommand,
     FirewalldIpsetEntryCommand,
@@ -723,6 +726,31 @@ def test_masquerade_command_renders_both_directions():
     ).shell() == "firewall-cmd --zone=public --remove-masquerade"
 
 
+@pytest.mark.parametrize(
+    "descriptor",
+    [FirewalldForwardCommand, FirewalldIcmpBlockInversionCommand],
+)
+def test_zone_boolean_descriptors_are_exported_from_root(descriptor):
+    """The root facade re-exports every firewalld command descriptor."""
+    assert getattr(reemote, descriptor.__name__) is descriptor
+    assert descriptor.__name__ in reemote.__all__
+
+
+def test_forward_and_icmp_inversion_commands_render_both_directions():
+    assert FirewalldForwardCommand(zone="public").shell() == (
+        "firewall-cmd --permanent --zone=public --add-forward"
+    )
+    assert FirewalldForwardCommand(
+        zone="my zone", enabled=False, permanent=False
+    ).shell() == "firewall-cmd --zone='my zone' --remove-forward"
+    assert FirewalldIcmpBlockInversionCommand(zone="public").shell() == (
+        "firewall-cmd --permanent --zone=public --add-icmp-block-inversion"
+    )
+    assert FirewalldIcmpBlockInversionCommand(
+        zone="my zone", enabled=False, permanent=False
+    ).shell() == "firewall-cmd --zone='my zone' --remove-icmp-block-inversion"
+
+
 def test_service_commands_render():
     assert FirewalldServiceCommand(service="my-app").shell() == (
         "firewall-cmd --permanent --new-service=my-app"
@@ -1141,6 +1169,128 @@ async def test_masquerade_missing_zone_skips():
     assert "zone nosuch not found in permanent configuration" in ctx.reason
 
 
+# --- firewalld.forward / icmp_block_inversion ------------------------------------
+
+
+BOOLEAN_ZONE_OPERATIONS = (
+    pytest.param(
+        firewalld.forward,
+        FirewalldForwardCommand,
+        "forward",
+        "forward",
+        "--add-forward",
+        id="forward",
+    ),
+    pytest.param(
+        firewalld.icmp_block_inversion,
+        FirewalldIcmpBlockInversionCommand,
+        "icmp_block_inversion",
+        "icmp-block-inversion",
+        "--add-icmp-block-inversion",
+        id="icmp-block-inversion",
+    ),
+)
+
+
+@pytest.mark.parametrize(
+    ("operation", "descriptor", "field", "label", "flag"), BOOLEAN_ZONE_OPERATIONS
+)
+async def test_zone_boolean_enable_dual_applies(
+    operation, descriptor, field, label, flag
+):
+    ctx, commands = await materialize_op(seeded_host(), operation, zone="public")
+    assert ctx.changed
+    assert commands == [
+        descriptor(zone="public", enabled=True, permanent=True),
+        descriptor(zone="public", enabled=True, permanent=False),
+    ]
+    assert ctx.reason == (
+        f"{label} will be enabled on zone public (permanent); "
+        f"{label} will be enabled on zone public (runtime)"
+    )
+    assert commands[0].shell().endswith(flag)
+
+
+@pytest.mark.parametrize(
+    ("operation", "descriptor", "field", "label", "flag"), BOOLEAN_ZONE_OPERATIONS
+)
+async def test_zone_boolean_disable_and_noop(
+    operation, descriptor, field, label, flag
+):
+    host = seeded_host()
+    host.firewalld_zones["public"][field] = True
+    host.firewalld_permanent_zones["public"][field] = True
+    ctx, commands = await materialize_op(host, operation, zone="public")
+    assert not ctx.changed
+    assert commands == []
+    assert ctx.reason == (
+        f"{label} already enabled on zone public (permanent); "
+        f"{label} already enabled on zone public (runtime)"
+    )
+    ctx, commands = await materialize_op(
+        host, operation, zone="public", enabled=False
+    )
+    assert ctx.changed
+    assert commands == [
+        descriptor(zone="public", enabled=False, permanent=True),
+        descriptor(zone="public", enabled=False, permanent=False),
+    ]
+    assert all(
+        command.shell().endswith(flag.replace("--add-", "--remove-"))
+        for command in commands
+    )
+
+
+@pytest.mark.parametrize(
+    ("operation", "descriptor", "field", "label", "flag"), BOOLEAN_ZONE_OPERATIONS
+)
+async def test_zone_boolean_runtime_only_and_missing_zone(
+    operation, descriptor, field, label, flag
+):
+    ctx, commands = await materialize_op(
+        seeded_host(),
+        operation,
+        zone="public",
+        permanent=False,
+    )
+    assert ctx.changed
+    assert commands == [descriptor(zone="public", enabled=True, permanent=False)]
+    assert ctx.reason == f"{label} will be enabled on zone public (runtime)"
+    assert "--permanent" not in commands[0].shell()
+    ctx, commands = await materialize_op(seeded_host(), operation, zone="nosuch")
+    assert not ctx.changed
+    assert commands == []
+    assert ctx.reason == (
+        "zone nosuch not found in permanent configuration; "
+        "zone nosuch not found in runtime configuration"
+    )
+
+
+@pytest.mark.parametrize(
+    ("operation", "descriptor", "field", "label", "flag"), BOOLEAN_ZONE_OPERATIONS
+)
+async def test_zone_boolean_only_yields_the_differing_scope(
+    operation, descriptor, field, label, flag
+):
+    host = seeded_host()
+    host.firewalld_permanent_zones["public"][field] = True
+    ctx, commands = await materialize_op(host, operation, zone="public")
+    assert ctx.changed
+    assert commands == [descriptor(zone="public", enabled=True, permanent=False)]
+    assert ctx.reason == (
+        f"{label} already enabled on zone public (permanent); "
+        f"{label} will be enabled on zone public (runtime)"
+    )
+    ctx, commands = await materialize_op(
+        SimulatedHost(name="h", firewalld_zones={"public": zone_record()}),
+        operation,
+        zone="public",
+    )
+    assert ctx.changed
+    assert commands == [descriptor(zone="public", enabled=True, permanent=False)]
+    assert "zone public not found in permanent configuration" in ctx.reason
+
+
 # --- firewalld.service ------------------------------------------------------------------
 
 
@@ -1509,6 +1659,27 @@ async def test_seam_scalar_switches():
     assert host.firewalld_panic_mode is True
 
 
+@pytest.mark.parametrize(
+    ("operation", "descriptor", "field", "label", "flag"), BOOLEAN_ZONE_OPERATIONS
+)
+async def test_seam_zone_boolean_changes_only_the_selected_scope(
+    operation, descriptor, field, label, flag
+):
+    host = seeded_host()
+    await send_command(host, descriptor(zone="public", enabled=True, permanent=True))
+    assert host.firewalld_permanent_zones["public"][field] is True
+    assert host.firewalld_zones["public"][field] is False
+    await send_command(host, descriptor(zone="public", enabled=True, permanent=False))
+    assert host.firewalld_zones["public"][field] is True
+    await send_command(host, descriptor(zone="nosuch", enabled=True, permanent=False))
+    assert "nosuch" not in host.firewalld_zones
+    await send_command(
+        host, descriptor(zone="public", enabled=False, permanent=False)
+    )
+    assert host.firewalld_zones["public"][field] is False
+    assert host.firewalld_permanent_zones["public"][field] is True
+
+
 async def test_seam_unknown_descriptor_stays_a_hard_error():
     @dataclass(frozen=True)
     class _UnknownCommand(Command):
@@ -1559,6 +1730,38 @@ async def test_port_end_to_end_add_then_noop():
     assert plans2["h"][0].reason == (
         "port 8080/tcp already in zone public (permanent); "
         "port 8080/tcp already in zone public (runtime)"
+    )
+
+
+@pytest.mark.parametrize(
+    ("operation", "descriptor", "field", "label", "flag"), BOOLEAN_ZONE_OPERATIONS
+)
+async def test_zone_boolean_end_to_end_change_then_noop(
+    operation, descriptor, field, label, flag
+):
+    def deploy(host):
+        yield op(operation, name=f"Set {label}", zone="public", sudo=True)
+
+    host = seeded_host()
+    runtimes, plans = await run_prepare([host], deploy)
+    assert plans["h"][0].changed
+    report = await run_apply(runtimes, plans=plans)
+    (entry,) = report.log
+    assert entry.changed
+    assert entry.commands == (
+        descriptor(zone="public", enabled=True, permanent=True),
+        descriptor(zone="public", enabled=True, permanent=False),
+    )
+    log = format_log(report)
+    assert f"$ sudo firewall-cmd --permanent --zone=public {flag}" in log
+    assert f"$ sudo firewall-cmd --zone=public {flag}" in log
+    assert host.firewalld_permanent_zones["public"][field] is True
+    assert host.firewalld_zones["public"][field] is True
+    _runtimes, plans2 = await run_prepare([host], deploy)
+    assert not plans2["h"][0].changed
+    assert plans2["h"][0].reason == (
+        f"{label} already enabled on zone public (permanent); "
+        f"{label} already enabled on zone public (runtime)"
     )
 
 

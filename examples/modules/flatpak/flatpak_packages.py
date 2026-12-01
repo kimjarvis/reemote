@@ -28,7 +28,7 @@ machines.
 ``flatpak.packages`` is reemote's port of the baseline's ``flatpak.packages``:
 it installs (or with ``present=False`` removes) flatpak applications by
 their reverse-domain IDs, optionally from a named ``remote``. The operation
-is idempotent on the ``FlatpakPackages`` fact (``flatpak list
+is idempotent on the ``FlatpakPackages`` fact (``flatpak list --system --app
 --columns=application``): a requested ID absent from the installed list is
 queued for install, one present under ``present=False`` for removal, and
 flatpak application IDs carry no version to compare, so a listed ID is
@@ -47,11 +47,13 @@ application ID against -- ``flathub`` here, the repository behind the baseline's
 own documented example -- and the remote is applied to the install direction
 only, as in the baseline: an uninstall needs no source because the application is
 already resolved. The remote and every application ID are shell-quoted in
-the rendered commands (``flatpak install --noninteractive flathub
-org.videolan.VLC``, then ``flatpak uninstall --noninteractive
-org.videolan.VLC``).
+the rendered commands (``flatpak install --system --noninteractive flathub
+org.videolan.VLC``, then ``flatpak uninstall --system --noninteractive
+org.videolan.VLC``). The default ``method="system"`` addresses root-owned state;
+``method="user"`` renders ``--user`` instead and is available for applications
+installed for the invoking login user.
 
-Installing and removing both write system state, so the requests are flagged
+Installing and removing system packages write root-owned state, so the requests are flagged
 ``sudo=True`` and the driver elevates their commands; the ``flatpak list``
 fact read is unprivileged. Like the other flatpak examples, every request
 carries ``when=is_ubuntu_or_redhat``: the Ubuntu and RedHat demo hosts are the

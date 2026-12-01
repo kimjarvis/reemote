@@ -6,13 +6,15 @@
       members:
         - NpmPackageInfo
         - NpmPackages
+        - NpmOutdatedInfo
+        - NpmOutdated
         - packages
 
 
 
 <!---
 
-`reemote.modules.npm.npm` holds the npm fact and the `npm.packages`
+`reemote.modules.npm.npm` holds the npm facts and the `npm.packages`
 operation. `NpmPackages` reports the installed npm packages as
 `NpmPackageInfo` entries — the package name exactly as npm spells it, scoped
 names included, plus the `version` npm reports — parsed from the JSON
@@ -54,6 +56,13 @@ precedent) rather than the baseline's dict, and — unlike pip's PEP 503
 folding — npm names are compared verbatim, because they are case-sensitive on
 the registry.
 
+`NpmOutdated` reports pending updates from `npm outdated --json` (or
+`npm outdated -g --json`), returning sorted `NpmOutdatedInfo` entries with
+`name`, `current`, `wanted` and `latest`. npm exits nonzero when updates exist;
+as with `npm ls`, the valid JSON on stdout is parsed despite that status. The
+reader tolerates warning lines around the document and ignores incomplete or
+malformed entries.
+
 `npm.packages` is the operation counterpart of the baseline's `npm.packages`,
 extended to the surface the Ansible `npm` module needs. It installs, upgrades
 or removes packages given as bare names or `<pkg>=<version>` pins, globally or
@@ -68,11 +77,12 @@ Only the shell-glob characters `*`, `?` and `[` mark a wildcard; npm's own semve
 ranges (`^1.2.0`, `~1.2`, `>=17`) are still not interpreted — reemote carries no
 semver dependency — and such a token degrades to whatever the `=` parser reads
 out of it. As with the other language managers no token translation is needed:
-the `<pkg>@18.2.*` query rides shell-quoted and npm resolves the glob itself. `latest=True`
-follows the baseline's legacy behavior and updates every installed, unpinned
-package with `npm update` (npm's own verb, not pip's `install --upgrade`, and
-the one that respects a manifest's ranges) without checking that an update
-exists; a pinned request is never an upgrade candidate. Removal keeps the
+the `<pkg>@18.2.*` query rides shell-quoted and npm resolves the glob itself.
+`latest=True` reads `NpmOutdated` and updates only installed, unpinned packages
+whose `wanted` version differs from `current`. A newer `latest` outside the
+manifest's range is not an available update. An already-current package is a
+no-op, and the reason names the current-to-wanted version jumps; a pinned request
+is never an upgrade candidate. Removal keeps the
 baseline's version-aware gate — a pinned request is uninstalled when an
 installed version satisfies it, verbatim for a literal pin or by `fnmatch` for a
 wildcard one (issue #81, the same comparison the presence gate makes), so
@@ -106,7 +116,10 @@ mistaken for one installed under a relocated one. Ansible's third variable,
 `NODE_PATH`, is deliberately out of scope: it steers Node's *runtime* module
 resolution, not what `npm install` records as installed, so it changes neither
 the fact's answer nor any command's effect; npm's `--userconfig` and `--cache`
-knobs are dropped for the same reason.
+knobs are dropped for the same reason. `executable` selects an alternative npm
+binary (for example one installed by nvm), and `registry` passes `--registry`
+to both fact reads and mutations. `ignore_scripts` adds `--ignore-scripts` and
+`production` adds `--production` to install, update, manifest and ci commands.
 
 `package_json` is the companion direction, Ansible's `npm: path=` form: npm
 reads the manifest itself, so the command names no packages and no fact gates
@@ -119,8 +132,15 @@ the manifest command itself. Asking to *remove* a manifest raises
 uninstall-from-manifest form — the combination is refused rather than silently
 dropped.
 
-The four commands render through the `NpmInstallCommand`/
-`NpmUpdateCommand`/`NpmRemoveCommand`/`NpmPackageJsonCommand` descriptors in
+`ci=True` rebuilds a project from `package-lock.json` with `npm ci`. It requires
+`global_=False` and `directory`, and cannot be combined with `packages`,
+`package_json`, `latest` or `present=False`. It always reports a change because
+npm ci replaces `node_modules`; `executable`, `registry`, `ignore_scripts` and
+`production` apply to it just as they do to install and update.
+
+The five commands render through the `NpmInstallCommand`/
+`NpmUpdateCommand`/`NpmRemoveCommand`/`NpmPackageJsonCommand`/
+`NpmCiCommand` descriptors in
 the baseline's own verb order (`npm install -g <packages>`, `npm update -g`,
 `npm uninstall -g`, and the `cd <directory> && npm <verb> <packages>` project
 form), with the directory, the prefix and every package token
@@ -129,11 +149,11 @@ form), with the directory, the prefix and every package token
 react` and never runs the injected command. Installing into a root-owned global
 prefix writes system state, so those requests are flagged `sudo=True` (a
 project directory owned by the login user is not); the fact read is always
-unprivileged. All four baseline options map — `packages`, `present`, `latest`
-and `directory` — with `latest` keeping the baseline's unconditional
-`npm update`, and the baseline's implicit "no directory means global" default
-becomes the explicit `global_=True` the issue asks for; `prefix`, `unsafe_perm`
-and `package_json` are not baseline options at all but the Ansible-module
-surface the namespace was added to cover.
+unprivileged. The baseline options map -- `packages`, `present`, `latest`
+and `directory` -- with `latest` now gated by `NpmOutdated`, and the baseline's
+implicit "no directory means global" default becomes the explicit
+`global_=True` the issue asks for; `prefix`, `unsafe_perm`, `package_json`,
+`executable`, `registry`, `ignore_scripts`, `production` and `ci` complete the
+Ansible-module surface.
 
 --->

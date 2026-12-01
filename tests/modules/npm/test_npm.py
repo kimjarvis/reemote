@@ -14,8 +14,9 @@ the npm scope and the ``gather_fact`` fan-out.
 
 The ``npm.packages`` operation -- a pyinfra port reading ``NpmPackages``,
 extended to the surface the Ansible ``npm`` module needs (issue #40) -- is
-exercised over its four command descriptors (``NpmInstallCommand`` /
-``NpmUpdateCommand`` / ``NpmRemoveCommand`` / ``NpmPackageJsonCommand``),
+exercised over its five command descriptors (``NpmInstallCommand`` /
+``NpmUpdateCommand`` / ``NpmRemoveCommand`` / ``NpmPackageJsonCommand`` /
+``NpmCiCommand``),
 their rendering (pyinfra's own command builders verbatim: ``npm install -g``,
 ``npm update -g``, ``npm uninstall -g`` and the ``cd <directory> && npm
 install`` project form, with the quoting fixture's hostile directory),
@@ -36,6 +37,7 @@ import shlex
 
 import pytest
 
+import reemote
 from reemote.core import FactCache, OpContext, op
 from reemote.drivers import (
     command_shell,
@@ -49,7 +51,10 @@ from reemote.drivers import (
 from reemote.hosts import Host
 from reemote.modules import npm
 from reemote.modules.npm.npm import (
+    NpmCiCommand,
     NpmInstallCommand,
+    NpmOutdated,
+    NpmOutdatedInfo,
     NpmPackageInfo,
     NpmPackageJsonCommand,
     NpmPackages,
@@ -133,6 +138,17 @@ def test_npm_env_renders_the_command_environment():
     assert _npm_env(hostile, True) == (
         f"NPM_CONFIG_PREFIX={shlex.quote(hostile)} NPM_CONFIG_UNSAFE_PERM=true "
     )
+
+
+def test_npm_public_exports_include_outdated_and_ci():
+    for name in (
+        "NpmCiCommand",
+        "NpmOutdated",
+        "NpmOutdatedInfo",
+    ):
+        assert name in reemote.__all__
+        assert getattr(reemote, name) is getattr(npm, name)
+        assert name in npm.__all__
 
 
 def test_environment_key_names_the_npm_scope():
@@ -380,6 +396,95 @@ async def test_gather_fact_npm_packages_fans_out():
     }
 
 
+# --- Fact: npm outdated ------------------------------------------------------
+
+
+OUTDATED_OUTPUT = """\
+npm warn outdated uses the registry configured for this project
+{
+  "react": { "current": "18.2.0", "wanted": "18.3.1", "latest": "19.0.0" },
+  "@scope/name": { "current": "1.0.0", "wanted": "1.1.0", "latest": "2.0.0" },
+  "incomplete": { "current": "1.0.0", "wanted": "1.1.0" },
+  "broken": "not-a-mapping"
+}
+"""
+
+
+def _outdated(
+    name: str, current: str, wanted: str, latest: str
+) -> NpmOutdatedInfo:
+    return {
+        "name": name,
+        "current": current,
+        "wanted": wanted,
+        "latest": latest,
+    }
+
+
+def test_npm_outdated_command_reports_the_selected_scope():
+    assert NpmOutdated.command() == "npm outdated -g --json"
+    assert NpmOutdated.command(directory="/srv/app") == (
+        "! test -d /srv/app || (cd /srv/app && npm outdated --json)"
+    )
+    assert NpmOutdated.command(
+        prefix="/opt/npm",
+        executable="/opt/node/bin/npm",
+        registry="https://registry.example.test",
+    ) == (
+        "NPM_CONFIG_PREFIX=/opt/npm /opt/node/bin/npm outdated -g --json "
+        "--registry https://registry.example.test"
+    )
+
+
+async def test_npm_outdated_parses_complete_entries_from_noisy_json():
+    host = CannedShellHost(OUTDATED_OUTPUT)
+    assert await NpmOutdated.process(host) == [
+        _outdated("@scope/name", "1.0.0", "1.1.0", "2.0.0"),
+        _outdated("react", "18.2.0", "18.3.1", "19.0.0"),
+    ]
+    assert host.last_shell == NpmOutdated.command()
+    assert NpmOutdated.parse([]) == []
+    assert NpmOutdated.parse(["not json"]) == []
+    assert NpmOutdated.parse(['{ "broken":']) == []
+
+
+async def test_npm_outdated_simulated_seam_joins_current_versions():
+    host = SimulatedHost(
+        name="h",
+        npm_packages={
+            "global": {"react": "18.2.0", "current": "1.0.0"},
+            "directory=/srv/app": {"vue": "3.4.0"},
+        },
+        npm_outdated={
+            "global": {
+                "react": ("18.3.1", "19.0.0"),
+                "absent": ("2.0.0", "2.0.0"),
+            },
+            "directory=/srv/app": {"vue": ("3.5.0", "3.5.0")},
+        },
+    )
+    assert await NpmOutdated.process(host) == [
+        _outdated("react", "18.2.0", "18.3.1", "19.0.0")
+    ]
+    assert await NpmOutdated.process(host, directory="/srv/app") == [
+        _outdated("vue", "3.4.0", "3.5.0", "3.5.0")
+    ]
+    assert await NpmOutdated.process(SimulatedHost(name="empty")) == []
+
+
+async def test_npm_packages_fact_threads_executable_and_registry():
+    host = CannedShellHost("{}")
+    await NpmPackages.process(
+        host,
+        executable="/opt/node/bin/npm",
+        registry="https://registry.example.test",
+    )
+    assert host.last_shell == (
+        "/opt/node/bin/npm ls -g --depth=0 --json "
+        "--registry https://registry.example.test"
+    )
+
+
 # --- Operation: command descriptors --------------------------------------------
 
 
@@ -472,6 +577,55 @@ def test_npm_package_json_command_installs_in_the_manifest_directory():
         path="/srv/app/package.json", prefix="/p", unsafe_perm=True
     ).shell() == (
         "cd /srv/app && NPM_CONFIG_PREFIX=/p NPM_CONFIG_UNSAFE_PERM=true npm install"
+    )
+
+
+def test_npm_ci_command_renders_project_options():
+    assert NpmCiCommand(directory="/srv/app").shell() == "cd /srv/app && npm ci"
+    assert NpmCiCommand(
+        directory="/srv/a pp; rm",
+        prefix="/p",
+        unsafe_perm=True,
+        executable="/opt/node/bin/npm",
+        registry="https://registry.example.test/a b",
+        ignore_scripts=True,
+        production=True,
+    ).shell() == (
+        f"cd {shlex.quote('/srv/a pp; rm')} && "
+        "NPM_CONFIG_PREFIX=/p NPM_CONFIG_UNSAFE_PERM=true "
+        "/opt/node/bin/npm ci --ignore-scripts --production "
+        "--registry 'https://registry.example.test/a b'"
+    )
+
+
+def test_npm_install_update_and_manifest_render_options():
+    options = {
+        "executable": "/opt/node/bin/npm",
+        "registry": "https://registry.example.test",
+        "ignore_scripts": True,
+        "production": True,
+    }
+    suffix = (
+        "/opt/node/bin/npm {verb} -g --ignore-scripts --production "
+        "--registry https://registry.example.test react"
+    )
+    assert NpmInstallCommand(packages=("react",), **options).shell() == suffix.format(
+        verb="install"
+    )
+    assert NpmUpdateCommand(packages=("react",), **options).shell() == suffix.format(
+        verb="update"
+    )
+    assert NpmPackageJsonCommand(path="/srv/app/package.json", **options).shell() == (
+        "cd /srv/app && /opt/node/bin/npm install --ignore-scripts "
+        "--production --registry https://registry.example.test"
+    )
+    assert NpmRemoveCommand(
+        packages=("react",),
+        executable="/opt/node/bin/npm",
+        registry="https://registry.example.test",
+    ).shell() == (
+        "/opt/node/bin/npm uninstall -g --registry "
+        "https://registry.example.test react"
     )
 
 
@@ -783,10 +937,14 @@ async def test_npm_packages_glob_pin_end_to_end_converges():
 
 
 async def test_npm_packages_latest_upgrades_installed_unpinned_packages():
-    """``latest`` updates present, unpinned packages with ``npm update`` --
-    pyinfra's ``upgrade_command``, not pip's ``install --upgrade`` -- and
-    missing ones still install, the install command first."""
-    host = SimulatedHost(name="h", npm_packages={"global": {"react": "18.2.0"}})
+    """``latest`` updates installed, unpinned packages that ``NpmOutdated``
+    reports as pending -- pyinfra's ``upgrade_command``, not pip's
+    ``install --upgrade`` -- while missing ones still install first."""
+    host = SimulatedHost(
+        name="h",
+        npm_packages={"global": {"react": "18.2.0"}},
+        npm_outdated={"global": {"react": ("18.3.1", "19.0.0")}},
+    )
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [
         c async for c in npm.packages(ctx, packages=("react", "pyinfra"), latest=True)
@@ -796,7 +954,10 @@ async def test_npm_packages_latest_upgrades_installed_unpinned_packages():
         NpmUpdateCommand(packages=("react",)),
     ]
     assert commands[1].shell() == "npm update -g react"
-    assert ctx.reason == "1 package(s) to install; 1 package(s) to upgrade"
+    assert ctx.reason == (
+        "1 package(s) to install; 1 package(s) to upgrade "
+        "(react: 18.2.0 -> 18.3.1)"
+    )
 
 
 async def test_npm_packages_latest_skips_version_pins():
@@ -809,6 +970,169 @@ async def test_npm_packages_latest_skips_version_pins():
     assert not ctx.changed
     assert ctx.reason == "all packages present"
     assert commands == []
+
+
+async def test_npm_packages_latest_is_a_noop_when_current():
+    host = SimulatedHost(name="h", npm_packages={"global": {"react": "18.3.1"}})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in npm.packages(ctx, packages=("react",), latest=True)
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_npm_packages_latest_skips_project_package_already_at_wanted():
+    """A newer ``latest`` outside the manifest range is not an available update."""
+    host = SimulatedHost(
+        name="h",
+        npm_packages={"directory=/srv/app": {"semver": "5.7.2"}},
+        npm_outdated={
+            "directory=/srv/app": {"semver": ("5.7.2", "7.8.6")}
+        },
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in npm.packages(
+            ctx,
+            packages=("semver",),
+            latest=True,
+            global_=False,
+            directory="/srv/app",
+        )
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+async def test_npm_packages_latest_updates_project_package_with_newer_wanted():
+    host = SimulatedHost(
+        name="h",
+        npm_packages={"directory=/srv/app": {"react": "18.2.0"}},
+        npm_outdated={
+            "directory=/srv/app": {"react": ("18.3.1", "19.0.0")}
+        },
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in npm.packages(
+            ctx,
+            packages=("react",),
+            latest=True,
+            global_=False,
+            directory="/srv/app",
+        )
+    ]
+    assert commands == [
+        NpmUpdateCommand(packages=("react",), directory="/srv/app")
+    ]
+    assert commands[0].shell() == "cd /srv/app && npm update react"
+    assert ctx.reason == "1 package(s) to upgrade (react: 18.2.0 -> 18.3.1)"
+
+
+async def test_npm_packages_latest_updates_only_requested_outdated_names():
+    host = SimulatedHost(
+        name="h",
+        npm_packages={
+            "global": {
+                "react": "18.2.0",
+                "current": "1.0.0",
+                "pinned": "1.0.0",
+                "unrequested": "1.0.0",
+            }
+        },
+        npm_outdated={
+            "global": {
+                "react": ("18.3.1", "19.0.0"),
+                "current": ("2.0.0", "2.0.0"),
+                "pinned": ("2.0.0", "2.0.0"),
+                "unrequested": ("2.0.0", "2.0.0"),
+            }
+        },
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in npm.packages(
+            ctx, packages=("react", "current", "pinned=1.0.0"), latest=True
+        )
+    ]
+    assert commands == [NpmUpdateCommand(packages=("react", "current"))]
+
+
+async def test_npm_packages_latest_converges_after_simulated_update():
+    host = SimulatedHost(
+        name="h",
+        npm_packages={"global": {"react": "18.2.0"}},
+        npm_outdated={"global": {"react": ("18.3.1", "19.0.0")}},
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in npm.packages(ctx, packages=("react",), latest=True)
+    ]
+    assert commands == [NpmUpdateCommand(packages=("react",))]
+    await send_command(host, commands[0])
+    assert host.npm_packages["global"]["react"] == "18.3.1"
+    assert host.npm_outdated["global"] == {}
+    second = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    assert [
+        c async for c in npm.packages(second, packages=("react",), latest=True)
+    ] == []
+    assert not second.changed
+
+
+async def test_npm_packages_latest_threads_options_into_fact_and_update():
+    host = CannedShellHost('{"dependencies": {"react": {"version": "18.2.0"}}}')
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    with pytest.MonkeyPatch.context() as patch:
+        outputs = iter(
+            [
+                '{"dependencies": {"react": {"version": "18.2.0"}}}',
+                '{"react": {"current": "18.2.0", "wanted": "18.3.1", "latest": "19.0.0"}}',
+            ]
+        )
+        shells = []
+
+        async def run_shell(shell):
+            shells.append(shell)
+            return next(outputs)
+
+        patch.setattr(host, "run_shell", run_shell)
+        commands = [
+            c
+            async for c in npm.packages(
+                ctx,
+                packages=("react",),
+                latest=True,
+                executable="/opt/node/bin/npm",
+                registry="https://registry.example.test",
+                ignore_scripts=True,
+                production=True,
+            )
+        ]
+    assert commands == [
+        NpmUpdateCommand(
+            packages=("react",),
+            executable="/opt/node/bin/npm",
+            registry="https://registry.example.test",
+            ignore_scripts=True,
+            production=True,
+        )
+    ]
+    assert shells == [
+        (
+            "/opt/node/bin/npm ls -g --depth=0 --json "
+            "--registry https://registry.example.test"
+        ),
+        (
+            "/opt/node/bin/npm outdated -g --json "
+            "--registry https://registry.example.test"
+        ),
+    ]
 
 
 # --- Operation: removal -----------------------------------------------------------
@@ -1045,12 +1369,20 @@ async def test_npm_install_seam_records_the_addressed_scope():
     assert host.npm_packages["global@/opt/npm"] == {"jslint": "0.9.3"}
 
 
-async def test_npm_update_seam_leaves_versions():
-    """The ``latest`` path has no registry to resolve newer versions
-    against, so the simulated update leaves state untouched."""
-    host = SimulatedHost(name="h", npm_packages={"global": {"react": "18.2.0"}})
+async def test_npm_update_seam_applies_wanted_and_clears_pending():
+    host = SimulatedHost(
+        name="h",
+        npm_packages={"global": {"react": "18.2.0", "vue": "3.4.0"}},
+        npm_outdated={
+            "global": {
+                "react": ("18.3.1", "19.0.0"),
+                "vue": ("3.5.0", "3.5.0"),
+            }
+        },
+    )
     await send_command(host, NpmUpdateCommand(packages=("react",)))
-    assert host.npm_packages == {"global": {"react": "18.2.0"}}
+    assert host.npm_packages["global"] == {"react": "18.3.1", "vue": "3.4.0"}
+    assert host.npm_outdated["global"] == {"vue": ("3.5.0", "3.5.0")}
 
 
 async def test_npm_remove_seam_drops_the_name():
@@ -1079,10 +1411,118 @@ async def test_npm_package_json_seam_applies_the_manifest():
     )
     await send_command(host, NpmPackageJsonCommand(path="/srv/app/package.json"))
     assert host.npm_packages == {"directory=/srv/app": {"react": "", "eslint": ""}}
+    production = SimulatedHost(name="p")
+    production.remote_files["/srv/app/package.json"] = host.remote_files[
+        "/srv/app/package.json"
+    ]
+    await send_command(
+        production,
+        NpmPackageJsonCommand(path="/srv/app/package.json", production=True),
+    )
+    assert production.npm_packages == {"directory=/srv/app": {"react": ""}}
     host.remote_files["/srv/bad/package.json"] = b"not json at all"
     await send_command(host, NpmPackageJsonCommand(path="/srv/bad/package.json"))
     await send_command(host, NpmPackageJsonCommand(path="/srv/gone/package.json"))
     assert host.npm_packages == {"directory=/srv/app": {"react": "", "eslint": ""}}
+
+
+# --- Operation: npm ci ---------------------------------------------------------
+
+
+async def test_npm_packages_ci_requires_a_project_without_other_directions():
+    host = SimulatedHost(name="h")
+    for kwargs in (
+        {},
+        {"global_": False},
+        {"global_": False, "directory": "/srv/app", "packages": ("react",)},
+        {"global_": False, "directory": "/srv/app", "package_json": "package.json"},
+        {"global_": False, "directory": "/srv/app", "latest": True},
+        {"global_": False, "directory": "/srv/app", "present": False},
+    ):
+        ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+        with pytest.raises(ValueError, match="ci=True"):
+            _ = [c async for c in npm.packages(ctx, ci=True, **kwargs)]
+
+
+async def test_npm_packages_ci_yields_the_lockfile_command():
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in npm.packages(
+            ctx,
+            global_=False,
+            directory="/srv/app",
+            ci=True,
+            executable="/opt/node/bin/npm",
+            registry="https://registry.example.test",
+            ignore_scripts=True,
+            production=True,
+        )
+    ]
+    assert ctx.changed
+    assert ctx.reason == "npm ci in /srv/app"
+    assert commands == [
+        NpmCiCommand(
+            directory="/srv/app",
+            executable="/opt/node/bin/npm",
+            registry="https://registry.example.test",
+            ignore_scripts=True,
+            production=True,
+        )
+    ]
+
+
+async def test_npm_ci_seam_rebuilds_from_the_lockfile():
+    host = SimulatedHost(
+        name="h",
+        npm_packages={
+            "directory=/srv/app": {"stale": "1.0.0"},
+            "global": {"untouched": "1.0.0"},
+        },
+        npm_outdated={
+            "directory=/srv/app": {
+                "stale": ("2.0.0", "2.0.0"),
+                "react": ("18.4.0", "19.0.0"),
+            }
+        },
+    )
+    host.remote_files["/srv/app/package-lock.json"] = (
+        b'{"lockfileVersion": 3, "packages": {'
+        b'"": {"version": "1.0.0"},'
+        b'"node_modules/react": {"version": "18.3.1"},'
+        b'"node_modules/@scope/name": {"version": "2.0.0"},'
+        b'"node_modules/eslint": {"version": "8.57.0", "dev": true},'
+        b'"node_modules/react/node_modules/transitive": {"version": "1.0.0"}}}'
+    )
+    await send_command(
+        host, NpmCiCommand(directory="/srv/app", production=True)
+    )
+    assert host.npm_packages["directory=/srv/app"] == {
+        "react": "18.3.1",
+        "@scope/name": "2.0.0",
+    }
+    assert host.npm_outdated["directory=/srv/app"] == {
+        "react": ("18.4.0", "19.0.0")
+    }
+    assert await NpmOutdated.process(host, directory="/srv/app") == [
+        _outdated("react", "18.3.1", "18.4.0", "19.0.0")
+    ]
+    assert host.npm_packages["global"] == {"untouched": "1.0.0"}
+
+
+async def test_npm_ci_seam_supports_lockfile_v1():
+    host = SimulatedHost(name="h")
+    host.remote_files["/srv/app/package-lock.json"] = (
+        b'{"lockfileVersion": 1, "dependencies": {'
+        b'"react": {"version": "18.3.1"},'
+        b'"eslint": {"version": "8.57.0", "dev": true}}}'
+    )
+    await send_command(host, NpmCiCommand(directory="/srv/app"))
+    assert host.npm_packages["directory=/srv/app"] == {
+        "react": "18.3.1",
+        "eslint": "8.57.0",
+    }
 
 
 # --- Operation: end to end ---------------------------------------------------------------

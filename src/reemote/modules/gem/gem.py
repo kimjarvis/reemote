@@ -10,10 +10,12 @@
 # Like every fact it is phase-unaware: its ``process`` coroutine just
 # gathers the raw value.
 #
-# Operation side: ``gem.packages`` installs, updates or removes gems --
-# bare names or ``<pkg>=<version>`` pins -- system-wide or into the invoking
-# user's gem directory, through its ``GemInstallCommand``/``GemUpdateCommand``/
-# ``GemRemoveCommand`` descriptors. Operations are async generators that
+# Operation side: ``gem.packages`` installs, upgrades or removes gems -- bare
+# names or ``<pkg>=<version>`` pins -- system-wide or into the invoking user's
+# gem directory, through its ``GemInstallCommand``/``GemRemoveCommand``
+# descriptors. ``GemUpdateCommand`` stays exported for compatibility, but the
+# operation now upgrades by installing the newest exact remote version.
+# Operations are async generators that
 # receive an ``OpContext``, await facts, set ``ctx.changed``/``ctx.reason``,
 # and yield command descriptors; they never touch the host directly.
 
@@ -26,7 +28,7 @@ from fnmatch import fnmatchcase
 from typing import Any, ClassVar, TypedDict
 
 from ...commands import Command
-from ...core import OpContext
+from ...core import OpContext, OperationError
 from ...hosts import Host
 
 # --- Shared helpers ----------------------------------------------------------
@@ -70,6 +72,30 @@ def _gem_split_spec(token: str) -> tuple[str, str | None]:
     if not sep or not name:
         return token, None
     return name, version
+
+
+def _gem_user_dir_command(gem_bin: str = "gem") -> str:
+    """Resolve the invoking user's gem directory across RubyGems versions."""
+    binary = shlex.quote(gem_bin)
+    sed = shlex.quote(_USER_DIR_SED)
+    return (
+        f'GEM_USER_DIR="$({binary} env user_gemhome 2>/dev/null)"; '
+        f'[ -z "$GEM_USER_DIR" ] && '
+        f'GEM_USER_DIR="$({binary} env | sed -n {sed})"; '
+        "printf '%s\\n' \"$GEM_USER_DIR\""
+    )
+
+
+def _gem_remote_options(
+    repository: str | None, norc: bool, pre_release: bool
+) -> list[str]:
+    """Options shared by remote version queries and repository installs."""
+    parts = ["--norc"] if norc else []
+    if repository is not None:
+        parts += ["--source", shlex.quote(repository)]
+    if pre_release:
+        parts.append("--prerelease")
+    return parts
 
 
 # The glob metacharacters a pinned version may carry (``rake=13.*``, the
@@ -313,15 +339,36 @@ class GemPackages:
         """
         binary = shlex.quote(gem_bin)
         if user_install and gem_home is None and gem_path is None:
-            sed = shlex.quote(_USER_DIR_SED)
             return (
-                f'GEM_USER_DIR="$({binary} env user_gemhome 2>/dev/null)"; '
-                f'[ -z "$GEM_USER_DIR" ] && '
-                f'GEM_USER_DIR="$({binary} env | sed -n {sed})"; '
+                f"{_gem_user_dir_command(gem_bin)}; "
                 f'GEM_HOME="$GEM_USER_DIR" GEM_PATH="$GEM_USER_DIR" '
                 f"{binary} list --local"
             )
         return f"{_gem_env(gem_home, gem_path)}{binary} list --local"
+
+    @classmethod
+    def _parse_rows(
+        cls, output: Iterable[str], *, newest_first: bool = False
+    ) -> list[GemPackageInfo]:
+        """Parse rows, preserving remote order or sorting the local listing."""
+        if not newest_first:
+            return cls.parse(output)
+        rows: list[tuple[str, str]] = []
+        seen: set[tuple[str, str]] = set()
+        for line in output:
+            match = cls.PACKAGE_REGEX.match(line.strip())
+            if not match:
+                continue
+            for token in match.group(2).split(","):
+                token = token.strip()
+                if token.startswith("default:"):
+                    token = token[len("default:") :].strip()
+                version = token.split(" ", 1)[0]
+                pair = (match.group(1), version)
+                if version and pair not in seen:
+                    seen.add(pair)
+                    rows.append(pair)
+        return [{"name": name, "version": version} for name, version in rows]
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[GemPackageInfo]:
@@ -382,6 +429,136 @@ class GemPackages:
         return cls.parse(stdout.splitlines())
 
 
+class GemRemoteVersions:
+    """One gem's published versions, newest first, or an empty list.
+
+    **Commands:**
+
+    ```bash
+    gem list --remote --all --exact rake --norc
+    gem list --remote --all --exact rake --norc --source https://gems.example.com
+    ```
+
+    **Returns:**
+
+    ```python
+    list[GemPackageInfo]
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandError, CommandNotFoundError, HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/gem/gem_gem_remote_versions.py``.
+    """
+
+    @classmethod
+    def command(
+        cls,
+        name: str,
+        repository: str | None = None,
+        pre_release: bool = False,
+        norc: bool = True,
+        gem_home: str | None = None,
+        gem_path: str | None = None,
+        gem_bin: str = "gem",
+    ) -> str:
+        """Shell listing one exact gem's remote versions in RubyGems order."""
+        parts = [
+            f"{_gem_env(gem_home, gem_path)}{shlex.quote(gem_bin)}",
+            "list",
+            "--remote",
+            "--all",
+            "--exact",
+            shlex.quote(name),
+            *_gem_remote_options(repository, norc, pre_release),
+        ]
+        return " ".join(parts)
+
+    @classmethod
+    def parse(cls, output: Iterable[str], name: str) -> list[GemPackageInfo]:
+        """Parse exact-name rows, preserving RubyGems' newest-first order."""
+        return [
+            entry
+            for entry in GemPackages._parse_rows(output, newest_first=True)
+            if entry["name"] == name
+        ]
+
+    @classmethod
+    async def process(
+        cls,
+        host: Host,
+        name: str,
+        repository: str | None = None,
+        pre_release: bool = False,
+        norc: bool = True,
+        gem_home: str | None = None,
+        gem_path: str | None = None,
+        gem_bin: str = "gem",
+    ) -> list[GemPackageInfo]:
+        remote = getattr(host, "gem_remote_versions", None)
+        if remote is not None:
+            return [
+                {"name": name, "version": version}
+                for version in dict.fromkeys(remote.get(name, []))
+            ]
+        stdout = await host.run_shell(
+            cls.command(
+                name, repository, pre_release, norc, gem_home, gem_path, gem_bin
+            ),
+            check=True,
+        )
+        return cls.parse(stdout.splitlines(), name)
+
+
+class GemUserInstallDir:
+    """The invoking user's gem directory, or ``None`` when unresolved.
+
+    **Commands:**
+
+    ```bash
+    gem env user_gemhome
+    gem env
+    ```
+
+    **Returns:**
+
+    ```python
+    str | None
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandError, CommandNotFoundError, HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/gem/gem_gem_remote_versions.py``.
+    """
+
+    @classmethod
+    def command(cls, gem_bin: str = "gem") -> str:
+        """Shell resolving the user directory with the RubyGems fallback."""
+        return _gem_user_dir_command(gem_bin)
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> str | None:
+        """Return the first nonempty resolved directory line."""
+        return next((line.strip() for line in output if line.strip()), None)
+
+    @classmethod
+    async def process(cls, host: Host, gem_bin: str = "gem") -> str | None:
+        directory = getattr(host, "gem_user_install_dir", None)
+        if directory is not None:
+            return directory
+        stdout = await host.run_shell(cls.command(gem_bin), check=True)
+        return cls.parse(stdout.splitlines())
+
+
 # --- Operations --------------------------------------------------------------
 
 
@@ -408,29 +585,60 @@ class GemInstallCommand(Command):
     gem_home: str | None = None
     gem_path: str | None = None
     gem_bin: str = "gem"
+    repository: str | None = None
+    gem_source: str | None = None
+    build_flags: str | None = None
+    include_dependencies: bool = True
+    force: bool = False
+    norc: bool = True
+    pre_release: bool = False
+    include_doc: bool = False
+    env_shebang: bool = False
+    install_dir: str | None = None
 
     def shell(self) -> str:
-        parts = [
-            f"{_gem_env(self.gem_home, self.gem_path)}{shlex.quote(self.gem_bin)}",
-            "install",
-            "--user-install" if self.user_install else "--no-user-install",
+        binary = f"{_gem_env(self.gem_home, self.gem_path)}{shlex.quote(self.gem_bin)}"
+        parts = [binary, "install"]
+        parts += ["--norc"] if self.norc else []
+        if self.repository is not None:
+            parts += ["--source", shlex.quote(self.repository)]
+        parts += [
+            "--user-install"
+            if self.user_install and self.install_dir is None
+            else "--no-user-install"
         ]
+        if self.install_dir is not None:
+            parts += ["--install-dir", shlex.quote(self.install_dir)]
         if self.bindir is not None:
             parts += ["--bindir", shlex.quote(self.bindir)]
-        parts.extend(shlex.quote(package) for package in self.packages)
-        return " ".join(parts)
+        if not self.include_dependencies:
+            parts.append("--ignore-dependencies")
+        if self.pre_release:
+            parts.append("--pre")
+        parts.append("--document" if self.include_doc else "--no-document")
+        if self.env_shebang:
+            parts.append("--env-shebang")
+        if self.force:
+            parts.append("--force")
+        parts.append(shlex.quote(self.gem_source) if self.gem_source else "")
+        parts[-1] = parts[-1] or self._package_tokens()
+        if self.build_flags:
+            parts += ["--", self.build_flags]
+        return " ".join(part for part in parts if part)
+
+    def _package_tokens(self) -> str:
+        return " ".join(shlex.quote(package) for package in self.packages)
 
 
 @dataclass(frozen=True)
 class GemUpdateCommand(Command):
     """``gem update [--user-install|--no-user-install] <packages>``.
 
-    The ``latest`` path of ``gem.packages`` (pyinfra's ``upgrade_command``).
-    gem's ``update`` verb, not ``install --no-lock``, is the verb pyinfra
-    builds here. ``packages`` carries bare names only -- a pinned request is
-    never an upgrade candidate, exactly as in pyinfra's ``ensure_packages``.
-    Flag order, quoting and the environment rendering are exactly as on
-    ``GemInstallCommand``.
+    Retained for direct-descriptor compatibility. ``gem.packages`` no longer
+    emits it: ``latest=True`` now installs the newest exact remote version so
+    an already-current host is a no-op. ``packages`` carries gem names and
+    optional ``<pkg>:<version>`` pins. Flag order, quoting and the environment
+    rendering are exactly as on ``GemInstallCommand``.
     """
 
     packages: tuple[str, ...]
@@ -439,15 +647,38 @@ class GemUpdateCommand(Command):
     gem_home: str | None = None
     gem_path: str | None = None
     gem_bin: str = "gem"
+    repository: str | None = None
+    build_flags: str | None = None
+    include_dependencies: bool = True
+    force: bool = False
+    norc: bool = True
+    pre_release: bool = False
+    include_doc: bool = False
+    env_shebang: bool = False
+    install_dir: str | None = None
 
     def shell(self) -> str:
         parts = [
             f"{_gem_env(self.gem_home, self.gem_path)}{shlex.quote(self.gem_bin)}",
             "update",
-            "--user-install" if self.user_install else "--no-user-install",
+            *_gem_remote_options(self.repository, self.norc, False),
+            "--user-install"
+            if self.user_install and self.install_dir is None
+            else "--no-user-install",
         ]
+        if self.install_dir is not None:
+            parts += ["--install-dir", shlex.quote(self.install_dir)]
         if self.bindir is not None:
             parts += ["--bindir", shlex.quote(self.bindir)]
+        if self.pre_release:
+            parts.append("--pre")
+        parts.append("--document" if self.include_doc else "--no-document")
+        if not self.include_dependencies:
+            parts.append("--ignore-dependencies")
+        if self.env_shebang:
+            parts.append("--env-shebang")
+        if self.force:
+            parts.append("--force")
         parts.extend(shlex.quote(package) for package in self.packages)
         return " ".join(parts)
 
@@ -477,15 +708,25 @@ class GemRemoveCommand(Command):
     gem_home: str | None = None
     gem_path: str | None = None
     gem_bin: str = "gem"
+    force: bool = False
+    norc: bool = True
+    install_dir: str | None = None
 
     def shell(self) -> str:
         parts = [
             f"{_gem_env(self.gem_home, self.gem_path)}{shlex.quote(self.gem_bin)}",
             "uninstall",
-            "--user-install" if self.user_install else "--no-user-install",
+            *(["--norc"] if self.norc else []),
+            "--user-install"
+            if self.user_install and self.install_dir is None
+            else "--no-user-install",
         ]
+        if self.install_dir is not None:
+            parts += ["--install-dir", shlex.quote(self.install_dir)]
         if self.bindir is not None:
             parts += ["--bindir", shlex.quote(self.bindir)]
+        if self.force:
+            parts.append("--force")
         if self.version is None:
             parts.append("-a")
         else:
@@ -505,6 +746,16 @@ async def packages(
     gem_home: str | None = None,
     gem_path: str | None = None,
     gem_bin: str = "gem",
+    repository: str | None = None,
+    gem_source: str | None = None,
+    build_flags: str | None = None,
+    include_dependencies: bool = True,
+    force: bool = False,
+    norc: bool = True,
+    pre_release: bool = False,
+    include_doc: bool = False,
+    env_shebang: bool = False,
+    override_platform_install_dir: bool = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Install, update or remove RubyGems packages.
@@ -531,8 +782,24 @@ async def packages(
             address a relocated store. Defaults to None.
         gem_path (str | None, optional): ``GEM_PATH`` override, rendered as a
             command-environment assignment. Defaults to None.
-        gem_bin (str | None, optional): Path or name of the ``gem``
-            executable, Ansible's ``executable``. Defaults to ``"gem"``.
+        gem_bin (str, optional): Path or name of the ``gem`` executable,
+            Ansible's ``executable``. Defaults to ``"gem"``.
+        repository (str | None, optional): Gem source URL passed as ``--source``.
+            Defaults to None.
+        gem_source (str | None, optional): Path to one local ``.gem`` artifact.
+            Local installs always report a change. Defaults to None.
+        build_flags (str | None, optional): Trusted native build flags appended
+            after ``--``. Defaults to None.
+        include_dependencies (bool, optional): Install dependencies. Defaults to True.
+        force (bool, optional): Bypass dependency checks. Defaults to False.
+        norc (bool, optional): Ignore ``.gemrc`` configuration. Defaults to True.
+        pre_release (bool, optional): Allow prerelease versions. Defaults to False.
+        include_doc (bool, optional): Generate installation documentation.
+            Defaults to False.
+        env_shebang (bool, optional): Rewrite executable shebangs with
+            ``/usr/bin/env``. Defaults to False.
+        override_platform_install_dir (bool, optional): Resolve the user gem
+            directory and pass it as ``--install-dir``. Defaults to False.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -541,7 +808,7 @@ async def packages(
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError, ValueError
+    CommandError, CommandNotFoundError, HostConnectionError, OperationError, ValueError
     ```
 
     Examples:
@@ -551,7 +818,7 @@ async def packages(
         # Install gems system-wide; a `<pkg>=<version>` pin is translated to
         # gem's own `<pkg>:<version>` token. A system store is root-owned, so
         # the request needs escalation.
-        # -> gem install --no-user-install rspec
+        # -> gem install --norc --no-user-install --no-document rspec
         yield op(
             gem.packages,
             name="Install rspec",
@@ -562,7 +829,7 @@ async def packages(
         # The ruby role's Bundler task: user_install=false maps to the
         # system-wide scope, and the run-as user comes from the inventory
         # `privilege`, never the operation.
-        # -> gem install --no-user-install bundler
+        # -> gem install --norc --no-user-install --no-document bundler
         yield op(
             gem.packages,
             name="Install Bundler",
@@ -571,7 +838,7 @@ async def packages(
         )
 
         # Remove gems (present=False), all installed versions of each name
-        # -> gem uninstall --no-user-install -a -x -I bower
+        # -> gem uninstall --norc --no-user-install -a -x -I bower
         yield op(
             gem.packages,
             name="Remove bower",
@@ -580,7 +847,9 @@ async def packages(
             sudo=True,
         )
 
-        # Update installed, unpinned gems -> gem update --no-user-install rails
+        # Install the newest exact remote version of an unpinned gem.
+        # Already-newest hosts report no change.
+        # -> gem install --norc --no-user-install --no-document rails:<newest>
         yield op(
             gem.packages,
             name="Update rails",
@@ -602,9 +871,9 @@ async def packages(
     # ``fnmatch`` (``_pin_satisfied_by_any``, issue #81, mirroring
     # ``apt.packages`` #41, ``dnf.packages`` #80 and ``pip.packages`` #81; a
     # wildcard pin is still a pin, so ``latest`` never upgrades it) -- and
-    # ``latest`` follows pyinfra's legacy behavior: every installed, unpinned
-    # gem is updated with ``gem update`` without checking whether an update
-    # actually exists. Removal is version-aware like pyinfra's -- a pinned
+    # ``latest`` resolves the remote newest exact version through
+    # ``GemRemoteVersions``, installing missing gems at that version and
+    # reinstalling only outdated ones. Removal is version-aware like pyinfra's -- a pinned
     # request is uninstalled only when an installed version satisfies it (a
     # literal pin verbatim, a glob pin by ``fnmatch``, issue #81), so
     # ``packages=("rake=13.2",)`` against rake 13.0.6 is a no-op.
@@ -635,6 +904,15 @@ async def packages(
             "GEM_HOME/GEM_PATH relocate the store -- one scope choice, not both"
         )
 
+    if gem_source is not None and repository is not None:
+        raise ValueError("gem.packages takes gem_source or repository, not both")
+    if override_platform_install_dir and not user_install:
+        raise ValueError("override_platform_install_dir requires user_install=True")
+    if override_platform_install_dir and (gem_home is not None or gem_path is not None):
+        raise ValueError(
+            "override_platform_install_dir cannot be combined with gem_home/gem_path"
+        )
+
     reasons: list[str] = []
 
     # Normalize: accept a bare string, a list, or None.
@@ -644,6 +922,45 @@ async def packages(
         requested = (packages,)
     else:
         requested = tuple(packages)
+
+    if gem_source is not None and (
+        len(requested) != 1 or _split_version(requested[0])[1] is not None or latest
+    ):
+        raise ValueError(
+            "gem_source requires exactly one bare gem name and latest=False"
+        )
+
+    install_dir: str | None = None
+    if override_platform_install_dir and requested:
+        install_dir = await ctx.facts.get(GemUserInstallDir, gem_bin=gem_bin)
+        if not install_dir:
+            raise OperationError(
+                "gem: could not resolve the user installation directory"
+            )
+
+    if requested and gem_source is not None and present:
+        # The installed listing has no source provenance: a local artifact is
+        # deliberately reinstalled on every request, like cargo's git source.
+        ctx.changed = True
+        ctx.reason = f"install {requested[0]} from local gem source"
+        yield GemInstallCommand(
+            packages=(requested[0],),
+            user_install=user_install,
+            bindir=bindir or (f"{install_dir}/bin" if install_dir else None),
+            gem_home=gem_home,
+            gem_path=gem_path,
+            gem_bin=gem_bin,
+            gem_source=gem_source,
+            build_flags=build_flags,
+            include_dependencies=include_dependencies,
+            force=force,
+            norc=norc,
+            pre_release=pre_release,
+            include_doc=include_doc,
+            env_shebang=env_shebang,
+            install_dir=install_dir,
+        )
+        return
 
     if requested:
         # The scope the fact reads and the commands mutate are one scope:
@@ -671,39 +988,89 @@ async def packages(
 
         if present:
             to_install = tuple(pkg for pkg in requested if not is_installed(pkg))
-            # ``latest``: installed, unpinned gems are update candidates.
-            to_upgrade = (
-                tuple(
-                    pkg
-                    for pkg in requested
-                    if _split_version(pkg)[1] is None and is_installed(pkg)
+            # ``latest`` resolves the repository's newest exact version. Missing
+            # gems install it directly; outdated installed gems get a second,
+            # version-pinned install. Already-newest hosts report no change.
+            upgrades: list[str] = []
+            latest_installs: list[str] = []
+            if latest:
+                for package in requested:
+                    name, version = _split_version(package)
+                    if version is not None:
+                        continue
+                    available = await ctx.facts.get(
+                        GemRemoteVersions,
+                        name,
+                        repository=repository,
+                        pre_release=pre_release,
+                        norc=norc,
+                        gem_home=gem_home,
+                        gem_path=gem_path,
+                        gem_bin=gem_bin,
+                    )
+                    if not available:
+                        raise OperationError(
+                            f"gem: no remote version found for package {name!r}"
+                        )
+                    newest = available[0]["version"]
+                    if not is_installed(package):
+                        latest_installs.append(f"{name}={newest}")
+                    elif newest not in versions_by_name[name]:
+                        upgrades.append(f"{name}={newest}")
+            # Preserve the existing install-first request order, replacing bare
+            # latest installs with their resolved exact pins.
+            resolved_installs = tuple(
+                next(
+                    (
+                        pin
+                        for pin in latest_installs
+                        if _split_version(pin)[0] == _split_version(pkg)[0]
+                    ),
+                    pkg,
                 )
-                if latest
-                else ()
+                for pkg in to_install
             )
             if to_install:
                 ctx.changed = True
                 reasons.append(f"{len(to_install)} package(s) to install")
                 yield GemInstallCommand(
-                    packages=tuple(_gem_package_spec(pkg) for pkg in to_install),
+                    packages=tuple(_gem_package_spec(pkg) for pkg in resolved_installs),
                     user_install=user_install,
-                    bindir=bindir,
                     gem_home=gem_home,
                     gem_path=gem_path,
                     gem_bin=gem_bin,
+                    repository=repository,
+                    build_flags=build_flags,
+                    include_dependencies=include_dependencies,
+                    force=force,
+                    norc=norc,
+                    pre_release=pre_release,
+                    include_doc=include_doc,
+                    env_shebang=env_shebang,
+                    install_dir=install_dir,
+                    bindir=bindir or (f"{install_dir}/bin" if install_dir else None),
                 )
-            if to_upgrade:
+            if upgrades:
                 ctx.changed = True
-                reasons.append(f"{len(to_upgrade)} package(s) to upgrade")
-                yield GemUpdateCommand(
-                    packages=to_upgrade,
+                reasons.append(f"{len(upgrades)} package(s) to upgrade")
+                yield GemInstallCommand(
+                    packages=tuple(_gem_package_spec(pkg) for pkg in upgrades),
                     user_install=user_install,
-                    bindir=bindir,
+                    bindir=bindir or (f"{install_dir}/bin" if install_dir else None),
                     gem_home=gem_home,
                     gem_path=gem_path,
                     gem_bin=gem_bin,
+                    repository=repository,
+                    build_flags=build_flags,
+                    include_dependencies=include_dependencies,
+                    force=force,
+                    norc=norc,
+                    pre_release=pre_release,
+                    include_doc=include_doc,
+                    env_shebang=env_shebang,
+                    install_dir=install_dir,
                 )
-            if not to_install and not to_upgrade:
+            if not to_install and not upgrades:
                 reasons.append("all packages present")
         else:
             # Version-aware like pyinfra: a pinned request is removed only
@@ -739,19 +1106,23 @@ async def packages(
                         names=(name,),
                         version=version,
                         user_install=user_install,
-                        bindir=bindir,
                         gem_home=gem_home,
                         gem_path=gem_path,
                         gem_bin=gem_bin,
+                        force=force,
+                        norc=norc,
+                        install_dir=install_dir,
                     )
                 if bare:
                     yield GemRemoveCommand(
                         names=tuple(bare),
                         user_install=user_install,
-                        bindir=bindir,
                         gem_home=gem_home,
                         gem_path=gem_path,
                         gem_bin=gem_bin,
+                        force=force,
+                        norc=norc,
+                        install_dir=install_dir,
                     )
             else:
                 reasons.append("no packages to remove")
@@ -765,7 +1136,9 @@ __all__ = [
     "GemInstallCommand",
     "GemPackageInfo",
     "GemPackages",
+    "GemRemoteVersions",
     "GemRemoveCommand",
     "GemUpdateCommand",
+    "GemUserInstallDir",
     "packages",
 ]

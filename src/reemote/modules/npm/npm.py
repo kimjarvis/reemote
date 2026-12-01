@@ -7,6 +7,7 @@
 # ``NpmPackageInfo`` entries (package name plus the version npm reports),
 # parsed from the JSON tree of ``npm ls -g --depth=0 --json`` -- or, when a
 # ``directory`` is given, of that project's own ``npm ls --depth=0 --json``.
+# ``NpmOutdated`` reports packages with pending updates from ``npm outdated``.
 # Only the top-level (direct) dependencies are reported, because that is the
 # tree depth ``npm install``/``npm uninstall`` mutate. Like every fact it is
 # phase-unaware: its ``process`` coroutine just gathers the raw value.
@@ -14,8 +15,9 @@
 # Operation side: ``npm.packages`` installs, updates or removes npm
 # packages -- bare names or ``<pkg>=<version>`` pins -- globally or inside
 # one project directory, through its ``NpmInstallCommand``/
-# ``NpmUpdateCommand``/``NpmRemoveCommand`` descriptors, and installs the
-# dependencies declared in a manifest through ``NpmPackageJsonCommand``.
+# ``NpmUpdateCommand``/``NpmRemoveCommand`` descriptors, installs the
+# dependencies declared in a manifest through ``NpmPackageJsonCommand``, or
+# rebuilds a project from its lockfile through ``NpmCiCommand``.
 # Operations are async generators that receive an ``OpContext``, await facts,
 # set ``ctx.changed``/``ctx.reason``, and yield command descriptors; they
 # never touch the host directly.
@@ -150,32 +152,74 @@ def _npm_env(prefix: str | None, unsafe_perm: bool) -> str:
     return "".join(f"{part} " for part in parts)
 
 
+def _npm_executable(executable: str | None) -> str:
+    """The shell token for npm's executable, defaulting to ``npm`` on PATH."""
+    return shlex.quote(executable) if executable else "npm"
+
+
+def _npm_options(
+    registry: str | None = None,
+    ignore_scripts: bool = False,
+    production: bool = False,
+) -> str:
+    """Render npm's registry and dependency-install controls."""
+    parts = []
+    if ignore_scripts:
+        parts.append("--ignore-scripts")
+    if production:
+        parts.append("--production")
+    if registry:
+        parts.extend(("--registry", shlex.quote(registry)))
+    return "".join(f"{part} " for part in parts)
+
+
 def _npm_invocation(
     verb: str,
     packages: tuple[str, ...] = (),
     directory: str | None = None,
     prefix: str | None = None,
     unsafe_perm: bool = False,
+    executable: str | None = None,
+    registry: str | None = None,
+    ignore_scripts: bool = False,
+    production: bool = False,
 ) -> str:
     """Build one ``npm`` invocation in the two scopes npm understands.
 
     ``directory=None`` is the global scope -- ``npm <verb> -g <packages>``,
     pyinfra's global command builder -- and a directory is the project scope,
-    ``cd <directory> && npm <verb> <packages>``, the form pyinfra builds with
-    ``StringCommand("cd", QuoteString(directory), "&&", "npm", verb)``. The
-    directory and every package token are ``shlex``-quoted; the environment
-    fragment from ``_npm_env`` rides directly before ``npm``. Trailing package
-    tokens are omitted when there are none, so a bare ``npm update`` stays
-    bare.
+    ``cd <directory> && npm <verb> <packages>``. The directory, executable,
+    registry and every package token are ``shlex``-quoted; the environment
+    fragment from ``_npm_env`` rides directly before the executable. Trailing
+    package tokens are omitted when there are none, so a bare ``npm update``
+    stays bare.
     """
     env = _npm_env(prefix, unsafe_perm)
+    options = _npm_options(registry, ignore_scripts, production)
+    command = f"{env}{_npm_executable(executable)} {verb}"
     if directory is None:
-        invocation = f"{env}npm {verb} -g"
+        invocation = f"{command} -g"
     else:
-        invocation = f"cd {shlex.quote(directory)} && {env}npm {verb}"
+        invocation = f"cd {shlex.quote(directory)} && {command}"
+    if options:
+        invocation = f"{invocation} {options}"
     if not packages:
-        return invocation
-    return f"{invocation} {' '.join(shlex.quote(package) for package in packages)}"
+        return invocation.rstrip()
+    package_args = " ".join(shlex.quote(package) for package in packages)
+    return f"{invocation.rstrip()} {package_args}"
+
+
+def _npm_json_object(output: Iterable[str]) -> dict[str, Any]:
+    """Decode npm's first JSON object, ignoring surrounding warning output."""
+    text = "\n".join(output)
+    start = text.find("{")
+    if start == -1:
+        return {}
+    try:
+        decoded, _end = json.JSONDecoder().raw_decode(text[start:])
+    except (json.JSONDecodeError, TypeError, UnicodeDecodeError, RecursionError):
+        return {}
+    return decoded if isinstance(decoded, dict) else {}
 
 
 def _environment_key(directory: str | None, prefix: str | None) -> str:
@@ -280,6 +324,8 @@ class NpmPackages:
         cls,
         directory: str | None = None,
         prefix: str | None = None,
+        executable: str | None = None,
+        registry: str | None = None,
     ) -> str:
         """Shell listing one npm scope's direct dependencies over SSH.
 
@@ -291,13 +337,20 @@ class NpmPackages:
         ``NPM_CONFIG_PREFIX``, so a host with several npm prefixes can be
         queried about the one the operation will mutate; it has no effect on
         the project-directory form, where the manifest fixes the tree. The
-        directory is ``shlex``-quoted.
+        directory and executable are ``shlex``-quoted.
         """
         env = _npm_env(prefix, False)
+        options = _npm_options(registry=registry)
+        command = f"{env}{_npm_executable(executable)} ls"
         if directory is None:
-            return f"{env}npm ls -g --depth=0 --json"
+            return f"{command} -g --depth=0 --json {options}".rstrip()
         quoted = shlex.quote(directory)
-        return f"! test -d {quoted} || (cd {quoted} && {env}npm ls --depth=0 --json)"
+        if options:
+            return (
+                f"! test -d {quoted} || (cd {quoted} && "
+                f"{command} --depth=0 --json {options})"
+            )
+        return f"! test -d {quoted} || (cd {quoted} && {command} --depth=0 --json)"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[NpmPackageInfo]:
@@ -315,16 +368,7 @@ class NpmPackages:
         dependencies -- reads as ``[]``, the counterpart of pyinfra's
         ``default = dict``. Pure and testable.
         """
-        text = "\n".join(output)
-        start = text.find("{")
-        if start == -1:
-            return []
-        try:
-            decoded = json.loads(text[start:])
-        except (json.JSONDecodeError, TypeError, UnicodeDecodeError, RecursionError):
-            return []
-        if not isinstance(decoded, dict):
-            return []
+        decoded = _npm_json_object(output)
         dependencies = decoded.get("dependencies")
         if not isinstance(dependencies, dict):
             return []
@@ -343,6 +387,8 @@ class NpmPackages:
         host: Host,
         directory: str | None = None,
         prefix: str | None = None,
+        executable: str | None = None,
+        registry: str | None = None,
     ) -> list[NpmPackageInfo]:
         npm_packages = getattr(host, "npm_packages", None)
         if npm_packages is not None:
@@ -360,7 +406,118 @@ class NpmPackages:
         # Real transport: the JSON listing over asyncssh. ``check=False`` is
         # the default, so npm's exit 1 on an unmet dependency still hands
         # back its stdout.
-        stdout = await host.run_shell(cls.command(directory, prefix))
+        stdout = await host.run_shell(
+            cls.command(directory, prefix, executable, registry)
+        )
+        return cls.parse(stdout.splitlines())
+
+
+class NpmOutdatedInfo(TypedDict):
+    """One installed npm package with a newer version available."""
+
+    name: str
+    current: str
+    wanted: str
+    latest: str
+
+
+class NpmOutdated:
+    """Installed npm packages with pending updates, from ``npm outdated``.
+
+    **Commands:**
+
+    ```bash
+    npm outdated -g --json
+    ! test -d <directory> || (cd <directory> && npm outdated --json)
+    ```
+
+    **Returns:**
+
+    ```python
+    list[NpmOutdatedInfo]
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/npm/npm_outdated.py``.
+    """
+
+    @classmethod
+    def command(
+        cls,
+        directory: str | None = None,
+        prefix: str | None = None,
+        executable: str | None = None,
+        registry: str | None = None,
+    ) -> str:
+        """Shell listing pending npm updates in the selected scope."""
+        env = _npm_env(prefix, False)
+        options = _npm_options(registry=registry)
+        command = f"{env}{_npm_executable(executable)} outdated"
+        if directory is None:
+            return f"{command} -g --json {options}".rstrip()
+        quoted = shlex.quote(directory)
+        if options:
+            return (
+                f"! test -d {quoted} || (cd {quoted} && "
+                f"{command} --json {options})"
+            )
+        return f"! test -d {quoted} || (cd {quoted} && {command} --json)"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> list[NpmOutdatedInfo]:
+        """Parse npm's outdated JSON object into sorted, complete entries."""
+        decoded = _npm_json_object(output)
+        entries: list[NpmOutdatedInfo] = []
+        for name, value in decoded.items():
+            if not isinstance(value, dict):
+                continue
+            current = value.get("current")
+            wanted = value.get("wanted")
+            latest = value.get("latest")
+            if all(isinstance(item, str) for item in (current, wanted, latest)):
+                entries.append(
+                    {
+                        "name": str(name),
+                        "current": current,
+                        "wanted": wanted,
+                        "latest": latest,
+                    }
+                )
+        return sorted(entries, key=lambda entry: entry["name"])
+
+    @classmethod
+    async def process(
+        cls,
+        host: Host,
+        directory: str | None = None,
+        prefix: str | None = None,
+        executable: str | None = None,
+        registry: str | None = None,
+    ) -> list[NpmOutdatedInfo]:
+        outdated = getattr(host, "npm_outdated", None)
+        npm_packages = getattr(host, "npm_packages", None)
+        if outdated is not None and npm_packages is not None:
+            scope = _environment_key(directory, prefix)
+            installed = npm_packages.get(scope, {})
+            return [
+                {
+                    "name": name,
+                    "current": installed[name],
+                    "wanted": wanted,
+                    "latest": latest,
+                }
+                for name, (wanted, latest) in sorted(outdated.get(scope, {}).items())
+                if name in installed
+            ]
+        stdout = await host.run_shell(
+            cls.command(directory, prefix, executable, registry)
+        )
         return cls.parse(stdout.splitlines())
 
 
@@ -386,6 +543,10 @@ class NpmInstallCommand(Command):
     directory: str | None = None
     prefix: str | None = None
     unsafe_perm: bool = False
+    executable: str | None = None
+    registry: str | None = None
+    ignore_scripts: bool = False
+    production: bool = False
 
     def shell(self) -> str:
         return _npm_invocation(
@@ -394,6 +555,10 @@ class NpmInstallCommand(Command):
             directory=self.directory,
             prefix=self.prefix,
             unsafe_perm=self.unsafe_perm,
+            executable=self.executable,
+            registry=self.registry,
+            ignore_scripts=self.ignore_scripts,
+            production=self.production,
         )
 
 
@@ -412,6 +577,10 @@ class NpmUpdateCommand(Command):
     directory: str | None = None
     prefix: str | None = None
     unsafe_perm: bool = False
+    executable: str | None = None
+    registry: str | None = None
+    ignore_scripts: bool = False
+    production: bool = False
 
     def shell(self) -> str:
         return _npm_invocation(
@@ -420,6 +589,10 @@ class NpmUpdateCommand(Command):
             directory=self.directory,
             prefix=self.prefix,
             unsafe_perm=self.unsafe_perm,
+            executable=self.executable,
+            registry=self.registry,
+            ignore_scripts=self.ignore_scripts,
+            production=self.production,
         )
 
 
@@ -444,6 +617,8 @@ class NpmRemoveCommand(Command):
     directory: str | None = None
     prefix: str | None = None
     unsafe_perm: bool = False
+    executable: str | None = None
+    registry: str | None = None
 
     def shell(self) -> str:
         return _npm_invocation(
@@ -452,6 +627,8 @@ class NpmRemoveCommand(Command):
             directory=self.directory,
             prefix=self.prefix,
             unsafe_perm=self.unsafe_perm,
+            executable=self.executable,
+            registry=self.registry,
         )
 
 
@@ -472,13 +649,38 @@ class NpmPackageJsonCommand(Command):
     path: str
     prefix: str | None = None
     unsafe_perm: bool = False
+    executable: str | None = None
+    registry: str | None = None
+    ignore_scripts: bool = False
+    production: bool = False
 
     def shell(self) -> str:
         env = _npm_env(self.prefix, self.unsafe_perm)
+        options = _npm_options(self.registry, self.ignore_scripts, self.production)
+        command = f"{env}{_npm_executable(self.executable)} install {options}".rstrip()
         directory = posixpath.dirname(self.path)
         if not directory:
-            return f"{env}npm install"
-        return f"cd {shlex.quote(directory)} && {env}npm install"
+            return command
+        return f"cd {shlex.quote(directory)} && {command}"
+
+
+@dataclass(frozen=True)
+class NpmCiCommand(Command):
+    """``cd <directory> && npm ci``: rebuild a project from its lockfile."""
+
+    directory: str
+    prefix: str | None = None
+    unsafe_perm: bool = False
+    executable: str | None = None
+    registry: str | None = None
+    ignore_scripts: bool = False
+    production: bool = False
+
+    def shell(self) -> str:
+        env = _npm_env(self.prefix, self.unsafe_perm)
+        options = _npm_options(self.registry, self.ignore_scripts, self.production)
+        command = f"{env}{_npm_executable(self.executable)} ci {options}".rstrip()
+        return f"cd {shlex.quote(self.directory)} && {command}"
 
 
 async def packages(
@@ -491,6 +693,11 @@ async def packages(
     prefix: str | None = None,
     unsafe_perm: bool = False,
     package_json: str | None = None,
+    executable: str | None = None,
+    registry: str | None = None,
+    ignore_scripts: bool = False,
+    production: bool = False,
+    ci: bool = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Install, update or remove npm packages.
@@ -508,7 +715,9 @@ async def packages(
             package name -- its ``uninstall`` ignores a versioned token.
             Defaults to True.
         latest (bool, optional): Whether to update installed packages without a
-            pinned version. Defaults to False.
+            pinned version. Only packages whose ``NpmOutdated`` wanted version
+            differs from the current version are updated; an already-current
+            package is a no-op. Defaults to False.
         global_ (bool, optional): Whether the packages live in npm's global
             prefix (``npm <verb> -g``) rather than one project directory. Named
             with a trailing underscore because ``global`` is a Python keyword.
@@ -525,6 +734,19 @@ async def packages(
         package_json (str | None, optional): Path of a package.json whose
             dependencies to install; the manifest is applied on every run, the
             operation is stateless for it. Defaults to None.
+        executable (str | None, optional): npm executable to invoke, for example
+            one installed by nvm. Defaults to ``npm`` on PATH.
+        registry (str | None, optional): Registry URL passed to npm as
+            ``--registry``. Defaults to npm's configured registry.
+        ignore_scripts (bool, optional): Pass ``--ignore-scripts`` to install,
+            update and ci commands. Defaults to False.
+        production (bool, optional): Pass ``--production`` to install, update
+            and ci commands, excluding development dependencies. Defaults to
+            False.
+        ci (bool, optional): Run ``npm ci`` in ``directory`` from package-lock.json.
+            Requires ``global_=False`` and cannot be combined with ``packages``,
+            ``package_json`` or ``latest``. Always reports a change because npm
+            ci rebuilds node_modules. Defaults to False.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -589,6 +811,16 @@ async def packages(
             name="Install manifest dependencies",
             package_json="/srv/app/package.json",
         )
+
+        # Rebuild a project from its lockfile -> cd /srv/app && npm ci
+        yield op(
+            npm.packages,
+            name="Install locked dependencies",
+            global_=False,
+            directory="/srv/app",
+            ci=True,
+            ignore_scripts=True,
+        )
         ```
 
         Examples can be found in ``examples/modules/npm/npm_packages.py``.
@@ -603,14 +835,11 @@ async def packages(
     # by ``fnmatch`` (``_pin_satisfied_by_any``, issue #81, mirroring
     # ``apt.packages`` #41, ``dnf.packages`` #80 and ``pip.packages`` #81; a
     # wildcard pin is still a pin, so ``latest`` never upgrades it) -- and
-    # ``latest`` follows pyinfra's legacy behavior: every installed, unpinned
-    # package is updated with ``npm update`` without checking whether an
-    # update actually exists. Removal is version-aware like pyinfra's -- a
-    # pinned request is uninstalled only when an installed version satisfies
-    # it (a literal pin verbatim, a glob pin by ``fnmatch``, issue #81), so
-    # ``packages=("git@1.1",)`` against git 1.0 is a no-op -- but only the
-    # *name* passes to ``npm uninstall``, because npm's uninstall removes
-    # nothing for a ``<pkg>@<version>`` token (see ``NpmRemoveCommand``).
+    # ``latest`` is gated on ``NpmOutdated``: only installed, unpinned names
+    # whose ``wanted`` version differs from ``current`` are passed to ``npm
+    # update``. A newer ``latest`` outside a project's manifest range is not an
+    # available update. This replaces the baseline's unconditional update with
+    # Ansible's idempotent ``state=latest`` behavior.
     #
     # The user-facing pin is reemote's shared ``<pkg>=<version>`` spelling,
     # translated to npm's ``<pkg>@<version>`` for the install and update
@@ -626,12 +855,14 @@ async def packages(
     # ``requirements`` position.
     #
     # ``prefix`` and ``unsafe_perm`` are the two environment variables
-    # Ansible's task sets that npm itself reads. Ansible's third, ``NODE_PATH``,
-    # is deliberately out of scope: it steers Node's *runtime* module
-    # resolution, not what ``npm install`` records as installed, so it changes
-    # neither the fact's answer nor any command's effect. npm's ``--userconfig``
-    # and ``--cache`` knobs are dropped for the same reason -- no package is
-    # installed or removed by them.
+    # Ansible's task sets that npm itself reads. ``executable`` and ``registry``
+    # select the npm binary and registry for both fact reads and mutations.
+    # Ansible's third environment variable, ``NODE_PATH``, is deliberately out
+    # of scope: it steers Node's *runtime* module resolution, not what
+    # ``npm install`` records as installed, so it changes neither the fact's
+    # answer nor any command's effect. npm's ``--userconfig`` and ``--cache``
+    # knobs are dropped for the same reason -- no package is installed or
+    # removed by them.
     #
     # ``global_`` and ``directory`` are one mutually-exclusive scope choice,
     # validated up front because both are static request arguments -- raising
@@ -640,6 +871,26 @@ async def packages(
     # project directory owned by the login user does not. ``**kwargs`` absorbs
     # pyinfra's global arguments (``op()`` already strips
     # ``name``/``sudo``/``su``/``doas``).
+    if ci:
+        if global_ or directory is None:
+            raise ValueError("npm.packages ci=True requires global_=False and directory")
+        if packages is not None or package_json is not None or latest or not present:
+            raise ValueError(
+                "npm.packages ci=True cannot be combined with packages, package_json, "
+                "latest or present=False"
+            )
+        ctx.changed = True
+        ctx.reason = f"npm ci in {directory}"
+        yield NpmCiCommand(
+            directory=directory,
+            prefix=prefix,
+            unsafe_perm=unsafe_perm,
+            executable=executable,
+            registry=registry,
+            ignore_scripts=ignore_scripts,
+            production=production,
+        )
+        return
     if global_ and directory is not None:
         raise ValueError(
             "npm.packages takes directory only when global_=False: a global "
@@ -664,7 +915,13 @@ async def packages(
         ctx.changed = True
         reasons.append(f"package.json {package_json} to install")
         yield NpmPackageJsonCommand(
-            path=package_json, prefix=prefix, unsafe_perm=unsafe_perm
+            path=package_json,
+            prefix=prefix,
+            unsafe_perm=unsafe_perm,
+            executable=executable,
+            registry=registry,
+            ignore_scripts=ignore_scripts,
+            production=production,
         )
 
     # Normalize: accept a bare string, a list, or None.
@@ -681,7 +938,11 @@ async def packages(
         # named project directory.
         scope = None if global_ else directory
         installed = await ctx.facts.get(
-            NpmPackages, directory=scope, prefix=prefix
+            NpmPackages,
+            directory=scope,
+            prefix=prefix,
+            executable=executable,
+            registry=registry,
         )
         # The fact reports one entry per installed name; group the versions
         # by name so the lookups below read as the version-list comparison
@@ -699,16 +960,35 @@ async def packages(
 
         if present:
             to_install = tuple(pkg for pkg in requested if not is_installed(pkg))
-            # ``latest``: installed, unpinned packages are update candidates.
-            to_upgrade = (
-                tuple(
+            # ``latest``: installed, unpinned packages are update candidates,
+            # but only those whose ``wanted`` version differs from ``current``
+            # are upgraded. ``npm outdated`` also reports a newer ``latest``
+            # outside a project's manifest range, where ``npm update`` is a no-op.
+            to_upgrade: tuple[str, ...] = ()
+            upgrades: dict[str, NpmOutdatedInfo] = {}
+            if latest:
+                installed_unpinned = tuple(
                     pkg
                     for pkg in requested
                     if _split_version(pkg)[1] is None and is_installed(pkg)
                 )
-                if latest
-                else ()
-            )
+                if installed_unpinned:
+                    upgrades = {
+                        entry["name"]: entry
+                        for entry in await ctx.facts.get(
+                            NpmOutdated,
+                            directory=scope,
+                            prefix=prefix,
+                            executable=executable,
+                            registry=registry,
+                        )
+                    }
+                    to_upgrade = tuple(
+                        pkg
+                        for pkg in installed_unpinned
+                        if pkg in upgrades
+                        and upgrades[pkg]["current"] != upgrades[pkg]["wanted"]
+                    )
             if to_install:
                 ctx.changed = True
                 reasons.append(f"{len(to_install)} package(s) to install")
@@ -717,15 +997,27 @@ async def packages(
                     directory=scope,
                     prefix=prefix,
                     unsafe_perm=unsafe_perm,
+                    executable=executable,
+                    registry=registry,
+                    ignore_scripts=ignore_scripts,
+                    production=production,
                 )
             if to_upgrade:
                 ctx.changed = True
-                reasons.append(f"{len(to_upgrade)} package(s) to upgrade")
+                jumps = ", ".join(
+                    f"{pkg}: {upgrades[pkg]['current']} -> {upgrades[pkg]['wanted']}"
+                    for pkg in to_upgrade
+                )
+                reasons.append(f"{len(to_upgrade)} package(s) to upgrade ({jumps})")
                 yield NpmUpdateCommand(
                     packages=tuple(_npm_package_spec(pkg) for pkg in to_upgrade),
                     directory=scope,
                     prefix=prefix,
                     unsafe_perm=unsafe_perm,
+                    executable=executable,
+                    registry=registry,
+                    ignore_scripts=ignore_scripts,
+                    production=production,
                 )
             if not to_install and not to_upgrade:
                 reasons.append("all packages present")
@@ -753,6 +1045,8 @@ async def packages(
                     directory=scope,
                     prefix=prefix,
                     unsafe_perm=unsafe_perm,
+                    executable=executable,
+                    registry=registry,
                 )
             else:
                 reasons.append("no packages to remove")
@@ -764,7 +1058,10 @@ async def packages(
 
 
 __all__ = [
+    "NpmCiCommand",
     "NpmInstallCommand",
+    "NpmOutdated",
+    "NpmOutdatedInfo",
     "NpmPackageInfo",
     "NpmPackageJsonCommand",
     "NpmPackages",

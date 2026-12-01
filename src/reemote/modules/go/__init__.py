@@ -5,7 +5,8 @@
 
 Re-exports everything from ``go.py`` so the facts (``go.GoPackages`` with its
 ``go.GoPackageInfo`` entry type, ``go.GoVersion`` with its
-``go.GoVersionInfo`` entry, ``go.GoEnv``, ``go.GoInstalledSDKs``,
+``go.GoVersionInfo`` entry, ``go.GoLatestVersion``, ``go.GoEnv``,
+``go.GoInstalledSDKs``,
 ``go.GoModuleInfo`` with its ``go.GoModInfo`` entry, and
 ``go.GoBinaryBuildInfo`` with its ``go.GoBuildInfo`` entry) and the
 operations (``go.packages`` with its ``go.GoInstallCommand``/
@@ -27,6 +28,7 @@ from .go import (
     GoEnvUnsetCommand,
     GoInstallCommand,
     GoInstalledSDKs,
+    GoLatestVersion,
     GoModInfo,
     GoModuleInfo,
     GoPackageInfo,
@@ -50,6 +52,7 @@ __all__ = [
     "GoEnvUnsetCommand",
     "GoInstallCommand",
     "GoInstalledSDKs",
+    "GoLatestVersion",
     "GoModInfo",
     "GoModuleInfo",
     "GoPackageInfo",

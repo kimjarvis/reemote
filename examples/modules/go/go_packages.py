@@ -73,7 +73,8 @@ version-aware removal of ``apt``/``gem``: a compiled binary carries no
 per-version state, so ``rm -f`` cannot select or spare a version, and issue
 #81's ``fnmatch`` gate is presence-only -- a wildcard pin requests the path on
 removal exactly as a literal one does. The removal command resolves the bin
-directory in the shell (``GOBIN``, else ``$GOPATH/bin`` -- the fact's own guard)
+directory in the shell (``GOBIN``, else the first ``GOPATH`` entry's ``bin``
+-- the fact's own guard)
 and drops ``"$BINDIR"/<binary>`` for each path, where the binary name strips a
 trailing Semantic-Import-Versioning ``/vN`` segment.
 
@@ -81,9 +82,10 @@ No request flags ``sudo``: ``go install`` and the removal both act on the
 *connecting user's* go tree, and elevating them would install into root's
 ``GOPATH`` -- a tree the unprivileged ``GoPackages`` read never sees. One
 behavior is demonstrated by the pytest suite rather than here: ``latest=True``
-keeps the baseline's documented non-idempotence, re-issuing
-``go install <pkg>@latest`` for every installed unpinned request and reporting
-changed on every run, because there is no registry to compare against offline.
+queries ``GoLatestVersion`` for each installed unpinned request's owning module
+and upgrades only when that registry version is not installed. A command
+package uses the ``module_path`` from its embedded build info, and a registry
+answer with no version raises ``OperationError`` instead of blindly reinstalling.
 
 No request carries a ``when`` guard: the deploy runs on every host the shared
 ``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu

@@ -350,15 +350,15 @@ The Alpine host appears in no tree: no barrier record, no request line.
 | D4 | No companion `files.file` metadata request | the install family's idempotence is *content*-only, so an owner or mode drift on an otherwise identical unit file reports no change — and queues no reload. Same trade-off the shipped `nginx` role makes |
 | D5 | `backup: {{ systemd_backup_files }}` is **carried and inert** | the install family keeps no timestamped copy of the file it replaces. The variable still binds, so an existing inventory works |
 | D6 | `follow: false` on the directory task has no analogue | `files.directory` manages the directory the path resolves to, so a symlink at a load path is followed rather than managed as a link |
-| D7 | `scope: global` is refused | reemote's systemd descriptors reach the system manager, a named machine or one named user's manager — never `systemctl --global`. `UnitSpec.scope` is a two-value `Literal`, so such an entry is rejected by `ValidationError` while the inventory is resolved |
+| D7 | `scope: global` is refused | the systemd module supports `global_scope=True` for unit-file configuration only, but the role's path/ownership and runtime-management model has not adopted the all-users unit-file tree. `UnitSpec.scope` is a two-value `Literal`, so such an entry is rejected by `ValidationError` while the inventory is resolved |
 | D8 | The two `assert:` tasks raise **`ValueError`** in the body | the corpus idiom for a configuration the deploy refuses to apply. The load-path assert is pure and runs *first*, so a configuration violating both reports the path problem before the passwd read |
 | — | The family guard is the body's opening `if`, and an empty `unit_config` returns immediately | every preflight task of the role is gated `when: unit_config \| length > 0`, so such a host is a no-op — with no log lines to prove it, rather than a list of skipped ones |
 
 ## 9. Scoped out
 
-* **`scope: global`.** See D7. A `systemctl --global` unit (a per-user default
-  written into `/etc/systemd/user`) needs the operation to grow the flag, which is
-  a library change rather than a migration one.
+* **`scope: global`.** See D7. The module's `global_scope` covers unit-file
+  configuration under `/etc/systemd/user`, not the role's combined file,
+  ownership, reload and runtime-management workflow.
 * **Non-target families.** The role's `EL`/`Debian`/`Fedora`/`Ubuntu` platform
   list needs no dispatch: systemd is systemd, and the constants are the load
   paths both target families use. Upstream carries no Alpine branch, so a host

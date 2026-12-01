@@ -51,6 +51,14 @@ the relabel must reflect a rule the same deploy just wrote (see
 ``restorecon`` writes root-owned labels, so both requests are flagged
 ``sudo=True`` and the driver elevates their commands over SSH.
 
+Nothing is left on the host: the demo's target need not exist beforehand
+-- ``main`` probes the tree with the ``FileExists`` fact, provisions it
+with ``files.directory`` only where the probe found it missing, and a
+restore pass driven from a ``finally`` removes exactly the directories
+this script created. A pre-existing tree is never deleted; its contents
+keep their database-prescribed labels either way, which is what
+``restorecon`` converges on. Interrupted runs restore too.
+
 Every request carries ``when=is_redhat``, the declarative eligibility guard: the
 predicate reads only **static** inventory data -- ``host.family``, set by the
 ``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
@@ -74,21 +82,33 @@ from pathlib import Path
 
 from reemote import (
     CommandError,
+    FileExists,
     Host,
     HostConnectionError,
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    files,
     format_log,
     format_plan,
+    gather_fact,
     op,
     run,
     selinux,
     validate_inventory,
 )
 
-# The tree to relabel: httpd's document root, recursively.
+# The tree to relabel: httpd's document root, recursively. The replacement
+# demo hosts run no httpd, so ``main`` provisions a missing tree (and
+# removes it again in the restore pass); a pre-existing one is only
+# relabelled.
 RELABEL_PATH = "/var/www/html"
+
+# Whether the tree existed before the script touched it, filled by
+# ``main`` from the ``FileExists`` fact. ``provision_deploy`` and
+# ``restore_deploy`` read only this static snapshot, so their phases
+# agree, and offline it is empty -- neither pass builds anything.
+ORIGINAL_DIR: dict[str, bool] = {}
 
 def is_redhat(host: Host) -> bool:
     """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
@@ -132,12 +152,75 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
+def provision_deploy(host: Host) -> Generator[OperationRequest]:
+    """Create the document root where the probe found it missing.
+
+    Branches only on the ``ORIGINAL_DIR`` snapshot, so both phases of this
+    pass agree. ``files.directory`` mkdir -p's the whole tree, so one
+    request provisions ``/var/www/html``; a host that already had it (or
+    was never captured) yields nothing here.
+    """
+    if ORIGINAL_DIR.get(host.name) is not False:
+        return
+    yield op(
+        files.directory,
+        name="Provision the document root",
+        path=RELABEL_PATH,
+        sudo=True,
+        when=is_redhat,
+    )
+
+
+def restore_deploy(host: Host) -> Generator[OperationRequest]:
+    """Remove the tree on hosts where this script was the one that made it.
+
+    Branches only on the snapshot, so the restore pass stays deterministic.
+    The relabelling itself needs no undo -- restorecon only writes the
+    labels the persistent database prescribes, which is the state a
+    pre-existing tree was in anyway. A host that had no tree gets the
+    provisioned one deleted; a pre-existing tree is left standing.
+    """
+    if ORIGINAL_DIR.get(host.name) is not False:
+        return
+    yield op(
+        files.directory,
+        name="Remove the provisioned document root",
+        path=RELABEL_PATH,
+        present=False,
+        sudo=True,
+        when=is_redhat,
+    )
+
+
 async def main() -> None:
+    hosts: list[Host] = []
+    restore_needed = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Probe the tree on every RedHat host *before* anything is created
+        # or relabelled -- a read-only ``FileExists`` gather over the
+        # inventory's own connections, which are closed below.
+        all_hosts = [Host.from_inventory(entry) for entry in inventory]
+        hosts = [host for host in all_hosts if is_redhat(host)]
+        skipped = [host.name for host in all_hosts if host not in hosts]
+        if skipped:
+            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+        ORIGINAL_DIR.update(await gather_fact(hosts, FileExists, RELABEL_PATH))
+        print("\n== Original tree (captured for the provision/restore passes) ==")
+        print(json.dumps(ORIGINAL_DIR, indent=2))
+        restore_needed = bool(ORIGINAL_DIR)
+
+        # Give the demo a real target before it runs: this pass creates the
+        # tree only where the probe above found it missing.
+        if False in ORIGINAL_DIR.values():
+            print("\n== Provision pass (create the demo's target) ==")
+            _, provision_report, _ = await run(inventory, provision_deploy)
+            assert provision_report is not None
+            print(format_log(provision_report))
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
@@ -170,6 +253,22 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # Close the capture connections the demo's ``run`` never owned.
+        await asyncio.gather(*(host.aclose() for host in hosts))
+        # The undo pass runs even when the demo failed midway -- a partly
+        # provisioned tree is still handed back.
+        if restore_needed:
+            print("\n== Restore pass (undo the demo) ==")
+            try:
+                _, restore_report, _ = await run(inventory, restore_deploy)
+                assert restore_report is not None
+                print(format_log(restore_report))
+            except (CommandError, HostConnectionError, PrivilegeError) as exc:
+                # A failed restore leaves the host altered, so it must exit
+                # non-zero even when the demo itself succeeded.
+                print(f"\nERROR: restore pass failed: {exc}", file=sys.stderr)
+                raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

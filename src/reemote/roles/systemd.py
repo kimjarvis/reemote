@@ -85,9 +85,10 @@
 #   :func:`~reemote.modules.files.directory` manages the directory the path
 #   resolves to, so a symlink at a load path is followed rather than managed as
 #   a link.
-# * D7: ``scope: global`` is not supported. reemote's systemd descriptors reach
-#   the system manager, a named machine, or one named user's manager -- never
-#   ``systemctl --global`` -- so :attr:`UnitSpec.scope` is a two-value
+# * D7: ``scope: global`` is not supported by this role. The systemd module
+#   supports ``global_scope=True`` for unit-file configuration only, but the
+#   role's path/ownership and runtime-management model has not adopted the
+#   all-users unit-file tree, so :attr:`UnitSpec.scope` is a two-value
 #   :data:`~typing.Literal` and such an entry is refused by ``ValidationError``
 #   (a ``ValueError``) while the inventory is resolved, before any host is
 #   contacted.

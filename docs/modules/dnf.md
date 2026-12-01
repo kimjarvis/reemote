@@ -12,12 +12,14 @@
         - DnfInstalledModules
         - DnfModule
         - DnfPackageInfo
+        - DnfPackageUpgrade
         - DnfPackages
         - DnfRepoFile
         - DnfRepoList
         - DnfRepoListEntry
         - DnfRepositories
         - DnfRepository
+        - DnfUpgradable
         - RpmGpgKey
         - RpmGpgKeys
         - RpmPackage
@@ -41,8 +43,11 @@
 single source, so the read side (`DnfPackages` and friends) sits beside the
 `dnf.packages`, `dnf.repo`, `dnf.rpm`, `dnf.module` and `dnf.group` operations
 that consume it, plus the non-idempotent `dnf.update`, which reads no fact and
-runs `dnf update -y` over every package. `dnf.packages` reads the `DnfPackages`
-fact's per-name version lists, so a pinned `<pkg>=<version>` is present only
+runs `dnf update -y` over every package. `dnf.packages(latest=True)` reads
+`DnfUpgradable` and upgrades only installed, unpinned requested packages with a
+pending candidate; a converged package yields no command and `changed=False`.
+`dnf.packages` reads the `DnfPackages` fact's per-name version lists, so a
+pinned `<pkg>=<version>` is present only
 when an installed version satisfies the pin — verbatim for a literal pin, or
 by `fnmatch` for a wildcard pin such as `nodejs=16.*` (Ansible's `nodejs-16*`
 glob spelling, issue #80 mirroring apt's #41; never a name-only match), and
@@ -123,13 +128,17 @@ the real implementation). Read facts through
 [`FactCache.get`][reemote.core.FactCache.get], which is itself a coroutine,
 so results are awaited and cached within a phase step. Every fact returns a
 TypedDict or a list of TypedDicts: the enumerating facts return sorted,
-de-duplicated entry lists (`DnfPackages` → `DnfPackageInfo`, the three module
+de-duplicated entry lists (`DnfPackages` → `DnfPackageInfo`,
+`DnfUpgradable` → `DnfPackageUpgrade`, the three module
 facts → the shared `DnfModule`, the two group facts → the shared `DnfGroup`,
 `DnfRepositories` → `DnfRepository`, `DnfRepoList` → `DnfRepoListEntry`) — the
 apt-side convention rather than the baseline's runtime sets — so reads stay
 deterministic and JSON-printable, while the target-specified `RpmPackage`
 returns a single `RpmPackageInfo` (or None when the file is absent).
 `DnfRepoListEntry` omits `status` when the listing has no status column.
+`DnfUpgradable` normalizes `dnf check-update`'s exit status 100 (updates
+available) and joins each candidate with the installed rpm version, returning
+sorted `{name, installed, candidate}` rows; no pending upgrades reads as `[]`.
 `RpmGpgKeys` enumerates the `gpg-pubkey-<keyid>-<release>` pseudo-packages
 `rpm --import` records in the rpm database (→ `RpmGpgKey`) — the keys are
 invisible to `DnfPackages` and to the `gpg` namespace's keyring facts.

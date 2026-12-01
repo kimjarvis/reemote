@@ -44,15 +44,16 @@ a real asyncssh transport is missing:
   ``remote_files`` / ``archive_members`` /
   ``repositories`` / ``repo_list`` / ``enabled_modules`` / ``disabled_modules``
   / ``installed_modules`` / ``installed_groups`` / ``available_groups`` / ``group_packages``
-  / ``rpm_files`` / ``rpm_packages`` / ``rpm_provides`` / ``rpm_gpg_keys`` / ``services`` / ``enabled_services``
-  / ``apk_autoremovable`` / ``apk_explicit_packages`` / ``apk_held_packages`` / ``apk_package_info`` / ``apk_packages`` / ``apk_repositories`` / ``apt_autoclean_pending`` / ``apt_autoremovable`` / ``apt_held_packages`` / ``apt_keys`` / ``apt_packages`` / ``apt_policy`` / ``apt_simulations`` / ``apt_sources`` / ``apt_update_stamp`` / ``apt_upgradable`` / ``arch`` / ``authorized_keys`` / ``block_devices`` / ``cargo_config`` / ``cargo_packages`` / ``cpu_info`` / ``cpus`` / ``crontab_text`` / ``deb_files``
+  / ``rpm_files`` / ``rpm_packages`` / ``rpm_provides`` / ``rpm_gpg_keys`` / ``dnf_upgradable`` / ``services`` / ``enabled_services``
+  / ``apk_autoremovable`` / ``apk_explicit_packages`` / ``apk_held_packages`` / ``apk_package_info`` / ``apk_packages`` / ``apk_upgradable`` / ``apk_repositories`` / ``apt_autoclean_pending`` / ``apt_autoremovable`` / ``apt_held_packages`` / ``apt_keys`` / ``apt_packages`` / ``apt_policy`` / ``apt_simulations`` / ``apt_sources`` / ``apt_update_stamp`` / ``apt_upgradable`` / ``arch`` / ``authorized_keys`` / ``block_devices`` / ``cargo_config`` / ``cargo_packages`` / ``cpu_info`` / ``cpus`` / ``crontab_text`` / ``deb_files``
   / ``date`` / ``default_ipv4_addr`` / ``disk_stats`` / ``dmi_info`` / ``elevated_crontab_text`` / ``os_env``
   / ``firewall_reads_denied`` / ``firewalld_default_zone``
   / ``firewalld_ipsets`` / ``firewalld_lockdown`` / ``firewalld_panic_mode``
   / ``firewalld_permanent_ipsets`` / ``firewalld_permanent_policies``
   / ``firewalld_permanent_zones`` / ``firewalld_policies``
   / ``firewalld_services`` / ``firewalld_status`` / ``firewalld_zones``
-  / ``fips_enabled`` / ``flatpak_package_info`` / ``gem_packages`` / ``git_branches``
+  / ``fips_enabled`` / ``flatpak_package_info`` / ``gem_packages`` /
+  ``gem_remote_versions`` / ``gem_user_install_dir`` / ``git_branches``
   / ``git_configs`` / ``git_head_detached`` / ``git_local_commits``
   / ``git_remote_commits`` / ``git_remote_urls`` / ``git_repos``
   / ``git_ssh_authenticated`` / ``git_statuses`` / ``git_submodules``
@@ -107,6 +108,7 @@ a real asyncssh transport is missing:
   / ``tcp_endpoints`` / ``os_timezone`` / ``os_user`` / ``os_users``
   / ``ufw_applications`` / ``ufw_rules`` / ``ufw_status``
   / ``uptime_seconds`` / ``uv_install`` / ``uv_packages`` / ``uv_pythons``
+  / ``uv_available_pythons``
   / ``uv_shell_configured`` / ``uv_tools`` / ``uv_venvs``
   / ``virtualenv_python_versions`` / ``command_paths``:
   the state the library's facts (``DnfPackages``, ``FileLink``, ``FileExists``,
@@ -117,8 +119,8 @@ a real asyncssh transport is missing:
   ``Sha384File``, ``Md5File``, ``FileContents``, ``DnfRepoFile``, ``DnfRepositories``,
   ``DnfRepoList``,
   ``DnfEnabledModules``, ``DnfDisabledModules``, ``DnfInstalledModules``,
-  ``DnfGroups``, ``DnfAvailableGroups``, ``RpmPackage``, ``RpmProvides``, ``RpmGpgKeys``,
-  ``SystemdServiceState``, ``SystemdServiceEnabled``, ``SystemdNeedDaemonReload``, ``SystemdStatus``, ``SystemdEnabled``, ``SystemdUnitProperties``, ``SystemdFailedUnits``, ``SystemdTimers``, ``SystemdUnitFiles``, ``SystemdVersion``, ``SystemdSystemState``, ``SystemdDependencies``, ``ApkAutoremovablePackages``, ``ApkExplicitPackages``, ``ApkHeldPackages``, ``ApkInstalledPackages``, ``ApkPackage``, ``ApkRepositories``, ``ApkRepositoriesFile``, ``AptAutoremovable``, ``AptHeldPackages``, ``AptKeys``, ``AptPackages``, ``AptPolicy``, ``AptSources``, ``AptSourcesFile``, ``AptUpdateStamp``, ``AptUpgradable``, ``AptAutocleanPending``, ``Arch``,
+  ``DnfGroups``, ``DnfAvailableGroups``, ``DnfUpgradable``, ``RpmPackage``, ``RpmProvides``, ``RpmGpgKeys``,
+  ``SystemdServiceState``, ``SystemdServiceEnabled``, ``SystemdNeedDaemonReload``, ``SystemdStatus``, ``SystemdEnabled``, ``SystemdUnitProperties``, ``SystemdFailedUnits``, ``SystemdTimers``, ``SystemdUnitFiles``, ``SystemdVersion``, ``SystemdSystemState``, ``SystemdDependencies``, ``ApkAutoremovablePackages``, ``ApkExplicitPackages``, ``ApkHeldPackages``, ``ApkInstalledPackages``, ``ApkPackage``, ``ApkRepositories``, ``ApkRepositoriesFile``, ``ApkUpgradable``, ``AptAutoremovable``, ``AptHeldPackages``, ``AptKeys``, ``AptPackages``, ``AptPolicy``, ``AptSources``, ``AptSourcesFile``, ``AptUpdateStamp``, ``AptUpgradable``, ``AptAutocleanPending``, ``Arch``,
   ``AuthorizedKeys``, ``AuthorizedKeysFile``, ``BlockDevices``, ``CargoConfig``, ``CargoPackages``, ``CpuInfo``, ``Cpus``, ``Crontab`` (reads the whole-table ``crontab_text`` seam, or ``elevated_crontab_text`` for a flagged read), ``Date``, ``DebPackage``,
   ``DefaultIpv4Address``, ``DiskStats``, ``DmiInfo``, ``Env``, ``EtcHosts`` (parses the shared
   ``remote_files`` seam at the hosts-file path), ``FirewalldStatus``, ``FirewalldDefaultZone``,
@@ -126,7 +128,8 @@ a real asyncssh transport is missing:
   ``FirewalldPolicies`` (the firewalld-local ``_FirewalldLockdown`` and
   ``_FirewalldPanicMode`` probes read the ``firewalld_lockdown`` and
   ``firewalld_panic_mode`` seams), ``FipsEnabled``, ``FlatpakPackage``, ``FlatpakPackages``,
-  ``GemPackages``,
+  ``GemPackages``, ``GemRemoteVersions`` (reads ``gem_remote_versions``),
+  ``GemUserInstallDir`` (reads ``gem_user_install_dir``),
   ``GitBranch``, ``GitConfig``,
   ``GitHeadDetached``, ``GitIsRepo``, ``GitLocalCommit``,
   ``GitRemoteBranchCommit``, ``GitRemoteUrl``, ``GitSshKeyConfigured``,
@@ -168,6 +171,7 @@ a real asyncssh transport is missing:
   ``virtualenv_python_versions`` seam), ``Port``, ``Processes``,
   ``PythonVersion``,
   ``Pythons`` (the uv fact reads the ``uv_pythons`` seam),
+  ``AvailablePythons`` (reads ``uv_available_pythons``),
   ``PostgresqlConnections``, ``PostgresqlDatabases``,
   ``PostgresqlDefaultPrivileges``,
   ``PostgresqlExtensions``, ``PostgresqlIndexes``, ``PostgresqlPrivileges``,
@@ -185,7 +189,7 @@ a real asyncssh transport is missing:
   ``PermissiveDomains``, ``SelinuxConfigFile`` (the selinux-local ``_Which``
   and ``_AutorelabelPending`` probes read the shared ``command_paths`` and
   ``existing_files`` seams),
-  ``SnapPackage``, ``SnapPackages``,
+  ``SnapPackage``, ``SnapPackages``, ``SnapOptions``,
   ``SmbiosInfo``, ``SimulateOperationWillChange``, ``SshKeyPair``, ``SwapEnabled``, ``Sysctl``, ``SysctlFile``,
   ``SysctlFiles`` (the two persistence reads project the shared
   ``remote_files`` seam onto the standard sysctl paths), ``TcpEndpoint``,
@@ -213,6 +217,7 @@ import re
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
 from types import SimpleNamespace
 from typing import Any
@@ -224,6 +229,7 @@ from reemote.modules.apk.apk import (
     ApkHoldCommand,
     ApkInstallCommand,
     ApkPackageInfo,
+    ApkPackageUpgrade,
     ApkPackageVersion,
     ApkPurgeCommand,
     ApkRemoveCommand,
@@ -231,6 +237,8 @@ from reemote.modules.apk.apk import (
     ApkRepositories,
     ApkRepository,
     ApkRepoUploadCommand,
+    ApkSystemUpgradeCommand,
+    ApkUpdateCommand,
     ApkUpgradeCommand,
     ApkVirtualCommand,
     _split_constraint,
@@ -239,6 +247,8 @@ from reemote.modules.apk.apk import _is_version_glob as _is_apk_version_glob
 from reemote.modules.apk.apk import _pin_satisfied_by as _apk_pin_satisfied_by
 from reemote.modules.apt.apt import (
     AptAutoRemoveCommand,
+    AptBrokenPackage,
+    AptBuildDepCommand,
     AptCleanCommand,
     AptDistUpgradeCommand,
     AptInstallCommand,
@@ -297,6 +307,7 @@ from reemote.modules.dnf.dnf import (
     DnfMakecacheCommand,
     DnfModuleDisableCommand,
     DnfModuleEnableCommand,
+    DnfPackageUpgrade,
     DnfRemoveCommand,
     DnfRepoInstallCommand,
     DnfRepoListEntry,
@@ -309,7 +320,9 @@ from reemote.modules.dnf.dnf import (
     RpmPackageInfo,
     RpmProvide,
 )
+from reemote.modules.dnf.dnf import _compare_rpm_versions as _compare_dnf_rpm_versions
 from reemote.modules.dnf.dnf import _is_version_glob as _is_dnf_version_glob
+from reemote.modules.dnf.dnf import _newest_rpm_version as _newest_dnf_rpm_version
 from reemote.modules.dnf.dnf import _pin_satisfied_by as _dnf_pin_satisfied_by
 from reemote.modules.files.files import (
     ChattrCommand,
@@ -338,6 +351,8 @@ from reemote.modules.firewalld.firewalld import (
     _SERVICE_MEMBER_FIELDS,
     _ZONE_MEMBER_FIELDS,
     FirewalldDefaultZoneCommand,
+    FirewalldForwardCommand,
+    FirewalldIcmpBlockInversionCommand,
     FirewalldIpSet,
     FirewalldIpsetCommand,
     FirewalldIpsetEntryCommand,
@@ -362,6 +377,7 @@ from reemote.modules.flatpak.flatpak import (
     FlatpakInstallCommand,
     FlatpakPackageInfo,
     FlatpakRemoveCommand,
+    FlatpakUpdateCommand,
 )
 from reemote.modules.gem.gem import (
     GemInstallCommand,
@@ -508,6 +524,7 @@ from reemote.modules.mysql.mysql import (
     MysqlVariableCommand,
 )
 from reemote.modules.npm.npm import (
+    NpmCiCommand,
     NpmInstallCommand,
     NpmPackageJsonCommand,
     NpmRemoveCommand,
@@ -533,10 +550,11 @@ from reemote.modules.pip.pip import (
     PipVenvCreateCommand,
     PipVenvRemoveCommand,
     _normalize_name,
+    _parse_requirement,
+    _requirement_name,
+    _requirement_satisfied_by,
     _split_pin,
 )
-from reemote.modules.pip.pip import _is_version_glob as _is_pip_version_glob
-from reemote.modules.pip.pip import _pin_satisfied_by as _pip_pin_satisfied_by
 from reemote.modules.postgresql.postgresql import (
     _PRIVILEGE_ALIASES,
     PostgresqlConnection,
@@ -648,6 +666,7 @@ from reemote.modules.server.server import (
 )
 from reemote.modules.snap.snap import (
     SnapInstallCommand,
+    SnapOptionsSetCommand,
     SnapPackageInfo,
     SnapRefreshCommand,
     SnapRemoveCommand,
@@ -690,6 +709,7 @@ from reemote.modules.ufw.ufw import (
     _rule_key,
 )
 from reemote.modules.uv.uv import (
+    AvailablePythonInfo,
     PythonInfo,
     ToolInfo,
     UvPipInstallCommand,
@@ -778,6 +798,12 @@ class SimulatedHost(Host):
     # ``.rpm`` one), which ``DnfPackages.process`` projects into the sorted
     # ``DnfPackageInfo`` entries it returns (the ``apt_packages`` precedent).
     packages: dict[str, list[str]] = field(default_factory=dict)
+    # Pending dnf upgrades (the ``DnfPackageUpgrade`` rows ``DnfUpgradable``
+    # returns), kept separately because installed versions alone cannot name
+    # the candidate side of a jump. Defaults to [] (fully up to date); package
+    # installs and updates apply candidates and retire the matching rows so a
+    # second apply observes the same convergence a real host would.
+    dnf_upgradable: list[DnfPackageUpgrade] = field(default_factory=list)
     # Symlink path -> target: the store the cheap ``FileLink`` readlink
     # probe answers from, maintained by ``make_link``/``remove_link``.
     links: dict[str, str] = field(default_factory=dict)  # path -> target
@@ -1032,6 +1058,14 @@ class SimulatedHost(Host):
     # ``install_apk_packages`` and ``remove_apk_packages`` (the simulated
     # ``apk.packages``) mutate it as the corresponding apk commands would.
     apk_packages: dict[str, list[str]] = field(default_factory=dict)
+    # Pending whole-system upgrade actions (the ``ApkPackageUpgrade`` entries
+    # ``ApkUpgradable`` returns), backing the public fact and ``apk.upgrade``'s
+    # gate. Defaults to [] -- a simulated machine with no pending work, like
+    # the fact's answer for a complete simulation with no action rows. A test
+    # seeds pending actions directly or None for an unparseable simulation;
+    # ``system_upgrade_apk_packages`` applies the plan to ``apk_packages`` and
+    # clears it after the command runs.
+    apk_upgradable: list[ApkPackageUpgrade] | None = field(default_factory=list)
     # Configured apk repositories (the list of ``ApkRepository`` dicts
     # ``ApkRepositories`` returns -- a ``url`` and its ``tag``, the empty
     # string for an untagged line), backing ``ApkRepositories``. Named with
@@ -1078,6 +1112,17 @@ class SimulatedHost(Host):
     # ``apt.auto_remove``) clears it and pops the entry names from
     # ``apt_packages``.
     apt_autoremovable: list[AptPackageInfo] = field(default_factory=list)
+    # Packages in incomplete or inconsistent dpkg states (the
+    # ``AptBrokenPackage`` entries ``AptBrokenPackages`` returns), kept
+    # separate from ``apt_packages`` because installed rows alone do not show
+    # configuration state. Defaults to [] -- a healthy simulated database.
+    # The ``AptInstallFixCommand`` arm clears this after a simulated repair.
+    apt_broken_packages: list[AptBrokenPackage] = field(default_factory=list)
+    # Whether apt's dependency graph is broken, backing
+    # ``AptBrokenDependencies``. Independent of ``apt_broken_packages``:
+    # dependencies can be unsatisfied while every package state looks
+    # installed. Defaults to False; ``AptInstallFixCommand`` clears it.
+    apt_broken_dependencies: bool = False
     # Held apt packages (the sorted, de-duplicated ``AptPackageInfo``
     # entries ``AptHeldPackages`` returns -- name plus an empty
     # ``versions`` list, since ``apt-mark showhold`` prints no version,
@@ -1428,15 +1473,17 @@ class SimulatedHost(Host):
     # Per-package flatpak identity (package name -> the ``FlatpakPackageInfo``
     # dict ``FlatpakPackage`` returns -- id, ref and version), backing
     # ``FlatpakPackage``. A name absent from the mapping reads as None, like an
-    # absent package printing no tracked ``flatpak info`` row. Named with the
-    # flatpak_ prefix and kept in its own store so the flatpak-side state never
-    # mixes with the apk/apt/dnf/snap package-detail seams. Defaults to {} -- a
-    # simulated machine with no flatpaks installed. ``FlatpakPackages`` projects
-    # this store's keys (the snap single-store precedent), so
-    # ``install_flatpak_packages``/``remove_flatpak_packages`` (the simulated
-    # ``flatpak install``/``uninstall``) maintain one store for both facts and
-    # they can never disagree.
+    # absent package printing no tracked ``flatpak info`` row. The system and
+    # user installations are separate stores because Flatpak can hold the same
+    # application ID in both. Defaults to {} -- a simulated machine with no
+    # flatpaks installed. ``FlatpakPackages`` projects the selected store's
+    # keys, and the install/remove/update mutators maintain the matching scope.
     flatpak_package_info: dict[str, FlatpakPackageInfo] = field(default_factory=dict)
+    flatpak_user_package_info: dict[str, FlatpakPackageInfo] = field(default_factory=dict)
+    # Application IDs with a pending update, keyed by installation method
+    # (``"system"`` or ``"user"``), backing ``FlatpakUpdates``. The update
+    # mutator retires the IDs it applies so a second latest run converges.
+    flatpak_updates: dict[str, set[str]] = field(default_factory=dict)
     # Installed gems -- the state store the fact reads, kept as one mapping of
     # gem scope (named by the library's own ``_scope_key``: ``"system"``,
     # ``"user-install"`` or ``"gem_home=<path>"``/``"gem_path=<path>"``) to
@@ -1457,6 +1504,14 @@ class SimulatedHost(Host):
     # leaving the others untouched, so a system, a user and a relocated store
     # can never cross-contaminate.
     gem_packages: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    # Published gem versions in RubyGems' newest-first order, backing
+    # ``GemRemoteVersions``. Repository/prerelease variants share this one
+    # simulated catalog; an absent name answers []. Bare installs resolve their
+    # concrete version from its first entry when one is seeded.
+    gem_remote_versions: dict[str, list[str]] = field(default_factory=dict)
+    # The resolved user gem directory backing ``GemUserInstallDir``. Non-None
+    # so an unseeded simulated read stays off the real transport.
+    gem_user_install_dir: str = "/home/gem/.local/share/gem/ruby/3.4.0"
     # Installed npm packages -- the state store the fact reads, kept as one
     # mapping of npm scope (named by the library's own ``_environment_key``:
     # ``"global"``, ``"global@<prefix>"`` or ``"directory=<path>"``) to that
@@ -1475,6 +1530,12 @@ class SimulatedHost(Host):
     # and manifest install) mutate the scope they address, leaving the others
     # untouched, so a global and a project request can never cross-contaminate.
     npm_packages: dict[str, dict[str, str]] = field(default_factory=dict)
+    # Pending npm updates, keyed by the same scope as ``npm_packages`` and then
+    # by package name. Each value is ``(wanted, latest)``; ``NpmOutdated`` reads
+    # the installed ``current`` version from ``npm_packages``. Defaults to no
+    # pending updates. ``update_npm_packages`` applies ``wanted`` and retires the
+    # entries it updates so ``npm.packages(latest=True)`` converges.
+    npm_outdated: dict[str, dict[str, tuple[str, str]]] = field(default_factory=dict)
     # Installed pip packages -- the state store the fact reads, kept as the
     # PEP 503-normalized name -> version mapping the mutators edit (e.g.
     # ``six`` -> ``"1.16.0"``), which ``PipPackages.process`` projects into the
@@ -1547,6 +1608,13 @@ class SimulatedHost(Host):
     # install``/``uv python uninstall`` operations) mutate it through
     # ``execute_command``, and a test may seed it directly too.
     uv_pythons: dict[str, PythonInfo] = field(default_factory=dict)
+    # Interpreters uv can download -- the read-only state store
+    # ``AvailablePythons`` reads, keyed by uv's interpreter key -> its
+    # ``AvailablePythonInfo`` record. No operation changes the catalogue, so a
+    # test seeds it directly when exercising ``uv.pythons(latest=True)``.
+    # Defaults to {} -- no downloadable releases, making an unseeded latest
+    # request fail explicitly rather than inventing a target version.
+    uv_available_pythons: dict[str, AvailablePythonInfo] = field(default_factory=dict)
     # The paths holding a ``uv venv`` virtualenv -- the state store the
     # uv-local ``_VenvExists`` probe reads, backing ``uv.venv`` idempotence.
     # Membership is the answer; an absent path reads as False (no venv, the
@@ -1683,6 +1751,10 @@ class SimulatedHost(Host):
     # apply (embedding the current toolchain's version so a repeat build
     # converges), and a test may seed it directly too.
     go_binaries: dict[str, GoBuildInfo] = field(default_factory=dict)
+    # Latest published module versions (module path -> version), backing
+    # ``GoLatestVersion``. An absent module reads None. A read-only seam: a
+    # test seeds it directly.
+    go_latest_versions: dict[str, str] = field(default_factory=dict)
     # Effective ``go env`` configuration (variable -> value, values stored
     # unquoted -- the shape ``GoEnv.parse`` produces), backing ``GoEnv``.
     # ``GoEnv.process`` copies the store and, when the caller names keys,
@@ -1698,6 +1770,12 @@ class SimulatedHost(Host):
     # unseeded directory reads None like a missing or unparsable go.mod.
     # A read-only seam: a test seeds it directly.
     go_modules: dict[str, GoModInfo] = field(default_factory=dict)
+    # Package import path -> owning module path for command packages whose
+    # embedded ``mod`` row differs from their ``path`` row. ``GoPackages``
+    # projects only differing entries as optional ``module_path`` fields.
+    # Tests may seed it directly; pinned installs also update it so a later
+    # ``latest`` upgrade queries the owning module. Defaults to {}.
+    go_package_modules: dict[str, str] = field(default_factory=dict)
     # Installed ``go install`` binaries -- the state store the fact reads,
     # kept as the import path -> installed-version-list mapping (e.g.
     # ``github.com/bitmagnet-io/bitmagnet`` -> ``["v0.9.0"]``) which
@@ -2430,6 +2508,11 @@ class SimulatedHost(Host):
     # ``remove_snap_packages`` and ``refresh_snap_packages`` (the simulated
     # ``snap.package``) maintain it; a test may also seed it directly.
     snap_package_info: dict[str, SnapPackageInfo] = field(default_factory=dict)
+    # Snap configuration, keyed by snap name (or the virtual ``system``
+    # namespace). ``SnapOptions`` copies the selected mapping and
+    # ``set_snap_options`` maintains it, so a repeated configuration request is
+    # a no-op through the next step's fresh fact cache.
+    snap_options: dict[str, dict[str, str]] = field(default_factory=dict)
     # Socket metadata (path -> the stat dict ``Socket`` returns -- the
     # same shape as ``file_stats`` -- or False for a path that exists but
     # is not a socket), backing ``Socket``. A separate store from
@@ -2502,17 +2585,27 @@ class SimulatedHost(Host):
     # operation reads it for idempotence), keeping it in sync with
     # ``systemd_unit_files``.
     systemd_unit_properties: dict[str, dict[str, str]] = field(default_factory=dict)
+    # A unit's full ``systemctl show`` status (full unit name -> raw property
+    # dict), backing ``SystemdUnitStatus``. An absent unit reads as {}; the read
+    # copies the property dict.
+    systemd_unit_status: dict[str, dict[str, str]] = field(default_factory=dict)
     # The units whose loaded fragment changed on disk since the last simulated
     # ``daemon-reload`` (full unit names), backing the staleness half of
     # ``SystemdNeedDaemonReload`` and the state-gated
     # ``daemon_reload``/``service(daemon_reload=True)`` reads. The simulation
     # models systemd's stale cached fragment: a unit file or drop-in installed
-    # under a ``/systemd/system/`` path joins the set
+    # under a ``/systemd/system/`` or ``/systemd/user/`` path joins the set
     # (``install_file``/``install_systemd_conf_file``) when the host has no
     # loaded state modelled for that unit or when the written path is the
     # loaded one, and a simulated ``systemctl daemon-reload`` clears it.
     # Defaults to the empty set -- nothing stale, the converged answer.
     systemd_reload_pending: set[str] = field(default_factory=set)
+    # Pending units written through the user/global unit-file tree. Retaining
+    # that scope lets a simulated reload resolve the user load roots even when
+    # the unit had no loaded fragment to infer it from.
+    systemd_reload_pending_user_units: set[str] = field(
+        default_factory=set, kw_only=True
+    )
     # What the simulated manager has loaded, the read-side model
     # ``SystemdNeedDaemonReload`` compares the simulated disk against (issue
     # #75): ``systemd_loaded_fragments`` is the unit -> ``FragmentPath`` answer
@@ -2676,6 +2769,10 @@ class SimulatedHost(Host):
                 self.install_apk_repo_file(spool, dest)
             case ApkRepoUploadCommand(content=content, dest=dest):
                 self.put_file(io.BytesIO(content.encode()), dest)
+            case ApkSystemUpgradeCommand():
+                self.system_upgrade_apk_packages()
+            case ApkUpdateCommand():
+                pass  # the simulation tracks no repository-index metadata
             case ApkUpgradeCommand():
                 pass  # the simulation tracks no newer versions to upgrade to
             case ApkVirtualCommand(tag=tag, packages=packages, present=False):
@@ -2688,8 +2785,10 @@ class SimulatedHost(Host):
                 self.downgrade_packages(packages)
             case DnfRemoveCommand(packages=packages):
                 self.remove_packages(packages)
-            case DnfUpdateCommand() | DnfCleanCommand() | DnfMakecacheCommand():
-                pass  # the simulation tracks no versions/metadata to update
+            case DnfUpdateCommand(packages=packages, exclude=excluded):
+                self.update_packages(packages, excluded)
+            case DnfCleanCommand() | DnfMakecacheCommand():
+                pass  # the simulation tracks no repository-index metadata
             case DnfRepoUploadCommand(content=content, dest=dest):
                 self.put_file(io.BytesIO(content.encode()), dest)
             case DnfRepoInstallCommand(spool=spool, dest=dest, mode=mode):
@@ -2701,7 +2800,17 @@ class SimulatedHost(Host):
             case DebInstallCommand(src=src):
                 self.install_deb(src)
             case AptInstallFixCommand():
-                pass  # the simulation models no dependency resolution
+                self.apt_broken_packages.clear()
+                self.apt_broken_dependencies = False
+            case AptBuildDepCommand():
+                # The dependency set is not modeled, but a successful repair
+                # leaves nothing for the matching build-dep dry run to propose.
+                self.apt_simulations[cmd.command_phrase] = {
+                    "upgraded": 0,
+                    "newly_installed": 0,
+                    "removed": 0,
+                    "not_upgraded": 0,
+                }
             case AptRemoveCommand(packages=packages):
                 self.remove_apt_packages(packages)
             case AptInstallCommand(packages=packages):
@@ -3184,6 +3293,10 @@ class SimulatedHost(Host):
                 self.set_firewalld_zone_text(cmd)
             case FirewalldZoneEntryCommand():
                 self.manage_firewalld_zone_entry(cmd)
+            case FirewalldIcmpBlockInversionCommand():
+                self.set_firewalld_icmp_block_inversion(cmd)
+            case FirewalldForwardCommand():
+                self.set_firewalld_forward(cmd)
             case FirewalldMasqueradeCommand():
                 self.set_firewalld_masquerade(cmd)
             case FirewalldServiceCommand():
@@ -3250,10 +3363,12 @@ class SimulatedHost(Host):
                 self.manage_lxd_storage_pool(cmd)
             case LxdStorageVolumeCommand():
                 self.manage_lxd_storage_volume(cmd)
-            case FlatpakInstallCommand(packages=packages):
-                self.install_flatpak_packages(packages)
-            case FlatpakRemoveCommand(packages=packages):
-                self.remove_flatpak_packages(packages)
+            case FlatpakInstallCommand(packages=packages, method=method):
+                self.install_flatpak_packages(packages, method)
+            case FlatpakRemoveCommand(packages=packages, method=method):
+                self.remove_flatpak_packages(packages, method)
+            case FlatpakUpdateCommand(packages=packages, method=method):
+                self.update_flatpak_packages(packages, method)
             case GemInstallCommand(
                 packages=packages,
                 user_install=user_install,
@@ -3263,8 +3378,8 @@ class SimulatedHost(Host):
                 self.install_gem_packages(
                     packages, user_install, gem_home, gem_path
                 )
-            case GemUpdateCommand():
-                pass  # the simulation tracks no newer versions to update to
+            case GemUpdateCommand(packages=packages, user_install=user_install, gem_home=gem_home, gem_path=gem_path):
+                self.update_gem_packages(packages, user_install, gem_home, gem_path)
             case GemRemoveCommand(
                 names=names,
                 version=version,
@@ -3359,20 +3474,26 @@ class SimulatedHost(Host):
                 packages=packages, directory=directory, prefix=prefix
             ):
                 self.install_npm_packages(packages, directory, prefix)
-            case NpmUpdateCommand():
-                pass  # the simulation tracks no newer versions to update to
+            case NpmUpdateCommand(
+                packages=packages, directory=directory, prefix=prefix
+            ):
+                self.update_npm_packages(packages, directory, prefix)
             case NpmRemoveCommand(
                 packages=packages, directory=directory, prefix=prefix
             ):
                 self.remove_npm_packages(packages, directory, prefix)
-            case NpmPackageJsonCommand(path=path):
-                self.apply_npm_package_json(path)
+            case NpmPackageJsonCommand(path=path, production=production):
+                self.apply_npm_package_json(path, production)
+            case NpmCiCommand(directory=directory, production=production):
+                self.ci_npm_packages(directory, production)
             case SnapInstallCommand(packages=packages, channel=channel):
                 self.install_snap_packages(packages, channel)
             case SnapRefreshCommand(packages=packages, channel=channel):
                 self.refresh_snap_packages(packages, channel)
             case SnapRemoveCommand(packages=packages):
                 self.remove_snap_packages(packages)
+            case SnapOptionsSetCommand(package=package, options=options):
+                self.set_snap_options(package, options)
             case WaitForFactCommand():
                 self.check_wait(cmd)
             case _:
@@ -3445,6 +3566,35 @@ class SimulatedHost(Host):
             ]
             if not versions:
                 self.apk_packages.pop(name, None)
+
+    def system_upgrade_apk_packages(self) -> None:
+        """Record a simulated ``apk upgrade``: apply the pending plan.
+
+        ``apk.upgrade``'s mutation. Every non-removal action installs its
+        candidate version into ``apk_packages``; removals and purges drop the
+        name. Repository tags are not modelled, so an ``@tag`` suffix is
+        stripped from the action name and ``update_pinning`` leaves the installed
+        version unchanged. An action without a candidate leaves existing state
+        alone except an install, which records the unknown-version placeholder.
+        Clears ``apk_upgradable`` so a repeat reads as converged. ``None`` models
+        a failed simulation; the real command still ran, so the simulator likewise
+        retires the pending view without inventing package changes.
+        """
+        pending = self.apk_upgradable
+        if pending is None:
+            self.apk_upgradable = []
+            return
+        for entry in pending:
+            name = entry["name"].partition("@")[0]
+            if entry["action"] in ("remove", "purge"):
+                self.apk_packages.pop(name, None)
+            elif entry["action"] == "update_pinning":
+                continue
+            elif entry["candidate"] is not None:
+                self.apk_packages[name] = [entry["candidate"]]
+            elif entry["action"] == "install":
+                self.apk_packages.setdefault(name, [""])
+        pending.clear()
 
     def add_apk_virtual(self, tag: str, packages: tuple[str, ...]) -> None:
         """Record a simulated ``apk add -t <tag> <packages>``.
@@ -3740,6 +3890,27 @@ class SimulatedHost(Host):
                 return found
         return version
 
+    def _reconcile_dnf_upgradable(self, name: str | None = None) -> None:
+        """Align pending upgrades with the simulated installed-version store.
+
+        A package that is no longer installed has no pending upgrade. Installing
+        the candidate or a newer version retires the row; an older installed
+        version becomes the row's new ``installed`` value while the candidate
+        remains pending.
+        """
+        for upgrade in list(self.dnf_upgradable):
+            if name is not None and upgrade["name"] != name:
+                continue
+            versions = self.packages.get(upgrade["name"])
+            if not versions:
+                self.dnf_upgradable.remove(upgrade)
+                continue
+            installed = _newest_dnf_rpm_version(versions)
+            if _compare_dnf_rpm_versions(installed, upgrade["candidate"]) >= 0:
+                self.dnf_upgradable.remove(upgrade)
+            else:
+                upgrade["installed"] = installed
+
     def install_packages(self, packages: tuple[str, ...]) -> None:
         for package in packages:
             # A version pin (``pkg=version``) records exactly that version in
@@ -3747,15 +3918,30 @@ class SimulatedHost(Host):
             # before (the ``install_apt_packages`` precedent), so a pinned
             # install converges even when the name was already present at a
             # different version; a *wildcard* pin resolves through
-            # ``_resolve_dnf_pin`` (issue #80); an unpinned name carries no
-            # repository metadata to resolve a version from, so it gets the
-            # [""] placeholder and never overwrites an existing entry.
+            # ``_resolve_dnf_pin`` (issue #80); an unpinned name with a
+            # pending upgrade records that candidate and retires the row.
             name, sep, version = package.rpartition("=")
-            if sep:
-                self.packages[name] = [self._resolve_dnf_pin(name, version)]
-            else:
+            if not sep:
                 name = package
-                self.packages.setdefault(name, [""])
+            pending = next(
+                (entry for entry in self.dnf_upgradable if entry["name"] == name),
+                None,
+            )
+            if sep:
+                matches_pending = pending is not None and _dnf_pin_satisfied_by(
+                    version, pending["candidate"]
+                )
+                self.packages[name] = [
+                    pending["candidate"]
+                    if matches_pending
+                    else self._resolve_dnf_pin(name, version)
+                ]
+            else:
+                if pending is not None:
+                    self.packages[name] = [pending["candidate"]]
+                else:
+                    self.packages.setdefault(name, [""])
+            self._reconcile_dnf_upgradable(name)
             for src, target in self.installs_links.get(name, {}).items():
                 self.links[src] = target
                 # The Link-fact seam too: files.link stats the path instead
@@ -3781,6 +3967,25 @@ class SimulatedHost(Host):
                     path, {"mode": 644, "user": "root", "group": "root"}
                 )
 
+    def update_packages(
+        self, packages: tuple[str, ...] = (), exclude: tuple[str, ...] = ()
+    ) -> None:
+        """Apply and retire pending upgrades selected by ``dnf update``.
+
+        A bare command updates every non-excluded package; a named command
+        updates only those names. Candidates move into ``packages`` in the same
+        handler so a fresh ``DnfUpgradable`` read on the next pass is empty.
+        """
+        requested = set(packages)
+        for upgrade in list(self.dnf_upgradable):
+            name = upgrade["name"]
+            if requested and name not in requested:
+                continue
+            if any(fnmatchcase(name, pattern) for pattern in exclude):
+                continue
+            self.packages[name] = [upgrade["candidate"]]
+            self._reconcile_dnf_upgradable(name)
+
     def downgrade_packages(self, packages: tuple[str, ...]) -> None:
         """Record a simulated ``dnf downgrade``: pin the name to the requested
         version.
@@ -3799,6 +4004,7 @@ class SimulatedHost(Host):
             else:
                 version = self._resolve_dnf_pin(name, version)
             self.packages[name] = [version]
+            self._reconcile_dnf_upgradable(name)
             for src, target in self.installs_links.get(name, {}).items():
                 self.links[src] = target
                 self.link_stats.setdefault(
@@ -3840,6 +4046,7 @@ class SimulatedHost(Host):
             # reuses DnfRemoveCommand) must also leave ``rpm_packages``, or
             # ``RpmPackage`` would still report it installed.
             self.rpm_packages.pop(name if sep else package, None)
+            self._reconcile_dnf_upgradable(name if sep else package)
 
     def install_rpm(self, src: str) -> None:
         """Record a simulated ``rpm -i``: mark the file's package installed.
@@ -3856,6 +4063,7 @@ class SimulatedHost(Host):
         name = info["name"]
         self.rpm_packages[name] = info["version"]
         self.packages[name] = [info["version"]]
+        self._reconcile_dnf_upgradable(name)
 
     def install_deb(self, src: str) -> None:
         """Record a simulated ``dpkg -i``: mark the ``.deb``'s package installed.
@@ -4648,6 +4856,7 @@ class SimulatedHost(Host):
         self.installed_groups.add(group)
         for name in self.group_packages.get(group, ()):
             self.packages.setdefault(name, [""])
+            self._reconcile_dnf_upgradable(name)
 
     def remove_dnf_group(self, group: str) -> None:
         """Record a simulated ``dnf group remove``: the group and its packages go.
@@ -5579,9 +5788,9 @@ class SimulatedHost(Host):
         """Record that a unit's loaded file changed: the unit is reload-pending.
 
         systemd caches each unit's parsed fragment, and a file installed
-        under a ``/systemd/system/`` load path (``/etc``, ``/run``,
-        ``/usr/lib`` or ``/lib``) leaves that cache stale -- the staleness
-        half of ``SystemdNeedDaemonReload``, which the simulated
+        under a ``/systemd/system/`` or ``/systemd/user/`` load path leaves
+        that cache stale -- the staleness half of
+        ``SystemdNeedDaemonReload``, which the simulated
         ``systemctl daemon-reload`` clears. A top-level unit file
         (``<unit>.service``) marks its own unit; a drop-in
         (``<unit>.d/<name>.conf``) marks the unit owning the directory. Any
@@ -5596,7 +5805,7 @@ class SimulatedHost(Host):
         unit with no loaded state modelled keeps the permissive marking the
         pre-issue-75 tests rely on.
         """
-        if "/systemd/system/" not in path:
+        if "/systemd/system/" not in path and "/systemd/user/" not in path:
             return
         pure = PurePosixPath(path)
         if pure.name.endswith(_UNIT_SUFFIXES):
@@ -5606,25 +5815,32 @@ class SimulatedHost(Host):
         else:
             return
         loaded = self.systemd_loaded_fragments.get(unit)
-        if loaded is None:
+        if (
+            loaded is None
+            or path == loaded
+            or path in self.systemd_loaded_dropins.get(unit, [])
+        ):
             self.systemd_reload_pending.add(unit)
-            return
-        if path == loaded or path in self.systemd_loaded_dropins.get(unit, []):
-            self.systemd_reload_pending.add(unit)
+            if "/systemd/user/" in path:
+                self.systemd_reload_pending_user_units.add(unit)
 
     def systemd_unit_disk_files(
-        self, unit: str, user_mode: bool = False
+        self, unit: str, user_mode: bool = False, global_scope: bool = False
     ) -> tuple[list[str], list[str]]:
         """The unit's files as the simulated disk holds them, in precedence order.
 
         ``(fragments, drop-ins)`` under the roots ``SystemdNeedDaemonReload``
         stats -- ``_UNIT_LOAD_ROOTS``, or ``_USER_UNIT_LOAD_ROOTS`` for a
-        ``--user`` manager -- read back out of the filesystem seams
+        ``--user`` or ``--global`` unit-file scope -- read back out of the filesystem seams
         (``remote_files``/``existing_files``), so a unit file or drop-in a
         ``files.install``/``dropin`` wrote appears without a test seeding a
         second store.
         """
-        roots = _USER_UNIT_LOAD_ROOTS if user_mode else _UNIT_LOAD_ROOTS
+        roots = (
+            _USER_UNIT_LOAD_ROOTS
+            if user_mode or global_scope
+            else _UNIT_LOAD_ROOTS
+        )
         disk = set(self.remote_files) | set(self.existing_files)
         fragments: list[str] = []
         dropins: list[str] = []
@@ -5642,7 +5858,9 @@ class SimulatedHost(Host):
             )
         return fragments, dropins
 
-    def systemd_reload_report(self, unit: str, user_mode: bool = False) -> _ReloadReport:
+    def systemd_reload_report(
+        self, unit: str, user_mode: bool = False, global_scope: bool = False
+    ) -> _ReloadReport:
         """This host's ``SystemdNeedDaemonReload`` report, from its own state.
 
         The seam counterpart of the real combined read: ``stale`` comes from
@@ -5652,7 +5870,9 @@ class SimulatedHost(Host):
         (``SystemdNeedDaemonReload.pending``), so an offline test exercises
         the shadow comparison instead of a simulation shortcut.
         """
-        units, disk_dropins = self.systemd_unit_disk_files(unit, user_mode)
+        units, disk_dropins = self.systemd_unit_disk_files(
+            unit, user_mode, global_scope
+        )
         return {
             "stale": unit in self.systemd_reload_pending,
             "fragment": self.systemd_loaded_fragments.get(unit, ""),
@@ -5671,10 +5891,28 @@ class SimulatedHost(Host):
         next read converges to ``no`` -- the behaviour the real manager has.
         A unit with nothing on disk any more keeps the fragment it had loaded.
         """
-        units = set(self.systemd_reload_pending) | set(self.systemd_loaded_fragments)
+        pending_user_units = set(self.systemd_reload_pending_user_units)
+        units = (
+            set(self.systemd_reload_pending)
+            | pending_user_units
+            | set(self.systemd_loaded_fragments)
+        )
         self.systemd_reload_pending.clear()
+        self.systemd_reload_pending_user_units.clear()
         for unit in sorted(units):
-            fragments, dropins = self.systemd_unit_disk_files(unit)
+            loaded_paths = [
+                self.systemd_loaded_fragments.get(unit, ""),
+                *self.systemd_loaded_dropins.get(unit, []),
+            ]
+            user_scope = unit in pending_user_units or any(
+                path.startswith(f"{root}/")
+                for path in loaded_paths
+                if path
+                for root in _USER_UNIT_LOAD_ROOTS
+            )
+            fragments, dropins = self.systemd_unit_disk_files(
+                unit, global_scope=user_scope
+            )
             if fragments:
                 self.systemd_loaded_fragments[unit] = fragments[0]
             self.systemd_loaded_dropins[unit] = dropins
@@ -7645,6 +7883,20 @@ class SimulatedHost(Host):
         elif cmd.value in members:
             members.remove(cmd.value)
 
+    def set_firewalld_icmp_block_inversion(
+        self, cmd: FirewalldIcmpBlockInversionCommand
+    ) -> None:
+        """Record a simulated ICMP block-list inversion toggle in one scope."""
+        record = self._firewalld_zone_store(cmd.permanent).get(cmd.zone)
+        if record is not None:
+            record["icmp_block_inversion"] = cmd.enabled
+
+    def set_firewalld_forward(self, cmd: FirewalldForwardCommand) -> None:
+        """Record a simulated ``--add-forward``/``--remove-forward`` in one scope."""
+        record = self._firewalld_zone_store(cmd.permanent).get(cmd.zone)
+        if record is not None:
+            record["forward"] = cmd.enabled
+
     def set_firewalld_masquerade(self, cmd: FirewalldMasqueradeCommand) -> None:
         """Record a simulated ``--add-masquerade``/``--remove-masquerade``."""
         record = self._firewalld_zone_store(cmd.permanent).get(cmd.zone)
@@ -8587,80 +8839,114 @@ class SimulatedHost(Host):
             v for v in volumes if v.get("name") != cmd.volume
         ] + [entry]
 
-    def install_flatpak_packages(self, packages: tuple[str, ...]) -> None:
-        """Record a simulated ``flatpak install``: mark the applications installed.
+    def _flatpak_package_store(
+        self, method: str
+    ) -> dict[str, FlatpakPackageInfo]:
+        if method == "system":
+            return self.flatpak_package_info
+        if method == "user":
+            return self.flatpak_user_package_info
+        raise ValueError("flatpak method must be 'system' or 'user'")
 
-        ``flatpak.packages``' install mutation. Each name gains a
-        ``FlatpakPackageInfo`` entry in ``flatpak_package_info`` (the store
-        ``FlatpakPackage`` reads and whose keys ``FlatpakPackages`` projects) --
-        id set to the application ID, ref and version left as the empty strings
-        an offline simulation has no remote metadata to fill (snap's placeholder
-        precedent). The install remote is not modeled: the simulation records no
-        origin per app. An already-installed name keeps its recorded detail, as
-        ``flatpak install`` leaves a present application alone.
+    def install_flatpak_packages(
+        self,
+        packages: tuple[str, ...],
+        method: str = "system",
+    ) -> None:
+        """Record a simulated scoped ``flatpak install``.
+
+        Each name gains a ``FlatpakPackageInfo`` entry in the selected
+        installation's store -- id set to the application ID, ref and version
+        left as the empty strings an offline simulation has no remote metadata
+        to fill. The install remote is not modeled. An already-installed name
+        keeps its recorded detail, as ``flatpak install`` leaves a present
+        application alone.
         """
+        store = self._flatpak_package_store(method)
         for package in packages:
-            if package in self.flatpak_package_info:
+            if package in store:
                 continue
-            self.flatpak_package_info[package] = {
+            store[package] = {
                 "id": package,
                 "ref": "",
                 "version": "",
             }
 
-    def remove_flatpak_packages(self, packages: tuple[str, ...]) -> None:
-        """Record a simulated ``flatpak uninstall``: drop the applications.
+    def remove_flatpak_packages(
+        self,
+        packages: tuple[str, ...],
+        method: str = "system",
+    ) -> None:
+        """Record a simulated scoped ``flatpak uninstall``: drop the applications.
 
-        The ``present=False`` direction of ``flatpak.packages``. The name's
-        entry leaves ``flatpak_package_info``, so ``FlatpakPackage`` reports
-        ``None`` and ``FlatpakPackages`` no longer lists it afterwards. An
-        absent name is tolerated (the real command would exit non-zero, but the
-        operation's fact check never yields that removal).
+        The name's entry leaves only the selected installation's store, so the
+        other scope is untouched. An absent name is tolerated (the real command
+        would exit non-zero, but the operation's fact check never yields that
+        removal).
         """
+        store = self._flatpak_package_store(method)
         for package in packages:
-            self.flatpak_package_info.pop(package, None)
+            store.pop(package, None)
 
-    def _resolve_pip_pin(self, name: str, version: str) -> str:
-        """The version a pinned pip install records for ``name``.
+    def update_flatpak_packages(
+        self,
+        packages: tuple[str, ...],
+        method: str = "system",
+    ) -> None:
+        """Record a simulated scoped ``flatpak update``.
 
-        ``name`` is already the normalized key. A literal pin is stored
-        verbatim. A *wildcard* pin (``1.16.*``, issue #81) names no concrete
-        version, so it resolves from the state the simulation does hold: the
-        recorded version when the pattern matches it (what real pip resolves
-        the PEP 440 prefix to), otherwise the pattern verbatim -- which
-        satisfies its own pin on the next pass, the convergence a real
-        resolved ``1.16.0`` gives.
+        The simulation tracks update availability but no candidate version
+        metadata, so applying an update leaves the installed identity record
+        unchanged and retires the pending-update marker. That retirement is
+        what makes a second ``latest`` run a no-op.
         """
-        if not _is_pip_version_glob(version):
-            return version
+        self._flatpak_package_store(method)  # validate the scope
+        updates = self.flatpak_updates.get(method)
+        if updates is not None:
+            updates.difference_update(packages)
+
+    def _resolve_pip_pin(self, name: str, constraint: str) -> str:
+        """The version a constrained pip install records for ``name``.
+
+        The simulation has no package-index metadata. When the recorded
+        version satisfies the PEP 440 constraint it keeps that concrete
+        version; a wildcard otherwise gets a concrete synthetic match. Other
+        constraints retain their text because no candidate can be inferred.
+        Real pip always resolves a concrete candidate.
+        """
         found = self.pip_packages.get(name)
-        if found is not None and _pip_pin_satisfied_by(version, found):
+        if found is not None and _requirement_satisfied_by(
+            f"{name}{constraint}", found
+        ):
             return found
+        version = constraint.removeprefix("==")
+        if version.endswith(".*"):
+            return version.removesuffix(".*") + ".0"
         return version
 
     def install_pip_packages(self, packages: tuple[str, ...]) -> None:
         """Record a simulated ``pip install``: mark the packages installed.
 
         ``pip.packages``' install mutation. ``PipForceReinstallCommand``
-        routes here too -- a ``--force-reinstall`` of a pin records the same
-        version the command installs. A ``<pkg>==<version>`` pin (split
-        with the operation's own ``_split_pin``) records exactly that version
-        in ``pip_packages`` (the normalized-name -> version store
-        ``PipPackages`` reads), OVERWRITING any version already there -- pip
-        replaces the distribution on a re-pin -- so a repeat pinned install
-        is a no-op; a *wildcard* pin resolves through ``_resolve_pip_pin``
-        (issue #81). An unpinned name carries no index metadata to resolve a
-        version from, so a new name gets the ``""`` placeholder (apk's
-        precedent) and an installed name keeps its recorded version. Names
-        are stored ``_normalize_name``-normalized, as the fact normalizes.
+        routes here too. A named PEP 508 requirement records its name in the
+        normalized-name store; a constrained token resolves through
+        ``_resolve_pip_pin``. An unpinned name carries no index metadata to
+        resolve a version from, so a new name gets the ``""`` placeholder and
+        an installed name keeps its recorded version.
         """
         for package in packages:
-            name, version = _split_pin(package)
-            key = _normalize_name(name)
-            if version is None:
+            requirement = _parse_requirement(package)
+            key = _normalize_name(
+                requirement.name if requirement else _requirement_name(package)
+            )
+            constraint = str(requirement.specifier) if requirement else None
+            if not constraint and requirement is None:
+                pin = _split_pin(package)[1]
+                constraint = f"=={pin}" if pin else None
+            if not constraint:
                 self.pip_packages.setdefault(key, "")
             else:
-                self.pip_packages[key] = self._resolve_pip_pin(key, version)
+                self.pip_packages[key] = self._resolve_pip_pin(key, constraint)
 
     def remove_pip_packages(self, packages: tuple[str, ...]) -> None:
         """Record a simulated ``pip uninstall``: drop the packages.
@@ -8671,19 +8957,20 @@ class SimulatedHost(Host):
         ``==`` pin token -- which only a requirements line or a direct caller
         can bring here, since pip's uninstall rejects it and the operation
         strips it -- drops the name only when the recorded version satisfies
-        the pin, verbatim for a literal pin or by ``fnmatch`` for a wildcard
-        one (issue #81), the same comparison the operation's presence gate
-        makes. An absent name is tolerated (the real command would exit
-        non-zero, but the operation's fact check never yields that removal).
+        the pin, using the operation's PEP 440 constraint matcher. An absent
+        name is tolerated (the real command would exit non-zero, but the
+        operation's fact check never yields that removal).
         """
         for package in packages:
-            name, version = _split_pin(package)
-            key = _normalize_name(name)
-            if version is None:
+            requirement = _parse_requirement(package)
+            key = _normalize_name(
+                requirement.name if requirement else _requirement_name(package)
+            )
+            if requirement is not None and not requirement.specifier:
                 self.pip_packages.pop(key, None)
                 continue
             found = self.pip_packages.get(key)
-            if found is not None and _pip_pin_satisfied_by(version, found):
+            if found is not None and _requirement_satisfied_by(package, found):
                 self.pip_packages.pop(key, None)
 
     def apply_pip_requirements(self, path: str, present: bool) -> None:
@@ -8710,7 +8997,7 @@ class SimulatedHost(Host):
             if present:
                 self.install_pip_packages((line,))
             else:
-                self.remove_pip_packages((_split_pin(line)[0],))
+                self.remove_pip_packages((_requirement_name(line),))
 
     def create_virtualenv(self, cmd: PipVenvCreateCommand) -> None:
         """Record a simulated ``venv``/``virtualenv`` create.
@@ -8999,12 +9286,43 @@ class SimulatedHost(Host):
         are stored verbatim, as npm spells them.
         """
         store = self.npm_packages.setdefault(_environment_key(directory, prefix), {})
+        pending = self.npm_outdated.get(_environment_key(directory, prefix), {})
         for package in packages:
             name, version = _npm_split_spec(package)
             if version is None:
                 store.setdefault(name, "")
             else:
                 store[name] = self._resolve_npm_pin(store, name, version)
+                pending.pop(name, None)
+
+    def update_npm_packages(
+        self, packages: tuple[str, ...], directory: str | None, prefix: str | None
+    ) -> None:
+        """Record a simulated ``npm update`` using the pending wanted versions.
+
+        The latest mutation applies the ``wanted`` half of each seeded
+        ``npm_outdated`` entry, which is the version npm resolves within the
+        manifest's range. Explicitly versioned tokens keep their pin. Updated
+        names leave the pending map so a repeat latest request is a no-op; an
+        empty package tuple models npm's update-all form.
+        """
+        scope = _environment_key(directory, prefix)
+        store = self.npm_packages.setdefault(scope, {})
+        pending = self.npm_outdated.setdefault(scope, {})
+        names = (
+            tuple(pending)
+            if not packages
+            else tuple(_npm_split_spec(package)[0] for package in packages)
+        )
+        for package in packages:
+            name, version = _npm_split_spec(package)
+            if version is not None:
+                store[name] = self._resolve_npm_pin(store, name, version)
+        for name in names:
+            update = pending.get(name)
+            if update is not None:
+                store[name] = update[0]
+            pending.pop(name, None)
 
     def remove_npm_packages(
         self, packages: tuple[str, ...], directory: str | None, prefix: str | None
@@ -9024,10 +9342,13 @@ class SimulatedHost(Host):
         store = self.npm_packages.get(_environment_key(directory, prefix))
         if store is None:
             return
+        pending = self.npm_outdated.get(_environment_key(directory, prefix), {})
         for package in packages:
-            store.pop(_npm_split_spec(package)[0], None)
+            name = _npm_split_spec(package)[0]
+            store.pop(name, None)
+            pending.pop(name, None)
 
-    def apply_npm_package_json(self, path: str) -> None:
+    def apply_npm_package_json(self, path: str, production: bool = False) -> None:
         """Record a simulated ``npm install`` driven by a package.json.
 
         ``npm.packages``' ``package_json`` mutation, the counterpart of
@@ -9038,7 +9359,9 @@ class SimulatedHost(Host):
         apply nothing -- the real npm would exit non-zero, but the simulated
         effect stays a pure function of seeded content. Both ``dependencies``
         and ``devDependencies`` land, since a plain ``npm install`` in a
-        project directory installs both. Each declared name gets the ``""``
+        project directory installs both. With ``production=True`` only
+        ``dependencies`` land, modeling ``npm install --production``. Each
+        declared name gets the ``""``
         placeholder: a manifest pins a *range* (``^1.2.3``) and the
         simulation has no registry to resolve it against, so it records that
         the name is installed, not at which version. The scope is the
@@ -9055,11 +9378,70 @@ class SimulatedHost(Host):
         if not isinstance(manifest, dict):
             return
         declared: list[str] = []
-        for key in ("dependencies", "devDependencies"):
+        keys = (
+            ("dependencies",)
+            if production
+            else ("dependencies", "devDependencies")
+        )
+        for key in keys:
             dependencies = manifest.get(key)
             if isinstance(dependencies, dict):
                 declared.extend(str(name) for name in dependencies)
         self.install_npm_packages(tuple(declared), posixpath.dirname(path), None)
+
+    def ci_npm_packages(self, directory: str, production: bool = False) -> None:
+        """Record ``npm ci`` by rebuilding a project from package-lock.json.
+
+        The lockfile is read from ``remote_files``. Both modern ``packages``
+        entries and lockfile v1's top-level ``dependencies`` are understood;
+        nested dependencies are excluded because the simulation tracks only
+        direct packages. Development entries are omitted with ``production``.
+        Rebuilding replaces the project's tree while retaining pending updates
+        for packages that remain installed; ``npm ci`` does not make a locked
+        package current relative to the registry.
+        """
+        path = posixpath.join(directory, "package-lock.json")
+        data = self.remote_files.get(path)
+        if data is None:
+            return
+        try:
+            lock = json.loads(data.decode("utf-8"))
+        except (json.JSONDecodeError, UnicodeDecodeError, RecursionError):
+            return
+        if not isinstance(lock, dict):
+            return
+        installed: dict[str, str] = {}
+        packages = lock.get("packages")
+        if isinstance(packages, dict):
+            for location, entry in packages.items():
+                if (
+                    not location.startswith("node_modules/")
+                    or location.count("node_modules/") > 1
+                    or not isinstance(entry, dict)
+                    or (production and entry.get("dev"))
+                ):
+                    continue
+                relative = location.removeprefix("node_modules/")
+                parts = relative.split("/")
+                name = "/".join(parts[:2]) if relative.startswith("@") else parts[0]
+                version = entry.get("version")
+                if name and isinstance(version, str):
+                    installed[name] = version
+        else:
+            dependencies = lock.get("dependencies")
+            if isinstance(dependencies, dict):
+                for name, entry in dependencies.items():
+                    if not isinstance(entry, dict) or (production and entry.get("dev")):
+                        continue
+                    version = entry.get("version")
+                    if isinstance(version, str):
+                        installed[str(name)] = version
+        scope = _environment_key(directory, None)
+        self.npm_packages[scope] = installed
+        pending = self.npm_outdated.get(scope, {})
+        self.npm_outdated[scope] = {
+            name: update for name, update in pending.items() if name in installed
+        }
 
     def _resolve_gem_pin(
         self, store: dict[str, list[str]], name: str, version: str
@@ -9096,10 +9478,12 @@ class SimulatedHost(Host):
         ``<pkg>:<version>`` pin APPENDS that version to the name's list
         (de-duplicated) -- gem keeps every installed version side by side, so
         a re-install of a present version is a no-op while a new version joins
-        the others -- and an unpinned name carries no registry metadata to
-        resolve a version from, so an absent name gets the ``[""]``
-        placeholder (npm's/pip's precedent) while an installed name keeps its
-        recorded versions. Names are stored verbatim, as gem spells them.
+        the others -- and an unpinned name resolves from the shared remote
+        catalog's newest seeded version when available, otherwise an absent
+        name gets the ``[""]`` placeholder (npm's/pip's precedent) while an
+        installed name keeps its recorded versions. Source and build flags do
+        not change package identity. Names are stored verbatim, as gem spells
+        them.
         """
         store = self.gem_packages.setdefault(
             _scope_key(user_install, gem_home, gem_path), {}
@@ -9109,11 +9493,31 @@ class SimulatedHost(Host):
             versions = store.setdefault(name, [])
             if version is None:
                 if not versions:
-                    versions.append("")
+                    remote = self.gem_remote_versions.get(name) or []
+                    versions.append(remote[0] if remote else "")
             else:
                 resolved = self._resolve_gem_pin(store, name, version)
                 if resolved not in versions:
                     versions.append(resolved)
+
+    def update_gem_packages(
+        self,
+        packages: tuple[str, ...],
+        user_install: bool,
+        gem_home: str | None,
+        gem_path: str | None,
+    ) -> None:
+        """Record a legacy ``gem update`` using the newest simulated version."""
+        self.gem_packages.setdefault(_scope_key(user_install, gem_home, gem_path), {})
+        for package in packages:
+            name, version = _gem_split_spec(package)
+            version = version or next(
+                iter(self.gem_remote_versions.get(name, [])), None
+            )
+            if version is not None:
+                self.install_gem_packages(
+                    (f"{name}:{version}",), user_install, gem_home, gem_path
+                )
 
     def remove_gem_packages(
         self,
@@ -9185,17 +9589,27 @@ class SimulatedHost(Host):
         the path's version list with that one version -- go links a single
         binary per import path and re-links it on a re-pin, so a repeat
         pinned install is a no-op and a version-changing deploy converges
-        (npm's overwrite precedent) -- while the special ``@latest`` carries
-        no registry metadata to resolve a version from, so an absent path
-        gets the ``[""]`` placeholder (pip's/apk's/gem's precedent) and an
-        installed path keeps its recorded version.
+        (npm's overwrite precedent) -- while the special ``@latest`` records
+        the seeded registry version when available, making a latest upgrade
+        converge on the next fact read. Without registry metadata an absent
+        path gets the ``[""]`` placeholder and an installed path keeps its
+        recorded version.
         """
         for package in packages:
             name, version = _go_split_spec(package)
             if version is None or version == "latest":
-                self.go_packages.setdefault(name, [""])
+                module = self.go_package_modules.get(name, name)
+                available = self.go_latest_versions.get(module)
+                if available is not None:
+                    self.go_packages[name] = [available]
+                else:
+                    self.go_packages.setdefault(name, [""])
             else:
                 self.go_packages[name] = [self._resolve_go_pin(name, version)]
+                # With no separate registry index keyed by import path, the
+                # simulation models the package as its own module unless a
+                # test seeded explicit owning-module provenance.
+                self.go_package_modules.setdefault(name, name)
 
     def remove_go_packages(self, packages: tuple[str, ...]) -> None:
         """Record a simulated go bin directory ``rm -f``: drop the paths.
@@ -9209,6 +9623,7 @@ class SimulatedHost(Host):
         """
         for package in packages:
             self.go_packages.pop(package, None)
+            self.go_package_modules.pop(package, None)
 
     def set_go_env(self, assignments: tuple[tuple[str, str], ...]) -> None:
         """Record a simulated ``go env -w``: persist the KEY=VAL pairs.
@@ -9492,6 +9907,14 @@ class SimulatedHost(Host):
         """
         for package in packages:
             self.snap_package_info.pop(package, None)
+            self.snap_options.pop(package, None)
+
+    def set_snap_options(self, package: str, options: tuple[str, ...]) -> None:
+        """Record a simulated ``snap set -s`` in the namespace's option store."""
+        current = self.snap_options.setdefault(package, {})
+        for option in options:
+            key, value = option.split("=", 1)
+            current[key] = value
 
     def refresh_snap_packages(self, packages: tuple[str, ...], channel: str) -> None:
         """Record a simulated ``snap refresh --channel=<channel>``: switch tracking.
