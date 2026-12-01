@@ -8,8 +8,8 @@ to end: the demo inventory is shared and the operations mutate it. Their
 arguments still have to satisfy the request hashability rule --
 ``compose(dedupe=True)`` hashes every ``args``/``kwargs`` value, so
 ``OperationRequest.__post_init__`` rejects an unhashable one -- and only a few
-examples are reachable from any other pytest. So the examples are covered two
-ways, both of which stay offline:
+examples are reachable from any other pytest. So the examples are covered three
+ways, all of which stay offline:
 
 * **statically** -- every ``op(...)`` call in every example, and in the
   migrated role modules under ``src/reemote/roles/`` once they land (§17), is
@@ -26,6 +26,10 @@ ways, both of which stay offline:
   inject ``None`` where the driver's fact value, action ``Result``, wave report
   or control return belongs -- so a barrier-bearing stream cannot masquerade as
   a lost request (§11.8). No barrier-free example is affected.
+* **isolatedly** -- an example that imports a sibling helper by bare name is
+  re-imported with only its own directory on ``sys.path``, because running it by
+  path is what a reader does and one process sharing ``sys.path`` can hide a
+  helper that lives elsewhere.
 
 A dozen deliberately network-free scripts -- the in-memory role demonstration,
 the in-memory proxied apt demonstration, the in-deploy action guard, and the
@@ -587,6 +591,85 @@ def test_example_builds_hashable_requests_offline(path: pathlib.Path):
     assert built or all(
         (rel, name) in DRIVER_ONLY_ENTRYPOINTS for name, _how in entrypoints
     ), f"{rel}: no request built by {entrypoints}"
+
+
+# --- imports: a sibling helper must resolve from the importing script --------
+
+
+# Every module name an example can be handed by bare name: the stem of some file
+# under ``examples/``. Those are the per-directory provisioning helpers.
+HELPER_STEMS = frozenset(path.stem for path in example_files())
+
+
+def bare_helper_imports(tree: ast.Module) -> set[str]:
+    """The example-directory module names *tree* imports by bare name.
+
+    An example reaches its sibling helper with ``sys.path.insert(0, ...)`` plus
+    ``from provision_npm import provision_npm``, so the import is a path lookup
+    rather than a package one, and it resolves only while the helper's directory
+    is on the path.
+    """
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+            root = node.module.split(".")[0]
+            if root in HELPER_STEMS:
+                names.add(root)
+        elif isinstance(node, ast.Import):
+            names |= {
+                alias.name.split(".")[0]
+                for alias in node.names
+                if alias.name.split(".")[0] in HELPER_STEMS
+            }
+    return names
+
+
+def test_example_helper_imports_resolve_from_the_script_alone():
+    """No example may borrow another example's ``sys.path`` bootstrap.
+
+    Running ``python examples/modules/<ns>/<script>.py`` puts that script's own
+    directory first on ``sys.path``, so a helper imported from beside it needs no
+    bootstrap at all. A helper living in a *different* example directory does,
+    and the rest of this suite cannot notice: it imports the whole corpus in one
+    process, so an earlier file's insertion is still on the path and the leak
+    resolves. It breaks only on the direct run (issue #100 class E, where
+    ``provision_pnpm`` imported ``provision_npm`` after adding just its own
+    directory).
+
+    So each helper-consuming example is imported again with every ``examples/``
+    directory stripped from ``sys.path`` and only its own put back -- the exact
+    situation a reader running it by path is in. ``main()`` stays guarded, so the
+    re-import still opens no connection.
+    """
+    examples_dirs = {str(path.parent) for path in example_files()}
+    offenders = []
+    for path in example_files():
+        names = bare_helper_imports(ast.parse(path.read_text()))
+        if not names:
+            continue
+        saved_path = list(sys.path)
+        saved_modules = {
+            name: sys.modules.pop(name) for name in names if name in sys.modules
+        }
+        sys.path[:] = [str(path.parent)] + [
+            entry for entry in saved_path if entry not in examples_dirs
+        ]
+        try:
+            import_example(path)
+        except ModuleNotFoundError as exc:
+            offenders.append(f"{relative(path)}: {exc}")
+        finally:
+            sys.path[:] = saved_path
+            # Drop the helper instances imported under the scrubbed path, then
+            # put back whatever this process had cached before the test ran.
+            for name in names:
+                sys.modules.pop(name, None)
+            sys.modules.update(saved_modules)
+
+    assert not offenders, (
+        "helper imports must resolve from the importing script alone:\n"
+        + "\n".join(offenders)
+    )
 
 
 # --- end to end: the scripts that need no connection -------------------------
