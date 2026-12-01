@@ -15,7 +15,7 @@
     "host": "web1",
     "family": "RedHat",
     "connection": {
-      "address": "192.168.0.155",
+      "address": "192.168.0.101",
       "username": "supervisor",
       "known_hosts": null,
       "key_path": "~/.ssh/id_ed25519"
@@ -27,7 +27,7 @@
     "host": "web2",
     "family": "RedHat",
     "connection": {
-      "address": "192.168.0.245",
+      "address": "192.168.0.224",
       "username": "supervisor",
       "known_hosts": null,
       "key_path": "~/.ssh/id_ed25519"
@@ -39,7 +39,7 @@
     "host": "ubuntu",
     "family": "Ubuntu",
     "connection": {
-      "address": "192.168.0.181",
+      "address": "192.168.0.127",
       "username": "supervisor",
       "known_hosts": null,
       "key_path": "~/.ssh/id_ed25519"
