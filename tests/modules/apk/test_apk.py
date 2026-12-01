@@ -84,6 +84,12 @@ install), and end-to-end through ``run_prepare`` + ``run_apply``
 run).
 
 ``asyncio_mode = "auto"`` lets the async tests below run without decorators.
+
+The whole-system ``apk.update`` and ``apk.upgrade`` operations are exercised over
+their descriptors, the public ``ApkUpgradable`` fact and both transports, the
+stateless refresh, flag propagation, pinning updates, unknown-action fail-open,
+failed-simulation fallback, installed-state mutation, offline convergence,
+elevation and dry-run behavior.
 """
 
 import json
@@ -91,6 +97,7 @@ import shlex
 
 import pytest
 
+import reemote
 from reemote.core import FactCache, OpContext, op
 from reemote.drivers import (
     command_shell,
@@ -112,6 +119,7 @@ from reemote.modules.apk.apk import (
     ApkInstalledPackages,
     ApkPackage,
     ApkPackageInfo,
+    ApkPackageUpgrade,
     ApkPackageVersion,
     ApkPurgeCommand,
     ApkRemoveCommand,
@@ -120,6 +128,10 @@ from reemote.modules.apk.apk import (
     ApkRepositoriesFile,
     ApkRepository,
     ApkRepoUploadCommand,
+    ApkSystemUpgradeCommand,
+    ApkUpdateCommand,
+    ApkUpgradable,
+    ApkUpgradeAction,
     ApkUpgradeCommand,
     ApkVirtualCommand,
     _add_repo_line,
@@ -160,6 +172,21 @@ def _world(name: str, version: str = "") -> ApkPackageVersion:
 def _installed(name: str, version: str) -> ApkPackageVersion:
     """One installed ``ApkPackageVersion`` entry, spelled once per test."""
     return {"name": name, "version": version}
+
+
+def _upgrade(
+    name: str,
+    action: ApkUpgradeAction,
+    installed: str | None = None,
+    candidate: str | None = None,
+) -> ApkPackageUpgrade:
+    """One ``ApkPackageUpgrade`` entry, spelled once per test."""
+    return {
+        "name": name,
+        "action": action,
+        "installed": installed,
+        "candidate": candidate,
+    }
 
 
 def _repository(url: str, tag: str = "") -> ApkRepository:
@@ -3155,3 +3182,357 @@ async def test_apk_repository_dry_run_plans_without_sending():
     # Nothing ran: the dry run sent no command.
     assert host.apk_repositories == []
     assert host.remote_files == {}
+
+
+# --- apk.update ---------------------------------------------------------------
+
+
+def test_apk_update_command_renders_bare_and_no_cache_forms():
+    assert ApkUpdateCommand().shell() == "apk update"
+    assert ApkUpdateCommand(no_cache=True).shell() == "apk update --no-cache"
+
+
+async def test_apk_update_always_yields_and_absorbs_kwargs():
+    """Index refresh is stateless, like apt.update's default mode."""
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in apk.update(ctx, no_cache=True, future_flag=True)]
+    assert commands == [ApkUpdateCommand(no_cache=True)]
+    assert ctx.changed
+    assert ctx.reason == "apk update"
+
+
+async def test_apk_update_end_to_end_elevates_with_doas():
+    def update_deploy(host):
+        yield op(apk.update, name="Refresh indexes", doas=True)
+
+    host = SimulatedHost(name="h", family="Alpine")
+    _runtimes, plans = await run_prepare([host], update_deploy)
+    assert plans["h"][0].commands == (ApkUpdateCommand(),)
+    report = await run_apply(_runtimes, plans=plans)
+    (entry,) = report.log
+    assert entry.changed
+    assert entry.commands == (ApkUpdateCommand(),)
+    assert "$ doas -n apk update" in format_log(report)
+
+
+async def test_apk_update_dry_run_does_not_send():
+    def update_deploy(host):
+        yield op(apk.update, name="Refresh indexes", doas=True)
+
+    host = SimulatedHost(name="h", family="Alpine")
+    plans, report, _hosts = await run(
+        [{"host": "h", "family": "Alpine", "connection": {}}],
+        update_deploy,
+        host_factory=lambda entry: host,
+        dry=True,
+    )
+    assert report is None
+    assert plans["h"][0].changed
+    assert plans["h"][0].commands == (ApkUpdateCommand(),)
+
+
+# --- ApkUpgradable -------------------------------------------------------------
+
+
+UPGRADE_PLAN_OUTPUT = """\
+( 1/20) Upgrading curl (8.0.0-r0 -> 8.0.1-r0)
+(2/20) Downgrading downgraded (2.0-r0 -> 1.0-r0)
+(3/20) Installing new-package (1.2.3-r0)
+(4/20) Removing old-package (1.0-r0)
+(5/20) Purging orphan (0.9-r0)
+(6/20) Replacing replacement (1.0-r0 -> 1.0-r1)
+(7/20) Replacing same-version-replacement (1.0-r0)
+(8/20) Reinstalling same (1.0-r0)
+(9/20) Updating pinning curl@edge (8.0.1-r0)
+OK: 10 MiB in 20 packages
+"""
+
+UPGRADE_PLAN_FACT = [
+    _upgrade("curl", "upgrade", "8.0.0-r0", "8.0.1-r0"),
+    _upgrade("curl@edge", "update_pinning", "8.0.1-r0", "8.0.1-r0"),
+    _upgrade("downgraded", "downgrade", "2.0-r0", "1.0-r0"),
+    _upgrade("new-package", "install", candidate="1.2.3-r0"),
+    _upgrade("old-package", "remove", installed="1.0-r0"),
+    _upgrade("orphan", "purge", installed="0.9-r0"),
+    _upgrade("replacement", "replace", "1.0-r0", "1.0-r1"),
+    _upgrade("same", "reinstall", "1.0-r0", "1.0-r0"),
+    _upgrade("same-version-replacement", "replace", "1.0-r0", "1.0-r0"),
+]
+
+
+def test_apk_upgradable_is_exported_from_public_namespaces():
+    assert reemote.ApkUpgradable is ApkUpgradable
+    assert reemote.ApkPackageUpgrade is ApkPackageUpgrade
+    assert apk.ApkUpgradable is ApkUpgradable
+    assert apk.ApkPackageUpgrade is ApkPackageUpgrade
+
+
+def test_apk_upgradable_command_renders_flags_in_fixed_order():
+    assert ApkUpgradable.COMMAND == "apk upgrade --simulate"
+    assert ApkUpgradable.command() == "apk upgrade --simulate"
+    assert ApkUpgradable.command(available=True) == "apk upgrade --available --simulate"
+    assert (
+        ApkUpgradable.command(available=True, no_cache=True, no_scripts=True)
+        == "apk upgrade --available --no-cache --no-scripts --simulate"
+    )
+
+
+def test_apk_upgradable_parses_all_actions_and_padded_counters():
+    parsed = ApkUpgradable.parse(UPGRADE_PLAN_OUTPUT.splitlines())
+    assert parsed == UPGRADE_PLAN_FACT
+    assert json.loads(json.dumps(parsed)) == parsed
+
+
+def test_apk_upgradable_requires_a_complete_ok_footer():
+    assert ApkUpgradable.parse([]) is None
+    assert ApkUpgradable.parse(
+        ["(1/1) Upgrading curl (8.0.0-r0 -> 8.0.1-r0)"]
+    ) is None
+    assert ApkUpgradable.parse(["WARNING: repository unavailable"]) is None
+    assert ApkUpgradable.parse(["OK: 0 B in 0 packages"]) == []
+
+
+@pytest.mark.parametrize(
+    "row",
+    [
+        "(1/1) Future action curl (1.0-r0)",
+        "(1/1) [APK unavailable, skipped] Reinstalling curl (1.0-r0)",
+        "(1/1) Upgrading",
+    ],
+)
+def test_apk_upgradable_unknown_counter_prefixed_action_fails_open(row):
+    assert ApkUpgradable.parse([row, "OK: 0 B in 1 packages"]) is None
+
+
+def test_apk_upgradable_deduplicates_sorts_and_keeps_the_last_row():
+    parsed = ApkUpgradable.parse(
+        [
+            "WARNING: Ignoring APKINDEX.tar.gz: No such file or directory",
+            "(1/3) Upgrading zeta (1.0-r0 -> 1.1-r0)",
+            "(2/3) Installing alpha (2.0-r0)",
+            "( 3/3) Upgrading zeta (1.0-r0 -> 1.2-r0)",
+            "OK: 1 MiB in 3 packages",
+        ]
+    )
+    assert parsed == [
+        _upgrade("alpha", "install", candidate="2.0-r0"),
+        _upgrade("zeta", "upgrade", "1.0-r0", "1.2-r0"),
+    ]
+
+
+def test_apk_upgradable_actions_without_versions_keep_none_fields():
+    assert ApkUpgradable.parse(
+        [
+            "(1/2) Installing new-package",
+            "(2/2) Removing old-package",
+            "OK: 0 B in 2 packages",
+        ]
+    ) == [
+        _upgrade("new-package", "install"),
+        _upgrade("old-package", "remove"),
+    ]
+
+
+async def test_apk_upgradable_real_transport_uses_matching_flags():
+    host = CannedShellHost(UPGRADE_PLAN_OUTPUT)
+    assert await ApkUpgradable.process(host, True, True, True) == UPGRADE_PLAN_FACT
+    assert host.last_shell == "apk upgrade --available --no-cache --no-scripts --simulate"
+
+
+async def test_apk_upgradable_reads_and_copies_the_simulated_seam():
+    assert await ApkUpgradable.process(SimulatedHost(name="h")) == []
+    seeded = [_upgrade("curl", "upgrade", "8.0.0-r0", "8.0.1-r0")]
+    host = SimulatedHost(name="h", apk_upgradable=seeded)
+    result = await ApkUpgradable.process(host)
+    assert result == seeded
+    assert result is not seeded
+    result[0]["candidate"] = "mutated"
+    result.append(_upgrade("stray", "install", candidate="1.0-r0"))
+    assert await ApkUpgradable.process(host) == seeded
+    assert host.apk_upgradable == seeded
+    assert await ApkUpgradable.process(SimulatedHost(name="h", apk_upgradable=[])) == []
+    assert await ApkUpgradable.process(SimulatedHost(name="h", apk_upgradable=None)) is None
+
+
+async def test_gather_fact_apk_upgradable_reads_simulated_seams():
+    seeded = [_upgrade("curl", "upgrade", "8.0.0-r0", "8.0.1-r0")]
+    host1 = SimulatedHost(name="web1", apk_upgradable=seeded)
+    host2 = SimulatedHost(name="web2", apk_upgradable=None)
+    assert await gather_fact([host1, host2], ApkUpgradable) == {
+        "web1": seeded,
+        "web2": None,
+    }
+
+
+async def test_gather_fact_apk_upgradable_forwards_arguments_over_canned_shells():
+    host1 = CannedShellHost(UPGRADE_PLAN_OUTPUT)
+    host1.name = "web1"
+    host2 = CannedShellHost("OK: 0 B in 0 packages\n")
+    host2.name = "web2"
+    assert await gather_fact([host1, host2], ApkUpgradable, True, True, True) == {
+        "web1": UPGRADE_PLAN_FACT,
+        "web2": [],
+    }
+    expected = "apk upgrade --available --no-cache --no-scripts --simulate"
+    assert host1.last_shell == expected
+    assert host2.last_shell == expected
+
+
+# --- apk.upgrade --------------------------------------------------------------
+
+
+def test_apk_system_upgrade_command_renders_all_flags_in_fixed_order():
+    assert ApkSystemUpgradeCommand().shell() == "apk upgrade"
+    assert (
+        ApkSystemUpgradeCommand(
+            available=True, no_cache=True, no_scripts=True
+        ).shell()
+        == "apk upgrade --available --no-cache --no-scripts"
+    )
+
+
+async def test_apk_upgrade_no_changes_is_a_noop():
+    host = SimulatedHost(name="h", apk_upgradable=[])
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in apk.upgrade(ctx)]
+    assert commands == []
+    assert not ctx.changed
+    assert ctx.reason == "apk upgrade skipped, no changes would be performed"
+
+
+async def test_apk_upgrade_pending_changes_flow_all_flags():
+    output = "(1/1) Upgrading curl (8.0.0-r0 -> 8.0.1-r0)\nOK: 1 MiB in 1 packages\n"
+    host = CannedShellHost(output)
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in apk.upgrade(
+            ctx, available=True, no_cache=True, no_scripts=True, future_flag=True
+        )
+    ]
+    assert commands == [
+        ApkSystemUpgradeCommand(available=True, no_cache=True, no_scripts=True)
+    ]
+    assert ctx.changed
+    assert ctx.reason == "apk upgrade will change packages"
+    assert host.last_shell == "apk upgrade --available --no-cache --no-scripts --simulate"
+
+
+async def test_apk_upgrade_failed_simulation_runs_real_command():
+    host = SimulatedHost(name="h", apk_upgradable=None)
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in apk.upgrade(ctx)]
+    assert commands == [ApkSystemUpgradeCommand()]
+    assert ctx.changed
+    assert ctx.reason == "apk upgrade simulation failed, will run anyway"
+
+
+async def test_apk_upgrade_unrecognized_simulation_action_runs_real_command():
+    output = "(1/1) Future action curl (1.0-r0)\nOK: 0 B in 1 packages\n"
+    host = CannedShellHost(output)
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in apk.upgrade(ctx)]
+    assert commands == [ApkSystemUpgradeCommand()]
+    assert ctx.changed
+    assert ctx.reason == "apk upgrade simulation failed, will run anyway"
+
+
+async def test_apk_system_upgrade_applies_pending_actions_to_installed_state():
+    pending = [
+        _upgrade("curl", "upgrade", "8.0.0-r0", "8.0.1-r0"),
+        _upgrade("downgraded", "downgrade", "2.0-r0", "1.0-r0"),
+        _upgrade("new-package", "install", candidate="1.2.3-r0"),
+        _upgrade("old-package", "remove", installed="1.0-r0"),
+        _upgrade("orphan", "purge", installed="0.9-r0"),
+        _upgrade("replacement", "replace", "1.0-r0", "1.0-r1"),
+        _upgrade("same", "reinstall", "1.0-r0", "1.0-r0"),
+        _upgrade("curl@edge", "update_pinning", "8.0.1-r0", "8.0.1-r0"),
+    ]
+    host = SimulatedHost(
+        name="h",
+        apk_packages={
+            "curl": ["8.0.0-r0"],
+            "downgraded": ["2.0-r0"],
+            "old-package": ["1.0-r0"],
+            "orphan": ["0.9-r0"],
+            "replacement": ["1.0-r0"],
+            "same": ["1.0-r0"],
+        },
+        apk_upgradable=pending,
+    )
+    host.execute_command(ApkSystemUpgradeCommand())
+    assert host.apk_packages == {
+        "curl": ["8.0.1-r0"],
+        "downgraded": ["1.0-r0"],
+        "new-package": ["1.2.3-r0"],
+        "replacement": ["1.0-r1"],
+        "same": ["1.0-r0"],
+    }
+    assert host.apk_upgradable == []
+    assert await ApkInstalledPackages.process(host) == [
+        _installed("curl", "8.0.1-r0"),
+        _installed("downgraded", "1.0-r0"),
+        _installed("new-package", "1.2.3-r0"),
+        _installed("replacement", "1.0-r1"),
+        _installed("same", "1.0-r0"),
+    ]
+
+
+async def test_apk_upgrade_repeat_in_one_deploy_converges_under_doas():
+    def upgrade_deploy(host):
+        yield op(apk.upgrade, name="Upgrade system", doas=True)
+        yield op(apk.upgrade, name="Re-run upgrade", doas=True)
+
+    host = SimulatedHost(
+        name="h",
+        family="Alpine",
+        apk_packages={"curl": ["8.0.0-r0"]},
+        apk_upgradable=[_upgrade("curl", "upgrade", "8.0.0-r0", "8.0.1-r0")],
+    )
+    runtimes, plans = await run_prepare([host], upgrade_deploy)
+    assert all(plan.changed for plan in plans["h"])
+    report = await run_apply(runtimes, plans=plans)
+    first, second = report.log
+    assert first.changed
+    assert first.commands == (ApkSystemUpgradeCommand(),)
+    assert not second.changed
+    assert second.commands == ()
+    assert second.reason == "apk upgrade skipped, no changes would be performed"
+    assert "$ doas -n apk upgrade" in format_log(report)
+    assert host.apk_upgradable == []
+    assert host.apk_packages == {"curl": ["8.0.1-r0"]}
+
+
+async def test_apk_upgrade_dry_run_plans_without_clearing_pending_state():
+    def upgrade_deploy(host):
+        yield op(apk.upgrade, name="Upgrade system", doas=True)
+
+    host = SimulatedHost(
+        name="h",
+        family="Alpine",
+        apk_packages={"curl": ["8.0.0-r0"]},
+        apk_upgradable=[_upgrade("curl", "upgrade", "8.0.0-r0", "8.0.1-r0")],
+    )
+    plans, report, _hosts = await run(
+        [{"host": "h", "family": "Alpine", "connection": {}}],
+        upgrade_deploy,
+        host_factory=lambda entry: host,
+        dry=True,
+    )
+    assert report is None
+    assert plans["h"][0].changed
+    assert plans["h"][0].commands == (ApkSystemUpgradeCommand(),)
+    assert host.apk_upgradable == [
+        _upgrade("curl", "upgrade", "8.0.0-r0", "8.0.1-r0")
+    ]
+    assert host.apk_packages == {"curl": ["8.0.0-r0"]}
+
+
+def test_apk_upgradable_stops_at_the_ok_footer():
+    assert ApkUpgradable.parse(
+        [
+            "OK: 0 B in 0 packages",
+            "(1/1) Upgrading curl (8.0.0-r0 -> 8.0.1-r0)",
+        ]
+    ) == []

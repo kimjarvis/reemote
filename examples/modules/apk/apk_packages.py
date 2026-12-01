@@ -46,9 +46,10 @@ wildcard pin is still a pin, so it stays out of that set). apk never prompts,
 so the commands carry no ``-y`` flag -- unlike
 the apt and dnf examples. Where the baseline's ``apk.packages`` also takes
 ``update`` and ``upgrade`` options that prefix the operation with a
-whole-system ``apk update`` / ``apk upgrade``, reemote deliberately drops
-both -- the whole-system refresh/upgrade stays out of the package operation
--- so those keywords are absorbed with no effect.
+whole-system ``apk update`` / ``apk upgrade``, reemote drops
+both from this operation -- use the standalone ``apk.update`` and
+``apk.upgrade`` operations instead -- so those keywords are absorbed with
+no effect here.
 
 Two apk-native install modifiers are demonstrated on a third request:
 ``no_cache=True`` adds ``--no-cache`` (bypass the package cache entirely)

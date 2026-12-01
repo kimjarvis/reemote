@@ -6,15 +6,17 @@
 Re-exports everything from ``apk.py`` so the facts (``apk.ApkAutoremovablePackages``,
 ``apk.ApkExplicitPackages``, ``apk.ApkHeldPackages`` and
 ``apk.ApkInstalledPackages``, all returning lists of the shared
-``apk.ApkPackageVersion`` entry type,
+``apk.ApkPackageVersion`` entry type, ``apk.ApkUpgradable`` with its
+``apk.ApkPackageUpgrade`` entries,
 ``apk.ApkPackage`` with its ``apk.ApkPackageInfo`` entry type,
 ``apk.ApkRepositories`` with its ``apk.ApkRepository`` entry type and the
 raw-content ``apk.ApkRepositoriesFile``),
 the ``apk.autoremove``, ``apk.packages``, ``apk.repository``,
-``apk.virtual`` and ``apk.hold`` operations and their typed command
-descriptors (``apk.ApkInstallCommand``, ``apk.ApkPurgeCommand``,
+``apk.update``, ``apk.upgrade``, ``apk.virtual`` and ``apk.hold`` operations and
+their typed command descriptors (``apk.ApkInstallCommand``, ``apk.ApkPurgeCommand``,
 ``apk.ApkRemoveCommand``, ``apk.ApkRepoInstallCommand``,
-``apk.ApkRepoUploadCommand``, ``apk.ApkUpgradeCommand``,
+``apk.ApkRepoUploadCommand``, ``apk.ApkSystemUpgradeCommand``,
+``apk.ApkUpdateCommand``, ``apk.ApkUpgradeCommand``,
 ``apk.ApkVirtualCommand``, ``apk.ApkHoldCommand``) are reachable through the
 package name alone.
 """
@@ -29,6 +31,7 @@ from .apk import (
     ApkInstalledPackages,
     ApkPackage,
     ApkPackageInfo,
+    ApkPackageUpgrade,
     ApkPackageVersion,
     ApkPurgeCommand,
     ApkRemoveCommand,
@@ -37,12 +40,17 @@ from .apk import (
     ApkRepositoriesFile,
     ApkRepository,
     ApkRepoUploadCommand,
+    ApkSystemUpgradeCommand,
+    ApkUpdateCommand,
+    ApkUpgradable,
     ApkUpgradeCommand,
     ApkVirtualCommand,
     autoremove,
     hold,
     packages,
     repository,
+    update,
+    upgrade,
     virtual,
 )
 
@@ -55,6 +63,7 @@ __all__ = [
     "ApkInstalledPackages",
     "ApkPackage",
     "ApkPackageInfo",
+    "ApkPackageUpgrade",
     "ApkPackageVersion",
     "ApkPurgeCommand",
     "ApkRemoveCommand",
@@ -63,6 +72,9 @@ __all__ = [
     "ApkRepositories",
     "ApkRepositoriesFile",
     "ApkRepository",
+    "ApkSystemUpgradeCommand",
+    "ApkUpdateCommand",
+    "ApkUpgradable",
     "ApkUpgradeCommand",
     "ApkVirtualCommand",
     "apk",
@@ -70,5 +82,7 @@ __all__ = [
     "hold",
     "packages",
     "repository",
+    "update",
+    "upgrade",
     "virtual",
 ]

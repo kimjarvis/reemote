@@ -12,7 +12,9 @@
 # ``ApkHeldPackages``, the version-pinned (held) packages parsed from the same
 # ``/etc/apk/world`` with the constraint (operator included) as the version,
 # ``ApkAutoremovablePackages``, the orphan packages ``apk add --purge`` would
-# remove, parsed from its ``--simulate`` rows. ``ApkRepositories``, the
+# remove, parsed from its ``--simulate`` rows. ``ApkUpgradable`` reports the
+# complete package-action plan from ``apk upgrade --simulate`` as
+# ``ApkPackageUpgrade`` entries. ``ApkRepositories``, the
 # configured apk repositories as ``ApkRepository`` entries parsed from
 # ``/etc/apk/repositories``, and ``ApkPackage``, one
 # package's detailed metadata (version, description, size, dependencies,
@@ -32,10 +34,9 @@
 # dnf have no equivalent for, so they are a deliberate apk-only asymmetry
 # on the shared package-manager surface;
 # The ``update`` and ``upgrade`` prefix options are deliberately
-# dropped -- reemote keeps the whole-system ``apk update``/``apk upgrade``
-# out of the package operation, and both keywords are absorbed by
-# ``**kwargs`` with no effect. No whole-system ``apk.upgrade``/``apk.update``
-# operations are provided, and there is no
+# dropped from ``apk.packages`` -- whole-system work belongs to the standalone
+# ``apk.update`` and ``apk.upgrade`` operations, and both keywords are absorbed
+# by ``**kwargs`` with no effect inside ``packages``. There is no
 # ``apk.key`` or ``apk.repo`` at all, so ``apk.repository`` -- the
 # ``apt.repo`` counterpart managing ``/etc/apk/repositories`` lines, reading
 # ``ApkRepositories`` for idempotence and ``ApkRepositoriesFile`` for the
@@ -68,7 +69,7 @@ from collections.abc import AsyncGenerator, Iterable
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
-from typing import Any, ClassVar, TypedDict
+from typing import Any, ClassVar, Literal, TypedDict
 
 from ...commands import Command, TransferCommand
 from ...core import OpContext
@@ -191,6 +192,40 @@ class ApkPackageVersion(TypedDict):
 
     name: str
     version: str
+
+
+ApkUpgradeAction = Literal[
+    "upgrade",
+    "downgrade",
+    "install",
+    "remove",
+    "purge",
+    "replace",
+    "reinstall",
+    "update_pinning",
+]
+
+
+class ApkPackageUpgrade(TypedDict):
+    """One package action proposed by a whole-system apk upgrade.
+
+    Attributes:
+        name: The package name exactly as apk prints it.
+        action: The planned operation: ``upgrade``, ``downgrade``, ``install``,
+            ``remove``, ``purge``, ``replace``, ``reinstall`` or ``update_pinning``.
+        installed: The currently installed version, or ``None`` for a new install.
+        candidate: The version apk would install, or ``None`` for a removal.
+    """
+
+    # A TypedDict, like ``ApkPackageVersion`` and ``AptPackageUpgrade``: entries
+    # are ordinary JSON-printable dicts. ``installed``/``candidate`` match the
+    # apt sibling's version fields; ``action`` preserves apk's richer plan,
+    # including removals and same-version replacements.
+
+    name: str
+    action: ApkUpgradeAction
+    installed: str | None
+    candidate: str | None
 
 
 class ApkAutoremovablePackages:
@@ -1110,6 +1145,146 @@ class ApkRepositoriesFile:
         return stdout[len(prefix) :]
 
 
+class ApkUpgradable:
+    """Packages a whole-system apk upgrade would change.
+
+    The read-only ``apk upgrade [flags] --simulate`` plan is parsed into a list
+    of ``ApkPackageUpgrade`` entries. An empty list means the system is
+    converged; ``None`` means the simulation output had no ``OK:`` footer or
+    contained an unrecognized counter-prefixed action and could not be trusted
+    as a complete plan. The fact never mutates the host and needs no root. The
+    optional ``available``, ``no_cache`` and ``no_scripts`` flags mirror
+    ``apk.upgrade``: they permit replacements, downgrades and removals, bypass
+    the local package cache, and skip post-install triggers respectively.
+
+    **Commands:**
+
+    ```bash
+    apk upgrade --simulate
+    ```
+
+    **Returns:**
+
+    ```python
+    list[ApkPackageUpgrade] | None
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/apk/apk_apk_upgradable.py``.
+    """
+
+    # A reemote original. ``ApkInstalledPackages`` reports what is installed but
+    # cannot say what the repositories would change; this fact exposes the
+    # solver's complete proposed plan for auditing and for ``apk.upgrade``'s
+    # idempotence gate. ``available`` mirrors the operation and permits apk to
+    # select replacements, downgrades and removals. ``no_cache`` and
+    # ``no_scripts`` are accepted so callers can inspect the exact same plan the
+    # operation will execute. Entries are sorted by name and action; a repeated
+    # name/action keeps its last row. ``Updating pinning`` means apk changed only
+    # the package's repository tag, so its one printed version is both the
+    # installed and candidate version. Any unrecognized counter-prefixed action
+    # makes the plan untrustworthy (``None``) rather than a false no-op.
+
+    COMMAND = "apk upgrade --simulate"
+
+    #: apk action rows, including padded counters, replacement/reinstallation
+    #: actions emitted when versions disappear from the selected repositories,
+    #: and repository-tag changes reported as pinning updates.
+    ACTION_ROW_REGEX = re.compile(r"^\(\s*\d+\s*/\s*\d+\)\s+")
+    ACTION_REGEX = re.compile(
+        r"^\(\s*\d+\s*/\s*\d+\)\s+"
+        r"(Upgrading|Installing|Downgrading|Removing|Purging|Replacing|Reinstalling|Updating pinning)"
+        r"\s+(\S+)(?:\s+\(([^)]*)\))?"
+    )
+
+    ACTIONS: ClassVar[dict[str, ApkUpgradeAction]] = {
+        "Upgrading": "upgrade",
+        "Installing": "install",
+        "Downgrading": "downgrade",
+        "Removing": "remove",
+        "Purging": "purge",
+        "Replacing": "replace",
+        "Reinstalling": "reinstall",
+        "Updating pinning": "update_pinning",
+    }
+
+    @classmethod
+    def command(
+        cls,
+        available: bool = False,
+        no_cache: bool = False,
+        no_scripts: bool = False,
+    ) -> str:
+        """Render the read-only simulation for the requested upgrade flags."""
+        flags = " --available" if available else ""
+        if no_cache:
+            flags += " --no-cache"
+        if no_scripts:
+            flags += " --no-scripts"
+        return f"apk upgrade{flags} --simulate"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> list[ApkPackageUpgrade] | None:
+        """Parse a complete apk simulation, or return None when it is untrustworthy."""
+        upgrades: dict[tuple[str, str], ApkPackageUpgrade] = {}
+        for line in output:
+            stripped = line.strip()
+            if stripped.startswith("OK:"):
+                return [upgrades[key] for key in sorted(upgrades)]
+            match = cls.ACTION_REGEX.match(stripped)
+            if match is None:
+                # A counter-prefixed row is an action even when a newer apk
+                # introduces a verb this parser does not know. Fail open so
+                # ``apk.upgrade`` runs the real command instead of skipping it.
+                if cls.ACTION_ROW_REGEX.match(stripped):
+                    return None
+                continue
+            verb, name, versions = match.groups()
+            installed = candidate = None
+            if versions:
+                if " -> " in versions:
+                    installed, candidate = versions.split(" -> ", 1)
+                elif verb in ("Removing", "Purging"):
+                    installed = versions
+                elif verb in ("Replacing", "Reinstalling", "Updating pinning"):
+                    # A same-version replacement/reinstall or repository-tag
+                    # update prints one version; it is both the installed and
+                    # selected candidate.
+                    installed = candidate = versions
+                else:
+                    candidate = versions
+            action = cls.ACTIONS[verb]
+            upgrades[(name, action)] = {
+                "name": name,
+                "action": action,
+                "installed": installed,
+                "candidate": candidate,
+            }
+        return None
+
+    @classmethod
+    async def process(
+        cls,
+        host: Host,
+        available: bool = False,
+        no_cache: bool = False,
+        no_scripts: bool = False,
+    ) -> list[ApkPackageUpgrade] | None:
+        if hasattr(host, "apk_upgradable"):
+            # SimulatedHost seam. None is a valid unparseable-plan answer, so
+            # hasattr (not getattr(..., None)) distinguishes it from absence.
+            pending = host.apk_upgradable
+            return None if pending is None else [dict(entry) for entry in pending]
+        stdout = await host.run_shell(cls.command(available, no_cache, no_scripts))
+        return cls.parse(stdout.splitlines())
+
+
 # --- Operations --------------------------------------------------------------
 
 
@@ -1496,6 +1671,148 @@ async def packages(
         reasons.append("no packages requested")
 
     ctx.reason = "; ".join(reasons)
+
+
+# --- apk.update / apk.upgrade --------------------------------------------------
+
+
+@dataclass(frozen=True)
+class ApkUpdateCommand(Command):
+    """``apk update [--no-cache]``: refresh the repository indexes."""
+
+    no_cache: bool = False
+
+    def shell(self) -> str:
+        flag = " --no-cache" if self.no_cache else ""
+        return f"apk update{flag}"
+
+
+async def update(
+    ctx: OpContext,
+    no_cache: bool = False,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Refresh the apk repository indexes.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        no_cache (bool, optional): Bypass the local package cache with
+            ``--no-cache``. Defaults to False.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: The apk update command, always (a stateless refresh).
+
+    **Raises:**
+
+        ```python
+        None
+        ```
+
+    Examples:
+        ```python
+        from reemote import op, apk
+
+        # Refresh repository indexes (always runs; needs root)
+        yield op(apk.update, name="Update apk indexes", doas=True)
+
+        # Refresh without reading or writing the local package cache
+        yield op(apk.update, name="Update apk indexes without cache", no_cache=True, doas=True)
+        ```
+
+        Examples can be found in ``examples/modules/apk/apk_update.py``.
+    """
+
+    # Like apt.update's default mode, refreshing indexes is stateless: every
+    # run yields the command and reports a change. It must precede installs or
+    # upgrades that need newly published repository metadata. Updating writes
+    # the root-owned apk cache, so flag the request doas=True (or sudo/su).
+    ctx.changed = True
+    ctx.reason = "apk update"
+    yield ApkUpdateCommand(no_cache=no_cache)
+
+
+@dataclass(frozen=True)
+class ApkSystemUpgradeCommand(Command):
+    """``apk upgrade``: upgrade the whole system after a read-only simulation."""
+
+    available: bool = False
+    no_cache: bool = False
+    no_scripts: bool = False
+
+    def shell(self) -> str:
+        command = "upgrade"
+        if self.available:
+            command += " --available"
+        if self.no_cache:
+            command += " --no-cache"
+        if self.no_scripts:
+            command += " --no-scripts"
+        return f"apk {command}"
+
+
+async def upgrade(
+    ctx: OpContext,
+    available: bool = False,
+    no_cache: bool = False,
+    no_scripts: bool = False,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Upgrade all installed apk packages, gated by the ``ApkUpgradable`` fact.
+
+    The fact runs the matching read-only simulation before the real command is
+    planned. An empty plan is a no-op; an incomplete plan (``None``) runs the
+    real command anyway so apk reports its genuine failure.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        available (bool, optional): Allow apk to replace, downgrade, or remove
+            packages whose installed versions are no longer available, matching
+            ``apk upgrade --available``. Defaults to False.
+        no_cache (bool, optional): Bypass the local package cache with
+            ``--no-cache``. Defaults to False.
+        no_scripts (bool, optional): Skip post-install triggers and scriptlets
+            with ``--no-scripts``. Defaults to False.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: The system upgrade command when the simulation proposes work.
+
+    **Raises:**
+
+        ```python
+        CommandNotFoundError, HostConnectionError
+        ```
+
+    Examples:
+        ```python
+        from reemote import op, apk
+
+        # Upgrade all packages only when the simulation proposes changes
+        yield op(apk.upgrade, name="Upgrade apk packages", doas=True)
+
+        # Permit replacements, downgrades, and removals during the upgrade
+        yield op(apk.upgrade, name="Reconcile apk packages with repositories", available=True, doas=True)
+        ```
+
+        Examples can be found in ``examples/modules/apk/apk_upgrade.py``.
+    """
+
+    # The public ``ApkUpgradable`` fact is the governing plan: an empty list is
+    # a no-op, while an unparseable simulation (None) runs the real command so
+    # its own error is reported. The same flags govern both phases.
+    changes = await ctx.facts.get(ApkUpgradable, available, no_cache, no_scripts)
+    if changes == []:
+        ctx.reason = "apk upgrade skipped, no changes would be performed"
+        return
+    ctx.changed = True
+    if changes is None:
+        ctx.reason = "apk upgrade simulation failed, will run anyway"
+    else:
+        ctx.reason = "apk upgrade will change packages"
+    yield ApkSystemUpgradeCommand(
+        available=available, no_cache=no_cache, no_scripts=no_scripts
+    )
 
 
 # --- apk.virtual -------------------------------------------------------------
@@ -2224,6 +2541,7 @@ __all__ = [
     "ApkInstalledPackages",
     "ApkPackage",
     "ApkPackageInfo",
+    "ApkPackageUpgrade",
     "ApkPackageVersion",
     "ApkPurgeCommand",
     "ApkRemoveCommand",
@@ -2232,11 +2550,16 @@ __all__ = [
     "ApkRepositories",
     "ApkRepositoriesFile",
     "ApkRepository",
+    "ApkSystemUpgradeCommand",
+    "ApkUpdateCommand",
+    "ApkUpgradable",
     "ApkUpgradeCommand",
     "ApkVirtualCommand",
     "autoremove",
     "hold",
     "packages",
     "repository",
+    "update",
+    "upgrade",
     "virtual",
 ]

@@ -45,7 +45,7 @@ a real asyncssh transport is missing:
   ``repositories`` / ``repo_list`` / ``enabled_modules`` / ``disabled_modules``
   / ``installed_modules`` / ``installed_groups`` / ``available_groups`` / ``group_packages``
   / ``rpm_files`` / ``rpm_packages`` / ``rpm_provides`` / ``rpm_gpg_keys`` / ``services`` / ``enabled_services``
-  / ``apk_autoremovable`` / ``apk_explicit_packages`` / ``apk_held_packages`` / ``apk_package_info`` / ``apk_packages`` / ``apk_repositories`` / ``apt_autoremovable`` / ``apt_held_packages`` / ``apt_keys`` / ``apt_packages`` / ``apt_policy`` / ``apt_simulations`` / ``apt_sources`` / ``apt_update_stamp`` / ``apt_upgradable`` / ``arch`` / ``authorized_keys`` / ``block_devices`` / ``cargo_config`` / ``cargo_packages`` / ``cpu_info`` / ``cpus`` / ``crontab_text`` / ``deb_files``
+  / ``apk_autoremovable`` / ``apk_explicit_packages`` / ``apk_held_packages`` / ``apk_package_info`` / ``apk_packages`` / ``apk_upgradable`` / ``apk_repositories`` / ``apt_autoremovable`` / ``apt_held_packages`` / ``apt_keys`` / ``apt_packages`` / ``apt_policy`` / ``apt_simulations`` / ``apt_sources`` / ``apt_update_stamp`` / ``apt_upgradable`` / ``arch`` / ``authorized_keys`` / ``block_devices`` / ``cargo_config`` / ``cargo_packages`` / ``cpu_info`` / ``cpus`` / ``crontab_text`` / ``deb_files``
   / ``date`` / ``default_ipv4_addr`` / ``disk_stats`` / ``dmi_info`` / ``elevated_crontab_text`` / ``os_env``
   / ``firewall_reads_denied`` / ``firewalld_default_zone``
   / ``firewalld_ipsets`` / ``firewalld_lockdown`` / ``firewalld_panic_mode``
@@ -118,7 +118,7 @@ a real asyncssh transport is missing:
   ``DnfRepoList``,
   ``DnfEnabledModules``, ``DnfDisabledModules``, ``DnfInstalledModules``,
   ``DnfGroups``, ``DnfAvailableGroups``, ``RpmPackage``, ``RpmProvides``, ``RpmGpgKeys``,
-  ``SystemdServiceState``, ``SystemdServiceEnabled``, ``SystemdNeedDaemonReload``, ``SystemdStatus``, ``SystemdEnabled``, ``SystemdUnitProperties``, ``SystemdFailedUnits``, ``SystemdTimers``, ``SystemdUnitFiles``, ``SystemdVersion``, ``SystemdSystemState``, ``SystemdDependencies``, ``ApkAutoremovablePackages``, ``ApkExplicitPackages``, ``ApkHeldPackages``, ``ApkInstalledPackages``, ``ApkPackage``, ``ApkRepositories``, ``ApkRepositoriesFile``, ``AptAutoremovable``, ``AptHeldPackages``, ``AptKeys``, ``AptPackages``, ``AptPolicy``, ``AptSources``, ``AptSourcesFile``, ``AptUpdateStamp``, ``AptUpgradable``, ``Arch``,
+  ``SystemdServiceState``, ``SystemdServiceEnabled``, ``SystemdNeedDaemonReload``, ``SystemdStatus``, ``SystemdEnabled``, ``SystemdUnitProperties``, ``SystemdFailedUnits``, ``SystemdTimers``, ``SystemdUnitFiles``, ``SystemdVersion``, ``SystemdSystemState``, ``SystemdDependencies``, ``ApkAutoremovablePackages``, ``ApkExplicitPackages``, ``ApkHeldPackages``, ``ApkInstalledPackages``, ``ApkPackage``, ``ApkRepositories``, ``ApkRepositoriesFile``, ``ApkUpgradable``, ``AptAutoremovable``, ``AptHeldPackages``, ``AptKeys``, ``AptPackages``, ``AptPolicy``, ``AptSources``, ``AptSourcesFile``, ``AptUpdateStamp``, ``AptUpgradable``, ``Arch``,
   ``AuthorizedKeys``, ``AuthorizedKeysFile``, ``BlockDevices``, ``CargoConfig``, ``CargoPackages``, ``CpuInfo``, ``Cpus``, ``Crontab`` (reads the whole-table ``crontab_text`` seam, or ``elevated_crontab_text`` for a flagged read), ``Date``, ``DebPackage``,
   ``DefaultIpv4Address``, ``DiskStats``, ``DmiInfo``, ``Env``, ``EtcHosts`` (parses the shared
   ``remote_files`` seam at the hosts-file path), ``FirewalldStatus``, ``FirewalldDefaultZone``,
@@ -224,6 +224,7 @@ from reemote.modules.apk.apk import (
     ApkHoldCommand,
     ApkInstallCommand,
     ApkPackageInfo,
+    ApkPackageUpgrade,
     ApkPackageVersion,
     ApkPurgeCommand,
     ApkRemoveCommand,
@@ -231,6 +232,8 @@ from reemote.modules.apk.apk import (
     ApkRepositories,
     ApkRepository,
     ApkRepoUploadCommand,
+    ApkSystemUpgradeCommand,
+    ApkUpdateCommand,
     ApkUpgradeCommand,
     ApkVirtualCommand,
     _split_constraint,
@@ -1027,6 +1030,14 @@ class SimulatedHost(Host):
     # ``install_apk_packages`` and ``remove_apk_packages`` (the simulated
     # ``apk.packages``) mutate it as the corresponding apk commands would.
     apk_packages: dict[str, list[str]] = field(default_factory=dict)
+    # Pending whole-system upgrade actions (the ``ApkPackageUpgrade`` entries
+    # ``ApkUpgradable`` returns), backing the public fact and ``apk.upgrade``'s
+    # gate. Defaults to [] -- a simulated machine with no pending work, like
+    # the fact's answer for a complete simulation with no action rows. A test
+    # seeds pending actions directly or None for an unparseable simulation;
+    # ``system_upgrade_apk_packages`` applies the plan to ``apk_packages`` and
+    # clears it after the command runs.
+    apk_upgradable: list[ApkPackageUpgrade] | None = field(default_factory=list)
     # Configured apk repositories (the list of ``ApkRepository`` dicts
     # ``ApkRepositories`` returns -- a ``url`` and its ``tag``, the empty
     # string for an untagged line), backing ``ApkRepositories``. Named with
@@ -2656,6 +2667,10 @@ class SimulatedHost(Host):
                 self.install_apk_repo_file(spool, dest)
             case ApkRepoUploadCommand(content=content, dest=dest):
                 self.put_file(io.BytesIO(content.encode()), dest)
+            case ApkSystemUpgradeCommand():
+                self.system_upgrade_apk_packages()
+            case ApkUpdateCommand():
+                pass  # the simulation tracks no repository-index metadata
             case ApkUpgradeCommand():
                 pass  # the simulation tracks no newer versions to upgrade to
             case ApkVirtualCommand(tag=tag, packages=packages, present=False):
@@ -3413,6 +3428,35 @@ class SimulatedHost(Host):
             ]
             if not versions:
                 self.apk_packages.pop(name, None)
+
+    def system_upgrade_apk_packages(self) -> None:
+        """Record a simulated ``apk upgrade``: apply the pending plan.
+
+        ``apk.upgrade``'s mutation. Every non-removal action installs its
+        candidate version into ``apk_packages``; removals and purges drop the
+        name. Repository tags are not modelled, so an ``@tag`` suffix is
+        stripped from the action name and ``update_pinning`` leaves the installed
+        version unchanged. An action without a candidate leaves existing state
+        alone except an install, which records the unknown-version placeholder.
+        Clears ``apk_upgradable`` so a repeat reads as converged. ``None`` models
+        a failed simulation; the real command still ran, so the simulator likewise
+        retires the pending view without inventing package changes.
+        """
+        pending = self.apk_upgradable
+        if pending is None:
+            self.apk_upgradable = []
+            return
+        for entry in pending:
+            name = entry["name"].partition("@")[0]
+            if entry["action"] in ("remove", "purge"):
+                self.apk_packages.pop(name, None)
+            elif entry["action"] == "update_pinning":
+                continue
+            elif entry["candidate"] is not None:
+                self.apk_packages[name] = [entry["candidate"]]
+            elif entry["action"] == "install":
+                self.apk_packages.setdefault(name, [""])
+        pending.clear()
 
     def add_apk_virtual(self, tag: str, packages: tuple[str, ...]) -> None:
         """Record a simulated ``apk add -t <tag> <packages>``.
