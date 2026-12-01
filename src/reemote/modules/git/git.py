@@ -1930,6 +1930,8 @@ async def repo(
     *,
     fetch_tags: bool = False,
     force: bool = False,
+    clone: bool = True,
+    update: bool = True,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Clone or update a git repository.
@@ -1955,6 +1957,13 @@ async def repo(
             branch checkout. Defaults to False.
         force (bool, optional): Pass ``--force`` to fetch, checkout and pull.
             Defaults to False.
+        clone (bool, optional): Clone when ``dest`` is not a repository. When
+            False, a missing repository raises ``OperationError`` instead.
+            Defaults to True.
+        update (bool, optional): Reconcile ``origin``, fetch and pull. When
+            False, existing repositories are only checked out locally; the
+            requested branch or tag must already be available. An explicitly
+            requested submodule update still runs. Defaults to True.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -1964,7 +1973,7 @@ async def repo(
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandNotFoundError, HostConnectionError, OperationError
     ```
 
     Examples:
@@ -2007,6 +2016,19 @@ async def repo(
             sudo=True,
         )
 
+        # Require an existing checkout and switch only to an already-local ref
+        # ->  cd /srv/app && git checkout release
+        yield op(
+            git.repo,
+            name="Switch to the local release branch without fetching",
+            src="https://github.com/acme/app.git",
+            dest="/srv/app",
+            branch="release",
+            clone=False,
+            update=False,
+            sudo=True,
+        )
+
         # Check a tag out detached and sync the submodules it pins
         # ->  cd /srv/app && git submodule update --init --recursive
         yield op(
@@ -2029,18 +2051,21 @@ async def repo(
     # ``dest/.git`` is a directory (read through the git-local
     # ``_DirectoryExists`` fact), so it is idempotent in both directions:
     #
-    # * Clone (not a repository yet): yields one ``GitCloneCommand``,
-    #   carrying ``branch`` (``--branch``) and ``depth`` (``--depth``).
-    # * Update (already a repository): reconciles ``origin`` against ``src``
+    # * Clone (not a repository yet): with ``clone=True`` (the default),
+    #   yields one ``GitCloneCommand`` carrying ``branch`` (``--branch``) and
+    #   ``depth`` (``--depth``). With ``clone=False``, raises ``OperationError``.
+    # * Update (already a repository): with ``update=True`` (the default),
+    #   reconciles ``origin`` against ``src``
     #   -- reading ``GitConfig``'s ``remote.origin.url``, the GH #1763
     #   check -- and yields one ``GitRemoteSetUrlCommand`` only when that URL
     #   exists and differs from ``src``; then, when ``branch`` is given and
     #   differs from ``GitBranch``, yields one ``GitFetchCommand`` (carrying
     #   ``depth``/``fetch_tags``/``force``) and one ``GitCheckoutCommand``
-    #   (carrying ``force``); then, when ``branch`` names a tag (found in
-    #   ``GitTag``), yields a second ``GitCheckoutCommand`` detached onto it
-    #   and marks the repository a tag checkout; finally, when ``pull`` is
-    #   set and it is not a tag checkout, it compares ``GitLocalCommit``
+    #   (carrying ``force``); the preceding fetch runs only when ``update=True``.
+    #   Then, when ``branch`` names a tag (found in ``GitTag``), yields a second
+    #   ``GitCheckoutCommand`` detached onto it and marks the repository a tag
+    #   checkout; finally, when ``update`` and ``pull`` are set and it is not a
+    #   tag checkout, it compares ``GitLocalCommit``
     #   against ``GitRemoteBranchCommit`` for the effective branch (the
     #   ``skip_pull``) and yields one ``GitRepoPullCommand`` (carrying
     #   ``depth``/``rebase``/``force``) only when the two differ or cannot be
@@ -2048,8 +2073,11 @@ async def repo(
     #   just changed -- the baseline skips ``skip_pull`` in that case, since the
     #   cached remote tip was gathered against the old origin.
     #
-    # ``update_submodules`` is independent of all of the above and always
-    # yields its ``GitSubmoduleUpdateCommand`` when set.
+    # With ``update=False``, origin reconciliation, fetch, remote-tip lookup and
+    # pull are all suppressed, but local branch/tag checkout still runs. A ref
+    # that is not already local therefore fails at ``git checkout`` rather than
+    # being fetched. ``update_submodules`` is independent of all of the above and
+    # always yields its ``GitSubmoduleUpdateCommand`` when set.
     #
     # Cloning, fetching, checking out, pulling and updating submodules all
     # write under ``dest``, which is often root- or another-user-owned, so
@@ -2080,24 +2108,31 @@ async def repo(
     is_repo = await ctx.facts.get(_DirectoryExists, git_dir)
 
     if not is_repo:
+        if not clone:
+            raise OperationError(f"Repository {dest} does not exist and clone=False")
         ctx.changed = True
         reasons.append(f"{dest} is not a repository, will clone from {src}")
         yield GitCloneCommand(src=src, dest=dest, branch=branch, depth=depth)
     else:
-        existing_config = await ctx.facts.get(GitConfig, repo=dest)
-        config_values = {item["key"]: item["values"] for item in existing_config}
-        existing_remote = config_values.get("remote.origin.url")
-        remote_changed = existing_remote is not None and existing_remote != [src]
-        if remote_changed:
-            ctx.changed = True
-            reasons.append(f"origin url will be set to {src}")
-            yield GitRemoteSetUrlCommand(dest=dest, url=src)
+        remote_changed = False
+        if update:
+            existing_config = await ctx.facts.get(GitConfig, repo=dest)
+            config_values = {item["key"]: item["values"] for item in existing_config}
+            existing_remote = config_values.get("remote.origin.url")
+            remote_changed = existing_remote is not None and existing_remote != [src]
+            if remote_changed:
+                ctx.changed = True
+                reasons.append(f"origin url will be set to {src}")
+                yield GitRemoteSetUrlCommand(dest=dest, url=src)
+        else:
+            reasons.append("updates are disabled")
 
         current_branch = await ctx.facts.get(GitBranch, dest)
         if branch is not None and current_branch != branch:
             ctx.changed = True
             reasons.append(f"on {current_branch or 'unknown branch'}, will switch to {branch}")
-            yield GitFetchCommand(dest=dest, depth=depth, tags=fetch_tags, force=force)
+            if update:
+                yield GitFetchCommand(dest=dest, depth=depth, tags=fetch_tags, force=force)
             yield GitCheckoutCommand(dest=dest, branch=branch, force=force)
 
         tags = await ctx.facts.get(GitTag, dest)
@@ -2107,7 +2142,7 @@ async def repo(
             reasons.append(f"{branch} is a tag, will check it out")
             yield GitCheckoutCommand(dest=dest, branch=branch, force=force)
 
-        if pull and not is_tag:
+        if update and pull and not is_tag:
             skip_pull = False
             effective_branch = branch or current_branch
             if not remote_changed and effective_branch:

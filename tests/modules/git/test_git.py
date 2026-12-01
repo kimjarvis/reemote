@@ -36,8 +36,10 @@ paths, the simulated ``directory_stats``/``git_*`` seam mutations, and the
 end-to-end add-then-noop, dry-run and ``sudo`` flows through ``run``.
 
 The ``git.repo`` operation tests mirror the baseline's own
-``tests/operations/git.repo`` fixtures: the clone/create branch (bare, with
+``tests/operations/git.repo`` fixtures: the clone/create branch (with
 ``--depth``/``--branch`` and with the src/branch quoting fixtures), the
+``clone=False`` missing-repository error and existing-repository update, the
+``update=False`` no-remote-work/local-checkout paths, the
 existing-repository reconciliation (``remote.origin.url`` differ ->
 ``git remote set-url`` + pull, already-equal -> skip), the branch-switch
 path (fetch + checkout, with ``fetch_tags`` and ``depth``), the
@@ -1882,6 +1884,164 @@ async def test_git_repo_clones_a_missing_repository():
     ]
 
 
+async def test_git_repo_clone_false_rejects_a_missing_repository():
+    # Ansible's clone=False contract: never create a missing checkout. The
+    # operation raises before yielding a command or mutating simulated state.
+    host = SimulatedHost(name="h")
+    with pytest.raises(OperationError, match="does not exist and clone=False"):
+        await materialize_repo(
+            host, src="myrepo", dest="/home/myrepo", clone=False
+        )
+    assert host.directory_stats == {}
+    assert host.git_repos == set()
+
+
+async def test_git_repo_clone_false_still_updates_an_existing_repository():
+    # clone=False only forbids creating a missing checkout; it does not disable
+    # the normal update path for an existing one.
+    host = SimulatedHost(
+        name="h",
+        directory_stats={"/home/myrepo/.git": {"mode": 755}},
+        git_configs={"/home/myrepo": {"remote.origin.url": ["myoldremote"]}},
+        git_branches={"/home/myrepo": "master"},
+        git_remote_commits={"/home/myrepo": {"origin": {"master": SHA64}}},
+    )
+    ctx, commands = await materialize_repo(
+        host, src="mynewremote", dest="/home/myrepo", clone=False
+    )
+    assert ctx.changed
+    assert commands == [
+        GitRemoteSetUrlCommand(dest="/home/myrepo", url="mynewremote"),
+        GitRepoPullCommand(dest="/home/myrepo", branch="master"),
+    ]
+
+
+async def test_git_repo_update_false_still_clones_a_missing_repository():
+    # A new checkout has nothing local to update, so clone=True remains
+    # sufficient even when subsequent remote updates are disabled.
+    host = SimulatedHost(name="h")
+    ctx, commands = await materialize_repo(
+        host,
+        src="myrepo",
+        dest="/home/myrepo",
+        branch="mybranch",
+        update=False,
+    )
+    assert ctx.changed
+    assert commands == [
+        GitCloneCommand(src="myrepo", dest="/home/myrepo", branch="mybranch"),
+    ]
+
+
+async def test_git_repo_update_false_skips_all_remote_work(monkeypatch):
+    # No origin rewrite, fetch, remote-tip lookup or pull: even a differing src
+    # and remote SHA leave the existing checkout untouched.
+    async def forbidden_remote_read(*args, **kwargs):
+        raise AssertionError("update=False must not read the remote tip")
+
+    monkeypatch.setattr(GitRemoteBranchCommit, "process", forbidden_remote_read)
+    host = SimulatedHost(
+        name="h",
+        directory_stats={"/home/myrepo/.git": {"mode": 755}},
+        git_configs={"/home/myrepo": {"remote.origin.url": ["myoldremote"]}},
+        git_branches={"/home/myrepo": "master"},
+        git_local_commits={"/home/myrepo": {"master": SHA40}},
+        git_remote_commits={"/home/myrepo": {"origin": {"master": SHA64}}},
+    )
+    ctx, commands = await materialize_repo(
+        host,
+        src="mynewremote",
+        dest="/home/myrepo",
+        branch="master",
+        clone=False,
+        update=False,
+    )
+    assert not ctx.changed
+    assert ctx.reason == "updates are disabled"
+    assert commands == []
+    assert host.git_configs["/home/myrepo"]["remote.origin.url"] == ["myoldremote"]
+    assert host.git_local_commits["/home/myrepo"]["master"] == SHA40
+
+
+async def test_git_repo_update_false_checks_out_an_already_local_branch(monkeypatch):
+    # update=False still changes HEAD locally, but never fetches first and never
+    # pulls afterwards, even though pull=True is the default.
+    async def forbidden_remote_read(*args, **kwargs):
+        raise AssertionError("update=False must not read the remote tip")
+
+    monkeypatch.setattr(GitRemoteBranchCommit, "process", forbidden_remote_read)
+    host = SimulatedHost(
+        name="h",
+        directory_stats={"/home/myrepo/.git": {"mode": 755}},
+        git_branches={"/home/myrepo": "master"},
+    )
+    ctx, commands = await materialize_repo(
+        host,
+        src="myrepo",
+        dest="/home/myrepo",
+        branch="release",
+        clone=False,
+        update=False,
+        fetch_tags=True,
+        force=True,
+    )
+    assert ctx.changed
+    assert ctx.reason == "updates are disabled; on master, will switch to release"
+    assert commands == [
+        GitCheckoutCommand(dest="/home/myrepo", branch="release", force=True),
+    ]
+
+
+async def test_git_repo_update_false_checks_out_an_already_local_tag(monkeypatch):
+    # Tag detection is local too, so an existing tag can be checked out without
+    # a fetch or remote-tip comparison.
+    async def forbidden_remote_read(*args, **kwargs):
+        raise AssertionError("update=False must not read the remote tip")
+
+    monkeypatch.setattr(GitRemoteBranchCommit, "process", forbidden_remote_read)
+    host = SimulatedHost(
+        name="h",
+        directory_stats={"/home/myrepo/.git": {"mode": 755}},
+        git_branches={"/home/myrepo": "v1.0"},
+        git_tags={"/home/myrepo": [{"name": "v1.0"}]},
+    )
+    ctx, commands = await materialize_repo(
+        host,
+        src="myrepo",
+        dest="/home/myrepo",
+        branch="v1.0",
+        update=False,
+    )
+    assert ctx.changed
+    assert ctx.reason == "updates are disabled; v1.0 is a tag, will check it out"
+    assert commands == [GitCheckoutCommand(dest="/home/myrepo", branch="v1.0")]
+
+
+async def test_git_repo_update_false_keeps_explicit_submodule_updates():
+    # update=False controls superproject remote work; an explicitly requested
+    # submodule update remains an independent operation.
+    host = SimulatedHost(
+        name="h",
+        directory_stats={"/home/myrepo/.git": {"mode": 755}},
+        git_branches={"/home/myrepo": "master"},
+    )
+    ctx, commands = await materialize_repo(
+        host,
+        src="myrepo",
+        dest="/home/myrepo",
+        update=False,
+        update_submodules=True,
+        recursive_submodules=True,
+    )
+    assert ctx.changed
+    assert ctx.reason == (
+        "updates are disabled; /home/myrepo submodules will be updated recursively"
+    )
+    assert commands == [
+        GitSubmoduleUpdateCommand(dest="/home/myrepo", recursive=True),
+    ]
+
+
 async def test_git_repo_clone_carries_depth_and_branch():
     # clone_depth.json -- reemote drops the trailing chown -R <user> that
     # The baseline emits after the clone, so only the clone is yielded.
@@ -2237,6 +2397,40 @@ async def test_git_repo_end_to_end_clone_then_noop():
     (entry2,) = report2.log
     assert not entry2.changed
     assert entry2.commands == ()
+
+
+async def test_git_repo_end_to_end_clone_false_update_false_is_a_noop():
+    # Both flags survive op() request construction and hashing. Against an
+    # existing checkout the apply phase sends nothing and changes no state.
+
+    def deploy(host):
+        yield op(
+            git.repo,
+            name="Require the local app checkout",
+            src="mynewremote",
+            dest="/home/myrepo",
+            branch="master",
+            clone=False,
+            update=False,
+        )
+
+    host = SimulatedHost(
+        name="h",
+        directory_stats={"/home/myrepo/.git": {"mode": 755}},
+        git_configs={"/home/myrepo": {"remote.origin.url": ["myoldremote"]}},
+        git_branches={"/home/myrepo": "master"},
+    )
+    plans, report, _hosts = await run(
+        [{"host": "h", "family": "Ubuntu", "connection": {}}],
+        deploy,
+        host_factory=lambda entry: host,
+    )
+    assert not plans["h"][0].changed
+    (entry,) = report.log
+    assert not entry.changed
+    assert entry.commands == ()
+    assert entry.reason == "updates are disabled"
+    assert host.git_configs["/home/myrepo"]["remote.origin.url"] == ["myoldremote"]
 
 
 async def test_git_repo_dry_run_sends_nothing():
