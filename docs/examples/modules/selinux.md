@@ -16,9 +16,10 @@ reading `SELogin`, `selinux_se_user.py` reading `SEUser`,
 `selinux_modules.py` reading `Modules` and `selinux_permissive_domains.py`
 reading `PermissiveDomains`, all over `gather_fact`) are not rendered here
 — they read a single fact, and the facts themselves are documented on the
-[`selinux` module page](../../modules/selinux.md). Like the dnf examples
-they read the shared project-root `inventory.json` and guard on the
-`"RedHat"` family: `is_redhat` filters the host list before the
+[`selinux` module page](../../modules/selinux.md). The kernel-parameter example
+below also captures `KernelEnabled` before its mutating demonstration. Like
+the dnf examples they read the shared project-root `inventory.json` and guard on
+the `"RedHat"` family: `is_redhat` filters the host list before the
 `gather_fact` fan-out, and the operation scripts below carry
 `when=is_redhat` on every request. Every target is an SELinux
 (RHEL-family) host, so the `semanage`/`semodule`/`sestatus` shells are
@@ -27,7 +28,8 @@ your working directory before executing.
 
 **Host-policy prerequisite for the mutating operations.** The tools these
 scripts drive (`semanage`, `semodule`, `setsebool`, `chcon`, `restorecon`
-from `policycoreutils`/`checkpolicy`) are already installed on the demo
+from `policycoreutils`/`checkpolicy`, plus `grubby` for the kernel-boot
+example) are already installed on the demo
 hosts and every request is correctly flagged `sudo=True`. What the
 mutations additionally need is an **unconfined sudo domain**: they rewrite
 the root-owned policy store under `/var/lib/selinux` and relabel root-owned
@@ -230,6 +232,23 @@ apply ("a full relabel is already pending"). Creating a file at `/` needs
 root, so the requests are flagged `sudo=True`.
 
 ::: selinux_autorelabel
+    options:
+      members: []
+
+## Managing SELinux kernel boot parameters
+
+The kernel-parameter operation: `selinux.kernel_enabled` reconciles
+`selinux=0` across every entry reported by `grubby --info=ALL`, idempotent on
+the [`KernelEnabled`][reemote.modules.selinux.selinux.KernelEnabled] fact.
+`enabled=True` removes the argument; `enabled=False` adds it. The change is
+boot-only: no runtime mode changes and no reboot is issued. The example
+captures the original all-kernel Boolean state, flips each consistent host to
+the opposite state twice (the second an apply-phase no-op), and restores the
+capture from `finally`. Mixed or unknown hosts are skipped because their
+original per-entry mixture cannot be reconstructed from the Boolean fact.
+Every request is flagged `sudo=True`.
+
+::: selinux_op_kernel_enabled
     options:
       members: []
 

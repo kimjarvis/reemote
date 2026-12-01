@@ -59,6 +59,8 @@ from reemote.modules.selinux.selinux import (
     ChconCommand,
     FileContext,
     FileContextMapping,
+    GrubbyCommand,
+    KernelEnabled,
     Mode,
     ModeInfo,
     Module,
@@ -2866,3 +2868,209 @@ async def test_config_duplicate_requests_second_is_apply_phase_noop():
     assert not second.changed
     assert second.reason == "/etc/selinux/config already sets SELINUX=permissive"
     assert host.remote_files[CONFIG_PATH] == b"SELINUX=permissive\n"
+
+
+# --- KernelEnabled: grubby --info=ALL -------------------------------------------------
+
+
+GRUBBY_ENABLED_OUTPUT = """\
+index=0
+kernel="/boot/vmlinuz-1"
+args="ro root=/dev/vda1 selinux=1"
+index=1
+kernel="/boot/vmlinuz-2"
+args="ro root=/dev/vda1 quiet"
+"""
+
+GRUBBY_DISABLED_OUTPUT = """\
+index=0
+kernel="/boot/vmlinuz-1"
+args="ro root=/dev/vda1 selinux=0"
+index=1
+kernel="/boot/vmlinuz-2"
+args="selinux=0 quiet"
+"""
+
+GRUBBY_MIXED_OUTPUT = """\
+index=0
+kernel="/boot/vmlinuz-1"
+args="ro root=/dev/vda1"
+index=1
+kernel="/boot/vmlinuz-2"
+args="ro root=/dev/vda1 selinux=0"
+"""
+
+
+async def test_kernel_enabled_parses_all_enabled_entries():
+    host = CannedShellHost(GRUBBY_ENABLED_OUTPUT)
+    assert await KernelEnabled.process(host) is True
+    assert host.last_shell == "grubby --info=ALL"
+
+
+async def test_kernel_enabled_parses_all_disabled_entries():
+    host = CannedShellHost(GRUBBY_DISABLED_OUTPUT)
+    assert await KernelEnabled.process(host) is False
+
+
+async def test_kernel_enabled_mixed_entries_read_none():
+    host = CannedShellHost(GRUBBY_MIXED_OUTPUT)
+    assert await KernelEnabled.process(host) is None
+
+
+async def test_kernel_enabled_empty_or_malformed_output_reads_none():
+    assert KernelEnabled.parse([]) is None
+    assert KernelEnabled.parse(['args="unterminated']) is None
+    assert KernelEnabled.parse(["not a grubby args line"]) is None
+    assert KernelEnabled.parse(['args="ro quiet"', 'args="unterminated']) is None
+
+
+@pytest.mark.parametrize(
+    "output",
+    [
+        [
+            'index=0',
+            'kernel="/boot/vmlinuz-0"',
+            'args="ro"',
+            'index=1',
+            'kernel="/boot/vmlinuz-1"',
+        ],
+        [
+            'index=0',
+            'kernel="/boot/vmlinuz-0"',
+            'args = "ro selinux=0"',
+        ],
+        [
+            'index=0',
+            'kernel="/boot/vmlinuz-0"',
+            'args="ro"',
+            'args="quiet"',
+        ],
+        [
+            'args="ro"',
+            'index=0',
+            'kernel="/boot/vmlinuz-0"',
+            'args="ro"',
+        ],
+    ],
+)
+def test_kernel_enabled_rejects_incomplete_or_malformed_records(output):
+    assert KernelEnabled.parse(output) is None
+
+
+async def test_kernel_enabled_seam_defaults_and_projects_entry_states():
+    assert await KernelEnabled.process(SimulatedHost(name="h")) is True
+    assert (
+        await KernelEnabled.process(
+            SimulatedHost(name="h", selinux_kernel_entries=(True, True))
+        )
+        is True
+    )
+    assert (
+        await KernelEnabled.process(
+            SimulatedHost(name="h", selinux_kernel_entries=(False, False))
+        )
+        is False
+    )
+    assert (
+        await KernelEnabled.process(
+            SimulatedHost(name="h", selinux_kernel_entries=(True, False))
+        )
+        is None
+    )
+    assert (
+        await KernelEnabled.process(
+            SimulatedHost(name="h", selinux_kernel_entries=())
+        )
+        is None
+    )
+
+
+async def test_kernel_enabled_gather_fact_reads_the_seam():
+    host = SimulatedHost(name="h", selinux_kernel_entries=(False,))
+    assert await gather_fact([host], KernelEnabled) == {"h": False}
+
+
+# --- selinux.kernel_enabled ---------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("original", "enabled", "expected"),
+    [
+        (True, False, "grubby --update-kernel=ALL --args selinux=0"),
+        (False, True, "grubby --update-kernel=ALL --remove-args selinux=0"),
+    ],
+)
+async def test_kernel_enabled_changes_the_opposite_state(original, enabled, expected):
+    host = SimulatedHost(name="h", selinux_kernel_entries=(original,))
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in selinux.kernel_enabled(ctx, enabled=enabled)]
+    assert ctx.changed
+    assert commands == [GrubbyCommand(enabled=enabled)]
+    assert commands[0].shell() == expected
+
+
+@pytest.mark.parametrize("enabled", [True, False])
+async def test_kernel_enabled_noop_when_every_entry_already_matches(enabled):
+    host = SimulatedHost(name="h", selinux_kernel_entries=(enabled, enabled))
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in selinux.kernel_enabled(ctx, enabled=enabled)]
+    assert not ctx.changed
+    assert commands == []
+
+
+async def test_kernel_enabled_normalizes_mixed_entries():
+    host = SimulatedHost(name="h", selinux_kernel_entries=(True, False))
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in selinux.kernel_enabled(ctx, enabled=True)]
+    assert ctx.changed
+    assert "mixed or unknown" in ctx.reason
+    assert commands == [GrubbyCommand(enabled=True)]
+
+
+async def test_kernel_enabled_rejects_non_boolean_values():
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    with pytest.raises(TypeError, match="enabled must be a boolean"):
+        _ = [c async for c in selinux.kernel_enabled(ctx, enabled="yes")]
+
+
+async def test_kernel_enabled_seam_updates_every_entry():
+    host = SimulatedHost(name="h", selinux_kernel_entries=(True, False))
+    await send_command(host, GrubbyCommand(enabled=False))
+    assert host.selinux_kernel_entries == (False,)
+    await send_command(host, GrubbyCommand(enabled=True))
+    assert host.selinux_kernel_entries == (True,)
+
+
+async def test_kernel_enabled_end_to_end_change_then_noop_and_restore():
+    def deploy(host):
+        yield op(selinux.kernel_enabled, name="Disable at boot", enabled=False, sudo=True)
+        yield op(selinux.kernel_enabled, name="Disable again", enabled=False, sudo=True)
+
+    host = SimulatedHost(name="h", selinux_kernel_entries=(True, True))
+    runtimes, plans = await run_prepare([host], deploy)
+    assert plans["h"][0].changed
+    assert plans["h"][1].changed
+    report = await run_apply(runtimes, plans=plans)
+    first, second = report.log
+    assert first.changed
+    assert first.commands == (GrubbyCommand(enabled=False),)
+    assert not second.changed
+    assert host.selinux_kernel_entries == (False,)
+
+    # The example's restore contract: the captured original state converges
+    # back through the same public operation and fact.
+    await send_command(host, GrubbyCommand(enabled=True))
+    assert await KernelEnabled.process(host) is True
+
+
+async def test_kernel_enabled_exports_are_public():
+    import reemote
+
+    assert reemote.KernelEnabled is KernelEnabled
+    assert reemote.GrubbyCommand is GrubbyCommand
+    assert "KernelEnabled" in reemote.__all__
+    assert "GrubbyCommand" in reemote.__all__
+    assert selinux.KernelEnabled is KernelEnabled
+    assert selinux.GrubbyCommand is GrubbyCommand
+    assert "kernel_enabled" in selinux.__all__
