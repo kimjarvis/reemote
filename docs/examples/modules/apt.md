@@ -283,14 +283,40 @@ repository indexes may be stale and apt needs them to find replacement packages.
 The build-dependency operation: `apt.build_dep` maps Ansible's
 `state: build-dep` onto reemote's standalone-operation model. It reads the
 `SimulateOperationWillChange` fact for `apt-get build-dep <package> --dry-run`
-and runs the real command only
-when apt proposes changes, so a converged host is a no-op. The target must have
-source repositories (`deb-src`) enabled; the operation does not rewrite apt
-sources. When `update_cache=True` requires a refresh, the real build-dependency
-command follows it without simulating against the stale pre-refresh indexes;
-`cache_valid_time` can skip the refresh while apt's update stamp is fresh, in
-which case the normal dry-run gate applies. The install rides under `sudo`, and the script yields the same request twice —
-the second is a no-op in the apply phase once the build dependencies are present.
+and runs the real command only when apt proposes changes, so a converged host
+is a no-op; a simulation that yields no package counts (`None`) runs the real
+command anyway, the baseline's fallback. When `update_cache=True` requires a
+refresh, the real build-dependency command follows it without simulating
+against the stale pre-refresh indexes; `cache_valid_time` can skip the refresh
+while apt's update stamp is fresh, in which case the normal dry-run gate
+applies. The install rides under `sudo`, and the script yields the same request
+twice — the second is a no-op in the apply phase once the build dependencies
+are present.
+
+Build-dependency resolution reads source-package metadata, so the target needs
+source repositories (`deb-src`) enabled and the operation does not rewrite apt
+sources — without one `apt-get build-dep` fails with
+`E: You must put some 'deb-src' URIs in your sources.list`, and the simulation
+above has no counts to read. The example therefore installs its own
+prerequisite: an `apt.sources_file` request writes
+`/etc/apt/sources.list.d/ubuntu-src.sources` declaring `types=("deb-src",)` for
+the archive suite and component `hello` is built from — the source type only,
+because the release's own `ubuntu.sources` already configures the binary index —
+with `signed_by` the archive keyring path the host already trusts (a path, so
+nothing is fetched or installed) and `update_cache=True`, so the appended
+`apt-get update` fetches the source indexes before the build-dependency step
+reads them. That request is yielded twice as well, and is idempotent on the
+[`AptSources`][reemote.modules.apt.apt.AptSources] comparison
+`apt.sources_file` gates on: the apply phase writes on the first and plans
+nothing on the second, refresh included, since an `AptUpdateCommand` follows
+only a real change. In the prepare phase nothing has been written yet, so there
+both build-dependency lines plan as
+`changed: build-dependency simulation failed, will run anyway` — the fallback —
+while the apply phase, after the source index has been fetched, reports real
+package counts on a host that lacks them. A fifth request then removes the file
+again (and refreshes, so the source indexes go with it), so the example is
+*self-restoring*: the shared-host sweep keeps the apt sources it started with,
+and `apt.build_dep` deliberately leaves the build dependencies it installed.
 
 ::: apt_build_dep
     options:
