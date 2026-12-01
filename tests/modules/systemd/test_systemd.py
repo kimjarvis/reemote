@@ -13,8 +13,8 @@ reload-pending report -- the ``NeedDaemonReload`` property unioned with the
 load-root scan (issue #75) -- and the backward-compatible ``server.service``
 alias); the fleet-wide
 ``SystemdStatus``/``SystemdEnabled`` ports (the baseline fact-fixture parity over
-canned shell output, plus the seam projections); and the seven reemote
-originals -- ``SystemdUnitProperties``, ``SystemdFailedUnits``,
+canned shell output, plus the seam projections); and the eight reemote
+originals -- ``SystemdUnitProperties``, ``SystemdUnitStatus``, ``SystemdFailedUnits``,
 ``SystemdTimers``, ``SystemdUnitFiles``, ``SystemdVersion``,
 ``SystemdSystemState`` and ``SystemdDependencies`` (command rendering, pure
 parse over canned realistic output, copy-on-read seam reads and
@@ -66,6 +66,7 @@ from reemote.modules.systemd.systemd import (
     SystemdTmpfilesCommand,
     SystemdUnitFiles,
     SystemdUnitProperties,
+    SystemdUnitStatus,
     SystemdVersion,
     _load_root_scan,
     _spool_path,
@@ -191,8 +192,92 @@ def test_systemd_need_daemon_reload_scan_walks_the_load_roots():
     assert scan.endswith("done; done; true")
     # A ``--user`` manager has its own search path, and the scan follows it.
     user_scan = _load_root_scan(user_mode=True)
-    assert "/usr/share/systemd/user" in user_scan
+    assert (
+        user_scan.index("/etc/systemd/user")
+        < user_scan.index("/run/systemd/user")
+        < user_scan.index("/usr/local/share/systemd/user")
+        < user_scan.index("/usr/share/systemd/user")
+        < user_scan.index("/usr/local/lib/systemd/user")
+        < user_scan.index("/usr/lib/systemd/user")
+    )
     assert "/usr/lib/systemd/system" not in user_scan
+
+
+@pytest.mark.parametrize(
+    ("fact", "args", "expected"),
+    [
+        (
+            SystemdServiceEnabled,
+            ("httpd",),
+            "systemctl --global is-enabled httpd.service",
+        ),
+        (
+            SystemdUnitFiles,
+            (),
+            "systemctl --global list-unit-files --no-legend --no-pager",
+        ),
+    ],
+)
+def test_unit_file_facts_render_global_scope(fact, args, expected):
+    assert fact.command(*args, global_scope=True) == expected
+
+
+@pytest.mark.parametrize(
+    ("fact", "args"),
+    [
+        (SystemdServiceState, ("httpd",)),
+        (SystemdNeedDaemonReload, ("httpd",)),
+        (SystemdStatus, ()),
+        (SystemdEnabled, ()),
+        (SystemdUnitProperties, ("httpd",)),
+        (SystemdUnitStatus, ("httpd",)),
+        (SystemdFailedUnits, ()),
+        (SystemdTimers, ()),
+        (SystemdSystemState, ()),
+        (SystemdDependencies, ("httpd",)),
+    ],
+)
+async def test_manager_facts_reject_global_scope(fact, args):
+    with pytest.raises(TypeError):
+        fact.command(*args, global_scope=True)
+    with pytest.raises(TypeError):
+        await fact.process(CannedShellHost(""), *args, global_scope=True)
+
+
+@pytest.mark.parametrize(
+    ("fact", "args", "stdout"),
+    [
+        (SystemdServiceEnabled, ("httpd",), "enabled\n"),
+        (SystemdUnitFiles, (), ""),
+    ],
+)
+async def test_unit_file_fact_process_forwards_global_scope(fact, args, stdout):
+    host = CannedShellHost(stdout)
+    await fact.process(host, *args, global_scope=True)
+    assert host.shells == [fact.command(*args, global_scope=True)]
+
+
+@pytest.mark.parametrize(
+    "manager_scope",
+    [
+        {"user_mode": True},
+        {"machine": "m"},
+        {"user_name": "u"},
+    ],
+)
+async def test_global_unit_file_scope_rejects_manager_scope(manager_scope):
+    with pytest.raises(ValueError):
+        SystemdServiceEnabled.command("httpd", global_scope=True, **manager_scope)
+    with pytest.raises(ValueError):
+        SystemdUnitFiles.command(global_scope=True, **manager_scope)
+    with pytest.raises(ValueError):
+        await SystemdServiceEnabled.process(
+            SimulatedHost(name="h"), "httpd", global_scope=True, **manager_scope
+        )
+    with pytest.raises(ValueError):
+        await SystemdUnitFiles.process(
+            SimulatedHost(name="h"), global_scope=True, **manager_scope
+        )
 
 
 def test_systemd_need_daemon_reload_scoped_read_drops_the_scan():
@@ -420,6 +505,144 @@ def test_systemctl_command_shell_rendering():
     assert command_shell(
         SystemctlCommand(action="enable", unit="httpd.service"), sudo=True
     ) == ("sudo systemctl enable httpd.service")
+
+
+def test_systemctl_command_renders_global_scope_and_global_options():
+    command = SystemctlCommand(
+        action="enable",
+        unit="httpd.service",
+        global_scope=True,
+        no_block=True,
+        force=True,
+    )
+    assert command.shell() == (
+        "systemctl --global --no-block --force enable httpd.service"
+    )
+    with pytest.raises(ValueError):
+        SystemctlCommand(action="enable", global_scope=True, user_mode=True).shell()
+    with pytest.raises(ValueError):
+        SystemctlCommand(
+            action="enable", unit="httpd.service", global_scope=True, now=True
+        ).shell()
+
+
+@pytest.mark.parametrize(
+    "action",
+    [
+        "daemon-reload",
+        "start",
+        "stop",
+        "restart",
+        "reload",
+        "reload-or-try-restart",
+        "reset-failed",
+    ],
+)
+def test_systemctl_command_rejects_global_runtime_actions(action):
+    with pytest.raises(ValueError):
+        SystemctlCommand(action=action, unit="httpd.service", global_scope=True).shell()
+
+
+async def test_service_forwards_global_options_to_every_systemctl_command():
+    host = SimulatedHost(
+        name="h",
+        services={"httpd.service": "failed"},
+        systemd_reload_pending={"httpd.service"},
+    )
+    options = {"no_block": True, "force": True}
+    _ctx, commands = await materialize(
+        host,
+        op(
+            systemd.service,
+            service="httpd",
+            daemon_reload=True,
+            reset_failed=True,
+            enabled=True,
+            **options,
+        ),
+    )
+    assert commands == [
+        SystemctlCommand(action="daemon-reload", **options),
+        SystemctlCommand(action="reset-failed", unit="httpd.service", **options),
+        SystemctlCommand(action="start", unit="httpd.service", **options),
+        SystemctlCommand(action="enable", unit="httpd.service", **options),
+    ]
+
+
+async def test_service_restart_sleep_and_reload_forward_global_options():
+    host = SimulatedHost(name="h", services={"httpd.service": "active"})
+    options = {"no_block": True, "force": True}
+    _ctx, commands = await materialize(
+        host,
+        op(systemd.service, service="httpd", restarted=True, sleep=2, reloaded=True, **options),
+    )
+    assert commands == [
+        SystemctlCommand(action="stop", unit="httpd.service", **options),
+        StringCommand("sleep 2"),
+        SystemctlCommand(action="start", unit="httpd.service", **options),
+        SystemctlCommand(action="reload", unit="httpd.service", **options),
+    ]
+
+
+async def test_service_global_scope_manages_only_the_enable_state():
+    host = SimulatedHost(name="h")
+    options = {"global_scope": True, "no_block": True, "force": True}
+    ctx, commands = await materialize(
+        host,
+        op(systemd.service, service="httpd", running=None, enabled=True, **options),
+    )
+    assert ctx.changed
+    assert commands == [
+        SystemctlCommand(action="enable", unit="httpd.service", **options)
+    ]
+    assert command_shell(commands[0]) == (
+        "systemctl --global --no-block --force enable httpd.service"
+    )
+
+    await send_command(host, commands[0])
+    ctx, commands = await materialize(
+        host,
+        op(systemd.service, service="httpd", running=None, enabled=True, **options),
+    )
+    assert not ctx.changed
+    assert commands == []
+
+    ctx, commands = await materialize(
+        host,
+        op(systemd.service, service="httpd", running=None, enabled=False, **options),
+    )
+    assert commands == [
+        SystemctlCommand(action="disable", unit="httpd.service", **options)
+    ]
+
+
+@pytest.mark.parametrize(
+    "runtime_options",
+    [
+        {"running": True},
+        {"running": False},
+        {"restarted": True},
+        {"reloaded": True},
+        {"daemon_reload": True},
+        {"reset_failed": True},
+        {"soft_reload": True},
+        {"now": True},
+        {"sleep": 1},
+    ],
+)
+async def test_service_global_scope_rejects_runtime_options(runtime_options):
+    host = SimulatedHost(name="h")
+    kwargs = {"running": None, **runtime_options}
+    with pytest.raises(ValueError):
+        await materialize(
+            host, op(systemd.service, service="httpd", global_scope=True, **kwargs)
+        )
+
+
+async def test_daemon_reload_rejects_global_scope():
+    host = SimulatedHost(name="h")
+    with pytest.raises(ValueError):
+        await materialize(host, op(systemd.daemon_reload, global_scope=True))
 
 
 def test_server_service_is_a_deprecated_alias():
@@ -1135,6 +1358,88 @@ async def test_unit_file_writes_mark_pending_and_daemon_reload_clears():
     assert host.systemd_reload_pending == set()
 
 
+def test_simulated_host_global_scope_selects_user_unit_roots():
+    host = SimulatedHost(
+        name="h",
+        remote_files={
+            "/etc/systemd/system/httpd.service": b"[Unit]\n",
+            "/etc/systemd/user/httpd.service": b"[Unit]\n",
+            "/usr/share/systemd/user/httpd.service": b"[Unit]\n",
+            "/usr/local/lib/systemd/user/httpd.service": b"[Unit]\n",
+            "/etc/systemd/user/httpd.service.d/override.conf": b"[Service]\n",
+        },
+    )
+    fragments, dropins = host.systemd_unit_disk_files(
+        "httpd.service", global_scope=True
+    )
+    assert fragments == [
+        "/etc/systemd/user/httpd.service",
+        "/usr/share/systemd/user/httpd.service",
+        "/usr/local/lib/systemd/user/httpd.service",
+    ]
+    assert dropins == ["/etc/systemd/user/httpd.service.d/override.conf"]
+    report = host.systemd_reload_report("httpd.service", global_scope=True)
+    assert report["units"] == fragments
+    assert report["disk_dropins"] == dropins
+
+
+def test_simulated_host_marks_user_unit_paths_reload_pending():
+    host = SimulatedHost(name="h")
+    host.mark_systemd_unit_reload_pending(
+        "/etc/systemd/user/httpd.service.d/override.conf"
+    )
+    assert host.systemd_reload_pending == {"httpd.service"}
+
+
+def test_simulated_host_reload_resolves_pending_user_scope_without_loaded_state():
+    host = SimulatedHost(
+        name="h",
+        remote_files={
+            "/etc/systemd/system/httpd.service": b"[Unit]\n",
+            "/etc/systemd/user/httpd.service": b"[Unit]\n",
+            "/etc/systemd/user/httpd.service.d/override.conf": b"[Service]\n",
+        },
+    )
+    host.mark_systemd_unit_reload_pending(
+        "/etc/systemd/user/httpd.service.d/override.conf"
+    )
+    assert host.systemd_reload_pending == {"httpd.service"}
+    assert host.systemd_reload_pending_user_units == {"httpd.service"}
+
+    host.reload_systemd_units()
+
+    assert host.systemd_loaded_fragments["httpd.service"] == (
+        "/etc/systemd/user/httpd.service"
+    )
+    assert host.systemd_loaded_dropins["httpd.service"] == [
+        "/etc/systemd/user/httpd.service.d/override.conf"
+    ]
+    assert host.systemd_reload_pending == set()
+    assert host.systemd_reload_pending_user_units == set()
+
+
+def test_simulated_host_reload_resolves_user_unit_fragments_from_user_roots():
+    host = SimulatedHost(
+        name="h",
+        remote_files={
+            "/etc/systemd/system/httpd.service": b"[Unit]\n",
+            "/etc/systemd/user/httpd.service": b"[Unit]\n",
+            "/etc/systemd/user/httpd.service.d/override.conf": b"[Service]\n",
+        },
+    )
+    host.systemd_loaded_fragments["httpd.service"] = (
+        "/usr/share/systemd/user/httpd.service"
+    )
+    host.systemd_reload_pending.add("httpd.service")
+    host.reload_systemd_units()
+    assert host.systemd_loaded_fragments["httpd.service"] == (
+        "/etc/systemd/user/httpd.service"
+    )
+    assert host.systemd_loaded_dropins["httpd.service"] == [
+        "/etc/systemd/user/httpd.service.d/override.conf"
+    ]
+
+
 # --- service end to end ------------------------------------------------------
 
 
@@ -1499,6 +1804,81 @@ async def test_unit_properties_gather_fact_forwards_the_unit():
         "web1": _PROPERTIES_FACT,
         "web2": {},
     }
+
+
+# --- SystemdUnitStatus -------------------------------------------------------
+
+
+_STATUS_OUTPUT = (
+    "Id=httpd.service\n"
+    "Description=The Apache HTTP Server\n"
+    "ActiveState=active\n"
+    "ExecStart={ path=/usr/sbin/httpd ; argv[]=/usr/sbin/httpd -DFOREGROUND ;\n"
+    "    ; ignore_errors=no ; start_time=[n/a] ; stop_time=[n/a] ; pid=0 ; \n"
+    "    code=(null) ; status=0/0 }\n"
+    "ExecReload={ path=/usr/sbin/apache2ctl ; argv[]=/usr/sbin/apache2ctl graceful ; }\n"
+    "MainPID=1234\n"
+)
+
+
+def test_unit_status_command_rendering():
+    assert SystemdUnitStatus.command("httpd") == "systemctl show httpd.service"
+    with pytest.raises(TypeError):
+        SystemdUnitStatus.command("httpd", global_scope=True)
+    assert SystemdUnitStatus.command("logrotate.timer", user_mode=True, machine="m") == (
+        "systemctl --user --machine=m show logrotate.timer"
+    )
+
+
+async def test_unit_status_parses_full_output_and_multiline_exec_properties():
+    host = CannedShellHost(_STATUS_OUTPUT)
+    result = await SystemdUnitStatus.process(host, "httpd")
+    assert host.shells == ["systemctl show httpd.service"]
+    assert result["Id"] == "httpd.service"
+    assert result["MainPID"] == "1234"
+    assert "\n" in result["ExecStart"]
+    assert result["ExecStart"].startswith("{ path=/usr/sbin/httpd")
+    assert result["ExecStart"].endswith("code=(null) ; status=0/0 }")
+    assert result["ExecReload"] == (
+        "{ path=/usr/sbin/apache2ctl ; argv[]=/usr/sbin/apache2ctl graceful ; }"
+    )
+
+
+async def test_unit_status_does_not_treat_a_braced_description_as_multiline():
+    output = (
+        "Description={not an Exec property}\n"
+        "Id=httpd.service\n"
+        "ActiveState=active\n"
+    )
+    assert await SystemdUnitStatus.process(CannedShellHost(output), "httpd") == {
+        "Description": "{not an Exec property}",
+        "Id": "httpd.service",
+        "ActiveState": "active",
+    }
+
+
+async def test_unit_status_seam_read_is_a_copy_and_gather_fact_forwards_scope():
+    status = {"Id": "httpd.service", "Description": "Apache"}
+    hosts = [
+        SimulatedHost(name="web1", systemd_unit_status={"httpd.service": status}),
+        SimulatedHost(name="web2"),
+    ]
+    assert await gather_fact(hosts, SystemdUnitStatus, "httpd", user_mode=True) == {
+        "web1": status,
+        "web2": {},
+    }
+    result = await SystemdUnitStatus.process(hosts[0], "httpd")
+    result["Description"] = "changed"
+    assert hosts[0].systemd_unit_status["httpd.service"]["Description"] == "Apache"
+
+
+async def test_unit_status_is_exported_from_namespace_and_top_level():
+    import reemote
+
+    assert systemd.SystemdUnitStatus is SystemdUnitStatus
+    assert reemote.SystemdUnitStatus is SystemdUnitStatus
+    assert "SystemdUnitStatus" in systemd.__all__
+    assert "SystemdUnitStatus" in reemote.__all__
 
 
 # --- SystemdFailedUnits ------------------------------------------------------
@@ -1932,6 +2312,25 @@ async def test_mask_forwards_scope_to_fact_and_descriptor():
     assert command_shell(commands[0]) == "systemctl --user mask httpd.service"
 
 
+async def test_mask_forwards_global_options_and_converges():
+    host = SimulatedHost(
+        name="h",
+        systemd_unit_files={"httpd.service": {"state": "disabled", "preset": ""}},
+    )
+    options = {"global_scope": True, "no_block": True, "force": True}
+    ctx, commands = await materialize(host, op(systemd.mask, unit="httpd", **options))
+    assert ctx.changed
+    assert commands == [SystemctlCommand(action="mask", unit="httpd.service", **options)]
+    assert command_shell(commands[0]) == (
+        "systemctl --global --no-block --force mask httpd.service"
+    )
+
+    await send_command(host, commands[0])
+    ctx, commands = await materialize(host, op(systemd.mask, unit="httpd", **options))
+    assert not ctx.changed
+    assert commands == []
+
+
 async def test_mask_mutates_both_unit_file_stores():
     host = SimulatedHost(
         name="h", systemd_unit_properties={"httpd.service": {"UnitFileState": "disabled"}}
@@ -1963,6 +2362,12 @@ async def test_reset_failed_no_change_when_not_failed():
     ctx, commands = await materialize(host, op(systemd.reset_failed, unit="httpd"))
     assert not ctx.changed
     assert commands == []
+
+
+async def test_reset_failed_rejects_global_scope():
+    host = SimulatedHost(name="h", services={"httpd.service": "failed"})
+    with pytest.raises(ValueError):
+        await materialize(host, op(systemd.reset_failed, unit="httpd", global_scope=True))
 
 
 async def test_reset_failed_mutates_the_services_seam():
@@ -2094,6 +2499,97 @@ async def test_dropin_mutates_remote_files_and_is_idempotent():
     assert commands == []
 
 
+async def test_dropin_global_scope_uses_user_unit_tree_without_manager_commands():
+    host = SimulatedHost(name="h")
+    path = "/etc/systemd/user/httpd.service.d/override.conf"
+    spool = _spool_path(path)
+    ctx, commands = await materialize(
+        host,
+        op(
+            systemd.dropin,
+            unit="httpd",
+            filename="override",
+            content=_DROPIN_CONTENT,
+            global_scope=True,
+        ),
+    )
+    assert ctx.changed
+    assert commands == [
+        SystemdFileUploadCommand(content=_DROPIN_CONTENT, dest=spool),
+        SystemdFileInstallCommand(spool=spool, dest=path),
+    ]
+
+    for command in commands:
+        host.execute_command(command)
+    ctx, commands = await materialize(
+        host,
+        op(
+            systemd.dropin,
+            unit="httpd",
+            filename="override",
+            content=_DROPIN_CONTENT,
+            global_scope=True,
+        ),
+    )
+    assert not ctx.changed
+    assert commands == []
+
+    ctx, commands = await materialize(
+        host,
+        op(
+            systemd.dropin,
+            unit="httpd",
+            filename="override",
+            content="",
+            present=False,
+            global_scope=True,
+        ),
+    )
+    assert ctx.changed
+    assert commands == [SystemdFileRemoveCommand(path=path)]
+
+
+@pytest.mark.parametrize("runtime_option", [{"daemon_reload": True}, {"restart": True}])
+async def test_dropin_global_scope_rejects_manager_commands(runtime_option):
+    host = SimulatedHost(name="h")
+    with pytest.raises(ValueError):
+        await materialize(
+            host,
+            op(
+                systemd.dropin,
+                unit="httpd",
+                filename="override",
+                content=_DROPIN_CONTENT,
+                global_scope=True,
+                **runtime_option,
+            ),
+        )
+
+
+@pytest.mark.parametrize(
+    "manager_scope",
+    [
+        {"user_mode": True},
+        {"machine": "vm"},
+        {"user_name": "alice"},
+    ],
+)
+async def test_dropin_global_scope_rejects_manager_scope(manager_scope):
+    host = SimulatedHost(name="h")
+    with pytest.raises(ValueError, match="global_scope cannot be combined"):
+        await materialize(
+            host,
+            op(
+                systemd.dropin,
+                unit="httpd",
+                filename="override",
+                content=_DROPIN_CONTENT,
+                global_scope=True,
+                **manager_scope,
+            ),
+        )
+
+
 async def test_tmpfiles_writes_and_applies():
     host = SimulatedHost(name="h")
     ctx, commands = await materialize(
@@ -2157,6 +2653,24 @@ async def test_sysusers_removes_the_file_only_not_the_users():
     assert commands == [SystemdFileRemoveCommand(path=_SYSUSERS_PATH)]
 
 
+@pytest.mark.parametrize(
+    ("operation", "filename", "content"),
+    [
+        (systemd.tmpfiles, "myapp", _TMPFILES_CONTENT),
+        (systemd.sysusers, "myapp", _SYSUSERS_CONTENT),
+    ],
+)
+async def test_system_scope_file_operations_reject_global_scope(
+    operation, filename, content
+):
+    host = SimulatedHost(name="h")
+    with pytest.raises(ValueError, match="global_scope is not supported"):
+        await materialize(
+            host,
+            op(operation, filename=filename, content=content, global_scope=True),
+        )
+
+
 # --- preset ------------------------------------------------------------------
 
 
@@ -2207,6 +2721,18 @@ async def test_preset_requires_a_unit_unless_all_units():
     host = SimulatedHost(name="h")
     with pytest.raises(ValueError):
         await materialize(host, op(systemd.preset))
+
+
+async def test_preset_forwards_global_options():
+    host = SimulatedHost(
+        name="h",
+        systemd_unit_files={"httpd.service": {"state": "disabled", "preset": "enabled"}},
+    )
+    options = {"global_scope": True, "no_block": True, "force": True}
+    _ctx, commands = await materialize(host, op(systemd.preset, unit="httpd", **options))
+    assert commands == [SystemctlCommand(action="preset", unit="httpd.service", **options)]
+    _ctx, commands = await materialize(host, op(systemd.preset, all_units=True, **options))
+    assert commands == [SystemctlCommand(action="preset-all", **options)]
 
 
 async def test_preset_mutates_the_unit_file_stores_and_enable_set():

@@ -117,14 +117,15 @@ yield,
 ``RustupTargets`` and ``RustupComponents`` facts,
 ``modules/selinux/selinux.py`` holds the ``SEBoolean``, ``Booleans``,
 ``FileContext``, ``FileContextMapping``, ``SEPorts``, ``SEPort``, ``Mode``,
-``KernelEnabled``, ``SELogin``, ``SEUser``, ``Modules`` and ``PermissiveDomains``
-facts beside the ``boolean``, ``file_context``, ``file_context_mapping``, ``port``,
-``mode``, ``kernel_enabled``, ``login``, ``module``, ``permissive_domain``,
-``restorecon`` and ``autorelabel`` operations and the typed command descriptors
-they yield,
+``KernelEnabled``, ``SELogin``, ``SEUser``, ``Modules``, ``PermissiveDomains``
+and ``SelinuxConfigFile`` facts beside the ``boolean``, ``file_context``,
+``file_context_mapping``, ``port``, ``mode``, ``kernel_enabled``, ``login``,
+``module``, ``permissive_domain``, ``restorecon``, ``autorelabel`` and
+``config`` operations and the typed command descriptors they yield,
 ``modules/systemd/systemd.py`` holds the ``SystemdServiceState``,
 ``SystemdServiceEnabled``, ``SystemdStatus``, ``SystemdEnabled``,
-``SystemdUnitProperties``, ``SystemdFailedUnits``, ``SystemdTimers``,
+``SystemdUnitProperties``, ``SystemdUnitStatus``, ``SystemdFailedUnits``,
+``SystemdTimers``,
 ``SystemdUnitFiles``, ``SystemdVersion``, ``SystemdSystemState`` and
 ``SystemdDependencies`` facts beside the ``service``, ``daemon_reload``,
 ``mask``, ``reset_failed``, ``dropin``, ``tmpfiles``, ``sysusers`` and

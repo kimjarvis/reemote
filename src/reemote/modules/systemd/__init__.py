@@ -7,7 +7,8 @@ Re-exports everything from ``systemd.py`` so the facts (the per-unit
 ``systemd.SystemdServiceState``/``systemd.SystemdServiceEnabled``/
 ``systemd.SystemdNeedDaemonReload`` probes, the
 fleet-wide ``systemd.SystemdStatus``/``systemd.SystemdEnabled`` ports, and the
-originals ``SystemdUnitProperties``, ``SystemdFailedUnits``, ``SystemdTimers``,
+originals ``SystemdUnitProperties``, ``SystemdUnitStatus``, ``SystemdFailedUnits``,
+``SystemdTimers``,
 ``SystemdUnitFiles``, ``SystemdVersion``, ``SystemdSystemState`` and
 ``SystemdDependencies``, with their entry TypedDicts), the ``systemd.service``
 and ``systemd.daemon_reload`` operations plus the originals ``mask``,
@@ -41,6 +42,7 @@ from .systemd import (
     SystemdUnitFile,
     SystemdUnitFiles,
     SystemdUnitProperties,
+    SystemdUnitStatus,
     SystemdVersion,
     SystemdVersionInfo,
     daemon_reload,
@@ -75,6 +77,7 @@ __all__ = [
     "SystemdUnitFile",
     "SystemdUnitFiles",
     "SystemdUnitProperties",
+    "SystemdUnitStatus",
     "SystemdVersion",
     "SystemdVersionInfo",
     "daemon_reload",
