@@ -141,6 +141,10 @@ from reemote.roles import AwsInspectorVars, aws_inspector
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
+    for entry in inventory:
+        entry.setdefault("roles", {}).setdefault("aws_inspector", {}).setdefault(
+            "role_test_mode", True
+        )
     vars_set = resolve_vars(AwsInspectorVars, "aws_inspector", inventory)
     deploy = aws_inspector(vars_set)
     report, _hosts = await run_waves(inventory, deploy, dry=True)   # one-wave preview
@@ -155,20 +159,26 @@ From the repository root:
 uv run python examples/roles/aws_inspector.py
 ```
 
-The nine defaults are the upstream role's own `defaults/main.yml`, so the example
-passes no call-site `overrides` — a site that wants the proxy branch sets
-`proxy_enabled` (plus its three values) in the inventory's `aws_inspector`
-mapping, or passes `overrides={"proxy_enabled": True}`. `main()` maps the role's
-failure modes (bad inventory, `ValueError` from a rejected variable *or* from the
-vendor installer exiting non-zero, `CommandError`, `HostConnectionError`,
-`PrivilegeError`, `OSError`, `TypeError`) to a one-line stderr message and exit 1.
+The nine model defaults are the upstream role's own `defaults/main.yml`. The
+example adds one non-EC2-safe inventory default: where an entry omits
+`roles.aws_inspector.role_test_mode`, it supplies `True`, upstream's documented
+setting for hosts outside EC2. An explicit `False` is preserved and opts that
+host into the real vendor installer and service management; that path requires
+EC2 instance metadata plus AWS Inspector registration prerequisites for the
+account and region. A site that wants the proxy branch sets `proxy_enabled`
+(plus its three values) in the inventory's `aws_inspector` mapping, or passes
+`overrides={"proxy_enabled": True}`. `main()` maps the role's failure modes (bad
+inventory, `ValueError` from a rejected variable *or* from the vendor installer
+exiting non-zero, `CommandError`, `HostConnectionError`, `PrivilegeError`,
+`OSError`, `TypeError`) to a one-line stderr message and exit 1.
 
 **Run the program twice.** The second run must report no change: the installer
-content matches what the control-side fetch returns, the init script now exists so
-the installer act is never emitted, the unit is already running and enabled, and
-the handler queues only on a proxy-fragment rewrite. That is the migration's
-idempotence claim, and the offline suite asserts it against persistent
-simulated hosts.
+content matches what the control-side fetch returns and the handler queues only
+on a proxy-fragment rewrite. Under the default non-EC2 test mode there is no
+installer or service wave; with an explicit real-install opt-in, the init
+script also exists so the installer act is never emitted, and the unit is
+already running and enabled. That is the migration's idempotence claim, and the
+offline suite asserts both modes against persistent simulated hosts.
 
 > **Shared demo host.** The `ubuntu` demo host also runs the other role examples.
 > This role leaves the installer in `/tmp`, the vendor init script and env
@@ -180,8 +190,9 @@ simulated hosts.
 > ```
 >
 > Upstream's README says to set `aws_inspector_role_test_mode: true` off EC2;
-> the demo hosts are not instances, so a live run is honest as a
-> download/checkpoint/convergence preview, not as an agent registration.
+> the example now does that by default without overriding an explicit inventory
+> choice. The default demo run is therefore a download/checkpoint/convergence
+> preview, not an agent registration.
 
 ## 6. What it does
 

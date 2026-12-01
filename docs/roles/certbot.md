@@ -149,13 +149,7 @@ from reemote.roles import CertbotVars, certbot
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
-    vars_set = resolve_vars(
-        CertbotVars, "certbot", inventory,
-        overrides={
-            "create_if_missing": True,
-            "certs": [{"domains": ["example.com", "www.example.com"]}],
-        },
-    )
+    vars_set = resolve_vars(CertbotVars, "certbot", inventory)
     deploy = certbot(vars_set)                                     # plain factory
     report, _hosts = await run_waves(inventory, deploy, dry=True)  # one-wave preview
     print(report.tree())
@@ -169,20 +163,26 @@ From the repository root:
 uv run python examples/roles/certbot.py
 ```
 
-The runner passes call-site `overrides` so the certificate half is demonstrated;
-the library default for `create_if_missing` is the role's own `false`. **The
-apply phase issues real production certificates** — point the inventory at
-machines you own, or set `testmode` for staging first. The `dry=True` pass is a
-one-wave preview: the role's first item is the `LinuxDistribution` fact behind
-the `include_vars` dispatch, so the run parks there (`barrier:
-LinuxDistribution → unknown until run`), reads no further state and applies no
-request. The converged rerun below is the real preview, and it is cheap.
+The runner passes no call-site `overrides`. The role defaults leave
+`create_if_missing=False` and `certs=()`, so the shared demo installs Certbot
+and manages its renewal cron entry without contacting a public ACME server with
+placeholder inputs. Real issuance is opt-in through an inventory entry's
+`roles.certbot` mapping: set `create_if_missing=True`, `admin_email` to an
+address you control, and `certs` to domains you own. The target then needs
+egress to the ACME endpoint; the standalone method binds port 80, so its web
+server must be stoppable by the configured pre/post hooks (or use the webroot
+method to leave it serving). Set `testmode=True` for staging first. The
+`dry=True` pass is a one-wave preview: the role's first item is the
+`LinuxDistribution` fact behind the `include_vars` dispatch, so the run parks
+there (`barrier: LinuxDistribution → unknown until run`), reads no further
+state and applies no request.
 
 **Run the program twice.** The second run must report no change: the package is
-installed, the hook files and webroot match, every configured certificate
-exists with the domains it was issued with (the probe re-runs but is a read),
-and the cron entry is already in the table. That is the migration's idempotence
-claim, and the offline suite asserts it.
+installed and the cron entry is already in the table. If an operator opts into
+certificate creation, the hook files and webroot also match and every
+configured certificate exists with the domains it was issued with (the probe
+re-runs but is a read). That is the migration's idempotence claim, and the
+offline suite asserts both the install-only and certificate-creation paths.
 
 ## 6. What it does
 
@@ -210,9 +210,10 @@ nothing reads an outcome, so a barrier-only wave would report nothing.
 ## 7. Transcript
 
 From `tests/roles/test_certbot.py`, against the simulated Ubuntu host (`ubuntu`,
-Ubuntu 22.04) with one standalone cert (`example.com`, `www.example.com`); the
-Rocky host's stream from the same inventory is shown afterwards, and an Alpine
-host is never touched. Fresh host, first pass:
+Ubuntu 22.04) with one standalone cert (`example.com`, `www.example.com`). This
+is the opt-in certificate-creation path, not the example's install-only
+default. The Rocky host's stream from the same inventory is shown afterwards,
+and an Alpine host is never touched. Fresh host, first pass:
 
 ```text
 (root)
