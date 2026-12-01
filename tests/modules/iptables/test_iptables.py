@@ -87,6 +87,8 @@ from reemote.modules.iptables.iptables import (
     IptablesVersion,
     IptablesVersionInfo,
     IptablesZeroCommand,
+    _canonical_extras,
+    _canonical_rule,
     _normalize_icmp_code,
     _normalize_icmp_type,
     _parse_extras,
@@ -1555,6 +1557,130 @@ async def test_rule_typed_matchers_round_trip_through_the_seam():
     assert not ctx2.changed
     assert ctx2.reason == "iptables INPUT rule exists"
     assert again == []
+
+
+async def test_rule_ctstate_value_order_compares_as_a_set():
+    """The idempotence defect: ``iptables-save`` repacks a conntrack state
+    list in its own order, so a request for ``ESTABLISHED,RELATED`` reads
+    back as ``RELATED,ESTABLISHED``. Both sides of the membership test
+    meet in the canonical form, and a set the host really lacks still
+    renders in the caller's order."""
+    host = SimulatedHost(
+        name="h",
+        iptables_rules={
+            "filter": [
+                {
+                    "chain": "INPUT",
+                    "protocol": "tcp",
+                    "jump": "ACCEPT",
+                    "extras": [
+                        ["--comment", "allow-established-ssh"],
+                        ["--ctstate", "RELATED,ESTABLISHED"],
+                        ["--dport", "22"],
+                        ["-m", "comment"],
+                        ["-m", "conntrack"],
+                        ["-m", "tcp"],
+                    ],
+                }
+            ]
+        },
+    )
+    ctx = make_ctx(host)
+    commands = [
+        c
+        async for c in iptables.rule(
+            ctx, "INPUT", "ACCEPT",
+            protocol="tcp", destination_port=22,
+            ctstate=("ESTABLISHED", "RELATED"), comment="allow-established-ssh",
+        )
+    ]
+    assert not ctx.changed
+    assert ctx.reason == "iptables INPUT rule exists"
+    assert commands == []
+    ctx2 = make_ctx(host)
+    added = [
+        c
+        async for c in iptables.rule(
+            ctx2, "INPUT", "ACCEPT",
+            protocol="tcp", destination_port=22,
+            ctstate=("ESTABLISHED", "RELATED", "INVALID"),
+            comment="allow-established-ssh",
+        )
+    ]
+    assert ctx2.changed
+    assert ctx2.reason == "iptables INPUT rule will be added"
+    assert "--ctstate ESTABLISHED,RELATED,INVALID" in added[0].shell()
+
+
+async def test_rule_ctstate_command_keeps_the_callers_order():
+    """Canonicalization is comparison-only: the rendered command carries
+    the states exactly as the caller wrote them."""
+    ctx = make_ctx(SimulatedHost(name="h"))
+    commands = [
+        c
+        async for c in iptables.rule(
+            ctx, "INPUT", "ACCEPT",
+            protocol="tcp", destination_port=22,
+            ctstate=("ESTABLISHED", "RELATED"),
+        )
+    ]
+    assert commands[0].shell() == (
+        "iptables -t filter -A INPUT -p tcp --dport 22 "
+        "-m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT"
+    )
+
+
+async def test_rule_ctstate_removal_matches_any_order():
+    """The other half of the defect: deleting a rule whose stored ctstate
+    order differs from the request's must find it, not report
+    ``does not exists``."""
+    host = SimulatedHost(
+        name="h",
+        iptables_rules={
+            "filter": [
+                {
+                    "chain": "INPUT",
+                    "protocol": "tcp",
+                    "jump": "ACCEPT",
+                    "extras": [
+                        ["--ctstate", "RELATED,ESTABLISHED"],
+                        ["-m", "conntrack"],
+                        ["-m", "tcp"],
+                    ],
+                }
+            ]
+        },
+    )
+    ctx = make_ctx(host)
+    commands = [
+        c
+        async for c in iptables.rule(
+            ctx, "INPUT", "ACCEPT",
+            protocol="tcp", ctstate=("ESTABLISHED", "RELATED"), present=False,
+        )
+    ]
+    assert ctx.changed
+    assert ctx.reason == "iptables INPUT rule will be deleted"
+    assert commands[0].shell() == (
+        "iptables -t filter -D INPUT -p tcp "
+        "-m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT"
+    )
+
+
+def test_canonical_extras_sorts_only_the_set_valued_flags():
+    """The pure helper: a set-valued flag's parts are sorted, an ordered
+    value like ``--dports`` is untouched, and the input is not mutated."""
+    extras = [["--dports", "443,80"], ["--ctstate", "RELATED,ESTABLISHED,INVALID"]]
+    assert _canonical_extras(extras) == [
+        ["--ctstate", "ESTABLISHED,INVALID,RELATED"],
+        ["--dports", "443,80"],
+    ]
+    assert extras == [["--dports", "443,80"], ["--ctstate", "RELATED,ESTABLISHED,INVALID"]]
+    rule: IptablesRule = {"chain": "INPUT", "jump": "ACCEPT"}
+    assert _canonical_rule(rule) == rule
+    assert _canonical_rule({"chain": "INPUT", "jump": "ACCEPT", "extras": extras})[
+        "extras"
+    ] == [["--ctstate", "ESTABLISHED,INVALID,RELATED"], ["--dports", "443,80"]]
 
 
 async def test_rule_multiport_and_limit_render():

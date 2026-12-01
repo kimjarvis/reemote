@@ -114,6 +114,15 @@ _IPTABLES_ARGS = {
     "--to-ports": "to_ports",
 }
 
+#: Flags whose comma-separated value is an unordered set. The conntrack
+#: match packs its states into a bitmask and ``iptables-save`` prints them
+#: back in its own order, so a request for ``ESTABLISHED,RELATED`` reads
+#: off the host as ``RELATED,ESTABLISHED``; ``_canonical_extras`` sorts
+#: such a value's parts so both sides meet in one form. ``--dports`` and
+#: ``--sports`` are deliberately absent: multiport prints its list in the
+#: order it was given, so those pairs already round-trip unchanged.
+_UNORDERED_MATCHER_FLAGS = frozenset({"--ctstate"})
+
 
 def _parse_extras(tokens: Iterable[str]) -> list[list[str]]:
     """Parse tokens into a sorted list of ``[flag, value]`` pairs.
@@ -121,7 +130,9 @@ def _parse_extras(tokens: Iterable[str]) -> list[list[str]]:
     Tokens that don't start with
     ``-`` are joined as the value of the preceding flag, and the pairs
     are sorted so two rules differing only in argument order compare
-    equal. Pure and testable.
+    equal. The value inside a pair is left exactly as the host printed
+    it; ``_canonical_extras`` normalizes the set-valued matchers when two
+    definitions are compared. Pure and testable.
     """
     extras: list[list[str]] = []
     current_flag: str | None = None
@@ -140,6 +151,43 @@ def _parse_extras(tokens: Iterable[str]) -> list[list[str]]:
         extras.append([current_flag, " ".join(current_values)])
 
     return sorted(extras)
+
+
+def _canonical_extras(extras: Iterable[list[str]]) -> list[list[str]]:
+    """Sort the extras pairs and the parts of every set-valued flag.
+
+    ``_parse_extras`` sorts the pairs, which makes two rules that differ
+    only in argument order compare equal, but it cannot see inside a
+    value. A set-valued matcher whose parts the kernel repacks therefore
+    never compares equal to the request that set it, and every re-run of
+    ``rule`` appended a second copy of a rule the host already had.
+    Sorting the comma-separated parts of each ``_UNORDERED_MATCHER_FLAGS``
+    value puts the request and the save output in one canonical form.
+    Pure and testable.
+    """
+    canonical: list[list[str]] = []
+    for pair in extras:
+        flag, value = pair[0], pair[1]
+        if flag in _UNORDERED_MATCHER_FLAGS:
+            value = ",".join(sorted(value.split(",")))
+        canonical.append([flag, value])
+    return sorted(canonical)
+
+
+def _canonical_rule(rule: "IptablesRule") -> "IptablesRule":
+    """The comparison form of one rule definition.
+
+    Returns a copy whose ``extras`` pairs are canonicalized (the nested
+    pairs are rebuilt, so the fact's own list is never mutated); a
+    definition without extras passes through unchanged. Both sides of
+    ``rule``'s membership test go through here, so the fact a caller
+    gathers still reports the host's own ordering.
+    """
+    if "extras" not in rule:
+        return rule
+    copied: dict[str, Any] = dict(rule)
+    copied["extras"] = _canonical_extras([list(pair) for pair in rule["extras"]])
+    return copied  # type: ignore[return-value]
 
 
 def _parse_iptables_rule(line: str) -> "IptablesRule":
@@ -2105,7 +2153,9 @@ async def rule(
         source_ports (tuple[int | str, ...], optional): Multiport
             source match (requires ``protocol``). Defaults to ().
         ctstate (tuple[str, ...], optional): Conntrack state match, e.g.
-            ``("ESTABLISHED", "RELATED")``. Defaults to ().
+            ``("ESTABLISHED", "RELATED")``. Compared as a set, since
+            ``iptables-save`` repacks the states in its own order.
+            Defaults to ().
         limit (str | None, optional): Rate limit match, e.g.
             ``"50/sec"`` or ``"10/min"``. Defaults to None.
         limit_burst (int | None, optional): Burst allowance for
@@ -2268,7 +2318,13 @@ async def rule(
     # parameters folded into the same extras comparison the
     # port/comment shortcuts use, so idempotence works unchanged --
     # iptables-save prints the extensions as ordinary flags and the
-    # sorted pair list compares order-independently. The ICMP/ICMPv6
+    # sorted pair list compares order-independently. One flag needs more:
+    # ``--ctstate`` carries a comma-separated *set*, which the kernel
+    # repacks into its own order (``ESTABLISHED,RELATED`` reads back as
+    # ``RELATED,ESTABLISHED``), so pair sorting alone never converged and
+    # a repeated request appended a duplicate rule. Both sides of the
+    # membership test take ``_canonical_rule``, which sorts that value's
+    # parts; the rendered command keeps the caller's order. The ICMP/ICMPv6
     # matchers (``icmp_type``/``icmpv6_type``/``icmpv6_code``) join the
     # same comparison, but normalize a symbolic type to the numeric form
     # iptables-save prints (``echo-request`` -> ``8``), because the
@@ -2435,14 +2491,19 @@ async def rule(
     fact = IptablesRules if version == 4 else Ip6tablesRules
     rules = await ctx.facts.get(fact, table)
 
+    # The canonical form on both sides, so a set-valued matcher the
+    # kernel repacked still matches the request that set it.
+    comparison = _canonical_rule(definition)
+    existing = [_canonical_rule(rule) for rule in rules]
+
     if present:
-        if definition in rules:
+        if comparison in existing:
             ctx.reason = f"iptables {chain} rule exists"
             return
         action = "-I" if position is not None else ("-A" if append else "-I")
         ctx.reason = f"iptables {chain} rule will be added"
     else:
-        if definition not in rules:
+        if comparison not in existing:
             ctx.reason = f"iptables {chain} rule does not exists"
             return
         action = "-D"

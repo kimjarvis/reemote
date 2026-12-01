@@ -181,7 +181,14 @@ and yields `-A` (append), `-I` (insert, `append=False` or an explicit
 `icmp_type`/`icmpv6_type`/`icmpv6_code` first-class parameters folded
 into the same comparison the baseline's port/comment shortcuts use, so
 idempotence works unchanged — `iptables-save` prints the extensions as
-ordinary flags and the pair list compares order-independently. The ICMP
+ordinary flags and the pair list compares order-independently. One flag
+needs more than pair sorting: `--ctstate` carries a comma-separated
+*set*, and conntrack packs it into a bitmask that the save output
+reprints in its own order, so a request for `ESTABLISHED,RELATED` reads
+back as `RELATED,ESTABLISHED`. Both sides of the membership test are
+canonicalized instead — the parts of every set-valued flag sorted — while
+the rendered command keeps the caller's order, and `--dports`/`--sports`
+stay outside that allowlist because multiport round-trips unchanged. The ICMP
 matchers normalize a symbolic type to the numeric form the save file
 prints (`echo-request` → `8`, `router-solicitation` → `133`), and the
 protocol's match module is looked up in a protocol→module map rather than
