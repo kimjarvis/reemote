@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: manage ufw rules on real RedHat hosts.
+"""Example: manage ufw rules on real RedHat hosts, then undo them.
 
 This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport**
@@ -25,8 +25,10 @@ in/out, ``route``, ``from_ip``/``to_ip``, ``app`` profile, ``interface``,
 and yields ``ufw allow ...`` only when no matching rule exists. ufw
 maintains IPv4 and IPv6 rules side by side, so one add creates both the
 plain row and its ``(v6)`` twin and the operation matches either family
-correctly. ``present=False`` deletes by rule specification (never by
-number, which shifts), removing every match.
+correctly. ``present=False`` deletes by rule *specification* -- one
+``ufw delete <action> <spec>`` per matching row (never by number, which
+shifts) -- and each delete removes the row together with its ``(v6)``
+twin.
 
 The deploy allows SSH first -- the lockout guard every firewall deploy
 needs -- then opens HTTP/HTTPS from a trusted subnet with one multiport
@@ -36,15 +38,23 @@ nothing is sent) both plan as changes, but in the apply phase the second
 request's fresh per-step fact cache sees the first add and reports the
 rule already exists.
 
-**This example is compile-checked by the test suite, not executed
-against the shared demo hosts**: adding rules to a live firewall is an
-operator decision, not a demo side effect. Run it only against hosts
-whose intended ruleset you have verified.
+The demo hosts ship without ufw (EPEL-only on RHEL-family), so ``main``
+first drives a small idempotent *install deploy* (``dnf.packages`` for
+``epel-release`` and ``ufw`` under ``sudo=True``) to provision the tool.
+Installing the ufw package neither activates the firewall nor touches its
+ruleset, so the install is not a demo mutation and needs no undo.
 
-The demo hosts ship without ufw (EPEL-only on RHEL-family), so the deploy
-first installs ``epel-release`` and ``ufw`` via ``dnf.packages`` under
-``sudo=True``. Installing ufw does not activate it, so the install step is
-safe; the rule changes below remain compile-checked, not executed.
+The script does not leave the demo rules behind: ``main`` reads the
+stored ruleset through the ``UfwRules`` fact *after* the install and
+*before* the demo, and a restore pass driven from a ``finally`` deletes
+each demo rule that was not already present. Because the demo hosts run
+ufw without the firewall active, the rules live as ``### tuple ###``
+entries in ``/etc/ufw/user.rules`` -- which the ``UfwRules`` fact now
+reads back even while ``ufw status`` prints no numbered rows -- so both
+the capture and the delete see the real on-disk ruleset. An
+already-present rule (or a rule whose delete finds nothing) plans a
+no-op rather than a failing ``ufw delete``. Even an interrupted demo
+therefore hands the host back its original firewall configuration.
 
 Every request carries ``when=is_redhat``, the declarative eligibility guard: the
 predicate reads only **static** inventory data -- ``host.family``, set by the
@@ -74,14 +84,95 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    UfwRules,
     dnf,
     format_log,
     format_plan,
+    gather_fact,
     op,
     run,
     ufw,
     validate_inventory,
 )
+
+# The demo ruleset: two allow rules, spelled as the ``ufw.rule`` kwargs so
+# the demo deploy, the capture signature and the restore all agree on one
+# identity. The SSH request is repeated (a distinct ``name``, identical
+# arguments) to show the per-step cache reporting the second as a no-op.
+DEMO_RULES = (
+    {"port": 22, "protocol": "tcp", "comment": "Allow SSH inbound"},
+    {
+        "port": (80, 443),
+        "protocol": "tcp",
+        "from_ip": "192.168.0.0/24",
+        "comment": "Allow HTTP/HTTPS from internal subnet",
+    },
+)
+
+
+def _port_token(port: int | str | tuple) -> str:
+    """Render a demo port argument as ufw prints it back in a rule row.
+
+    An int ``22`` and a tuple ``(80, 443)`` become ``"22"`` and
+    ``"80,443"`` -- the same token ``UfwRules`` parses, so a demo rule and
+    the captured row for it agree.
+    """
+    if isinstance(port, tuple):
+        return ",".join(str(item) for item in port)
+    return str(port)
+
+
+def rule_identity(
+    action: str, direction: str, port: str, protocol: str, from_addr: str
+) -> frozenset:
+    """The delete-matched identity of a rule, as a hashable frozenset.
+
+    Only the fields ``ufw.rule``'s ``present=False`` matches on (the
+    comment rides along with the rule but the delete grammar ignores it,
+    and ``number``/``v6`` are position/family, not identity), so a
+    captured row and the demo rule that would add it agree on the
+    signature. The v6 twin ufw stores beside each rule shares the
+    signature -- its ``from_addr`` normalizes back to the same value --
+    so one key covers both families.
+    """
+    return frozenset(
+        (
+            ("action", action),
+            ("direction", direction),
+            ("port", port),
+            ("protocol", protocol),
+            ("from_addr", from_addr),
+        )
+    )
+
+
+def demo_identity(rule: dict) -> frozenset:
+    """The identity signature of one demo rule's ``ufw.rule`` kwargs."""
+    return rule_identity(
+        "ALLOW",
+        "IN",
+        _port_token(rule["port"]),
+        rule["protocol"],
+        rule.get("from_ip") or "Anywhere",
+    )
+
+
+def captured_identity(rule: dict) -> frozenset:
+    """The identity signature of one parsed ``UfwRules`` row."""
+    return rule_identity(
+        rule["action"], rule["direction"], rule["port"], rule["protocol"], rule["from_addr"]
+    )
+
+
+# Every signature the demo would introduce, so the capture can be reduced
+# to the subset the host actually had and the restore deletes the rest.
+DEMO_KEYS = frozenset(demo_identity(rule) for rule in DEMO_RULES)
+
+# Each host's stored ruleset signatures, read *after* the install run and
+# *before* the demo opened anything. Filled by ``main``; ``restore_deploy``
+# reads only this static snapshot, so its two phases agree, and offline it
+# is empty -- the restore builds nothing.
+ORIGINAL_RULES: dict[str, frozenset] = {}
 
 
 def is_redhat(host: Host) -> bool:
@@ -95,18 +186,18 @@ def is_redhat(host: Host) -> bool:
     return host.family == "RedHat"
 
 
-def deploy(host: Host) -> Generator[OperationRequest]:
-    """Allow SSH, then HTTP/HTTPS from the trusted subnet.
+def install(host: Host) -> Generator[OperationRequest]:
+    """Install the EPEL repository and ufw the deploy needs.
 
-    Branch-free, so the request sequence is identical in the prepare and
-    apply phases (a branch on a mutable fact would raise DeterminismError).
-
-    ufw rule changes need root, so every request is flagged ``sudo=True``.
+    Branch-free and idempotent: an already-installed package plans and
+    applies as no change. Installing ufw does not activate it, so this
+    leaves the firewall's state and ruleset untouched.
     """
-    # ufw is EPEL-only on RHEL-family: install the repo then ufw first
-    # (idempotent; the exit-masked ufw facts tolerate its absence in prepare).
     yield op(
-        dnf.packages, name="Install EPEL repository", packages=("epel-release",), sudo=True,
+        dnf.packages,
+        name="Install EPEL repository",
+        packages=("epel-release",),
+        sudo=True,
         when=is_redhat,
     )
     yield op(
@@ -116,42 +207,105 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         sudo=True,
         when=is_redhat,
     )
+
+
+def deploy(host: Host) -> Generator[OperationRequest]:
+    """Allow SSH (twice), then HTTP/HTTPS from the trusted subnet.
+
+    Branch-free, so the request sequence is identical in the prepare and
+    apply phases (a branch on a mutable fact would raise DeterminismError).
+
+    ufw rule changes need root, so every request is flagged ``sudo=True``.
+    """
+    # The lockout guard: allow SSH before anything else.
+    yield op(ufw.rule, name="Allow SSH inbound", sudo=True, when=is_redhat, **DEMO_RULES[0])
+    # The same arguments again: a guaranteed no-op in the apply phase,
+    # because the first add is already visible in the per-step cache.
     yield op(
-        ufw.rule,
-        name="Allow SSH inbound",
-        port=22,
-        protocol="tcp",
-        comment="Allow SSH inbound",
-        sudo=True,
-        when=is_redhat,
+        ufw.rule, name="Allow SSH inbound (again)", sudo=True, when=is_redhat, **DEMO_RULES[0]
     )
-    yield op(
-        ufw.rule,
-        name="Allow SSH inbound (again)",
-        port=22,
-        protocol="tcp",
-        comment="Allow SSH inbound",
-        sudo=True,
-        when=is_redhat,
-    )
+    # A tuple multiport from one source network.
     yield op(
         ufw.rule,
         name="Allow HTTP/HTTPS from the internal subnet",
-        port=(80, 443),
-        protocol="tcp",
-        from_ip="192.168.0.0/24",
-        comment="Allow HTTP/HTTPS from internal subnet",
         sudo=True,
         when=is_redhat,
+        **DEMO_RULES[1],
     )
 
 
+def restore_deploy(host: Host) -> Generator[OperationRequest]:
+    """Hand each host back the ruleset the capture found.
+
+    Branches only on ``ORIGINAL_RULES`` -- the pre-demo snapshot of
+    ``UfwRules`` signatures -- so the restore pass stays deterministic
+    across its phases. A demo rule the host did not already carry is
+    deleted by its specification (``present=False``); the delete grammar
+    matches on the rule's fields, so the comment (which the demo added but
+    ufw's delete does not take) is left off. Restoring is itself
+    fact-gated, so a delete for an already-absent rule plans a no-op
+    rather than a failing ``ufw delete``. Installing ufw neither started a
+    daemon nor changed the active state, so there is no service undo here
+    -- only the ruleset. A host never captured (or a non-RedHat host, via
+    ``when``) builds nothing.
+    """
+    snapshot = ORIGINAL_RULES.get(host.name)
+    if snapshot is None:
+        return
+    for rule in DEMO_RULES:
+        key = demo_identity(rule)
+        if key not in snapshot:
+            yield op(
+                ufw.rule,
+                name=f"Remove demo rule on port {rule['port']}",
+                port=rule["port"],
+                protocol=rule["protocol"],
+                from_ip=rule.get("from_ip"),
+                present=False,
+                sudo=True,
+                when=is_redhat,
+            )
+
+
 async def main() -> None:
+    hosts: list[Host] = []
+    restore_needed = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Materialize the RedHat hosts up front so the capture can read
+        # their ruleset through the inventory's own connections (closed
+        # below), before the demo mutates it.
+        all_hosts = [Host.from_inventory(entry) for entry in inventory]
+        hosts = [host for host in all_hosts if is_redhat(host)]
+        skipped = [host.name for host in all_hosts if host not in hosts]
+        if skipped:
+            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+
+        # Prerequisite run: the demo hosts ship without ufw, so install
+        # the EPEL repo and the package first (idempotent, sudo=True).
+        # Installing ufw leaves the firewall inactive and its ruleset
+        # untouched, so nothing here needs undoing.
+        await run(inventory, install)
+
+        # Capture the stored ruleset now that ufw is installed -- before
+        # the demo adds anything. The restore deletes exactly the demo
+        # rules that are not already keyed here.
+        rules_by_host = await gather_fact(hosts, UfwRules)
+        for name, rules in rules_by_host.items():
+            ORIGINAL_RULES[name] = frozenset(
+                captured_identity(rule) for rule in rules
+            )
+        restore_needed = bool(ORIGINAL_RULES)
+        print("\n== Original ruleset (captured for the restore pass) ==")
+        print(
+            json.dumps(
+                {name: len(keys) for name, keys in ORIGINAL_RULES.items()},
+            )
+        )
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
@@ -184,6 +338,22 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # Close the capture connections the demo's ``run`` never owned.
+        await asyncio.gather(*(host.aclose() for host in hosts))
+        # The undo pass runs even when the demo failed midway -- partially
+        # added rules are still handed back.
+        if restore_needed:
+            print("\n== Restore pass (undo the demo) ==")
+            try:
+                _, restore_report, _ = await run(inventory, restore_deploy)
+                assert restore_report is not None
+                print(format_log(restore_report))
+            except (CommandError, HostConnectionError, PrivilegeError) as exc:
+                # A failed restore leaves the ruleset altered, so it must
+                # exit non-zero even when the demo itself succeeded.
+                print(f"\nERROR: restore pass failed: {exc}", file=sys.stderr)
+                raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

@@ -91,6 +91,14 @@ ufw lists v4 rows first, then their v6 twins. `UfwApplications` keeps
 the profile names `ufw app list` prints under its `Available
 applications:` header — the names `rule(app=...)` references.
 
+An inactive firewall prints no numbered rows, but its ruleset still lives
+as `### tuple ###` lines in `/etc/ufw/user.rules` (v4) and
+`/etc/ufw/user6.rules` (v6) — exactly the state a demo builds while the
+firewall is down — so `UfwRules` follows an empty listing with a read of
+those files (the direction token carries an `_interface` suffix, a comment
+rides as hex-encoded `comment=`), giving the same `UfwRule` entries the
+active listing would.
+
 ## Operations
 
 Operations live in the namespace module so a deploy reads `ufw.rule`,
@@ -127,10 +135,14 @@ so the comparison is what keeps a ruleset clean. Address family is part
 of the match: an address-less or IPv4 rule matches the v4 row (ufw
 maintains the `(v6)` twin itself), while any colon address — including
 `::/0` — is v6-specific and matches only v6 rows. `present=False`
-deletes by rule *specification* (`ufw --force delete <spec>`), never by
-number (numbers shift as rules are deleted), and yields one delete per
-match so duplicates are fully removed within one step; a rule stored
-without a comment matches a delete that names none, mirroring ufw.
+deletes by rule *specification* — `ufw delete <action> <spec>`, ufw's
+delete grammar being the add form with the verb (a routed rule renders
+`ufw route delete <action> <spec>`); the delete takes neither `--force`
+nor a `log`/`comment` clause, so the spec matches on every other field
+and drops the stored comment with the rule. It never deletes by number
+(numbers shift as rules are deleted), and yields one delete per match so
+duplicates are fully removed within one step; a rule stored without a
+comment matches a delete that names none, mirroring ufw.
 `insert` positions NEW rules only — ufw evaluates first-match-wins, so a
 deny that must precede an allow is inserted, not appended; moving an
 existing rule is a delete-and-re-add, not an idempotent state.
@@ -158,8 +170,12 @@ The operation scripts beside them demonstrate `ufw.state`
 `ufw.logging` (`ufw_logging.py`, the low level twice), `ufw.reset`
 (`ufw_reset.py`, the stateless destructive contract, yielded once) and
 `ufw.rule` (`ufw_rule.py`, the SSH lockout guard twice plus a multiport
-HTTP/HTTPS tuple rule from a trusted subnet). All are compile-checked,
-not executed against the shared demo hosts, and rendered on the
+HTTP/HTTPS tuple rule from a trusted subnet). Each captures the state it
+is about to change (the ruleset via `UfwRules`, the active flag via
+`UfwStatus`, and the file-backed defaults/`LOGLEVEL` that read empty
+while the firewall is down) and drives a `finally`-run restore pass that
+undoes its own mutations, so they leave the shared hosts as they found
+them; all are compile-checked and rendered on the
 [ufw examples page](../examples/modules/ufw.md).
 
 --->

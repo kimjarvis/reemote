@@ -318,6 +318,89 @@ def _parse_rule_line(line: str) -> "UfwRule | None":
     )
 
 
+# One ``### tuple ###`` line of /etc/ufw/user.rules: ``<action> <protocol>
+# <port> <from> any <to> <direction>`` -- the direction token carries an
+# interface binding as an ``_<iface>`` suffix (``in_lo`` for ``on lo``),
+# and a comment rides as ``comment=<hex>`` (the text hex-encoded by ufw).
+# Route rules have no tuple form (they live as raw ``-A ufw-forward-*
+# `` lines, which the operation never generated and the parse leaves to
+# raw-shell territory).
+_TUPLE_PATTERN = re.compile(
+    r"^### tuple ### (\w+) (\w+) (\S+) (\S+) any (\S+) (\w+)"
+    r"(?: comment=([0-9a-f]+))?\s*$"
+)
+
+
+def _parse_tuple_line(line: str, *, v6: bool, number: int) -> "UfwRule | None":
+    """Parse one ``### tuple ###`` user.rules line into a ``UfwRule``. Pure.
+
+    Returns None for a token shape the numbered listing does not model
+    (an unknown direction, an unparsable comment hex). The addresses
+    normalize through ``_normalize_addr``, so a v4 row's ``0.0.0.0/0``
+    and a v6 row's ``::/0`` both read ``Anywhere`` exactly as the
+    ``ufw status`` columns do; ``v6`` comes from the file the line was
+    read from, not the address spellings.
+    """
+    match = _TUPLE_PATTERN.match(line.strip())
+    if not match:
+        return None
+    action, protocol, port, from_addr, to_addr, direction_word, comment_hex = match.groups()
+    interface = ""
+    direction = direction_word
+    if "_" in direction_word:
+        direction, _, interface = direction_word.partition("_")
+    if direction not in ("in", "out"):
+        return None
+    comment = ""
+    if comment_hex:
+        try:
+            comment = bytes.fromhex(comment_hex).decode()
+        except ValueError:
+            return None
+    return UfwRule(
+        number=number,
+        action=action.upper(),
+        direction=direction.upper(),
+        log=False,
+        v6=v6,
+        to_addr=_normalize_addr(to_addr),
+        port=port if _PORT_PATTERN.fullmatch(port) else "",
+        protocol="" if protocol in ("any", "--") else protocol,
+        app="",
+        from_addr=_normalize_addr(from_addr),
+        interface=interface,
+        comment=comment,
+    )
+
+
+def _rule_to_tuple_line(rule: "UfwRule") -> str:
+    """Render a rule entry as the ``### tuple ###`` line ufw stores.
+
+    The inverse of ``_parse_tuple_line`` for the fields the rule
+    operation sets (a profile or route rule has no tuple spelling --
+    raw-shell territory); the any-address renders ``0.0.0.0/0`` like the
+    v4 files do, and a comment hex-encodes the way ufw's own
+    ``append_rule`` writes it. It pins the tuple-line grammar as the
+    exact inverse of the parser.
+    """
+    protocol = rule["protocol"] or "any"
+    port = rule["port"] or "Anywhere"
+    from_addr = (
+        "0.0.0.0/0" if rule["from_addr"] in ("", "Anywhere") else rule["from_addr"]
+    )
+    to_addr = "0.0.0.0/0" if rule["to_addr"] in ("", "Anywhere") else rule["to_addr"]
+    direction = rule["direction"].lower()
+    if rule["interface"]:
+        direction = f"{direction}_{rule['interface']}"
+    line = (
+        f"### tuple ### {rule['action'].lower()} {protocol} {port} "
+        f"{from_addr} any {to_addr} {direction}"
+    )
+    if rule["comment"]:
+        line += f" comment={rule['comment'].encode().hex()}"
+    return line
+
+
 # The comparison projection: every identity field of a rule except its
 # position (``number``) and address family (``v6``), which the operation
 # checks separately. Shared by the rule operation and the SimulatedHost
@@ -584,6 +667,7 @@ class UfwRules:
 
     ```bash
     ufw status numbered || sudo -n ufw status numbered
+    grep -H '### tuple ###' /etc/ufw/user.rules /etc/ufw/user6.rules 2>/dev/null || sudo -n grep -H '### tuple ###' /etc/ufw/user.rules /etc/ufw/user6.rules 2>/dev/null
     ```
 
     **Returns:**
@@ -609,14 +693,23 @@ class UfwRules:
     # ufw's own numbering). The numbered form is used rather than the
     # verbose one because it keeps application profiles collapsed to one
     # row per rule and carries the numbers deletes and inserts address.
-    # An inactive firewall prints only ``Status: inactive`` and reads []
-    # -- real state, never an elevation trigger. The read is two-tier
-    # (the module header's privilege note): the in-shell passwordless
-    # ``sudo -n`` retry, then an elevated re-read on a denial; a missing
-    # ufw raises ``CommandNotFoundError``.
+    # An ACTIVE firewall answers that listing; an inactive one prints
+    # only ``Status: inactive`` while its stored rules keep living as the
+    # ``### tuple ###`` lines of /etc/ufw/user.rules (v4) and
+    # /etc/ufw/user6.rules (v6) -- which is exactly the state a demo
+    # builds while the firewall is down, so the fact follows the listing
+    # with the file read whenever the status comes back inactive. The
+    # files need root (0640); the same two-tier privilege note as every
+    # other ufw fact applies. The numbered read still runs first: a
+    # missing ufw must raise ``CommandNotFoundError`` rather than read
+    # "no files". A file-less failure (no /etc/ufw at all) reads the
+    # empty ruleset, matching the empty listing an inactive ufw prints
+    # there.
     #
     # SimulatedHost seam note: the ``ufw_rules`` field stores the entry
-    # list in numbered order; an unseeded host reads []. The
+    # list in numbered order and is the single ruleset source -- it backs
+    # both the active numbered listing and the inactive fallback (which
+    # reads the same field back, never an unseedable file read). The
     # ``firewall_reads_denied`` field makes the unprivileged tier answer
     # the denial sentinel; the elevated re-read then returns to the seam
     # for the answer.
@@ -626,12 +719,40 @@ class UfwRules:
     #: elevated).
     COMMAND = "ufw status numbered || sudo -n ufw status numbered"
 
+    #: Shell gathering the stored (inactive-firewall) ruleset: every
+    #: ``### tuple ###`` line of the v4 and v6 user.rules files, each
+    #: prefixed with its path, through the same passwordless retry.
+    FILES_COMMAND = (
+        "grep -H '### tuple ###' /etc/ufw/user.rules /etc/ufw/user6.rules "
+        "2>/dev/null || sudo -n grep -H '### tuple ###' /etc/ufw/user.rules "
+        "/etc/ufw/user6.rules 2>/dev/null"
+    )
+
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[UfwRule]:
         """Parse numbered status rows into rule entries. Pure and total."""
         rules = []
         for line in output:
             rule = _parse_rule_line(line)
+            if rule is not None:
+                rules.append(rule)
+        return rules
+
+    @classmethod
+    def parse_files(cls, output: Iterable[str]) -> list[UfwRule]:
+        """Parse ``grep -H``'d ``### tuple ###`` lines into rule entries.
+
+        Pure and total: every other line, and every token shape the
+        numbered listing does not model, is skipped. The v4 file's rows
+        number first, then the v6 file's, mirroring how ``ufw status
+        numbered`` prints the twins after the v4 section.
+        """
+        rules: list[UfwRule] = []
+        for line in output:
+            path, _, rest = line.partition(":")
+            rule = _parse_tuple_line(
+                rest, v6=path.endswith("user6.rules"), number=len(rules) + 1
+            )
             if rule is not None:
                 rules.append(rule)
         return rules
@@ -648,7 +769,26 @@ class UfwRules:
                 # unobservable rather than refused, so answer the empty
                 # rule list a host with no ufw rules would give.
                 return []
-        return rules
+        if rules:
+            # An active firewall answered numbered rows -- the listing
+            # is the ruleset.
+            return rules
+        if getattr(host, "ufw_rules", None) is not None:
+            # SimulatedHost seam: the stored ``ufw_rules`` field is the
+            # single ruleset source -- an inactive firewall reads it
+            # back unchanged, since in the simulation the numbered
+            # listing and the stored files are the same state. Issue no
+            # file read (there is nothing to seed offline).
+            return [_copy_rule(rule) for rule in host.ufw_rules]
+        # The listing answered no rows on a real host -- an inactive (or absent)
+        # firewall. The stored ruleset still lives in the root-only
+        # user.rules files; read those through the same two-tier shape,
+        # and fold an elevation denial into the empty listing an
+        # inactive firewall prints there.
+        files = await _root_read(host, cls.FILES_COMMAND)
+        if files is _DENIED:
+            return []
+        return cls.parse_files(files.splitlines())
 
     @classmethod
     async def _read(
@@ -1131,12 +1271,15 @@ class UfwRuleCommand(Command):
     """``ufw [route] allow|deny|reject|limit ...``: one rule change.
 
     The descriptor ``ufw.rule`` yields. ``present=False`` renders
-    ``ufw --force delete <spec>`` (``--force`` skips the delete
-    confirmation; a ``route`` rule renders ``ufw --force route delete``);
-    ``present=True`` renders the add form, with ``insert N`` when a
-    position is requested. Every field is a normalized hashable string
-    the operation built: ``port`` is the joined token, empty strings mean
-    "unset", and user-supplied words are ``shlex``-quoted at render time.
+    ``ufw delete <action> <spec>`` -- ufw's delete grammar is the add
+    form with the verb (there is no ``--force`` for delete, and no
+    ``comment`` clause: the spec matches on every other field and
+    removes the stored comment with the rule; a ``route`` rule renders
+    ``ufw route delete <action> <spec>``); ``present=True`` renders the
+    add form, with ``insert N`` when a position is requested. Every
+    field is a normalized hashable string the operation built: ``port``
+    is the joined token, empty strings mean "unset", and user-supplied
+    words are ``shlex``-quoted at render time.
     """
 
     action: str = "allow"
@@ -1155,8 +1298,6 @@ class UfwRuleCommand(Command):
 
     def shell(self) -> str:
         parts = ["ufw"]
-        if not self.present:
-            parts.append("--force")
         if self.route:
             parts.append("route")
         if not self.present:
@@ -1173,7 +1314,9 @@ class UfwRuleCommand(Command):
             parts.append(self.direction)
             if self.interface:
                 parts.extend(("on", shlex.quote(self.interface)))
-            if self.log:
+            # The delete grammar takes no log or comment clause -- the
+            # spec matches the stored rule on everything else.
+            if self.log and self.present:
                 parts.append("log")
         if self.app:
             parts.extend(
@@ -1205,7 +1348,7 @@ class UfwRuleCommand(Command):
                     parts.extend(("from", shlex.quote(self.from_ip)))
                 if self.to_ip:
                     parts.extend(("to", shlex.quote(self.to_ip)))
-        if self.comment:
+        if self.comment and self.present:
             parts.extend(("comment", shlex.quote(self.comment)))
         return " ".join(parts)
 
@@ -1354,10 +1497,11 @@ async def rule(
     # A reemote original (the rule/application proposals): the desired
     # spec is normalized into the same identity projection the UfwRules
     # fact parses (``_rule_key``), and compared against the numbered
-    # rows. present=True yields one add when no row matches; present=False
-    # yields one ``ufw --force delete <spec>`` per matching row (ufw
-    # allows duplicates, so N duplicates need N deletes; each delete
-    # removes the row and its v6 twin).
+    # rows (or, on an inactive firewall, the stored ``### tuple ###``
+    # lines). present=True yields one add when no row matches;
+    # present=False yields one ``ufw delete <action> <spec>`` per
+    # matching row (ufw allows duplicates, so N duplicates need N
+    # deletes; each delete removes the row and its v6 twin).
     #
     # IPv6 handling (the developer's drop-the-version-arg decision): ufw
     # manages both families together. An address-less or IPv4 rule is

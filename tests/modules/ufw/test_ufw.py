@@ -59,6 +59,9 @@ from reemote.modules.ufw.ufw import (
     UfwStatusInfo,
     _parse_location,
     _parse_rule_line,
+    _parse_tuple_line,
+    _rule_key,
+    _rule_to_tuple_line,
 )
 from tests.simulated_host import SimulatedHost
 
@@ -312,6 +315,109 @@ async def test_ufw_rules_seam_copy():
     assert rules == [rule_row()]
     rules[0]["port"] = "9999"
     assert host.ufw_rules[0]["port"] == "22"
+
+
+class MappingShellHost(Host):
+    """Answers each shell from a per-command map, recording the order.
+
+    Unlike ``CannedShellHost`` (one string for every shell) this can model
+    the two-read inactive-firewall shape: the numbered listing comes back
+    empty while the ``### tuple ###`` files read returns the stored rows.
+    """
+
+    def __init__(self, answers: dict[str, str]):
+        super().__init__(name="mapping")
+        self._answers = answers
+        self.shells: list[str] = []
+
+    async def _run_shell(self, shell: str) -> Any:
+        self.shells.append(shell)
+        for needle, stdout in self._answers.items():
+            if needle in shell:
+                return SimpleNamespace(exit_status=0, stdout=stdout, stderr="")
+        return SimpleNamespace(exit_status=0, stdout="", stderr="")
+
+
+async def test_ufw_rules_inactive_reads_files():
+    """An inactive firewall prints no numbered rows, so the fact falls back
+    to the ``### tuple ###`` lines of user.rules/user6.rules -- the state a
+    demo builds while the firewall is down."""
+    host = MappingShellHost(
+        {
+            "ufw status numbered": "Status: inactive\n",
+            "### tuple ###": (
+                "/etc/ufw/user.rules:### tuple ### allow tcp 22 "
+                "0.0.0.0/0 any 0.0.0.0/0 in\n"
+                "/etc/ufw/user6.rules:### tuple ### allow tcp 22 "
+                "::/0 any ::/0 in\n"
+            ),
+        }
+    )
+    rules = await UfwRules.process(host)
+    assert [r["number"] for r in rules] == [1, 2]
+    assert rules[0] == rule_row(number=1, v6=False)
+    assert rules[1] == rule_row(number=1, v6=True) | {"number": 2}
+    # The numbered read runs first, then the file read.
+    assert any("ufw status numbered" in s for s in host.shells)
+    assert any("### tuple ###" in s for s in host.shells)
+
+
+def test_parse_tuple_line_shapes():
+    """A tuple line parses the action/port/protocol/addresses/direction; an
+    interface rides the ``_<iface>`` suffix and a comment the hex token."""
+    rule = _parse_tuple_line(
+        "### tuple ### allow tcp 80,443 192.168.0.0/24 any 0.0.0.0/0 "
+        "in comment=687474702d696e",
+        v6=False,
+        number=3,
+    )
+    assert rule is not None
+    assert rule == rule_row(
+        number=3, port="80,443", from_addr="192.168.0.0/24", comment="http-in"
+    )
+    iface = _parse_tuple_line(
+        "### tuple ### deny udp 53 0.0.0.0/0 any 0.0.0.0/0 out_lo",
+        v6=False,
+        number=1,
+    )
+    assert iface is not None
+    assert iface["direction"] == "OUT"
+    assert iface["interface"] == "lo"
+
+
+def test_parse_tuple_line_rejects_unmodeled():
+    """A non-tuple line, an unknown direction or a broken comment hex -> None."""
+    assert _parse_tuple_line("# anything else", v6=False, number=1) is None
+    assert (
+        _parse_tuple_line(
+            "### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 fwd",
+            v6=False,
+            number=1,
+        )
+        is None
+    )
+
+
+def test_rule_to_tuple_line_roundtrips():
+    """A rule entry renders back to a tuple line the parser reads equal."""
+    line = _rule_to_tuple_line(
+        rule_row(port="80,443", from_addr="192.168.0.0/24", comment="http-in")
+    )
+    assert line == (
+        "### tuple ### allow tcp 80,443 192.168.0.0/24 any 0.0.0.0/0 in "
+        "comment=687474702d696e"
+    )
+    parsed = _parse_tuple_line(line, v6=False, number=1)
+    assert _rule_key(parsed) == _rule_key(rule_row(number=1, port="80,443", from_addr="192.168.0.0/24", comment="http-in"))
+
+
+async def test_ufw_rules_inactive_seam_no_file_read():
+    """A SimulatedHost answers the inactive fallback from its in-memory
+    ``ufw_rules`` -- it never issues the unseedable file read."""
+    host = SimulatedHost(name="h", ufw_rules=[rule_row(), rule_row(number=2, v6=True)])
+    rules = await UfwRules.process(host)
+    assert [r["number"] for r in rules] == [1, 2]
+    assert not any("### tuple ###" in s for s in host.ran_shells)
 
 
 def test_parse_location_protocol_only():
@@ -589,22 +695,22 @@ def test_rule_command_renders_app_and_address_forms():
 
 
 def test_rule_command_renders_insert_and_delete():
-    """insert N prefixes the add; present=False renders --force delete and
-    never an insert position."""
+    """insert N prefixes the add; present=False renders the delete grammar
+    (no --force, ufw's add form with the verb) and never an insert."""
     assert UfwRuleCommand(action="deny", port="23", protocol="tcp", insert=1).shell() == (
         "ufw insert 1 deny in proto tcp from any to any port 23"
     )
     assert UfwRuleCommand(port="22", protocol="tcp", present=False).shell() == (
-        "ufw --force delete allow in proto tcp from any to any port 22"
+        "ufw delete allow in proto tcp from any to any port 22"
     )
     assert UfwRuleCommand(
         port="22", protocol="tcp", present=False, insert=1
-    ).shell() == "ufw --force delete allow in proto tcp from any to any port 22"
+    ).shell() == "ufw delete allow in proto tcp from any to any port 22"
 
 
 def test_rule_command_renders_route_forms():
     """A route rule takes no bare direction word -- only the incoming
-    interface clause; delete carries the global --force ahead of route."""
+    interface clause; delete puts route ahead of the verb."""
     assert UfwRuleCommand(
         route=True, port="80", protocol="tcp", from_ip="192.168.1.0/24",
         interface="eth1",
@@ -615,7 +721,7 @@ def test_rule_command_renders_route_forms():
         route=True, port="80", protocol="tcp", from_ip="192.168.1.0/24",
         interface="eth1", present=False,
     ).shell() == (
-        "ufw --force route delete allow in on eth1 proto tcp from 192.168.1.0/24 to any port 80"
+        "ufw route delete allow in on eth1 proto tcp from 192.168.1.0/24 to any port 80"
     )
 
 
@@ -995,7 +1101,7 @@ async def test_rule_kwargs_absorbed():
 
 
 async def test_rule_delete_matching():
-    """A matching row yields one --force delete descriptor (no insert)."""
+    """A matching row yields one delete descriptor (no insert)."""
     host = SimulatedHost(name="h", ufw_rules=[rule_row(comment="Allow SSH")])
     ctx = make_ctx(host)
     commands = [c async for c in ufw.rule(ctx, port=22, protocol="tcp", present=False)]
@@ -1319,7 +1425,7 @@ async def test_rule_delete_end_to_end():
     report = await run_apply(runtimes, plans=plans)
     (entry,) = report.log
     assert entry.changed
-    assert "$ sudo ufw --force delete allow in proto tcp from any to any port 22" in (
+    assert "$ sudo ufw delete allow in proto tcp from any to any port 22" in (
         format_log(report)
     )
     assert host.ufw_rules == []

@@ -59,6 +59,17 @@ the commands nor the facts behind them run, and plan and log render the step as
 ``inventory.json`` in the current working directory; edit it there to target your
 machines.
 
+The script does not leave the daemon behind: the demo itself only ever
+ensures the *normal* panic state (runtime-only, and off is what a fresh
+daemon has anyway -- stopping the daemon clears panic with it), so the
+single mutation to undo is the install run starting and enabling
+firewalld. ``main`` probes each RedHat host's daemon state *before* that
+run and a restore pass driven from a ``finally`` returns it to its
+original running/enabled pair. The firewalld package itself stays
+installed: like every other in-example package install it is a
+prerequisite, not a demo mutation. Even an interrupted demo therefore
+hands the host back its original firewall configuration.
+
 Run it with::
 
     uv run python examples/modules/firewalld/firewalld_panic.py
@@ -77,10 +88,12 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    Shell,
     dnf,
     firewalld,
     format_log,
     format_plan,
+    gather_action,
     op,
     run,
     systemd,
@@ -93,6 +106,13 @@ from reemote import (
 # apply phase.
 ENABLED = False
 
+# Each host's firewalld daemon state (running, enabled) probed *before*
+# the install run started it. Filled by ``main``; ``restore_deploy``
+# reads only this static snapshot, so its two phases agree, and offline
+# it is empty -- the restore builds nothing.
+ORIGINAL_DAEMON: dict[str, tuple[bool, bool]] = {}
+
+
 def is_redhat(host: Host) -> bool:
     """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
 
@@ -102,6 +122,28 @@ def is_redhat(host: Host) -> bool:
     so both deploy phases reach the same eligibility decision.
     """
     return host.family == "RedHat"
+
+
+async def probe_daemon(hosts: list[Host]) -> None:
+    """Measure the firewalld daemon state before the install run touches it.
+
+    Two ``systemctl`` questions, no root needed to ask them; the trailing
+    ``true`` keeps the shell green so a host with no firewalld unit at all
+    still answers (``inactive``/``unknown`` lines). ``Shell`` reports the
+    exit status as data, so the parse just looks for the exact report
+    words on their own lines -- ``inactive`` must not read as active.
+    """
+    results = await gather_action(
+        hosts,
+        Shell,
+        command=(
+            "systemctl is-active firewalld 2>/dev/null; "
+            "systemctl is-enabled firewalld 2>/dev/null; true"
+        ),
+    )
+    for name, result in results.items():
+        lines = result["stdout"].splitlines()
+        ORIGINAL_DAEMON[name] = ("active" in lines, "enabled" in lines)
 
 
 def install(host: Host) -> Generator[OperationRequest]:
@@ -157,12 +199,54 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
+def restore_deploy(host: Host) -> Generator[OperationRequest]:
+    """Hand each host back the daemon state the probe found.
+
+    The demo only ensures the normal panic state, so the restore has one
+    job: branch-free on nothing but ``ORIGINAL_DAEMON`` -- the
+    pre-deployment snapshot, so the pass stays deterministic across its
+    phases -- a daemon the host was not already running/enabled is
+    returned to its original state. A host already running an enabled
+    firewalld planned no daemon change in the install and needs none in
+    the restore either; a host never captured (or a non-RedHat host, via
+    ``when``) builds nothing.
+    """
+    daemon = ORIGINAL_DAEMON.get(host.name)
+    if daemon is not None and daemon != (True, True):
+        running, enabled = daemon
+        yield op(
+            systemd.service,
+            name="Restore the firewalld daemon state",
+            service="firewalld",
+            running=running,
+            enabled=enabled,
+            sudo=True,
+            when=is_redhat,
+        )
+
+
 async def main() -> None:
+    hosts: list[Host] = []
+    restore_needed = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Capture first, through the inventory's own connections (closed
+        # below): the daemon state *before* the install run starts and
+        # enables it, so an install the host did not already have is
+        # undone too.
+        all_hosts = [Host.from_inventory(entry) for entry in inventory]
+        hosts = [host for host in all_hosts if is_redhat(host)]
+        skipped = [host.name for host in all_hosts if host not in hosts]
+        if skipped:
+            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+        await probe_daemon(hosts)
+        restore_needed = bool(ORIGINAL_DAEMON)
+        print("\n== Original daemon state (captured for the restore pass) ==")
+        print(json.dumps({name: list(state) for name, state in ORIGINAL_DAEMON.items()}))
 
         # Prerequisite run: the demo hosts ship without firewalld, and every
         # firewall-cmd command (and the FirewalldZones fact) needs the daemon
@@ -203,6 +287,23 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # Close the capture connections the demo's ``run`` never owned.
+        await asyncio.gather(*(host.aclose() for host in hosts))
+        # The undo pass runs even when the demo failed midway -- the daemon
+        # the install run started on a host that did not have it running is
+        # stopped/disabled again.
+        if restore_needed:
+            print("\n== Restore pass (undo the demo) ==")
+            try:
+                _, restore_report, _ = await run(inventory, restore_deploy)
+                assert restore_report is not None
+                print(format_log(restore_report))
+            except (CommandError, HostConnectionError, PrivilegeError) as exc:
+                # A failed restore leaves the firewall configuration altered,
+                # so it must exit non-zero even when the demo itself succeeded.
+                print(f"\nERROR: restore pass failed: {exc}", file=sys.stderr)
+                raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

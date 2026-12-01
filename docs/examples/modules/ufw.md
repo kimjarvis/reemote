@@ -44,10 +44,16 @@ guarded `when=is_ubuntu` — without the guard the same requests would die
 on a host that has no `ufw` binary at all (`command not found`). Both
 installs are idempotent and the ufw facts are exit-masked, so the prepare
 phase tolerates ufw being absent until the apply phase installs it.
-Installing ufw does **not** activate it, so the install step is safe; the
-firewall mutations themselves stay compile-checked by the test suite, not
-executed against the shared demo hosts (which already run a firewall —
-enabling a second one, or resetting it, is an operator decision).
+Installing ufw does **not** activate it, so the install step is safe. Each
+operation script is also **self-undoing**: it snapshots the state it is
+about to change (the ruleset via `UfwRules`, the active flag via
+`UfwStatus`, and the `/etc/default/ufw` policy words and `/etc/ufw/ufw.conf`
+`LOGLEVEL` that read empty while the firewall is down), then runs a
+`finally`-driven restore pass that hands the host back exactly what it
+found. The mutations stay compile-checked by the test suite — never
+executed against the shared demo hosts, which already run a firewall —
+but the capture-and-restore means a run that *is* aimed at real hosts
+leaves no permanent change, so the scripts can sit alongside the others.
 
 ## Enabling the firewall
 
@@ -55,12 +61,16 @@ The state operation: `ufw.state` ensures the firewall is active (and on
 at boot), idempotent on the
 [`UfwStatus`][reemote.modules.ufw.ufw.UfwStatus] fact — `ufw --force
 enable` only when inactive (the `--force` skips the interactive SSH
-disruption prompt), `ufw disable` only when active. The script yields
-the same enable request twice (the second a guaranteed no-op in the
-apply phase through the fresh per-step fact cache). **Compile-checked by
-the test suite, not executed against the shared demo hosts**: activating
-a live firewall is an operator decision — allow SSH first or the deploy
-locks itself out. The requests are flagged `sudo=True`.
+disruption prompt), `ufw disable` only when active. The script opens an
+SSH allow rule (the lockout guard) before enabling and yields the same
+enable request twice (the second a guaranteed no-op in the apply phase
+through the fresh per-step fact cache). It then hands the host back its
+original state: a `UfwStatus`/`UfwRules` capture feeds a restore pass that
+re-disables a firewall the host was not already running and deletes the
+guard rule the demo added. **Compile-checked by the test suite, not
+executed against the shared demo hosts**; it is self-undoing, so a real
+run returns the firewall to the captured active flag. The requests are
+flagged `sudo=True`.
 
 ::: ufw_state
     options:
@@ -75,9 +85,12 @@ idempotent on the same
 `default_<direction>` field. The script targets `routed` deny — the
 forwarded-traffic default a non-router host can safely deny, leaving
 `incoming` alone so SSH stays reachable — and yields the request twice.
-Guarded `when=is_ubuntu`, with `ufw` ensured through `apt.packages`.
-**Compile-checked by the test suite, not executed against the shared
-demo hosts.** The requests are flagged `sudo=True`.
+Guarded `when=is_ubuntu`, with `ufw` ensured through `apt.packages`. A
+read of `DEFAULT_FORWARD_POLICY` from `/etc/default/ufw` feeds a restore
+pass that returns the routed default when the demo moved it. **Compile-checked
+by the test suite, not executed against the shared demo hosts**; it is
+self-undoing, so a real run leaves the captured default in place. The
+requests are flagged `sudo=True`.
 
 ::: ufw_default_policy
     options:
@@ -91,9 +104,11 @@ The logging operation: `ufw.logging` sets the audit level
 `on` mirrors ufw's own semantics — it keeps the current level when
 already logging — so the script targets the concrete `low` level (ufw's
 installation default) and yields it twice. Guarded `when=is_ubuntu`, with
-`ufw` ensured through `apt.packages`. **Compile-checked by the test
-suite, not executed against the shared demo hosts.** The requests are
-flagged `sudo=True`.
+`ufw` ensured through `apt.packages`. A read of `LOGLEVEL` from
+`/etc/ufw/ufw.conf` feeds a restore pass that returns the level when the
+demo moved it. **Compile-checked by the test suite, not executed against
+the shared demo hosts**; it is self-undoing, so a real run leaves the
+captured level in place. The requests are flagged `sudo=True`.
 
 ::: ufw_logging
     options:
@@ -106,10 +121,13 @@ does not map to a persistent desired state, so it reads no fact and
 always yields `ufw --force reset`. Destructive: the real command backs up
 the rules, deletes every user rule and disables the firewall. Unlike the
 idempotent operations there is no "already in state" second pass, so the
-script yields it exactly once and documents the rebuild-with-`rule` /
-`default_policy` / `state` follow-up. **Compile-checked by the test
-suite, not executed against the shared demo hosts**: a reset wipes a
-live ruleset. The request is flagged `sudo=True`.
+script yields it exactly once and rebuilds the baseline from a full
+pre-reset snapshot — the captured `UfwRules` rules, the `/etc/default/ufw`
+policy words, the `/etc/ufw/ufw.conf` `LOGLEVEL` and the active flag — in
+its restore pass. **Compile-checked by the test suite, not executed
+against the shared demo hosts**; it is self-undoing, so even a reset aimed
+at a real host hands the captured ruleset back. The request is flagged
+`sudo=True`.
 
 ::: ufw_reset
     options:
@@ -124,10 +142,12 @@ allows SSH first (the lockout guard, yielded twice) then opens HTTP/HTTPS
 from a trusted subnet with one multiport rule (`port=(80, 443)` — a
 tuple, because request arguments must stay hashable). One add covers
 both address families (ufw maintains the `(v6)` twin); `present=False`
-deletes by specification, never by shifting rule number. **Compile-checked
-by the test suite, not executed against the shared demo hosts**: adding
-rules to a live firewall is an operator decision. The requests are
-flagged `sudo=True`.
+deletes by specification (`ufw delete <action> <spec>`, never the shifting
+rule number). A `UfwRules` snapshot feeds a restore pass that deletes each
+demo rule the host did not already carry. **Compile-checked by the test
+suite, not executed against the shared demo hosts**; it is self-undoing,
+so a real run hands the original ruleset back. The requests are flagged
+`sudo=True`.
 
 ::: ufw_rule
     options:
