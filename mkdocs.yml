@@ -55,6 +55,7 @@ plugins:
             - examples/modules/iptables
             - examples/modules/lxd
             - examples/modules/mysql
+            - examples/modules/netplan
             - examples/modules/nftables
             - examples/modules/npm
             - examples/modules/openrc
@@ -162,6 +163,7 @@ nav:
           - System Configuration:
             - crontab: modules/crontab.md
             - hardware: modules/hardware.md
+            - netplan: modules/netplan.md
             - selinux: modules/selinux.md
             - server: modules/server.md
             - sysctl: modules/sysctl.md

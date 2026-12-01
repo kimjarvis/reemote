@@ -86,7 +86,7 @@ a real asyncssh transport is missing:
   / ``mysql_plugins`` / ``mysql_replication`` / ``mysql_status``
   / ``mysql_tables`` / ``mysql_user_grants`` / ``mysql_users``
   / ``mysql_variables``
-  / ``network_devices`` / ``npm_packages`` / ``pnpm_packages``
+  / ``netplan_config`` / ``network_devices`` / ``npm_packages`` / ``pnpm_packages``
   / ``elevated_pnpm_packages`` / ``elevated_pnpm_modules_up_to_date``
   / ``pnpm_modules_up_to_date`` / ``pnpm_outdated``
   / ``elevated_pnpm_outdated`` / ``pnpm_version`` / ``openrc_runlevels``
@@ -167,6 +167,11 @@ a real asyncssh transport is missing:
   ``MysqlConnections``, ``MysqlDatabases``, ``MysqlEngines``, ``MysqlIndexes``,
   ``MysqlPlugins``, ``MysqlReplication``, ``MysqlStatus``, ``MysqlTables``,
   ``MysqlUserGrants``, ``MysqlUsers``, ``MysqlVariables``, ``NetworkDevices``,
+  ``NetplanConfig``/``NetplanRenderer`` (both project the ``netplan_config``
+  seam, the merged-YAML text ``netplan get`` prints, a keyed read walking the
+  dotted path through the same helper) and ``NetplanFiles``/``NetplanFile``
+  (which read the shared ``remote_files`` seam, the latter honouring
+  ``login_can_read`` so the elevated re-read tier runs offline),
   ``NpmPackages``,
   ``OpenrcConfigFile``, ``OpenrcEnabled``,
   ``OpenrcRunlevels``, ``OpenrcServices``, ``OpenrcStatus``, ``OpenrcVersion``,
@@ -538,6 +543,13 @@ from reemote.modules.mysql.mysql import (
     MysqlUser,
     MysqlUserCommand,
     MysqlVariableCommand,
+)
+from reemote.modules.netplan.netplan import (
+    NetplanApplyCommand,
+    NetplanFileInstallCommand,
+    NetplanFileRemoveCommand,
+    NetplanFileUploadCommand,
+    NetplanGenerateCommand,
 )
 from reemote.modules.nftables.nftables import (
     NftablesChainCommand,
@@ -2767,6 +2779,18 @@ class SimulatedHost(Host):
     installs_links: dict[str, dict[str, str]] = field(default_factory=dict)
     installs_files: dict[str, set[str]] = field(default_factory=dict)
 
+    # Netplan configuration seams. ``netplan_config`` is the *merged YAML text*
+    # the ``netplan get`` command prints -- what ``NetplanConfig`` returns and
+    # what ``NetplanRenderer`` walks a dotted path through -- so an unseeded
+    # host reads the empty document as ``None`` (no netplan configuration),
+    # never as a refused read. The managed files themselves live in the shared
+    # ``remote_files`` store, which is what ``NetplanFiles`` lists and
+    # ``NetplanFile`` reads back after a simulated install. A test seeds this
+    # text to model configuration another writer (cloud-init, a vendor image)
+    # left behind; no ``execute_command`` arm maintains it, because netplan's
+    # ``generate``/``apply`` render ``/run`` state the simulation does not model.
+    netplan_config: str = ""
+
     # WireGuard live interfaces, backing ``WireguardInterfaces``. Starts empty;
     # tests seed the active interface names directly (the simulation does not
     # create kernel devices when systemd starts a wg-quick unit).
@@ -3298,6 +3322,18 @@ class SimulatedHost(Host):
                 self.remove_sysctl_conf_file(path)
             case SysctlReloadCommand(path=path):
                 self.reload_sysctl_file(path)
+            case NetplanFileUploadCommand(content=content, dest=dest):
+                self.put_file(io.BytesIO(content.encode()), dest)
+            case NetplanFileInstallCommand(
+                spool=spool, dest=dest, mode=mode, user=user, group=group
+            ):
+                self.install_file(spool, dest, mode, user=user, group=group)
+            case NetplanFileRemoveCommand(path=path):
+                self.remove_file(path)
+            case NetplanGenerateCommand():
+                pass  # the simulation models no rendered /run backend state
+            case NetplanApplyCommand():
+                pass  # the simulation models no running network configuration
             case CronFileUploadCommand(content=content, dest=dest):
                 self.put_file(io.BytesIO(content.encode()), dest)
             case CronFileInstallCommand(spool=spool, dest=dest):

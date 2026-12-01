@@ -6,7 +6,7 @@ Runnable showcase scripts living in `examples/` — *usage* demonstrations
 through the public API only, never part of the library. The tree is split in
 three: `examples/modules/<namespace>/` holds one script per fact or operation
 of a library module (currently `apk`, `apt`, `cargo`, `dnf`, `files`, `firewalld`,
-`flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `iptables`, `lxd`, `mysql`, `nftables`, `npm`,
+`flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `iptables`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
 `openrc`, `pip`, `pnpm`, `postgresql`, `rustup`, `selinux`,
 `server`, `snap`, `sysctl`, `systemd`, `ufw`, `uv`, `wireguard`, `zabbix` and `zfs`), plus the cross-module `dnf_put_get`
 health-check scenario under `files/`,
@@ -40,6 +40,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | `examples/modules/nftables/` | [Module examples: nftables](examples/modules/nftables.md) |
 | `examples/modules/lxd/` | [Module examples: lxd](examples/modules/lxd.md) |
 | `examples/modules/mysql/` | [Module examples: mysql](examples/modules/mysql.md) |
+| `examples/modules/netplan/` | [Module examples: netplan](examples/modules/netplan.md) |
 | `examples/modules/npm/` | [Module examples: npm](examples/modules/npm.md) |
 | `examples/modules/openrc/` | [Module examples: openrc](examples/modules/openrc.md) |
 | `examples/modules/pip/` | [Module examples: pip](examples/modules/pip.md) |
@@ -85,6 +86,12 @@ sub-directory. Pick a page from the navigation, or start from this table:
     instead (the single `alpine` host), the
     [`apt` examples](examples/modules/apt.md) on `is_ubuntu` (the single
     `ubuntu` host), the
+    [`netplan` examples](examples/modules/netplan.md) on `is_ubuntu` too
+    (netplan is Ubuntu's own network configuration generator, so no other host
+    has a `/etc/netplan` to read or write; the facts elevate themselves because
+    its files are `0600` root-owned, and the write/apply pair is exercised
+    offline because applying network changes can sever the SSH session running
+    the deploy), the
     [`wireguard` examples](examples/modules/wireguard.md) on `is_systemd_host`
     (Ubuntu and RedHat, whose wg-quick unit is managed by systemd), the
     [`flatpak` examples](examples/modules/flatpak.md) and the
