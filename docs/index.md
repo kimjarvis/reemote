@@ -186,7 +186,7 @@ To remove the greeting when you are finished, replace the request in `deploy` wi
     )
 ```
 
-Preview and apply as before. This removes only the named regular file. For packages and services, choose operations matching the target: `apt.packages` for an APT system, `dnf.packages` for a DNF system, and `systemd.service` for systemd. The [guide's server example](guide.md#configure-a-small-web-server) combines packages, files and a service with the required privileges.
+Preview and apply as before. This removes only the named regular file. For packages and services, choose operations matching the target: `apt.packages` for an APT system, `dnf.packages` for a DNF system, and `systemd.service` for systemd. Podman hosts can manage [containers][reemote.modules.podman.podman.container], [images][reemote.modules.podman.podman.image], [builds][reemote.modules.podman.podman.build], [volumes][reemote.modules.podman.podman.volume], [networks][reemote.modules.podman.podman.network], [pruning][reemote.modules.podman.podman.prune], [Compose stacks][reemote.modules.podman.podman.compose] and [container commands][reemote.modules.podman.podman.container_exec]. The [guide's server example](guide.md#configure-a-small-web-server) combines packages, files and a service with the required privileges.
 
 ## Where to go next
 

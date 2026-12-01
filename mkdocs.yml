@@ -58,6 +58,7 @@ plugins:
             - examples/modules/npm
             - examples/modules/openrc
             - examples/modules/pip
+            - examples/modules/podman
             - examples/modules/postgresql
             - examples/modules/rustup
             - examples/modules/selinux
@@ -165,6 +166,7 @@ nav:
             - postgresql: modules/postgresql.md
           - Containers:
             - lxd: modules/lxd.md
+            - podman: modules/podman.md
           - Monitoring:
             - zabbix: modules/zabbix.md
       - Actions: actions/actions.md
@@ -283,6 +285,7 @@ nav:
 #          - npm: examples/modules/npm.md
 #          - openrc: examples/modules/openrc.md
 #          - pip: examples/modules/pip.md
+#          - podman: examples/modules/podman.md
 #          - postgresql: examples/modules/postgresql.md
 #          - rustup: examples/modules/rustup.md
 #          - selinux: examples/modules/selinux.md
