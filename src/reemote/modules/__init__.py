@@ -33,10 +33,12 @@ command descriptors it yields, ``modules/files/files.py`` holds
 ``service``, ``ipset``, ``default_zone``, ``lockdown``, ``panic`` and
 ``reload`` operations and the typed command descriptors they yield,
 ``modules/flatpak/flatpak.py`` holds the ``FlatpakPackage`` fact (with its
-``FlatpakPackageInfo`` entry type) and the ``FlatpakPackages`` fact beside the
-``packages`` operation and the ``FlatpakInstallCommand``/``FlatpakRemoveCommand``
-descriptors it yields,
-``modules/gem/gem.py`` holds the ``GemPackages`` fact (with its
+``FlatpakPackageInfo`` entry type), the ``FlatpakPackages`` and ``FlatpakUpdates``
+facts beside the ``packages``/``latest`` operations and the
+``FlatpakInstallCommand``/``FlatpakUpdateCommand``/``FlatpakRemoveCommand``
+descriptors they yield,
+``modules/gem/gem.py`` holds the ``GemPackages``, ``GemRemoteVersions`` and
+``GemUserInstallDir`` facts (the package facts share their
 ``GemPackageInfo`` entry type) beside the ``packages`` operation and the
 ``GemInstallCommand``/``GemUpdateCommand``/``GemRemoveCommand``
 descriptors it yields,
@@ -154,7 +156,7 @@ polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
 ``from reemote.modules import apk, apt, cargo, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, npm, openrc, pip, postgresql, rustup, selinux, snap, sysctl, systemd, ufw, uv, zabbix, server``
 and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``dnf.packages`` /
-``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
+``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
 ``iptables.IptablesChains`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``npm.NpmPackages`` / ``openrc.OpenrcStatus`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
 ``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``zabbix.host`` / ``server.wait_service``.
 """

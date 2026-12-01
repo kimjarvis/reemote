@@ -43,6 +43,29 @@ printed and no host is left unconnected.
     options:
       members: []
 
+## Reading the published gem versions
+
+`GemRemoteVersions` runs `gem list --remote --all --exact <name> --norc` and
+returns [`GemPackageInfo`][reemote.modules.gem.gem.GemPackageInfo] entries in
+RubyGems' newest-first order. Duplicate name/version pairs are removed without
+sorting, platform tags are stripped, and an exact-name query cannot be confused
+with a similarly named gem. A successful empty repository answer is `[]`; a
+failed command raises `CommandError` instead of looking like no published
+versions. This is the fact [`gem.packages`][reemote.modules.gem.gem.packages]
+reads for every unpinned `latest=True` candidate.
+
+The script gathers `rainbow` across every provisioned host with `gather_fact`
+and prints each answer as JSON. It uses the default RubyGems source and excludes
+prereleases; `repository`, `pre_release`, `norc`, `gem_home`, `gem_path` and
+`gem_bin` can be passed to the fact when a host needs another source or gem
+executable. Repository and prerelease variants share one catalog in the
+offline simulation, while this real-host script queries each host's configured
+source independently.
+
+::: gem_gem_remote_versions
+    options:
+      members: []
+
 ## Installing and removing gems
 
 The package operation: `gem.packages` installs (or with `present=False` removes)
@@ -51,7 +74,14 @@ RubyGems packages by bare name or `<pkg>=<version>` pin, reading the
 a pinned request is present when one of its installed versions satisfies it —
 verbatim for a literal pin, or by `fnmatch` for a wildcard pin like
 `rainbow=3.1.*` (issue #81) — and an unpinned one when the name is installed at
-any version, so re-running is a no-op. The script installs one pinned gem (`rainbow=3.1.1`)
+any version, so re-running is a no-op. With `latest=True`, an unpinned request
+instead reads [`GemRemoteVersions`][reemote.modules.gem.gem.GemRemoteVersions]
+and targets the newest exact remote version: missing gems install it directly,
+outdated gems follow in a separate exact-pinned install batch, and an
+already-newest gem reports no change even when older versions remain installed.
+Pinned and wildcard-pinned requests stay out of the upgrade set, and an empty
+remote answer raises `OperationError` naming the gem. The demo leaves `latest`
+at its default and installs one pinned gem (`rainbow=3.1.1`)
 beside one unpinned one (`paint`), then removes both again — a self-restoring
 cycle that leaves the host's system store as it found it — yielding each request
 twice so the second of each pair is a guaranteed no-op in the apply phase
@@ -70,7 +100,14 @@ parameters are left alone here: `user_install` targets the login user's own gem
 directory (no escalation needed), and `gem_home`/`gem_path`/`bindir`/`gem_bin`
 relocate the store or name a non-default executable — `user_install` and an
 explicit `gem_home`/`gem_path` are mutually exclusive, so the operation refuses
-the ambiguous combination with a `ValueError`. `provision_gem.py` installs the
+the ambiguous combination with a `ValueError`. The same page documents the
+source and native-build controls (`repository`, `gem_source`, `build_flags`,
+`include_dependencies`, `force`, `norc`, `pre_release`, `include_doc` and
+`env_shebang`) and Fedora's `override_platform_install_dir`, which resolves the
+user directory through [`GemUserInstallDir`][reemote.modules.gem.gem.GemUserInstallDir]
+and passes it as `--install-dir` with `<dir>/bin` as the default bindir. A local
+`gem_source` install is intentionally always-changed because the installed fact
+has no artifact provenance. `provision_gem.py` installs the
 family's own RubyGems package before the deploy runs, so the example works even
 on a host where gem was never installed. Like the other examples the
 script reads the shared project-root `inventory.json` (validated up front with

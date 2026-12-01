@@ -6,122 +6,126 @@
       members:
         - GemPackageInfo
         - GemPackages
+        - GemRemoteVersions
+        - GemUserInstallDir
         - packages
-
-
 
 <!---
 
-`reemote.modules.gem.gem` holds the gem fact and the `gem.packages` operation.
+`reemote.modules.gem.gem` holds three facts and the `gem.packages` operation.
 `GemPackages` reports the installed RubyGems packages as `GemPackageInfo`
-entries — the gem name exactly as `gem list` spells it plus one installed
-`version` — parsed from the `name (versions)` rows of `gem list --local`, or of
-the user-scope listing that pins `GEM_HOME`/`GEM_PATH` to the resolved user gem
-directory when that scope is named. It mirrors the baseline's
-`gem.GemPackages` fact but widens its reader: the baseline parses each line with
-`^([a-zA-Z0-9\-\+\_]+)\s\(([0-9\.]+)\)$`, a regex that matches only a *single*
-bare-numeric version, so a multi-version row (`json (2.6.3, 2.6.1)`), a
-platform-suffixed one (`nokogiri (1.16.5 x86_64-linux)`), a default-gem
-annotation (`stringio (default: 3.0.1)`) and a name carrying a `.` all fall out
-of the baseline's answer silently. reemote keeps every row gem prints: the
-versions inside the parentheses are split on `,`, a leading `default:` or
-trailing ` default` annotation is dropped (a default gem IS installed at that
-version, which matters when an operation must not re-install it), and a platform
-tag is dropped by taking the first whitespace token of each version. The
-`*** LOCAL GEMS ***` header, blank lines and any warning row match nothing and
-are skipped, and unparsable output reads as the empty list the baseline's
-`default = dict` projects.
+entries: the gem name exactly as `gem list` spells it plus one installed
+`version`. It parses the `name (versions)` rows of `gem list --local`, keeping
+one entry per name/version pair because gem keeps installed versions side by
+side. Multi-version rows, platform tags and default-gem annotations are all
+retained; names are compared verbatim because RubyGems names are case-sensitive.
+The result is sorted and de-duplicated. A missing `gem` executable is an error,
+not an empty installed-package list.
 
-Two deliberate deviations beyond the parser. The baseline returns a
-`dict[str, list[str]]`; reemote reports sorted, unique `GemPackageInfo` entries
-— the deterministic, JSON-printable answer shape every package-list fact here
-uses (the `NpmPackages` precedent) — widened to one entry per name/version pair
-because gem genuinely keeps every installed version side by side, which is
-exactly what the baseline's dict models. And the baseline's `requires_command`
-silently yields its `default = dict` when gem is missing: reemote runs the
-command bare, so a missing gem exits 127 and surfaces as `CommandNotFoundError`
-— an environment without gem is an error the deployer hears about rather than a
-mysteriously empty fact. Names are compared verbatim — RubyGems names are
-case-sensitive — so, unlike pip's PEP 503 folding, there is no normalization to
-share.
+`GemRemoteVersions` answers the other half of an upgrade decision: the published
+versions of one exact gem name. It runs
+`gem list --remote --all --exact <name>`, optionally with `--source <repository>`
+and `--prerelease`, and returns `GemPackageInfo` entries in RubyGems'
+newest-first order. It de-duplicates `(name, version)` pairs without sorting,
+because RubyGems already orders the answer. A successful query with no versions
+returns `[]`; transport and command failures raise `CommandError` rather than
+looking like an empty repository. `repository`, `pre_release`, `norc`,
+`gem_home`, `gem_path` and `gem_bin` have the same meaning as on the operation.
+The simulated host's remote catalog is shared by repository and prerelease
+variants and preserves seeded newest-first order.
 
-`user_install` cannot ride on the listing as a flag: `gem list` has no
-`--user-install` option (`gem install`/`uninstall`/`update` do, `gem uninstall`
-even defaults it on). The user store is therefore addressed by path, pinned into
-both `GEM_HOME` and `GEM_PATH` so the listing reads exactly the tree a
-`--user-install` command writes. Which path to pin is the version-dependent
-part: the machine verb `gem env user_gemhome` ("the path where gems are
-installed when --user-install is given") only exists from RubyGems 3.3 on, so a
-3.2.x gem — CentOS Stream 9 ships 3.2.33 — rejects it with exit 1 and nothing on
-stdout. Substituted verbatim, that empty answer pinned an empty `GEM_HOME`,
-which reads the *system* store: the user gem never appeared in the listing and
-every run re-installed it, silently and without an error. So the verb is asked
-first and, when it answers nothing, the directory is read out of the `USER
-INSTALLATION DIRECTORY` line every `gem env` prints — with `sed` stripping the
-label rather than a field split, so a directory carrying a space stays whole.
-The label is prose rather than an interface, which is why it is the fallback
-and never the primary read. An explicit `gem_home`/`gem_path` override wins: it
-relocates the whole store, user flag or not, and `gem_bin` names a non-default
-executable (an rbenv/rvm shim), the `NPM_CONFIG_PREFIX`-style environment
-rendering npm uses.
+`GemUserInstallDir` resolves the invoking user's gem directory. It asks
+`gem env user_gemhome` first and, for RubyGems versions before 3.3 that do not
+know that verb, falls back to the `USER INSTALLATION DIRECTORY` line of plain
+`gem env`. It returns the resolved path or `None`, and never substitutes
+`GEM_HOME`. The installed-package fact uses the same resolution for its
+user-scope read. The operation uses this fact only for Fedora's explicit
+installation-directory override below.
 
-`gem.packages` is the operation counterpart of the baseline's `gem.packages`,
-extended to the surface the Ansible `gem` module needs (issue #57). It installs,
-updates or removes gems given as bare names or `<pkg>=<version>` pins,
-system-wide or into the invoking user's gem directory. Its idempotence reads
-`GemPackages` once, so a pinned gem is present when one of its installed
-versions satisfies the pin — verbatim for a literal pin (the `ensure_packages`
-rule `apt.packages` and `pip.packages` follow), or by `fnmatch` for a wildcard
-pin like `rake=13.*` (issue #81, mirroring the `apt.packages` fix for #41, the
-`dnf.packages` one for #80 and the `pip.packages`/`apk.packages` ones for #81) —
-and an unpinned one when the name is installed at any version. Unlike apk, a
-wildcard needs no token translation: it rides through in the quoted `rake:13.*`
-token and gem resolves the glob itself. `latest=True` follows the
-baseline's legacy behavior and updates every installed, unpinned gem with
-`gem update` (gem's own verb) without checking that an update exists; a pinned
-request is never an upgrade candidate. Removal is version-aware like the
-baseline — a pinned request is uninstalled when an installed version satisfies
-it, verbatim for a literal pin or by `fnmatch` for a wildcard one (issue #81,
-the same comparison the presence gate makes), so `packages=("rake=13.2",)`
-against rake 13.0.6 is a no-op — and a bare name removes *all* versions of that
-name, so it subsumes a pin on the same name.
+`gem.packages` installs, upgrades or removes gems given as bare names or
+`<pkg>=<version>` pins. Reemote's `=` pin is translated to gem's
+`<pkg>:<version>` install token; removal instead uses `gem uninstall --version`,
+because gem has no `name:version` uninstall token. A literal pin is present when
+that exact version is installed. A wildcard pin such as `rake=13.*` uses
+case-sensitive `fnmatch` against every installed version, and gem resolves the
+quoted requirement itself. A pinned request is never a `latest` upgrade
+candidate.
 
-The pin spelling is reemote's one user-facing format, `<pkg>=<version>`, shared
-with apt/dnf/apk/npm and translated for the shell by `_gem_package_spec` into
-gem's own `<pkg>:<version>` install token (the baseline's `version_join=":"`,
-the `dnf` `pkg-version` translation precedent); a removal renders the version as
-`gem uninstall --version <v>`, the only grammar uninstall understands, since
-`gem uninstall` has no `name:version` token. The baseline's `:` input spelling
-is therefore not accepted.
+## Newest-exact `latest` behavior
 
-Scope is a single choice: `user_install` selects the invoking user's gem
-directory (Ansible's `user_install`) while `gem_home`/`gem_path` relocate the
-store through the `GEM_HOME`/`GEM_PATH` command-environment assignments gem
-itself reads — so the operation refuses the ambiguous `user_install` +
-`gem_home`/`gem_path` combination up front with `ValueError`, because both are
-static request arguments that cannot make the two phases disagree (npm's
-`global_`/`directory` validation precedent). `bindir` renders `--bindir <dir>`,
-Ansible's `bindir`: the directory gem places the gems' executables in. The same
-scope keys the fact read *and* every command, so the tree read is always the
-tree written.
+For every unpinned request with `latest=True`, the operation reads
+`GemRemoteVersions`, including when the gem is missing. The first remote entry
+is the upgrade target:
 
-The three commands render through the `GemInstallCommand`/`GemUpdateCommand`/
-`GemRemoveCommand` descriptors in the baseline's own verb order (`gem install`,
-`gem update`, `gem uninstall`), with the executable, the bindir, the environment
-overrides and every package token `shlex`-quoted. The scope flag is rendered in
-*both* directions — `--user-install` when asked, `--no-user-install` otherwise —
-so the tree written is always the one the fact read, never gem's own
-writable-GEM_HOME heuristic. Removal is rendered non-interactively, a deliberate
-deviation from the baseline's bare `gem uninstall <pkg>`, which stops at up to
-three prompts an unattended deploy cannot answer: an unpinned removal carries
-`-a` (all installed versions of each name), a pinned one `--version <v>`, and
-both carry `-x` (drop the executables without asking) and `-I` (ignore gems that
-depend on the removed one). Installing into the system store writes root-owned
-state, so those requests are flagged `sudo=True` (a `user_install` request into
-the login user's own directory is not); the fact read is always unprivileged. All
-three baseline options map — `packages`, `present` and `latest` — with `latest`
-keeping the baseline's unconditional `gem update`; `user_install`, `bindir` and
-the `gem_home`/`gem_path`/`gem_bin` overrides are not baseline options at all but
-the Ansible-module surface the namespace was added to cover.
+- A missing gem installs directly at that exact version.
+- An installed gem without that exact version joins the upgrade batch.
+- A host that already has the newest version reports no change, even when older
+  versions are also installed.
+- An empty remote answer raises `OperationError` naming the gem; the operation
+  does not blindly reinstall or claim convergence.
 
---->
+Missing installs are yielded first, followed by outdated upgrades, each in
+request order. Both use `GemInstallCommand` with exact `name:version` tokens,
+not `gem update`. `GemUpdateCommand` remains exported for compatibility with
+callers that construct it directly, but `gem.packages` no longer emits it.
+`dry=True` gathers the facts and builds the plan without sending either batch.
+
+## Sources and installation controls
+
+`repository` selects a gem source with `--source <quoted>` on installation and
+remote lookup. `pre_release=True` renders `--pre` on installation and
+`--prerelease` on lookup. `gem_source` instead installs one local `.gem`
+artifact. It requires exactly one bare gem name and cannot be combined with a
+repository, a version pin, multiple names or `latest=True`.
+
+A local-source install is deliberately stateless and non-idempotent: the
+installed-package fact has no artifact/source provenance, so every present
+request yields an install and reports a change. No version is inferred from the
+artifact filename, and no remote lookup is performed. With `present=False`,
+`gem_source` is ignored and removal follows the normal installed-package gate.
+
+The remaining installation controls are:
+
+- `include_dependencies=False`: add `--ignore-dependencies`.
+- `force=True`: add `--force` to installation or removal.
+- `norc=True` (default): ignore `.gemrc` with `--norc` on mutations and remote
+  queries; set it to false to use the host configuration.
+- `include_doc=False` (default): add `--no-document`; true adds `--document`.
+- `env_shebang=True`: add `--env-shebang`.
+- `build_flags`: trusted raw native-build arguments appended after `--`, matching
+  the `pip.packages(extra_args=...)` convention. This value is not escaped or
+  tokenized by reemote.
+
+Repository, source, bindir and environment values are shell-quoted. Build flags
+are intentionally the caller's trusted raw-argument escape hatch.
+
+## Scope and Fedora's installation-directory override
+
+`user_install=True` targets the invoking user's gem directory with
+`--user-install`. Otherwise commands explicitly render `--no-user-install`, so
+gem's writable-home heuristic cannot silently redirect the mutation. The same
+scope keys the `GemPackages` read and every command: system, user, or a tree
+relocated with `gem_home`/`gem_path`. `gem_bin` names an alternate executable.
+`bindir` renders `--bindir <dir>`.
+
+`override_platform_install_dir=True` covers Fedora's platform-specific gem
+directory behavior. It requires `user_install=True` and cannot be combined with
+`gem_home` or `gem_path`. The operation resolves `GemUserInstallDir`, passes that
+path as `--install-dir <dir>` instead of `--user-install`, and defaults the
+installation bindir to `<dir>/bin` (an explicit `bindir` wins). Removal uses the
+same explicit directory. The user-scope installed fact is unchanged.
+
+All scope/source validation is static and raises `ValueError` before any fact is
+read or command yielded:
+
+- `gem_source` with `repository`, a pin, multiple names, no names or `latest=True`.
+- `override_platform_install_dir` with `user_install=False`, `gem_home` or
+  `gem_path`.
+- The existing mutually exclusive `user_install` and `gem_home`/`gem_path`.
+
+Installing into the system store writes root-owned state, so those requests
+should be flagged `sudo=True`. User-directory requests normally need no
+escalation. Removal remains non-interactive: bare names carry `-a` for all
+versions, pinned removals carry `--version`, and both carry `-x` and `-I`.
+
+-->

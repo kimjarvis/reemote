@@ -38,6 +38,7 @@ fresh-cache no-ops, and a dry run).
 import os
 import shlex
 import subprocess
+from types import SimpleNamespace
 
 import pytest
 
@@ -51,14 +52,16 @@ from reemote.drivers import (
     run_prepare,
     send_command,
 )
-from reemote.hosts import Host
+from reemote.hosts import CommandError, Host
 from reemote.modules import gem
 from reemote.modules.gem.gem import (
     GemInstallCommand,
     GemPackageInfo,
     GemPackages,
+    GemRemoteVersions,
     GemRemoveCommand,
     GemUpdateCommand,
+    GemUserInstallDir,
     _gem_env,
     _gem_package_spec,
     _gem_split_spec,
@@ -75,14 +78,17 @@ class CannedShellHost(Host):
     """Returns fixed stdout from ``run_shell``, recording the shell it was
     given so the command parity checks can assert on it."""
 
-    def __init__(self, stdout: str):
+    def __init__(self, stdout: str, exit_status: int = 0):
         super().__init__(name="canned")
         self._stdout = stdout
+        self.exit_status = exit_status
         self.last_shell: str | None = None
 
-    async def run_shell(self, shell: str) -> str:
+    async def _run_shell(self, shell: str) -> SimpleNamespace:
         self.last_shell = shell
-        return self._stdout
+        return SimpleNamespace(
+            exit_status=self.exit_status, stdout=self._stdout, stderr=""
+        )
 
 
 def _entry(name: str, version: str) -> GemPackageInfo:
@@ -159,8 +165,9 @@ def test_gem_packages_command_pins_the_user_store():
     assert GemPackages.command(user_install=True) == (
         'GEM_USER_DIR="$(gem env user_gemhome 2>/dev/null)"; '
         '[ -z "$GEM_USER_DIR" ] && '
-        "GEM_USER_DIR=\"$(gem env | sed -n "
+        'GEM_USER_DIR="$(gem env | sed -n '
         "'s/^[^:]*USER INSTALLATION DIRECTORY:[[:space:]]*//p')\"; "
+        "printf '%s\\n' \"$GEM_USER_DIR\"; "
         'GEM_HOME="$GEM_USER_DIR" GEM_PATH="$GEM_USER_DIR" gem list --local'
     )
 
@@ -316,7 +323,9 @@ def test_gem_packages_empty_verb_pin_reads_the_system_store(tmp_path):
         'GEM_HOME="$(gem env user_gemhome 2>/dev/null)" '
         'GEM_PATH="$(gem env user_gemhome 2>/dev/null)" gem list --local'
     )
-    seen, _stdout = _user_listing_through_shim(tmp_path, verb_known=False, command=stale)
+    seen, _stdout = _user_listing_through_shim(
+        tmp_path, verb_known=False, command=stale
+    )
     assert seen == ""
 
 
@@ -430,9 +439,7 @@ async def test_gem_packages_seam_addresses_one_scope():
 async def test_gem_packages_seam_returns_copies():
     """Mutating a returned entry never touches the simulated state, so the
     seam hands back freshly built dicts."""
-    host = SimulatedHost(
-        name="h", gem_packages={"system": {"a": ["1"], "b": ["2"]}}
-    )
+    host = SimulatedHost(name="h", gem_packages={"system": {"a": ["1"], "b": ["2"]}})
     entries = await GemPackages.process(host)
     entries[0]["version"] = "tampered"
     assert await GemPackages.process(host) == [_entry("a", "1"), _entry("b", "2")]
@@ -465,13 +472,13 @@ def test_gem_install_command_renders_the_system_scope():
     always the one the fact read -- never gem's own writable-GEM_HOME
     heuristic."""
     assert GemInstallCommand(packages=("rails:7.1.0", "rspec")).shell() == (
-        "gem install --no-user-install rails:7.1.0 rspec"
+        "gem install --norc --no-user-install --no-document rails:7.1.0 rspec"
     )
 
 
 def test_gem_install_command_renders_the_user_scope():
     assert GemInstallCommand(packages=("paint",), user_install=True).shell() == (
-        "gem install --user-install paint"
+        "gem install --norc --user-install --no-document paint"
     )
 
 
@@ -482,8 +489,8 @@ def test_gem_install_command_threads_bindir_and_env():
         packages=("rspec",), bindir="/usr/local/bin", gem_home="/opt/gems"
     )
     assert cmd.shell() == (
-        "GEM_HOME=/opt/gems gem install --no-user-install "
-        "--bindir /usr/local/bin rspec"
+        "GEM_HOME=/opt/gems gem install --norc --no-user-install "
+        "--bindir /usr/local/bin --no-document rspec"
     )
 
 
@@ -492,14 +499,14 @@ def test_gem_install_command_quotes_a_hostile_token():
     remote shell unescaped."""
     hostile = "rails;touch /tmp/pwned"
     assert GemInstallCommand(packages=(hostile,)).shell() == (
-        f"gem install --no-user-install {shlex.quote(hostile)}"
+        f"gem install --norc --no-user-install --no-document {shlex.quote(hostile)}"
     )
 
 
 def test_gem_update_command_renders_the_update_verb():
     """pyinfra's ``upgrade_command``: ``gem update``, bare names only."""
     assert GemUpdateCommand(packages=("rails",)).shell() == (
-        "gem update --no-user-install rails"
+        "gem update --norc --no-user-install --no-document rails"
     )
 
 
@@ -509,21 +516,26 @@ def test_gem_remove_command_renders_non_interactive_flags():
     removal carries ``-a`` (all versions), a pinned one ``--version``, and both
     carry ``-x`` (drop executables) and ``-I`` (ignore dependents)."""
     assert GemRemoveCommand(names=("bower",)).shell() == (
-        "gem uninstall --no-user-install -a -x -I bower"
+        "gem uninstall --norc --no-user-install -a -x -I bower"
     )
     assert GemRemoveCommand(names=("rails",), version="7.1.0").shell() == (
-        "gem uninstall --no-user-install --version 7.1.0 -x -I rails"
+        "gem uninstall --norc --no-user-install --version 7.1.0 -x -I rails"
     )
     assert GemRemoveCommand(names=("paint",), user_install=True).shell() == (
-        "gem uninstall --user-install -a -x -I paint"
+        "gem uninstall --norc --user-install -a -x -I paint"
     )
 
 
 def test_gem_commands_omit_empty_lists():
     """A command with no tokens stays bare, so no trailing space reaches the
     log."""
-    assert GemInstallCommand(packages=()).shell() == "gem install --no-user-install"
-    assert GemUpdateCommand(packages=()).shell() == "gem update --no-user-install"
+    assert (
+        GemInstallCommand(packages=()).shell()
+        == "gem install --norc --no-user-install --no-document"
+    )
+    assert GemUpdateCommand(packages=()).shell() == (
+        "gem update --norc --no-user-install --no-document"
+    )
 
 
 def test_gem_commands_are_elevated_by_sudo():
@@ -531,13 +543,14 @@ def test_gem_commands_are_elevated_by_sudo():
     ``sudo=True`` prefixes the rendered shell (the run-as user comes from the
     inventory ``privilege``, never the operation)."""
     cmd = GemInstallCommand(packages=("rails",))
-    assert command_shell(cmd) == "gem install --no-user-install rails"
+    assert (
+        command_shell(cmd) == "gem install --norc --no-user-install --no-document rails"
+    )
     assert command_shell(cmd, sudo=True) == (
-        "sudo gem install --no-user-install rails"
+        "sudo gem install --norc --no-user-install --no-document rails"
     )
     remove = GemRemoveCommand(names=("rails",))
     assert command_shell(remove, su=True) == f"su -c {shlex.quote(remove.shell())}"
-
 
 
 # --- Operation: idempotence ---------------------------------------------------
@@ -583,9 +596,7 @@ async def test_gem_packages_installs_only_the_missing_pin():
     ``rails=7.1.0`` pin is a delta and is fed to gem as ``rails:7.1.0``."""
     host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.0.0"]}})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in gem.packages(ctx, packages=("rails=7.1.0", "rspec"))
-    ]
+    commands = [c async for c in gem.packages(ctx, packages=("rails=7.1.0", "rspec"))]
     assert ctx.reason == "2 package(s) to install"
     assert commands == [GemInstallCommand(packages=("rails:7.1.0", "rspec"))]
 
@@ -638,7 +649,10 @@ async def test_gem_packages_glob_pin_installs_when_no_version_matches():
     assert ctx.changed
     assert ctx.reason == "1 package(s) to install"
     assert commands == [GemInstallCommand(packages=("rails:7.1.*",))]
-    assert commands[0].shell() == "gem install --no-user-install 'rails:7.1.*'"
+    assert (
+        commands[0].shell()
+        == "gem install --norc --no-user-install --no-document 'rails:7.1.*'"
+    )
 
     absent = SimulatedHost(name="h")
     ctx2 = OpContext(host=absent, facts=FactCache(absent, phase="prepare"))
@@ -686,10 +700,7 @@ async def test_gem_packages_removal_matches_a_glob_pin():
     host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.1.0"]}})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [
-        c
-        async for c in gem.packages(
-            ctx, packages=("rails=7.1.*",), present=False
-        )
+        c async for c in gem.packages(ctx, packages=("rails=7.1.*",), present=False)
     ]
     assert ctx.changed
     assert ctx.reason == "1 package(s) to remove"
@@ -698,10 +709,7 @@ async def test_gem_packages_removal_matches_a_glob_pin():
     other = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.0.0"]}})
     ctx2 = OpContext(host=other, facts=FactCache(other, phase="prepare"))
     commands2 = [
-        c
-        async for c in gem.packages(
-            ctx2, packages=("rails=7.1.*",), present=False
-        )
+        c async for c in gem.packages(ctx2, packages=("rails=7.1.*",), present=False)
     ]
     assert not ctx2.changed
     assert ctx2.reason == "no packages to remove"
@@ -715,10 +723,7 @@ async def test_gem_packages_latest_skips_a_glob_pinned_name():
     host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.1.0"]}})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [
-        c
-        async for c in gem.packages(
-            ctx, packages=("rails=7.1.*",), latest=True
-        )
+        c async for c in gem.packages(ctx, packages=("rails=7.1.*",), latest=True)
     ]
     assert not ctx.changed
     assert ctx.reason == "all packages present"
@@ -745,9 +750,7 @@ async def test_gem_remove_seam_glob_pin_drops_a_matching_version():
         gem_packages={"system": {"rails": ["7.0.0", "7.1.0", "7.1.1"]}},
     )
     await send_command(host, GemRemoveCommand(names=("rails",), version="7.2.*"))
-    assert host.gem_packages == {
-        "system": {"rails": ["7.0.0", "7.1.0", "7.1.1"]}
-    }
+    assert host.gem_packages == {"system": {"rails": ["7.0.0", "7.1.0", "7.1.1"]}}
     await send_command(host, GemRemoveCommand(names=("rails",), version="7.1.*"))
     assert host.gem_packages == {"system": {"rails": ["7.0.0"]}}
 
@@ -765,16 +768,12 @@ async def test_gem_packages_glob_pin_end_to_end_converges():
             sudo=True,
         )
 
-    satisfied = SimulatedHost(
-        name="h", gem_packages={"system": {"rails": ["7.1.0"]}}
-    )
+    satisfied = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.1.0"]}})
     _runtimes, plans = await run_prepare([satisfied], glob_deploy)
     assert not plans["h"][0].changed
     assert plans["h"][0].reason == "all packages present"
 
-    other = SimulatedHost(
-        name="h", gem_packages={"system": {"rails": ["7.0.0"]}}
-    )
+    other = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.0.0"]}})
     runtimes2, plans2 = await run_prepare([other], glob_deploy)
     assert plans2["h"][0].changed
     report = await run_apply(runtimes2, plans=plans2)
@@ -791,19 +790,21 @@ async def test_gem_packages_glob_pin_end_to_end_converges():
 
 
 async def test_gem_packages_latest_upgrades_installed_unpinned_packages():
-    """``latest`` updates present, unpinned gems with ``gem update`` --
-    pyinfra's ``upgrade_command`` -- and missing ones still install, the
-    install command first."""
-    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.0.0"]}})
+    """``latest`` installs the newest exact remote version: missing gems are
+    installed first, then outdated installed gems, with no ``gem update``."""
+    host = SimulatedHost(
+        name="h",
+        gem_packages={"system": {"rails": ["7.0.0"]}},
+        gem_remote_versions={"rails": ["7.1.0"], "rspec": ["3.13.0"]},
+    )
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [
         c async for c in gem.packages(ctx, packages=("rails", "rspec"), latest=True)
     ]
     assert commands == [
-        GemInstallCommand(packages=("rspec",)),
-        GemUpdateCommand(packages=("rails",)),
+        GemInstallCommand(packages=("rspec:3.13.0",)),
+        GemInstallCommand(packages=("rails:7.1.0",)),
     ]
-    assert commands[1].shell() == "gem update --no-user-install rails"
     assert ctx.reason == "1 package(s) to install; 1 package(s) to upgrade"
 
 
@@ -828,13 +829,13 @@ async def test_gem_packages_removes_an_installed_bare_name():
         name="h", gem_packages={"system": {"rails": ["7.0.0", "7.1.0"]}}
     )
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in gem.packages(ctx, packages=("rails",), present=False)
-    ]
+    commands = [c async for c in gem.packages(ctx, packages=("rails",), present=False)]
     assert ctx.changed
     assert ctx.reason == "1 package(s) to remove"
     assert commands == [GemRemoveCommand(names=("rails",))]
-    assert commands[0].shell() == "gem uninstall --no-user-install -a -x -I rails"
+    assert (
+        commands[0].shell() == "gem uninstall --norc --no-user-install -a -x -I rails"
+    )
 
 
 async def test_gem_packages_removes_a_matched_pin_as_its_own_command():
@@ -867,9 +868,7 @@ async def test_gem_packages_removal_skips_a_mismatched_pin():
 async def test_gem_packages_removal_of_an_absent_package_is_a_noop():
     host = SimulatedHost(name="h")
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in gem.packages(ctx, packages=("rails",), present=False)
-    ]
+    commands = [c async for c in gem.packages(ctx, packages=("rails",), present=False)]
     assert not ctx.changed
     assert ctx.reason == "no packages to remove"
     assert commands == []
@@ -897,10 +896,7 @@ async def test_gem_packages_removal_batches_bare_names():
     )
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [
-        c
-        async for c in gem.packages(
-            ctx, packages=("rails", "rspec"), present=False
-        )
+        c async for c in gem.packages(ctx, packages=("rails", "rspec"), present=False)
     ]
     assert commands == [GemRemoveCommand(names=("rails", "rspec"))]
     assert ctx.reason == "2 package(s) to remove"
@@ -934,19 +930,17 @@ async def test_gem_packages_user_install_and_overrides_are_exclusive():
 async def test_gem_packages_user_scope_reads_and_writes_one_tree():
     """``user_install`` keys the fact read *and* every command with the user
     scope, so the user tree -- not the system one -- converges."""
-    host = SimulatedHost(
-        name="h", gem_packages={"user-install": {"paint": ["2.3.0"]}}
-    )
+    host = SimulatedHost(name="h", gem_packages={"user-install": {"paint": ["2.3.0"]}})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [
         c
-        async for c in gem.packages(
-            ctx, packages=("paint", "rspec"), user_install=True
-        )
+        async for c in gem.packages(ctx, packages=("paint", "rspec"), user_install=True)
     ]
     assert ctx.changed
     assert commands == [GemInstallCommand(packages=("rspec",), user_install=True)]
-    assert commands[0].shell() == "gem install --user-install rspec"
+    assert (
+        commands[0].shell() == "gem install --norc --user-install --no-document rspec"
+    )
 
 
 async def test_gem_packages_gem_home_keys_the_relocated_store():
@@ -963,8 +957,311 @@ async def test_gem_packages_gem_home_keys_the_relocated_store():
     ]
     assert ctx.reason == "1 package(s) to install"
     assert commands[0].shell() == (
-        "GEM_HOME=/opt/gems gem install --no-user-install rails"
+        "GEM_HOME=/opt/gems gem install --norc --no-user-install --no-document rails"
     )
+
+
+# --- Remote versions and user directory facts ---------------------------------
+
+
+def test_gem_remote_versions_command_is_exact_and_checked_shape():
+    assert GemRemoteVersions.command("rails") == (
+        "gem list --remote --all --exact rails --norc"
+    )
+    assert GemRemoteVersions.command(
+        "rails",
+        repository="https://gems.example.com",
+        pre_release=True,
+        norc=False,
+        gem_home="/opt/gems",
+        gem_bin="/opt/bin/gem",
+    ) == (
+        "GEM_HOME=/opt/gems /opt/bin/gem list --remote --all --exact rails "
+        "--source https://gems.example.com --prerelease"
+    )
+
+
+def test_gem_remote_versions_preserves_newest_first_and_deduplicates():
+    output = [
+        "rails (8.0.0, 7.1.0 x86_64-linux, 7.1.0, 6.1.0)",
+        "rails-extra (99.0.0)",
+        "*** REMOTE GEMS ***",
+    ]
+    assert GemRemoteVersions.parse(output, "rails") == [
+        _entry("rails", "8.0.0"),
+        _entry("rails", "7.1.0"),
+        _entry("rails", "6.1.0"),
+    ]
+    assert GemRemoteVersions.parse([], "rails") == []
+
+
+async def test_gem_remote_versions_reads_seam_and_gathers_per_host():
+    host = SimulatedHost(
+        name="h", gem_remote_versions={"rails": ["8.0.0", "7.1.0", "8.0.0"]}
+    )
+    assert await GemRemoteVersions.process(host, "rails") == [
+        _entry("rails", "8.0.0"),
+        _entry("rails", "7.1.0"),
+    ]
+    answers = await gather_fact(
+        [host, SimulatedHost(name="empty")], GemRemoteVersions, "rails"
+    )
+    assert answers == {
+        "h": [_entry("rails", "8.0.0"), _entry("rails", "7.1.0")],
+        "empty": [],
+    }
+
+
+async def test_gem_remote_versions_command_failure_is_not_absence():
+    host = CannedShellHost("", exit_status=1)
+    with pytest.raises(CommandError):
+        await GemRemoteVersions.process(host, "rails")
+    assert "--remote" in host.last_shell
+
+
+def test_gem_user_install_dir_command_and_parse():
+    assert GemUserInstallDir.command() == (
+        'GEM_USER_DIR="$(gem env user_gemhome 2>/dev/null)"; '
+        '[ -z "$GEM_USER_DIR" ] && '
+        'GEM_USER_DIR="$(gem env | sed -n '
+        "'s/^[^:]*USER INSTALLATION DIRECTORY:[[:space:]]*//p')\"; "
+        "printf '%s\\n' \"$GEM_USER_DIR\""
+    )
+    assert (
+        GemUserInstallDir.parse(["", " /home/gem gems/ruby "]) == "/home/gem gems/ruby"
+    )
+    assert GemUserInstallDir.parse([]) is None
+
+
+async def test_gem_user_install_dir_seam_is_non_none():
+    host = SimulatedHost(name="h")
+    assert await GemUserInstallDir.process(host) == host.gem_user_install_dir
+
+
+# --- Latest remote-version matrix ---------------------------------------------
+
+
+async def test_gem_latest_already_newest_with_older_version_is_noop():
+    host = SimulatedHost(
+        name="h",
+        gem_packages={"system": {"rails": ["7.0.0", "8.0.0"]}},
+        gem_remote_versions={"rails": ["8.0.0", "7.1.0"]},
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in gem.packages(ctx, packages=("rails",), latest=True)]
+    assert not ctx.changed
+    assert commands == []
+    assert ctx.reason == "all packages present"
+
+
+async def test_gem_latest_empty_remote_answer_raises():
+    from reemote.core import OperationError
+
+    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["8.0.0"]}})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    with pytest.raises(OperationError, match="no remote version.*rails"):
+        _ = [c async for c in gem.packages(ctx, packages=("rails",), latest=True)]
+
+
+async def test_gem_latest_end_to_end_converges_and_dry_sends_nothing():
+    host = SimulatedHost(
+        name="h",
+        gem_packages={"system": {"rails": ["7.0.0"]}},
+        gem_remote_versions={"rails": ["8.0.0"]},
+    )
+
+    def deploy(host):
+        yield op(gem.packages, name="Latest rails", packages=("rails",), latest=True)
+
+    runtimes, plans = await run_prepare([host], deploy)
+    assert plans["h"][0].changed
+    # Prepare alone sends nothing.
+    assert host.gem_packages["system"]["rails"] == ["7.0.0"]
+    runtimes, plans = await run_prepare([host], deploy)
+    await run_apply(runtimes, plans=plans)
+    assert host.gem_packages["system"]["rails"] == ["7.0.0", "8.0.0"]
+    _runtimes, plans = await run_prepare([host], deploy)
+    assert not plans["h"][0].changed
+
+
+# --- New installation controls -------------------------------------------------
+
+
+def test_gem_install_command_renders_all_controls_and_quotes_values():
+    cmd = GemInstallCommand(
+        packages=("nokogiri",),
+        repository="https://gems.example.com/a b",
+        build_flags="--use-system-libraries",
+        include_dependencies=False,
+        force=True,
+        norc=False,
+        pre_release=True,
+        include_doc=True,
+        env_shebang=True,
+    )
+    assert cmd.shell() == (
+        "gem install --source 'https://gems.example.com/a b' --no-user-install "
+        "--ignore-dependencies --pre --document --env-shebang --force "
+        "nokogiri -- --use-system-libraries"
+    )
+
+
+def test_gem_install_local_source_uses_artifact_not_package_tokens():
+    cmd = GemInstallCommand(packages=("ignored",), gem_source="/tmp/a gem;evil.gem")
+    assert cmd.shell().endswith(f"{shlex.quote('/tmp/a gem;evil.gem')}")
+    assert "ignored" not in cmd.shell()
+
+
+def test_gem_remove_command_renders_force_norc_and_install_dir():
+    cmd = GemRemoveCommand(
+        names=("rails",), force=True, norc=False, install_dir="/opt/user gems"
+    )
+    assert cmd.shell() == (
+        "gem uninstall --no-user-install --install-dir '/opt/user gems' "
+        "--force -a -x -I rails"
+    )
+
+
+async def test_gem_packages_local_source_is_deliberately_stateless():
+    host = SimulatedHost(name="h")
+    for _ in range(2):
+        ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+        commands = [
+            c
+            async for c in gem.packages(
+                ctx, packages=("rails",), gem_source="/tmp/rails.gem"
+            )
+        ]
+        assert ctx.changed
+        assert commands == [
+            GemInstallCommand(packages=("rails",), gem_source="/tmp/rails.gem")
+        ]
+
+
+async def test_gem_packages_local_source_is_ignored_for_absent():
+    host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["8.0.0"]}})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in gem.packages(
+            ctx, packages=("rails",), gem_source="/tmp/rails.gem", present=False
+        )
+    ]
+    assert commands == [GemRemoveCommand(names=("rails",))]
+
+
+async def test_gem_local_source_simulation_keeps_requested_identity():
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        command
+        async for command in gem.packages(
+            ctx, packages=("rails",), gem_source="/tmp/rails.gem"
+        )
+    ]
+    await send_command(host, commands[0])
+    assert host.gem_packages == {"system": {"rails": [""]}}
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"repository": "https://gems.example.com"},
+        {"packages": None},
+        {"latest": True},
+        {"packages": ("rails=8.0.0",)},
+        {"packages": ("rails", "rspec")},
+    ],
+)
+async def test_gem_packages_rejects_invalid_local_source_combinations(kwargs):
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    options = {"packages": ("rails",), "gem_source": "/tmp/rails.gem", **kwargs}
+    with pytest.raises(ValueError):
+        _ = [c async for c in gem.packages(ctx, **options)]
+
+
+@pytest.mark.parametrize(
+    "kwargs",
+    [
+        {"user_install": False},
+        {"gem_home": "/opt/gems"},
+        {"gem_path": "/opt/gems"},
+    ],
+)
+async def test_gem_packages_rejects_invalid_platform_override(kwargs):
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    options = {
+        "packages": ("rails",),
+        "user_install": True,
+        "override_platform_install_dir": True,
+        **kwargs,
+    }
+    with pytest.raises(ValueError):
+        _ = [c async for c in gem.packages(ctx, **options)]
+
+
+async def test_gem_packages_platform_override_install_and_remove():
+    host = SimulatedHost(name="h", gem_user_install_dir="/custom/gems")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in gem.packages(
+            ctx,
+            packages=("rails",),
+            user_install=True,
+            override_platform_install_dir=True,
+        )
+    ]
+    assert commands[0].install_dir == "/custom/gems"
+    assert commands[0].bindir == "/custom/gems/bin"
+    assert "no-user-install --install-dir /custom/gems" in commands[0].shell()
+    await send_command(host, commands[0])
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in gem.packages(
+            ctx,
+            packages=("rails",),
+            user_install=True,
+            override_platform_install_dir=True,
+            present=False,
+        )
+    ]
+    assert commands[0].install_dir == "/custom/gems"
+
+
+async def test_gem_latest_forwards_repository_and_prerelease_to_remote_fact():
+    class RecordingHost(SimulatedHost):
+        async def run_shell(self, shell, **kwargs):
+            self.last_shell = shell
+            return "rails (8.0.0.pre, 7.1.0)"
+
+    host = RecordingHost(name="h", gem_remote_versions=None)
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in gem.packages(
+            ctx,
+            packages=("rails",),
+            latest=True,
+            repository="https://gems.example.com",
+            pre_release=True,
+        )
+    ]
+    assert "gem list --remote" in host.last_shell
+    assert "--source https://gems.example.com --prerelease" in host.last_shell
+    assert commands[0].packages == ("rails:8.0.0.pre",)
+    assert "gem list --remote" in host.last_shell
+
+
+async def test_gem_simulation_bare_install_resolves_remote_newest():
+    host = SimulatedHost(name="h", gem_remote_versions={"rails": ["8.0.0"]})
+    await send_command(host, GemInstallCommand(packages=("rails",)))
+    assert host.gem_packages["system"]["rails"] == ["8.0.0"]
+    await send_command(host, GemUpdateCommand(packages=("rails",)))
+    assert host.gem_packages["system"]["rails"] == ["8.0.0"]
 
 
 # --- Operation: kwargs absorption ---------------------------------------------
@@ -999,13 +1296,14 @@ async def test_gem_install_seam_records_the_addressed_scope():
         "system": {"rails": ["7.0.0", "7.1.0"], "rspec": [""], "paint": [""]}
     }
     # A user-scope install never lands in the system store.
-    await send_command(host, GemInstallCommand(packages=("nokogiri",), user_install=True))
+    await send_command(
+        host, GemInstallCommand(packages=("nokogiri",), user_install=True)
+    )
     assert host.gem_packages["user-install"] == {"nokogiri": [""]}
 
 
-async def test_gem_update_seam_leaves_versions():
-    """The ``latest`` path has no registry to resolve newer versions against,
-    so the simulated update leaves state untouched."""
+async def test_gem_update_seam_leaves_versions_without_a_catalog():
+    """Legacy direct descriptor use stays unchanged when no catalog is seeded."""
     host = SimulatedHost(name="h", gem_packages={"system": {"rails": ["7.0.0"]}})
     await send_command(host, GemUpdateCommand(packages=("rails",)))
     assert host.gem_packages == {"system": {"rails": ["7.0.0"]}}
@@ -1033,7 +1331,11 @@ async def test_gem_remove_seam_drops_the_name_or_version():
 # One inventory entry, so ``run`` materializes one simulated host through the
 # injected factory and hands it back for the state assertions.
 INVENTORY = [
-    {"host": "h", "family": "Ubuntu", "connection": {"address": "127.0.0.1", "username": "u"}}
+    {
+        "host": "h",
+        "family": "Ubuntu",
+        "connection": {"address": "127.0.0.1", "username": "u"},
+    }
 ]
 
 
@@ -1065,7 +1367,10 @@ async def test_gem_packages_end_to_end_install_then_noop():
 
     _plans, report, _hosts = await run(INVENTORY, install_deploy, host_factory=factory)
     log = format_log(report)
-    assert "$ sudo gem install --no-user-install rails:7.1.0 rspec" in log
+    assert (
+        "$ sudo gem install --norc --no-user-install --no-document rails:7.1.0 rspec"
+        in log
+    )
     assert host.gem_packages == {"system": {"rails": ["7.1.0"], "rspec": [""]}}
 
     plans2, report2, _hosts = await run(INVENTORY, install_deploy, host_factory=factory)
@@ -1083,9 +1388,7 @@ async def test_gem_packages_end_to_end_removal_cycle():
 
     def cycle_deploy(host):
         yield op(gem.packages, name="Install rails", packages=("rails",))
-        yield op(
-            gem.packages, name="Remove rails", packages=("rails",), present=False
-        )
+        yield op(gem.packages, name="Remove rails", packages=("rails",), present=False)
 
     host = SimulatedHost(name="h")
     runtimes, plans = await run_prepare([host], cycle_deploy)
@@ -1096,8 +1399,8 @@ async def test_gem_packages_end_to_end_removal_cycle():
     assert plans["h"][1].reason == "no packages to remove"
     report = await run_apply(runtimes, plans=plans)
     log = format_log(report)
-    assert "$ gem install --no-user-install rails" in log
-    assert "$ gem uninstall --no-user-install -a -x -I rails" in log
+    assert "$ gem install --norc --no-user-install --no-document rails" in log
+    assert "$ gem uninstall --norc --no-user-install -a -x -I rails" in log
     assert host.gem_packages == {"system": {}}
 
 
@@ -1129,6 +1432,8 @@ def test_gem_module_exports():
     """The package re-exports the fact, its entry type, the operation and the
     descriptors, so both ``gem.packages`` and ``gem.GemPackages`` resolve."""
     assert gem.GemPackages is GemPackages
+    assert gem.GemRemoteVersions is GemRemoteVersions
+    assert gem.GemUserInstallDir is GemUserInstallDir
     assert gem.GemPackageInfo is GemPackageInfo
     assert gem.packages is not None
     assert gem.GemInstallCommand is GemInstallCommand

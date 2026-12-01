@@ -6,13 +6,16 @@
 # Fact side: ``FlatpakPackage`` reports one installed flatpak package's
 # identity (application id, ref and version) parsed from the indented label
 # rows of ``flatpak info <package>``, and ``FlatpakPackages`` lists the bare
-# ``flatpak list --columns=application`` IDs of every installed flatpak. Like
+# ``flatpak list --app --columns=application`` IDs of installed applications.
+# Each fact selects the system or user installation explicitly; ``FlatpakUpdates``
+# lists application IDs with a pending update in that same installation. Like
 # every fact they are phase-unaware: their ``process`` coroutine just gathers
 # the raw value.
 #
-# Operation side: ``flatpak.packages`` installs or removes flatpak
+# Operation side: ``flatpak.packages`` installs, updates or removes flatpak
 # applications, optionally from a named remote, through its
-# ``FlatpakInstallCommand``/``FlatpakRemoveCommand`` descriptors.
+# ``FlatpakInstallCommand``/``FlatpakUpdateCommand``/``FlatpakRemoveCommand``
+# descriptors. ``flatpak.latest`` is the dedicated install-and-update spelling.
 # Operations are async generators that receive an ``OpContext``, await facts,
 # set ``ctx.changed``/``ctx.reason``, and yield command descriptors; they never
 # touch the host directly.
@@ -22,11 +25,32 @@ import re
 import shlex
 from collections.abc import AsyncGenerator, Iterable
 from dataclasses import dataclass
-from typing import Any, ClassVar, TypedDict
+from functools import wraps
+from typing import Any, ClassVar, Literal, TypedDict
 
 from ...commands import Command
 from ...core import OpContext
 from ...hosts import Host
+
+
+def _method_flag(method: str) -> str:
+    """Return Flatpak's scope flag, rejecting unsupported scopes."""
+    if method not in ("system", "user"):
+        raise ValueError("flatpak method must be 'system' or 'user'")
+    return f"--{method}"
+
+
+def _parse_application_ids(output: Iterable[str]) -> list[str]:
+    """Parse a one-column Flatpak application listing into unique IDs."""
+    apps: list[str] = []
+    for raw in output:
+        line = raw.strip()
+        if not line or line in {"Application", "Application ID"}:
+            continue
+        if line not in apps:
+            apps.append(line)
+    return apps
+
 
 # --- Facts -------------------------------------------------------------------
 
@@ -59,12 +83,16 @@ class FlatpakPackageInfo(TypedDict):
 
 
 class FlatpakPackage:
-    """Detailed information about one installed flatpak package, as a ``FlatpakPackageInfo``.
+    """Detailed information about one installed Flatpak application.
+
+    ``method="system"`` (the default) queries the system installation;
+    ``method="user"`` queries the invoking login user's installation.
 
     **Commands:**
 
     ```bash
-    flatpak info <package> 2>/dev/null || true
+    flatpak info --system <package> 2>/dev/null || true
+    flatpak info --user <package> 2>/dev/null || true
     ```
 
     **Returns:**
@@ -120,17 +148,20 @@ class FlatpakPackage:
     }
 
     @classmethod
-    def command(cls, package: str) -> str:
-        """Shell reporting ``package``'s identity over SSH.
+    def command(
+        cls, package: str, method: Literal["system", "user"] = "system"
+    ) -> str:
+        """Shell reporting ``package``'s identity in the selected installation.
 
         ``flatpak info <package>`` prints the package's labelled rows. The
         ``package`` argument is ``shlex``-quoted, and the ``2>/dev/null ||
         true`` tail swallows the non-zero exit an absent package (or a host
         without ``flatpak``) produces, so nothing reaches stdout and ``process``
-        reports ``None`` -- the ``DebPackage`` tolerance rather than a
-        command-existence gate and empty-dict answer.
+        reports ``None``. ``method`` renders ``--system`` or ``--user`` so the
+        read addresses the same installation as the operation.
         """
-        return f"flatpak info {shlex.quote(package)} 2>/dev/null || true"
+        scope = _method_flag(method)
+        return f"flatpak info {scope} {shlex.quote(package)} 2>/dev/null || true"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> FlatpakPackageInfo | None:
@@ -155,8 +186,19 @@ class FlatpakPackage:
         return data
 
     @classmethod
-    async def process(cls, host: Host, package: str) -> FlatpakPackageInfo | None:
-        flatpak_package_info = getattr(host, "flatpak_package_info", None)
+    async def process(
+        cls,
+        host: Host,
+        package: str,
+        method: Literal["system", "user"] = "system",
+    ) -> FlatpakPackageInfo | None:
+        _method_flag(method)
+        seam = (
+            "flatpak_package_info"
+            if method == "system"
+            else "flatpak_user_package_info"
+        )
+        flatpak_package_info = getattr(host, seam, None)
         if flatpak_package_info is not None:
             # SimulatedHost seam: the package-keyed store holds the parsed
             # answers; a name absent from it reads as None, like an absent
@@ -164,17 +206,21 @@ class FlatpakPackage:
             info = flatpak_package_info.get(package)
             return dict(info) if info is not None else None
         # Real transport: query the package's identity over asyncssh.
-        stdout = await host.run_shell(cls.command(package))
+        stdout = await host.run_shell(cls.command(package, method))
         return cls.parse(stdout.splitlines())
 
 
 class FlatpakPackages:
-    """The application IDs of the installed flatpak packages.
+    """The application IDs installed in the selected Flatpak installation.
+
+    ``method="system"`` (the default) excludes user installs and runtimes;
+    ``method="user"`` reads only the invoking login user's applications.
 
     **Commands:**
 
     ```bash
-    flatpak list --columns=application 2>/dev/null || true
+    flatpak list --system --app --columns=application 2>/dev/null || true
+    flatpak list --user --app --columns=application 2>/dev/null || true
     ```
 
     **Returns:**
@@ -193,7 +239,7 @@ class FlatpakPackages:
         Examples can be found in ``examples/modules/flatpak/flatpak_packages.py``.
     """
 
-    # ``flatpak list
+    # ``flatpak list --<method> --app
     # --columns=application`` prints a single-column table whose first line is
     # the ``Application ID`` header, so the header is discarded and every
     # remaining row is one application ID (the dotted reverse-domain name, e.g.
@@ -217,11 +263,19 @@ class FlatpakPackages:
     # ``Application ID`` header rather than only the first row, so a repeated
     # header-looking line never leaks into the result.
 
-    #: Shell listing the installed flatpak application IDs over SSH. The
+    #: Shell listing the installed system application IDs over SSH. The
     #: ``2>/dev/null || true`` tail swallows the non-zero exit a host without
-    #: ``flatpak`` produces, so an unavailable tool reads as ``[]`` (see the
-    #: class comment).
-    COMMAND = "flatpak list --columns=application 2>/dev/null || true"
+    #: ``flatpak`` produces, so an unavailable tool reads as ``[]``.
+    COMMAND = "flatpak list --system --app --columns=application 2>/dev/null || true"
+
+    @classmethod
+    def command(cls, method: Literal["system", "user"] = "system") -> str:
+        """Shell listing application IDs in the selected installation."""
+        scope = _method_flag(method)
+        return (
+            f"flatpak list {scope} --app --columns=application "
+            "2>/dev/null || true"
+        )
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[str]:
@@ -233,99 +287,46 @@ class FlatpakPackages:
         output -- nothing installed, or the guarded command on a host without
         ``flatpak`` -- reads as ``[]``. Pure and testable.
         """
-        apps: list[str] = []
-        for raw in output:
-            line = raw.strip()
-            if not line or line == "Application ID":
-                continue
-            if line not in apps:
-                apps.append(line)
-        return apps
+        return _parse_application_ids(output)
 
     @classmethod
-    async def process(cls, host: Host) -> list[str]:
-        flatpak_package_info = getattr(host, "flatpak_package_info", None)
+    async def process(
+        cls, host: Host, method: Literal["system", "user"] = "system"
+    ) -> list[str]:
+        _method_flag(method)
+        seam = (
+            "flatpak_package_info"
+            if method == "system"
+            else "flatpak_user_package_info"
+        )
+        flatpak_package_info = getattr(host, seam, None)
         if flatpak_package_info is not None:
-            # SimulatedHost seam: project the *same* package-keyed store
-            # FlatpakPackage reads, so the install/remove mutators keep both
-            # facts consistent by construction (the snap.SnapPackages
-            # precedent). Copy so callers never mutate simulated state.
+            # SimulatedHost seam: project the selected scope's package-keyed
+            # store so the two Flatpak facts never disagree.
             return list(flatpak_package_info)
         # Real transport: list the installed flatpaks over asyncssh.
-        stdout = await host.run_shell(cls.COMMAND)
+        stdout = await host.run_shell(cls.command(method))
         return cls.parse(stdout.splitlines())
 
 
-# --- Operations --------------------------------------------------------------
+class FlatpakUpdates:
+    """Application IDs with a pending update, as ``list[str]``.
 
+    ``method="system"`` (the default) and ``method="user"`` select the
+    installation whose configured remotes are checked.
 
-@dataclass(frozen=True)
-class FlatpakInstallCommand(Command):
-    """``flatpak install --noninteractive [remote] <packages>``: install flatpaks.
+    **Commands:**
 
-    The ``present=True`` direction of ``flatpak.packages``, rendered in
-    the exact token order flatpak expects -- ``--noninteractive`` right after
-    the verb, then the optional remote, then the application IDs. The remote is
-    the source flatpak resolves each ID against; when it is ``None`` the token
-    is omitted entirely and flatpak falls back to its configured remotes (the
-    same ``if remote: append`` branch made after stripping the value).
-    The remote and every application ID are shell-quoted, so a metacharacter can
-    never reach the remote shell unescaped -- a normal ID like
-    ``org.videolan.VLC`` quotes to itself and renders verbatim.
-    """
+    ```bash
+    flatpak remote-ls --system --app --updates --columns=application 2>/dev/null || true
+    flatpak remote-ls --user --app --updates --columns=application 2>/dev/null || true
+    ```
 
-    packages: tuple[str, ...]
-    remote: str | None = None
+    **Returns:**
 
-    def shell(self) -> str:
-        parts = ["flatpak install --noninteractive"]
-        if self.remote:
-            parts.append(shlex.quote(self.remote))
-        parts.extend(shlex.quote(package) for package in self.packages)
-        return " ".join(parts)
-
-
-@dataclass(frozen=True)
-class FlatpakRemoveCommand(Command):
-    """``flatpak uninstall --noninteractive <packages>``: remove flatpaks.
-
-    The ``present=False`` direction of ``flatpak.packages`` (the bare
-    ``flatpak uninstall --noninteractive`` command). flatpak takes no remote
-    when removing -- the application is already resolved -- so this descriptor
-    carries the IDs alone, shell-quoted.
-    """
-
-    packages: tuple[str, ...]
-
-    def shell(self) -> str:
-        names = " ".join(shlex.quote(package) for package in self.packages)
-        return f"flatpak uninstall --noninteractive {names}"
-
-
-async def packages(
-    ctx: OpContext,
-    packages: str | list[str] | tuple[str, ...] | None = None,
-    remote: str | None = None,
-    present: bool = True,
-    **kwargs: Any,
-) -> AsyncGenerator[Command]:
-    """Install or remove flatpak application packages.
-
-    Args:
-        ctx (OpContext): Execution context for the operation.
-        packages (str | list[str] | tuple[str, ...] | None, optional):
-            Application IDs to ensure. Prefer tuples when building requests via
-            ``op()``, since ``OperationRequest`` kwargs must stay hashable.
-            Defaults to None.
-        remote (str | None, optional): The remote to install the applications
-            from (e.g. ``"flathub"``); omitted means flatpak's default. Ignored
-            when removing. Defaults to None.
-        present (bool, optional): Whether the applications should be installed.
-            Defaults to True.
-        **kwargs: Additional keyword arguments.
-
-    Yields:
-        Command: Generated flatpak package commands.
+    ```python
+    list[str]
+    ```
 
     **Raises:**
 
@@ -334,11 +335,158 @@ async def packages(
     ```
 
     Examples:
+        Use ``flatpak.packages(..., latest=True)`` or ``flatpak.latest(...)``
+        to update only the IDs returned by this fact.
+    """
+
+    # ``flatpak remote-ls --updates`` consults the configured remotes and
+    # prints only installed refs with a newer commit. ``--app`` keeps the
+    # answer application-only, matching ``FlatpakPackages``; the explicit
+    # scope prevents a user installation from satisfying a system request (or
+    # vice versa). A host without Flatpak or without configured remotes reads
+    # as ``[]`` through the same tolerant guard as the other Flatpak facts.
+
+    @classmethod
+    def command(cls, method: Literal["system", "user"] = "system") -> str:
+        """Shell listing application IDs with pending updates."""
+        scope = _method_flag(method)
+        return (
+            f"flatpak remote-ls {scope} --app --updates "
+            "--columns=application 2>/dev/null || true"
+        )
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> list[str]:
+        """Parse ``flatpak remote-ls --updates`` rows into unique IDs."""
+        return _parse_application_ids(output)
+
+    @classmethod
+    async def process(
+        cls, host: Host, method: Literal["system", "user"] = "system"
+    ) -> list[str]:
+        _method_flag(method)
+        updates = getattr(host, "flatpak_updates", None)
+        if updates is not None:
+            # SimulatedHost seam: one update set per installation scope.
+            return sorted(updates.get(method, set()))
+        stdout = await host.run_shell(cls.command(method))
+        return cls.parse(stdout.splitlines())
+
+
+# --- Operations --------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class FlatpakInstallCommand(Command):
+    """``flatpak install --<method> --noninteractive [remote] <packages>``.
+
+    The ``present=True`` direction of ``flatpak.packages``. ``method`` renders
+    ``--system`` or ``--user`` explicitly, so the command always mutates the
+    same installation the ``FlatpakPackages`` fact read. The optional remote is
+    the source Flatpak resolves each ID against; when it is ``None`` the token
+    is omitted and Flatpak falls back to its configured remotes. The remote and
+    every application ID are shell-quoted.
+    """
+
+    packages: tuple[str, ...]
+    remote: str | None = None
+    method: Literal["system", "user"] = "system"
+
+    def shell(self) -> str:
+        parts = ["flatpak", "install", _method_flag(self.method), "--noninteractive"]
+        if self.remote:
+            parts.append(shlex.quote(self.remote))
+        parts.extend(shlex.quote(package) for package in self.packages)
+        return " ".join(parts)
+
+
+@dataclass(frozen=True)
+class FlatpakRemoveCommand(Command):
+    """``flatpak uninstall --<method> --noninteractive <packages>``.
+
+    The ``present=False`` direction of ``flatpak.packages``. Flatpak takes no
+    remote when removing -- the application is already resolved -- so this
+    descriptor carries the IDs alone, shell-quoted.
+    """
+
+    packages: tuple[str, ...]
+    method: Literal["system", "user"] = "system"
+
+    def shell(self) -> str:
+        names = " ".join(shlex.quote(package) for package in self.packages)
+        return (
+            f"flatpak uninstall {_method_flag(self.method)} "
+            f"--noninteractive {names}"
+        )
+
+
+@dataclass(frozen=True)
+class FlatpakUpdateCommand(Command):
+    """``flatpak update --<method> --noninteractive <packages>``.
+
+    The ``latest=True`` direction of ``flatpak.packages`` and the command
+    yielded by ``flatpak.latest``. Only IDs reported by ``FlatpakUpdates`` reach
+    this descriptor, so a converged installation never reports a change.
+    """
+
+    packages: tuple[str, ...]
+    method: Literal["system", "user"] = "system"
+
+    def shell(self) -> str:
+        names = " ".join(shlex.quote(package) for package in self.packages)
+        return (
+            f"flatpak update {_method_flag(self.method)} "
+            f"--noninteractive {names}"
+        )
+
+
+async def _packages(
+    ctx: OpContext,
+    packages: str | list[str] | tuple[str, ...] | None = None,
+    remote: str | None = None,
+    present: bool = True,
+    latest: bool = False,
+    method: Literal["system", "user"] = "system",
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Install, update or remove Flatpak application packages.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        packages (str | list[str] | tuple[str, ...] | None, optional):
+            Application IDs to ensure. Prefer tuples when building requests via
+            ``op()``, since ``OperationRequest`` kwargs must stay hashable.
+            Defaults to None.
+        remote (str | None, optional): The remote to install the applications
+            from (e.g. ``"flathub"``); omitted means Flatpak's configured
+            remotes. Ignored when removing or updating. Defaults to None.
+        present (bool, optional): Whether the applications should be installed.
+            Defaults to True.
+        latest (bool, optional): Update installed applications that have a
+            pending update, while installing missing ones. The in-namespace
+            ``FlatpakUpdates`` fact gates the update set, so a converged host is
+            a no-op. Ignored when ``present=False``. Defaults to False.
+        method (Literal["system", "user"], optional): Installation to manage.
+            System installs write root-owned state and need escalation; user
+            installs belong to the invoking login user and do not. Defaults to
+            ``"system"``.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated Flatpak package commands.
+
+    **Raises:**
+
+    ```python
+    HostConnectionError, ValueError
+    ```
+
+    Examples:
         ```python
         from reemote import op, flatpak
 
-        # Install from a named remote (system installs write root-owned state, so elevate with sudo)
-        # -> flatpak install --noninteractive flathub org.videolan.VLC org.gimp.GIMP
+        # Install system-wide from a named remote (root-owned state needs sudo)
+        # -> flatpak install --system --noninteractive flathub org.videolan.VLC org.gimp.GIMP
         yield op(
             flatpak.packages,
             name="Install desktop applications from Flathub",
@@ -347,15 +495,27 @@ async def packages(
             sudo=True,
         )
 
-        # Install without a remote, letting flatpak resolve each ID against its configured remotes
+        # Install for the invoking user; no escalation
+        # -> flatpak install --user --noninteractive org.gnome.Calculator
         yield op(
             flatpak.packages,
-            name="Install the GNOME calculator",
+            name="Install the GNOME calculator for the login user",
             packages=("org.gnome.Calculator",),
+            method="user",
+        )
+
+        # Ensure installed applications are current; only pending updates run
+        # -> flatpak update --system --noninteractive org.gimp.GIMP
+        yield op(
+            flatpak.packages,
+            name="Update GIMP",
+            packages=("org.gimp.GIMP",),
+            latest=True,
             sudo=True,
         )
 
-        # Remove applications (``remote`` is ignored)  ->  flatpak uninstall --noninteractive org.gimp.GIMP
+        # Remove applications (``remote`` is ignored)
+        # -> flatpak uninstall --system --noninteractive org.gimp.GIMP
         yield op(
             flatpak.packages,
             name="Remove GIMP",
@@ -368,24 +528,21 @@ async def packages(
         Examples can be found in ``examples/modules/flatpak/flatpak_packages.py``.
     """
 
-    # Install or remove flatpak application packages, idempotently.
+    # Install, update or remove Flatpak application packages, idempotently.
     #
-    # Idempotence comes from the ``FlatpakPackages`` fact, awaited once: an
-    # application ID absent from the installed list under ``present=True`` is
-    # queued for install, and one present under ``present=False`` is queued for
-    # removal. An absent ID under ``present=False`` is the no-op reported
-    # as ``flatpak package X is not installed``, folded into the shared
-    # ``"no packages to remove"`` reason the apt/dnf/apk package operations use.
-    # Presence is a bare name-only membership test (flatpak application IDs carry
-    # no version to compare, unlike apk's pins) -- the same rule ``dnf.packages``
-    # applies.
+    # ``FlatpakPackages`` supplies presence for the selected installation, and
+    # ``FlatpakUpdates`` supplies the smaller set with a pending update. An
+    # application ID absent under ``present=True`` is queued for install, one
+    # present under ``present=False`` for removal, and under ``latest=True`` an
+    # installed ID is updated only when ``FlatpakUpdates`` lists it. Presence is
+    # a bare name-membership test: application IDs carry no version to compare.
     #
-    # Commands run in a fixed yield order: install, then remove. Installing
-    # and removing a system flatpak write system state, so flag the request
-    # ``sudo=True`` (Ubuntu carries passwordless ``sudo`` by default). The
-    # ``remote`` is applied to the install direction only, and
-    # ``**kwargs`` absorbs any further global arguments (``op()`` already strips
-    # ``name``/``sudo``/``su``/``doas``).
+    # Commands run in a fixed yield order: install, then update, then remove.
+    # System installs write root-owned state, so flag those requests ``sudo=True``;
+    # user installs run as the invoking login user and must not elevate. The
+    # ``remote`` applies to installs only. ``**kwargs`` absorbs global arguments
+    # (``op()`` already strips ``name``/``sudo``/``su``/``doas``).
+    _method_flag(method)
     reasons: list[str] = []
 
     # Normalize: accept a bare string, a list, or None.
@@ -404,13 +561,11 @@ async def packages(
     if remote is not None:
         remote = remote.strip() or None
 
-    installed = await ctx.facts.get(FlatpakPackages)
+    installed = await ctx.facts.get(FlatpakPackages, method=method)
 
     to_install: list[str] = []
+    to_update: list[str] = []
     to_remove: list[str] = []
-    # Intentionally not a <pkg>=<version> version-pin gate (cf. #81's fnmatch
-    # family): flatpak application IDs carry no version to compare, so presence
-    # is a bare name-only membership test.
     for package_name in requested:
         if present:
             if package_name not in installed:
@@ -418,24 +573,120 @@ async def packages(
         elif package_name in installed:
             to_remove.append(package_name)
 
+    if present and latest:
+        installed_requested = [name for name in requested if name in installed]
+        if installed_requested:
+            updates = set(await ctx.facts.get(FlatpakUpdates, method=method))
+            to_update = [name for name in installed_requested if name in updates]
+
     if present:
         if to_install:
             ctx.changed = True
             reasons.append(f"{len(to_install)} package(s) to install")
             yield FlatpakInstallCommand(
-                packages=tuple(to_install), remote=remote
+                packages=tuple(to_install), remote=remote, method=method
             )
-        else:
-            reasons.append("all packages present")
+        if to_update:
+            ctx.changed = True
+            reasons.append(f"{len(to_update)} package(s) to update")
+            yield FlatpakUpdateCommand(packages=tuple(to_update), method=method)
+        if not to_install and not to_update:
+            reasons.append(
+                "all packages present and up to date"
+                if latest
+                else "all packages present"
+            )
     else:
         if to_remove:
             ctx.changed = True
             reasons.append(f"{len(to_remove)} package(s) to remove")
-            yield FlatpakRemoveCommand(packages=tuple(to_remove))
+            yield FlatpakRemoveCommand(packages=tuple(to_remove), method=method)
         else:
             reasons.append("no packages to remove")
 
     ctx.reason = "; ".join(reasons)
+
+
+@wraps(_packages, assigned=("__module__", "__doc__"))
+async def packages(
+    ctx: OpContext,
+    packages: str | list[str] | tuple[str, ...] | None = None,
+    remote: str | None = None,
+    present: bool = True,
+    latest: bool = False,
+    method: Literal["system", "user"] = "system",
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    async for command in _packages(
+        ctx,
+        packages=packages,
+        remote=remote,
+        present=present,
+        latest=latest,
+        method=method,
+        **kwargs,
+    ):
+        yield command
+
+
+async def latest(
+    ctx: OpContext,
+    packages: str | list[str] | tuple[str, ...] | None = None,
+    remote: str | None = None,
+    method: Literal["system", "user"] = "system",
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Ensure Flatpak applications are installed and current.
+
+    This is the dedicated-operation spelling of
+    ``flatpak.packages(..., latest=True)``. Missing applications are installed
+    from ``remote`` (or Flatpak's configured remotes), and installed
+    applications are updated only when ``FlatpakUpdates`` reports a pending
+    update.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        packages (str | list[str] | tuple[str, ...] | None, optional):
+            Application IDs to ensure. Prefer tuples via ``op()``. Defaults to
+            None.
+        remote (str | None, optional): Remote used for missing applications.
+            Defaults to None.
+        method (Literal["system", "user"], optional): Installation to manage.
+            Defaults to ``"system"``.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated install and update commands.
+
+    **Raises:**
+
+    ```python
+    HostConnectionError, ValueError
+    ```
+
+    Examples:
+        ```python
+        from reemote import flatpak, op
+
+        yield op(
+            flatpak.latest,
+            name="Keep desktop applications current",
+            packages=("org.videolan.VLC", "org.gimp.GIMP"),
+            remote="flathub",
+            sudo=True,
+        )
+        ```
+    """
+    async for command in _packages(
+        ctx,
+        packages=packages,
+        remote=remote,
+        present=True,
+        latest=True,
+        method=method,
+        **kwargs,
+    ):
+        yield command
 
 
 __all__ = [
@@ -444,5 +695,8 @@ __all__ = [
     "FlatpakPackageInfo",
     "FlatpakPackages",
     "FlatpakRemoveCommand",
+    "FlatpakUpdateCommand",
+    "FlatpakUpdates",
+    "latest",
     "packages",
 ]

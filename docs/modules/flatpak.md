@@ -7,7 +7,12 @@
         - FlatpakPackage
         - FlatpakPackageInfo
         - FlatpakPackages
+        - FlatpakUpdates
+        - FlatpakInstallCommand
+        - FlatpakUpdateCommand
+        - FlatpakRemoveCommand
         - packages
+        - latest
 
 
 
@@ -17,8 +22,12 @@
 `flatpak.packages` operation. `FlatpakPackage` reads one installed flatpak
 package's identity — its reverse-domain application `id`, its full install
 `ref` and its installed `version` — from the indented label rows of
-`flatpak info <package>`, and `FlatpakPackages` lists the bare
-`flatpak list --columns=application` IDs of every installed flatpak; both
+`flatpak info --system <package>`, and `FlatpakPackages` lists the bare
+`flatpak list --system --app --columns=application` IDs of installed applications;
+`FlatpakUpdates` lists application IDs with a pending update through
+`flatpak remote-ls --system --app --updates --columns=application`. Every fact
+accepts `method="system"` (the default) or `method="user"`, and renders the
+matching explicit scope flag. These facts
 mirror the baseline's `flatpak` facts and wrap their commands in
 `2>/dev/null || true` so a host without `flatpak` reads as absent rather than
 raising `CommandNotFoundError` (the baseline's `requires_command` gating is
@@ -36,17 +45,19 @@ None-on-absent convention) rather than the baseline's `default = dict` empty `{}
 answer is a list of application IDs, not record dicts, so there is no field to
 wrap in an entry type.
 
-`flatpak.packages` is the operation counterpart of the baseline's
-`flatpak.packages`: it installs or removes the named applications, optionally
-from a `remote`. Its idempotence reads `FlatpakPackages` once, so an ID absent
-from the installed list under `present=True` is queued for install and one
-present under `present=False` for removal, each rendered through the
-`FlatpakInstallCommand`/`FlatpakRemoveCommand` descriptors in the baseline's own
-verb order (`flatpak install --noninteractive [remote] <packages>`, then
-`flatpak uninstall --noninteractive <packages>`). flatpak application IDs carry
-no version to compare, so presence is a bare name-membership test. Installing
-and removing both write system state, so the request is flagged `sudo=True`;
-the fact read is unprivileged.
+`flatpak.packages` installs, updates or removes the named applications,
+optionally from a `remote`. Its idempotence reads `FlatpakPackages` once for the
+selected scope, so an ID absent from the installed list under `present=True` is
+queued for install and one present under `present=False` for removal. With
+`latest=True`, it also reads `FlatpakUpdates` and updates only installed requested
+IDs with a pending update; `flatpak.latest` is the dedicated spelling of that
+behavior. Each command is rendered through the
+`FlatpakInstallCommand`/`FlatpakUpdateCommand`/`FlatpakRemoveCommand` descriptors
+with the same `--system` or `--user` scope as the facts. Flatpak application IDs
+carry no version to compare, so presence is a bare name-membership test and the
+pending-update fact is what gates a latest change. System installs write
+root-owned state, so flag those requests `sudo=True`; user installs belong to the
+invoking login user and must not elevate. The fact reads are unprivileged.
 
 The examples under `examples/modules/flatpak/` provision the tool themselves:
 each awaits `provision_flatpak` from the sibling `install.py`, which installs

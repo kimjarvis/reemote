@@ -52,7 +52,8 @@ a real asyncssh transport is missing:
   / ``firewalld_permanent_ipsets`` / ``firewalld_permanent_policies``
   / ``firewalld_permanent_zones`` / ``firewalld_policies``
   / ``firewalld_services`` / ``firewalld_status`` / ``firewalld_zones``
-  / ``fips_enabled`` / ``flatpak_package_info`` / ``gem_packages`` / ``git_branches``
+  / ``fips_enabled`` / ``flatpak_package_info`` / ``gem_packages`` /
+  ``gem_remote_versions`` / ``gem_user_install_dir`` / ``git_branches``
   / ``git_configs`` / ``git_head_detached`` / ``git_local_commits``
   / ``git_remote_commits`` / ``git_remote_urls`` / ``git_repos``
   / ``git_ssh_authenticated`` / ``git_statuses`` / ``git_submodules``
@@ -126,7 +127,8 @@ a real asyncssh transport is missing:
   ``FirewalldPolicies`` (the firewalld-local ``_FirewalldLockdown`` and
   ``_FirewalldPanicMode`` probes read the ``firewalld_lockdown`` and
   ``firewalld_panic_mode`` seams), ``FipsEnabled``, ``FlatpakPackage``, ``FlatpakPackages``,
-  ``GemPackages``,
+  ``GemPackages``, ``GemRemoteVersions`` (reads ``gem_remote_versions``),
+  ``GemUserInstallDir`` (reads ``gem_user_install_dir``),
   ``GitBranch``, ``GitConfig``,
   ``GitHeadDetached``, ``GitIsRepo``, ``GitLocalCommit``,
   ``GitRemoteBranchCommit``, ``GitRemoteUrl``, ``GitSshKeyConfigured``,
@@ -366,6 +368,7 @@ from reemote.modules.flatpak.flatpak import (
     FlatpakInstallCommand,
     FlatpakPackageInfo,
     FlatpakRemoveCommand,
+    FlatpakUpdateCommand,
 )
 from reemote.modules.gem.gem import (
     GemInstallCommand,
@@ -1433,15 +1436,17 @@ class SimulatedHost(Host):
     # Per-package flatpak identity (package name -> the ``FlatpakPackageInfo``
     # dict ``FlatpakPackage`` returns -- id, ref and version), backing
     # ``FlatpakPackage``. A name absent from the mapping reads as None, like an
-    # absent package printing no tracked ``flatpak info`` row. Named with the
-    # flatpak_ prefix and kept in its own store so the flatpak-side state never
-    # mixes with the apk/apt/dnf/snap package-detail seams. Defaults to {} -- a
-    # simulated machine with no flatpaks installed. ``FlatpakPackages`` projects
-    # this store's keys (the snap single-store precedent), so
-    # ``install_flatpak_packages``/``remove_flatpak_packages`` (the simulated
-    # ``flatpak install``/``uninstall``) maintain one store for both facts and
-    # they can never disagree.
+    # absent package printing no tracked ``flatpak info`` row. The system and
+    # user installations are separate stores because Flatpak can hold the same
+    # application ID in both. Defaults to {} -- a simulated machine with no
+    # flatpaks installed. ``FlatpakPackages`` projects the selected store's
+    # keys, and the install/remove/update mutators maintain the matching scope.
     flatpak_package_info: dict[str, FlatpakPackageInfo] = field(default_factory=dict)
+    flatpak_user_package_info: dict[str, FlatpakPackageInfo] = field(default_factory=dict)
+    # Application IDs with a pending update, keyed by installation method
+    # (``"system"`` or ``"user"``), backing ``FlatpakUpdates``. The update
+    # mutator retires the IDs it applies so a second latest run converges.
+    flatpak_updates: dict[str, set[str]] = field(default_factory=dict)
     # Installed gems -- the state store the fact reads, kept as one mapping of
     # gem scope (named by the library's own ``_scope_key``: ``"system"``,
     # ``"user-install"`` or ``"gem_home=<path>"``/``"gem_path=<path>"``) to
@@ -1462,6 +1467,14 @@ class SimulatedHost(Host):
     # leaving the others untouched, so a system, a user and a relocated store
     # can never cross-contaminate.
     gem_packages: dict[str, dict[str, list[str]]] = field(default_factory=dict)
+    # Published gem versions in RubyGems' newest-first order, backing
+    # ``GemRemoteVersions``. Repository/prerelease variants share this one
+    # simulated catalog; an absent name answers []. Bare installs resolve their
+    # concrete version from its first entry when one is seeded.
+    gem_remote_versions: dict[str, list[str]] = field(default_factory=dict)
+    # The resolved user gem directory backing ``GemUserInstallDir``. Non-None
+    # so an unseeded simulated read stays off the real transport.
+    gem_user_install_dir: str = "/home/gem/.local/share/gem/ruby/3.4.0"
     # Installed npm packages -- the state store the fact reads, kept as one
     # mapping of npm scope (named by the library's own ``_environment_key``:
     # ``"global"``, ``"global@<prefix>"`` or ``"directory=<path>"``) to that
@@ -3252,10 +3265,12 @@ class SimulatedHost(Host):
                 self.manage_lxd_storage_pool(cmd)
             case LxdStorageVolumeCommand():
                 self.manage_lxd_storage_volume(cmd)
-            case FlatpakInstallCommand(packages=packages):
-                self.install_flatpak_packages(packages)
-            case FlatpakRemoveCommand(packages=packages):
-                self.remove_flatpak_packages(packages)
+            case FlatpakInstallCommand(packages=packages, method=method):
+                self.install_flatpak_packages(packages, method)
+            case FlatpakRemoveCommand(packages=packages, method=method):
+                self.remove_flatpak_packages(packages, method)
+            case FlatpakUpdateCommand(packages=packages, method=method):
+                self.update_flatpak_packages(packages, method)
             case GemInstallCommand(
                 packages=packages,
                 user_install=user_install,
@@ -3265,8 +3280,8 @@ class SimulatedHost(Host):
                 self.install_gem_packages(
                     packages, user_install, gem_home, gem_path
                 )
-            case GemUpdateCommand():
-                pass  # the simulation tracks no newer versions to update to
+            case GemUpdateCommand(packages=packages, user_install=user_install, gem_home=gem_home, gem_path=gem_path):
+                self.update_gem_packages(packages, user_install, gem_home, gem_path)
             case GemRemoveCommand(
                 names=names,
                 version=version,
@@ -8628,38 +8643,71 @@ class SimulatedHost(Host):
             v for v in volumes if v.get("name") != cmd.volume
         ] + [entry]
 
-    def install_flatpak_packages(self, packages: tuple[str, ...]) -> None:
-        """Record a simulated ``flatpak install``: mark the applications installed.
+    def _flatpak_package_store(
+        self, method: str
+    ) -> dict[str, FlatpakPackageInfo]:
+        if method == "system":
+            return self.flatpak_package_info
+        if method == "user":
+            return self.flatpak_user_package_info
+        raise ValueError("flatpak method must be 'system' or 'user'")
 
-        ``flatpak.packages``' install mutation. Each name gains a
-        ``FlatpakPackageInfo`` entry in ``flatpak_package_info`` (the store
-        ``FlatpakPackage`` reads and whose keys ``FlatpakPackages`` projects) --
-        id set to the application ID, ref and version left as the empty strings
-        an offline simulation has no remote metadata to fill (snap's placeholder
-        precedent). The install remote is not modeled: the simulation records no
-        origin per app. An already-installed name keeps its recorded detail, as
-        ``flatpak install`` leaves a present application alone.
+    def install_flatpak_packages(
+        self,
+        packages: tuple[str, ...],
+        method: str = "system",
+    ) -> None:
+        """Record a simulated scoped ``flatpak install``.
+
+        Each name gains a ``FlatpakPackageInfo`` entry in the selected
+        installation's store -- id set to the application ID, ref and version
+        left as the empty strings an offline simulation has no remote metadata
+        to fill. The install remote is not modeled. An already-installed name
+        keeps its recorded detail, as ``flatpak install`` leaves a present
+        application alone.
         """
+        store = self._flatpak_package_store(method)
         for package in packages:
-            if package in self.flatpak_package_info:
+            if package in store:
                 continue
-            self.flatpak_package_info[package] = {
+            store[package] = {
                 "id": package,
                 "ref": "",
                 "version": "",
             }
 
-    def remove_flatpak_packages(self, packages: tuple[str, ...]) -> None:
-        """Record a simulated ``flatpak uninstall``: drop the applications.
+    def remove_flatpak_packages(
+        self,
+        packages: tuple[str, ...],
+        method: str = "system",
+    ) -> None:
+        """Record a simulated scoped ``flatpak uninstall``: drop the applications.
 
-        The ``present=False`` direction of ``flatpak.packages``. The name's
-        entry leaves ``flatpak_package_info``, so ``FlatpakPackage`` reports
-        ``None`` and ``FlatpakPackages`` no longer lists it afterwards. An
-        absent name is tolerated (the real command would exit non-zero, but the
-        operation's fact check never yields that removal).
+        The name's entry leaves only the selected installation's store, so the
+        other scope is untouched. An absent name is tolerated (the real command
+        would exit non-zero, but the operation's fact check never yields that
+        removal).
         """
+        store = self._flatpak_package_store(method)
         for package in packages:
-            self.flatpak_package_info.pop(package, None)
+            store.pop(package, None)
+
+    def update_flatpak_packages(
+        self,
+        packages: tuple[str, ...],
+        method: str = "system",
+    ) -> None:
+        """Record a simulated scoped ``flatpak update``.
+
+        The simulation tracks update availability but no candidate version
+        metadata, so applying an update leaves the installed identity record
+        unchanged and retires the pending-update marker. That retirement is
+        what makes a second ``latest`` run a no-op.
+        """
+        self._flatpak_package_store(method)  # validate the scope
+        updates = self.flatpak_updates.get(method)
+        if updates is not None:
+            updates.difference_update(packages)
 
     def _resolve_pip_pin(self, name: str, version: str) -> str:
         """The version a pinned pip install records for ``name``.
@@ -9137,10 +9185,12 @@ class SimulatedHost(Host):
         ``<pkg>:<version>`` pin APPENDS that version to the name's list
         (de-duplicated) -- gem keeps every installed version side by side, so
         a re-install of a present version is a no-op while a new version joins
-        the others -- and an unpinned name carries no registry metadata to
-        resolve a version from, so an absent name gets the ``[""]``
-        placeholder (npm's/pip's precedent) while an installed name keeps its
-        recorded versions. Names are stored verbatim, as gem spells them.
+        the others -- and an unpinned name resolves from the shared remote
+        catalog's newest seeded version when available, otherwise an absent
+        name gets the ``[""]`` placeholder (npm's/pip's precedent) while an
+        installed name keeps its recorded versions. Source and build flags do
+        not change package identity. Names are stored verbatim, as gem spells
+        them.
         """
         store = self.gem_packages.setdefault(
             _scope_key(user_install, gem_home, gem_path), {}
@@ -9150,11 +9200,31 @@ class SimulatedHost(Host):
             versions = store.setdefault(name, [])
             if version is None:
                 if not versions:
-                    versions.append("")
+                    remote = self.gem_remote_versions.get(name) or []
+                    versions.append(remote[0] if remote else "")
             else:
                 resolved = self._resolve_gem_pin(store, name, version)
                 if resolved not in versions:
                     versions.append(resolved)
+
+    def update_gem_packages(
+        self,
+        packages: tuple[str, ...],
+        user_install: bool,
+        gem_home: str | None,
+        gem_path: str | None,
+    ) -> None:
+        """Record a legacy ``gem update`` using the newest simulated version."""
+        self.gem_packages.setdefault(_scope_key(user_install, gem_home, gem_path), {})
+        for package in packages:
+            name, version = _gem_split_spec(package)
+            version = version or next(
+                iter(self.gem_remote_versions.get(name, [])), None
+            )
+            if version is not None:
+                self.install_gem_packages(
+                    (f"{name}:{version}",), user_install, gem_home, gem_path
+                )
 
     def remove_gem_packages(
         self,

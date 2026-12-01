@@ -3,8 +3,9 @@
 
 """The ``gem`` module namespace.
 
-Re-exports everything from ``gem.py`` so the fact (``gem.GemPackages``,
-returning its ``gem.GemPackageInfo`` entry type), the ``gem.packages``
+Re-exports everything from ``gem.py`` so the facts (``gem.GemPackages``,
+``gem.GemRemoteVersions`` and ``gem.GemUserInstallDir``, returning
+``gem.GemPackageInfo`` entries or a directory), the ``gem.packages``
 operation and its typed command descriptors (``gem.GemInstallCommand``,
 ``gem.GemUpdateCommand``, ``gem.GemRemoveCommand``) are reachable through
 the package name alone.
@@ -15,8 +16,10 @@ from .gem import (
     GemInstallCommand,
     GemPackageInfo,
     GemPackages,
+    GemRemoteVersions,
     GemRemoveCommand,
     GemUpdateCommand,
+    GemUserInstallDir,
     packages,
 )
 
@@ -24,8 +27,10 @@ __all__ = [
     "GemInstallCommand",
     "GemPackageInfo",
     "GemPackages",
+    "GemRemoteVersions",
     "GemRemoveCommand",
     "GemUpdateCommand",
+    "GemUserInstallDir",
     "gem",
     "packages",
 ]

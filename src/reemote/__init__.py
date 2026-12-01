@@ -323,13 +323,17 @@ from .modules.flatpak.flatpak import (
     FlatpakPackageInfo,
     FlatpakPackages,
     FlatpakRemoveCommand,
+    FlatpakUpdateCommand,
+    FlatpakUpdates,
 )
 from .modules.gem.gem import (
     GemInstallCommand,
     GemPackageInfo,
     GemPackages,
+    GemRemoteVersions,
     GemRemoveCommand,
     GemUpdateCommand,
+    GemUserInstallDir,
 )
 from .modules.git.git import (
     GitBranch,
@@ -1042,6 +1046,8 @@ __all__ = [
     "FlatpakPackageInfo",
     "FlatpakPackages",
     "FlatpakRemoveCommand",
+    "FlatpakUpdateCommand",
+    "FlatpakUpdates",
     "FoundFile",
     "Fstab",
     "FstabEntry",
@@ -1050,8 +1056,10 @@ __all__ = [
     "GemInstallCommand",
     "GemPackageInfo",
     "GemPackages",
+    "GemRemoteVersions",
     "GemRemoveCommand",
     "GemUpdateCommand",
+    "GemUserInstallDir",
     "GetCommand",
     "GitBranch",
     "GitCheckoutCommand",

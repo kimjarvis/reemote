@@ -36,7 +36,7 @@ the current working directory:
    and returns a host-name-keyed mapping -- then print each host's raw
    metadata dict with ``json.dumps(..., indent=2)``.
 
-``FlatpakPackage`` runs ``flatpak info org.videolan.VLC`` and parses the three
+``FlatpakPackage`` runs ``flatpak info --system org.videolan.VLC`` and parses the three
 tracked indented label rows of its output into the application's reverse-domain
 ``id``, its full install ``ref`` and its installed ``version``. Only the
 indented label rows are read, so the unindented title line, the blank
