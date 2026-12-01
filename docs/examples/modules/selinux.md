@@ -29,21 +29,40 @@ your working directory before executing.
 **Host-policy prerequisite for the mutating operations.** The tools these
 scripts drive (`semanage`, `semodule`, `setsebool`, `chcon`, `restorecon`
 from `policycoreutils`/`checkpolicy`, plus `grubby` for the kernel-boot
-example) are already installed on the demo
-hosts and every request is correctly flagged `sudo=True`. What the
-mutations additionally need is an **unconfined sudo domain**: they rewrite
-the root-owned policy store under `/var/lib/selinux` and relabel root-owned
-files. On the demo hosts sudo lands in the confined `staff_t` domain, which
-cannot access that store, so `semanage`/`semodule` fail with "SELinux policy
-is not managed or store cannot be accessed" and `chcon`/`restorecon` with
-"Permission denied" — even though `httpd` (and thus `/var/www/html`) is
-installed. This is a host-policy prerequisite, not a script gap: the host
-admin must map the login's sudo role to an unconfined domain (e.g.
-`unconfined_t`) or run the target domain permissive before these examples
-can apply. The read-only fact gathers and `selinux.mode` (which only reads
-or calls `setenforce`) are unaffected. `selinux.module` also needs its
-operator-supplied compiled package at `/tmp/myhttpd.pp` (upload it with
-`files.put` first — the library ships no on-host policy compiler).
+example) are already installed on the demo hosts and every request is
+correctly flagged `sudo=True`. Two layers
+matter. *Reading* the policy store (`semanage … -l`, `semodule -lfull`)
+needs no setup: an enforcing host denies the unprivileged listing outright
+("SELinux policy is not managed or store cannot be accessed"), so the six
+store facts (`SEPorts`, `FileContextMapping`, `SELogin`, `SEUser`,
+`Modules`, `PermissiveDomains`) re-run the same command elevated when the
+denial comes back — captures and idempotence gates see the real store,
+never the empty answer a blind read produced. *Writing* the store needs
+sudo to land in an **unconfined domain**: if the login's sudo role maps
+only to a confined type (e.g. `staff_t`), the `semanage`/`semodule`
+mutations fail with the same denial even through `sudo`, and the admin
+must map the sudo role to an unconfined domain before these examples can
+apply. The demo hosts are configured that way. `selinux.mode` (which only
+reads or calls `setenforce`) is unaffected.
+
+**Every mutating script undoes its own demo.** The scripts share the real
+demo hosts with the rest of the corpus, so each one captures the state it
+is about to change — a `gather_fact` pass, or an elevated `Shell` probe
+where the script wants the store read without a fact round — and runs a
+restore pass from a `finally` against that static snapshot:
+`selinux_boolean`, `selinux_port`, `selinux_login` and `selinux_config`
+write the captured values back,
+`selinux_op_mode` re-ensures the captured runtime mode,
+`selinux_op_file_context` provisions a missing index page and then either
+restorecons its label back or deletes what it created,
+`selinux_op_file_context_mapping` restores or deletes the captured fcontext
+rule and restores or removes the `/web` tree,
+`selinux_module` removes a module it installed and sweeps its `/tmp`
+build sources, `selinux_autorelabel` deletes a marker it created,
+`selinux_op_kernel_enabled` restores each captured boot-parameter state, and
+`selinux_permissive_domain` enforces `httpd_t` back down elevated.
+Interrupted runs restore too, so the examples can be run alongside the
+others without permanently altering the hosts.
 
 ## Enabling a boolean persistently
 
@@ -58,7 +77,9 @@ and yields the same request twice — the second is a guaranteed no-op in
 the apply phase, because the first set is visible to it through the fresh
 per-step fact cache (in the prepare phase, where nothing is sent, both
 plan as changes). `setsebool` writes kernel and policy state, so the
-requests are flagged `sudo=True`.
+requests are flagged `sudo=True`. The value word is captured from
+`SEBoolean` before the demo, and a `finally`-driven restore pass sets it
+back persistently, so the host keeps its own boolean setting.
 
 ::: selinux_boolean
     options:
@@ -77,7 +98,11 @@ context on the same file — a component-wise no-op once the stock
 user/role/level already match. `chcon` changes the *runtime* label only; a
 relabel reverts it to the persistent database rule, which is the mapping
 operation's job below. The requests are flagged `sudo=True` (the path is
-root-owned).
+root-owned). A `FileExists` probe decides whether the demo needs a target:
+a missing `/var/www/html/index.html` is provisioned by a `files.install`
+pass first, and the `finally`-driven restore pass either restorecons an
+existed-before file's database label back or deletes exactly what was
+provisioned.
 
 ::: selinux_op_file_context
     options:
@@ -96,8 +121,12 @@ remedy for the operation's own limitation: a database rule never touches
 labels existing files carry, so a third request runs
 [`selinux.restorecon`][reemote.modules.selinux.selinux.restorecon] over
 `/web` *after* the mapping step, seeing the new rule through the fresh
-per-step state — the fact-operation pairing the design recommends. The
-`/web` tree must exist on the hosts. All requests are flagged `sudo=True`.
+per-step state — the fact-operation pairing the design recommends. A
+missing `/web` tree is provisioned by a `files.directory` pass before the
+demo (the `FileExists` probe decides), and the `finally`-driven restore
+pass deletes or rewrites the rule from the `FileContextMapping` capture,
+then either relabels the pre-existing tree from the restored database or
+removes the tree this script created. All requests are flagged `sudo=True`.
 
 ::: selinux_op_file_context_mapping
     options:
@@ -115,7 +144,10 @@ is installed, otherwise the
 [`SEPorts`][reemote.modules.selinux.selinux.SEPorts] table. The script
 labels tcp/8080 `http_port_t` (httpd's alternate port) twice — the second
 a guaranteed no-op in apply. `semanage port` writes the policy store, so
-the requests are flagged `sudo=True`.
+the requests are flagged `sudo=True`. The tcp label table is captured from
+`SEPorts` before the demo, and a `finally`-driven restore pass deletes the
+8080 label again (or gives it back its original type), so the host keeps
+its own port table.
 
 ::: selinux_port
     options:
@@ -133,7 +165,9 @@ no-op). Two boundaries are deliberate: the boot-time mode in
 `/etc/selinux/config` is the config operation's job below, and a *disabled*
 subsystem raises `ValueError` — `setenforce` cannot enable SELinux, the
 transition needs the config edit, `autorelabel` and a reboot. The
-requests are flagged `sudo=True`.
+requests are flagged `sudo=True`. The runtime mode is captured from
+`Mode` before the demo, and a `finally`-driven restore pass re-ensures it,
+so no host is left in a mode it was not found in.
 
 ::: selinux_op_mode
     options:
@@ -146,11 +180,15 @@ Linux-user → SELinux-user mapping (`semanage login -a/-m/-d`), the core of
 least-privilege confined-user management, idempotent on the
 [`SELogin`][reemote.modules.selinux.selinux.SELogin] fact comparing both
 the SELinux user and the MLS/MCS range. The script maps the login
-`kjarvis` to `staff_u` at range `s0` — the confined-administrator user
+`nobody` to `staff_u` at range `s0` — the confined-administrator user
 whose roles the `SEUser` fact reports — twice (the second a guaranteed
-no-op in apply). The mapping takes effect at the user's *next* login.
+no-op in apply); `nobody` because `semanage` validates the login against
+NSS and the account never owns a real session, so the confinement is
+inert. The mapping takes effect at the user's *next* login.
 `semanage login` writes the policy store, so the requests are flagged
-`sudo=True`.
+`sudo=True`; the `SELogin` capture ahead of the demo lets the
+`finally`-driven restore pass delete the mapping again (or re-ensure the
+original SELinux user and range).
 
 ::: selinux_login
     options:
@@ -167,8 +205,13 @@ compiled policy modules through a four-state machine — `present` installs
 is named `module_name` because `op()` reserves `name` for the request
 label (the baseline's `bool_name` precedent). The script installs a custom
 `myhttpd` package twice (the second a guaranteed no-op in apply); the
-compiled `.pp` must already exist on the hosts at `/tmp/myhttpd.pp`
-(upload it with `files.put` first). The `absent`/`enabled`/`disabled`
+`.pp` is no operator prerequisite — a build pass runs an elevated `Shell`
+action that installs `selinux-policy-devel` when `checkmodule` is missing,
+writes a minimal `myhttpd.te` and compiles it to `/tmp/myhttpd.pp` with
+`checkmodule`/`semodule_package`. The `finally`-driven restore pass
+removes the module (state `absent`) on hosts where the `Modules` capture
+showed it was not installed before, and the `/tmp` build sources are
+deleted afterwards. The `absent`/`enabled`/`disabled`
 states belong in their own deploys against hosts where the module is
 already installed: prepare compares every request against the
 pre-deployment state, and flipping an uninstalled module raises
@@ -188,12 +231,18 @@ reemote original adding or removing one domain from the permissive list
 fact — the safe alternative to global permissive mode when
 troubleshooting one service: the exception is one domain wide, persistent
 and auditable. The script runs a full add → no-op → remove cycle on
-`httpd_t`, so the hosts are left exactly as they were found — and the two
-phases tell the story differently: the plan, computed against the
-pre-deployment snapshot, shows the removal as a no-op when the domain
-started enforcing, while the apply log's fresh per-step fact cache sees
-the exception the first step added and removes it. The requests are
-flagged `sudo=True`.
+`httpd_t` — and the two phases tell the story differently: the plan,
+computed against the pre-deployment snapshot, shows the removal as a no-op
+when the domain started enforcing, while the apply log's fresh per-step
+fact cache sees the exception the first step added and removes it (the
+cache's `semanage permissive -l` re-runs itself elevated, since an
+enforcing host denies the unprivileged store listing). The example still
+keeps a belt-and-braces undo: it captures the exempt list through an
+*elevated* `Shell` action before the deploy and a `finally`-driven pass
+runs `semanage permissive -d httpd_t || true` elevated on exactly the
+hosts that started enforcing, so even a demo interrupted between the add
+and its own remove step never leaves the exemption behind. The requests
+are flagged `sudo=True`.
 
 ::: selinux_permissive_domain
     options:
@@ -210,8 +259,11 @@ against the database, so every request yields and reports a change, in
 the plan and the log, on the first run and every re-run. The script
 relabels `/var/www/html` twice to make that contract visible — unlike the
 fact-driven operations, the second request is *not* a no-op; restorecon
-itself is harmless to re-run (it only writes labels that differ). The
-requests are flagged `sudo=True`.
+itself is harmless to re-run (it only writes labels that differ). A
+`FileExists` probe decides whether the tree must be provisioned first, and
+the `finally`-driven restore pass deletes exactly the trees this script
+created — a pre-existing tree keeps standing (its labels are what
+restorecon converges on anyway). The requests are flagged `sudo=True`.
 
 ::: selinux_restorecon
     options:
@@ -229,7 +281,10 @@ the next reboot, which the operation does not trigger; for one tree,
 `restorecon` is the surgical tool. Idempotent on the marker's existence,
 the script schedules the relabel twice — the second a guaranteed no-op in
 apply ("a full relabel is already pending"). Creating a file at `/` needs
-root, so the requests are flagged `sudo=True`.
+root, so the requests are flagged `sudo=True`. The marker's existence is
+probed with `FileExists` ahead of the demo, and the `finally`-driven
+restore pass deletes it (via `files.file`) only when the demo created it,
+so no reboot is left waiting on a full-filesystem relabel.
 
 ::: selinux_autorelabel
     options:
@@ -275,6 +330,10 @@ a deterministic `/tmp` path (transfers never elevate), then an elevated
 spool — the request's `sudo=True` covers the install only. The settings
 take effect at the *next reboot*; switching a *disabled* subsystem to
 enforcing additionally needs `selinux.autorelabel` before that reboot.
+The file's full text is captured through `SelinuxConfigFile` before the
+demo, and a `finally`-driven restore pass writes the captured
+`SELINUX`/`SELINUXTYPE` values back — or deletes a config file the demo
+created — so the host keeps its own boot settings.
 
 ::: selinux_config
     options:

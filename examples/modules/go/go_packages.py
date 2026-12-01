@@ -59,24 +59,22 @@ different Go versions (1.22 on Ubuntu, 1.27 on Enterprise Linux, 1.26 on
 Alpine), and an older staticcheck carries a vendored ``golang.org/x/tools``
 that fails to compile against the newer compiler.
 
-The two tools are installed by one request carrying both spellings, because
-the operation groups the pending tokens into batches ``go install`` accepts
-(issue #90). ``go install`` only accepts several arguments when they name
-packages of the *same module* at the *same version* -- a single batch mixing
-the ``staticcheck@v0.6.1`` token with the ``gofumpt@latest`` one dies before
-either binary is built (``go:
-mvdan.cc/gofumpt@latest: all arguments must refer to packages in the same module
-at the same version (@v0.6.1)``) -- so the operation emits the pinned token as
-its own ``go install`` command and lets consecutive ``@latest`` tokens share
-one. Removal *is* batched into a single request as a single shell: ``rm -f``
-has no such rule and drops both binaries at once.
+The two tools are installed by one request carrying both spellings, but each
+pending package gets its own ``go install`` command. ``go install`` accepts
+several arguments only when they name packages of the *same module* at the
+*same version*; a batch mixing the ``staticcheck@v0.6.1`` token with the
+``gofumpt@latest`` one dies before either binary is built. An all-``@latest``
+batch spanning different modules is rejected too. Removal *is* batched into a
+single request as a single shell: ``rm -f`` has no such rule and drops both
+binaries at once.
 
 Removal is name-based, the baseline verbatim and deliberately unlike the
 version-aware removal of ``apt``/``gem``: a compiled binary carries no
 per-version state, so ``rm -f`` cannot select or spare a version, and issue
 #81's ``fnmatch`` gate is presence-only -- a wildcard pin requests the path on
 removal exactly as a literal one does. The removal command resolves the bin
-directory in the shell (``GOBIN``, else ``$GOPATH/bin`` -- the fact's own guard)
+directory in the shell (``GOBIN``, else the first ``GOPATH`` entry's ``bin``
+-- the fact's own guard)
 and drops ``"$BINDIR"/<binary>`` for each path, where the binary name strips a
 trailing Semantic-Import-Versioning ``/vN`` segment.
 
@@ -84,9 +82,10 @@ No request flags ``sudo``: ``go install`` and the removal both act on the
 *connecting user's* go tree, and elevating them would install into root's
 ``GOPATH`` -- a tree the unprivileged ``GoPackages`` read never sees. One
 behavior is demonstrated by the pytest suite rather than here: ``latest=True``
-keeps the baseline's documented non-idempotence, re-issuing
-``go install <pkg>@latest`` for every installed unpinned request and reporting
-changed on every run, because there is no registry to compare against offline.
+queries ``GoLatestVersion`` for each installed unpinned request's owning module
+and upgrades only when that registry version is not installed. A command
+package uses the ``module_path`` from its embedded build info, and a registry
+answer with no version raises ``OperationError`` instead of blindly reinstalling.
 
 No request carries a ``when`` guard: the deploy runs on every host the shared
 ``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
@@ -143,8 +142,8 @@ from provision_go import provision_go
 
 # The tools to install and remove again -- one ``<pkg>=<version>`` pin and one
 # bare import path, so the run shows both of the fact's presence rules in one
-# request: the operation splits the pending tokens into batches ``go install``
-# accepts, one command for the pin and one shared ``@latest`` shell (issue #90).
+# request: each pending package gets its own ``go install`` command because go
+# rejects a versioned batch spanning different modules, even at ``@latest``.
 # Module-level tuples, so the request kwargs stay hashable and identical in the
 # prepare and apply phases.
 PINNED = ("honnef.co/go/tools/cmd/staticcheck=v0.6.1",)

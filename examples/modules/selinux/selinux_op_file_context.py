@@ -58,6 +58,18 @@ the commands nor the facts behind them run, and plan and log render the step as
 ``inventory.json`` in the current working directory; edit it there to target your
 machines.
 
+Nothing is left on the host. ``main`` first probes the file and its parent
+directory with the ``FileExists`` fact and records both answers in a static
+snapshot; a provision pass installs the placeholder index page (whose
+``mkdir -p`` creates a missing ``/var/www/html``) *only* where the probe
+found it absent, so the demo's ``chcon`` always has a real target. A
+restore pass driven from a ``finally`` reads only that snapshot: a file
+that existed before the demo is handed back its database label through
+``selinux.restorecon`` -- deliberately stateless, so it always runs --
+while a provisioned file, and a provisioned directory, are simply
+removed. Even an interrupted demo therefore leaves the host exactly as it
+was found.
+
 Run it with::
 
     uv run python examples/modules/selinux/selinux_op_file_context.py
@@ -71,24 +83,37 @@ from pathlib import Path
 
 from reemote import (
     CommandError,
+    FileExists,
     Host,
     HostConnectionError,
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    files,
     format_log,
     format_plan,
+    gather_fact,
     op,
     run,
     selinux,
     validate_inventory,
 )
 
-# The file to relabel and the type httpd may serve. The file must exist --
-# chcon relabels existing paths only (create it with files.file or files.put
-# first).
+# The file to relabel and the type httpd may serve. chcon relabels existing
+# paths only, so ``main`` provisions a missing file (and its directory)
+# with a placeholder index page before the demo -- and removes exactly
+# what it provisioned in the restore pass.
 CONTEXT_PATH = "/var/www/html/index.html"
+WEB_DIR = "/var/www/html"
 CONTENT_TYPE = "httpd_sys_content_t"
+INDEX_HTML = "<html><body><h1>reemote selinux example</h1></body></html>\n"
+
+# Whether each path existed before the script touched it, filled by
+# ``main`` from the ``FileExists`` fact. ``provision_deploy`` and
+# ``restore_deploy`` read only these static snapshots, so their phases
+# agree, and offline they are empty -- neither pass builds anything.
+ORIGINAL_FILE: dict[str, bool] = {}
+ORIGINAL_DIR: dict[str, bool] = {}
 
 def is_redhat(host: Host) -> bool:
     """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
@@ -142,12 +167,100 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
+def provision_deploy(host: Host) -> Generator[OperationRequest]:
+    """Install the placeholder index page where the probe found it missing.
+
+    Branches only on the ``ORIGINAL_FILE`` snapshot, so both phases of this
+    pass agree. ``files.install`` is content-idempotent and its elevated
+    install ``mkdir -p``s the parent, so one request provisions the whole
+    ``/var/www/html/index.html`` target; a host that already had the file
+    (or was never captured) yields nothing here.
+    """
+    if ORIGINAL_FILE.get(host.name) is not False:
+        return
+    yield op(
+        files.install,
+        name="Provision the index page",
+        content=INDEX_HTML,
+        dest=CONTEXT_PATH,
+        mode="0644",
+        sudo=True,
+        when=is_redhat,
+    )
+
+
+def restore_deploy(host: Host) -> Generator[OperationRequest]:
+    """Hand each host back the pre-demo state of the file and directory.
+
+    Branches only on the snapshots, so the restore pass stays
+    deterministic. A file that existed before was only *relabelled*: a
+    (stateless, always-running) ``selinux.restorecon`` puts its database
+    label back. A provisioned file is removed again with ``files.file``,
+    and the ``/var/www/html`` directory only when the capture proved it
+    missing too -- a pre-existing tree is never deleted.
+    """
+    existed = ORIGINAL_FILE.get(host.name)
+    if existed is None:
+        return
+    if existed:
+        yield op(
+            selinux.restorecon,
+            name="Restore index.html's database label",
+            path=CONTEXT_PATH,
+            recurse=False,
+            sudo=True,
+            when=is_redhat,
+        )
+        return
+    yield op(
+        files.file,
+        name="Remove the provisioned index page",
+        path=CONTEXT_PATH,
+        present=False,
+        sudo=True,
+        when=is_redhat,
+    )
+    if ORIGINAL_DIR.get(host.name) is False:
+        yield op(
+            files.directory,
+            name="Remove the provisioned document root",
+            path=WEB_DIR,
+            present=False,
+            sudo=True,
+            when=is_redhat,
+        )
+
+
 async def main() -> None:
+    hosts: list[Host] = []
+    restore_needed = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Probe both paths on every RedHat host *before* anything is
+        # created or relabelled -- read-only ``FileExists`` gathers over the
+        # inventory's own connections, which are closed below.
+        all_hosts = [Host.from_inventory(entry) for entry in inventory]
+        hosts = [host for host in all_hosts if is_redhat(host)]
+        skipped = [host.name for host in all_hosts if host not in hosts]
+        if skipped:
+            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+        ORIGINAL_FILE.update(await gather_fact(hosts, FileExists, CONTEXT_PATH))
+        ORIGINAL_DIR.update(await gather_fact(hosts, FileExists, WEB_DIR))
+        print("\n== Original paths (captured for the provision/restore passes) ==")
+        print(json.dumps({"file": ORIGINAL_FILE, "dir": ORIGINAL_DIR}, indent=2))
+        restore_needed = bool(ORIGINAL_FILE)
+
+        # Give the demo a real target before it runs: this pass creates the
+        # index page only where the probe above found it missing.
+        if False in ORIGINAL_FILE.values():
+            print("\n== Provision pass (create the demo's target) ==")
+            _, provision_report, _ = await run(inventory, provision_deploy)
+            assert provision_report is not None
+            print(format_log(provision_report))
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
@@ -180,6 +293,23 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # Close the capture connections the demo's ``run`` never owned.
+        await asyncio.gather(*(host.aclose() for host in hosts))
+        # The undo pass runs even when the demo (or provisioning) failed
+        # midway -- a partially relabelled or provisioned path is still
+        # handed back.
+        if restore_needed:
+            print("\n== Restore pass (undo the demo) ==")
+            try:
+                _, restore_report, _ = await run(inventory, restore_deploy)
+                assert restore_report is not None
+                print(format_log(restore_report))
+            except (CommandError, HostConnectionError, PrivilegeError) as exc:
+                # A failed restore leaves the file or its label altered, so
+                # it must exit non-zero even when the demo itself succeeded.
+                print(f"\nERROR: restore pass failed: {exc}", file=sys.stderr)
+                raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

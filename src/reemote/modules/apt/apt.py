@@ -193,6 +193,116 @@ class AptPackageInfo(TypedDict):
     versions: list[str]
 
 
+class AptBrokenPackage(TypedDict):
+    """One package in an incomplete or inconsistent dpkg state.
+
+    **Attributes:**
+        name: The binary package name, architecture suffix intact.
+        version: The version recorded in the dpkg database.
+        status: The full dpkg status triplet, such as
+            ``install ok half-configured`` or ``install reinstreq half-installed``.
+    """
+
+    name: str
+    version: str
+    status: str
+
+
+class AptBrokenPackages:
+    """Packages needing dpkg configuration or reinstallation.
+
+    Reads ``dpkg-query`` and reports incomplete states (``unpacked``,
+    ``half-installed``, ``half-configured``, ``triggers-awaited`` and
+    ``triggers-pending``) plus any package whose error flag is not ``ok``.
+    Normal ``installed``, ``config-files`` and ``not-installed`` rows are
+    excluded. The result is sorted by package name; a healthy database
+    returns ``[]``.
+
+    **Returns:**
+
+        list[AptBrokenPackage]: Name, version and status for each broken package.
+
+    **Raises:**
+
+        CommandNotFoundError, HostConnectionError
+    """
+
+    COMMAND = (
+        "dpkg-query -W -f='${binary:Package}\\t${Version}\\t${Status}\\n' 2>/dev/null"
+    )
+    HEALTHY_STATES = frozenset({"installed", "config-files", "not-installed"})
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> list[AptBrokenPackage]:
+        """Parse tab-separated dpkg-query rows into broken-package entries."""
+        broken: dict[str, AptBrokenPackage] = {}
+        for line in output:
+            fields = line.rstrip("\n").split("\t", 2)
+            if len(fields) != 3:
+                continue
+            name, version, status = (field.strip() for field in fields)
+            parts = status.split()
+            if len(parts) != 3 or (parts[2] in cls.HEALTHY_STATES and parts[1] == "ok"):
+                continue
+            broken[name] = {"name": name, "version": version, "status": status}
+        return [broken[name] for name in sorted(broken)]
+
+    @classmethod
+    async def process(cls, host: Host) -> list[AptBrokenPackage]:
+        apt_broken_packages = getattr(host, "apt_broken_packages", None)
+        if apt_broken_packages is not None:
+            return [dict(entry) for entry in apt_broken_packages]
+        stdout = await host.run_shell(cls.COMMAND)
+        return cls.parse(stdout.splitlines())
+
+
+class AptBrokenDependencies:
+    """Whether apt reports an unsatisfied or inconsistent dependency graph.
+
+    Runs a read-only ``apt-get -s check`` with a stable locale. The command's
+    exit status is captured in a trailing marker rather than propagated,
+    because a broken dependency graph is a fact value, not a transport error.
+    A missing ``apt-get`` still raises ``CommandNotFoundError``. The check
+    needs no root and never repairs anything.
+
+    **Returns:**
+
+        bool: True when the check fails or apt prints an ``E:`` diagnostic.
+
+    **Raises:**
+
+        CommandNotFoundError, HostConnectionError
+    """
+
+    COMMAND = (
+        "LC_ALL=C apt-get -s check 2>&1; "
+        "printf '\\n__REEMOTE_APT_CHECK_RC__:%s\\n' \"$?\""
+    )
+    RC_REGEX = re.compile(r"^__REEMOTE_APT_CHECK_RC__:(\d+)$", re.MULTILINE)
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> bool:
+        """Return whether a captured dependency check reports a problem."""
+        lines = list(output)
+        markers = list(cls.RC_REGEX.finditer("\n".join(lines)))
+        if markers:
+            failed = int(markers[-1].group(1)) != 0
+            return failed or any(line.startswith("E:") for line in lines)
+        # Also accept raw check output for callers testing the parser alone.
+        return any(line.startswith("E:") for line in lines)
+
+    @classmethod
+    async def process(cls, host: Host) -> bool:
+        apt_broken_dependencies = getattr(host, "apt_broken_dependencies", None)
+        if apt_broken_dependencies is not None:
+            return apt_broken_dependencies
+        stdout = await host.run_shell(cls.COMMAND)
+        markers = list(cls.RC_REGEX.finditer(stdout))
+        if markers and int(markers[-1].group(1)) == 127:
+            raise CommandNotFoundError(host.name, cls.COMMAND, 127, stdout)
+        return cls.parse(stdout.splitlines())
+
+
 class AptAutoremovable:
     """Packages ``apt autoremove`` would remove, as ``AptPackageInfo`` dicts.
 
@@ -2499,6 +2609,185 @@ async def autoclean(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
     yield AptCleanCommand(autoclean=True)
 
 
+async def fix_broken(
+    ctx: OpContext,
+    wait_for_lock: bool | int = False,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Repair broken packages and unsatisfied apt dependencies.
+
+    Reads ``AptBrokenPackages`` and ``AptBrokenDependencies`` and runs
+    ``apt-get install -f`` only when either reports a problem. A healthy host
+    is a no-op, so repeating the operation converges.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        wait_for_lock (bool | int, optional): Wait for the apt lock instead of
+            failing instantly; ``True`` waits up to 60 seconds, an int sets
+            the timeout in seconds. Defaults to False.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: One non-interactive apt dependency-repair command when needed.
+
+    **Raises:**
+
+        CommandNotFoundError, HostConnectionError
+
+    Examples:
+        ```python
+        from reemote import op, apt
+
+        # Repair incomplete packages and unsatisfied dependencies
+        yield op(
+            apt.fix_broken,
+            name="Repair broken packages",
+            sudo=True,
+        )
+        ```
+
+        Examples can be found in ``examples/modules/apt/apt_fix_broken.py``.
+    """
+
+    broken = await ctx.facts.get(AptBrokenPackages)
+    dependencies_broken = await ctx.facts.get(AptBrokenDependencies)
+    if not broken and not dependencies_broken:
+        ctx.reason = "no broken packages or dependencies"
+        return
+    ctx.changed = True
+    reasons = []
+    if broken:
+        names = ", ".join(entry["name"] for entry in broken)
+        reasons.append(f"broken packages: {names}")
+    if dependencies_broken:
+        reasons.append("broken dependencies")
+    ctx.reason = f"apt repair needed ({'; '.join(reasons)})"
+    yield AptInstallFixCommand(wait_for_lock=wait_for_lock)
+
+
+@dataclass(frozen=True)
+class AptBuildDepCommand(Command):
+    """``apt-get ... build-dep <package>``: install a source package's build deps.
+
+    ``package`` is shell-quoted. ``wait_for_lock`` adds the
+    ``DPkg::Lock::Timeout`` option (``True`` -> 60s, an int -> that many
+    seconds) so apt waits for its lock instead of failing instantly.
+    """
+
+    package: str
+    wait_for_lock: bool | int = False
+
+    @property
+    def command_phrase(self) -> str:
+        """The matching ``SimulateOperationWillChange`` cache key."""
+        return f"build-dep {shlex.quote(self.package)}"
+
+    def shell(self) -> str:
+        return _noninteractive_apt(self.command_phrase, self.wait_for_lock)
+
+
+async def build_dep(
+    ctx: OpContext,
+    package: str,
+    update_cache: bool = False,
+    cache_valid_time: int = 0,
+    wait_for_lock: bool | int = False,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Install the build dependencies of a source package.
+
+    Runs ``apt-get build-dep`` only when its dry run proposes package changes,
+    unless an index refresh is required first. The target must have source
+    repositories (``deb-src``) enabled; reemote does not add them automatically.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        package (str): Source package whose build dependencies should be present.
+        update_cache (bool, optional): Refresh package indexes before resolving
+            build dependencies. When a refresh is required, the real command
+            runs without first simulating against stale indexes. Defaults to False.
+        cache_valid_time (int, optional): With ``update_cache=True``, skip the
+            refresh when apt's update stamp is younger than this many seconds.
+            Defaults to 0 (always refresh).
+        wait_for_lock (bool | int, optional): Wait for the apt lock instead of
+            failing instantly; ``True`` waits up to 60 seconds, an int sets
+            the timeout in seconds. Defaults to False.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: An optional index refresh followed by the build-dependency install.
+
+    **Raises:**
+
+        CommandNotFoundError, HostConnectionError
+
+    Examples:
+        ```python
+        from reemote import op, apt
+
+        # Install the build dependencies declared by the hello source package
+        yield op(
+            apt.build_dep,
+            package="hello",
+            name="Install build dependencies",
+            sudo=True,
+        )
+        ```
+
+        Examples can be found in ``examples/modules/apt/apt_build_dep.py``.
+    """
+
+    if not package.strip():
+        raise ValueError("package must not be empty")
+
+    # Build-dependency resolution reads source-package metadata, so the optional
+    # refresh precedes the simulation just as apt.packages(update=True) does.
+    if update_cache:
+        fresh = False
+        if cache_valid_time > 0:
+            stamp = await ctx.facts.get(AptUpdateStamp)
+            now = datetime.now(UTC).replace(tzinfo=None)
+            fresh = (
+                stamp is not None
+                and (now - stamp).total_seconds() < cache_valid_time
+            )
+        if fresh:
+            ctx.reason = "apt update skipped, cache is fresh"
+        else:
+            ctx.changed = True
+            ctx.reason = (
+                "apt update; build dependencies will be installed after index refresh"
+            )
+            yield AptUpdateCommand(wait_for_lock=wait_for_lock)
+            yield AptBuildDepCommand(package=package, wait_for_lock=wait_for_lock)
+            return
+
+    command = AptBuildDepCommand(package=package, wait_for_lock=wait_for_lock)
+    changes = await ctx.facts.get(SimulateOperationWillChange, command.command_phrase)
+    # ``not_upgraded`` counts unrelated packages held back across the host;
+    # only proposed mutations make this operation non-idempotent.
+    if changes is not None and not any(
+        changes[key] for key in ("upgraded", "newly_installed", "removed")
+    ):
+        ctx.reason = (
+            f"{ctx.reason}; " if ctx.reason else ""
+        ) + "build dependencies already present"
+        return
+
+    ctx.changed = True
+    reason = (
+        "build-dependency simulation failed, will run anyway"
+        if changes is None
+        else (
+            f"build dependencies will change packages ({changes['upgraded']} upgraded, "
+            f"{changes['newly_installed']} newly installed, "
+            f"{changes['removed']} to remove)"
+        )
+    )
+    ctx.reason = f"{ctx.reason}; {reason}" if ctx.reason else reason
+    yield command
+
+
 # --- apt.key -------------------------------------------------------------------
 
 
@@ -4588,6 +4877,10 @@ __all__ = [
     "AptAutoRemoveCommand",
     "AptAutocleanPending",
     "AptAutoremovable",
+    "AptBrokenDependencies",
+    "AptBrokenPackage",
+    "AptBrokenPackages",
+    "AptBuildDepCommand",
     "AptCleanCommand",
     "AptDistUpgradeCommand",
     "AptHeldPackages",
@@ -4625,9 +4918,11 @@ __all__ = [
     "SimulateOperationWillChange",
     "auto_remove",
     "autoclean",
+    "build_dep",
     "clean",
     "deb",
     "dist_upgrade",
+    "fix_broken",
     "key",
     "mark",
     "packages",

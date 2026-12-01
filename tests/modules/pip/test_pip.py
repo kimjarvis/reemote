@@ -17,9 +17,10 @@ is exercised over its five command descriptors (``PipInstallCommand`` /
 ``PipRemoveCommand`` / ``PipRequirementsCommand``),
 their rendering (pyinfra's own command builders verbatim: ``pip install``,
 ``pip install ... --upgrade``, ``pip uninstall --yes``, ``... -r <file>``),
-elevation and shell quoting, the version-aware idempotence (exact ``==``
-pins, PEP 503-normalized comparison, other specifiers degrading to
-name-only presence), the ``latest`` upgrade path, the stateless
+elevation and shell quoting, the PEP 440-aware idempotence (exact and
+wildcard ``==`` pins, compound ranges, exclusions, compatible releases and
+PEP 503-normalized comparison), malformed named-requirement rejection, the
+``latest`` upgrade path, the stateless
 ``forcereinstall`` direction (Ansible's ``state=forcereinstall``: always
 yielded, never fact-gated), the stateless
 ``requirements`` direction yielded before any package command, the
@@ -44,6 +45,8 @@ seam dispatch, and end-to-end create-then-noop, recreate and dry runs.
 
 import shlex
 
+import pytest
+
 from reemote.core import FactCache, OpContext, op
 from reemote.drivers import (
     command_shell,
@@ -66,9 +69,11 @@ from reemote.modules.pip.pip import (
     PipUpgradeCommand,
     PipVenvCreateCommand,
     PipVenvRemoveCommand,
-    _is_version_glob,
-    _pin_satisfied_by,
-    _pin_satisfied_by_any,
+    _normalize_name,
+    _parse_requirement,
+    _requirement_name,
+    _requirement_satisfied_by,
+    _split_pin,
     _VirtualenvPython,
 )
 from reemote.modules.server.server import PythonVersion
@@ -281,9 +286,7 @@ def test_pip_force_reinstall_command_renders_install_with_force_reinstall():
     ``PipUpgradeCommand`` token order)."""
     cmd = PipForceReinstallCommand(pip="pip", packages=("six==1.16.0",))
     assert cmd.shell() == "pip install --force-reinstall six==1.16.0"
-    extra = PipForceReinstallCommand(
-        pip="pip3", packages=("six",), extra_args="--user"
-    )
+    extra = PipForceReinstallCommand(pip="pip3", packages=("six",), extra_args="--user")
     assert extra.shell() == "pip3 install --user --force-reinstall six"
     hostile = "six;rm"
     assert (
@@ -343,10 +346,7 @@ def test_pip_package_commands_shell_quote_the_names():
         PipRequirementsCommand(pip="pip", path=path).shell()
         == f"pip install -r {shlex.quote(path)}"
     )
-    assert (
-        PipInstallCommand(pip="pip x", packages=()).shell()
-        == "'pip x' install"
-    )
+    assert PipInstallCommand(pip="pip x", packages=()).shell() == "'pip x' install"
 
 
 # --- Operation: idempotence -----------------------------------------------------
@@ -390,10 +390,9 @@ async def test_pip_packages_none_is_a_noop():
 # --- Operation: version pins ----------------------------------------------------
 
 
-async def test_pip_packages_version_pin_present_only_on_exact_version():
-    """A *literal* pinned ``<pkg>==<version>`` is present only when that exact
-    version is installed (``ensure_packages``' rule for a pin carrying no glob
-    character, apt's and apk's likewise)."""
+async def test_pip_packages_version_pin_present_when_installed_version_matches():
+    """A pinned ``<pkg>==<version>`` is present when the installed version
+    satisfies the PEP 440 specifier."""
     host = SimulatedHost(name="h", pip_packages={"six": "1.16.0"})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [c async for c in pip.packages(ctx, packages=("six==1.16.0",))]
@@ -412,14 +411,141 @@ async def test_pip_packages_version_pin_installs_when_version_differs():
     assert commands[0].shell() == "pip install six==1.17.0"
 
 
-async def test_pip_packages_pin_splits_on_the_equals_not_the_name():
-    """The pin splits at ``==``, so a version that itself contains ``=``
-    stays whole and a bare name containing none reads unpinned."""
-    host = SimulatedHost(name="h", pip_packages={"foo": "1=2"})
+def test_pip_split_pin_keeps_the_equals_remainder_whole():
+    """The legacy splitter primitive keeps a pin's remainder whole."""
+    assert _split_pin("foo==1=2") == ("foo", "1=2")
+    assert _split_pin("foo") == ("foo", None)
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        "demo>=not-a-version",
+        "demo<3.*",
+        "demo~=1",
+        "demo[extra>=1",
+        "demo==1=2",
+        "demo:garbage",
+        "mailto:demo",
+        "demo:garbage/path",
+        "demo>=1/2",
+        "ssh://example.com/demo.whl",
+        "git+lp://example.com/demo",
+        "hg+git://example.com/demo",
+        "demo @ demo:garbage",
+        "demo @ ssh://example.com/demo.whl",
+    ],
+)
+def test_pip_parse_requirement_rejects_malformed_named_requirements(spec: str):
+    """Malformed named requirements must not degrade to name-only presence."""
+    with pytest.raises(ValueError, match="invalid PEP 508 requirement"):
+        _parse_requirement(spec)
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        "git+https://github.com/example/thing.git#egg=thing",
+        "git+ssh://git@example.com/thing.git",
+        "hg+static-http://example.com/demo",
+        "https://example.com/demo.whl",
+        "file:///dist/demo.whl",
+        "file:/tmp/demo.whl",
+        "/tmp/demo.whl",
+        "./demo",
+        "dist/demo",
+        "src/demo",
+        "dist/demo-1.0-py3-none-any.whl",
+        "dist/demo==1.0.tar.gz",
+        "dist/demo[dev].whl",
+        "dist/demo@home.whl",
+        "dist/demo;1.whl",
+        r"C:\tmp\demo.whl",
+        "C:demo.whl",
+        "-e git+https://example.com/demo.git",
+        "demo @ file:///dist/demo.whl",
+        "demo @ https://example.com/demo.whl",
+        "demo @ git+https://github.com/example/demo.git",
+    ],
+)
+def test_pip_parse_requirement_preserves_non_requirement_pip_inputs(spec: str):
+    """URLs, paths, options and direct references keep the legacy fallback."""
+    assert _parse_requirement(spec) is None
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        "demo>=not-a-version",
+        "demo<3.*",
+        "demo~=1",
+        "demo==1=2",
+        "demo:garbage",
+        "mailto:demo",
+        "demo:garbage/path",
+        "demo>=1/2",
+        "ssh://example.com/demo.whl",
+        "git+lp://example.com/demo",
+        "hg+git://example.com/demo",
+        "demo @ demo:garbage",
+        "demo @ ssh://example.com/demo.whl",
+    ],
+)
+@pytest.mark.parametrize(
+    "kwargs",
+    [{}, {"present": False}, {"latest": True}],
+    ids=["install", "remove", "latest"],
+)
+async def test_pip_packages_rejects_malformed_named_requirement(
+    spec: str, kwargs: dict[str, bool]
+):
+    """An installed base package cannot make a malformed requirement converge."""
+    host = SimulatedHost(name="h", pip_packages={"demo": "1.0"})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [c async for c in pip.packages(ctx, packages=("foo==1=2",))]
+    with pytest.raises(ValueError, match="invalid PEP 508 requirement"):
+        [c async for c in pip.packages(ctx, packages=(spec,), **kwargs)]
     assert not ctx.changed
-    assert commands == []
+
+
+@pytest.mark.parametrize(
+    "spec",
+    [
+        "dist/demo",
+        "src/demo",
+        "dist/demo-1.0-py3-none-any.whl",
+        "dist/demo==1.0.tar.gz",
+        "dist/demo[dev].whl",
+        "dist/demo@home.whl",
+        "dist/demo;1.whl",
+        "C:demo.whl",
+        "https://example.com/demo.whl",
+        "git+https://github.com/example/demo.git",
+        "hg+static-http://example.com/demo",
+        "file:///dist/demo.whl",
+        "demo @ file:///dist/demo.whl",
+    ],
+)
+async def test_pip_packages_passes_non_requirement_inputs_to_pip(spec: str):
+    """Pip resolves paths and URLs without matching an installed name fragment."""
+    host = SimulatedHost(
+        name="h",
+        pip_packages={
+            "dist": "1.0",
+            "src": "1.0",
+            "c": "1.0",
+            "https": "1.0",
+            "git+https": "1.0",
+            "hg+static-http": "1.0",
+            "file": "1.0",
+            "demo": "1.0",
+        },
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in pip.packages(ctx, packages=(spec,))]
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to install"
+    assert commands == [PipInstallCommand(pip="pip", packages=(spec,))]
+    assert commands[0].shell() == f"pip install {shlex.quote(spec)}"
 
 
 async def test_pip_packages_compares_at_pep503_normalized_names():
@@ -428,24 +554,108 @@ async def test_pip_packages_compares_at_pep503_normalized_names():
     (pyinfra lowercases only -- a ``_``/``.`` spelling would miss it)."""
     host = SimulatedHost(name="h", pip_packages={"zope-interface": "5.0"})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-    commands = [
-        c async for c in pip.packages(ctx, packages=("Zope_Interface==5.0",))
-    ]
+    commands = [c async for c in pip.packages(ctx, packages=("Zope_Interface==5.0",))]
     assert not ctx.changed
     assert ctx.reason == "all packages present"
     assert commands == []
 
 
-async def test_pip_packages_other_specifiers_are_name_only():
-    """No ``packaging`` dependency: a ``>=`` spec is not interpreted, so the
-    request is satisfied by the name being installed at any version."""
+async def test_pip_packages_range_present_when_version_satisfies():
+    """A compound PEP 508 range converges when the installed version is inside it."""
     host = SimulatedHost(name="h", pip_packages={"requests": "2.31.0"})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in pip.packages(ctx, packages=("requests>=2.28,<3",))]
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+    assert commands == []
+
+
+@pytest.mark.parametrize(
+    ("spec", "installed"),
+    [
+        ("requests>=2.32,<3", "2.31.0"),
+        ("requests>=2.28,<2.31", "2.31.0"),
+        ("requests~=2.30.0", "2.31.0"),
+        ("django!=4.2", "4.2"),
+        ("six>1.16.0", "1.16.0"),
+        ("six<=1.15.9", "1.16.0"),
+    ],
+)
+async def test_pip_packages_range_installs_when_version_does_not_satisfy(
+    spec: str, installed: str
+):
+    """An out-of-range version is not satisfied by mere package presence."""
+    name = _requirement_name(spec)
+    host = SimulatedHost(name="h", pip_packages={_normalize_name(name): installed})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in pip.packages(ctx, packages=(spec,))]
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to install"
+    assert commands == [PipInstallCommand(pip="pip", packages=(spec,))]
+    assert commands[0].shell() == f"pip install {shlex.quote(spec)}"
+
+
+async def test_pip_packages_compound_constraints_all_apply():
+    """Both the range and exclusion participate in the satisfaction decision."""
+    host = SimulatedHost(name="h", pip_packages={"django": "4.2.1"})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [
-        c async for c in pip.packages(ctx, packages=("requests>=2.28",))
+        c async for c in pip.packages(ctx, packages=("django>=4.1,<5,!=4.2.*",))
+    ]
+    assert ctx.changed
+    assert commands == [
+        PipInstallCommand(pip="pip", packages=("django>=4.1,<5,!=4.2.*",))
+    ]
+
+
+async def test_pip_packages_range_respects_pep440_version_ordering():
+    """PEP 440 compares release numbers, not strings (2.10 is newer than 2.9)."""
+    host = SimulatedHost(name="h", pip_packages={"demo": "2.10.0"})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in pip.packages(ctx, packages=("demo>=2.9,<3",))]
+    assert not ctx.changed
+    assert commands == []
+
+
+async def test_pip_packages_invalid_installed_version_does_not_satisfy_range():
+    """A malformed version cannot silently satisfy a constrained requirement."""
+    host = SimulatedHost(name="h", pip_packages={"demo": "not-a-version"})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in pip.packages(ctx, packages=("demo>=1",))]
+    assert ctx.changed
+    assert commands == [PipInstallCommand(pip="pip", packages=("demo>=1",))]
+
+
+async def test_pip_packages_range_removal_is_version_aware():
+    """Removal uses the same constraint matcher but emits the bare name."""
+    host = SimulatedHost(name="h", pip_packages={"django": "4.2"})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in pip.packages(ctx, packages=("django!=4.2",), present=False)
     ]
     assert not ctx.changed
     assert commands == []
+
+    host.pip_packages["django"] = "4.1"
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in pip.packages(ctx, packages=("django!=4.2",), present=False)
+    ]
+    assert ctx.changed
+    assert commands == [PipRemoveCommand(pip="pip", packages=("django",))]
+
+
+async def test_pip_packages_latest_does_not_upgrade_a_range():
+    """Any version constraint excludes a package from the ``latest`` set."""
+    host = SimulatedHost(name="h", pip_packages={"django": "4.1", "requests": "2.31.0"})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in pip.packages(
+            ctx, packages=("django>=4.1,<5", "requests"), latest=True
+        )
+    ]
+    assert commands == [PipUpgradeCommand(pip="pip", packages=("requests",))]
 
 
 # --- Operation: wildcard version pins (issue #81) ---------------------------------
@@ -453,7 +663,7 @@ async def test_pip_packages_other_specifiers_are_name_only():
 
 async def test_pip_packages_glob_pin_matches_an_installed_version():
     """Issue #81: ``six==1.16.*`` is satisfied by an installed ``1.16.0`` -- the
-    gate compares a wildcard pin with ``fnmatch``, so the request converges
+    gate evaluates the PEP 440 prefix specifier, so the request converges
     instead of reinstalling every run."""
     host = SimulatedHost(name="h", pip_packages={"six": "1.16.0"})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
@@ -485,41 +695,25 @@ async def test_pip_packages_glob_pin_installs_when_no_version_matches():
     assert commands2 == [PipInstallCommand(pip="pip", packages=("six==1.16.*",))]
 
 
-async def test_pip_packages_literal_pin_stays_exact():
-    """Issue #81 leaves the exact-match path untouched: ``1.16`` carries no glob
-    metacharacter, so it is a literal pin that does not match the installed
-    ``1.16.0`` and installs."""
+async def test_pip_packages_literal_pin_uses_pep440_equivalence():
+    """PEP 440 treats ``1.16`` and ``1.16.0`` as the same release."""
     host = SimulatedHost(name="h", pip_packages={"six": "1.16.0"})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [c async for c in pip.packages(ctx, packages=("six==1.16",))]
-    assert ctx.changed
-    assert commands == [PipInstallCommand(pip="pip", packages=("six==1.16",))]
-    assert commands[0].shell() == "pip install six==1.16"
+    assert not ctx.changed
+    assert commands == []
 
 
-def test_pip_version_glob_pin_helpers():
-    """The pure comparison behind the gate: only ``*``, ``?`` and ``[`` mark a
-    pattern (none can occur in a version ``pip freeze`` printed), the match is a
-    case-sensitive ``fnmatch`` of the whole string, and a pattern is tested
-    against every recorded version."""
-    assert _is_version_glob("1.16.*")
-    assert _is_version_glob("1.16.?")
-    assert _is_version_glob("1.16.[0-9]")
-    assert not _is_version_glob("1.16.0")
-    assert not _is_version_glob("1.0.0.post1")
-    assert _pin_satisfied_by("1.16.*", "1.16.0")
-    assert not _pin_satisfied_by("1.16.*", "2.0.0")
-    assert _pin_satisfied_by("1.16.?", "1.16.0")
-    assert _pin_satisfied_by("6.[0-9]", "6.1")
-    # A literal pin is plain equality, never a prefix match -- and fnmatch's
-    # ``1.16.*`` needs the dot plus one character, where PEP 440's ``==1.16.*``
-    # would also take a bare ``1.16`` (the documented mismatch).
-    assert _pin_satisfied_by("1.16.0", "1.16.0")
-    assert not _pin_satisfied_by("1.16", "1.16.0")
-    assert not _pin_satisfied_by("1.16.*", "1.16")
-    assert _pin_satisfied_by_any("1.16.*", ["1.15.0", "1.16.0"])
-    assert not _pin_satisfied_by_any("1.16.*", ["1.15.0", "2.0.0"])
-    assert not _pin_satisfied_by_any("1.16.*", [])
+def test_pip_requirement_version_matching_helpers():
+    """PEP 440 equality, prefix wildcards and compound specifiers."""
+    assert _requirement_satisfied_by("six==1.16", "1.16.0")
+    assert _requirement_satisfied_by("six==1.16.*", "1.16.0")
+    assert _requirement_satisfied_by("six==1.16.*", "1.16")
+    assert not _requirement_satisfied_by("six==1.16.*", "2.0.0")
+    assert _requirement_satisfied_by("demo>=2.9,<3,!=2.10", "2.11")
+    assert not _requirement_satisfied_by("demo>=2.9,<3,!=2.10", "2.10")
+    assert not _requirement_satisfied_by("demo>=1", "invalid")
+    assert _requirement_name("Zope_Interface[test]>=6") == "Zope_Interface"
 
 
 async def test_pip_packages_glob_pin_compares_at_normalized_names():
@@ -596,13 +790,13 @@ async def test_pip_packages_forcereinstall_stays_stateless_with_a_glob_pin():
 
 async def test_pip_install_seam_glob_pin_resolves_a_matching_version():
     """Issue #81's seam: a wildcard install records the already-recorded version
-    when the pattern matches it (what real pip resolves the prefix to) and the
-    pattern itself otherwise -- which satisfies its own pin on the next pass."""
+    when the pattern matches it (what real pip resolves the prefix to) and a
+    concrete synthetic matching version otherwise."""
     host = SimulatedHost(name="h", pip_packages={"six": "1.16.0"})
     await send_command(host, PipInstallCommand(pip="pip", packages=("six==1.16.*",)))
     assert host.pip_packages == {"six": "1.16.0"}
     await send_command(host, PipInstallCommand(pip="pip", packages=("six==2.*",)))
-    assert host.pip_packages == {"six": "2.*"}
+    assert host.pip_packages == {"six": "2.0"}
 
 
 async def test_pip_remove_seam_glob_pin_drops_a_matching_version():
@@ -642,7 +836,7 @@ async def test_pip_packages_glob_pin_end_to_end_converges():
     assert entry.changed
     assert entry.commands == (PipInstallCommand(pip="pip", packages=("six==1.16.*",)),)
     assert "$ sudo pip install 'six==1.16.*'" in format_log(report)
-    assert other.pip_packages == {"six": "1.16.*"}
+    assert other.pip_packages == {"six": "1.16.0"}
     _runtimes, plans3 = await run_prepare([other], glob_deploy)
     assert not plans3["h"][0].changed
     assert plans3["h"][0].reason == "all packages present"

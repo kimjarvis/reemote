@@ -57,6 +57,16 @@ the commands nor the facts behind them run, and plan and log render the step as
 ``inventory.json`` in the current working directory; edit it there to target your
 machines.
 
+The script does not leave the boot settings rewritten: ``main`` reads the
+file's verbatim text through the ``SelinuxConfigFile`` fact *before* the demo
+deploy runs, and a restore pass driven from a ``finally`` hands each host back
+what the capture found -- the file's own ``SELINUX``/``SELINUXTYPE`
+assignments re-ensured (fact-gated, so a host that already enforced the
+targets plans nothing), or the file removed with ``files.file`` when the
+capture says it did not exist yet. A key the original file never assigned
+stays at the demo's value, since the operation manages assignments rather
+than deleting them -- stock configs always carry both keys.
+
 Run it with::
 
     uv run python examples/modules/selinux/selinux_config.py
@@ -75,13 +85,47 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    SelinuxConfigFile,
+    files,
     format_log,
     format_plan,
+    gather_fact,
     op,
     run,
     selinux,
     validate_inventory,
 )
+
+# The managed file. The restore pass reads the same path the operation
+# manages (``selinux.config`` hard-codes it today; the constant keeps the
+# capture, the restore and this script's prose naming one file).
+CONFIG_PATH = "/etc/selinux/config"
+
+# Each host's verbatim config text captured before the demo deploy ran
+# (``None`` when the file did not exist), filled by ``main``.
+# ``restore_deploy`` reads only this static snapshot, so its two phases
+# agree, and offline it is empty -- the restore builds nothing.
+ORIGINAL_TEXT: dict[str, str | None] = {}
+
+
+def _setting(text: str | None, key: str) -> str | None:
+    """The captured config text's active ``key=value``, or None.
+
+    The mirror of ``selinux.config``'s drop-and-append on the read side:
+    commented assignments are ignored and the last active one wins (the
+    value libselinux applies). Pure text work, no facts -- the point is to
+    turn the pre-deployment snapshot into the two arguments the restore
+    request passes back.
+    """
+    value: str | None = None
+    for line in (text or "").splitlines():
+        stripped = line.strip()
+        if stripped.startswith("#"):
+            continue
+        name, sep, assigned = stripped.partition("=")
+        if sep and name.strip() == key:
+            value = assigned.strip()
+    return value
 
 
 def is_redhat(host: Host) -> bool:
@@ -118,12 +162,74 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
+def restore_deploy(host: Host) -> Generator[OperationRequest]:
+    """Hand each host back the config file the capture found.
+
+    Branches only on ``ORIGINAL_TEXT`` -- the pre-deployment snapshot -- so
+    the restore pass stays deterministic across its phases. A host whose
+    file existed gets its own active ``SELINUX``/``SELINUXTYPE`` values
+    re-ensured (the operation reads the live text and no-ops when they
+    already match); a host whose file the demo created has it removed with
+    ``files.file(present=False)`` again.
+    """
+    if host.name not in ORIGINAL_TEXT:
+        return
+    text = ORIGINAL_TEXT[host.name]
+    if text is None:
+        yield op(
+            files.file,
+            name="Remove the config file the demo created",
+            path=CONFIG_PATH,
+            present=False,
+            sudo=True,
+            when=is_redhat,
+        )
+        return
+    boot_mode = _setting(text, "SELINUX")
+    policy_type = _setting(text, "SELINUXTYPE")
+    if boot_mode is not None or policy_type is not None:
+        yield op(
+            selinux.config,
+            name="Restore the captured boot settings",
+            SELINUX=boot_mode,
+            SELINUXTYPE=policy_type,
+            sudo=True,
+            when=is_redhat,
+        )
+
+
 async def main() -> None:
+    hosts: list[Host] = []
+    restore_needed = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Snapshot the config file's verbatim text on every RedHat host
+        # *before* the demo rewrites it -- the same content fact the
+        # operation itself reads, gathered read-only over connections that
+        # are closed below.
+        all_hosts = [Host.from_inventory(entry) for entry in inventory]
+        hosts = [host for host in all_hosts if is_redhat(host)]
+        skipped = [host.name for host in all_hosts if host not in hosts]
+        if skipped:
+            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+        ORIGINAL_TEXT.update(
+            await gather_fact(hosts, SelinuxConfigFile, CONFIG_PATH)
+        )
+        print("\n== Original config files (captured for the restore pass) ==")
+        print(
+            json.dumps(
+                {
+                    name: "absent" if text is None else _setting(text, "SELINUX")
+                    for name, text in ORIGINAL_TEXT.items()
+                },
+                indent=2,
+            )
+        )
+        restore_needed = bool(ORIGINAL_TEXT)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
@@ -156,6 +262,22 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # Close the capture connections the demo's ``run`` never owned.
+        await asyncio.gather(*(host.aclose() for host in hosts))
+        # The undo pass runs even when the demo failed midway -- a spooled
+        # config already installed is still handed back.
+        if restore_needed:
+            print("\n== Restore pass (undo the demo) ==")
+            try:
+                _, restore_report, _ = await run(inventory, restore_deploy)
+                assert restore_report is not None
+                print(format_log(restore_report))
+            except (CommandError, HostConnectionError, PrivilegeError) as exc:
+                # A failed restore leaves the boot settings altered, so it
+                # must exit non-zero even when the demo itself succeeded.
+                print(f"\nERROR: restore pass failed: {exc}", file=sys.stderr)
+                raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

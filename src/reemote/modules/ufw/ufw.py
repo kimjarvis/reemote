@@ -11,8 +11,8 @@
 # record, the iptables module's IptablesDefaultPolicies precedent),
 # ``UfwRules`` (the numbered ruleset from ``ufw status numbered``, parsed
 # into structured ``UfwRule`` entries with port/protocol/app/address
-# decomposition, v6 markers, interfaces, log flags and comments) and
-# ``UfwApplications`` (the installed application profiles from
+# decomposition, source ports, v6 markers, input/output interfaces, log flags
+# and comments) and ``UfwApplications`` (the installed application profiles from
 # ``ufw app list``). Like every fact they are phase-unaware: their
 # ``process`` coroutine just gathers the raw value.
 #
@@ -54,9 +54,10 @@
 # lists -- ``op()`` arguments must be hashable, so ``port`` accepts a
 # tuple (rendered as one ufw multiport), not a list of rule dicts. A
 # ``reload`` operation -- ufw applies every mutation immediately; reloading
-# the backend is Shell-action territory. Route rules expose only the
-# incoming interface (``interface``); the outgoing-interface and
-# ``log-all`` variants stay raw-shell territory.
+# the backend is Shell-action territory. Route rules expose input and output
+# interfaces through ``interface_in``/``interface_out`` (the backward-compatible
+# ``interface`` spelling remains the input interface); ``log-all`` stays
+# raw-shell territory.
 #
 # Operations are async generators that receive an ``OpContext``, await
 # facts, set ``ctx.changed``/``ctx.reason``, and yield command
@@ -313,20 +314,26 @@ def _parse_rule_line(line: str) -> "UfwRule | None":
         protocol=str(to["protocol"] or source["protocol"]),
         app=str(to["app"]),
         from_addr=str(source["address"]),
-        interface=str(to["interface"] or source["interface"]),
+        from_port=str(source["port"]),
+        interface=(
+            str(source["interface"])
+            if action_match.group(2) == "FWD"
+            else str(to["interface"] or source["interface"])
+        ),
+        interface_out=(
+            str(to["interface"]) if action_match.group(2) == "FWD" else ""
+        ),
         comment=comment.strip(),
     )
 
 
-# One ``### tuple ###`` line of /etc/ufw/user.rules: ``<action> <protocol>
-# <port> <from> any <to> <direction>`` -- the direction token carries an
-# interface binding as an ``_<iface>`` suffix (``in_lo`` for ``on lo``),
-# and a comment rides as ``comment=<hex>`` (the text hex-encoded by ufw).
-# Route rules have no tuple form (they live as raw ``-A ufw-forward-*
-# `` lines, which the operation never generated and the parse leaves to
-# raw-shell territory).
+# One ``### tuple ###`` line of /etc/ufw/user.rules. UFW's field order is
+# ``<action> <protocol> <dport> <dst> <sport> <src> <ifaces>``; a route
+# action is ``route:<action>``, a logged action carries a ``_log`` suffix,
+# and paired interfaces use ``in_<iface>!out_<iface>``. A comment rides as
+# ``comment=<hex>`` (the text hex-encoded by ufw).
 _TUPLE_PATTERN = re.compile(
-    r"^### tuple ### (\w+) (\w+) (\S+) (\S+) any (\S+) (\w+)"
+    r"^### tuple ### (\S+) (\S+) (\S+) (\S+) (\S+) (\S+)(?: (\S+))?"
     r"(?: comment=([0-9a-f]+))?\s*$"
 )
 
@@ -344,11 +351,50 @@ def _parse_tuple_line(line: str, *, v6: bool, number: int) -> "UfwRule | None":
     match = _TUPLE_PATTERN.match(line.strip())
     if not match:
         return None
-    action, protocol, port, from_addr, to_addr, direction_word, comment_hex = match.groups()
+    (
+        action_word,
+        protocol,
+        port,
+        to_addr,
+        from_port,
+        from_addr,
+        ifaces,
+        comment_hex,
+    ) = match.groups()
+    route = action_word.startswith("route:")
+    if route:
+        action_word = action_word.partition(":")[2]
+    action, _, logtype = action_word.partition("_")
+    direction = "in"
     interface = ""
-    direction = direction_word
-    if "_" in direction_word:
-        direction, _, interface = direction_word.partition("_")
+    interface_out = ""
+    if ifaces:
+        if "!" in ifaces:
+            incoming, _, outgoing = ifaces.partition("!")
+            if not incoming.startswith("in_") or not outgoing.startswith("out_"):
+                return None
+            if route:
+                interface = incoming.partition("_")[2]
+                interface_out = outgoing.partition("_")[2]
+            else:
+                return None
+        elif "_" in ifaces:
+            bound_direction, _, interface_name = ifaces.partition("_")
+            if bound_direction == "in":
+                direction = "in"
+                interface = interface_name
+            elif bound_direction == "out":
+                direction = "out"
+                if route:
+                    interface_out = interface_name
+                else:
+                    interface = interface_name
+            else:
+                return None
+        elif ifaces in ("in", "out"):
+            direction = ifaces
+        else:
+            return None
     if direction not in ("in", "out"):
         return None
     comment = ""
@@ -360,15 +406,17 @@ def _parse_tuple_line(line: str, *, v6: bool, number: int) -> "UfwRule | None":
     return UfwRule(
         number=number,
         action=action.upper(),
-        direction=direction.upper(),
-        log=False,
+        direction="FWD" if route else direction.upper(),
+        log=bool(logtype),
         v6=v6,
         to_addr=_normalize_addr(to_addr),
         port=port if _PORT_PATTERN.fullmatch(port) else "",
+        from_port=from_port if _PORT_PATTERN.fullmatch(from_port) else "",
         protocol="" if protocol in ("any", "--") else protocol,
         app="",
         from_addr=_normalize_addr(from_addr),
         interface=interface,
+        interface_out=interface_out,
         comment=comment,
     )
 
@@ -377,24 +425,37 @@ def _rule_to_tuple_line(rule: "UfwRule") -> str:
     """Render a rule entry as the ``### tuple ###`` line ufw stores.
 
     The inverse of ``_parse_tuple_line`` for the fields the rule
-    operation sets (a profile or route rule has no tuple spelling --
-    raw-shell territory); the any-address renders ``0.0.0.0/0`` like the
-    v4 files do, and a comment hex-encodes the way ufw's own
-    ``append_rule`` writes it. It pins the tuple-line grammar as the
-    exact inverse of the parser.
+    operation sets (an application profile has a separate tuple spelling);
+    the any-address renders ``0.0.0.0/0`` or ``::/0`` like the v4/v6 files
+    do, and a comment hex-encodes the way ufw's own writer does. It pins
+    the tuple-line grammar as the exact inverse of the parser.
     """
     protocol = rule["protocol"] or "any"
-    port = rule["port"] or "Anywhere"
-    from_addr = (
-        "0.0.0.0/0" if rule["from_addr"] in ("", "Anywhere") else rule["from_addr"]
-    )
-    to_addr = "0.0.0.0/0" if rule["to_addr"] in ("", "Anywhere") else rule["to_addr"]
-    direction = rule["direction"].lower()
-    if rule["interface"]:
-        direction = f"{direction}_{rule['interface']}"
+    port = rule["port"] or "any"
+    from_port = rule["from_port"] or "any"
+    any_addr = "::/0" if rule["v6"] else "0.0.0.0/0"
+    from_addr = any_addr if rule["from_addr"] in ("", "Anywhere") else rule["from_addr"]
+    to_addr = any_addr if rule["to_addr"] in ("", "Anywhere") else rule["to_addr"]
+    action = rule["action"].lower()
+    if rule["direction"] == "FWD":
+        action = f"route:{action}"
+        if rule["interface"] and rule["interface_out"]:
+            direction = f"in_{rule['interface']}!out_{rule['interface_out']}"
+        elif rule["interface"]:
+            direction = f"in_{rule['interface']}"
+        elif rule["interface_out"]:
+            direction = f"out_{rule['interface_out']}"
+        else:
+            direction = "in"
+    else:
+        direction = rule["direction"].lower()
+        if rule["interface"]:
+            direction = f"{direction}_{rule['interface']}"
+    if rule["log"]:
+        action += "_log"
     line = (
-        f"### tuple ### {rule['action'].lower()} {protocol} {port} "
-        f"{from_addr} any {to_addr} {direction}"
+        f"### tuple ### {action} {protocol} {port} "
+        f"{to_addr} {from_port} {from_addr} {direction}"
     )
     if rule["comment"]:
         line += f" comment={rule['comment'].encode().hex()}"
@@ -414,14 +475,16 @@ _KEY_FIELDS = (
     "protocol",
     "app",
     "from_addr",
+    "from_port",
     "interface",
+    "interface_out",
     "comment",
 )
 
 
 def _rule_key(rule: "UfwRule") -> dict[str, Any]:
     """Project a parsed rule onto its identity fields. Pure."""
-    return {field: rule[field] for field in _KEY_FIELDS}  # type: ignore[literal-required]
+    return {field: rule.get(field, "") for field in _KEY_FIELDS}  # type: ignore[literal-required]
 
 
 def _copy_rule(rule: "UfwRule") -> "UfwRule":
@@ -632,8 +695,13 @@ class UfwRule(TypedDict):
             the rule is not profile-based.
         from_addr: The source address/CIDR (``Anywhere`` when the rule
             accepts any source).
-        interface: The bound interface (the ``on <iface>`` suffix on
-            either column); ``""`` when unbound.
+        from_port: The source port token (``1024``, ``1024:65535``,
+            ``80,443``); ``""`` when the rule names no source port.
+        interface: The incoming interface for a route rule, or the
+            bound interface for an ordinary in/out rule; ``""`` when
+            unbound.
+        interface_out: The outgoing interface for a route rule; ``""``
+            for ordinary rules and route rules without an output binding.
         comment: The rule comment (the trailing ``# ...`` text); ``""``
             when uncommented.
     """
@@ -642,9 +710,8 @@ class UfwRule(TypedDict):
     # always present with an empty default so entries stay uniformly
     # shaped and JSON-serializable. The To column is decomposed into
     # to_addr/port/protocol/app; the From column contributes from_addr
-    # (a source *port* restriction is not modelled -- the rule operation
-    # never sets one, and ufw prints the protocol suffix on both columns
-    # for protocol-only rules, which the parse folds into ``protocol``).
+    # and from_port. Route rules report their input interface under From
+    # and their output interface under To.
 
     number: int
     action: str
@@ -656,7 +723,9 @@ class UfwRule(TypedDict):
     protocol: str
     app: str
     from_addr: str
+    from_port: str
     interface: str
+    interface_out: str
     comment: str
 
 
@@ -1278,8 +1347,8 @@ class UfwRuleCommand(Command):
     ``ufw route delete <action> <spec>``); ``present=True`` renders the
     add form, with ``insert N`` when a position is requested. Every
     field is a normalized hashable string the operation built: ``port``
-    is the joined token, empty strings mean "unset", and user-supplied
-    words are ``shlex``-quoted at render time.
+    and ``from_port`` are joined tokens, empty strings mean "unset", and
+    user-supplied words are ``shlex``-quoted at render time.
     """
 
     action: str = "allow"
@@ -1295,6 +1364,8 @@ class UfwRuleCommand(Command):
     comment: str = ""
     insert: int | None = None
     present: bool = True
+    from_port: str = ""
+    interface_out: str = ""
 
     def shell(self) -> str:
         parts = ["ufw"]
@@ -1306,10 +1377,12 @@ class UfwRuleCommand(Command):
             parts.extend(("insert", str(self.insert)))
         parts.append(self.action)
         if self.route:
-            # Route rules take no bare direction word -- only the
-            # incoming interface clause ("in on <iface>").
+            # Route rules take no bare direction word -- only explicit
+            # incoming/outgoing interface clauses.
             if self.interface:
                 parts.extend(("in", "on", shlex.quote(self.interface)))
+            if self.interface_out:
+                parts.extend(("out", "on", shlex.quote(self.interface_out)))
         else:
             parts.append(self.direction)
             if self.interface:
@@ -1333,16 +1406,28 @@ class UfwRuleCommand(Command):
             if self.protocol:
                 parts.extend(("proto", self.protocol))
             if self.port:
+                parts.extend(("from", shlex.quote(self.from_ip or "any")))
+                if self.from_port:
+                    parts.extend(("port", self.from_port))
                 parts.extend(
                     (
-                        "from",
-                        shlex.quote(self.from_ip or "any"),
                         "to",
                         shlex.quote(self.to_ip or "any"),
                         "port",
                         self.port,
                     )
                 )
+            elif self.from_port:
+                parts.extend(
+                    (
+                        "from",
+                        shlex.quote(self.from_ip or "any"),
+                        "port",
+                        self.from_port,
+                    )
+                )
+                if self.to_ip:
+                    parts.extend(("to", shlex.quote(self.to_ip)))
             else:
                 if self.from_ip:
                     parts.extend(("from", shlex.quote(self.from_ip)))
@@ -1369,7 +1454,9 @@ def _command_rule_key(cmd: UfwRuleCommand) -> dict[str, Any]:
         "protocol": cmd.protocol,
         "app": cmd.app,
         "from_addr": _normalize_addr(cmd.from_ip or None),
+        "from_port": cmd.from_port,
         "interface": cmd.interface,
+        "interface_out": cmd.interface_out,
         "comment": cmd.comment,
     }
 
@@ -1389,6 +1476,9 @@ async def rule(
     log: bool = False,
     comment: str | None = None,
     insert: int | None = None,
+    from_port: int | str | tuple[int | str, ...] | None = None,
+    interface_in: str | None = None,
+    interface_out: str | None = None,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Add or remove a ufw rule (ports, profiles, addresses, routes).
@@ -1415,10 +1505,10 @@ async def rule(
             restriction; None means any destination. Defaults to None.
         app (str | None, optional): An application profile name (e.g.
             ``"Nginx Full"``) instead of a port; mutually exclusive with
-            ``port`` and ``protocol``. Defaults to None.
-        interface (str | None, optional): Bind the rule to an interface
-            (the incoming interface for ``in``/``route`` rules, the
-            outgoing one for ``out`` rules). Defaults to None.
+            ``port``, ``from_port`` and ``protocol``. Defaults to None.
+        interface (str | None, optional): Bind the rule to an interface.
+            For route rules this is the incoming interface; for ordinary
+            rules it follows ``direction``. Defaults to None.
         log (bool, optional): Whether matched packets are logged.
             Defaults to False.
         comment (str | None, optional): Rule comment -- the reliable
@@ -1426,6 +1516,14 @@ async def rule(
         insert (int | None, optional): The 1-based position to insert a
             new rule at; an existing rule is never repositioned, and
             deletion ignores it. Defaults to None.
+        from_port (int | str | tuple[int | str, ...] | None, optional): The
+            source port: a single port, colon range or tuple multiport.
+            Multiports and ranges require ``protocol``. Defaults to None.
+        interface_in (str | None, optional): Explicit incoming interface
+            for a route rule; mutually exclusive with ``interface``.
+            Defaults to None.
+        interface_out (str | None, optional): Explicit outgoing interface
+            for a route rule. Defaults to None.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -1480,6 +1578,28 @@ async def rule(
             sudo=True,
         )
 
+        # Restrict a UDP service to clients using high source ports
+        yield op(
+            ufw.rule,
+            name="Allow DNS replies from client ports",
+            port=53,
+            from_port=1024,
+            protocol="udp",
+            sudo=True,
+        )
+
+        # Forward HTTP between two explicit interfaces
+        yield op(
+            ufw.rule,
+            name="Forward HTTP from LAN to DMZ",
+            port=80,
+            protocol="tcp",
+            route=True,
+            interface_in="eth0",
+            interface_out="eth1",
+            sudo=True,
+        )
+
         # Remove a rule (deletes every matching row and its v6 twin)
         yield op(
             ufw.rule,
@@ -1516,11 +1636,10 @@ async def rule(
     # existing rule at a different position is left alone (the iptables
     # ``position`` precedent; reordering live rules is destructive).
     #
-    # Deliberate limits: route rules expose only the incoming interface
-    # and cannot log (ufw's route grammar has no log keyword); source
-    # ports and ``log-all`` stay raw-shell territory. The commands need
-    # root: flag the request ``sudo=True``. ``**kwargs`` absorbs unknown
-    # arguments.
+    # Deliberate limits: route rules cannot log (ufw's route grammar has
+    # no log keyword), and ``log-all`` stays raw-shell territory. The
+    # commands need root: flag the request ``sudo=True``. ``**kwargs``
+    # absorbs unknown arguments.
     action = action.lower()
     if action not in ("allow", "deny", "reject", "limit"):
         raise ValueError(
@@ -1536,19 +1655,40 @@ async def rule(
         raise ValueError("ufw rule cannot combine app with port")
     if app is not None and protocol is not None:
         raise ValueError("ufw rule cannot combine app with protocol")
+    if app is not None and from_port is not None:
+        raise ValueError("ufw rule cannot combine app with from_port")
+    if interface is not None and interface_in is not None:
+        raise ValueError("ufw rule cannot combine interface with interface_in")
+    if not route and interface_in is not None:
+        raise ValueError("ufw interface_in requires route=True")
+    if not route and interface_out is not None:
+        raise ValueError("ufw interface_out requires route=True")
+    incoming_interface = interface_in or interface
     ports = _normalize_port(port)
+    from_ports = _normalize_port(from_port)
     if ports and ("," in ports or ":" in ports) and not protocol:
         raise ValueError("ufw multiport and range rules require a protocol")
+    if from_ports and ("," in from_ports or ":" in from_ports) and not protocol:
+        raise ValueError("ufw source multiport and range rules require a protocol")
     if route and direction == "out":
         raise ValueError("ufw route rules cannot use direction out")
     if route and log:
         raise ValueError("ufw route rules cannot log")
     if insert is not None and insert < 1:
         raise ValueError(f"insert must be a positive rule number (got {insert!r})")
-    if not (ports or protocol or app or from_ip or to_ip or interface):
+    if not (
+        ports
+        or from_ports
+        or protocol
+        or app
+        or from_ip
+        or to_ip
+        or incoming_interface
+        or interface_out
+    ):
         raise ValueError(
-            "ufw rule needs at least one of port, protocol, app, from_ip, "
-            "to_ip or interface"
+            "ufw rule needs at least one of port, from_port, protocol, app, "
+            "from_ip, to_ip, interface, interface_in or interface_out"
         )
 
     desired = {
@@ -1560,7 +1700,9 @@ async def rule(
         "protocol": protocol or "",
         "app": app or "",
         "from_addr": _normalize_addr(from_ip),
-        "interface": interface or "",
+        "from_port": from_ports,
+        "interface": incoming_interface or "",
+        "interface_out": interface_out or "",
         "comment": comment or "",
     }
     v6 = _is_v6(from_ip, to_ip)
@@ -1604,8 +1746,10 @@ async def rule(
             protocol=protocol or "",
             app=app or "",
             from_ip=from_ip or "",
+            from_port=from_ports,
             to_ip=to_ip or "",
-            interface=interface or "",
+            interface=incoming_interface or "",
+            interface_out=interface_out or "",
             log=log,
             comment=comment or "",
             insert=insert if present else None,

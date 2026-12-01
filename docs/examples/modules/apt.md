@@ -260,6 +260,42 @@ or use it as an independent cleanup step.
     options:
       members: []
 
+## Repairing broken packages and dependencies
+
+The repair operation: `apt.fix_broken` reads
+[`AptBrokenPackages`][reemote.modules.apt.apt.AptBrokenPackages] for incomplete
+dpkg states and [`AptBrokenDependencies`][reemote.modules.apt.apt.AptBrokenDependencies]
+for an unsatisfied apt dependency graph. Either problem triggers the same
+non-interactive `apt-get install -f`; a healthy host yields nothing. Both facts
+are read-only, and the dependency check is a simulation that needs no root.
+The repair itself writes the root-owned dpkg database, so the requests ride under
+`sudo`. The script yields the same request twice: in the prepare phase both plan
+a repair, while in the apply phase the first repairs the host and the second is
+a no-op through the fresh per-step fact cache. Run `apt.update` beforehand when
+repository indexes may be stale and apt needs them to find replacement packages.
+
+::: apt_fix_broken
+    options:
+      members: []
+
+## Installing a source package's build dependencies
+
+The build-dependency operation: `apt.build_dep` maps Ansible's
+`state: build-dep` onto reemote's standalone-operation model. It reads the
+`SimulateOperationWillChange` fact for `apt-get build-dep <package> --dry-run`
+and runs the real command only
+when apt proposes changes, so a converged host is a no-op. The target must have
+source repositories (`deb-src`) enabled; the operation does not rewrite apt
+sources. When `update_cache=True` requires a refresh, the real build-dependency
+command follows it without simulating against the stale pre-refresh indexes;
+`cache_valid_time` can skip the refresh while apt's update stamp is fresh, in
+which case the normal dry-run gate applies. The install rides under `sudo`, and the script yields the same request twice —
+the second is a no-op in the apply phase once the build dependencies are present.
+
+::: apt_build_dep
+    options:
+      members: []
+
 ## Installing a GPG keyring from a stream
 
 The key-management operation: `apt.key` installs a GPG key as a keyring file

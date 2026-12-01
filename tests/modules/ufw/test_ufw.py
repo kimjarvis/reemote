@@ -13,8 +13,8 @@ ufw's own ``backend_iptables.get_status`` renderer (the ``[%2d] %-26s %-12s
 %-26s%s%s`` row, the trailing ``(log)``/``(out)`` attribute group, the ``(v6)``
 marker, the ``on <iface>`` suffix and the ``# comment`` tail). The parser edge
 cases -- an inactive firewall, a protocol-only ``Anywhere/tcp`` column, an
-application-profile row, a route rule's interface-on-From reporting, a v6 twin
-and a comment -- are each exercised.
+application-profile row, a route rule's input/output interface reporting, a
+source-port column, a v6 twin and a comment -- are each exercised.
 
 The operations are exercised over their descriptors (the shell rendering and
 the sudo/su elevated forms), their fact-backed idempotence in both directions
@@ -126,7 +126,9 @@ def rule_row(**overrides) -> UfwRule:
         "protocol": "tcp",
         "app": "",
         "from_addr": "Anywhere",
+        "from_port": "",
         "interface": "",
+        "interface_out": "",
         "comment": "",
     }
     row.update(overrides)
@@ -245,7 +247,7 @@ async def test_ufw_status_seam_copy():
 # A realistic ``ufw status numbered`` listing exercising every column shape:
 # a plain port, a multiport with a source CIDR, a comment, an out rule with an
 # interface, a range with limit, a log attribute, an application profile, a
-# route rule (interface reported on From), and the v6 twins.
+# route rule, a source-port rule, a routed input/output pair, and the v6 twins.
 STATUS_NUMBERED = (
     "Status: active\n"
     "\n"
@@ -258,8 +260,10 @@ STATUS_NUMBERED = (
     "[ 5] 8000:8010/tcp              LIMIT IN    Anywhere                   (log)\n"
     "[ 6] Nginx Full                 ALLOW IN    Anywhere\n"
     "[ 7] Anywhere                   ALLOW FWD   192.168.1.0/24 on eth0\n"
-    "[ 8] 22/tcp (v6)                ALLOW IN    Anywhere (v6)\n"
-    "[ 9] 80,443/tcp (v6)            ALLOW IN    192.168.1.0/24 (v6)\n"
+    "[ 8] 53/udp                     ALLOW IN    Anywhere 1024\n"
+    "[ 9] Anywhere on eth1           ALLOW FWD   192.168.1.0/24 on eth0\n"
+    "[10] 22/tcp (v6)                ALLOW IN    Anywhere (v6)\n"
+    "[11] 80,443/tcp (v6)            ALLOW IN    192.168.1.0/24 (v6)\n"
 )
 
 
@@ -269,7 +273,7 @@ async def test_ufw_rules_real_transport():
     rules = await UfwRules.process(host)
     assert host.last_shell == UfwRules.COMMAND
     assert "sudo -n ufw status numbered" in host.last_shell
-    assert [r["number"] for r in rules] == list(range(1, 10))
+    assert [r["number"] for r in rules] == list(range(1, 12))
     # A plain port rule.
     assert rules[0] == rule_row(number=1)
     # A multiport with a source CIDR.
@@ -295,10 +299,22 @@ async def test_ufw_rules_real_transport():
         from_addr="192.168.1.0/24",
         interface="eth0",
     )
-    # The v6 twins.
-    assert rules[7] == rule_row(number=8, v6=True)
+    # A source port is reported after the source address in the From column.
+    assert rules[7] == rule_row(number=8, port="53", protocol="udp", from_port="1024")
+    # A route pair reports its output interface in To and input interface in From.
     assert rules[8] == rule_row(
-        number=9, port="80,443", from_addr="192.168.1.0/24", v6=True
+        number=9,
+        direction="FWD",
+        port="",
+        protocol="",
+        from_addr="192.168.1.0/24",
+        interface="eth0",
+        interface_out="eth1",
+    )
+    # The v6 twins.
+    assert rules[9] == rule_row(number=10, v6=True)
+    assert rules[10] == rule_row(
+        number=11, port="80,443", from_addr="192.168.1.0/24", v6=True
     )
 
 
@@ -363,10 +379,10 @@ async def test_ufw_rules_inactive_reads_files():
 
 
 def test_parse_tuple_line_shapes():
-    """A tuple line parses the action/port/protocol/addresses/direction; an
+    """A tuple line parses the action/ports/protocol/addresses/direction; an
     interface rides the ``_<iface>`` suffix and a comment the hex token."""
     rule = _parse_tuple_line(
-        "### tuple ### allow tcp 80,443 192.168.0.0/24 any 0.0.0.0/0 "
+        "### tuple ### allow tcp 80,443 0.0.0.0/0 any 192.168.0.0/24 "
         "in comment=687474702d696e",
         v6=False,
         number=3,
@@ -383,6 +399,39 @@ def test_parse_tuple_line_shapes():
     assert iface is not None
     assert iface["direction"] == "OUT"
     assert iface["interface"] == "lo"
+    assert iface["interface_out"] == ""
+
+
+def test_parse_tuple_line_source_port_and_route_interfaces():
+    """Stored tuples preserve source ports and both routed interfaces."""
+    source = _parse_tuple_line(
+        "### tuple ### allow udp 53 0.0.0.0/0 1024:65535 192.0.2.0/24 in",
+        v6=False,
+        number=1,
+    )
+    assert source == rule_row(
+        number=1,
+        port="53",
+        protocol="udp",
+        from_addr="192.0.2.0/24",
+        from_port="1024:65535",
+    )
+    route = _parse_tuple_line(
+        "### tuple ### route:allow_log tcp 80 0.0.0.0/0 any "
+        "192.0.2.0/24 in_eth0!out_eth1",
+        v6=False,
+        number=2,
+    )
+    assert route == rule_row(
+        number=2,
+        direction="FWD",
+        port="80",
+        protocol="tcp",
+        from_addr="192.0.2.0/24",
+        interface="eth0",
+        interface_out="eth1",
+        log=True,
+    )
 
 
 def test_parse_tuple_line_rejects_unmodeled():
@@ -404,11 +453,45 @@ def test_rule_to_tuple_line_roundtrips():
         rule_row(port="80,443", from_addr="192.168.0.0/24", comment="http-in")
     )
     assert line == (
-        "### tuple ### allow tcp 80,443 192.168.0.0/24 any 0.0.0.0/0 in "
+        "### tuple ### allow tcp 80,443 0.0.0.0/0 any 192.168.0.0/24 in "
         "comment=687474702d696e"
     )
     parsed = _parse_tuple_line(line, v6=False, number=1)
     assert _rule_key(parsed) == _rule_key(rule_row(number=1, port="80,443", from_addr="192.168.0.0/24", comment="http-in"))
+
+    source_line = _rule_to_tuple_line(
+        rule_row(number=1, port="53", protocol="udp", from_port="1024:65535")
+    )
+    assert source_line == (
+        "### tuple ### allow udp 53 0.0.0.0/0 1024:65535 0.0.0.0/0 in"
+    )
+    assert _rule_key(_parse_tuple_line(source_line, v6=False, number=1)) == _rule_key(
+        rule_row(number=1, port="53", protocol="udp", from_port="1024:65535")
+    )
+
+    route_line = _rule_to_tuple_line(
+        rule_row(
+            number=1,
+            direction="FWD",
+            port="80",
+            protocol="tcp",
+            interface="eth0",
+            interface_out="eth1",
+        )
+    )
+    assert route_line == (
+        "### tuple ### route:allow tcp 80 0.0.0.0/0 any 0.0.0.0/0 in_eth0!out_eth1"
+    )
+    assert _rule_key(_parse_tuple_line(route_line, v6=False, number=1)) == _rule_key(
+        rule_row(
+            number=1,
+            direction="FWD",
+            port="80",
+            protocol="tcp",
+            interface="eth0",
+            interface_out="eth1",
+        )
+    )
 
 
 async def test_ufw_rules_inactive_seam_no_file_read():
@@ -538,7 +621,7 @@ async def test_denied_rules_read_reloads_elevated():
         elevated_stdout=STATUS_NUMBERED,
     )
     rules = await UfwRules.process(host)
-    assert [r["number"] for r in rules] == list(range(1, 10))
+    assert [r["number"] for r in rules] == list(range(1, 12))
     assert len(host.shells) == 3
     assert host.shells[1] == "sudo -n true"
     assert host.shells[-1].startswith("sudo ")
@@ -668,6 +751,15 @@ def test_rule_command_renders_port_forms():
     assert UfwRuleCommand(port="22", protocol="tcp", comment="Allow SSH").shell() == (
         "ufw allow in proto tcp from any to any port 22 comment 'Allow SSH'"
     )
+    assert UfwRuleCommand(
+        port="53", from_port="1024", protocol="udp"
+    ).shell() == "ufw allow in proto udp from any port 1024 to any port 53"
+    assert UfwRuleCommand(
+        from_ip="192.0.2.0/24", from_port="1024:65535",
+        to_ip="198.51.100.10", protocol="tcp",
+    ).shell() == (
+        "ufw allow in proto tcp from 192.0.2.0/24 port 1024:65535 to 198.51.100.10"
+    )
 
 
 def test_rule_command_renders_direction_interface_log():
@@ -708,9 +800,47 @@ def test_rule_command_renders_insert_and_delete():
     ).shell() == "ufw delete allow in proto tcp from any to any port 22"
 
 
+def test_rule_command_preserves_legacy_positional_signature():
+    """The pre-source-port constructor order still maps every argument."""
+    command = UfwRuleCommand(
+        "deny",
+        "out",
+        False,
+        "25",
+        "tcp",
+        "",
+        "192.0.2.0/24",
+        "198.51.100.10",
+        "eth1",
+        True,
+        "legacy positional rule",
+        2,
+        True,
+    )
+    assert command == UfwRuleCommand(
+        action="deny",
+        direction="out",
+        port="25",
+        protocol="tcp",
+        from_ip="192.0.2.0/24",
+        to_ip="198.51.100.10",
+        interface="eth1",
+        log=True,
+        comment="legacy positional rule",
+        insert=2,
+    )
+    assert command.from_port == ""
+    assert command.interface_out == ""
+    assert command.shell() == (
+        "ufw insert 2 deny out on eth1 log proto tcp "
+        "from 192.0.2.0/24 to 198.51.100.10 port 25 "
+        "comment 'legacy positional rule'"
+    )
+
+
 def test_rule_command_renders_route_forms():
-    """A route rule takes no bare direction word -- only the incoming
-    interface clause; delete puts route ahead of the verb."""
+    """A route rule takes explicit incoming/outgoing interface clauses;
+    delete puts route ahead of the verb."""
     assert UfwRuleCommand(
         route=True, port="80", protocol="tcp", from_ip="192.168.1.0/24",
         interface="eth1",
@@ -719,10 +849,21 @@ def test_rule_command_renders_route_forms():
     )
     assert UfwRuleCommand(
         route=True, port="80", protocol="tcp", from_ip="192.168.1.0/24",
-        interface="eth1", present=False,
+        interface="eth0", interface_out="eth1",
     ).shell() == (
-        "ufw route delete allow in on eth1 proto tcp from 192.168.1.0/24 to any port 80"
+        "ufw route allow in on eth0 out on eth1 proto tcp "
+        "from 192.168.1.0/24 to any port 80"
     )
+    assert UfwRuleCommand(
+        route=True, port="80", protocol="tcp", from_ip="192.168.1.0/24",
+        interface="eth0", interface_out="eth1", present=False,
+    ).shell() == (
+        "ufw route delete allow in on eth0 out on eth1 proto tcp "
+        "from 192.168.1.0/24 to any port 80"
+    )
+    assert UfwRuleCommand(
+        route=True, port="80", protocol="tcp", interface_out="eth1"
+    ).shell() == "ufw route allow out on eth1 proto tcp from any to any port 80"
 
 
 # --- ufw.state --------------------------------------------------------------------------------
@@ -927,6 +1068,44 @@ async def test_rule_add_when_missing():
     ]
 
 
+async def test_rule_preserves_legacy_positional_signature():
+    """The pre-source-port operation order still maps every argument."""
+    host = SimulatedHost(name="h")
+    ctx = make_ctx(host)
+    commands = [
+        c
+        async for c in ufw.rule(
+            ctx,
+            80,
+            "tcp",
+            "allow",
+            True,
+            "in",
+            False,
+            "192.0.2.0/24",
+            "198.51.100.10",
+            None,
+            "eth0",
+            False,
+            "legacy positional rule",
+            2,
+        )
+    ]
+    assert commands == [
+        UfwRuleCommand(
+            port="80",
+            protocol="tcp",
+            from_ip="192.0.2.0/24",
+            to_ip="198.51.100.10",
+            interface="eth0",
+            comment="legacy positional rule",
+            insert=2,
+        )
+    ]
+    assert commands[0].from_port == ""
+    assert commands[0].interface_out == ""
+
+
 async def test_rule_exists_noop():
     """An exactly-matching stored row is a no-op."""
     host = SimulatedHost(name="h", ufw_rules=[rule_row(comment="Allow SSH")])
@@ -1045,6 +1224,141 @@ async def test_rule_route_matches_fwd_row():
         c async for c in ufw.rule(
             ctx, port=80, protocol="tcp", route=True,
             from_ip="192.168.1.0/24", interface="eth1",
+        )
+    ]
+    assert not ctx.changed
+    assert commands == []
+
+
+@pytest.mark.parametrize(
+    "from_port,expected",
+    [(1024, "1024"), ((1024, 2048), "1024,2048"), ("1024:65535", "1024:65535")],
+)
+async def test_rule_source_port_add_and_match(from_port, expected):
+    """Source ports normalize like destination ports and participate in identity."""
+    host = SimulatedHost(name="h")
+    ctx = make_ctx(host)
+    commands = [
+        c async for c in ufw.rule(
+            ctx, port=53, from_port=from_port, protocol="udp"
+        )
+    ]
+    assert ctx.changed
+    assert commands == [
+        UfwRuleCommand(port="53", from_port=expected, protocol="udp")
+    ]
+
+    host = SimulatedHost(
+        name="h", ufw_rules=[rule_row(port="53", protocol="udp", from_port=expected)]
+    )
+    ctx = make_ctx(host)
+    commands = [
+        c async for c in ufw.rule(
+            ctx, port=53, from_port=from_port, protocol="udp"
+        )
+    ]
+    assert not ctx.changed
+    assert commands == []
+
+
+async def test_rule_source_port_difference_is_not_duplicate():
+    """The same destination port with another source port is a distinct rule."""
+    host = SimulatedHost(
+        name="h", ufw_rules=[rule_row(port="53", protocol="udp", from_port="1024")]
+    )
+    ctx = make_ctx(host)
+    commands = [
+        c async for c in ufw.rule(
+            ctx, port=53, from_port=2048, protocol="udp"
+        )
+    ]
+    assert ctx.changed
+    assert commands == [
+        UfwRuleCommand(port="53", from_port="2048", protocol="udp")
+    ]
+
+
+async def test_rule_source_port_only_and_delete():
+    """A source-port-only rule is valid and deletes by the same specification."""
+    host = SimulatedHost(
+        name="h", ufw_rules=[rule_row(port="", protocol="tcp", from_port="1024")]
+    )
+    ctx = make_ctx(host)
+    commands = [c async for c in ufw.rule(ctx, from_port=1024, protocol="tcp")]
+    assert not ctx.changed
+    assert commands == []
+    ctx = make_ctx(host)
+    commands = [
+        c async for c in ufw.rule(
+            ctx, from_port=1024, protocol="tcp", present=False
+        )
+    ]
+    assert ctx.changed
+    assert commands == [
+        UfwRuleCommand(from_port="1024", protocol="tcp", present=False)
+    ]
+
+
+async def test_rule_route_input_output_interfaces():
+    """interface_in normalizes to the fact's interface field and interface_out
+    is an independent identity field for routed rules."""
+    stored = rule_row(
+        direction="FWD", port="80", protocol="tcp",
+        from_addr="192.168.1.0/24", interface="eth0", interface_out="eth1",
+    )
+    host = SimulatedHost(name="h", ufw_rules=[stored])
+    ctx = make_ctx(host)
+    commands = [
+        c async for c in ufw.rule(
+            ctx, port=80, protocol="tcp", route=True,
+            from_ip="192.168.1.0/24", interface_in="eth0", interface_out="eth1",
+        )
+    ]
+    assert not ctx.changed
+    assert commands == []
+
+    host = SimulatedHost(name="h")
+    ctx = make_ctx(host)
+    commands = [
+        c async for c in ufw.rule(
+            ctx, port=80, protocol="tcp", route=True,
+            from_ip="192.168.1.0/24", interface_in="eth0", interface_out="eth1",
+        )
+    ]
+    assert ctx.changed
+    assert commands == [
+        UfwRuleCommand(
+            port="80", protocol="tcp", route=True,
+            from_ip="192.168.1.0/24", interface="eth0", interface_out="eth1",
+        )
+    ]
+
+    ctx = make_ctx(host)
+    commands = [
+        c async for c in ufw.rule(
+            ctx, port=80, protocol="tcp", route=True,
+            from_ip="192.168.1.0/24", interface_in="eth0", interface_out="eth2",
+            present=False,
+        )
+    ]
+    assert not ctx.changed
+    assert commands == []
+
+
+async def test_rule_route_output_only():
+    """A routed output binding is valid without an explicit input binding."""
+    host = SimulatedHost(
+        name="h",
+        ufw_rules=[
+            rule_row(
+                direction="FWD", port="80", protocol="tcp", interface_out="eth1"
+            )
+        ],
+    )
+    ctx = make_ctx(host)
+    commands = [
+        c async for c in ufw.rule(
+            ctx, port=80, protocol="tcp", route=True, interface_out="eth1"
         )
     ]
     assert not ctx.changed
@@ -1211,8 +1525,14 @@ async def test_rule_insert_never_repositions_existing():
         ({"port": 22, "protocol": "icmp"}, "protocol must be"),
         ({"app": "Nginx Full", "port": 80}, "cannot combine app with port"),
         ({"app": "Nginx Full", "protocol": "tcp"}, "cannot combine app with protocol"),
+        ({"app": "Nginx Full", "from_port": 1024}, "cannot combine app with from_port"),
         ({"port": (80, 443)}, "require a protocol"),
         ({"port": "8000:8010"}, "require a protocol"),
+        ({"port": 53, "from_port": (1024, 2048)}, "require a protocol"),
+        ({"port": 53, "from_port": "1024:65535"}, "require a protocol"),
+        ({"port": 80, "interface": "eth0", "interface_in": "eth1"}, "cannot combine interface"),
+        ({"port": 80, "interface_in": "eth0"}, "requires route=True"),
+        ({"port": 80, "interface_out": "eth1"}, "requires route=True"),
         ({"port": 80, "route": True, "direction": "out"}, "cannot use direction out"),
         ({"port": 80, "route": True, "log": True}, "cannot log"),
         ({"port": 22, "insert": 0}, "positive rule number"),
@@ -1343,6 +1663,73 @@ async def test_rule_seam_duplicates_all_deleted():
     assert host.ufw_rules == []
 
 
+async def test_rule_seam_source_port_roundtrip():
+    """The simulator stores and matches source ports through add/re-add/delete."""
+    host = SimulatedHost(name="h")
+    ctx = make_ctx(host)
+    commands = [
+        c async for c in ufw.rule(ctx, port=53, from_port=1024, protocol="udp")
+    ]
+    for cmd in commands:
+        await send_command(host, cmd)
+    assert len(host.ufw_rules) == 2
+    assert {row["from_port"] for row in host.ufw_rules} == {"1024"}
+
+    ctx = make_ctx(host)
+    assert [c async for c in ufw.rule(ctx, port=53, from_port=1024, protocol="udp")] == []
+
+    ctx = make_ctx(host)
+    commands = [
+        c async for c in ufw.rule(
+            ctx, port=53, from_port=1024, protocol="udp", present=False
+        )
+    ]
+    assert len(commands) == 1
+    for cmd in commands:
+        await send_command(host, cmd)
+    assert host.ufw_rules == []
+
+
+async def test_rule_seam_route_interfaces_roundtrip():
+    """The simulator preserves both routed interfaces and deletes only the
+    matching input/output pair."""
+    host = SimulatedHost(name="h")
+    cmd = UfwRuleCommand(
+        port="80", protocol="tcp", route=True,
+        interface="eth0", interface_out="eth1",
+    )
+    await send_command(host, cmd)
+    assert len(host.ufw_rules) == 2
+    assert {(row["interface"], row["interface_out"]) for row in host.ufw_rules} == {
+        ("eth0", "eth1")
+    }
+
+    ctx = make_ctx(host)
+    assert [
+        c async for c in ufw.rule(
+            ctx, port=80, protocol="tcp", route=True,
+            interface_in="eth0", interface_out="eth1",
+        )
+    ] == []
+
+    await send_command(
+        host,
+        UfwRuleCommand(
+            port="80", protocol="tcp", route=True,
+            interface="eth0", interface_out="eth2", present=False,
+        ),
+    )
+    assert len(host.ufw_rules) == 2
+    await send_command(
+        host,
+        UfwRuleCommand(
+            port="80", protocol="tcp", route=True,
+            interface="eth0", interface_out="eth1", present=False,
+        ),
+    )
+    assert host.ufw_rules == []
+
+
 # --- End to end: run_prepare + run_apply --------------------------------------------------------
 
 
@@ -1432,6 +1819,51 @@ async def test_rule_delete_end_to_end():
     _runtimes, plans2 = await run_prepare([host], cleanup_deploy)
     assert not plans2["h"][0].changed
     assert plans2["h"][0].reason == "ufw rule does not exist"
+
+
+async def test_rule_source_port_and_route_interfaces_end_to_end():
+    """Both new rule forms converge through prepare/apply and then no-op."""
+
+    def advanced_deploy(host):
+        yield op(
+            ufw.rule,
+            name="Allow DNS replies from client ports",
+            port=53,
+            from_port=1024,
+            protocol="udp",
+            sudo=True,
+        )
+        yield op(
+            ufw.rule,
+            name="Forward HTTP from LAN to DMZ",
+            port=80,
+            protocol="tcp",
+            route=True,
+            interface_in="eth0",
+            interface_out="eth1",
+            sudo=True,
+        )
+
+    host = SimulatedHost(name="h")
+    runtimes, plans = await run_prepare([host], advanced_deploy)
+    assert [plan.changed for plan in plans["h"]] == [True, True]
+    report = await run_apply(runtimes, plans=plans)
+    assert [entry.changed for entry in report.log] == [True, True]
+    log = format_log(report)
+    assert (
+        "$ sudo ufw allow in proto udp from any port 1024 to any port 53" in log
+    )
+    assert (
+        "$ sudo ufw route allow in on eth0 out on eth1 proto tcp "
+        "from any to any port 80" in log
+    )
+    assert len(host.ufw_rules) == 4
+    _runtimes, plans2 = await run_prepare([host], advanced_deploy)
+    assert [plan.changed for plan in plans2["h"]] == [False, False]
+    assert [plan.reason for plan in plans2["h"]] == [
+        "ufw rule exists",
+        "ufw rule exists",
+    ]
 
 
 async def test_reset_end_to_end_stays_stateless():

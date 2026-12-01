@@ -1,8 +1,8 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Tests for the uv module: the ``Info``, ``Packages``, ``Pythons`` and
-``Tools`` facts and the six ``uv`` operations.
+"""Tests for the uv module: the ``Info``, ``Packages``, ``Pythons``,
+``AvailablePythons`` and ``Tools`` facts and the six ``uv`` operations.
 
 Covers ``reemote.modules.uv.uv`` -- ``Packages`` (the port of pyinfra's
 ``uv.UvPipPackages``), ``Info`` (the consolidated install record replacing
@@ -49,6 +49,7 @@ isolated-tool logs and dry runs).
 ``asyncio_mode = "auto"`` lets the async tests run without decorators.
 """
 
+import json
 import shlex
 
 from reemote.core import FactCache, OpContext, op
@@ -66,6 +67,8 @@ from reemote.hosts import Host
 from reemote.modules import uv
 from reemote.modules.uv.uv import (
     _CONFIGURABLE_SHELLS,
+    AvailablePythonInfo,
+    AvailablePythons,
     Info,
     InstallInfo,
     PackageInfo,
@@ -134,6 +137,15 @@ def _python(
         "version": version,
         "path": path,
         "managed": managed,
+    }
+
+
+def _available(version: str, implementation: str = "cpython") -> AvailablePythonInfo:
+    """One ``AvailablePythonInfo`` entry with uv's conventional key shape."""
+    return {
+        "key": f"{implementation}-{version}-linux-x86_64-gnu",
+        "implementation": implementation,
+        "version": version,
     }
 
 
@@ -755,11 +767,101 @@ async def test_gather_fact_uv_info_fans_out():
     }
 
 
+# --- Fact: AvailablePythons --------------------------------------------------
+
+
+def test_uv_available_pythons_command_includes_downloadable_releases():
+    """The companion catalogue filters out installed-only interpreters."""
+    assert (
+        AvailablePythons.COMMAND
+        == "uv python list --only-downloads --output-format=json"
+    )
+
+
+async def test_uv_available_pythons_excludes_installed_only_interpreters():
+    """The download filter keeps a system-only version out of latest resolution."""
+    downloadable = _available("3.13.11")
+    installed_only = {
+        **_available("3.13.5"),
+        "path": "/usr/bin/python3.13",
+        "url": None,
+    }
+
+    class FilteringHost(CannedShellHost):
+        async def run_shell(self, shell: str) -> str:
+            self.last_shell = shell
+            rows = [downloadable]
+            if "--only-downloads" not in shell:
+                rows.append(installed_only)
+            return json.dumps(rows)
+
+    host = FilteringHost("")
+    entries = await AvailablePythons.process(host)
+    assert entries == [downloadable]
+    assert host.last_shell == AvailablePythons.COMMAND
+    assert _available("3.13.5") not in entries
+
+
+async def test_uv_available_pythons_parses_sorted_unique_entries():
+    """Noise, malformed rows and repeated keys do not reach the answer."""
+    first = _available("3.13.9")
+    last = _available("3.13.10")
+    replacement = {**last, "version": "3.13.11"}
+    host = CannedShellHost(
+        'notice\n[\n'
+        + json.dumps(last)
+        + ",\n"
+        + json.dumps(first)
+        + ",\n"
+        + json.dumps(replacement)
+        + ',\n{"key": "missing-fields"},\nnull\n]'
+    )
+    assert await AvailablePythons.process(host) == [replacement, first]
+    assert host.last_shell == AvailablePythons.COMMAND
+
+
+async def test_uv_available_pythons_parse_is_total():
+    """Invalid JSON and non-list documents read as an empty catalogue."""
+    for output in ("", "not json", "{}", "[{\"key\": 1}]", "[null]"):
+        assert await AvailablePythons.process(CannedShellHost(output)) == []
+
+
+async def test_uv_available_pythons_reads_and_copies_the_simulated_seam():
+    """The seam bypasses the shell, fills partial records and returns copies."""
+    assert await AvailablePythons.process(SimulatedHost(name="h")) == []
+    host = SimulatedHost(
+        name="h", uv_available_pythons={"cpython-3.13.10": {"version": "3.13.10"}}
+    )
+    entries = await AvailablePythons.process(host)
+    assert entries == [
+        {
+            "key": "cpython-3.13.10",
+            "implementation": "",
+            "version": "3.13.10",
+        }
+    ]
+    entries[0]["version"] = "tampered"
+    assert (await AvailablePythons.process(host))[0]["version"] == "3.13.10"
+
+
+async def test_gather_fact_uv_available_pythons_fans_out():
+    """Each simulated host answers from its own downloadable catalogue."""
+    entry = _available("3.13.10")
+    host1 = SimulatedHost(
+        name="web1", uv_available_pythons={entry["key"]: entry}
+    )
+    host2 = SimulatedHost(name="web2")
+    assert await gather_fact([host1, host2], AvailablePythons) == {
+        "web1": [entry],
+        "web2": [],
+    }
+
+
 # --- Exports -----------------------------------------------------------------------
 
 
 def test_uv_module_exports():
-    """The package re-exports the four facts and their entry types, the six
+    """The package re-exports the five facts and their entry types, the six
     operations and the thirteen descriptors, so ``uv.Tools``, ``uv.packages``
     and ``uv.UvPipInstallCommand`` resolve; the top-level package makes
     ``from reemote import Info, Packages, Pythons, Tools`` and the descriptors
@@ -769,6 +871,8 @@ def test_uv_module_exports():
     assert uv.PackageInfo is PackageInfo
     assert uv.uv.Packages is Packages
     for name, value in (
+        ("AvailablePythonInfo", AvailablePythonInfo),
+        ("AvailablePythons", AvailablePythons),
         ("Info", Info),
         ("InstallInfo", InstallInfo),
         ("PythonInfo", PythonInfo),
@@ -801,6 +905,8 @@ def test_uv_module_exports():
 
     assert reemote.uv is uv
     for name in (
+        "AvailablePythonInfo",
+        "AvailablePythons",
         "Info",
         "InstallInfo",
         "PackageInfo",
@@ -1633,6 +1739,157 @@ async def test_uv_pythons_none_is_a_noop():
     assert not ctx.changed
     assert ctx.reason == "no Python versions requested"
     assert commands == []
+
+
+async def test_uv_pythons_latest_installs_newest_numeric_patch():
+    """Latest compares versions numerically and ignores other implementations."""
+    catalogue = {
+        entry["key"]: entry
+        for entry in (
+            _available("3.13.9"),
+            _available("3.13.10"),
+            _available("3.13.99", implementation="pypy"),
+        )
+    }
+    host = SimulatedHost(name="h", uv_available_pythons=catalogue)
+    ctx = _prepare_ctx(host)
+    commands = [
+        c
+        async for c in uv.pythons(
+            ctx, versions=("3.13",), latest=True, extra_args="--offline"
+        )
+    ]
+    assert ctx.changed
+    assert ctx.reason == "python 3.13 to install latest 3.13.10"
+    assert commands == [UvPythonInstallCommand(version="3.13.10", extra_args="--offline")]
+    assert commands[0].shell() == "uv python install --no-progress --offline 3.13.10"
+
+
+async def test_uv_pythons_latest_orders_prereleases_before_final_release():
+    """PEP 440 ordering selects the final release over its release candidates."""
+    catalogue = {
+        entry["key"]: entry
+        for entry in (
+            _available("3.15.0a5"),
+            _available("3.15.0rc1"),
+            _available("3.15.0"),
+        )
+    }
+    host = SimulatedHost(name="h", uv_available_pythons=catalogue)
+    ctx = _prepare_ctx(host)
+    commands = [c async for c in uv.pythons(ctx, versions=("3.15",), latest=True)]
+    assert commands == [UvPythonInstallCommand(version="3.15.0")]
+
+
+async def test_uv_pythons_latest_noop_when_target_is_managed_and_installed():
+    """An installed managed target satisfies latest without another command."""
+    entry = _available("3.13.10")
+    host = SimulatedHost(
+        name="h",
+        uv_available_pythons={entry["key"]: entry},
+        uv_pythons={"/p/python3": _managed("3.13.10", "/p/python3")},
+    )
+    ctx = _prepare_ctx(host)
+    assert [c async for c in uv.pythons(ctx, versions=("3.13",), latest=True)] == []
+    assert not ctx.changed
+    assert ctx.reason == "python 3.13 already latest at 3.13.10"
+
+
+async def test_uv_pythons_latest_respects_managed_filter():
+    """Only ``managed=False`` lets a system interpreter satisfy latest."""
+    entry = _available("3.13.10")
+    host = SimulatedHost(
+        name="h",
+        uv_available_pythons={entry["key"]: entry},
+        uv_pythons={
+            "/usr/bin/python3": {
+                **_managed("3.13.10", "/usr/bin/python3"),
+                "managed": False,
+            }
+        },
+    )
+    ctx = _prepare_ctx(host)
+    assert [
+        c async for c in uv.pythons(ctx, versions=("3.13",), latest=True)
+    ] == [UvPythonInstallCommand(version="3.13.10")]
+    ctx2 = _prepare_ctx(host)
+    assert [
+        c
+        async for c in uv.pythons(
+            ctx2, versions=("3.13",), latest=True, managed=False
+        )
+    ] == []
+    assert not ctx2.changed
+
+
+async def test_uv_pythons_latest_requires_cpython_to_satisfy_the_target():
+    """A managed PyPy with the same version is not the resolved CPython build."""
+    entry = _available("3.13.10")
+    pypy = {
+        "key": "pypy-3.13.10",
+        "implementation": "pypy",
+        "version": "3.13.10",
+        "path": "/p/pypy",
+        "managed": True,
+    }
+    host = SimulatedHost(
+        name="h",
+        uv_available_pythons={entry["key"]: entry},
+        uv_pythons={"/p/pypy": pypy},
+    )
+    ctx = _prepare_ctx(host)
+    assert [c async for c in uv.pythons(ctx, versions=("3.13",), latest=True)] == [
+        UvPythonInstallCommand(version="3.13.10")
+    ]
+    assert ctx.changed
+
+
+async def test_uv_pythons_latest_rejects_unavailable_before_yielding():
+    """All targets resolve before the first command, so a bad batch is atomic."""
+    import pytest
+
+    entry = _available("3.13.10")
+    host = SimulatedHost(
+        name="h", uv_available_pythons={entry["key"]: entry}
+    )
+    ctx = _prepare_ctx(host)
+    with pytest.raises(ValueError, match="3.99.*not available"):
+        [
+            c
+            async for c in uv.pythons(
+                ctx, versions=("3.13", "3.99"), latest=True
+            )
+        ]
+    assert not ctx.changed
+
+
+async def test_uv_pythons_latest_skips_malformed_catalogue_versions():
+    """A malformed row cannot become the install target."""
+    valid = _available("3.13.10")
+    invalid = {"key": "broken", "implementation": "cpython", "version": "garbage"}
+    host = SimulatedHost(
+        name="h",
+        uv_available_pythons={valid["key"]: valid, invalid["key"]: invalid},
+    )
+    ctx = _prepare_ctx(host)
+    commands = [c async for c in uv.pythons(ctx, versions=("3",), latest=True)]
+    assert commands == [UvPythonInstallCommand(version="3.13.10")]
+
+
+async def test_uv_pythons_latest_is_ignored_for_removal():
+    """Removal keeps its partial-request semantics and needs no catalogue."""
+    host = SimulatedHost(
+        name="h",
+        uv_pythons={"/p/python3": _managed("3.13.10", "/p/python3")},
+    )
+    ctx = _prepare_ctx(host)
+    commands = [
+        c
+        async for c in uv.pythons(
+            ctx, versions=("3.13",), present=False, latest=True
+        )
+    ]
+    assert commands == [UvPythonRemoveCommand(version="3.13")]
 
 
 # --- Operation: tools idempotence ----------------------------------------------
@@ -2623,6 +2880,33 @@ async def test_uv_tools_end_to_end_install_then_remove_cycle():
     assert "$ uv tool install --no-progress ruff" in log
     assert "$ uv tool uninstall --no-progress ruff" in log
     assert host.uv_tools == {}
+
+
+async def test_uv_pythons_latest_end_to_end_converges():
+    """Apply installs the resolved patch; the repeat and next prepare are no-ops."""
+    entry = _available("3.13.10")
+    host = SimulatedHost(
+        name="h",
+        uv_available_pythons={entry["key"]: entry},
+        uv_pythons={"/p/python3": _managed("3.13.9", "/p/python3")},
+    )
+
+    def latest_deploy(host):
+        yield op(uv.pythons, name="Latest 3.13", versions=("3.13",), latest=True)
+        yield op(uv.pythons, name="Repeat latest", versions=("3.13",), latest=True)
+
+    runtimes, plans = await run_prepare([host], latest_deploy)
+    assert plans["h"][0].commands == (UvPythonInstallCommand(version="3.13.10"),)
+    report = await run_apply(runtimes, plans=plans)
+    first, second = report.log
+    assert first.changed
+    assert not second.changed
+    assert second.reason == "python 3.13 already latest at 3.13.10"
+    assert any(
+        record["version"] == "3.13.10" for record in host.uv_pythons.values()
+    )
+    _runtimes, plans2 = await run_prepare([host], latest_deploy)
+    assert not plans2["h"][0].changed
 
 
 async def test_uv_dry_run_plans_without_sending():

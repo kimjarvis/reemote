@@ -31,9 +31,9 @@ driving the two-phase execution model:
 The fact parses the ``[ N]`` rows of ``ufw status numbered`` into one
 ``UfwRule`` record per rule: the rule ``number``, ``action``
 (ALLOW/DENY/REJECT/LIMIT), ``direction`` (``IN``/``OUT``/``FWD`` for
-a route rule), ``to_addr``/``from_addr``, ``port``/``protocol``, the
-``app`` profile name, ``interface``, ``log``, ``v6`` and the trailing
-``comment``.
+a route rule), ``to_addr``/``from_addr``, ``port``/``from_port``/
+``protocol``, the ``app`` profile name, ``interface``/``interface_out``,
+``log``, ``v6`` and the trailing ``comment``.
 ufw maintains IPv4 and IPv6 rules side by side, so a rule added for both
 families appears twice -- once plain, once with ``v6=True`` -- and the
 ``ufw.rule`` operation matches against exactly these records to stay

@@ -133,21 +133,24 @@ at a real host hands the captured ruleset back. The request is flagged
     options:
       members: []
 
-## Managing rules (ports, multiports, subnets)
+## Managing rules (ports, source ports, subnets, routes)
 
 The rule operation: `ufw.rule` adds or removes one rule, idempotent on
 the [`UfwRules`][reemote.modules.ufw.ufw.UfwRules] fact — ufw accepts
 duplicates, so the comparison is what keeps a ruleset clean. The script
-allows SSH first (the lockout guard, yielded twice) then opens HTTP/HTTPS
-from a trusted subnet with one multiport rule (`port=(80, 443)` — a
-tuple, because request arguments must stay hashable). One add covers
+allows SSH first (the lockout guard, yielded twice), opens HTTP/HTTPS from
+a trusted subnet with one multiport rule (`port=(80, 443)` — a tuple,
+because request arguments must stay hashable), restricts DNS replies with
+`from_port=1024`, and forwards HTTP with `route=True` plus explicit
+`interface_in`/`interface_out` bindings. The loopback pair keeps that routed
+demo runnable on hosts without a second Ethernet interface. One add covers
 both address families (ufw maintains the `(v6)` twin); `present=False`
 deletes by specification (`ufw delete <action> <spec>`, never the shifting
-rule number). A `UfwRules` snapshot feeds a restore pass that deletes each
-demo rule the host did not already carry. **Compile-checked by the test
-suite, not executed against the shared demo hosts**; it is self-undoing,
-so a real run hands the original ruleset back. The requests are flagged
-`sudo=True`.
+rule number), including the source-port and routed-interface fields. A
+`UfwRules` snapshot feeds a restore pass that deletes each demo rule the
+host did not already carry. **Compile-checked by the test suite, not
+executed against the shared demo hosts**; it is self-undoing, so a real run
+hands the original ruleset back. The requests are flagged `sudo=True`.
 
 ::: ufw_rule
     options:

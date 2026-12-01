@@ -22,7 +22,13 @@
 # verbatim text of ``/etc/selinux/config``, the raw-content fact
 # ``selinux.config`` computes its spooled content from). Like every fact
 # they are phase-unaware: their ``process`` coroutine just gathers the raw
-# value.
+# value. The six that read the policy store (``FileContextMapping``,
+# ``SEPorts``, ``SELogin``, ``SEUser``, ``Modules``, ``PermissiveDomains``)
+# escalate through ``_store_stdout``: an enforcing host denies the
+# unprivileged ``semanage``/``semodule`` listing outright, so the helper
+# re-runs the same command elevated when the output carries the denial
+# marker, keeping the store facts (and every idempotence gate that reads
+# them) truthful.
 #
 # Operation side: ``selinux.boolean``, ``selinux.file_context``,
 # ``selinux.file_context_mapping`` and ``selinux.port`` port four
@@ -64,7 +70,7 @@ from typing import Any, TypedDict
 
 from ...commands import Command, TransferCommand
 from ...core import OpContext
-from ...hosts import Host
+from ...hosts import CommandNotFoundError, Host, PrivilegeUnavailableError
 
 # --- Shared helpers ----------------------------------------------------------
 
@@ -119,6 +125,45 @@ def _filter_ports(
         if kept:
             result[proto] = kept
     return result
+
+
+# Denial markers: on an enforcing host every ``semanage``/``semodule``
+# policy-STORE read exits 1 for an unprivileged user -- semanage reports
+# ``SELinux policy is not managed or store cannot be accessed``, semodule
+# ``Could not read ... (Permission denied)`` -- and run_shell would swallow
+# the failure and hand back empty stdout, so the store would parse as
+# empty. The markers are matched (never empty output) so a genuine
+# permission problem still escalates while unrelated failures keep their
+# plain result.
+_DENIAL_MARKERS = ("cannot be accessed", "could not read")
+
+
+async def _store_stdout(host: Host, command: str) -> str:
+    """Run one policy-store read, escalating to root when it is denied.
+
+    First answers with an unprivileged ``run_shell_result``: exit 127 still
+    raises ``CommandNotFoundError`` (the missing-binary contract every
+    store fact documents). When the combined output carries a denial
+    marker, the same read runs elevated through
+    ``run_shell_privileged_auto`` -- self-wrapped in ``sh -c`` so sudo
+    wraps the whole compound command, not just its first token -- and a
+    host with no usable privilege degrades to the empty answer
+    (``PrivilegeUnavailableError``). Any other result returns its plain
+    stdout. The escalation makes the store facts (and the idempotence
+    gates and restore passes that read them) truthful on enforcing hosts,
+    where the unprivileged listing is blind; read-only kernel/file facts
+    need no such treatment.
+    """
+    result = await host.run_shell_result(command)
+    if result.exit_status == 127:
+        raise CommandNotFoundError(host.name, command, 127, result.stderr)
+    combined = f"{result.stdout or ''} {result.stderr or ''}".lower()
+    if result.exit_status != 0 and any(marker in combined for marker in _DENIAL_MARKERS):
+        try:
+            return await host.run_shell_privileged_auto(f"sh -c {shlex.quote(command)}")
+        except PrivilegeUnavailableError:
+            return ""
+    return result.stdout or ""
 
 
 # --- Facts -------------------------------------------------------------------
@@ -415,6 +460,12 @@ class FileContextMapping:
     # SimulatedHost seam note: the ``selinux_fcontext_mappings`` field
     # stores target -> SeContext entries keyed by the exact target
     # expression; the semanage fcontext mutator edits the same store.
+    #
+    # Store-read note: the listing is privileged on enforcing hosts, so
+    # ``process`` reads through ``_store_stdout``, which re-runs the
+    # command elevated when the unprivileged attempt reports the store is
+    # not accessible (the ``sh -c`` wrap there keeps the pipefail pipeline
+    # intact under sudo).
 
     @classmethod
     def command(cls, target: str) -> str:
@@ -454,8 +505,9 @@ class FileContextMapping:
             # callers never mutate simulated state; absent reads as None.
             context = mappings.get(target)
             return dict(context) if context is not None else None  # type: ignore[return-value]
-        # Real transport: grep the fcontext database over asyncssh.
-        stdout = await host.run_shell(cls.command(target))
+        # Real transport: grep the fcontext database over asyncssh,
+        # escalating to root when the unprivileged store read is denied.
+        stdout = await _store_stdout(host, cls.command(target))
         return cls.parse(stdout.splitlines())
 
 
@@ -505,6 +557,10 @@ class SEPorts:
     # exact protocol -> port -> type shape (deep-copied on read); the
     # semanage port mutator edits the same store and ``SEPort`` projects
     # from it.
+    #
+    # Store-read note: ``semanage port -ln`` fails unprivileged on
+    # enforcing hosts, so ``process`` reads through ``_store_stdout``,
+    # which re-runs the listing elevated on a denial marker.
 
     #: Shell listing every port label over SSH.
     COMMAND = "semanage port -ln"
@@ -556,8 +612,9 @@ class SEPorts:
             # apply the same filters as the parse path.
             copied = {proto: dict(entries) for proto, entries in ports.items()}
             return _filter_ports(copied, protocol, se_type)
-        # Real transport: list the port labels over asyncssh.
-        stdout = await host.run_shell(cls.COMMAND)
+        # Real transport: list the port labels over asyncssh, escalating
+        # to root when the unprivileged store read is denied.
+        stdout = await _store_stdout(host, cls.COMMAND)
         return cls.parse(stdout.splitlines(), protocol, se_type)
 
 
@@ -1022,8 +1079,9 @@ class SELogin:
             # SimulatedHost seam: read the in-memory mapping directly.
             # Copy each entry so callers never mutate simulated state.
             return {name: dict(entry) for name, entry in logins.items()}  # type: ignore[misc]
-        # Real transport: list the login mappings over asyncssh.
-        stdout = await host.run_shell(cls.COMMAND)
+        # Real transport: list the login mappings over asyncssh,
+        # escalating to root when the unprivileged store read is denied.
+        stdout = await _store_stdout(host, cls.COMMAND)
         return cls.parse(stdout.splitlines())
 
 
@@ -1131,8 +1189,9 @@ class SEUser:
                 )
                 for name, entry in users.items()
             }
-        # Real transport: list the user definitions over asyncssh.
-        stdout = await host.run_shell(cls.COMMAND)
+        # Real transport: list the user definitions over asyncssh,
+        # escalating to root when the unprivileged store read is denied.
+        stdout = await _store_stdout(host, cls.COMMAND)
         return cls.parse(stdout.splitlines())
 
 
@@ -1238,8 +1297,9 @@ class Modules:
             # SimulatedHost seam: read the in-memory list directly. Copy
             # each entry so callers never mutate simulated state.
             return [dict(entry) for entry in modules]  # type: ignore[misc]
-        # Real transport: list the module store over asyncssh.
-        stdout = await host.run_shell(cls.COMMAND)
+        # Real transport: list the module store over asyncssh, escalating
+        # to root when the unprivileged store read is denied.
+        stdout = await _store_stdout(host, cls.COMMAND)
         return cls.parse(stdout.splitlines())
 
 
@@ -1312,8 +1372,9 @@ class PermissiveDomains:
             # SimulatedHost seam: read the in-memory list directly. Copy
             # so callers never mutate simulated state.
             return list(domains)
-        # Real transport: list the permissive domains over asyncssh.
-        stdout = await host.run_shell(cls.COMMAND)
+        # Real transport: list the permissive domains over asyncssh,
+        # escalating to root when the unprivileged store read is denied.
+        stdout = await _store_stdout(host, cls.COMMAND)
         return cls.parse(stdout.splitlines())
 
 

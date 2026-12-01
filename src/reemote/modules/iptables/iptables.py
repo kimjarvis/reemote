@@ -58,7 +58,9 @@
 # (stateless counter reset), ``save``/``restore`` (persistence to/from a
 # host-side snapshot file, idempotent through the Persistence facts) and
 # ``ipset`` (set and membership management, idempotent through
-# ``IpSets``).
+# ``IpSets``). Kernel-mutating iptables commands accept ``wait``: False keeps
+# the fail-fast default, True waits indefinitely for the xtables lock, and an
+# integer waits that many seconds.
 #
 # Deliberately absent (decided with the developer): a ``bulk_rule``
 # operation taking a list of rule dicts -- ``op()`` arguments must be
@@ -266,6 +268,21 @@ def _binary(version: int) -> str:
     if version == 6:
         return "ip6tables"
     raise ValueError(f"version must be 4 or 6 (got {version!r})")
+
+
+def _wait_args(wait: bool | int) -> tuple[str, ...]:
+    """Render the xtables lock wait option.
+
+    ``False`` preserves iptables' fail-fast default, ``True`` waits
+    indefinitely, and a non-negative integer waits that many seconds.
+    """
+    if wait is True:
+        return ("-w",)
+    if wait is False:
+        return ()
+    if isinstance(wait, int) and wait >= 0:
+        return ("-w", str(wait))
+    raise ValueError(f"wait must be a boolean or a non-negative integer (got {wait!r})")
 
 
 class _ReadDenied:
@@ -1788,13 +1805,19 @@ class IptablesChainCommand(Command):
     table: str = "filter"
     version: int = 4
     present: bool = True
+    wait: bool | int = False
 
     def shell(self) -> str:
         action = "-N" if self.present else "-X"
-        return (
-            f"{_binary(self.version)} -t {shlex.quote(self.table)} "
-            f"{action} {shlex.quote(self.chain)}"
-        )
+        parts = [
+            _binary(self.version),
+            "-t",
+            shlex.quote(self.table),
+            action,
+            shlex.quote(self.chain),
+            *_wait_args(self.wait),
+        ]
+        return " ".join(parts)
 
 
 @dataclass(frozen=True)
@@ -1812,12 +1835,19 @@ class IptablesPolicyCommand(Command):
     policy: str
     table: str = "filter"
     version: int = 4
+    wait: bool | int = False
 
     def shell(self) -> str:
-        return (
-            f"{_binary(self.version)} -t {shlex.quote(self.table)} "
-            f"-P {shlex.quote(self.chain)} {shlex.quote(self.policy)}"
-        )
+        parts = [
+            _binary(self.version),
+            "-t",
+            shlex.quote(self.table),
+            "-P",
+            shlex.quote(self.chain),
+            shlex.quote(self.policy),
+            *_wait_args(self.wait),
+        ]
+        return " ".join(parts)
 
 
 async def chain(
@@ -1827,6 +1857,7 @@ async def chain(
     table: str = "filter",
     policy: str | None = None,
     version: int = 4,
+    wait: bool | int = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Add, remove or update an iptables chain.
@@ -1843,6 +1874,9 @@ async def chain(
             chains). Defaults to None.
         version (int, optional): Whether to target iptables (4) or
             ip6tables (6). Defaults to 4.
+        wait (bool | int, optional): Whether to wait for the xtables lock.
+            True waits indefinitely; an integer waits that many seconds;
+            False preserves iptables' fail-fast default. Defaults to False.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -1901,6 +1935,7 @@ async def chain(
     # ``**kwargs`` absorbs any global arguments (``op()`` already strips
     # ``name``/``sudo``/``su``).
     _binary(version)
+    _wait_args(wait)
     fact = IptablesChains if version == 4 else Ip6tablesChains
     chains = await ctx.facts.get(fact, table)
     reasons: list[str] = []
@@ -1909,7 +1944,9 @@ async def chain(
         if chain in chains:
             ctx.changed = True
             reasons.append(f"iptables chain {chain} will be deleted")
-            yield IptablesChainCommand(chain=chain, table=table, version=version, present=False)
+            yield IptablesChainCommand(
+                chain=chain, table=table, version=version, present=False, wait=wait
+            )
         else:
             reasons.append(f"iptables chain {chain} does not exist")
         ctx.reason = "; ".join(reasons)
@@ -1918,14 +1955,16 @@ async def chain(
     if chain not in chains:
         ctx.changed = True
         reasons.append(f"iptables chain {chain} will be created")
-        yield IptablesChainCommand(chain=chain, table=table, version=version, present=True)
+        yield IptablesChainCommand(chain=chain, table=table, version=version, present=True, wait=wait)
     else:
         reasons.append(f"iptables chain {chain} exists")
 
     if policy and (chain not in chains or chains[chain] != policy):
         ctx.changed = True
         reasons.append(f"iptables chain {chain} policy will be set to {policy}")
-        yield IptablesPolicyCommand(chain=chain, policy=policy, table=table, version=version)
+        yield IptablesPolicyCommand(
+            chain=chain, policy=policy, table=table, version=version, wait=wait
+        )
     elif policy:
         reasons.append(f"iptables chain {chain} policy is already {policy}")
 
@@ -1938,6 +1977,7 @@ async def policy(
     policy: str,
     table: str = "filter",
     version: int = 4,
+    wait: bool | int = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Set the default policy of a built-in iptables chain.
@@ -1953,6 +1993,9 @@ async def policy(
             Defaults to "filter".
         version (int, optional): Whether to target iptables (4) or
             ip6tables (6). Defaults to 4.
+        wait (bool | int, optional): Whether to wait for the xtables lock.
+            True waits indefinitely; an integer waits that many seconds;
+            False preserves iptables' fail-fast default. Defaults to False.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -2003,6 +2046,7 @@ async def policy(
     # chain fails at apply time with CommandError. The command needs
     # root: flag the request ``sudo=True``.
     _binary(version)
+    _wait_args(wait)
     if policy not in ("ACCEPT", "DROP", "QUEUE", "RETURN"):
         raise ValueError(
             f"policy must be ACCEPT, DROP, QUEUE or RETURN (got {policy!r})"
@@ -2012,7 +2056,9 @@ async def policy(
     if chains.get(chain) != policy:
         ctx.changed = True
         ctx.reason = f"iptables chain {chain} policy will be set to {policy}"
-        yield IptablesPolicyCommand(chain=chain, policy=policy, table=table, version=version)
+        yield IptablesPolicyCommand(
+            chain=chain, policy=policy, table=table, version=version, wait=wait
+        )
     else:
         ctx.reason = f"iptables chain {chain} policy is already {policy}"
 
@@ -2040,6 +2086,7 @@ class IptablesRuleCommand(Command):
     table: str = "filter"
     version: int = 4
     position: int | None = None
+    wait: bool | int = False
 
     def shell(self) -> str:
         parts = [
@@ -2051,6 +2098,7 @@ class IptablesRuleCommand(Command):
         ]
         if self.action == "-I" and self.position is not None:
             parts.append(str(self.position))
+        parts.extend(_wait_args(self.wait))
         parts.extend(self.spec)
         return " ".join(parts)
 
@@ -2092,6 +2140,7 @@ async def rule(
     icmpv6_code: int | str | None = None,
     comment: str | None = None,
     extras: str = "",
+    wait: bool | int = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Add or remove an iptables rule, with typed match extensions.
@@ -2188,6 +2237,10 @@ async def rule(
         extras (str, optional): Raw iptables extension arguments for
             anything the typed parameters do not cover (e.g.
             ``"-m physdev --physdev-in eth0"``). Defaults to "".
+        wait (bool | int, optional): Whether to wait for the xtables lock.
+            True waits indefinitely; a non-negative integer waits that many
+            seconds; False preserves iptables' fail-fast default. Defaults to
+            False.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -2303,6 +2356,18 @@ async def rule(
             present=False,
             sudo=True,
         )
+
+        # Wait up to 30 seconds for another iptables process to release the lock
+        yield op(
+            iptables.rule,
+            name="Allow HTTPS with xtables lock wait",
+            chain="INPUT",
+            jump="ACCEPT",
+            protocol="tcp",
+            destination_port=443,
+            wait=30,
+            sudo=True,
+        )
         ```
 
         Examples can be found in ``examples/modules/iptables/iptables_rule.py``.
@@ -2352,6 +2417,7 @@ async def rule(
     # ``**kwargs`` absorbs any further global arguments (``op()`` already
     # strips ``name``/``sudo``/``su``).
     _binary(version)
+    _wait_args(wait)
     if isinstance(to_ports, int):
         to_ports = f"{to_ports}"
 
@@ -2557,6 +2623,7 @@ async def rule(
         table=table,
         version=version,
         position=position if action == "-I" else None,
+        wait=wait,
     )
 
 
@@ -2576,11 +2643,13 @@ class IptablesFlushCommand(Command):
     table: str = "filter"
     version: int = 4
     chain: str | None = None
+    wait: bool | int = False
 
     def shell(self) -> str:
         parts = [_binary(self.version), "-t", shlex.quote(self.table), "-F"]
         if self.chain is not None:
             parts.append(shlex.quote(self.chain))
+        parts.extend(_wait_args(self.wait))
         return " ".join(parts)
 
 
@@ -2589,6 +2658,7 @@ async def flush(
     chain: str | None = None,
     table: str = "filter",
     version: int = 4,
+    wait: bool | int = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Flush the rules of one chain, or of every chain in a table.
@@ -2601,6 +2671,9 @@ async def flush(
             "filter".
         version (int, optional): Whether to target iptables (4) or
             ip6tables (6). Defaults to 4.
+        wait (bool | int, optional): Whether to wait for the xtables lock.
+            True waits indefinitely; an integer waits that many seconds;
+            False preserves iptables' fail-fast default. Defaults to False.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -2645,6 +2718,7 @@ async def flush(
     # not executed against the shared demo hosts. The command needs
     # root: flag the request ``sudo=True``.
     _binary(version)
+    _wait_args(wait)
     fact = IptablesRules if version == 4 else Ip6tablesRules
     rules = await ctx.facts.get(fact, table)
     scope = f"chain {chain}" if chain is not None else f"table {table}"
@@ -2652,7 +2726,7 @@ async def flush(
     if relevant:
         ctx.changed = True
         ctx.reason = f"iptables {scope} holds {len(relevant)} rule(s), will flush"
-        yield IptablesFlushCommand(table=table, version=version, chain=chain)
+        yield IptablesFlushCommand(table=table, version=version, chain=chain, wait=wait)
     else:
         ctx.reason = f"iptables {scope} holds no rules"
 
@@ -2672,11 +2746,13 @@ class IptablesZeroCommand(Command):
     table: str = "filter"
     version: int = 4
     chain: str | None = None
+    wait: bool | int = False
 
     def shell(self) -> str:
         parts = [_binary(self.version), "-t", shlex.quote(self.table), "-Z"]
         if self.chain is not None:
             parts.append(shlex.quote(self.chain))
+        parts.extend(_wait_args(self.wait))
         return " ".join(parts)
 
 
@@ -2685,6 +2761,7 @@ async def zero(
     chain: str | None = None,
     table: str = "filter",
     version: int = 4,
+    wait: bool | int = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Zero the packet and byte counters of one chain, or of a whole table.
@@ -2697,6 +2774,9 @@ async def zero(
             "filter".
         version (int, optional): Whether to target iptables (4) or
             ip6tables (6). Defaults to 4.
+        wait (bool | int, optional): Whether to wait for the xtables lock.
+            True waits indefinitely; an integer waits that many seconds;
+            False preserves iptables' fail-fast default. Defaults to False.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -2742,10 +2822,11 @@ async def zero(
     # iptables-save without -c omits them) stay synced across a zero.
     # The command needs root: flag the request ``sudo=True``.
     _binary(version)
+    _wait_args(wait)
     ctx.changed = True
     scope = f"chain {chain}" if chain is not None else f"table {table}"
     ctx.reason = f"iptables {scope} counters will be zeroed"
-    yield IptablesZeroCommand(table=table, version=version, chain=chain)
+    yield IptablesZeroCommand(table=table, version=version, chain=chain, wait=wait)
 
 
 # --- iptables.save ----------------------------------------------------------------
@@ -2872,10 +2953,13 @@ class IptablesRestoreCommand(Command):
     path: str
     version: int = 4
     noflush: bool = False
+    wait: bool | int = False
 
     def shell(self) -> str:
-        flag = "-n " if self.noflush else ""
-        inner = f"{_binary(self.version)}-restore {flag}< {shlex.quote(self.path)}"
+        parts = [f"{_binary(self.version)}-restore", *_wait_args(self.wait)]
+        if self.noflush:
+            parts.append("-n")
+        inner = f"{' '.join(parts)} < {shlex.quote(self.path)}"
         return f"sh -c {shlex.quote(inner)}"
 
 
@@ -2884,6 +2968,7 @@ async def restore(
     path: str,
     version: int = 4,
     noflush: bool = False,
+    wait: bool | int = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Atomically load iptables rules from a snapshot file on the host.
@@ -2898,6 +2983,10 @@ async def restore(
         noflush (bool, optional): Whether to append the file's rules
             without flushing the existing ones (``iptables-restore
             -n``). Defaults to False.
+        wait (bool | int, optional): Whether to wait for the xtables lock.
+            True waits indefinitely; a non-negative integer waits that many
+            seconds; False preserves iptables-restore's fail-fast default.
+            Defaults to False.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -2948,12 +3037,13 @@ async def restore(
     # not executed against the shared demo hosts. The command needs
     # root: flag the request ``sudo=True``.
     _binary(version)
+    _wait_args(wait)
     fact = IptablesPersistence if version == 4 else Ip6tablesPersistence
     synced = await ctx.facts.get(fact, path)
     if not synced:
         ctx.changed = True
         ctx.reason = f"iptables rules drifted from {path}, will restore"
-        yield IptablesRestoreCommand(path=path, version=version, noflush=noflush)
+        yield IptablesRestoreCommand(path=path, version=version, noflush=noflush, wait=wait)
     else:
         ctx.reason = f"iptables rules already match {path}"
 

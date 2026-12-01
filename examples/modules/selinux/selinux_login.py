@@ -28,11 +28,14 @@ driven by ``asyncio.run``.
 
 ``selinux.login`` is a reemote original (the baseline ships no login
 operation): it manages the Linux-user -> SELinux-user mapping, the core of
-least-privilege confined-user management. Here the login ``kjarvis`` is
+least-privilege confined-user management. Here the login ``nobody`` is
 mapped to ``staff_u`` with range ``s0`` -- the confined-administrator user
 whose roles (``staff_r``, ``sysadm_r``) the ``SEUser`` fact reports -- so
 the account stops landing in the unconfined domain the ``__default__``
-fallback assigns. With ``present=True`` (the default) an unmapped login is
+fallback assigns. ``nobody`` is deliberate: ``semanage`` validates the
+login against NSS (a name with no account fails), the account exists on
+every host, and it never owns a real session, so its confined label is
+inert. With ``present=True`` (the default) an unmapped login is
 added (``semanage login -a``) and an existing mapping is modified in place
 (``-m``) when its user or range differs; ``present=False`` removes the
 mapping (``-d``), returning the login to the fallback.
@@ -59,6 +62,14 @@ the commands nor the facts behind them run, and plan and log render the step as
 ``inventory.json`` in the current working directory; edit it there to target your
 machines.
 
+The script does not leave the login confined: ``main`` reads each RedHat
+host's ``nobody`` row through the ``SELogin`` fact *before* the demo deploy
+runs, and a restore pass driven from a ``finally`` acts on that captured
+snapshot -- deleting the mapping (``semanage login -d``) when the login
+was only covered by ``__default__`` before, or re-ensuring the original
+SELinux user and range when it had one. Even an interrupted demo
+therefore hands the host back its original login table.
+
 Run it with::
 
     uv run python examples/modules/selinux/selinux_login.py
@@ -77,21 +88,29 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    SELogin,
     format_log,
     format_plan,
+    gather_fact,
     op,
     run,
     selinux,
     validate_inventory,
 )
 
-# The mapping to ensure: the login user confined to staff_u at range s0.
+# The mapping to ensure: the nobody login confined to staff_u at range s0.
 # Shared by both requests below so they carry identical operation kwargs
 # (only the log ``name`` differs), which makes the second a guaranteed
 # no-op in the apply phase.
-LOGIN_USER = "kjarvis"
+LOGIN_USER = "nobody"
 LOGIN_SEUSER = "staff_u"
 LOGIN_RANGE = "s0"
+
+# Each host's ``(seuser, mls_range)`` row for that login captured before
+# the demo ran -- ``None`` when the login had no explicit mapping --
+# filled by ``main``. ``restore_deploy`` reads only this static snapshot,
+# so its two phases agree, and offline it is empty -- nothing is restored.
+ORIGINAL_MAPPING: dict[str, tuple[str, str] | None] = {}
 
 def is_redhat(host: Host) -> bool:
     """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
@@ -105,7 +124,7 @@ def is_redhat(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Map kjarvis to staff_u -- twice, to show idempotence.
+    """Map nobody to staff_u -- twice, to show idempotence.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
@@ -119,7 +138,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     """
     yield op(
         selinux.login,
-        name="Map kjarvis to staff_u",
+        name="Map nobody to staff_u",
         user=LOGIN_USER,
         seuser=LOGIN_SEUSER,
         mls_range=LOGIN_RANGE,
@@ -128,7 +147,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
     yield op(
         selinux.login,
-        name="Re-map kjarvis to staff_u (no-op)",
+        name="Re-map nobody to staff_u (no-op)",
         user=LOGIN_USER,
         seuser=LOGIN_SEUSER,
         mls_range=LOGIN_RANGE,
@@ -137,12 +156,67 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
+def restore_deploy(host: Host) -> Generator[OperationRequest]:
+    """Hand each host back the login mapping the capture found.
+
+    Branches only on ``ORIGINAL_MAPPING`` -- the pre-deployment snapshot --
+    so the restore pass stays deterministic across its phases. A login the
+    demo newly mapped is deleted again (``present=False``, which returns it
+    to the ``__default__`` fallback); one that carried a *different* row is
+    re-ensured at its original SELinux user and range. A login already
+    mapped exactly as the demo asks (or a host never captured) yields
+    nothing.
+    """
+    if host.name not in ORIGINAL_MAPPING:
+        return
+    original = ORIGINAL_MAPPING[host.name]
+    if original is None:
+        yield op(
+            selinux.login,
+            name=f"Remove the {LOGIN_USER} mapping",
+            user=LOGIN_USER,
+            seuser=LOGIN_SEUSER,
+            present=False,
+            sudo=True,
+            when=is_redhat,
+        )
+    elif original != (LOGIN_SEUSER, LOGIN_RANGE):
+        yield op(
+            selinux.login,
+            name=f"Restore {LOGIN_USER} = {original[0]} {original[1]}",
+            user=LOGIN_USER,
+            seuser=original[0],
+            mls_range=original[1],
+            sudo=True,
+            when=is_redhat,
+        )
+
+
 async def main() -> None:
+    hosts: list[Host] = []
+    restore_needed = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Capture the login's current mapping on every RedHat host
+        # *before* the demo adds one -- one read-only ``SELogin`` gather
+        # over the inventory's own connections, which are closed below.
+        all_hosts = [Host.from_inventory(entry) for entry in inventory]
+        hosts = [host for host in all_hosts if is_redhat(host)]
+        skipped = [host.name for host in all_hosts if host not in hosts]
+        if skipped:
+            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+        for name, logins in (await gather_fact(hosts, SELogin)).items():
+            entry = logins.get(LOGIN_USER)
+            ORIGINAL_MAPPING[name] = (
+                (entry["seuser"], entry["mls_range"]) if entry else None
+            )
+        print("\n== Original login mappings (captured for the restore pass) ==")
+        print(json.dumps(ORIGINAL_MAPPING, indent=2))
+        restore_needed = bool(ORIGINAL_MAPPING)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
@@ -175,6 +249,22 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # Close the capture connections the demo's ``run`` never owned.
+        await asyncio.gather(*(host.aclose() for host in hosts))
+        # The undo pass runs even when the demo failed midway -- a partially
+        # applied ``semanage login -a`` is still handed back.
+        if restore_needed:
+            print("\n== Restore pass (undo the demo) ==")
+            try:
+                _, restore_report, _ = await run(inventory, restore_deploy)
+                assert restore_report is not None
+                print(format_log(restore_report))
+            except (CommandError, HostConnectionError, PrivilegeError) as exc:
+                # A failed restore leaves the policy store altered, so it must
+                # exit non-zero even when the demo itself succeeded.
+                print(f"\nERROR: restore pass failed: {exc}", file=sys.stderr)
+                raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

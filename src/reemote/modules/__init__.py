@@ -49,7 +49,8 @@ descriptors it yields,
 facts beside the ``config``, ``repo`` and ``worktree`` operations,
 ``modules/go/go.py`` holds the ``GoPackages`` fact (with its
 ``GoPackageInfo`` entry type), the ``GoVersion`` (``GoVersionInfo``),
-``GoEnv``, ``GoInstalledSDKs``, ``GoModuleInfo`` (``GoModInfo``) and
+``GoLatestVersion``, ``GoEnv``, ``GoInstalledSDKs``, ``GoModuleInfo``
+(``GoModInfo``) and
 ``GoBinaryBuildInfo`` (``GoBuildInfo``) facts beside the ``packages``
 operation and the ``GoInstallCommand``/``GoRemoveCommand`` descriptors it
 yields,
@@ -85,10 +86,11 @@ facts beside the ``database``, ``dump``, ``index``, ``kill``, ``load``,
 ``optimize``, ``plugin``, ``privileges``, ``replica``, ``role``, ``sql``,
 ``table``, ``user`` and ``variable`` operations and the typed command
 descriptors they yield,
-``modules/npm/npm.py`` holds the ``NpmPackages`` fact (with its
-``NpmPackageInfo`` entry type) beside the ``packages`` operation and the
-``NpmInstallCommand``/``NpmUpdateCommand``/``NpmRemoveCommand``/
-``NpmPackageJsonCommand`` descriptors it yields,
+``modules/npm/npm.py`` holds the ``NpmPackages`` and ``NpmOutdated``
+facts (with their ``NpmPackageInfo``/``NpmOutdatedInfo`` entry types) beside
+the ``packages`` operation and the ``NpmInstallCommand``/
+``NpmUpdateCommand``/``NpmRemoveCommand``/``NpmPackageJsonCommand``/
+``NpmCiCommand`` descriptors it yields,
 ``modules/openrc/openrc.py`` holds the ``OpenrcEnabled``,
 ``OpenrcRunlevels``, ``OpenrcServices``, ``OpenrcStatus`` and
 ``OpenrcVersion`` facts beside the ``service``, ``runlevel`` and
@@ -139,16 +141,17 @@ the typed command descriptors they yield,
 descriptors they yield,
 ``modules/uv/uv.py`` holds the ``Info`` fact (with its ``InstallInfo``
 record), the ``Packages`` fact (with its ``PackageInfo`` entry type) -- the
-port of pyinfra's ``uv.UvPipPackages`` -- and the ``Pythons`` and ``Tools``
-facts (with ``PythonInfo`` and ``ToolInfo``), which together consolidate
+port of pyinfra's ``uv.UvPipPackages`` -- and the ``Pythons``,
+``AvailablePythons`` and ``Tools`` facts (with ``PythonInfo``,
+``AvailablePythonInfo`` and ``ToolInfo``), which together consolidate
 pyinfra's scattered ``UvVersion``/``UvToolDir``/``UvPythonDir``/``UvTools``
 and installed-Pythons family, beside the six pyinfra operations
 (``packages``, ``pythons``, ``tools``, ``tools_upgrade_all``,
 ``tools_update_shell`` and ``venv``) and their ``Uv*Command`` descriptors,
 ``modules/snap/snap.py`` holds the ``SnapPackage`` fact (with its
-``SnapPackageInfo`` entry type) beside the ``package`` operation and the
-``SnapInstallCommand``/``SnapRefreshCommand``/``SnapRemoveCommand``
-descriptors it yields,
+``SnapPackageInfo`` entry type), the ``SnapPackages`` name list and the
+``SnapOptions`` configuration fact beside the ``package`` and ``options``
+operations and their typed command descriptors,
 ``modules/zabbix/zabbix.py`` holds the control-side ``ZabbixClient`` JSON-RPC
 session (with ``ZabbixAPIError`` and the ``connect`` factory) beside the
 ``host_group``/``host``/``host_macro`` coroutines the Ansible API branch maps onto,
@@ -159,8 +162,8 @@ are re-exported here, so a deploy can keep writing
 ``from reemote.modules import apk, apt, cargo, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, npm, openrc, pip, postgresql, rustup, selinux, snap, sysctl, systemd, ufw, uv, zabbix, server``
 and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
-``iptables.IptablesChains`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``npm.NpmPackages`` / ``openrc.OpenrcStatus`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
-``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``zabbix.host`` / ``server.wait_service``.
+``iptables.IptablesChains`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
+``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.AvailablePythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``zabbix.host`` / ``server.wait_service``.
 """
 
 from . import (

@@ -6,18 +6,22 @@
 # Fact side: ``SnapPackage`` reports one installed snap package's identity
 # (name, publisher, snap-id, tracked channel and installed version) parsed
 # from the labelled field rows of ``snap info <package>``, and
-# ``SnapPackages`` lists the bare ``snap list`` names of every installed snap.
+# ``SnapPackages`` lists the bare ``snap list`` names of every installed snap,
+# and ``SnapOptions`` reads one snap's (or the virtual ``system`` namespace's)
+# flattened configuration from ``snap get``.
 # Like every fact they are phase-unaware: their ``process`` coroutine just
 # gathers the raw value.
 #
 # Operation side: ``snap.package`` installs, removes, or switches the
 # tracked channel of snap packages through its
 # ``SnapInstallCommand``/``SnapRemoveCommand``/``SnapRefreshCommand``
-# descriptors. Operations are async generators that receive an ``OpContext``,
-# await facts, set ``ctx.changed``/``ctx.reason``, and yield command
+# descriptors, and ``snap.options`` reconciles per-snap and system configuration
+# through ``SnapOptionsSetCommand``. Operations are async generators that receive
+# an ``OpContext``, await facts, set ``ctx.changed``/``ctx.reason``, and yield command
 # descriptors; they never touch the host directly.
 
 
+import json
 import re
 import shlex
 from collections.abc import AsyncGenerator, Iterable
@@ -26,7 +30,19 @@ from typing import Any, ClassVar, TypedDict
 
 from ...commands import Command
 from ...core import OpContext
-from ...hosts import Host
+from ...hosts import CommandError, Host
+
+
+def _compact_json(value: Any) -> str:
+    """Render a JSON value deterministically for fact/request comparison."""
+    return json.dumps(value, separators=(",", ":"), sort_keys=True)
+
+
+_EMPTY_CONFIG_RE = re.compile(
+    r"^(?:(?:warning|error): no snap found for|error: snap .* not found)",
+    re.MULTILINE,
+)
+
 
 # --- Facts -------------------------------------------------------------------
 
@@ -298,6 +314,112 @@ class SnapPackages:
         return cls.parse(stdout.splitlines())
 
 
+# --- Facts -------------------------------------------------------------------
+
+
+class SnapOptions:
+    """The configuration of one snap, or snapd's system configuration.
+
+    **Commands:**
+
+    ```bash
+    snap get -d <package>
+    ```
+
+    **Returns:**
+
+    ```python
+    dict[str, str]
+    ```
+
+    Nested JSON objects are flattened to dotted keys. JSON scalar values are
+    converted with ``str``; arrays become compact JSON strings with sorted object
+    keys so semantically equal arrays compare consistently. A snap with no
+    configuration, an absent snap, or a host without ``snap`` reads as ``{}``.
+    ``package="system"`` reads snapd's global configuration namespace. A
+    login-user read denied by snapd is re-read with the host's selected privilege
+    method, so configuration stays idempotent on hosts where only root can read
+    it. Other non-zero exits raise ``CommandError`` instead of masquerading as an
+    empty namespace.
+
+    **Raises:**
+
+    ```python
+    CommandError, HostConnectionError, PrivilegeError, PrivilegeUnavailableError,
+    TypeError, ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/snap/snap_snap_options.py``.
+    """
+
+    @classmethod
+    def command(cls, package: str) -> str:
+        """Shell reading the configuration JSON document for ``package``."""
+        return f"snap get -d {shlex.quote(package)}"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> dict[str, str]:
+        """Parse ``snap get`` JSON into a flat string-valued mapping."""
+        text = "\n".join(output).strip()
+        if (
+            not text
+            or "has no configuration" in text
+            or _EMPTY_CONFIG_RE.search(text)
+        ):
+            return {}
+        try:
+            value = json.loads(text)
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"Invalid snap configuration JSON: {text}") from exc
+        if not isinstance(value, dict):
+            raise TypeError("snap configuration must be a JSON object")
+        result: dict[str, str] = {}
+        cls._flatten(value, result)
+        return result
+
+    @classmethod
+    def _flatten(
+        cls, value: dict[str, Any], result: dict[str, str], prefix: str = ""
+    ) -> None:
+        for key, item in value.items():
+            full_key = f"{prefix}.{key}" if prefix else key
+            if isinstance(item, dict):
+                cls._flatten(item, result, full_key)
+            elif isinstance(item, list):
+                result[full_key] = _compact_json(item)
+            else:
+                result[full_key] = str(item)
+
+    @classmethod
+    async def process(cls, host: Host, package: str = "system") -> dict[str, str]:
+        snap_options = getattr(host, "snap_options", None)
+        if snap_options is not None:
+            return dict(snap_options.get(package, {}))
+        # Real transport: keep stderr visible so snapd's login-user denial
+        # triggers an elevated re-read rather than looking like an empty
+        # namespace. ``-d`` guarantees the JSON document the parser expects.
+        command = cls.command(package)
+        result = await host.run_shell_result(command)
+        stdout = result.stdout or ""
+        stderr = result.stderr or ""
+        if "access denied (try with sudo)" in stderr.lower():
+            stdout = await host.run_shell_privileged_auto(command)
+        elif result.exit_status == 0:
+            pass
+        elif result.exit_status == 127 and (
+            "snap: not found" in stderr.lower()
+            or "snap: command not found" in stderr.lower()
+        ):
+            return {}
+        else:
+            combined = f"{stdout}\n{stderr}"
+            if "has no configuration" in combined or _EMPTY_CONFIG_RE.search(combined):
+                return {}
+            raise CommandError(host.name, command, result.exit_status, stderr)
+        return cls.parse(stdout.splitlines())
+
+
 # --- Operations --------------------------------------------------------------
 
 
@@ -361,6 +483,24 @@ class SnapRemoveCommand(Command):
     def shell(self) -> str:
         names = " ".join(shlex.quote(package) for package in self.packages)
         return f"snap remove {names}"
+
+
+@dataclass(frozen=True)
+class SnapOptionsSetCommand(Command):
+    """``snap set -s <package> key=value ...``: update snap configuration.
+
+    ``-s`` forces string storage, so JSON-looking values such as ``true``,
+    ``false``, and ``null`` round-trip without changing type. Both the
+    namespace and every assignment are shell-quoted. ``system`` is passed
+    through unchanged, selecting snapd's global configuration namespace.
+    """
+
+    package: str
+    options: tuple[str, ...]
+
+    def shell(self) -> str:
+        assignments = " ".join(shlex.quote(option) for option in self.options)
+        return f"snap set -s {shlex.quote(self.package)} {assignments}"
 
 
 async def package(
@@ -520,12 +660,147 @@ async def package(
     ctx.reason = "; ".join(reasons)
 
 
+def _parse_option(option: str) -> tuple[str | None, str, str]:
+    """Split one ``[snap:]key=value`` assignment into its three parts."""
+    match = re.fullmatch(
+        r"(?:(?P<snap>[^:=\s]+):)?(?P<key>[^=:\s][^=:]*)=(?P<value>.*)", option
+    )
+    if match is None or not match.group("key").strip():
+        raise ValueError(f"Invalid snap option {option!r}; expected [snap:]key=value")
+    value = match.group("value").strip()
+    try:
+        parsed = json.loads(value)
+    except json.JSONDecodeError:
+        pass
+    else:
+        if isinstance(parsed, list):
+            value = _compact_json(parsed)
+    return match.group("snap"), match.group("key").strip(), value
+
+
+async def options(
+    ctx: OpContext,
+    packages: str | list[str] | tuple[str, ...],
+    options: str | list[str] | tuple[str, ...],
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Ensure snap configuration options have the requested values.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        packages (str | list[str] | tuple[str, ...]): Snap names to configure.
+            Use ``"system"`` for snapd's global configuration namespace.
+        options (str | list[str] | tuple[str, ...]): Assignments in
+            ``key=value`` form, applied to every named snap, or
+            ``snap:key=value`` form, applied only to the named snap. Array-valued
+            assignments are canonicalized to compact JSON before comparison.
+            Prefer tuples when building requests via ``op()``.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: One ``snap set -s`` command per namespace whose values differ.
+
+    **Raises:**
+
+    ```python
+    CommandError, HostConnectionError, PrivilegeError, PrivilegeUnavailableError,
+    TypeError, ValueError
+    ```
+
+    Examples:
+        ```python
+        from reemote import op, snap
+
+        # Configure one installed snap
+        yield op(
+            snap.options,
+            name="Configure lxd",
+            packages=("lxd",),
+            options=("core.https_proxy=http://proxy.example.com:3128/",),
+            sudo=True,
+        )
+
+        # Apply a common option to several snaps, plus snap-specific settings
+        yield op(
+            snap.options,
+            name="Configure snap proxies",
+            packages=("lxd", "microk8s"),
+            options=(
+                "core.https_proxy=http://proxy.example.com:3128/",
+                "lxd:core.https_proxy=http://lxd-proxy.example.com:3128/",
+            ),
+            sudo=True,
+        )
+
+        # Configure snapd's global system namespace
+        yield op(
+            snap.options,
+            name="Configure snapd proxy",
+            packages=("system",),
+            options=(
+                "proxy.http=http://proxy.example.com:3128/",
+                "proxy.https=http://proxy.example.com:3128/",
+            ),
+            sudo=True,
+        )
+        ```
+
+        Examples can be found in ``examples/modules/snap/snap_options.py``.
+    """
+
+    # The caller is responsible for installing ordinary snaps first; ``system``
+    # is virtual and needs no package request. Reads try the login user first and
+    # retry denied reads with the host-selected privilege method; writes mutate
+    # snapd's root-owned configuration and need elevation.
+    requested_packages = (packages,) if isinstance(packages, str) else tuple(packages)
+    requested_options = (options,) if isinstance(options, str) else tuple(options)
+    if not requested_packages:
+        ctx.reason = "no packages requested"
+        return
+    if not requested_options:
+        ctx.reason = "no options requested"
+        return
+
+    names = tuple(dict.fromkeys(requested_packages))
+    assignments: dict[str, dict[str, str]] = {name: {} for name in names}
+    for option in requested_options:
+        target, key, value = _parse_option(option)
+        targets = names if target is None else (target,)
+        for name in targets:
+            if name not in assignments:
+                raise ValueError(
+                    f"Snap option {option!r} refers to snap {name!r} "
+                    "which is not in the requested packages"
+                )
+            assignments[name][key] = value
+
+    reasons: list[str] = []
+    for name in names:
+        current = await ctx.facts.get(SnapOptions, name)
+        changed = {
+            key: value
+            for key, value in assignments[name].items()
+            if current.get(key) != value
+        }
+        if changed:
+            ctx.changed = True
+            reasons.append(f"{len(changed)} option(s) to set for {name}")
+            yield SnapOptionsSetCommand(
+                package=name,
+                options=tuple(f"{key}={value}" for key, value in changed.items()),
+            )
+    ctx.reason = "; ".join(reasons) if reasons else "snap options already configured"
+
+
 __all__ = [
     "SnapInstallCommand",
+    "SnapOptions",
+    "SnapOptionsSetCommand",
     "SnapPackage",
     "SnapPackageInfo",
     "SnapPackages",
     "SnapRefreshCommand",
     "SnapRemoveCommand",
+    "options",
     "package",
 ]

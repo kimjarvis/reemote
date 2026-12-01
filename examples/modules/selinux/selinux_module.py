@@ -36,10 +36,13 @@ priority 400. The parameter is named ``module_name`` rather than ``name``
 because ``op()`` reserves ``name`` for the request label (the baseline's
 ``bool_name`` precedent).
 
-Prerequisite: the compiled ``.pp`` package must already exist *on the
-host* at ``MODULE_SOURCE`` -- upload it with ``files.put`` first (see
-``examples/modules/files/files_put.py``), compiling it locally with
-``checkmodule -M -m`` and ``semodule_package``. Idempotence reads the
+Prerequisite: the compiled ``.pp`` package -- this script builds it on the
+hosts themselves with a ``Shell`` action before the demo: it installs
+``checkmodule`` (from ``selinux-policy-devel``) if missing, writes a
+``myhttpd.te`` under ``/tmp`` -- a declaration plus one allow rule, since
+``checkmodule`` rejects an empty module body -- and runs ``checkmodule -M
+-m`` and ``semodule_package`` elevated; a failed build aborts the script
+before the demo, printing the compiler output. Idempotence reads the
 ``Modules`` fact (``semodule -lfull``): an instance with the same name at
 the same priority that is already enabled makes ``present`` a no-op. The
 script yields the *same* install request twice: the prepare phase plans
@@ -68,6 +71,14 @@ the commands nor the facts behind them run, and plan and log render the step as
 ``inventory.json`` in the current working directory; edit it there to target your
 machines.
 
+Nothing is left on the host: ``main`` snapshots the ``Modules`` store
+*before* building and installing, and a restore pass driven from a
+``finally`` removes the module (``semodule -r``, state ``absent``) only on
+hosts where the snapshot proved it was not installed before. The build
+sources -- the ``/tmp`` directory and ``.pp`` package -- are then deleted
+elevated, whatever the demo did, so even an interrupted run leaves no
+module and no stray files behind.
+
 Run it with::
 
     uv run python examples/modules/selinux/selinux_module.py
@@ -75,6 +86,7 @@ Run it with::
 
 import asyncio
 import json
+import shlex
 import sys
 from collections.abc import Generator
 from pathlib import Path
@@ -84,22 +96,61 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
+    Modules,
     OperationRequest,
     PrivilegeError,
+    Shell,
     format_log,
     format_plan,
+    gather_action,
+    gather_fact,
     op,
     run,
     selinux,
     validate_inventory,
 )
 
-# The module to install: a custom httpd policy compiled to a .pp package
-# already uploaded to the hosts. Shared by both requests below so they
+# The module to install: a custom httpd policy compiled to a .pp package on
+# the hosts before the demo runs. Shared by both requests below so they
 # carry identical operation kwargs (only the log ``name`` differs), which
 # makes the second a guaranteed no-op in the apply phase.
 MODULE_NAME = "myhttpd"
 MODULE_SOURCE = "/tmp/myhttpd.pp"
+MODULE_DIR = "/tmp/reemote-selinux-module"
+
+# The build the demo depends on, run elevated through a ``Shell`` action:
+# install the compiler package if missing, write a module declaration,
+# then compile and package it at MODULE_SOURCE. The build steps chain with
+# ``&&`` and fail fast -- a broken build never reaches the demo.
+#
+# ``checkmodule`` needs more than the module header: a body-less ``.te``
+# dies with "syntax error at token ''" at EOF, and the compiled module
+# must reference real policy symbols, so the declaration carries one
+# allow rule over types the stock targeted policy already ships.
+MODULE_TE_SOURCE = (
+    f"module {MODULE_NAME} 1.0;\\n"
+    "require {\\n"
+    "\\ttype httpd_t;\\n"
+    "\\tclass file getattr;\\n"
+    "}\\n"
+    "allow httpd_t httpd_t:file getattr;\\n"
+)
+
+BUILD_COMMAND = (
+    "command -v checkmodule >/dev/null || dnf -y install selinux-policy-devel; "
+    f"mkdir -p {MODULE_DIR} && "
+    f"printf {shlex.quote(MODULE_TE_SOURCE)} "
+    f"> {MODULE_DIR}/{MODULE_NAME}.te && "
+    f"checkmodule -M -m -o {MODULE_DIR}/{MODULE_NAME}.mod "
+    f"{MODULE_DIR}/{MODULE_NAME}.te && "
+    f"semodule_package -m {MODULE_DIR}/{MODULE_NAME}.mod -o {MODULE_SOURCE}"
+)
+
+# Whether the module was installed (at any priority, enabled or not)
+# before the demo ran, filled by ``main`` from the ``Modules`` fact.
+# ``restore_deploy`` reads only this static snapshot, so its two phases
+# agree, and offline it is empty -- the restore builds nothing.
+ORIGINAL_PRESENCE: dict[str, bool] = {}
 
 def is_redhat(host: Host) -> bool:
     """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
@@ -145,12 +196,70 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
 
 
+def restore_deploy(host: Host) -> Generator[OperationRequest]:
+    """Remove the module on hosts where the demo was the one that installed it.
+
+    Branches only on ``ORIGINAL_PRESENCE`` -- the pre-deployment snapshot --
+    so the restore pass stays deterministic across its phases. A host whose
+    store already carried a ``myhttpd`` instance is left to the demo's own
+    idempotence (nothing to undo); a host never captured yields nothing,
+    which is what the offline harness drains.
+    """
+    if ORIGINAL_PRESENCE.get(host.name) is not False:
+        return
+    yield op(
+        selinux.module,
+        name=f"Remove the {MODULE_NAME} module",
+        module_name=MODULE_NAME,
+        state="absent",
+        sudo=True,
+        when=is_redhat,
+    )
+
+
 async def main() -> None:
+    hosts: list[Host] = []
+    restore_needed = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Snapshot the module store on every RedHat host *before* anything
+        # is built or installed -- a read-only ``Modules`` gather over the
+        # inventory's own connections, which are closed below.
+        all_hosts = [Host.from_inventory(entry) for entry in inventory]
+        hosts = [host for host in all_hosts if is_redhat(host)]
+        skipped = [host.name for host in all_hosts if host not in hosts]
+        if skipped:
+            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+        captured = await gather_fact(hosts, Modules)
+        ORIGINAL_PRESENCE.update(
+            {
+                name: any(entry["name"] == MODULE_NAME for entry in modules)
+                for name, modules in captured.items()
+            }
+        )
+        print("\n== Module pre-installed (captured for the restore pass) ==")
+        print(json.dumps(ORIGINAL_PRESENCE, indent=2))
+        restore_needed = bool(ORIGINAL_PRESENCE)
+
+        # Give the demo a real package: actions cannot run inside a
+        # deploy, so the build rides a gather_action before it -- each
+        # call reconnects the hosts and closes them again.
+        print("\n== Build pass (compile myhttpd.pp on the hosts) ==")
+        builds = await gather_action(hosts, Shell, command=BUILD_COMMAND, sudo=True)
+        for name, result in builds.items():
+            print(f"{name}: exit={result['exit_status']}")
+        broken = {name: result for name, result in builds.items() if result["exit_status"] != 0}
+        if broken:
+            # Without the package the demo could only fail confusingly in
+            # ``semodule -i``, so surface the compiler output and stop;
+            # the restore pass in the ``finally`` still runs.
+            for name, result in broken.items():
+                print(f"{name} build output:\n{result['stdout']}{result['stderr']}", file=sys.stderr)
+            raise SystemExit(1)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
@@ -183,6 +292,33 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # Close the capture connections the demo's ``run`` never owned (the
+        # build's gather_action already closed and re-opened them).
+        await asyncio.gather(*(host.aclose() for host in hosts))
+        # The undo pass runs even when the build or demo failed midway -- a
+        # partially installed store is still handed back.
+        if restore_needed:
+            print("\n== Restore pass (undo the demo) ==")
+            try:
+                _, restore_report, _ = await run(inventory, restore_deploy)
+                assert restore_report is not None
+                print(format_log(restore_report))
+            except (CommandError, HostConnectionError, PrivilegeError) as exc:
+                # A failed restore leaves the policy store altered, so it must
+                # exit non-zero even when the demo itself succeeded.
+                print(f"\nERROR: restore pass failed: {exc}", file=sys.stderr)
+                raise SystemExit(1) from exc
+            # The build sources are the script's own litter: delete them
+            # whatever the store looked like before. ``|| true`` keeps the
+            # cleanup from failing the run when a build never got as far as
+            # writing them.
+            await gather_action(
+                hosts,
+                Shell,
+                command=f"rm -rf {MODULE_DIR} {MODULE_SOURCE} || true",
+                sudo=True,
+            )
 
 
 if __name__ == "__main__":

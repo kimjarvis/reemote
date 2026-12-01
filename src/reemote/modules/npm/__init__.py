@@ -3,17 +3,20 @@
 
 """The ``npm`` module namespace.
 
-Re-exports everything from ``npm.py`` so the fact (``npm.NpmPackages``,
-returning its ``npm.NpmPackageInfo`` entry type), the ``npm.packages``
-operation and its typed command descriptors
+Re-exports everything from ``npm.py`` so the ``NpmPackages`` and
+``NpmOutdated`` facts (returning ``NpmPackageInfo``/``NpmOutdatedInfo``
+entries), the ``npm.packages`` operation and its typed command descriptors
 (``npm.NpmInstallCommand``, ``npm.NpmUpdateCommand``,
-``npm.NpmRemoveCommand``, ``npm.NpmPackageJsonCommand``) are reachable
-through the package name alone.
+``npm.NpmRemoveCommand``, ``npm.NpmPackageJsonCommand``,
+``npm.NpmCiCommand``) are reachable through the package name alone.
 """
 
 from . import npm
 from .npm import (
+    NpmCiCommand,
     NpmInstallCommand,
+    NpmOutdated,
+    NpmOutdatedInfo,
     NpmPackageInfo,
     NpmPackageJsonCommand,
     NpmPackages,
@@ -23,7 +26,10 @@ from .npm import (
 )
 
 __all__ = [
+    "NpmCiCommand",
     "NpmInstallCommand",
+    "NpmOutdated",
+    "NpmOutdatedInfo",
     "NpmPackageInfo",
     "NpmPackageJsonCommand",
     "NpmPackages",

@@ -6,6 +6,9 @@
       members:
         - AptAutocleanPending
         - AptAutoremovable
+        - AptBrokenDependencies
+        - AptBrokenPackage
+        - AptBrokenPackages
         - AptHeldPackages
         - AptKey
         - AptKeys
@@ -24,9 +27,11 @@
         - DebPackageInfo
         - auto_remove
         - autoclean
+        - build_dep
         - clean
         - deb
         - dist_upgrade
+        - fix_broken
         - key
         - mark
         - packages
@@ -83,7 +88,11 @@ refresh the index after a real change (`update_cache`, issue #54);
 `SimulateOperationWillChange` proposes changes; `apt.auto_remove`, the
 standalone cleanup of orphaned dependencies, idempotent on
 `AptAutoremovable`; `apt.clean` and `apt.autoclean`, the standalone cached
-package-file cleanup steps; `apt.key`, which installs a GPG key stream as a
+package-file cleanup steps; `apt.fix_broken`, which repairs incomplete dpkg packages
+and unsatisfied dependencies when `AptBrokenPackages` or
+`AptBrokenDependencies` reports a problem; `apt.build_dep`, which installs a
+source package's build dependencies when its dry run proposes changes;
+`apt.key`, which installs a GPG key stream as a
 keyring file under `/etc/apt/keyrings/` for `signed-by=` references —
 idempotent when `keyid` names the key (gated on `AptKeys`, like `dnf.key`
 since #25) and stateless without one; `apt.mark`, which holds
@@ -152,6 +161,21 @@ a `Del <name> <version> [<size>]` row, matching the signal Ansible uses for
 nonzero after apt denies access to the root-owned archive directories is
 retried once with the host's selected escalation tool; a missing `apt-get`
 remains `CommandNotFoundError`, and other simulation failures propagate.
+
+`AptBrokenPackages` takes no arguments and reads dpkg's status database with
+`dpkg-query`, returning sorted `AptBrokenPackage` entries — `{name, version,
+status}` — for incomplete states such as `half-configured`, `half-installed`,
+`unpacked`, `triggers-awaited` and `triggers-pending`, and for any package whose
+error flag is not `ok`. Healthy `installed`, `config-files` and `not-installed`
+rows are excluded, so an intact database returns `[]`. `AptBrokenDependencies`
+complements it with a read-only `LC_ALL=C apt-get -s check`: it returns True when
+apt reports unmet or inconsistent dependencies, even if every dpkg package state
+looks installed. The simulation needs no root and never changes package state;
+a missing `dpkg-query` or `apt-get` is reported as `CommandNotFoundError`.
+Together the facts answer two different repair questions: dpkg may need to
+finish configuring a package, or apt may need to resolve its dependency graph.
+The `apt.fix_broken` operation reads both and repairs only when at least one
+reports a problem.
 
 `AptHeldPackages`
 takes no arguments and runs `apt-mark showhold`, which prints one held

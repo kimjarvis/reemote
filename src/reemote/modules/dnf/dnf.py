@@ -6,7 +6,9 @@
 # Fact side (design doc section 5): ``DnfPackages``, the fact read by
 # ``dnf.packages`` to learn which packages are already installed (sorted
 # ``DnfPackageInfo`` entries grouping each name's installed versions),
-# ``DnfRepositories``, the configured dnf repositories (``DnfRepository``
+# ``DnfUpgradable``, the pending name/installed/candidate rows that gate
+# ``dnf.packages(latest=True)``, ``DnfRepositories``, the configured dnf
+# repositories (``DnfRepository``
 # entries with their open-ended config options in an ``options`` sub-dict),
 # ``DnfRepoFile``, the raw content of a single ``.repo`` file (read by
 # ``dnf.repo``), ``DnfRepoList``, the runtime repository list (enabled and
@@ -122,6 +124,7 @@ import shlex
 from collections.abc import AsyncGenerator, Iterable
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
+from functools import cmp_to_key
 from pathlib import PurePosixPath
 from typing import IO, Any, NotRequired, TypedDict
 from urllib.parse import urlparse
@@ -133,13 +136,126 @@ from ...hosts import Host
 # --- Facts -------------------------------------------------------------------
 
 
+def _split_rpm_version(version: str) -> tuple[int, str, str]:
+    """Split an RPM version string into epoch, version and release."""
+    epoch = 0
+    if ":" in version:
+        candidate, remainder = version.split(":", 1)
+        if candidate.isdigit():
+            epoch = int(candidate)
+            version = remainder
+    if "-" in version:
+        version, release = version.rsplit("-", 1)
+    else:
+        release = ""
+    return epoch, version, release
+
+
+def _rpmvercmp(left: str, right: str) -> int:
+    """Compare two RPM version/release segments using rpm's ordering rules."""
+    left_index = right_index = 0
+    while left_index < len(left) or right_index < len(right):
+        while (
+            left_index < len(left)
+            and not left[left_index].isalnum()
+            and left[left_index] not in "~^"
+        ):
+            left_index += 1
+        while (
+            right_index < len(right)
+            and not right[right_index].isalnum()
+            and right[right_index] not in "~^"
+        ):
+            right_index += 1
+
+        left_tilde = left_index < len(left) and left[left_index] == "~"
+        right_tilde = right_index < len(right) and right[right_index] == "~"
+        if left_tilde or right_tilde:
+            if left_tilde != right_tilde:
+                return -1 if left_tilde else 1
+            left_index += 1
+            right_index += 1
+            continue
+
+        left_caret = left_index < len(left) and left[left_index] == "^"
+        right_caret = right_index < len(right) and right[right_index] == "^"
+        if left_caret or right_caret:
+            if left_caret != right_caret:
+                # A caret snapshot sorts above end-of-string and above any
+                # remaining ordinary segment.
+                if left_index >= len(left):
+                    return -1
+                if right_index >= len(right):
+                    return 1
+                return 1 if left_caret else -1
+            left_index += 1
+            right_index += 1
+            continue
+
+        if left_index >= len(left) or right_index >= len(right):
+            break
+
+        left_start, right_start = left_index, right_index
+        numeric = left[left_index].isdigit()
+        if numeric:
+            while left_index < len(left) and left[left_index].isdigit():
+                left_index += 1
+            while right_index < len(right) and right[right_index].isdigit():
+                right_index += 1
+        else:
+            while left_index < len(left) and left[left_index].isalpha():
+                left_index += 1
+            while right_index < len(right) and right[right_index].isalpha():
+                right_index += 1
+
+        left_segment = left[left_start:left_index]
+        right_segment = right[right_start:right_index]
+        if not left_segment:
+            return -1
+        if not right_segment:
+            return 1 if numeric else -1
+        if numeric:
+            left_segment = left_segment.lstrip("0")
+            right_segment = right_segment.lstrip("0")
+            if len(left_segment) != len(right_segment):
+                return -1 if len(left_segment) < len(right_segment) else 1
+        if left_segment != right_segment:
+            return -1 if left_segment < right_segment else 1
+
+    if left_index >= len(left) and right_index >= len(right):
+        return 0
+    return -1 if left_index >= len(left) else 1
+
+
+def _compare_rpm_versions(left: str, right: str) -> int:
+    """Compare complete RPM ``[epoch:]version-release`` strings."""
+    left_epoch, left_version, left_release = _split_rpm_version(left)
+    right_epoch, right_version, right_release = _split_rpm_version(right)
+    if left_epoch != right_epoch:
+        return -1 if left_epoch < right_epoch else 1
+    version_result = _rpmvercmp(left_version, right_version)
+    if version_result:
+        return version_result
+    return _rpmvercmp(left_release, right_release)
+
+
+def _sort_rpm_versions(versions: Iterable[str]) -> list[str]:
+    """Return unique versions in deterministic RPM ascending order."""
+    return sorted(sorted(set(versions)), key=cmp_to_key(_compare_rpm_versions))
+
+
+def _newest_rpm_version(versions: Iterable[str]) -> str:
+    """Return the newest version using RPM ordering, with a stable tie-break."""
+    return max(sorted(set(versions)), key=cmp_to_key(_compare_rpm_versions))
+
+
 class DnfPackageInfo(TypedDict):
     """
     Attributes:
         name: The package name, exactly as ``rpm -qa`` prints it.
         versions: The package's installed versions (rpm's
-            ``VERSION-RELEASE``), de-duplicated and sorted -- every
-            version groups under one name, so a multi-version package
+            ``VERSION-RELEASE``), de-duplicated and sorted in RPM version order --
+            every version groups under one name, so a multi-version package
             (``kernel``) carries all its installed versions here.
     """
 
@@ -187,10 +303,9 @@ class DnfPackages:
     # prints each package's ``VERSION-RELEASE`` (the same version string
     # ``RpmPackage`` reports), so every installed version is kept in the
     # entry's ``versions`` list rather than dropped. Names are
-    # de-duplicated and sorted, versions grouped per name -- the apt-side
-    # convention (``AptPackages``' sorted version lists) rather than
-    # a runtime set -- so reads stay deterministic and
-    # JSON-printable for the ``gather_fact`` example scripts.
+    # de-duplicated and sorted, versions grouped per name in RPM version order
+    # rather than lexical order, so multi-digit releases sort correctly and
+    # reads stay deterministic and JSON-printable for ``gather_fact``.
 
     #: Shell used to list installed package names and versions over SSH.
     COMMAND = "rpm -qa --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n'"
@@ -201,8 +316,8 @@ class DnfPackages:
 
         Each non-blank line carries one package name and its
         ``VERSION-RELEASE``, whitespace-separated; versions group under
-        their name, de-duplicated and sorted, and the entries are sorted
-        by name. Pure and testable.
+        their name, de-duplicated and sorted in RPM version order, and the
+        entries are sorted by name. Pure and testable.
         """
         versions_by_name: dict[str, set[str]] = {}
         for line in output:
@@ -212,7 +327,7 @@ class DnfPackages:
             name, version = tokens
             versions_by_name.setdefault(name, set()).add(version)
         return [
-            {"name": name, "versions": sorted(versions_by_name[name])}
+            {"name": name, "versions": _sort_rpm_versions(versions_by_name[name])}
             for name in sorted(versions_by_name)
         ]
 
@@ -225,12 +340,128 @@ class DnfPackages:
             # ``apt_packages`` precedent). Copy each versions list so
             # callers never mutate simulated state.
             return [
-                {"name": name, "versions": sorted(set(versions))}
+                {"name": name, "versions": _sort_rpm_versions(versions)}
                 for name, versions in sorted(packages.items())
             ]
         # Real transport: gather over asyncssh from the host's connection.
         stdout = await host.run_shell(cls.COMMAND)
         return cls.parse(stdout.splitlines())
+
+
+class DnfPackageUpgrade(TypedDict):
+    """
+    Attributes:
+        name: The package name, without dnf's architecture suffix.
+        installed: The currently installed rpm ``VERSION-RELEASE``.
+        candidate: The version ``dnf update`` would move the package to,
+            including an epoch prefix when one is present.
+    """
+
+    name: str
+    installed: str
+    candidate: str
+
+
+class DnfUpgradable:
+    """Packages with a pending upgrade, as ``DnfPackageUpgrade`` dicts.
+
+    **Commands:**
+
+    ```bash
+    LC_ALL=C dnf check-update 2>/dev/null; status=$?; test "$status" -eq 0 || test "$status" -eq 100 || exit "$status"
+    rpm -qa --queryformat '%{NAME} %{VERSION}-%{RELEASE}\n'
+    ```
+
+    **Returns:**
+
+    ```python
+    list[DnfPackageUpgrade]
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/dnf/dnf_dnf_upgradable.py``.
+    """
+
+    # ``dnf check-update`` exits 100 when upgrades are available, unlike most
+    # read-only commands. Normalize that one status to success while preserving
+    # genuine errors, then join the candidate rows with ``DnfPackages`` for the
+    # installed side of each jump. Entries sort by name and omit architecture,
+    # matching the package-operation request vocabulary.
+    COMMAND = (
+        'LC_ALL=C dnf check-update 2>/dev/null; status=$?; '
+        'test "$status" -eq 0 || test "$status" -eq 100 || exit "$status"'
+    )
+    PACKAGE_REGEX = re.compile(
+        r"^([a-zA-Z0-9+_.-]+)\.([a-zA-Z0-9_]+)\s+"
+        r"([a-zA-Z0-9:~^._+-]+)\s+\S+(?:\s+.*)?$"
+    )
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> list[DnfPackageUpgrade]:
+        """Parse dnf's ``check-update`` rows into sorted entries.
+
+        DNF 4 prints bare ``name.arch candidate-version repository`` rows; some
+        versions wrap them in an ``Available Upgrades:`` section. The
+        architecture is dropped, duplicate names keep the last row, and the
+        installed version remains blank until ``process`` joins ``DnfPackages``.
+        Other sections, such as ``Obsoleting Packages:``, and dnf's progress
+        output are ignored.
+        """
+        upgrades: dict[str, DnfPackageUpgrade] = {}
+        # ``check-update`` is headerless on DNF 4, so rows are eligible until a
+        # different section begins. Accept the optional header for compatibility
+        # with output shapes that include it.
+        in_upgrades = True
+        for raw in output:
+            line = raw.strip()
+            section = line.removesuffix(":")
+            if section == "Available Upgrades":
+                in_upgrades = True
+                continue
+            if line.endswith(":") or section == "Obsoleting Packages":
+                in_upgrades = False
+                continue
+            if not in_upgrades:
+                continue
+            matches = cls.PACKAGE_REGEX.match(line)
+            if matches:
+                name = matches.group(1)
+                upgrades[name] = {
+                    "name": name,
+                    "installed": "",
+                    "candidate": matches.group(3),
+                }
+        return [upgrades[name] for name in sorted(upgrades)]
+
+    @classmethod
+    async def process(cls, host: Host) -> list[DnfPackageUpgrade]:
+        dnf_upgradable = getattr(host, "dnf_upgradable", None)
+        if dnf_upgradable is not None:
+            return [
+                {**upgrade}
+                for upgrade in sorted(dnf_upgradable, key=lambda item: item["name"])
+            ]
+        stdout = await host.run_shell(cls.COMMAND)
+        upgrades = cls.parse(stdout.splitlines())
+        if not upgrades:
+            return []
+        installed = {
+            entry["name"]: entry["versions"]
+            for entry in await DnfPackages.process(host)
+        }
+        result: list[DnfPackageUpgrade] = []
+        for upgrade in upgrades:
+            versions = installed.get(upgrade["name"])
+            if versions:
+                upgrade["installed"] = _newest_rpm_version(versions)
+                result.append(upgrade)
+        return result
 
 
 class DnfRepository(TypedDict):
@@ -1179,9 +1410,9 @@ class RpmProvides:
         VERSION-RELEASE`` row belongs to; blank lines, rpm noise and rows
         appearing before the first marker are dropped, duplicate rows
         collapse, and the entries sort by capability, then provider name, then
-        version. Pure and testable.
+        RPM version. Pure and testable.
         """
-        rows: set[tuple[str, str, str]] = set()
+        versions_by_provider: dict[tuple[str, str], set[str]] = {}
         capability = ""
         for line in output:
             stripped = line.strip()
@@ -1193,10 +1424,13 @@ class RpmProvides:
             tokens = stripped.split()
             if len(tokens) != 2 or not capability:
                 continue
-            rows.add((capability, tokens[0], tokens[1]))
+            versions_by_provider.setdefault((capability, tokens[0]), set()).add(
+                tokens[1]
+            )
         return [
             {"capability": cap, "name": name, "version": version}
-            for cap, name, version in sorted(rows)
+            for cap, name in sorted(versions_by_provider)
+            for version in _sort_rpm_versions(versions_by_provider[(cap, name)])
         ]
 
     @classmethod
@@ -1219,17 +1453,32 @@ class RpmProvides:
             # ``rpm --whatprovides`` reports an *installed* package, so a row
             # whose provider has left ``packages`` (a simulated removal) is
             # dropped -- that is what makes a virtual ``absent`` request
-            # converge on its second pass.
+            # converge on its second pass. Project versions from ``packages``
+            # so package mutations cannot leave a stale provider version; an
+            # unknown ``""`` placeholder preserves the seeded version.
             wanted = set(names)
             installed = host.packages
-            return [
-                dict(row)
-                for row in sorted(
-                    rpm_provides,
-                    key=lambda row: (row["capability"], row["name"], row["version"]),
+            providers = sorted(
+                {
+                    (row["capability"], row["name"])
+                    for row in rpm_provides
+                    if row["capability"] in wanted and row["name"] in installed
+                }
+            )
+            result: list[RpmProvide] = []
+            for capability, name in providers:
+                versions = [version for version in installed[name] if version]
+                if not versions:
+                    versions = [
+                        row["version"]
+                        for row in rpm_provides
+                        if row["capability"] == capability and row["name"] == name
+                    ]
+                result.extend(
+                    {"capability": capability, "name": name, "version": version}
+                    for version in _sort_rpm_versions(versions)
                 )
-                if row["capability"] in wanted and row["name"] in installed
-            ]
+            return result
         # Real transport: query the rpm database over asyncssh.
         stdout = await host.run_shell(cls.command(names))
         return cls.parse(stdout.splitlines())
@@ -1616,8 +1865,10 @@ async def packages(
             removes it via that provider. Defaults to None.
         present (bool, optional): Whether the packages should be installed.
             Defaults to True.
-        latest (bool, optional): Whether to upgrade installed packages without
-            a pinned version. Defaults to False.
+        latest (bool, optional): Upgrade installed, unpinned packages that have
+            a pending update according to ``DnfUpgradable`` and are not excluded.
+            A fully up-to-date package yields no command and does not report a
+            change. Defaults to False.
         update (bool, optional): Run ``dnf update`` before installing packages.
             Defaults to False.
         clean (bool, optional): Run ``dnf clean all`` before installing
@@ -1795,10 +2046,9 @@ async def packages(
     # literal pin, or by ``fnmatch`` for a wildcard pin such as
     # ``nodejs=16.*`` (Ansible's ``nodejs-16*`` glob spelling, issue #80), so
     # "any 16.x" converges instead of reinstalling every run; and ``latest``
-    # still only
-    # upgrades unpinned names (every installed, unpinned package is upgraded
-    # without checking whether an upgrade actually exists, the same blind
-    # behavior as before). ``allow_downgrade`` decides what a version mismatch
+    # upgrades only installed, unpinned names with a pending ``DnfUpgradable``
+    # entry, making a converged host a no-op (the ``AptUpgradable`` pattern).
+    # ``allow_downgrade`` decides what a version mismatch
     # does when ``present=True``: with it, a pinned package whose name is
     # installed at a different version routes to ``DnfDowngradeCommand``
     # (``dnf downgrade --allowerasing``) instead of ``DnfInstallCommand``,
@@ -1939,18 +2189,54 @@ async def packages(
                 if version is None or _pin_satisfied_by(version, entry["version"])
             )
 
+        def upgrade_names(package: str) -> tuple[str, ...]:
+            """The real package names an installed, unpinned request can upgrade.
+
+            ``DnfUpgradable`` is keyed by RPM package name, so a virtual request
+            must be resolved through its installed providers before it can be
+            intersected with pending upgrades. De-duplicate providers because
+            two requested capabilities may be carried by the same package.
+            """
+            name, version = _split_version(package)
+            if version is not None:
+                return ()
+            if name in versions_by_name:
+                return (name,)
+            return tuple(
+                dict.fromkeys(
+                    entry["name"] for entry in providers_by_capability.get(name, ())
+                )
+            )
+
         if present:
             to_install = tuple(pkg for pkg in requested if not is_installed(pkg))
-            # ``latest``: installed, unpinned packages are upgrade candidates.
-            to_upgrade = (
-                tuple(
+            # ``latest``: intersect installed, unpinned requests with the
+            # pending-upgrade fact. Reading it only when candidates exist keeps
+            # ordinary presence checks from paying for a repository query.
+            to_upgrade: tuple[str, ...] = ()
+            candidates: dict[str, str] = {}
+            if latest:
+                installed_unpinned = tuple(
                     pkg
                     for pkg in requested
                     if _split_version(pkg)[1] is None and is_installed(pkg)
                 )
-                if latest
-                else ()
-            )
+                if installed_unpinned:
+                    candidates = {
+                        entry["name"]: entry["candidate"]
+                        for entry in await ctx.facts.get(DnfUpgradable)
+                    }
+                    to_upgrade = tuple(
+                        dict.fromkeys(
+                            name
+                            for pkg in installed_unpinned
+                            for name in upgrade_names(pkg)
+                            if name in candidates
+                            and not any(
+                                fnmatchcase(name, pattern) for pattern in excluded
+                            )
+                        )
+                    )
             if to_install:
                 ctx.changed = True
                 # ``allow_downgrade``: a pinned package whose *name* is already
@@ -1996,7 +2282,10 @@ async def packages(
                     )
             if to_upgrade:
                 ctx.changed = True
-                reasons.append(f"{len(to_upgrade)} package(s) to upgrade")
+                jumps = ", ".join(
+                    f"{pkg} -> {candidates[pkg]}" for pkg in to_upgrade
+                )
+                reasons.append(f"{len(to_upgrade)} package(s) to upgrade ({jumps})")
                 yield DnfUpdateCommand(packages=to_upgrade, exclude=excluded)
             if not to_install and not to_upgrade:
                 reasons.append("all packages present")
@@ -2061,10 +2350,10 @@ async def update(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
     #
     # This is **non-idempotent**: it reads no
     # fact, so it always reports a change and yields one bare
-    # ``DnfUpdateCommand`` (rendering ``dnf update -y``) on every run. There is
-    # no cheap way to tell whether any package actually has a pending upgrade,
-    # so dnf is simply invoked and is itself a no-op when the system is already
-    # up to date. Updating the whole system needs root, so flag the request
+    # ``DnfUpdateCommand`` (rendering ``dnf update -y``) on every run. The
+    # stateless full-system verb is deliberate; callers that need convergence
+    # use ``dnf.packages(latest=True)``, which gates named upgrades on
+    # ``DnfUpgradable``. Updating the whole system needs root, so flag the request
     # ``sudo=True`` (or ``su=True``). ``**kwargs`` absorbs any further global
     # arguments (``op()`` already strips ``name``/``sudo``/``su``).
     ctx.changed = True
@@ -3473,6 +3762,7 @@ __all__ = [
     "DnfModuleDisableCommand",
     "DnfModuleEnableCommand",
     "DnfPackageInfo",
+    "DnfPackageUpgrade",
     "DnfPackages",
     "DnfRemoveCommand",
     "DnfRepoFile",
@@ -3484,6 +3774,7 @@ __all__ = [
     "DnfRepositories",
     "DnfRepository",
     "DnfUpdateCommand",
+    "DnfUpgradable",
     "RpmGpgKey",
     "RpmGpgKeys",
     "RpmInstallCommand",
