@@ -4,7 +4,7 @@
 """Tests for the sysctl module: facts, descriptors and operations.
 
 Covers ``reemote.modules.sysctl.sysctl``: the private helpers
-(``_normalize_value``'s the baseline chain, ``_parse_conf`` and ``_edit_conf``'s
+(``_normalize_value``'s shared fact parsing, ``_parse_conf`` and ``_edit_conf``'s
 keyed replacement); the relocated ``Sysctl`` runtime fact (its ten tests
 moved from ``tests/modules/server/test_server.py`` alongside the class
 itself, baseline fixture parity included) and the two originals
@@ -100,9 +100,8 @@ async def materialize(host: Host, request: OperationRequest):
 # --- Helpers -------------------------------------------------------------------
 
 
-def test_normalize_value_follows_baseline_chain():
-    # Single values try_int; a multi-word string splits into a list; a list
-    # joins with spaces for the shell and collapses when single-item.
+def test_normalize_value_uses_fact_parsing_rules():
+    # Simple values become ints/lists; punctuated values stay raw strings.
     assert _normalize_value(10) == ("10", 10)
     assert _normalize_value("10") == ("10", 10)
     assert _normalize_value("example") == ("example", "example")
@@ -110,6 +109,13 @@ def test_normalize_value_follows_baseline_chain():
     assert _normalize_value([1024, 65535]) == ("1024 65535", [1024, 65535])
     assert _normalize_value([42]) == ("42", 42)
     assert _normalize_value([1, "two"]) == ("1 two", [1, "two"])
+    assert _normalize_value(["some value"]) == ("some value", ["some", "value"])
+    punctuated = "|/usr/sbin/coredump %p"
+    assert _normalize_value(punctuated) == (punctuated, punctuated)
+    assert _normalize_value(f"  {punctuated}  ") == (
+        f"  {punctuated}  ",
+        punctuated,
+    )
 
 
 def test_parse_conf_skips_comments_and_keeps_values_textual():
@@ -540,6 +546,41 @@ async def test_setting_only_the_runtime_half_when_the_file_matches():
     assert "/etc/sysctl.conf already up to date for vm.swappiness" in ctx.reason
 
 
+@pytest.mark.parametrize(
+    ("sysctl_set", "expected"),
+    [
+        (True, SysctlSetCommand(key="kernel.core_pattern", value="|/usr/sbin/coredump %p")),
+        (False, SysctlReloadCommand(path=_CONF_PATH)),
+    ],
+)
+async def test_setting_punctuated_runtime_value_converges(sysctl_set, expected):
+    value = "|/usr/sbin/coredump %p"
+    content = f"kernel.core_pattern = {value}\n"
+    host = SimulatedHost(
+        name="h",
+        sysctls={"kernel.core_pattern": "core"},
+        remote_files={_CONF_PATH: content.encode()},
+    )
+    request = op(
+        sysctl.setting,
+        key="kernel.core_pattern",
+        value=value,
+        sysctl_set=sysctl_set,
+    )
+    ctx, commands = await materialize(host, request)
+    assert ctx.changed
+    assert commands == [expected]
+
+    for command in commands:
+        await send_command(host, command)
+    assert host.sysctls == {"kernel.core_pattern": value}
+    assert host.remote_files[_CONF_PATH] == content.encode()
+
+    ctx, commands = await materialize(host, request)
+    assert not ctx.changed
+    assert commands == []
+
+
 async def test_setting_only_the_persist_half_when_the_runtime_matches():
     host = SimulatedHost(name="h", sysctls={"vm.swappiness": 10})
     ctx, commands = await materialize(
@@ -664,18 +705,66 @@ async def test_setting_persist_false_manages_only_the_runtime():
     assert commands == [SysctlSetCommand(key="vm.swappiness", value="10")]
 
 
-async def test_setting_sysctl_set_false_manages_only_the_file():
+async def test_setting_sysctl_set_false_writes_then_reloads():
     host = SimulatedHost(name="h")
     ctx, commands = await materialize(
         host, op(sysctl.setting, key="vm.swappiness", value=10, sysctl_set=False)
     )
     assert ctx.changed
-    assert "runtime apply skipped (sysctl_set=False)" in ctx.reason
+    assert "vm.swappiness not set to 10 at runtime, will reload" in ctx.reason
     assert commands == [
         SysctlFileUploadCommand(content="vm.swappiness = 10\n", dest=_CONF_SPOOL),
         SysctlFileInstallCommand(spool=_CONF_SPOOL, dest=_CONF_PATH),
         SysctlReloadCommand(path=_CONF_PATH),
     ]
+
+
+async def test_setting_reloads_unchanged_file_when_runtime_differs():
+    host = SimulatedHost(
+        name="h",
+        sysctls={"vm.swappiness": 60},
+        remote_files={_CONF_PATH: b"vm.swappiness = 10\n"},
+    )
+    request = op(
+        sysctl.setting, key="vm.swappiness", value=10, sysctl_set=False
+    )
+    ctx, commands = await materialize(host, request)
+    assert ctx.changed
+    assert (
+        "/etc/sysctl.conf already up to date, but vm.swappiness differs at runtime, "
+        "will reload"
+    ) in ctx.reason
+    assert commands == [SysctlReloadCommand(path=_CONF_PATH)]
+
+    for command in commands:
+        await send_command(host, command)
+    assert host.sysctls == {"vm.swappiness": 10}
+    assert host.remote_files[_CONF_PATH] == b"vm.swappiness = 10\n"
+
+    ctx, commands = await materialize(host, request)
+    assert not ctx.changed
+    assert commands == []
+
+
+async def test_setting_unchanged_file_and_runtime_drift_stays_deferred_when_reload_false():
+    host = SimulatedHost(
+        name="h",
+        sysctls={"vm.swappiness": 60},
+        remote_files={_CONF_PATH: b"vm.swappiness = 10\n"},
+    )
+    ctx, commands = await materialize(
+        host,
+        op(
+            sysctl.setting,
+            key="vm.swappiness",
+            value=10,
+            sysctl_set=False,
+            reload=False,
+        ),
+    )
+    assert not ctx.changed
+    assert commands == []
+    assert host.sysctls == {"vm.swappiness": 60}
 
 
 async def test_setting_reload_false_skips_the_reload():
@@ -773,11 +862,129 @@ async def test_conf_writes_the_whole_file_then_reloads():
 
 async def test_conf_no_change_when_content_matches():
     host = SimulatedHost(
-        name="h", remote_files={_DROPIN_PATH: _CONF_CONTENT.encode()}
+        name="h",
+        sysctls={"vm.swappiness": 10, "net.ipv4.ip_forward": 1},
+        remote_files={_DROPIN_PATH: _CONF_CONTENT.encode()},
     )
     ctx, commands = await materialize(host, op(sysctl.conf, settings=_SETTINGS))
     assert not ctx.changed
     assert ctx.reason == f"sysctl config already up to date ({_DROPIN_PATH})"
+    assert commands == []
+
+
+@pytest.mark.parametrize(
+    "sysctls",
+    [
+        {"vm.swappiness": 60, "net.ipv4.ip_forward": 1},
+        {"vm.swappiness": 10},
+        {"vm.swappiness": 60, "net.ipv4.ip_forward": 0},
+    ],
+)
+async def test_conf_reloads_unchanged_file_when_runtime_values_differ(sysctls):
+    host = SimulatedHost(
+        name="h",
+        sysctls=sysctls,
+        remote_files={_DROPIN_PATH: _CONF_CONTENT.encode()},
+    )
+    request = op(sysctl.conf, settings=_SETTINGS)
+    ctx, commands = await materialize(host, request)
+    assert ctx.changed
+    assert ctx.reason == (
+        f"sysctl config {_DROPIN_PATH} already up to date, "
+        "but runtime values differ, will reload"
+    )
+    assert commands == [SysctlReloadCommand(path=_DROPIN_PATH)]
+
+    for command in commands:
+        await send_command(host, command)
+    assert host.sysctls == {"vm.swappiness": 10, "net.ipv4.ip_forward": 1}
+    assert host.remote_files[_DROPIN_PATH] == _CONF_CONTENT.encode()
+
+    ctx, commands = await materialize(host, request)
+    assert not ctx.changed
+    assert commands == []
+
+
+async def test_conf_reconciles_normalized_multiword_runtime_values():
+    path = "/etc/sysctl.d/90-network.conf"
+    content = "net.ipv4.ip_local_port_range = 1024 65535\n"
+    host = SimulatedHost(
+        name="h",
+        sysctls={"net.ipv4.ip_local_port_range": [1024, 65534]},
+        remote_files={path: content.encode()},
+    )
+    request = op(
+        sysctl.conf,
+        settings=(("net.ipv4.ip_local_port_range", "1024 65535"),),
+        sysctl_file=path,
+    )
+    ctx, commands = await materialize(host, request)
+    assert ctx.changed
+    assert commands == [SysctlReloadCommand(path=path)]
+
+    await send_command(host, commands[0])
+    assert host.sysctls == {"net.ipv4.ip_local_port_range": [1024, 65535]}
+    assert host.remote_files[path] == content.encode()
+
+    ctx, commands = await materialize(host, request)
+    assert not ctx.changed
+    assert commands == []
+
+
+async def test_conf_reconciles_punctuated_runtime_values():
+    path = "/etc/sysctl.d/99-coredump.conf"
+    value = "|/usr/sbin/coredump %p"
+    content = f"kernel.core_pattern = {value}\n"
+    host = SimulatedHost(
+        name="h",
+        sysctls={"kernel.core_pattern": "core"},
+        remote_files={path: content.encode()},
+    )
+    request = op(
+        sysctl.conf,
+        settings=(("kernel.core_pattern", value),),
+        sysctl_file=path,
+    )
+    ctx, commands = await materialize(host, request)
+    assert ctx.changed
+    assert commands == [SysctlReloadCommand(path=path)]
+
+    await send_command(host, commands[0])
+    assert host.sysctls == {"kernel.core_pattern": value}
+    assert host.remote_files[path] == content.encode()
+
+    ctx, commands = await materialize(host, request)
+    assert not ctx.changed
+    assert commands == []
+
+
+async def test_conf_duplicate_keys_reconcile_the_last_assignment():
+    settings = (
+        ("vm.swappiness", 10),
+        ("net.ipv4.ip_forward", 1),
+        ("vm.swappiness", 60),
+    )
+    content = (
+        "vm.swappiness = 10\n"
+        "net.ipv4.ip_forward = 1\n"
+        "vm.swappiness = 60\n"
+    )
+    host = SimulatedHost(
+        name="h",
+        sysctls={"vm.swappiness": 10, "net.ipv4.ip_forward": 1},
+        remote_files={_DROPIN_PATH: content.encode()},
+    )
+    request = op(sysctl.conf, settings=settings)
+    ctx, commands = await materialize(host, request)
+    assert ctx.changed
+    assert commands == [SysctlReloadCommand(path=_DROPIN_PATH)]
+
+    await send_command(host, commands[0])
+    assert host.sysctls == {"vm.swappiness": 60, "net.ipv4.ip_forward": 1}
+    assert host.remote_files[_DROPIN_PATH] == content.encode()
+
+    ctx, commands = await materialize(host, request)
+    assert not ctx.changed
     assert commands == []
 
 
