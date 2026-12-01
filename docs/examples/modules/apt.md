@@ -232,6 +232,34 @@ flag, each half an explicit, separately plannable step.
     options:
       members: []
 
+## Cleaning cached package files
+
+Ansible's `clean: yes` and `autoclean: yes` map to two standalone operations.
+`apt.clean` runs `apt-get clean`, removing every retrieved package file from
+apt's archives, including `partial`. `apt.autoclean` reads
+[`AptAutocleanPending`][reemote.modules.apt.apt.AptAutocleanPending], which
+simulates the cleanup and detects the `Del` rows Ansible uses for changed
+reporting. It runs `apt-get autoclean` only when obsolete cached package files
+exist, keeping files still available from a configured repository. Neither
+uninstalls packages; `apt.auto_remove` above is the separate orphan-dependency
+cleanup.
+
+`apt.clean` remains **stateless**, matching Ansible's standalone clean step: it
+always reports a change when requested. `apt.autoclean` is **idempotent**, also
+matching Ansible: its script yields the request twice, so the apply phase runs
+the first cleanup and the second is a no-op through the fresh per-step fact
+cache. Each command needs root and runs under `sudo`. Yield either operation
+before a package request to reproduce Ansible's pre-install cleanup ordering,
+or use it as an independent cleanup step.
+
+::: apt_clean
+    options:
+      members: []
+
+::: apt_autoclean
+    options:
+      members: []
+
 ## Installing a GPG keyring from a stream
 
 The key-management operation: `apt.key` installs a GPG key as a keyring file

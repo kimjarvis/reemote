@@ -4,6 +4,7 @@
 """The ``apt`` module namespace.
 
 Re-exports everything from ``apt.py`` so the facts (``apt.AptAutoremovable``,
+``apt.AptAutocleanPending``,
 ``apt.AptHeldPackages``, ``apt.AptKeys``, ``apt.AptPackages``,
 ``apt.AptPolicy``, ``apt.AptSources``, ``apt.AptSourcesFile``,
 ``apt.AptUpdateStamp``, ``apt.AptUpgradable``,
@@ -12,13 +13,15 @@ Re-exports everything from ``apt.py`` so the facts (``apt.AptAutoremovable``,
 / ``apt.AptPackageUpgrade``
 / ``apt.AptPolicyVersion`` / ``apt.AptSimulationDict`` / ``apt.AptSource``
 / ``apt.DebPackageInfo`` entry types, the ``apt.deb``,
-``apt.dist_upgrade``, ``apt.auto_remove``, ``apt.key``, ``apt.mark``,
+``apt.dist_upgrade``, ``apt.auto_remove``, ``apt.clean``, ``apt.autoclean``,
+``apt.key``, ``apt.mark``,
 ``apt.packages``,
 ``apt.ppa``, ``apt.repo``, ``apt.sources_file``, ``apt.update`` and
 ``apt.upgrade`` operations and their command
 descriptors (``apt.DebInstallCommand``, ``apt.AptInstallFixCommand``,
 ``apt.AptRemoveCommand``, ``apt.AptDistUpgradeCommand``,
-``apt.AptAutoRemoveCommand``, ``apt.AptKeyUploadCommand``,
+``apt.AptAutoRemoveCommand``, ``apt.AptCleanCommand``,
+``apt.AptKeyUploadCommand``,
 ``apt.AptKeyInstallCommand``, ``apt.AptMarkHoldCommand``,
 ``apt.AptMarkUnholdCommand``, ``apt.AptUpdateCommand``,
 ``apt.AptUpgradeCommand``, ``apt.AptInstallCommand``, ``apt.AptPpaCommand``,
@@ -30,8 +33,10 @@ are reachable through the package name alone.
 
 from . import apt
 from .apt import (
+    AptAutocleanPending,
     AptAutoremovable,
     AptAutoRemoveCommand,
+    AptCleanCommand,
     AptDistUpgradeCommand,
     AptHeldPackages,
     AptInstallCommand,
@@ -68,6 +73,8 @@ from .apt import (
     DebPackageInfo,
     SimulateOperationWillChange,
     auto_remove,
+    autoclean,
+    clean,
     deb,
     dist_upgrade,
     key,
@@ -82,7 +89,9 @@ from .apt import (
 
 __all__ = [
     "AptAutoRemoveCommand",
+    "AptAutocleanPending",
     "AptAutoremovable",
+    "AptCleanCommand",
     "AptDistUpgradeCommand",
     "AptHeldPackages",
     "AptInstallCommand",
@@ -120,6 +129,8 @@ __all__ = [
     "SimulateOperationWillChange",
     "apt",
     "auto_remove",
+    "autoclean",
+    "clean",
     "deb",
     "dist_upgrade",
     "key",

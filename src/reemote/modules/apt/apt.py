@@ -5,7 +5,9 @@
 #
 # Fact side: ``AptAutoremovable``, the no-longer-needed packages an
 # autoremove would clean up, parsed from the ``Remv`` rows of an
-# ``apt-get --just-print autoremove`` simulation, ``AptHeldPackages``, the
+# ``apt-get --just-print autoremove`` simulation, ``AptAutocleanPending``,
+# whether ``apt-get --simulate autoclean`` proposes deleting cached archives,
+# parsed from its ``Del`` rows, ``AptHeldPackages``, the
 # package names marked as held via ``apt-mark hold``, parsed from
 # ``apt-mark showhold``, and ``AptPackages``, the installed packages with
 # their versions, parsed from ``apt list --installed`` -- all three into
@@ -39,7 +41,8 @@
 # Operation side: ``apt.deb`` plus the typed command descriptors it yields
 # (``DebInstallCommand``/``AptInstallFixCommand``/``AptRemoveCommand``),
 # ``apt.dist_upgrade`` (``AptDistUpgradeCommand``), ``apt.auto_remove``
-# (``AptAutoRemoveCommand``), ``apt.key``
+# (``AptAutoRemoveCommand``), ``apt.clean`` / ``apt.autoclean``
+# (``AptCleanCommand``), ``apt.key``
 # (``AptKeyUploadCommand``/``AptKeyInstallCommand``), ``apt.mark``
 # (``AptMarkHoldCommand``/``AptMarkUnholdCommand``), ``apt.packages``
 # (``AptUpdateCommand``/``AptUpgradeCommand``/``AptInstallCommand`` plus the
@@ -59,7 +62,10 @@
 # when nothing would change), with the baseline's ``auto_remove`` parameter
 # split out into the standalone ``apt.auto_remove`` operation -- a reemote
 # original that cleans up orphaned dependencies without an upgrade,
-# idempotent on ``AptAutoremovable``. ``apt.key`` mirrors the install half
+# idempotent on ``AptAutoremovable``. ``apt.clean`` / ``apt.autoclean`` expose
+# Ansible's standalone cache-cleaning steps, removing every retrieved package
+# file or only those no longer downloadable; ``apt.autoclean`` is idempotent on
+# ``AptAutocleanPending``. ``apt.key`` mirrors the install half
 # of the baseline's ``apt.key``: a GPG key stream is spooled over scp and
 # installed as a keyring file for ``signed-by=`` references, dearmored on
 # the target when the content is ASCII-armored; the install is idempotent
@@ -117,7 +123,7 @@ from urllib.parse import urlparse
 
 from ...commands import Command, TransferCommand
 from ...core import OpContext
-from ...hosts import Host
+from ...hosts import CommandError, CommandNotFoundError, Host
 
 # --- Shared helpers ------------------------------------------------------------
 
@@ -294,6 +300,76 @@ class AptAutoremovable:
         # Real transport: simulate the autoremove over asyncssh.
         stdout = await host.run_shell(cls.COMMAND)
         return cls.parse(stdout.splitlines())
+
+
+class AptAutocleanPending:
+    """Whether ``apt-get autoclean`` would remove cached package files.
+
+    **Commands:**
+
+    ```bash
+    LC_ALL=C apt-get --simulate autoclean
+    ```
+
+    **Returns:**
+
+    ```python
+    bool
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, CommandError, HostConnectionError
+    ```
+    """
+
+    # Ansible decides ``autoclean: yes`` changed status from the simulation's
+    # ``Del <name> <version> [<size>]`` rows. The same read gates reemote's
+    # operation: an empty simulation is a no-op, while one proposed deletion
+    # yields the real command. ``LC_ALL=C`` keeps the ``Del`` token stable.
+    # Unprivileged apt can print those rows yet exit 100 because the archive's
+    # ``partial`` directory is root-only; that denial gets one elevated,
+    # read-only re-run rather than a false no-op. A missing ``apt-get`` still
+    # exits 127 and is reported as ``CommandNotFoundError``.
+
+    #: Read-only autoclean simulation over SSH.
+    COMMAND = "LC_ALL=C apt-get --simulate autoclean"
+
+    #: One cached archive the simulation proposes to delete.
+    DEL_REGEX = re.compile(r"^Del\s+\S+")
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> bool:
+        """Return whether any autoclean-simulation row proposes a deletion.
+
+        Only a line beginning with the ``Del`` token and a package name
+        contributes. Progress output, the simulation notice and blank lines
+        are ignored. Pure and testable.
+        """
+        return any(cls.DEL_REGEX.match(line) for line in output)
+
+    @classmethod
+    async def process(cls, host: Host) -> bool:
+        pending = getattr(host, "apt_autoclean_pending", None)
+        if pending is not None:
+            # SimulatedHost seam: bool is immutable, so no copy is needed.
+            return pending
+        result = await host.run_shell_result(cls.COMMAND)
+        if result.exit_status == 127:
+            raise CommandNotFoundError(host.name, cls.COMMAND, 127, result.stderr)
+        if result.exit_status == 0:
+            return cls.parse((result.stdout or "").splitlines())
+        combined = f"{result.stdout or ''} {result.stderr or ''}".lower()
+        if any(
+            marker in combined
+            for marker in ("permission denied", "root privileges", "needs root")
+        ):
+            stdout = await host.run_shell_privileged_auto(
+                f"sh -c {shlex.quote(cls.COMMAND)}"
+            )
+            return cls.parse(stdout.splitlines())
+        raise CommandError(host.name, cls.COMMAND, result.exit_status, result.stderr)
 
 
 class AptHeldPackages:
@@ -2316,6 +2392,111 @@ async def auto_remove(
         yield AptAutoRemoveCommand(wait_for_lock=wait_for_lock)
     else:
         ctx.reason = "no autoremovable packages"
+
+
+# --- apt.clean / apt.autoclean ------------------------------------------------
+
+
+@dataclass(frozen=True)
+class AptCleanCommand(Command):
+    """``apt-get clean`` or ``apt-get autoclean``: remove cached package files.
+
+    ``autoclean=False`` (the default) removes every retrieved package file;
+    ``autoclean=True`` keeps files that are still downloadable from a
+    configured repository. Neither form changes installed packages.
+    """
+
+    autoclean: bool = False
+
+    @property
+    def command_phrase(self) -> str:
+        return "autoclean" if self.autoclean else "clean"
+
+    def shell(self) -> str:
+        return f"apt-get {self.command_phrase}"
+
+
+async def clean(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
+    """Remove all cached apt package files with ``apt-get clean``.
+
+    This is Ansible's standalone ``clean: yes`` step. It removes retrieved
+    package files from apt's archives, including the ``partial`` directory,
+    without uninstalling packages. The operation is stateless: like
+    ``apt.update`` and ``dnf.clean``, it always reports a change and runs the
+    command when requested.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: The ``apt-get clean`` command.
+
+    **Raises:**
+
+        CommandNotFoundError, HostConnectionError
+
+    Examples:
+        ```python
+        from reemote import op, apt
+
+        # Remove every cached .deb file
+        yield op(apt.clean, name="Clear apt package cache", sudo=True)
+        ```
+
+        Examples can be found in ``examples/modules/apt/apt_clean.py``.
+    """
+
+    ctx.changed = True
+    ctx.reason = "apt clean"
+    yield AptCleanCommand()
+
+
+async def autoclean(ctx: OpContext, **kwargs: Any) -> AsyncGenerator[Command]:
+    """Remove cached apt package files that are no longer downloadable.
+
+    This is Ansible's standalone ``autoclean: yes`` step. Unlike ``apt.clean``,
+    it keeps cached package files still available from a configured
+    repository. ``AptAutocleanPending`` simulates the cleanup first: an empty
+    result is a no-op, while proposed deletions run ``apt-get autoclean`` and
+    report a change. This matches Ansible's changed reporting and converges on
+    an already-clean host.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: The ``apt-get autoclean`` command when obsolete archives exist.
+
+    **Raises:**
+
+        CommandNotFoundError, CommandError, HostConnectionError
+
+    Examples:
+        ```python
+        from reemote import op, apt
+
+        # Remove only obsolete cached .deb files
+        yield op(apt.autoclean, name="Clear obsolete apt package cache", sudo=True)
+        ```
+
+        Examples can be found in ``examples/modules/apt/apt_autoclean.py``.
+    """
+
+    # Like Ansible, gate autoclean on the simulation's ``Del`` rows rather
+    # than treating the request itself as a change. The real command needs
+    # root, so flag the request ``sudo=True`` (or ``su=True``); the fact's
+    # read-only simulation retries elevated only when apt denies access to
+    # the root-owned archive directories. ``**kwargs`` absorbs global op()
+    # arguments.
+    pending = await ctx.facts.get(AptAutocleanPending)
+    if not pending:
+        ctx.reason = "no obsolete cached apt packages"
+        return
+    ctx.changed = True
+    ctx.reason = "obsolete cached apt packages will be removed"
+    yield AptCleanCommand(autoclean=True)
 
 
 # --- apt.key -------------------------------------------------------------------
@@ -4405,7 +4586,9 @@ async def sources_file(
 
 __all__ = [
     "AptAutoRemoveCommand",
+    "AptAutocleanPending",
     "AptAutoremovable",
+    "AptCleanCommand",
     "AptDistUpgradeCommand",
     "AptHeldPackages",
     "AptInstallCommand",
@@ -4441,6 +4624,8 @@ __all__ = [
     "DebPackageInfo",
     "SimulateOperationWillChange",
     "auto_remove",
+    "autoclean",
+    "clean",
     "deb",
     "dist_upgrade",
     "key",

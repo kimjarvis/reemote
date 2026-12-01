@@ -45,7 +45,7 @@ a real asyncssh transport is missing:
   ``repositories`` / ``repo_list`` / ``enabled_modules`` / ``disabled_modules``
   / ``installed_modules`` / ``installed_groups`` / ``available_groups`` / ``group_packages``
   / ``rpm_files`` / ``rpm_packages`` / ``rpm_provides`` / ``rpm_gpg_keys`` / ``services`` / ``enabled_services``
-  / ``apk_autoremovable`` / ``apk_explicit_packages`` / ``apk_held_packages`` / ``apk_package_info`` / ``apk_packages`` / ``apk_upgradable`` / ``apk_repositories`` / ``apt_autoremovable`` / ``apt_held_packages`` / ``apt_keys`` / ``apt_packages`` / ``apt_policy`` / ``apt_simulations`` / ``apt_sources`` / ``apt_update_stamp`` / ``apt_upgradable`` / ``arch`` / ``authorized_keys`` / ``block_devices`` / ``cargo_config`` / ``cargo_packages`` / ``cpu_info`` / ``cpus`` / ``crontab_text`` / ``deb_files``
+  / ``apk_autoremovable`` / ``apk_explicit_packages`` / ``apk_held_packages`` / ``apk_package_info`` / ``apk_packages`` / ``apk_upgradable`` / ``apk_repositories`` / ``apt_autoclean_pending`` / ``apt_autoremovable`` / ``apt_held_packages`` / ``apt_keys`` / ``apt_packages`` / ``apt_policy`` / ``apt_simulations`` / ``apt_sources`` / ``apt_update_stamp`` / ``apt_upgradable`` / ``arch`` / ``authorized_keys`` / ``block_devices`` / ``cargo_config`` / ``cargo_packages`` / ``cpu_info`` / ``cpus`` / ``crontab_text`` / ``deb_files``
   / ``date`` / ``default_ipv4_addr`` / ``disk_stats`` / ``dmi_info`` / ``elevated_crontab_text`` / ``os_env``
   / ``firewall_reads_denied`` / ``firewalld_default_zone``
   / ``firewalld_ipsets`` / ``firewalld_lockdown`` / ``firewalld_panic_mode``
@@ -119,7 +119,7 @@ a real asyncssh transport is missing:
   ``DnfRepoList``,
   ``DnfEnabledModules``, ``DnfDisabledModules``, ``DnfInstalledModules``,
   ``DnfGroups``, ``DnfAvailableGroups``, ``RpmPackage``, ``RpmProvides``, ``RpmGpgKeys``,
-  ``SystemdServiceState``, ``SystemdServiceEnabled``, ``SystemdNeedDaemonReload``, ``SystemdStatus``, ``SystemdEnabled``, ``SystemdUnitProperties``, ``SystemdFailedUnits``, ``SystemdTimers``, ``SystemdUnitFiles``, ``SystemdVersion``, ``SystemdSystemState``, ``SystemdDependencies``, ``ApkAutoremovablePackages``, ``ApkExplicitPackages``, ``ApkHeldPackages``, ``ApkInstalledPackages``, ``ApkPackage``, ``ApkRepositories``, ``ApkRepositoriesFile``, ``ApkUpgradable``, ``AptAutoremovable``, ``AptHeldPackages``, ``AptKeys``, ``AptPackages``, ``AptPolicy``, ``AptSources``, ``AptSourcesFile``, ``AptUpdateStamp``, ``AptUpgradable``, ``Arch``,
+``SystemdServiceState``, ``SystemdServiceEnabled``, ``SystemdNeedDaemonReload``, ``SystemdStatus``, ``SystemdEnabled``, ``SystemdUnitProperties``, ``SystemdFailedUnits``, ``SystemdTimers``, ``SystemdUnitFiles``, ``SystemdVersion``, ``SystemdSystemState``, ``SystemdDependencies``, ``ApkAutoremovablePackages``, ``ApkExplicitPackages``, ``ApkHeldPackages``, ``ApkInstalledPackages``, ``ApkPackage``, ``ApkRepositories``, ``ApkRepositoriesFile``, ``ApkUpgradable``, ``AptAutoremovable``, ``AptHeldPackages``, ``AptKeys``, ``AptPackages``, ``AptPolicy``, ``AptSources``, ``AptSourcesFile``, ``AptUpdateStamp``, ``AptUpgradable``, ``AptAutocleanPending``, ``Arch``,
   ``AuthorizedKeys``, ``AuthorizedKeysFile``, ``BlockDevices``, ``CargoConfig``, ``CargoPackages``, ``CpuInfo``, ``Cpus``, ``Crontab`` (reads the whole-table ``crontab_text`` seam, or ``elevated_crontab_text`` for a flagged read), ``Date``, ``DebPackage``,
   ``DefaultIpv4Address``, ``DiskStats``, ``DmiInfo``, ``Env``, ``EtcHosts`` (parses the shared
   ``remote_files`` seam at the hosts-file path), ``FirewalldStatus``, ``FirewalldDefaultZone``,
@@ -244,6 +244,7 @@ from reemote.modules.apk.apk import _is_version_glob as _is_apk_version_glob
 from reemote.modules.apk.apk import _pin_satisfied_by as _apk_pin_satisfied_by
 from reemote.modules.apt.apt import (
     AptAutoRemoveCommand,
+    AptCleanCommand,
     AptDistUpgradeCommand,
     AptInstallCommand,
     AptInstallFixCommand,
@@ -1074,6 +1075,12 @@ class SimulatedHost(Host):
     # the namespace has no operations yet, so no ``execute_command`` mutator
     # maintains it and a test seeds it directly.
     apk_package_info: dict[str, ApkPackageInfo] = field(default_factory=dict)
+    # Whether ``apt-get autoclean`` would delete cached archives, backing
+    # ``AptAutocleanPending`` and ``apt.autoclean``'s idempotence gate.
+    # Independent of ``apt_packages``: cached archives are not installed
+    # package state. Defaults to False -- an already-clean simulated cache.
+    # Both ``AptCleanCommand`` modes clear it after a successful cleanup.
+    apt_autoclean_pending: bool = False
     # No-longer-needed apt packages (the sorted, de-duplicated
     # ``AptPackageInfo`` dicts -- name plus the single bracketed Remv
     # version as a one-element ``versions`` list --
@@ -2743,6 +2750,10 @@ class SimulatedHost(Host):
                 self.dist_upgrade_apt_packages()
             case AptAutoRemoveCommand():
                 self.auto_remove_apt_packages()
+            case AptCleanCommand():
+                # Archives are not modeled, but either cleanup removes every
+                # obsolete archive the autoclean simulation could propose.
+                self.apt_autoclean_pending = False
             case AptMarkHoldCommand(packages=packages):
                 self.hold_apt_packages(packages)
             case AptMarkUnholdCommand(packages=packages):
