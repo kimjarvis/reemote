@@ -109,8 +109,11 @@ a real asyncssh transport is missing:
   / ``ufw_applications`` / ``ufw_rules`` / ``ufw_status``
   / ``uptime_seconds`` / ``uv_install`` / ``uv_packages`` / ``uv_pythons``
   / ``uv_available_pythons``
-  / ``uv_shell_configured`` / ``uv_tools`` / ``uv_venvs``
-  / ``virtualenv_python_versions`` / ``command_paths``:
+  / ``uv_shell_configured`` / ``uv_tools`` / ``uv_venvs`` /
+  ``wireguard_interfaces`` / ``wireguard_public_keys`` / ``wireguard_peers`` /
+  ``wireguard_peer_config_checksums`` / ``wireguard_service_states`` /
+  ``wireguard_installed`` / ``wireguard_ip_forward`` /
+  ``virtualenv_python_versions`` / ``command_paths``:
   the state the library's facts (``DnfPackages``, ``FileLink``, ``FileExists``,
   ``File``, ``Directory``, ``Link``, ``Socket``, ``SameFile``, ``FileFlags``,
   ``FindFiles``, ``FindDirectories``, ``FindLinks``, ``FindInFile``,
@@ -195,6 +198,9 @@ a real asyncssh transport is missing:
   ``remote_files`` seam onto the standard sysctl paths), ``TcpEndpoint``,
   ``Timezone``,
   ``Tools`` (the uv fact reads the ``uv_tools`` seam),
+  ``WireguardInterfaces``, ``WireguardPublicKey``, ``WireguardPeers``,
+  ``WireguardServiceState`` and ``WireguardConfig`` (the config and metadata
+  facts read the shared ``remote_files``/``existing_files``/``file_stats`` seams),
   ``UfwApplications``, ``UfwRules``, ``UfwStatus``,
   ``Uptime``, ``User``, ``Users`` (the server-local ``_HomeDirectory`` and
   ``_HomeIsLink`` home probes read the shared ``directory_stats`` and
@@ -734,6 +740,22 @@ from reemote.modules.uv.uv import (
 )
 from reemote.modules.uv.uv import (
     _pin_satisfied_by as _uv_pin_satisfied_by,
+)
+from reemote.modules.wireguard.wireguard import (
+    WireguardConfigInstallCommand,
+    WireguardConfigRemoveCommand,
+    WireguardConfigUploadCommand,
+    WireguardForwardingCommand,
+    WireguardInstallCommand,
+    WireguardKeypairCommand,
+    WireguardMetadataCommand,
+    WireguardPeerInfo,
+    WireguardServiceCommand,
+    WireguardSyncPeersCommand,
+    _config_path,
+    _key_path,
+    _parse_config_peers,
+    _unit,
 )
 
 
@@ -2658,6 +2680,32 @@ class SimulatedHost(Host):
     installs_links: dict[str, dict[str, str]] = field(default_factory=dict)
     installs_files: dict[str, set[str]] = field(default_factory=dict)
 
+    # WireGuard live interfaces, backing ``WireguardInterfaces``. Starts empty;
+    # tests seed the active interface names directly (the simulation does not
+    # create kernel devices when systemd starts a wg-quick unit).
+    wireguard_interfaces: list[str] = field(default_factory=list)
+    # Interface -> derived public key, backing ``WireguardPublicKey``. The
+    # keypair mutator installs a deterministic fake public key alongside the
+    # private bytes in remote_files; it never overwrites an existing entry.
+    wireguard_public_keys: dict[str, str] = field(default_factory=dict)
+    # Checksums of configurations applied by sync_wireguard_peers, used to
+    # converge hostname endpoints that wg dump reports as numeric addresses.
+    wireguard_peer_config_checksums: dict[str, str] = field(default_factory=dict)
+    # Interface -> peer public key -> ``WireguardPeerInfo``, backing
+    # ``WireguardPeers``. ``sync_wireguard_peers`` replaces the selected
+    # interface's peer table from the config parser, preserving counters for
+    # peers that remain present and giving new peers zeroed counters.
+    wireguard_peers: dict[str, dict[str, WireguardPeerInfo]] = field(default_factory=dict)
+    # Interface -> active/enabled record, backing ``WireguardServiceState``.
+    # The service mutator mirrors changes into services/enabled_services too.
+    wireguard_service_states: dict[str, dict[str, bool | str]] = field(default_factory=dict)
+    # Tool availability and IPv4 forwarding, backing the private installation
+    # probes used by ``install_wireguard``. Non-None defaults keep unseeded
+    # simulated reads offline.
+    wireguard_installed: bool = False
+    wireguard_ip_forward: bool = False
+
+
     # Canned action answers (the exact shell string -> the ``Result``-shaped
     # ``{exit_status, stdout, stderr}`` record a ``gather_action`` call
     # returns), backing ``_run_shell``. Keyed like ``find_results``: the key
@@ -3137,6 +3185,24 @@ class SimulatedHost(Host):
                 self.remove_systemd_conf_file(path)
             case SysctlSetCommand(key=key, value=value):
                 self.set_sysctl(key, value)
+            case WireguardInstallCommand():
+                self.wireguard_installed = True
+            case WireguardForwardingCommand():
+                self.wireguard_ip_forward = True
+            case WireguardKeypairCommand(interface=interface, key_dir=key_dir):
+                self.generate_wireguard_keypair(interface, key_dir)
+            case WireguardMetadataCommand(path=path):
+                self.reconcile_wireguard_metadata(path)
+            case WireguardConfigUploadCommand(content=content, dest=dest):
+                self.put_file(io.BytesIO(content.encode()), dest)
+            case WireguardConfigInstallCommand(spool=spool, dest=dest):
+                self.install_file(spool, dest, 0o600)
+            case WireguardConfigRemoveCommand(path=path):
+                self.remove_file(path)
+            case WireguardSyncPeersCommand(interface=interface, key_dir=key_dir):
+                self.sync_wireguard_peers(interface, key_dir)
+            case WireguardServiceCommand(interface=interface, action=action):
+                self.manage_wireguard_service(interface, action)
             case SysctlFileUploadCommand(content=content, dest=dest):
                 self.put_file(io.BytesIO(content.encode()), dest)
             case SysctlFileInstallCommand(spool=spool, dest=dest):
@@ -5916,6 +5982,80 @@ class SimulatedHost(Host):
             if fragments:
                 self.systemd_loaded_fragments[unit] = fragments[0]
             self.systemd_loaded_dropins[unit] = dropins
+
+    def generate_wireguard_keypair(self, interface: str, key_dir: str) -> None:
+        """Install a fake keypair, preserving any seeded private-key file."""
+        path = _key_path(interface, key_dir)
+        data = self.remote_files.get(path)
+        if path in self.remote_files or path in self.existing_files:
+            if data:
+                self.wireguard_public_keys.setdefault(
+                    interface, hashlib.sha256(data).hexdigest()
+                )
+            return
+        private = f"simulated-private-key-{interface}\n".encode()
+        self.make_directory(str(PurePosixPath(path).parent))
+        self.remote_files[path] = private
+        self.existing_files.add(path)
+        self.file_stats[path] = {
+            "user": "root",
+            "group": "root",
+            "mode": 0o600,
+            "size": len(private),
+        }
+        self.wireguard_public_keys[interface] = hashlib.sha256(private).hexdigest()
+
+    def reconcile_wireguard_metadata(self, path: str) -> None:
+        """Enforce root:root 0600 without changing the managed file's bytes."""
+        stat = self.file_stats.setdefault(path, {})
+        stat.update(user="root", group="root", mode=0o600)
+
+    def sync_wireguard_peers(self, interface: str, key_dir: str) -> None:
+        """Apply the config's peer table through the operation's own parser."""
+        path = _config_path(interface, key_dir)
+        data = self.remote_files.get(path)
+        if data is None:
+            return
+        self.wireguard_peer_config_checksums[interface] = hashlib.sha256(data).hexdigest()
+        previous = self.wireguard_peers.get(interface, {})
+        peers: dict[str, WireguardPeerInfo] = {}
+        for key, desired in _parse_config_peers(data.decode()).items():
+            peers[key] = WireguardPeerInfo(
+                allowed_ips=list(desired.allowed_ips),
+                endpoint=desired.endpoint,
+                persistent_keepalive=desired.persistent_keepalive or 0,
+                latest_handshake=previous.get(key, {}).get("latest_handshake"),
+                transfer_rx=previous.get(key, {}).get("transfer_rx", 0),
+                transfer_tx=previous.get(key, {}).get("transfer_tx", 0),
+            )
+        self.wireguard_peers[interface] = peers
+
+    def manage_wireguard_service(self, interface: str, action: str) -> None:
+        """Mirror a wg-quick systemd action into both service-state stores."""
+        unit = _unit(interface)
+        state = self.wireguard_service_states.setdefault(
+            interface, {"active": False, "enabled": False}
+        )
+        if action in {"start", "restart"}:
+            state["active"] = True
+            self.services[unit] = "active"
+            if interface not in self.wireguard_interfaces:
+                self.wireguard_interfaces.append(interface)
+            self.sync_wireguard_peers(interface, "/etc/wireguard")
+        elif action == "stop":
+            state["active"] = False
+            self.services[unit] = "inactive"
+            self.wireguard_interfaces = [
+                name for name in self.wireguard_interfaces if name != interface
+            ]
+        elif action == "enable":
+            state["enabled"] = True
+            state["enablement"] = "enabled"
+            self.enabled_services.add(unit)
+        elif action == "disable":
+            state["enabled"] = False
+            state["enablement"] = "disabled"
+            self.enabled_services.discard(unit)
 
     def put_file(self, src, dest: str) -> None:
         """Record a simulated scp upload: store the IO-like source's content.

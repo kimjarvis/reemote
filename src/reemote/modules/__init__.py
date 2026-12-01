@@ -148,6 +148,11 @@ pyinfra's scattered ``UvVersion``/``UvToolDir``/``UvPythonDir``/``UvTools``
 and installed-Pythons family, beside the six pyinfra operations
 (``packages``, ``pythons``, ``tools``, ``tools_upgrade_all``,
 ``tools_update_shell`` and ``venv``) and their ``Uv*Command`` descriptors,
+``modules/wireguard/wireguard.py`` holds the ``WireguardInterfaces``,
+``WireguardPublicKey``, ``WireguardPeers``, ``WireguardServiceState`` and
+``WireguardConfig`` facts beside the ``install_wireguard``, ``ensure_keypair``,
+``configure_interface``, ``sync_peers`` and ``manage_service`` operations and
+the typed command descriptors they yield,
 ``modules/snap/snap.py`` holds the ``SnapPackage`` fact (with its
 ``SnapPackageInfo`` entry type), the ``SnapPackages`` name list and the
 ``SnapOptions`` configuration fact beside the ``package`` and ``options``
@@ -159,11 +164,11 @@ and
 ``modules/server/server.py`` holds the ``wait_service`` operation (which
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
-``from reemote.modules import apk, apt, cargo, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, npm, openrc, pip, postgresql, rustup, selinux, snap, sysctl, systemd, ufw, uv, zabbix, server``
+``from reemote.modules import apk, apt, cargo, crontab, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, npm, openrc, pip, postgresql, rustup, selinux, snap, sysctl, systemd, ufw, uv, wireguard, zabbix, server``
 and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
 ``iptables.IptablesChains`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
-``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.AvailablePythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``zabbix.host`` / ``server.wait_service``.
+``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.AvailablePythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``wireguard.WireguardInterfaces`` / ``wireguard.configure_interface`` / ``zabbix.host`` / ``server.wait_service``.
 """
 
 from . import (
@@ -195,6 +200,7 @@ from . import (
     systemd,
     ufw,
     uv,
+    wireguard,
     zabbix,
 )
 
@@ -227,5 +233,6 @@ __all__ = [
     "systemd",
     "ufw",
     "uv",
+    "wireguard",
     "zabbix",
 ]

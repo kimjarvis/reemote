@@ -67,6 +67,7 @@ plugins:
             - examples/modules/systemd
             - examples/modules/ufw
             - examples/modules/uv
+            - examples/modules/wireguard
             - examples/modules/zabbix
             - examples/actions
             - examples/demonstrations/composition
@@ -148,6 +149,7 @@ nav:
           - Services:
             - openrc: modules/openrc.md
             - systemd: modules/systemd.md
+            - wireguard: modules/wireguard.md
           - Firewalls:
             - firewalld: modules/firewalld.md
             - iptables: modules/iptables.md
@@ -292,6 +294,7 @@ nav:
 #          - systemd: examples/modules/systemd.md
 #          - ufw: examples/modules/ufw.md
 #          - uv: examples/modules/uv.md
+#          - wireguard: examples/modules/wireguard.md
 #      - Demonstrations:
 #          - Composition: examples/demonstrations/composition.md
 #          - Connectors: examples/demonstrations/connectors.md

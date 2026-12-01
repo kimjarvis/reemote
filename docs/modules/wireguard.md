@@ -1,0 +1,90 @@
+# WireGuard module
+
+The `wireguard` namespace manages WireGuard interfaces through the standard
+`wg`, `wg-quick` and systemd tooling. It exposes read-only facts for live state
+and idempotent operations for installation, key preservation, configuration,
+peer synchronization and service management.
+
+A typical deploy ensures the tools and keypair first, writes the complete
+interface configuration, synchronizes peer-only changes when the interface is
+already active, and then reconciles `wg-quick@<interface>.service`:
+
+```python
+from reemote import WireguardPeerConfig, op, wireguard
+
+
+def deploy(host):
+    yield op(wireguard.install_wireguard, ip_forward=True, sudo=True)
+    yield op(wireguard.ensure_keypair, interface="wg0", sudo=True)
+    yield op(
+        wireguard.configure_interface,
+        interface="wg0",
+        address="10.0.0.1/24",
+        listen_port=51820,
+        mtu=1420,
+        peers=(WireguardPeerConfig(
+            public_key="PEER_PUBLIC_KEY",
+            allowed_ips=("10.0.0.2/32",),
+            endpoint="203.0.113.10:51820",
+            persistent_keepalive=25,
+        ),),
+        sudo=True,
+    )
+    yield op(wireguard.sync_peers, interface="wg0", sudo=True)
+    yield op(wireguard.manage_service, interface="wg0", sudo=True)
+```
+
+`ensure_keypair` treats the private-key file as authoritative. It validates an
+existing file and reconciles `root:root` ownership and mode `0600` without rotating
+it. If an interface has a live public key but its private-key file is absent, the
+operation fails rather than generating an unrelated key. New keys are generated
+under `umask 077` and published with an atomic, no-replace hard link, so a
+concurrently created key is never overwritten. Custom key directories containing
+spaces are quoted correctly.
+
+`configure_interface` renders deterministic wg-quick text and compares it with
+the complete current file. On drift it spools the new text with an unprivileged
+SCP transfer, then installs it as `root:root` with mode `0600`. Configuration
+contents and private keys are not rendered in plans or logs. Matching content with
+incorrect ownership or mode is repaired without rewriting the file. Passing
+`present=False` removes only the configuration and preserves the private key.
+
+`sync_peers` is intentionally narrower than a restart: it runs only when the
+interface is active, the configuration exists and the configurable peer fields
+differ from the live peer table. It applies the stripped configuration with
+`wg syncconf`, preserving existing tunnels. Address, listen-port and MTU changes
+still require a `wg-quick@<interface>.service` restart.
+
+`sync_peers` forwards the request's `sudo`/`su`/`doas` flags to the live interface
+and peer facts. Configurations containing `PresharedKey` are rejected explicitly:
+`wg show dump` redacts that secret, so reemote cannot verify PSK-only drift
+safely. For hostname endpoints, which `wg dump` reports as resolved numeric
+addresses, a root-owned checksum under `/var/lib/reemote/wireguard` records the
+last successfully applied configuration. This prevents perpetual synchronization
+while still detecting endpoint and other peer changes.
+
+`WireguardServiceState.enabled` means persistently enabled at boot;
+`enabled-runtime` is reported separately in `enablement` and is promoted with
+`systemctl enable` when persistent enablement is requested.
+
+`install_wireguard` selects apt-get, dnf or apk on the target and optionally
+enables IPv4 forwarding in the running kernel. Service facts and operations use
+systemd; OpenRC users can still use the installation, key and configuration
+operations but must manage their init system separately.
+
+::: reemote.modules.wireguard.wireguard
+    options:
+      show_root_heading: false
+      members:
+        - WireguardInterfaces
+        - WireguardPublicKey
+        - WireguardPeers
+        - WireguardPeerInfo
+        - WireguardServiceState
+        - WireguardConfig
+        - WireguardPeerConfig
+        - install_wireguard
+        - ensure_keypair
+        - configure_interface
+        - sync_peers
+        - manage_service

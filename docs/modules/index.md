@@ -43,6 +43,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 | --- | --- |
 | [openrc](openrc.md) | Alpine/Gentoo OpenRC services, runlevels, config |
 | [systemd](systemd.md) | systemd units — services, timers, drop-ins, sysusers, tmpfiles, mask/preset |
+| [wireguard](wireguard.md) | WireGuard interfaces — live facts, key preservation, `0600` wg-quick configuration, peer sync and systemd service management |
 
 ## Firewalls
 
