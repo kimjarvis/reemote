@@ -2528,17 +2528,27 @@ class SimulatedHost(Host):
     # operation reads it for idempotence), keeping it in sync with
     # ``systemd_unit_files``.
     systemd_unit_properties: dict[str, dict[str, str]] = field(default_factory=dict)
+    # A unit's full ``systemctl show`` status (full unit name -> raw property
+    # dict), backing ``SystemdUnitStatus``. An absent unit reads as {}; the read
+    # copies the property dict.
+    systemd_unit_status: dict[str, dict[str, str]] = field(default_factory=dict)
     # The units whose loaded fragment changed on disk since the last simulated
     # ``daemon-reload`` (full unit names), backing the staleness half of
     # ``SystemdNeedDaemonReload`` and the state-gated
     # ``daemon_reload``/``service(daemon_reload=True)`` reads. The simulation
     # models systemd's stale cached fragment: a unit file or drop-in installed
-    # under a ``/systemd/system/`` path joins the set
+    # under a ``/systemd/system/`` or ``/systemd/user/`` path joins the set
     # (``install_file``/``install_systemd_conf_file``) when the host has no
     # loaded state modelled for that unit or when the written path is the
     # loaded one, and a simulated ``systemctl daemon-reload`` clears it.
     # Defaults to the empty set -- nothing stale, the converged answer.
     systemd_reload_pending: set[str] = field(default_factory=set)
+    # Pending units written through the user/global unit-file tree. Retaining
+    # that scope lets a simulated reload resolve the user load roots even when
+    # the unit had no loaded fragment to infer it from.
+    systemd_reload_pending_user_units: set[str] = field(
+        default_factory=set, kw_only=True
+    )
     # What the simulated manager has loaded, the read-side model
     # ``SystemdNeedDaemonReload`` compares the simulated disk against (issue
     # #75): ``systemd_loaded_fragments`` is the unit -> ``FragmentPath`` answer
@@ -5644,9 +5654,9 @@ class SimulatedHost(Host):
         """Record that a unit's loaded file changed: the unit is reload-pending.
 
         systemd caches each unit's parsed fragment, and a file installed
-        under a ``/systemd/system/`` load path (``/etc``, ``/run``,
-        ``/usr/lib`` or ``/lib``) leaves that cache stale -- the staleness
-        half of ``SystemdNeedDaemonReload``, which the simulated
+        under a ``/systemd/system/`` or ``/systemd/user/`` load path leaves
+        that cache stale -- the staleness half of
+        ``SystemdNeedDaemonReload``, which the simulated
         ``systemctl daemon-reload`` clears. A top-level unit file
         (``<unit>.service``) marks its own unit; a drop-in
         (``<unit>.d/<name>.conf``) marks the unit owning the directory. Any
@@ -5661,7 +5671,7 @@ class SimulatedHost(Host):
         unit with no loaded state modelled keeps the permissive marking the
         pre-issue-75 tests rely on.
         """
-        if "/systemd/system/" not in path:
+        if "/systemd/system/" not in path and "/systemd/user/" not in path:
             return
         pure = PurePosixPath(path)
         if pure.name.endswith(_UNIT_SUFFIXES):
@@ -5671,25 +5681,32 @@ class SimulatedHost(Host):
         else:
             return
         loaded = self.systemd_loaded_fragments.get(unit)
-        if loaded is None:
+        if (
+            loaded is None
+            or path == loaded
+            or path in self.systemd_loaded_dropins.get(unit, [])
+        ):
             self.systemd_reload_pending.add(unit)
-            return
-        if path == loaded or path in self.systemd_loaded_dropins.get(unit, []):
-            self.systemd_reload_pending.add(unit)
+            if "/systemd/user/" in path:
+                self.systemd_reload_pending_user_units.add(unit)
 
     def systemd_unit_disk_files(
-        self, unit: str, user_mode: bool = False
+        self, unit: str, user_mode: bool = False, global_scope: bool = False
     ) -> tuple[list[str], list[str]]:
         """The unit's files as the simulated disk holds them, in precedence order.
 
         ``(fragments, drop-ins)`` under the roots ``SystemdNeedDaemonReload``
         stats -- ``_UNIT_LOAD_ROOTS``, or ``_USER_UNIT_LOAD_ROOTS`` for a
-        ``--user`` manager -- read back out of the filesystem seams
+        ``--user`` or ``--global`` unit-file scope -- read back out of the filesystem seams
         (``remote_files``/``existing_files``), so a unit file or drop-in a
         ``files.install``/``dropin`` wrote appears without a test seeding a
         second store.
         """
-        roots = _USER_UNIT_LOAD_ROOTS if user_mode else _UNIT_LOAD_ROOTS
+        roots = (
+            _USER_UNIT_LOAD_ROOTS
+            if user_mode or global_scope
+            else _UNIT_LOAD_ROOTS
+        )
         disk = set(self.remote_files) | set(self.existing_files)
         fragments: list[str] = []
         dropins: list[str] = []
@@ -5707,7 +5724,9 @@ class SimulatedHost(Host):
             )
         return fragments, dropins
 
-    def systemd_reload_report(self, unit: str, user_mode: bool = False) -> _ReloadReport:
+    def systemd_reload_report(
+        self, unit: str, user_mode: bool = False, global_scope: bool = False
+    ) -> _ReloadReport:
         """This host's ``SystemdNeedDaemonReload`` report, from its own state.
 
         The seam counterpart of the real combined read: ``stale`` comes from
@@ -5717,7 +5736,9 @@ class SimulatedHost(Host):
         (``SystemdNeedDaemonReload.pending``), so an offline test exercises
         the shadow comparison instead of a simulation shortcut.
         """
-        units, disk_dropins = self.systemd_unit_disk_files(unit, user_mode)
+        units, disk_dropins = self.systemd_unit_disk_files(
+            unit, user_mode, global_scope
+        )
         return {
             "stale": unit in self.systemd_reload_pending,
             "fragment": self.systemd_loaded_fragments.get(unit, ""),
@@ -5736,10 +5757,28 @@ class SimulatedHost(Host):
         next read converges to ``no`` -- the behaviour the real manager has.
         A unit with nothing on disk any more keeps the fragment it had loaded.
         """
-        units = set(self.systemd_reload_pending) | set(self.systemd_loaded_fragments)
+        pending_user_units = set(self.systemd_reload_pending_user_units)
+        units = (
+            set(self.systemd_reload_pending)
+            | pending_user_units
+            | set(self.systemd_loaded_fragments)
+        )
         self.systemd_reload_pending.clear()
+        self.systemd_reload_pending_user_units.clear()
         for unit in sorted(units):
-            fragments, dropins = self.systemd_unit_disk_files(unit)
+            loaded_paths = [
+                self.systemd_loaded_fragments.get(unit, ""),
+                *self.systemd_loaded_dropins.get(unit, []),
+            ]
+            user_scope = unit in pending_user_units or any(
+                path.startswith(f"{root}/")
+                for path in loaded_paths
+                if path
+                for root in _USER_UNIT_LOAD_ROOTS
+            )
+            fragments, dropins = self.systemd_unit_disk_files(
+                unit, global_scope=user_scope
+            )
             if fragments:
                 self.systemd_loaded_fragments[unit] = fragments[0]
             self.systemd_loaded_dropins[unit] = dropins

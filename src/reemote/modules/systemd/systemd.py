@@ -20,8 +20,9 @@
 # ``daemon_reload`` operations read for idempotence. ``SystemdStatus`` and
 # ``SystemdEnabled`` are the two fleet-wide facts (the unit -> active
 # bool and unit -> enabled bool parsed from ``systemctl show --all``).
-# Seven reemote originals widen the visibility: ``SystemdUnitProperties``
-# (a unit's curated ``systemctl show`` properties as raw strings),
+# Eight reemote originals widen the visibility: ``SystemdUnitProperties``
+# (a unit's curated ``systemctl show`` properties as raw strings) and
+# ``SystemdUnitStatus`` (the full ``systemctl show`` property map),
 # ``SystemdFailedUnits`` (the ``systemctl --failed`` table),
 # ``SystemdTimers`` (the ``*.timer`` schedule and last/next trigger),
 # ``SystemdUnitFiles`` (the ``list-unit-files`` state/preset table),
@@ -92,20 +93,49 @@ def unit_name(service: str) -> str:
     return f"{service}.service"
 
 
+_GLOBAL_UNIT_FILE_ACTIONS = frozenset(
+    {"enable", "disable", "mask", "unmask", "preset", "preset-all"}
+)
+
+
+def _validate_global_scope(
+    global_scope: bool,
+    *,
+    user_mode: bool = False,
+    machine: str | None = None,
+    user_name: str | None = None,
+) -> None:
+    """Reject global unit-file scope combined with manager-specific scope."""
+    if not global_scope:
+        return
+    if user_mode or machine is not None or user_name is not None:
+        raise ValueError(
+            "global_scope cannot be combined with user_mode, machine, or user_name"
+        )
+
+
 def _systemctl_cmd(
     user_mode: bool = False,
     machine: str | None = None,
     user_name: str | None = None,
+    global_scope: bool = False,
 ) -> str:
     """Render the ``systemctl`` base command for a scope.
 
-    ``systemctl`` normally, ``systemctl --user`` for a per-user manager. A
-    ``machine`` adds ``--machine=<machine>`` (or ``--machine=<user>@<machine>``
-    when a ``user_name`` is also given); a lone ``user_name`` targets that
-    user's session on the local host via ``--machine=<user>@.host``. The
-    machine/user values are interpolated verbatim.
+    ``systemctl`` normally, ``systemctl --user`` for a per-user manager, and
+    ``systemctl --global`` for the all-users unit-file scope. A ``machine`` adds
+    ``--machine=<machine>`` (or ``--machine=<user>@<machine>`` when a
+    ``user_name`` is also given); a lone ``user_name`` targets that user's
+    session on the local host via ``--machine=<user>@.host``. The machine/user
+    values are interpolated verbatim.
     """
-    cmd = "systemctl --user" if user_mode else "systemctl"
+    _validate_global_scope(
+        global_scope, user_mode=user_mode, machine=machine, user_name=user_name
+    )
+    if global_scope:
+        cmd = "systemctl --global"
+    else:
+        cmd = "systemctl --user" if user_mode else "systemctl"
     if machine is not None:
         if user_name is not None:
             cmd += f" --machine={user_name}@{machine}"
@@ -172,6 +202,7 @@ _USER_UNIT_LOAD_ROOTS = (
     "/run/systemd/user",
     "/usr/local/share/systemd/user",
     "/usr/share/systemd/user",
+    "/usr/local/lib/systemd/user",
     "/usr/lib/systemd/user",
 )
 
@@ -305,7 +336,12 @@ class SystemdServiceEnabled:
 
     ```bash
     systemctl show -p UnitFileState --value <unit>
+    systemctl --global is-enabled <unit>
     ```
+
+    ``global_scope=True`` reads the all-users unit-file state with
+    ``systemctl --global is-enabled``. It cannot be combined with
+    ``user_mode``, ``machine`` or ``user_name``.
 
     **Returns:**
 
@@ -337,9 +373,18 @@ class SystemdServiceEnabled:
         user_mode: bool = False,
         machine: str | None = None,
         user_name: str | None = None,
+        global_scope: bool = False,
     ) -> str:
-        """The ``systemctl show`` command for a unit's ``UnitFileState``."""
+        """The unit-file state command in the requested scope."""
         unit = unit_name(service)
+        if global_scope:
+            _validate_global_scope(
+                global_scope,
+                user_mode=user_mode,
+                machine=machine,
+                user_name=user_name,
+            )
+            return f"systemctl --global is-enabled {shlex.quote(unit)}"
         base = _systemctl_cmd(user_mode, machine, user_name)
         return f"{base} show -p UnitFileState --value {shlex.quote(unit)}"
 
@@ -351,7 +396,11 @@ class SystemdServiceEnabled:
         user_mode: bool = False,
         machine: str | None = None,
         user_name: str | None = None,
+        global_scope: bool = False,
     ) -> bool:
+        _validate_global_scope(
+            global_scope, user_mode=user_mode, machine=machine, user_name=user_name
+        )
         unit = unit_name(service)
         enabled_services = getattr(host, "enabled_services", None)
         if enabled_services is not None:
@@ -359,7 +408,9 @@ class SystemdServiceEnabled:
             return unit in enabled_services
         # Real transport: `systemctl show` over asyncssh; a failure's empty
         # stdout maps to False.
-        stdout = await host.run_shell(cls.command(service, user_mode, machine, user_name))
+        stdout = await host.run_shell(
+            cls.command(service, user_mode, machine, user_name, global_scope)
+        )
         return stdout.strip() in cls.ENABLED_STATES
 
 
@@ -812,6 +863,106 @@ class SystemdUnitProperties:
         return cls.parse(stdout.splitlines())
 
 
+class SystemdUnitStatus:
+    """A unit's full ``systemctl show`` status, as raw property strings.
+
+    Unlike :class:`SystemdUnitProperties`, which requests a curated subset,
+    this reads every property systemd exposes for one unit. Values stay raw
+    strings; multiline ``Exec*`` values are preserved with embedded newlines.
+
+    **Commands:**
+
+    ```bash
+    systemctl show <unit>
+    ```
+
+    **Returns:**
+
+    ```python
+    dict[str, str]
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/systemd/systemd_systemd_unit_status.py``.
+    """
+
+    # A companion to ``SystemdUnitProperties`` rather than a reshape of it:
+    # existing callers keep the curated map while callers that need Ansible's
+    # full ``status`` return can read every property in one command. A bare name
+    # is normalized with ``unit_name``.
+    #
+    # SimulatedHost seam: ``systemd_unit_status`` maps a full unit name to its
+    # complete property dict; an absent unit reads as {}. The read copies the
+    # dict. Scope flags are ignored by the single simulated store.
+
+    @classmethod
+    def command(
+        cls,
+        unit: str,
+        user_mode: bool = False,
+        machine: str | None = None,
+        user_name: str | None = None,
+    ) -> str:
+        """The ``systemctl show`` command for a unit's complete status."""
+        base = _systemctl_cmd(user_mode, machine, user_name)
+        return f"{base} show {shlex.quote(unit_name(unit))}"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> dict[str, str]:
+        """Parse full ``systemctl show`` output, including multiline ``Exec*``.
+
+        ``Exec*`` properties may span lines inside ``{ ... }``. Only those
+        keys continue onto following lines, so an ordinary description that
+        merely starts with ``{`` cannot swallow the rest of the status map.
+        """
+        properties: dict[str, str] = {}
+        current_key: str | None = None
+        continuation: list[str] = []
+        for line in output:
+            if current_key is not None:
+                continuation.append(line)
+                if line.rstrip().endswith("}"):
+                    properties[current_key] = "\n".join(continuation).strip()
+                    current_key = None
+                    continuation = []
+                continue
+
+            key, sep, value = line.partition("=")
+            if not sep:
+                continue
+            if key.startswith("Exec") and value.lstrip().startswith("{"):
+                if value.rstrip().endswith("}"):
+                    properties[key] = value.strip()
+                else:
+                    current_key = key
+                    continuation = [value]
+            else:
+                properties[key] = value.strip()
+        return properties
+
+    @classmethod
+    async def process(
+        cls,
+        host: Host,
+        unit: str,
+        user_mode: bool = False,
+        machine: str | None = None,
+        user_name: str | None = None,
+    ) -> dict[str, str]:
+        state = getattr(host, "systemd_unit_status", None)
+        if state is not None:
+            # SimulatedHost seam: copy the complete property dict.
+            return dict(state.get(unit_name(unit), {}))
+        stdout = await host.run_shell(cls.command(unit, user_mode, machine, user_name))
+        return cls.parse(stdout.splitlines())
+
+
 class SystemdFailedUnit(TypedDict):
     """
     Attributes:
@@ -1094,7 +1245,11 @@ class SystemdUnitFiles:
 
     ```bash
     systemctl list-unit-files --no-legend --no-pager
+    systemctl --global list-unit-files --no-legend --no-pager
     ```
+
+    ``global_scope=True`` lists the all-users unit-file configuration. It cannot
+    be combined with ``user_mode``, ``machine`` or ``user_name``.
 
     **Returns:**
 
@@ -1131,9 +1286,10 @@ class SystemdUnitFiles:
         user_mode: bool = False,
         machine: str | None = None,
         user_name: str | None = None,
+        global_scope: bool = False,
     ) -> str:
         """The ``systemctl list-unit-files`` command for the state/preset table."""
-        base = _systemctl_cmd(user_mode, machine, user_name)
+        base = _systemctl_cmd(user_mode, machine, user_name, global_scope)
         return f"{base} list-unit-files --no-legend --no-pager"
 
     @classmethod
@@ -1161,14 +1317,18 @@ class SystemdUnitFiles:
         user_mode: bool = False,
         machine: str | None = None,
         user_name: str | None = None,
+        global_scope: bool = False,
     ) -> dict[str, SystemdUnitFile]:
+        _validate_global_scope(
+            global_scope, user_mode=user_mode, machine=machine, user_name=user_name
+        )
         state = getattr(host, "systemd_unit_files", None)
         if state is not None:
             # SimulatedHost seam: copy each entry dict so callers never mutate
             # the simulated state.
             return {unit: cast("SystemdUnitFile", dict(info)) for unit, info in state.items()}
         # Real transport: `systemctl list-unit-files` over asyncssh.
-        stdout = await host.run_shell(cls.command(user_mode, machine, user_name))
+        stdout = await host.run_shell(cls.command(user_mode, machine, user_name, global_scope))
         return cls.parse(stdout.splitlines())
 
 
@@ -1440,11 +1600,14 @@ class SystemctlCommand(Command):
     ``action`` is one of ``daemon-reload`` (no unit), ``start``, ``stop``,
     ``restart``, ``reload``, ``reload-or-try-restart``, ``reset-failed``,
     ``enable``, ``disable``, ``mask``, ``unmask``, ``preset`` or ``preset-all``.
-    The scope flags (``user_mode``/``machine``/``user_name``) render the
-    ``systemctl`` base exactly as the ``_systemctl_cmd`` helper does, and
-    ``now`` adds ``--now`` to an ``enable``/``disable`` so the boot setting
-    change also starts/stops the unit immediately. Every flag defaults to the
-    plain system-scope rendering, so existing descriptors are unchanged.
+    The scope flags (``user_mode``/``machine``/``user_name``/``global_scope``)
+    render the ``systemctl`` base exactly as the ``_systemctl_cmd`` helper does.
+    ``global_scope`` is valid only for unit-file actions and cannot be combined
+    with ``now`` or a manager-specific scope. ``no_block`` and ``force`` are
+    common systemctl options rendered before the action, and ``now`` adds
+    ``--now`` to an ``enable``/``disable`` so the boot
+    setting change also starts/stops the unit immediately. Every flag defaults
+    to the plain system-scope rendering, so existing descriptors are unchanged.
     """
 
     action: str
@@ -1453,9 +1616,28 @@ class SystemctlCommand(Command):
     machine: str | None = None
     user_name: str | None = None
     now: bool = False
+    global_scope: bool = False
+    no_block: bool = False
+    force: bool = False
 
     def shell(self) -> str:
-        parts = [_systemctl_cmd(self.user_mode, self.machine, self.user_name), self.action]
+        if self.global_scope:
+            if self.action not in _GLOBAL_UNIT_FILE_ACTIONS:
+                raise ValueError(
+                    f"global_scope is not supported for systemctl {self.action}"
+                )
+            if self.now:
+                raise ValueError("now is not supported with global_scope")
+        parts = [
+            _systemctl_cmd(
+                self.user_mode, self.machine, self.user_name, self.global_scope
+            )
+        ]
+        if self.no_block:
+            parts.append("--no-block")
+        if self.force:
+            parts.append("--force")
+        parts.append(self.action)
         if self.now:
             parts.append("--now")
         if self.unit is not None:
@@ -1478,6 +1660,9 @@ async def service(
     machine: str | None = None,
     user_name: str | None = None,
     sleep: int | None = None,
+    no_block: bool = False,
+    force: bool = False,
+    global_scope: bool = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Manage the state of a systemd unit.
@@ -1524,6 +1709,15 @@ async def service(
             actually stopped. Honored on the restart path only -- a plain
             start, stop, reload or enable is unaffected. Defaults to None
             (the single restart command).
+        no_block (bool, optional): Add ``--no-block`` so systemctl returns
+            after enqueueing each job instead of waiting for it. Defaults to False.
+        force (bool, optional): Add ``--force`` to let systemctl override
+            conflicting existing symlinks. Defaults to False.
+        global_scope (bool, optional): Manage only the all-users unit-file
+            enable state with ``systemctl --global``. Runtime options are not
+            supported in this scope, so ``running`` must be ``None`` and the
+            restart/reload/reload-daemon/reset options must be unset. Defaults
+            to False.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -1533,7 +1727,7 @@ async def service(
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandNotFoundError, HostConnectionError, ValueError
     ```
 
     Examples:
@@ -1636,14 +1830,56 @@ async def service(
     # -- ``reset_failed``/``restarted``/``reloaded`` gate on it -- but no
     # start or stop is issued and the reason records the unit as left alone.
     # A unit counts as running only when its ``ActiveState`` is ``active``, so
-    # a ``start`` is issued for an ``activating`` unit too. The scope flags are
-    # forwarded to both the fact reads and every descriptor. The commands need
-    # root: flag the request
+    # a ``start`` is issued for an ``activating`` unit too. Manager scope is
+    # forwarded to runtime facts and commands; unit-file scope is forwarded only
+    # to the enabled fact and unit-file commands. The commands need root: flag the request
     # ``sudo=True`` (a ``--user`` manager runs as the login user, so user-mode
     # requests usually need no escalation).
     unit = unit_name(service)
     reasons: list[str] = []
-    scope = {"user_mode": user_mode, "machine": machine, "user_name": user_name}
+    _validate_global_scope(
+        global_scope, user_mode=user_mode, machine=machine, user_name=user_name
+    )
+    manager_scope = {
+        "user_mode": user_mode,
+        "machine": machine,
+        "user_name": user_name,
+    }
+    unit_file_scope = {**manager_scope, "global_scope": global_scope}
+    command_scope = {**unit_file_scope, "no_block": no_block, "force": force}
+
+    if global_scope:
+        if (
+            running is not None
+            or restarted
+            or reloaded
+            or daemon_reload
+            or reset_failed
+            or soft_reload
+            or now
+            or sleep is not None
+        ):
+            raise ValueError(
+                "global_scope supports only the enabled unit-file state; "
+                "set running=None and leave runtime options unset"
+            )
+        if enabled is None:
+            ctx.reason = f"{unit} unit-file state left alone"
+            return
+        is_enabled = await ctx.facts.get(
+            SystemdServiceEnabled, unit, **unit_file_scope
+        )
+        if enabled and not is_enabled:
+            ctx.changed = True
+            ctx.reason = f"{unit} not enabled globally, will enable"
+            yield SystemctlCommand(action="enable", unit=unit, **command_scope)
+        elif not enabled and is_enabled:
+            ctx.changed = True
+            ctx.reason = f"{unit} enabled globally, will disable"
+            yield SystemctlCommand(action="disable", unit=unit, **command_scope)
+        else:
+            ctx.reason = f"{unit} already {'enabled' if enabled else 'disabled'} globally"
+        return
 
     # State-gated (issues #50 and #75): systemd invalidates its cached
     # fragment on ``daemon-reload``, so a converged run answers ``no`` and the
@@ -1655,12 +1891,14 @@ async def service(
     # fragment it describes was never touched). This is what lets a handler
     # request stay ``daemon_reload=True, restarted=True`` without breaking
     # convergence.
-    if daemon_reload and await ctx.facts.get(SystemdNeedDaemonReload, unit, **scope):
+    if daemon_reload and await ctx.facts.get(
+        SystemdNeedDaemonReload, unit, **manager_scope
+    ):
         ctx.changed = True
         reasons.append("daemon-reload")
-        yield SystemctlCommand(action="daemon-reload", **scope)
+        yield SystemctlCommand(action="daemon-reload", **command_scope)
 
-    state = await ctx.facts.get(SystemdServiceState, unit, **scope)
+    state = await ctx.facts.get(SystemdServiceState, unit, **manager_scope)
     is_running = state == "active"
 
     # Clear a failed state before any start/restart (a failed unit otherwise
@@ -1668,20 +1906,20 @@ async def service(
     if reset_failed and state == "failed":
         ctx.changed = True
         reasons.append(f"{unit} failed, will reset-failed")
-        yield SystemctlCommand(action="reset-failed", unit=unit, **scope)
+        yield SystemctlCommand(action="reset-failed", unit=unit, **command_scope)
 
     if running is False:
         if is_running:
             ctx.changed = True
             reasons.append(f"{unit} running, will stop")
-            yield SystemctlCommand(action="stop", unit=unit, **scope)
+            yield SystemctlCommand(action="stop", unit=unit, **command_scope)
         else:
             reasons.append(f"{unit} already stopped")
     elif running is True:
         if not is_running:
             ctx.changed = True
             reasons.append(f"{unit} not running ({state}), will start")
-            yield SystemctlCommand(action="start", unit=unit, **scope)
+            yield SystemctlCommand(action="start", unit=unit, **command_scope)
         else:
             reasons.append(f"{unit} already running")
     else:
@@ -1693,7 +1931,7 @@ async def service(
         ctx.changed = True
         if sleep is None:
             reasons.append(f"{unit} will restart")
-            yield SystemctlCommand(action="restart", unit=unit, **scope)
+            yield SystemctlCommand(action="restart", unit=unit, **command_scope)
         else:
             # Ansible's ``sleep``: split the restart into stop, pause, start.
             # ``systemctl restart`` is synchronous -- systemd waits for the
@@ -1702,26 +1940,28 @@ async def service(
             # they have not finished; the pause is a raw ``sleep``, so it rides
             # the request's own elevation like every other command here.
             reasons.append(f"{unit} will restart (stop, sleep {sleep}s, start)")
-            yield SystemctlCommand(action="stop", unit=unit, **scope)
+            yield SystemctlCommand(action="stop", unit=unit, **command_scope)
             yield StringCommand(f"sleep {sleep}")
-            yield SystemctlCommand(action="start", unit=unit, **scope)
+            yield SystemctlCommand(action="start", unit=unit, **command_scope)
 
     if reloaded and is_running:
         ctx.changed = True
         action = "reload-or-try-restart" if soft_reload else "reload"
         reasons.append(f"{unit} will {action}")
-        yield SystemctlCommand(action=action, unit=unit, **scope)
+        yield SystemctlCommand(action=action, unit=unit, **command_scope)
 
     if enabled is not None:
-        is_enabled = await ctx.facts.get(SystemdServiceEnabled, unit, **scope)
+        is_enabled = await ctx.facts.get(
+            SystemdServiceEnabled, unit, **unit_file_scope
+        )
         if enabled and not is_enabled:
             ctx.changed = True
             reasons.append(f"{unit} not enabled, will enable")
-            yield SystemctlCommand(action="enable", unit=unit, now=now, **scope)
+            yield SystemctlCommand(action="enable", unit=unit, now=now, **command_scope)
         elif not enabled and is_enabled:
             ctx.changed = True
             reasons.append(f"{unit} enabled, will disable")
-            yield SystemctlCommand(action="disable", unit=unit, now=now, **scope)
+            yield SystemctlCommand(action="disable", unit=unit, now=now, **command_scope)
         else:
             reasons.append(f"{unit} already {'enabled' if enabled else 'disabled'}")
 
@@ -1734,6 +1974,9 @@ async def daemon_reload(
     machine: str | None = None,
     user_name: str | None = None,
     unit: str | None = None,
+    no_block: bool = False,
+    force: bool = False,
+    global_scope: bool = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Reload the systemd daemon to read unit file changes.
@@ -1752,6 +1995,11 @@ async def daemon_reload(
             ``None`` (the default) keeps the baseline's unconditional,
             stateless reload. A bare name gets ``.service`` appended, any
             other systemd suffix is kept.
+        no_block (bool, optional): Add ``--no-block``. Defaults to False.
+        force (bool, optional): Add ``--force``. Defaults to False.
+        global_scope (bool, optional): Unsupported for daemon reload; retained
+            so an invalid request raises ``ValueError`` instead of being silently
+            absorbed by ``**kwargs``. Defaults to False.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -1761,7 +2009,7 @@ async def daemon_reload(
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandNotFoundError, HostConnectionError, ValueError
     ```
 
     Examples:
@@ -1806,7 +2054,14 @@ async def daemon_reload(
     # systemd keeps answering ``NeedDaemonReload=no`` for a unit file it has
     # never seen. Needs root for a
     # system manager: flag the request ``sudo=True``.
-    scope = {"user_mode": user_mode, "machine": machine, "user_name": user_name}
+    if global_scope:
+        raise ValueError("global_scope is not supported for daemon-reload")
+    scope = {
+        "user_mode": user_mode,
+        "machine": machine,
+        "user_name": user_name,
+    }
+    command_scope = {**scope, "no_block": no_block, "force": force}
     if unit is not None:
         unit = unit_name(unit)
         if not await ctx.facts.get(SystemdNeedDaemonReload, unit, **scope):
@@ -1817,7 +2072,7 @@ async def daemon_reload(
     else:
         ctx.changed = True
         ctx.reason = "daemon-reload"
-    yield SystemctlCommand(action="daemon-reload", **scope)
+    yield SystemctlCommand(action="daemon-reload", **command_scope)
 
 
 # --- systemd.mask / systemd.reset_failed -------------------------------------
@@ -1830,6 +2085,9 @@ async def mask(
     user_mode: bool = False,
     machine: str | None = None,
     user_name: str | None = None,
+    no_block: bool = False,
+    force: bool = False,
+    global_scope: bool = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Mask or unmask a systemd unit so it cannot be started.
@@ -1847,6 +2105,10 @@ async def mask(
             (``--machine=<machine>``). Defaults to None.
         user_name (str | None, optional): Connect to a specific user's
             systemd session. Defaults to None.
+        no_block (bool, optional): Add ``--no-block``. Defaults to False.
+        force (bool, optional): Add ``--force``. Defaults to False.
+        global_scope (bool, optional): Use ``systemctl --global`` for the
+            all-users unit-file mask state. Defaults to False.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -1856,7 +2118,7 @@ async def mask(
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandNotFoundError, HostConnectionError, ValueError
     ```
 
     Examples:
@@ -1880,28 +2142,40 @@ async def mask(
         Examples can be found in ``examples/modules/systemd/systemd_mask.py``.
     """
 
-    # A reemote original. Bidirectional and
-    # idempotent through one present-flagged path: read the unit's
+    # A reemote original. Bidirectional and idempotent: read the unit's
     # ``UnitFileState`` from ``SystemdUnitProperties`` and yield ``mask`` only
-    # when the unit is not already masked, ``unmask`` only when it is. A unit
-    # systemd cannot load reports no ``UnitFileState`` ({}), so it counts as
-    # unmasked -- ``mask`` still applies (systemctl creates the /dev/null
-    # symlink for an unknown unit). The scope flags are forwarded to both the
-    # fact read and the descriptor. Masking needs root for a system manager:
-    # flag the request ``sudo=True``.
+    # when the unit is not already masked, ``unmask`` only when it is. Global
+    # scope reads the same state from ``SystemdUnitFiles`` instead, because
+    # ``systemctl --global show`` is unsupported. A unit systemd cannot load
+    # counts as unmasked -- ``mask`` still applies. Masking needs root for a
+    # system manager: flag the request ``sudo=True``.
     unit = unit_name(unit)
-    scope = {"user_mode": user_mode, "machine": machine, "user_name": user_name}
-    properties = await ctx.facts.get(SystemdUnitProperties, unit, **scope)
-    is_masked = properties.get("UnitFileState") == "masked"
+    _validate_global_scope(
+        global_scope, user_mode=user_mode, machine=machine, user_name=user_name
+    )
+    manager_scope = {
+        "user_mode": user_mode,
+        "machine": machine,
+        "user_name": user_name,
+    }
+    unit_file_scope = {**manager_scope, "global_scope": global_scope}
+    command_scope = {**unit_file_scope, "no_block": no_block, "force": force}
+    if global_scope:
+        files = await ctx.facts.get(SystemdUnitFiles, **unit_file_scope)
+        entry = files.get(unit)
+        is_masked = entry is not None and entry["state"] == "masked"
+    else:
+        properties = await ctx.facts.get(SystemdUnitProperties, unit, **manager_scope)
+        is_masked = properties.get("UnitFileState") == "masked"
 
     if masked and not is_masked:
         ctx.changed = True
         ctx.reason = f"{unit} not masked, will mask"
-        yield SystemctlCommand(action="mask", unit=unit, **scope)
+        yield SystemctlCommand(action="mask", unit=unit, **command_scope)
     elif not masked and is_masked:
         ctx.changed = True
         ctx.reason = f"{unit} masked, will unmask"
-        yield SystemctlCommand(action="unmask", unit=unit, **scope)
+        yield SystemctlCommand(action="unmask", unit=unit, **command_scope)
     else:
         ctx.reason = f"{unit} already {'masked' if masked else 'unmasked'}"
 
@@ -1912,6 +2186,9 @@ async def reset_failed(
     user_mode: bool = False,
     machine: str | None = None,
     user_name: str | None = None,
+    no_block: bool = False,
+    force: bool = False,
+    global_scope: bool = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Clear a systemd unit's ``failed`` state with ``reset-failed``.
@@ -1926,6 +2203,11 @@ async def reset_failed(
             (``--machine=<machine>``). Defaults to None.
         user_name (str | None, optional): Connect to a specific user's
             systemd session. Defaults to None.
+        no_block (bool, optional): Add ``--no-block``. Defaults to False.
+        force (bool, optional): Add ``--force``. Defaults to False.
+        global_scope (bool, optional): Unsupported for runtime state; retained
+            so an invalid request raises ``ValueError`` instead of being silently
+            absorbed by ``**kwargs``. Defaults to False.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -1935,7 +2217,7 @@ async def reset_failed(
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandNotFoundError, HostConnectionError, ValueError
     ```
 
     Examples:
@@ -1960,14 +2242,21 @@ async def reset_failed(
     # then). The scope flags are forwarded to both the fact read and the
     # descriptor. Needs root for a system manager: flag the request
     # ``sudo=True``.
+    if global_scope:
+        raise ValueError("global_scope is not supported for reset-failed")
     unit = unit_name(unit)
-    scope = {"user_mode": user_mode, "machine": machine, "user_name": user_name}
+    scope = {
+        "user_mode": user_mode,
+        "machine": machine,
+        "user_name": user_name,
+    }
+    command_scope = {**scope, "no_block": no_block, "force": force}
     state = await ctx.facts.get(SystemdServiceState, unit, **scope)
 
     if state == "failed":
         ctx.changed = True
         ctx.reason = f"{unit} failed, will reset-failed"
-        yield SystemctlCommand(action="reset-failed", unit=unit, **scope)
+        yield SystemctlCommand(action="reset-failed", unit=unit, **command_scope)
     else:
         ctx.reason = f"{unit} not failed ({state}), nothing to reset"
 
@@ -1978,10 +2267,11 @@ async def reset_failed(
 # They share the spool-transfer + elevated-install pattern (``dnf.repo``):
 # an unprivileged scp spools the content to a dest-derived ``/tmp`` path, then
 # elevated ``sh -c`` installs it ``0644`` and removes the spool. These are
-# *system-scope only* -- there is no ``user_mode``/``machine``/``user_name``
-# parameter, because ``/etc`` paths are the system manager's; user-scope
-# config is a ``files.edit`` recipe (documented deviation, avoiding the
-# tilde-expansion seam pitfall). The config file's base name is the
+# ``dropin`` also supports ``global_scope`` (the all-users unit-file tree);
+# ``tmpfiles``/``sysusers`` have no global systemctl scope. None accepts
+# ``user_mode``/``machine``/``user_name``, because these paths are the local
+# manager's; per-user config is a ``files.edit`` recipe (documented deviation,
+# avoiding the tilde-expansion seam pitfall). The config file's base name is the
 # ``filename`` parameter, not ``name``: ``name`` is an ``op()`` meta-parameter
 # (the plan label) the driver consumes and never forwards, so an operation
 # parameter called ``name`` would be unreachable through ``op()`` -- a
@@ -2176,8 +2466,11 @@ async def dropin(
     filename: str,
     content: str,
     present: bool = True,
-    daemon_reload: bool = True,
+    daemon_reload: bool | None = None,
     restart: bool = False,
+    no_block: bool = False,
+    force: bool = False,
+    global_scope: bool = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Add/remove/update a systemd unit drop-in configuration file.
@@ -2187,27 +2480,40 @@ async def dropin(
         unit (str): The unit the drop-in extends (a bare name gets
             ``.service`` appended, any other systemd suffix is kept).
         filename (str): The drop-in name; the file is
-            ``/etc/systemd/system/<unit>.d/<filename>.conf`` and ``.conf`` is
-            appended when missing.
+            ``/etc/systemd/system/<unit>.d/<filename>.conf`` (or
+            ``/etc/systemd/user/<unit>.d/<filename>.conf`` with ``global_scope``)
+            and ``.conf`` is appended when missing.
         content (str): The drop-in's text content (the ``[Service]``/...
             override sections).
         present (bool, optional): Whether the drop-in file should exist.
             Defaults to True.
-        daemon_reload (bool, optional): Reload the systemd daemon after a
-            write/removal so the change takes effect. Defaults to True.
+        daemon_reload (bool | None, optional): Reload the systemd daemon after
+            a write/removal so the change takes effect. ``None`` defaults to
+            True for system scope and False for global scope. Global scope
+            cannot reload a manager, so an explicit True is rejected.
         restart (bool, optional): Restart the unit after a write so the new
             drop-in is applied to the running process. Defaults to False.
+        no_block (bool, optional): Add ``--no-block`` to the systemctl commands.
+            Defaults to False.
+        force (bool, optional): Add ``--force`` to the systemctl commands.
+            Defaults to False.
+        global_scope (bool, optional): Manage only the all-users unit-file tree
+            under ``/etc/systemd/user``. No manager reload or restart is emitted;
+            the change takes effect on a subsequent user-manager reload/login.
+            Cannot be combined with ``user_mode``, ``machine`` or ``user_name``.
+            Defaults to False.
         **kwargs: Additional keyword arguments.
 
     Yields:
-        Command: The spool transfer + elevated install (and daemon-reload /
-            restart) when the content differs, or a removal (+ daemon-reload)
-            when ``present=False`` and the file exists.
+        Command: The spool transfer + elevated install (and, outside global
+            scope, daemon-reload / restart) when the content differs, or a
+            removal (+ daemon-reload outside global scope) when ``present=False``
+            and the file exists.
 
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandNotFoundError, HostConnectionError, ValueError
     ```
 
     Examples:
@@ -2261,14 +2567,30 @@ async def dropin(
     # and reloads. The write yields a ``SystemdFileUploadCommand`` transfer
     # spooling the text to ``/tmp`` over scp, then a ``SystemdFileInstallCommand``
     # running the elevated ``mkdir -p``/``cp``/``chmod 0644``/``rm`` install (the
-    # ``dnf.repo`` pattern). System-scope only -- ``/etc/systemd/system`` is the
-    # system manager's path; user-scope drop-ins are a ``files.edit`` recipe
-    # (documented deviation). Writing/removing needs root: flag the request
-    # ``sudo=True`` (the transfer stays unprivileged regardless).
+    # ``dnf.repo`` pattern). ``global_scope`` switches the managed tree to
+    # ``/etc/systemd/user`` but cannot chain a manager reload or restart because
+    # ``systemctl --global`` supports unit-file operations only; per-user
+    # home-directory drop-ins remain a ``files.edit`` recipe. Writing/removing
+    # needs root: flag the request ``sudo=True`` (the transfer stays unprivileged
+    # regardless).
+    if global_scope:
+        _validate_global_scope(
+            global_scope,
+            user_mode=kwargs.get("user_mode", False),
+            machine=kwargs.get("machine"),
+            user_name=kwargs.get("user_name"),
+        )
+    if global_scope and (restart or daemon_reload is True):
+        raise ValueError(
+            "global_scope drop-ins cannot chain daemon-reload or restart"
+        )
+    reload_manager = not global_scope if daemon_reload is None else daemon_reload
     unit = unit_name(unit)
     if not filename.endswith(".conf"):
         filename = f"{filename}.conf"
-    path = f"/etc/systemd/system/{unit}.d/{filename}"
+    config_root = "/etc/systemd/user" if global_scope else "/etc/systemd/system"
+    path = f"{config_root}/{unit}.d/{filename}"
+    command_scope = {"no_block": no_block, "force": force}
     current = await ctx.facts.get(_SystemdConfFile, path)
 
     if not present:
@@ -2278,8 +2600,8 @@ async def dropin(
         ctx.changed = True
         ctx.reason = f"drop-in {path} present, will remove"
         yield SystemdFileRemoveCommand(path=path)
-        if daemon_reload:
-            yield SystemctlCommand(action="daemon-reload")
+        if reload_manager:
+            yield SystemctlCommand(action="daemon-reload", **command_scope)
         return
 
     if current == content:
@@ -2291,10 +2613,10 @@ async def dropin(
     spool = _spool_path(path)
     yield SystemdFileUploadCommand(content=content, dest=spool)
     yield SystemdFileInstallCommand(spool=spool, dest=path)
-    if daemon_reload:
-        yield SystemctlCommand(action="daemon-reload")
+    if reload_manager:
+        yield SystemctlCommand(action="daemon-reload", **command_scope)
     if restart:
-        yield SystemctlCommand(action="restart", unit=unit)
+        yield SystemctlCommand(action="restart", unit=unit, **command_scope)
 
 
 async def tmpfiles(
@@ -2302,6 +2624,7 @@ async def tmpfiles(
     filename: str,
     content: str,
     present: bool = True,
+    global_scope: bool = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Add/remove/update a ``tmpfiles.d`` configuration file.
@@ -2313,6 +2636,8 @@ async def tmpfiles(
         content (str): The tmpfiles.d text content (the type/path/mode/... rows).
         present (bool, optional): Whether the config file should exist.
             Defaults to True.
+        global_scope (bool, optional): Unsupported; tmpfiles.d configuration is
+            system-scope only. Defaults to False.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -2323,7 +2648,7 @@ async def tmpfiles(
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandNotFoundError, HostConnectionError, ValueError
     ```
 
     Examples:
@@ -2363,6 +2688,8 @@ async def tmpfiles(
     # concern). The write uses the same spool-transfer + elevated-install
     # pattern as ``dropin``. System-scope only (``/etc/tmpfiles.d``); writing
     # and applying need root: flag the request ``sudo=True``.
+    if global_scope:
+        raise ValueError("global_scope is not supported for tmpfiles")
     if not filename.endswith(".conf"):
         filename = f"{filename}.conf"
     path = f"/etc/tmpfiles.d/{filename}"
@@ -2394,6 +2721,7 @@ async def sysusers(
     filename: str,
     content: str,
     present: bool = True,
+    global_scope: bool = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Add/remove/update a ``sysusers.d`` configuration file.
@@ -2405,6 +2733,8 @@ async def sysusers(
         content (str): The sysusers.d text content (the type/name/id/... rows).
         present (bool, optional): Whether the config file should exist.
             Defaults to True.
+        global_scope (bool, optional): Unsupported; sysusers.d configuration is
+            system-scope only. Defaults to False.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -2415,7 +2745,7 @@ async def sysusers(
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandNotFoundError, HostConnectionError, ValueError
     ```
 
     Examples:
@@ -2457,6 +2787,8 @@ async def sysusers(
     # the same spool-transfer + elevated-install pattern as ``dropin``.
     # System-scope only (``/etc/sysusers.d``); writing and applying need root:
     # flag the request ``sudo=True``.
+    if global_scope:
+        raise ValueError("global_scope is not supported for sysusers")
     if not filename.endswith(".conf"):
         filename = f"{filename}.conf"
     path = f"/etc/sysusers.d/{filename}"
@@ -2493,6 +2825,9 @@ async def preset(
     user_mode: bool = False,
     machine: str | None = None,
     user_name: str | None = None,
+    no_block: bool = False,
+    force: bool = False,
+    global_scope: bool = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Apply a unit's preset policy (enable/disable per the vendor preset).
@@ -2511,6 +2846,11 @@ async def preset(
             (``--machine=<machine>``). Defaults to None.
         user_name (str | None, optional): Connect to a specific user's
             systemd session. Defaults to None.
+        no_block (bool, optional): Add ``--no-block``. Defaults to False.
+        force (bool, optional): Add ``--force``. Defaults to False.
+        global_scope (bool, optional): Use ``systemctl --global`` for the
+            all-users unit-file preset policy. Cannot be combined with
+            ``user_mode``, ``machine`` or ``user_name``. Defaults to False.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -2555,12 +2895,21 @@ async def preset(
     # ``all_units`` raises ``ValueError``. The scope flags are forwarded to both
     # the fact read and the descriptor. Needs root for a system manager: flag
     # the request ``sudo=True``.
-    scope = {"user_mode": user_mode, "machine": machine, "user_name": user_name}
+    _validate_global_scope(
+        global_scope, user_mode=user_mode, machine=machine, user_name=user_name
+    )
+    scope = {
+        "user_mode": user_mode,
+        "machine": machine,
+        "user_name": user_name,
+        "global_scope": global_scope,
+    }
+    command_scope = {**scope, "no_block": no_block, "force": force}
 
     if all_units:
         ctx.changed = True
         ctx.reason = "preset-all"
-        yield SystemctlCommand(action="preset-all", **scope)
+        yield SystemctlCommand(action="preset-all", **command_scope)
         return
 
     if unit is None:
@@ -2578,7 +2927,7 @@ async def preset(
     if policy in ("enabled", "disabled") and state != policy:
         ctx.changed = True
         ctx.reason = f"{unit} state {state} differs from preset {policy}, will preset"
-        yield SystemctlCommand(action="preset", unit=unit, **scope)
+        yield SystemctlCommand(action="preset", unit=unit, **command_scope)
     else:
         ctx.reason = f"{unit} already matches its preset ({policy or 'none'})"
 
@@ -2604,6 +2953,7 @@ __all__ = [
     "SystemdUnitFile",
     "SystemdUnitFiles",
     "SystemdUnitProperties",
+    "SystemdUnitStatus",
     "SystemdVersion",
     "SystemdVersionInfo",
     "daemon_reload",

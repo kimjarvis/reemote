@@ -781,6 +781,7 @@ from .modules.systemd.systemd import (
     SystemdUnitFile,
     SystemdUnitFiles,
     SystemdUnitProperties,
+    SystemdUnitStatus,
     SystemdVersion,
     SystemdVersionInfo,
 )
@@ -1488,6 +1489,7 @@ __all__ = [
     "SystemdUnitFile",
     "SystemdUnitFiles",
     "SystemdUnitProperties",
+    "SystemdUnitStatus",
     "SystemdVersion",
     "SystemdVersionInfo",
     "Timezone",
