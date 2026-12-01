@@ -120,6 +120,7 @@ from .modules import (
     uv,
     wireguard,
     zabbix,
+    zfs,
 )
 from .modules.apk.apk import (
     ApkAutoremovablePackages,
@@ -848,6 +849,15 @@ from .modules.wireguard.wireguard import (
     WireguardServiceCommand,
     WireguardServiceState,
     WireguardSyncPeersCommand,
+)
+from .modules.zfs.zfs import (
+    ZfsDatasetCommand,
+    ZfsDatasets,
+    ZfsFilesystems,
+    ZfsPools,
+    ZfsSnapshotCommand,
+    ZfsSnapshots,
+    ZfsVolumes,
 )
 from .rolevars import (
     RoleVarsError,
@@ -1591,6 +1601,13 @@ __all__ = [
     "WireguardServiceCommand",
     "WireguardServiceState",
     "WireguardSyncPeersCommand",
+    "ZfsDatasetCommand",
+    "ZfsDatasets",
+    "ZfsFilesystems",
+    "ZfsPools",
+    "ZfsSnapshotCommand",
+    "ZfsSnapshots",
+    "ZfsVolumes",
     "act",
     "apk",
     "apt",
@@ -1647,4 +1664,5 @@ __all__ = [
     "validate_inventory",
     "wireguard",
     "zabbix",
+    "zfs",
 ]

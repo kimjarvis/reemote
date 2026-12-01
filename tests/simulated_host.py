@@ -113,7 +113,8 @@ a real asyncssh transport is missing:
   ``wireguard_interfaces`` / ``wireguard_public_keys`` / ``wireguard_peers`` /
   ``wireguard_peer_config_checksums`` / ``wireguard_service_states`` /
   ``wireguard_installed`` / ``wireguard_ip_forward`` /
-  ``virtualenv_python_versions`` / ``command_paths``:
+  ``virtualenv_python_versions`` / ``zfs_pools`` / ``zfs_datasets``
+  / ``command_paths``:
   the state the library's facts (``DnfPackages``, ``FileLink``, ``FileExists``,
   ``File``, ``Directory``, ``Link``, ``Socket``, ``SameFile``, ``FileFlags``,
   ``FindFiles``, ``FindDirectories``, ``FindLinks``, ``FindInFile``,
@@ -204,7 +205,9 @@ a real asyncssh transport is missing:
   ``UfwApplications``, ``UfwRules``, ``UfwStatus``,
   ``Uptime``, ``User``, ``Users`` (the server-local ``_HomeDirectory`` and
   ``_HomeIsLink`` home probes read the shared ``directory_stats`` and
-  ``link_stats`` seams), ``Which``, ``_BusyboxApplets`` (the account backend
+  ``link_stats`` seams), ``Which``, ``ZfsPools``, ``ZfsDatasets``,
+  ``ZfsFilesystems``, ``ZfsSnapshots``, ``ZfsVolumes`` (the three projections read
+  the shared ``zfs_datasets`` store), ``_BusyboxApplets`` (the account backend
   probe reads the dedicated ``busybox_applets`` seam, not ``command_paths``))
   read as a
   stand-in for gathering over SSH.
@@ -757,6 +760,7 @@ from reemote.modules.wireguard.wireguard import (
     _parse_config_peers,
     _unit,
 )
+from reemote.modules.zfs.zfs import ZfsDatasetCommand, ZfsSnapshotCommand
 
 
 class UnseededShellResult(Exception):
@@ -811,7 +815,11 @@ class SimulatedHost(Host):
     transport ``gather_action``'s ``Shell``/``Script`` gathers ride
     (answered from ``shell_results``, recorded in ``ran_shells``). Only ever
     constructed by tests/examples (injected via ``run``'s ``host_factory``),
-    never by the library itself.
+    never by the library itself. ``ZfsPools`` reads ``zfs_pools``;
+    ``ZfsDatasets`` and its ``ZfsFilesystems``/``ZfsSnapshots``/``ZfsVolumes``
+    projections share ``zfs_datasets``; ``zfs.dataset``/``snapshot``/``volume``/
+    ``filesystem`` mutate that dataset store through their command descriptors,
+    including clone origins and opt-in dependent destruction.
     """
 
     # Installed dnf packages -- the state store the fact reads, kept as the
@@ -1675,6 +1683,19 @@ class SimulatedHost(Host):
     virtualenv_python_versions: dict[str, PythonVersionInfo] = field(
         default_factory=dict
     )
+    # ZFS pool properties -- the read-only store ``ZfsPools`` reads, keyed by
+    # pool name -> property -> raw string value (the very shape its parse
+    # returns). ``process`` copies both levels so callers never mutate the
+    # simulated state. Defaults to {} -- no pools, the fact's empty answer.
+    zfs_pools: dict[str, dict[str, str]] = field(default_factory=dict)
+    # ZFS dataset properties -- the store ``ZfsDatasets`` and its
+    # ``filesystem``/``snapshot``/``volume`` projections read. Keys are the
+    # dataset names and values map each property to its raw string value;
+    # every projected record is copied before it is returned. The ZFS operation
+    # mutators create, clone, update and destroy these rows; clones record their
+    # ``origin`` so ``destroy_dependents`` can model ``zfs destroy -R``. Defaults
+    # to {} -- no datasets, keeping all four facts seam-first on an unseeded host.
+    zfs_datasets: dict[str, dict[str, str]] = field(default_factory=dict)
     # The branch a repository is on (``git describe --all``, the
     # heads/tags prefix stripped), backing ``GitBranch``: repo path ->
     # branch name. An absent repo reads as "", like the short-circuited
@@ -3560,6 +3581,34 @@ class SimulatedHost(Host):
                 self.remove_snap_packages(packages)
             case SnapOptionsSetCommand(package=package, options=options):
                 self.set_snap_options(package, options)
+            case ZfsDatasetCommand(
+                action=action,
+                dataset_name=dataset_name,
+                properties=properties,
+                recursive=recursive,
+                sparse=sparse,
+                volume_size=volume_size,
+                origin=origin,
+                destroy_dependents=destroy_dependents,
+            ):
+                self.mutate_zfs_dataset(
+                    action,
+                    dataset_name,
+                    properties,
+                    recursive,
+                    volume_size,
+                    sparse=sparse,
+                    origin=origin,
+                    destroy_dependents=destroy_dependents,
+                )
+            case ZfsSnapshotCommand(
+                snapshot_name=snapshot_name,
+                properties=properties,
+                recursive=recursive,
+            ):
+                self.mutate_zfs_dataset(
+                    "snap", snapshot_name, properties, recursive, None
+                )
             case WaitForFactCommand():
                 self.check_wait(cmd)
             case _:
@@ -10071,6 +10120,120 @@ class SimulatedHost(Host):
             if info is None:
                 continue
             self.snap_package_info[package] = {**info, "channel": channel}
+
+    def mutate_zfs_dataset(
+        self,
+        action: str,
+        dataset_name: str,
+        properties: tuple[tuple[str, str], ...],
+        recursive: bool,
+        volume_size: str | None,
+        *,
+        sparse: bool = False,
+        origin: str | None = None,
+        destroy_dependents: bool = False,
+    ) -> None:
+        """Apply a ZFS operation's simulated create/clone/set/snap/destroy effect.
+
+        Creation records the type the command implies (volume when ``-V`` is
+        present, snapshot for ``@``, otherwise filesystem), then overlays the
+        requested properties. Clones inherit their source dataset's type and their
+        destination parent's known properties, then record their origin. ``-p``
+        records missing parent filesystems, recursive snapshots include existing
+        descendant datasets, and recursive destruction removes children plus the
+        matching snapshot hierarchy. ``destroy_dependents`` additionally removes
+        clones whose origin belongs to the destroyed hierarchy. Properties unknown
+        to the simulation are not invented; explicit clone properties overlay the
+        known inherited values.
+        """
+        if action == "destroy":
+            names = {dataset_name}
+            if recursive or destroy_dependents:
+                if "@" in dataset_name:
+                    dataset, snapshot = dataset_name.split("@", 1)
+                    prefix = dataset + "/"
+                    suffix = "@" + snapshot
+                    names.update(
+                        name
+                        for name in self.zfs_datasets
+                        if name.startswith(prefix) and name.endswith(suffix)
+                    )
+                else:
+                    prefix = dataset_name + "/"
+                    names.update(
+                        name
+                        for name in self.zfs_datasets
+                        if name.startswith((prefix, dataset_name + "@"))
+                    )
+            if destroy_dependents:
+                while True:
+                    dependents = {
+                        name
+                        for name, props in self.zfs_datasets.items()
+                        if name not in names
+                        and props.get("origin")
+                        and any(
+                            props["origin"] == candidate
+                            or props["origin"].startswith(candidate + "/")
+                            or props["origin"].startswith(candidate + "@")
+                            for candidate in names
+                        )
+                    }
+                    if not dependents:
+                        break
+                    names.update(dependents)
+            for name in names:
+                self.zfs_datasets.pop(name, None)
+            return
+
+        if action == "snap" and recursive:
+            dataset, snapshot = dataset_name.split("@", 1)
+            prefix = dataset + "/"
+            targets = [dataset_name]
+            targets.extend(
+                name + "@" + snapshot
+                for name in self.zfs_datasets
+                if name.startswith(prefix) and "@" not in name
+            )
+            for target in targets:
+                row = self.zfs_datasets.setdefault(target, {"type": "snapshot"})
+                row.update(properties)
+            return
+
+        if action in ("create", "clone") and recursive:
+            parts = dataset_name.split("/")
+            for index in range(1, len(parts)):
+                self.zfs_datasets.setdefault(
+                    "/".join(parts[:index]), {"type": "filesystem"}
+                )
+
+        if action == "clone":
+            source_name = origin.split("@", 1)[0] if origin else ""
+            source_type = self.zfs_datasets.get(source_name, {}).get(
+                "type", "filesystem"
+            )
+            if source_type not in ("filesystem", "volume"):
+                source_type = "filesystem"
+            parent_name = dataset_name.rpartition("/")[0]
+            inherited = {
+                key: value
+                for key, value in self.zfs_datasets.get(parent_name, {}).items()
+                if key not in {"type", "origin"}
+            }
+            row = {**inherited, "type": source_type}
+            if origin:
+                row["origin"] = origin
+            self.zfs_datasets[dataset_name] = row
+        else:
+            dataset_type = (
+                "snapshot"
+                if action == "snap" or "@" in dataset_name
+                else "volume"
+                if volume_size is not None
+                else "filesystem"
+            )
+            row = self.zfs_datasets.setdefault(dataset_name, {"type": dataset_type})
+        row.update(properties)
 
     def check_wait(self, cmd: WaitForFactCommand) -> None:
         """Evaluate a simulated wait once, without polling or sleeping.

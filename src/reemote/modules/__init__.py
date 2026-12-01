@@ -153,6 +153,10 @@ and installed-Pythons family, beside the six pyinfra operations
 ``WireguardConfig`` facts beside the ``install_wireguard``, ``ensure_keypair``,
 ``configure_interface``, ``sync_peers`` and ``manage_service`` operations and
 the typed command descriptors they yield,
+``modules/zfs/zfs.py`` holds the ``ZfsPools``, ``ZfsDatasets``,
+``ZfsFilesystems``, ``ZfsSnapshots`` and ``ZfsVolumes`` facts beside the
+``dataset``, ``snapshot``, ``volume`` and ``filesystem`` operations and the
+``ZfsDatasetCommand``/``ZfsSnapshotCommand`` descriptors they yield,
 ``modules/snap/snap.py`` holds the ``SnapPackage`` fact (with its
 ``SnapPackageInfo`` entry type), the ``SnapPackages`` name list and the
 ``SnapOptions`` configuration fact beside the ``package`` and ``options``
@@ -164,11 +168,11 @@ and
 ``modules/server/server.py`` holds the ``wait_service`` operation (which
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
-``from reemote.modules import apk, apt, cargo, crontab, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, npm, openrc, pip, postgresql, rustup, selinux, snap, sysctl, systemd, ufw, uv, wireguard, zabbix, server``
+``from reemote.modules import apk, apt, cargo, crontab, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, npm, openrc, pip, postgresql, rustup, selinux, snap, sysctl, systemd, ufw, uv, wireguard, zabbix, zfs, server``
 and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
 ``iptables.IptablesChains`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
-``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.AvailablePythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``wireguard.WireguardInterfaces`` / ``wireguard.configure_interface`` / ``zabbix.host`` / ``server.wait_service``.
+``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.AvailablePythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``wireguard.WireguardInterfaces`` / ``wireguard.configure_interface`` / ``zfs.ZfsPools`` / ``zfs.dataset`` / ``zabbix.host`` / ``server.wait_service``.
 """
 
 from . import (
@@ -202,6 +206,7 @@ from . import (
     uv,
     wireguard,
     zabbix,
+    zfs,
 )
 
 __all__ = [
@@ -235,4 +240,5 @@ __all__ = [
     "uv",
     "wireguard",
     "zabbix",
+    "zfs",
 ]

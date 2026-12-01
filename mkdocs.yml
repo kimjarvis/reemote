@@ -69,6 +69,7 @@ plugins:
             - examples/modules/uv
             - examples/modules/wireguard
             - examples/modules/zabbix
+            - examples/modules/zfs
             - examples/actions
             - examples/demonstrations/composition
             - examples/demonstrations/connectors
@@ -160,6 +161,7 @@ nav:
             - selinux: modules/selinux.md
             - server: modules/server.md
             - sysctl: modules/sysctl.md
+            - zfs: modules/zfs.md
           - Security and Keys:
             - gpg: modules/gpg.md
           - Databases:
