@@ -1,0 +1,769 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+# The ``caddy`` module: Caddy-specific facts and operations in one source.
+#
+# ``CaddyVersion``, ``CaddyConfig``, ``CaddyConfigValidation``,
+# ``CaddyServiceState`` and ``CaddyServiceEnabled`` answer the read-only
+# questions needed before changing Caddy. Package installation remains apt's
+# job at the repository level; ``caddy.packages`` is the narrowly-scoped,
+# fact-gated operation for the ``caddy`` package itself. ``caddy.config``
+# manages the Caddyfile through spool-and-install and validates the exact
+# staged bytes before they replace the live file. ``caddy.validate`` is the
+# explicit read-only check, and ``caddy.service`` reconciles the systemd unit.
+
+import hashlib
+import io
+import shlex
+from collections.abc import AsyncGenerator, Iterable
+from dataclasses import dataclass
+from pathlib import PurePosixPath
+from typing import Any, TypedDict
+
+from ...commands import Command, TransferCommand
+from ...core import OpContext
+from ...hosts import CommandNotFoundError, Host
+from ..apt.apt import AptPackages, AptUpgradable
+from ..files.files import File, FileContents
+from ..systemd.systemd import SystemdServiceEnabled, SystemdServiceState, unit_name
+
+
+class CaddyConfigValidation(TypedDict):
+    """
+    Attributes:
+        valid: Whether ``caddy validate`` exited successfully.
+        warnings: Diagnostic lines that do not make validation fail.
+        errors: Diagnostic lines explaining a failed validation.
+    """
+
+    valid: bool
+    warnings: list[str]
+    errors: list[str]
+
+
+def _validation_result(exit_status: int, stderr: str = "") -> CaddyConfigValidation:
+    """Build the public validation record from Caddy's process result."""
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    warnings = [line for line in lines if "warn" in line.lower()]
+    errors = [] if exit_status == 0 else [line for line in lines if line not in warnings]
+    return {
+        "valid": exit_status == 0,
+        "warnings": warnings,
+        "errors": errors,
+    }
+
+
+def _copy_validation(value: CaddyConfigValidation) -> CaddyConfigValidation:
+    return {
+        "valid": value["valid"],
+        "warnings": list(value["warnings"]),
+        "errors": list(value["errors"]),
+    }
+
+
+# --- Facts -------------------------------------------------------------------
+
+
+class CaddyVersion:
+    """The installed Caddy version, or None when the executable is absent.
+
+    **Commands:**
+
+    ```bash
+    caddy version
+    ```
+
+    **Returns:**
+
+    ```python
+    str | None
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/caddy/caddy_version.py``.
+    """
+
+    # Caddy prints one line such as ``v2.10.2 h1:...``. The first field is the
+    # upstream version; custom builds retain whatever version string they were
+    # built with. A missing executable is a normal absent fact, not an error.
+    COMMAND = "caddy version"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> str | None:
+        for line in output:
+            fields = line.strip().split()
+            if fields:
+                return fields[0]
+        return None
+
+    @classmethod
+    async def process(cls, host: Host) -> str | None:
+        version = getattr(host, "caddy_version", None)
+        if version is not None:
+            # SimulatedHost seam: the empty string models an absent executable.
+            return cls.parse(version.splitlines())
+        result = await host.run_shell_result(cls.COMMAND)
+        if result.exit_status == 127:
+            return None
+        if result.exit_status != 0:
+            return None
+        return cls.parse((result.stdout or "").splitlines())
+
+
+class CaddyConfig:
+    """The text of a Caddyfile, or None when the file is absent.
+
+    **Commands:**
+
+    ```bash
+    sh -c 'test -e <path> && { printf "#reemote-filecontents\\n"; cat -- <path> || printf "#reemote-filecontents-unreadable\\n"; } || true'
+    ```
+
+    **Returns:**
+
+    ```python
+    str | None
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/caddy/caddy_config.py``.
+    """
+
+    # Reuses the shared file-content fact so restrictive ownership and hidden
+    # parent directories receive the same elevated fallback as every other
+    # root-owned configuration read in reemote.
+    @classmethod
+    async def process(cls, host: Host, path: str = "/etc/caddy/Caddyfile") -> str | None:
+        return await FileContents.process(host, path)
+
+
+class CaddyConfigValidation:
+    """Whether Caddy accepts a configuration file.
+
+    **Commands:**
+
+    ```bash
+    caddy validate --config <path> --adapter caddyfile
+    ```
+
+    **Returns:**
+
+    ```python
+    CaddyConfigValidation
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/caddy/caddy_config_validation.py``.
+    """
+
+    @classmethod
+    def command(cls, path: str) -> str:
+        return (
+            "caddy validate --config "
+            f"{shlex.quote(path)} --adapter caddyfile"
+        )
+
+    @classmethod
+    def parse(
+        cls, output: Iterable[str], exit_status: int = 0, stderr: str = ""
+    ) -> CaddyConfigValidation:
+        # ``output`` is accepted for the standard fact-parser shape; Caddy
+        # writes validation diagnostics to stderr, while stdout is not needed
+        # for the verdict.
+        del output
+        return _validation_result(exit_status, stderr)
+
+    @classmethod
+    async def process(
+        cls,
+        host: Host,
+        path: str = "/etc/caddy/Caddyfile",
+        sudo: bool = False,
+        su: bool = False,
+        doas: bool = False,
+    ) -> CaddyConfigValidation:
+        validations = getattr(host, "caddy_config_validations", None)
+        if validations is not None:
+            # SimulatedHost seam: an unseeded path models a missing file.
+            return _copy_validation(
+                validations.get(
+                    path,
+                    {
+                        "valid": False,
+                        "warnings": [],
+                        "errors": [f"configuration file not found: {path}"],
+                    },
+                )
+            )
+        command = cls.command(path)
+        if sudo or su or doas:
+            result = await host.run_shell_privileged_result(
+                command, sudo=sudo, su=su, doas=doas
+            )
+        else:
+            result = await host.run_shell_result(command)
+        if result.exit_status == 127:
+            raise CommandNotFoundError(host.name, command, 127, result.stderr)
+        return cls.parse(
+            (result.stdout or "").splitlines(),
+            result.exit_status,
+            result.stderr or "",
+        )
+
+
+class CaddyServiceState:
+    """The systemd active state of Caddy's service, or None.
+
+    **Commands:**
+
+    ```bash
+    systemctl show -p ActiveState --value caddy.service
+    ```
+
+    **Returns:**
+
+    ```python
+    str | None
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/caddy/caddy_service_state.py``.
+    """
+
+    @classmethod
+    async def process(
+        cls, host: Host, service: str = "caddy.service"
+    ) -> str | None:
+        return await SystemdServiceState.process(host, unit_name(service))
+
+
+class CaddyServiceEnabled:
+    """Whether Caddy's systemd service is enabled on boot.
+
+    **Commands:**
+
+    ```bash
+    systemctl show -p UnitFileState --value caddy.service
+    ```
+
+    **Returns:**
+
+    ```python
+    bool
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/caddy/caddy_service_enabled.py``.
+    """
+
+    @classmethod
+    async def process(cls, host: Host, service: str = "caddy.service") -> bool:
+        return await SystemdServiceEnabled.process(host, unit_name(service))
+
+
+# --- Operations --------------------------------------------------------------
+
+
+def _spool_path(dest: str) -> str:
+    digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
+    return f"/tmp/reemote-caddy-{digest}/content"
+
+
+def _mode_number(mode: str) -> int:
+    digits = mode.strip().lower().removeprefix("0o")
+    if not digits or any(char not in "01234567" for char in digits):
+        raise ValueError(f"invalid octal mode: {mode!r}")
+    return int(digits)
+
+
+@dataclass(frozen=True)
+class CaddyUpdateCommand(Command):
+    """Refresh apt package indexes before installing Caddy."""
+
+    def shell(self) -> str:
+        return "apt-get update"
+
+
+@dataclass(frozen=True)
+class CaddyPackageCommand(Command):
+    """Install or remove the Caddy Debian package."""
+
+    present: bool = True
+
+    def shell(self) -> str:
+        action = "install" if self.present else "remove"
+        return f"DEBIAN_FRONTEND=noninteractive apt-get -y {action} caddy"
+
+
+@dataclass(frozen=True)
+class CaddyConfigUploadCommand(TransferCommand):
+    """Spool Caddyfile text to a deterministic path under ``/tmp``."""
+
+    content: str
+    dest: str
+
+    def __str__(self) -> str:
+        return f"scp <caddy config> -> {self.dest}"
+
+    async def transfer(self, host: Host) -> None:
+        parent = shlex.quote(str(PurePosixPath(self.dest).parent))
+        await host.run_shell(f"mkdir -p {parent}")
+        await host.upload_file(io.BytesIO(self.content.encode()), self.dest)
+
+
+@dataclass(frozen=True)
+class CaddyConfigValidateCommand(Command):
+    """Validate the staged Caddyfile before it is installed."""
+
+    spool: str
+    dest: str
+
+    def shell(self) -> str:
+        spool_dir = shlex.quote(str(PurePosixPath(self.spool).parent))
+        inner = (
+            f"{CaddyConfigValidation.command(self.spool)}; status=$?; "
+            f"rm -rf -- {spool_dir}; exit $status"
+        )
+        return f"sh -c {shlex.quote(inner)}"
+
+
+@dataclass(frozen=True)
+class CaddyConfigInstallCommand(Command):
+    """Install a staged Caddyfile atomically with its requested metadata."""
+
+    spool: str
+    dest: str
+    mode: int
+    user: str | None = None
+    group: str | None = None
+
+    def shell(self) -> str:
+        spool = shlex.quote(self.spool)
+        spool_dir = shlex.quote(str(PurePosixPath(self.spool).parent))
+        dest = shlex.quote(self.dest)
+        raw_parent = str(PurePosixPath(self.dest).parent)
+        parent = shlex.quote(raw_parent)
+        template = shlex.quote(f"{raw_parent}/.reemote-caddy.XXXXXX")
+        # Publish a complete same-filesystem temporary file so a failed or
+        # interrupted copy cannot truncate the live Caddyfile. The trap also
+        # removes staged configuration material after either success or failure.
+        inner = (
+            f"mkdir -p {parent} && spool_dir={spool_dir} && "
+            f"tmp=$(mktemp {template}) || exit 1; "
+            "trap 'rm -f -- \"$tmp\"; rm -rf -- \"$spool_dir\"' EXIT; "
+            "trap 'exit 1' HUP INT TERM; "
+            f"cp -- {spool} \"$tmp\" && "
+        )
+        if self.user and self.group:
+            inner += f"chown {shlex.quote(self.user + ':' + self.group)} \"$tmp\" && "
+        elif self.user:
+            inner += f"chown {shlex.quote(self.user)} \"$tmp\" && "
+        elif self.group:
+            inner += f"chgrp {shlex.quote(self.group)} \"$tmp\" && "
+        inner += f"chmod {self.mode} \"$tmp\" && mv -f -- \"$tmp\" {dest}"
+        return f"sh -c {shlex.quote(inner)}"
+
+
+@dataclass(frozen=True)
+class CaddyConfigRemoveCommand(Command):
+    """Remove a managed Caddyfile."""
+
+    path: str
+
+    def shell(self) -> str:
+        return f"rm -f -- {shlex.quote(self.path)}"
+
+
+@dataclass(frozen=True)
+class CaddyValidateCommand(Command):
+    """Run Caddy's validator against a configuration file."""
+
+    path: str
+
+    def shell(self) -> str:
+        return CaddyConfigValidation.command(self.path)
+
+
+@dataclass(frozen=True)
+class CaddyServiceCommand(Command):
+    """One systemd action for Caddy's service unit."""
+
+    action: str
+    unit: str = "caddy.service"
+
+    def shell(self) -> str:
+        return f"systemctl {self.action} {shlex.quote(self.unit)}"
+
+
+async def packages(
+    ctx: OpContext,
+    present: bool = True,
+    latest: bool = False,
+    update: bool = False,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Install, upgrade or remove the Caddy Debian package.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        present (bool, optional): Whether the ``caddy`` package should be
+            installed. Defaults to True.
+        latest (bool, optional): Upgrade an installed Caddy package when apt
+            reports a newer candidate. Defaults to False.
+        update (bool, optional): Refresh apt indexes before the package
+            command. Defaults to False.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated apt update/install/remove commands.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError
+    ```
+
+    Examples:
+        ```python
+        from reemote import op, caddy
+
+        yield op(caddy.packages, name="Install Caddy", sudo=True)
+        yield op(caddy.packages, name="Remove Caddy", present=False, sudo=True)
+        ```
+
+        Examples can be found in ``examples/modules/caddy/caddy_packages.py``.
+    """
+
+    # A Caddy-specific convenience over apt's package model. Presence is keyed
+    # on AptPackages rather than the executable so removing the package still
+    # removes a custom binary left at /usr/local/bin/caddy. ``latest`` is
+    # fact-gated by AptUpgradable and therefore converges to a no-op.
+    del kwargs
+    reasons: list[str] = []
+    changed = False
+    if update:
+        changed = True
+        reasons.append("apt indexes will be refreshed")
+        yield CaddyUpdateCommand()
+
+    installed = any(
+        entry["name"] == "caddy" for entry in await ctx.facts.get(AptPackages)
+    )
+    if not present:
+        if installed:
+            changed = True
+            reasons.append("caddy package installed, will remove")
+            yield CaddyPackageCommand(present=False)
+        else:
+            reasons.append("caddy package already absent")
+    elif not installed:
+        changed = True
+        reasons.append("caddy package absent, will install")
+        yield CaddyPackageCommand()
+    elif latest:
+        upgrade = next(
+            (
+                entry
+                for entry in await ctx.facts.get(AptUpgradable)
+                if entry["name"] == "caddy"
+            ),
+            None,
+        )
+        if upgrade is not None:
+            changed = True
+            reasons.append(
+                f"caddy {upgrade['installed']} -> {upgrade['candidate']}"
+            )
+            yield CaddyPackageCommand()
+        else:
+            reasons.append("caddy package already at the latest candidate")
+    else:
+        reasons.append("caddy package already installed")
+
+    ctx.changed = changed
+    ctx.reason = "; ".join(reasons)
+
+
+async def config(
+    ctx: OpContext,
+    content: str = "",
+    path: str = "/etc/caddy/Caddyfile",
+    mode: str = "0644",
+    user: str | None = "root",
+    group: str | None = "caddy",
+    present: bool = True,
+    validate: bool = True,
+    reload: bool = False,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Manage a Caddyfile through validated spool-and-install.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        content (str, optional): Desired Caddyfile text. Defaults to "".
+        path (str, optional): Caddyfile path. Defaults to
+            ``/etc/caddy/Caddyfile``.
+        mode (str, optional): Octal file mode. Defaults to "0644".
+        user (str | None, optional): File owner. Defaults to "root".
+        group (str | None, optional): File group. Defaults to "caddy".
+        present (bool, optional): Whether the file should exist.
+            Defaults to True.
+        validate (bool, optional): Validate staged content with Caddy before
+            installing it. Defaults to True.
+        reload (bool, optional): Reload Caddy after a real file change.
+            Defaults to False.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Spool transfer, optional validation, install/remove command,
+            and an optional service reload.
+
+    **Raises:**
+
+    ```python
+    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```
+
+    Examples:
+        ```python
+        from reemote import op, caddy
+
+        yield op(
+            caddy.config,
+            name="Install validated Caddyfile",
+            content=":80 {\\n\\trespond \"ok\"\\n}\\n",
+            reload=True,
+            sudo=True,
+        )
+        ```
+
+        Examples can be found in ``examples/modules/caddy/caddy_config.py``.
+    """
+
+    # ``reload`` is a Python builtin but remains the natural public spelling
+    # for this Caddy operation; it is not an op() meta-parameter.
+    del kwargs
+    mode_number = _mode_number(mode)
+    current = await ctx.facts.get(CaddyConfig, path)
+    if not present:
+        if current is None:
+            ctx.reason = f"{path} already absent"
+            return
+        ctx.changed = True
+        ctx.reason = f"{path} exists, will remove"
+        yield CaddyConfigRemoveCommand(path)
+        return
+
+    metadata = await ctx.facts.get(File, path)
+    content_changed = current != content
+    metadata_changed = not isinstance(metadata, dict) or any(
+        (
+            metadata["mode"] != mode_number,
+            user is not None and metadata["user"] != user,
+            group is not None and metadata["group"] != group,
+        )
+    )
+    if not content_changed and not metadata_changed:
+        ctx.reason = f"{path} already matches the requested content and metadata"
+        return
+
+    reasons = []
+    if content_changed:
+        reasons.append("content differs")
+    if metadata_changed:
+        reasons.append("owner or mode differs")
+    spool = _spool_path(path)
+    ctx.changed = True
+    ctx.reason = f"will install {path} ({'; '.join(reasons)})"
+    yield CaddyConfigUploadCommand(content=content, dest=spool)
+    if validate:
+        yield CaddyConfigValidateCommand(spool=spool, dest=path)
+    yield CaddyConfigInstallCommand(
+        spool=spool,
+        dest=path,
+        mode=mode_number,
+        user=user,
+        group=group,
+    )
+    if reload:
+        yield CaddyServiceCommand(action="reload-or-restart")
+
+
+async def validate(
+    ctx: OpContext,
+    path: str = "/etc/caddy/Caddyfile",
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Validate a Caddyfile without changing it.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        path (str, optional): Caddyfile path. Defaults to
+            ``/etc/caddy/Caddyfile``.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: The Caddy validation command, always.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError
+    ```
+
+    Examples:
+        ```python
+        from reemote import op, caddy
+
+        yield op(caddy.validate, name="Check Caddyfile", sudo=True)
+        ```
+
+        Examples can be found in ``examples/modules/caddy/caddy_validate.py``.
+    """
+
+    # An explicit check is intentionally stateless: unlike a fact, a non-zero
+    # validator exit aborts the apply phase and is visible to the caller.
+    del kwargs
+    ctx.changed = True
+    ctx.reason = f"validating {path}"
+    yield CaddyValidateCommand(path)
+
+
+async def service(
+    ctx: OpContext,
+    service: str = "caddy.service",
+    running: bool = True,
+    enabled: bool = True,
+    restarted: bool = False,
+    reloaded: bool = False,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Manage Caddy's systemd service.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        service (str, optional): systemd unit name. Defaults to
+            ``caddy.service``.
+        running (bool, optional): Whether Caddy should be running.
+            Defaults to True.
+        enabled (bool, optional): Whether Caddy should start on boot.
+            Defaults to True.
+        restarted (bool, optional): Restart an already-running Caddy service.
+            Ignored when ``running`` is False. Defaults to False.
+        reloaded (bool, optional): Reload an already-running Caddy service.
+            Ignored when ``running`` is False. Defaults to False.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated systemctl commands for real state changes and
+            requested restart/reload actions.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError
+    ```
+
+    Examples:
+        ```python
+        from reemote import op, caddy
+
+        yield op(caddy.service, name="Ensure Caddy running", sudo=True)
+        yield op(caddy.service, name="Restart Caddy", restarted=True, sudo=True)
+        ```
+
+        Examples can be found in ``examples/modules/caddy/caddy_service.py``.
+    """
+
+    del kwargs
+    unit = unit_name(service)
+    reasons: list[str] = []
+    changed = False
+    state = await ctx.facts.get(CaddyServiceState, unit)
+    is_running = state == "active"
+
+    if running and not is_running:
+        changed = True
+        reasons.append(f"{unit} not running ({state}), will start")
+        yield CaddyServiceCommand(action="start", unit=unit)
+    elif not running and is_running:
+        changed = True
+        reasons.append(f"{unit} running, will stop")
+        yield CaddyServiceCommand(action="stop", unit=unit)
+    else:
+        reasons.append(f"{unit} already {'running' if is_running else 'stopped'}")
+
+    if restarted and is_running and running:
+        changed = True
+        reasons.append(f"{unit} will restart")
+        yield CaddyServiceCommand(action="restart", unit=unit)
+    elif reloaded and is_running and running:
+        changed = True
+        reasons.append(f"{unit} will reload")
+        yield CaddyServiceCommand(action="reload", unit=unit)
+
+    is_enabled = await ctx.facts.get(CaddyServiceEnabled, unit)
+    if enabled and not is_enabled:
+        changed = True
+        reasons.append(f"{unit} not enabled, will enable")
+        yield CaddyServiceCommand(action="enable", unit=unit)
+    elif not enabled and is_enabled:
+        changed = True
+        reasons.append(f"{unit} enabled, will disable")
+        yield CaddyServiceCommand(action="disable", unit=unit)
+    else:
+        reasons.append(f"{unit} already {'enabled' if is_enabled else 'disabled'}")
+
+    ctx.changed = changed
+    ctx.reason = "; ".join(reasons)
+
+
+__all__ = [
+    "CaddyConfig",
+    "CaddyConfigInstallCommand",
+    "CaddyConfigRemoveCommand",
+    "CaddyConfigUploadCommand",
+    "CaddyConfigValidateCommand",
+    "CaddyConfigValidation",
+    "CaddyPackageCommand",
+    "CaddyServiceCommand",
+    "CaddyServiceEnabled",
+    "CaddyServiceState",
+    "CaddyUpdateCommand",
+    "CaddyValidateCommand",
+    "CaddyVersion",
+    "config",
+    "packages",
+    "service",
+    "validate",
+]

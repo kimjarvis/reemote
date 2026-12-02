@@ -128,7 +128,7 @@ a real asyncssh transport is missing:
   / ``podman_networks`` / ``elevated_podman_networks``
   / ``podman_container_inspect`` / ``podman_image_inspect``
   / ``elevated_podman_container_inspect`` / ``elevated_podman_image_inspect``
-  / ``command_paths``:
+  / ``command_paths`` / ``caddy_version`` / ``caddy_config_validations``:
   the state the library's facts (``DnfPackages``, ``FileLink``, ``FileExists``,
   ``File``, ``Directory``, ``Link``, ``Socket``, ``SameFile``, ``FileFlags``,
   ``FindFiles``, ``FindDirectories``, ``FindLinks``, ``FindInFile``,
@@ -139,7 +139,8 @@ a real asyncssh transport is missing:
   ``DnfEnabledModules``, ``DnfDisabledModules``, ``DnfInstalledModules``,
   ``DnfGroups``, ``DnfAvailableGroups``, ``DnfUpgradable``, ``RpmPackage``, ``RpmProvides``, ``RpmGpgKeys``,
   ``SystemdServiceState``, ``SystemdServiceEnabled``, ``SystemdNeedDaemonReload``, ``SystemdStatus``, ``SystemdEnabled``, ``SystemdUnitProperties``, ``SystemdFailedUnits``, ``SystemdTimers``, ``SystemdUnitFiles``, ``SystemdVersion``, ``SystemdSystemState``, ``SystemdDependencies``, ``ApkAutoremovablePackages``, ``ApkExplicitPackages``, ``ApkHeldPackages``, ``ApkInstalledPackages``, ``ApkPackage``, ``ApkRepositories``, ``ApkRepositoriesFile``, ``ApkUpgradable``, ``AptAutoremovable``, ``AptHeldPackages``, ``AptKeys``, ``AptPackages``, ``AptPolicy``, ``AptSources``, ``AptSourcesFile``, ``AptUpdateStamp``, ``AptUpgradable``, ``AptAutocleanPending``, ``Arch``,
-  ``AuthorizedKeys``, ``AuthorizedKeysFile``, ``BlockDevices``, ``CargoConfig``, ``CargoPackages``, ``CpuInfo``, ``Cpus``, ``Crontab`` (reads the whole-table ``crontab_text`` seam, or ``elevated_crontab_text`` for a flagged read), ``Date``, ``DebPackage``,
+  ``AuthorizedKeys``, ``AuthorizedKeysFile``, ``BlockDevices``, ``CaddyVersion``,
+  ``CaddyConfigValidation``, ``CargoConfig``, ``CargoPackages``, ``CpuInfo``, ``Cpus``, ``Crontab`` (reads the whole-table ``crontab_text`` seam, or ``elevated_crontab_text`` for a flagged read), ``Date``, ``DebPackage``,
   ``DefaultIpv4Address``, ``DiskStats``, ``DmiInfo``, ``Env``, ``EtcHosts`` (parses the shared
   ``remote_files`` seam at the hosts-file path), ``FirewalldStatus``, ``FirewalldDefaultZone``,
   ``FirewalldZones``, ``FirewalldServices``, ``FirewalldIpSets``,
@@ -321,6 +322,17 @@ from reemote.modules.apt.apt import (
     DebPackageInfo,
     _is_version_glob,
     _pin_satisfied_by,
+)
+from reemote.modules.caddy.caddy import (
+    CaddyConfigInstallCommand,
+    CaddyConfigRemoveCommand,
+    CaddyConfigUploadCommand,
+    CaddyConfigValidateCommand,
+    CaddyConfigValidation,
+    CaddyPackageCommand,
+    CaddyServiceCommand,
+    CaddyUpdateCommand,
+    CaddyValidateCommand,
 )
 from reemote.modules.cargo.cargo import (
     CargoCacheRemoveCommand,
@@ -1086,6 +1098,13 @@ class SimulatedHost(Host):
     # key's id), and ``remove_rpm_gpg_key`` (the simulated ``rpm -e``)
     # drops the named entry.
     rpm_gpg_keys: list[RpmGpgKey] = field(default_factory=list)
+    caddy_version: str = ""
+    # Validation results keyed by config path, backing CaddyConfigValidation.
+    # The empty dict is non-None so simulated reads never reach real transport;
+    # an unseeded path projects to a failed validation with a useful error.
+    caddy_config_validations: dict[str, CaddyConfigValidation] = field(
+        default_factory=dict
+    )
     # Simulated systemd: full unit name (``httpd.service``) -> its ActiveState
     # string (``active``/``inactive``/...), backing ``SystemdServiceState``;
     # and the set of unit names enabled on boot, backing
@@ -3429,6 +3448,75 @@ class SimulatedHost(Host):
                 self.remount_filesystem(path, options)
             case MountCommand(path=path, device=device, fs_type=fs_type, options=options):
                 self.mount_filesystem(path, device, fs_type, options)
+            case CaddyUpdateCommand():
+                self.apt_update_stamp = datetime.now(UTC).replace(tzinfo=None)
+            case CaddyPackageCommand(present=present):
+                if present:
+                    self.install_apt_packages(("caddy",))
+                    for upgrade in self.apt_upgradable:
+                        if upgrade["name"] == "caddy":
+                            self.apt_packages["caddy"] = [upgrade["candidate"]]
+                    self.apt_upgradable[:] = [
+                        upgrade for upgrade in self.apt_upgradable
+                        if upgrade["name"] != "caddy"
+                    ]
+                    self.caddy_version = "v2.10.2"
+                else:
+                    self.remove_apt_packages(("caddy",))
+                    self.caddy_version = ""
+            case CaddyConfigUploadCommand(content=content, dest=dest):
+                self.put_file(io.BytesIO(content.encode()), dest)
+            case CaddyConfigValidateCommand(spool=spool, dest=dest):
+                if spool not in self.remote_files:
+                    raise CommandError(
+                        self.name, CaddyConfigValidation.command(spool), 1,
+                        "simulated staged configuration missing",
+                    )
+                if spool in self.fail_validate:
+                    self.remove_file(spool)
+                    self.caddy_config_validations.pop(spool, None)
+                    raise CommandError(
+                        self.name, CaddyConfigValidation.command(spool), 1,
+                        "simulated validation failure",
+                    )
+                self.caddy_config_validations[spool] = {
+                    "valid": True, "warnings": [], "errors": []
+                }
+            case CaddyConfigInstallCommand(
+                spool=spool, dest=dest, mode=mode, user=user, group=group
+            ):
+                if spool not in self.remote_files:
+                    command = CaddyConfigInstallCommand(
+                        spool=spool, dest=dest, mode=mode, user=user, group=group
+                    )
+                    raise CommandError(
+                        self.name, command.shell(), 1,
+                        "simulated staged configuration missing",
+                    )
+                self.install_file(spool, dest, mode, user, group)
+                self.caddy_config_validations.pop(spool, None)
+                if dest in self.caddy_config_validations:
+                    self.caddy_config_validations[dest]["valid"] = True
+                    self.caddy_config_validations[dest]["errors"] = []
+            case CaddyConfigRemoveCommand(path=path):
+                self.remove_file(path)
+                self.caddy_config_validations.pop(path, None)
+            case CaddyValidateCommand(path=path):
+                if path in self.fail_validate:
+                    raise CommandError(
+                        self.name, CaddyConfigValidation.command(path), 1,
+                        "simulated validation failure",
+                    )
+            case CaddyServiceCommand(action="start", unit=unit):
+                self.services[unit] = "active"
+            case CaddyServiceCommand(action="stop", unit=unit):
+                self.services[unit] = "inactive"
+            case CaddyServiceCommand(action="restart" | "reload" | "reload-or-restart", unit=unit):
+                self.services[unit] = "active"
+            case CaddyServiceCommand(action="enable", unit=unit):
+                self.enabled_services.add(unit)
+            case CaddyServiceCommand(action="disable", unit=unit):
+                self.enabled_services.discard(unit)
             case SystemctlCommand(action="daemon-reload"):
                 # The reload invalidates every cached fragment and re-resolves
                 # the search path: the pending state clears and the loaded

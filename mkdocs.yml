@@ -41,6 +41,7 @@ plugins:
           paths:
             - examples/modules/apk
             - examples/modules/apt
+            - examples/modules/caddy
             - examples/modules/cargo
             - examples/modules/crontab
             - examples/modules/dnf
@@ -142,6 +143,7 @@ nav:
             - apk: modules/apk.md
             - apt: modules/apt.md
             - cargo: modules/cargo.md
+            - caddy: modules/caddy.md
             - dnf: modules/dnf.md
             - flatpak: modules/flatpak.md
             - gem: modules/gem.md
@@ -286,6 +288,7 @@ nav:
 #          - apk: examples/modules/apk.md
 #          - apt: examples/modules/apt.md
 #          - cargo: examples/modules/cargo.md
+#          - caddy: examples/modules/caddy.md
 #          - crontab: examples/modules/crontab.md
 #          - dnf: examples/modules/dnf.md
 #          - files: examples/modules/files.md
