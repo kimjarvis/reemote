@@ -46,6 +46,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 | [openrc](openrc.md) | Alpine/Gentoo OpenRC services, runlevels, config |
 | [caddy](caddy.md) | Caddy version, Caddyfile validation and service state; Debian package, validated configuration and systemd lifecycle |
 | [systemd](systemd.md) | systemd units — services, timers, drop-ins, sysusers, tmpfiles, mask/preset |
+| [systemd_journald](systemd_journald.md) | systemd-journald — effective configuration, storage mode, disk usage, verification, drop-ins, persistence and journalctl maintenance |
 | [wireguard](wireguard.md) | WireGuard interfaces — live facts, key preservation, `0600` wg-quick configuration, peer sync and systemd service management |
 
 ## Firewalls

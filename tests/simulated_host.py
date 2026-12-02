@@ -119,6 +119,7 @@ a real asyncssh transport is missing:
   ``systemd_dependencies`` / ``systemd_failed_units``
   / ``systemd_reload_pending`` / ``systemd_system_state`` / ``systemd_timers`` / ``systemd_unit_files``
   / ``systemd_unit_properties`` / ``systemd_version`` / ``http_endpoints``
+  / ``journald_disk_usage`` / ``journald_verify_status``
   / ``tcp_endpoints`` / ``os_timezone`` / ``os_user`` / ``os_users``
   / ``ufw_applications`` / ``ufw_rules`` / ``ufw_status``
   / ``uptime_seconds`` / ``uv_install`` / ``uv_packages`` / ``uv_pythons``
@@ -195,6 +196,10 @@ a real asyncssh transport is missing:
   ``IncusProfiles`` (each reads its ``incus_*`` seam or elevated counterpart),
   ``Kernel``,
   ``KernelModules``, ``KernelVersion``, ``Last``,
+  ``JournaldConfig``, ``JournaldDiskUsage``, ``JournaldStorageMode`` and
+  ``JournaldVerifyStatus`` (configuration and directory state project the
+  shared ``remote_files``/``directory_stats`` seams; usage and verification
+  read their dedicated fields),
   ``LinuxDistribution``, ``LinuxGui``, ``LinuxName``, ``Locales``,
   ``LsbRelease``, ``LsBlk``, ``LxdContainers``, ``LxdImageAliases``,
   ``LxdImages``, ``LxdInstanceConfig``, ``LxdInstanceSnapshots``,
@@ -950,6 +955,14 @@ from reemote.modules.systemd.systemd import (
     SystemdTmpfilesCommand,
     SystemdUnitFile,
     _ReloadReport,
+)
+from reemote.modules.systemd_journald.systemd_journald import (
+    JournaldConfigInstallCommand,
+    JournaldConfigRemoveCommand,
+    JournaldConfigUploadCommand,
+    JournaldDirectoryCommand,
+    JournaldMaintenanceCommand,
+    JournaldRestartCommand,
 )
 from reemote.modules.systemd_networkd.systemd_networkd import (
     NetworkctlCommand,
@@ -3160,6 +3173,11 @@ class SimulatedHost(Host):
     # version None), backing ``SystemdVersion``. Defaults to {} -- a simulated
     # host whose systemctl could not be read.
     systemd_version: dict[str, Any] = field(default_factory=dict)
+    # systemd-journald runtime reads. Configuration and storage mode derive
+    # from the shared remote_files/directory_stats stores; these two fields
+    # back the direct journalctl probes and the vacuum mutation.
+    journald_disk_usage: int = 0
+    journald_verify_status: bool = False
     # Simulated Podman Quadlet -- the seams the five quadlet facts read and the
     # seven quadlet descriptors mutate. ``quadlet_generator_path`` is the located
     # generator binary (the ``QuadletGeneratorPath`` answer); it defaults to the
@@ -3952,6 +3970,20 @@ class SimulatedHost(Host):
                 self.remove_file(path)
             case SysctlDReloadCommand(path=path):
                 self.reload_sysctl_d(path)
+            case JournaldConfigUploadCommand(content=content, dest=dest):
+                self.put_file(io.BytesIO(content.encode()), dest)
+            case JournaldConfigInstallCommand(spool=spool, dest=dest):
+                self.install_file(spool, dest, 0o644)
+            case JournaldConfigRemoveCommand(path=path):
+                self.remove_file(path)
+            case JournaldDirectoryCommand(enabled=enabled):
+                self.set_journald_persistent_directory(enabled)
+            case JournaldRestartCommand():
+                self.services["systemd-journald.service"] = "active"
+            case JournaldMaintenanceCommand(action="vacuum"):
+                self.journald_disk_usage = 0
+            case JournaldMaintenanceCommand():
+                pass  # rotate/flush have no fact-visible simulated effect
             case StepGroupAddCommand(user=group):
                 self.add_step_group(group)
             case StepUserAddCommand(user=user, group=group, login_shell=login_shell):
@@ -7156,6 +7188,16 @@ class SimulatedHost(Host):
             if data is not None:
                 for key, value in _parse_sysctl_d_conf(data.decode("utf-8")).items():
                     self.set_sysctl(key, value)
+
+    def set_journald_persistent_directory(self, enabled: bool) -> None:
+        """Create/repair or remove the persistent journal directory."""
+        if enabled:
+            self.make_directory("/var/log/journal")
+            self.directory_stats["/var/log/journal"].update(
+                mode=2755, user="root", group="systemd-journal"
+            )
+        else:
+            self.remove_tree("/var/log/journal")
 
     def install_networkd_unit(self, spool: str, dest: str) -> None:
         """Record a simulated systemd-networkd unit install of the spooled text.

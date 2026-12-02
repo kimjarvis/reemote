@@ -8,7 +8,7 @@ three: `examples/modules/<namespace>/` holds one script per fact or operation
 of a library module (currently `apk`, `apt`, `buildx`, `caddy`, `cargo`, `crowdsec`, `dnf`, `docker_compose`, `fail2ban`, `files`, `firewalld`,
 `flatpak`, `fluent_bit`, `gem`, `git`, `go`, `gpg`, `hardware`, `incus`, `iptables`, `logrotate`, `lxc`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
 `openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `quadlet`, `ruff`, `rustup`, `selinux`,
-`server`, `snap`, `step_ca`, `sysctl`, `sysctl_d`, `systemd`, `tailscale`, `ufw`, `uv`, `wireguard`, `zabbix` and `zfs`), plus the cross-module `dnf_put_get`
+`server`, `snap`, `step_ca`, `sysctl`, `sysctl_d`, `systemd`, `systemd_journald`, `tailscale`, `ufw`, `uv`, `wireguard`, `zabbix` and `zfs`), plus the cross-module `dnf_put_get`
 health-check scenario under `files/`,
 `examples/actions/` holds [action](actions.md) demonstrations (bespoke shell,
 staged scripts, connection waits), and
@@ -66,6 +66,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | `examples/modules/sysctl/` | [Module examples: sysctl](examples/modules/sysctl.md) |
 | `examples/modules/sysctl_d/` | [Module examples: sysctl_d](examples/modules/sysctl_d.md) |
 | `examples/modules/systemd/` | [Module examples: systemd](examples/modules/systemd.md) |
+| `examples/modules/systemd_journald/` | [Module examples: systemd_journald](examples/modules/systemd_journald.md) |
 | `examples/modules/tailscale/` | [Module examples: tailscale](examples/modules/tailscale.md) |
 | `examples/modules/ufw/` | [Module examples: ufw](examples/modules/ufw.md) |
 | `examples/modules/uv/` | [Module examples: uv](examples/modules/uv.md) |
@@ -84,8 +85,10 @@ sub-directory. Pick a page from the navigation, or start from this table:
     Every script on these pages uses the *default* `Host.from_inventory`
     factory and an inventory of real machines — read from the shared
     `inventory.json` in the current working directory (each script parses it
-    and validates it up front with `validate_inventory`). The
-    default guard is `is_redhat` (`host.family == "RedHat"`), keeping every
+    and validates it up front with `validate_inventory`); the
+    [`systemd_journald` examples](examples/modules/systemd_journald.md) carry an
+    inline inventory instead. The default guard for the shared-inventory scripts
+    is `is_redhat` (`host.family == "RedHat"`), keeping every
     gather and request on the two RedHat hosts (`web1`, `web2`) and
     skipping hosts in other families with a visible reason. The
     [`files`](examples/modules/files.md) module carries no guard at all: apart
