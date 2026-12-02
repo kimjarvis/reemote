@@ -14,6 +14,10 @@ command descriptors they yield,
 ``modules/buildx/buildx.py`` holds the ``BuildxAvailable``, ``BuildxBuilders``,
 ``BuildxActiveBuilder`` and ``BuildxDiskUsage`` facts beside the ``builder``,
 ``use``, ``prune`` and ``build`` operations and their typed command descriptors,
+``modules/caddy/caddy.py`` holds the ``CaddyVersion``, ``CaddyConfig``,
+``CaddyConfigValidation``, ``CaddyServiceState`` and ``CaddyServiceEnabled``
+facts beside the ``packages``, ``config``, ``validate`` and ``service``
+operations and their typed command descriptors,
 ``modules/cargo/cargo.py`` holds the ``CargoPackages`` (with its
 ``CargoPackageInfo`` entry type), ``CargoAvailableVersion`` and ``CargoConfig``
 facts beside the ``packages`` operation and the
@@ -217,8 +221,8 @@ and
 ``modules/server/server.py`` holds the ``wait_service`` operation (which
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
-``from reemote.modules import apk, apt, buildx, cargo, crontab, dnf, docker_compose, files, firewalld, flatpak, gem, git, go, gpg, hardware, incus, iptables, logrotate, lxd, mysql, netplan, nftables, npm, openrc, pip, pnpm, podman, postgresql, quadlet, rustup, selinux, snap, step_ca, sysctl, systemd, systemd_networkd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
-and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``buildx.BuildxBuilders`` / ``buildx.builder`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``docker_compose.ComposeProjects`` / ``docker_compose.compose`` / ``dnf.packages`` /
+``from reemote.modules import apk, apt, buildx, caddy, cargo, crontab, dnf, docker_compose, files, firewalld, flatpak, gem, git, go, gpg, hardware, incus, iptables, logrotate, lxd, mysql, netplan, nftables, npm, openrc, pip, pnpm, podman, postgresql, quadlet, rustup, selinux, snap, step_ca, sysctl, systemd, systemd_networkd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
+and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``buildx.BuildxBuilders`` / ``buildx.builder`` / ``caddy.CaddyVersion`` / ``caddy.config`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``docker_compose.ComposeProjects`` / ``docker_compose.compose`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
 ``iptables.IptablesChains`` / ``incus.IncusInstances`` / ``incus.ensure_instance`` / ``logrotate.LogrotateConfig`` / ``logrotate.rule`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``netplan.NetplanConfig`` / ``netplan.config`` / ``nftables.NftablesRuleset`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``pnpm.PnpmOutdated`` / ``pnpm.update`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
 ``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``systemd_networkd.network_unit`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.AvailablePythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``wireguard.WireguardInterfaces`` / ``wireguard.configure_interface`` / ``zfs.ZfsPools`` / ``zfs.dataset`` / ``zabbix.host`` / ``server.wait_service``.
@@ -228,6 +232,7 @@ from . import (
     apk,
     apt,
     buildx,
+    caddy,
     cargo,
     crontab,
     dnf,
@@ -274,6 +279,7 @@ __all__ = [
     "apk",
     "apt",
     "buildx",
+    "caddy",
     "cargo",
     "crontab",
     "dnf",

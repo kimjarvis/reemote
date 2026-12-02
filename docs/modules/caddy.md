@@ -1,0 +1,42 @@
+# Caddy module
+
+The `caddy` namespace manages Caddy on Debian/Ubuntu systemd hosts. It provides
+read-only facts for the installed version, Caddyfile contents and validation,
+and service state, plus fact-gated package, configuration and service operations.
+
+Configure Caddy's official Cloudsmith signing key and APT repository with
+[`apt.key`](apt.md) and [`apt.repo`](apt.md) before `caddy.packages` when the
+distribution package is too old. The package operation manages only the `caddy`
+package; `update=True` is intentionally non-idempotent.
+
+`caddy.config` compares both content and metadata. It transfers the requested
+text to a deterministic `/tmp` spool, validates those exact staged bytes, then
+atomically replaces the file from a same-directory temporary file with its
+requested owner, group and octal mode. A failed validation aborts before the live
+Caddyfile is replaced, and staged files are cleaned up after success or failure.
+`reload=True` reloads or restarts the service only after a real file change. Install
+and removal requests need `sudo=True` (or another supported escalation flag).
+
+`caddy.validate` is an explicit stateless check: it always runs the validator and
+a non-zero exit fails the apply phase. `caddy.service` reconciles active and boot
+state through the shared systemd facts; `restarted` and `reloaded` are explicit
+actions gated on the service already running and on `running=True`, so they cannot
+undo a requested stop.
+
+Automatic HTTPS requires public DNS `A`/`AAAA` records and reachable TCP ports
+80 and 443 plus UDP 443 for HTTP/3. Official packages contain standard modules;
+custom DNS plugins generally require an `xcaddy` build managed separately.
+
+::: reemote.modules.caddy.caddy
+    options:
+      show_root_heading: false
+      members:
+        - CaddyVersion
+        - CaddyConfig
+        - CaddyConfigValidation
+        - CaddyServiceState
+        - CaddyServiceEnabled
+        - packages
+        - config
+        - validate
+        - service
