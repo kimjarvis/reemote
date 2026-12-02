@@ -6,7 +6,7 @@ Runnable showcase scripts living in `examples/` — *usage* demonstrations
 through the public API only, never part of the library. The tree is split in
 three: `examples/modules/<namespace>/` holds one script per fact or operation
 of a library module (currently `apk`, `apt`, `buildx`, `caddy`, `cargo`, `crowdsec`, `dnf`, `docker_compose`, `fail2ban`, `files`, `firewalld`,
-`flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `incus`, `iptables`, `logrotate`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
+`flatpak`, `fluent_bit`, `gem`, `git`, `go`, `gpg`, `hardware`, `incus`, `iptables`, `logrotate`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
 `openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `quadlet`, `rustup`, `selinux`,
 `server`, `snap`, `step_ca`, `sysctl`, `systemd`, `tailscale`, `ufw`, `uv`, `wireguard`, `zabbix` and `zfs`), plus the cross-module `dnf_put_get`
 health-check scenario under `files/`,
@@ -36,6 +36,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | `examples/modules/files/` | [Module examples: files](examples/modules/files.md) |
 | `examples/modules/firewalld/` | [Module examples: firewalld](examples/modules/firewalld.md) |
 | `examples/modules/flatpak/` | [Module examples: flatpak](examples/modules/flatpak.md) |
+| `examples/modules/fluent_bit/` | [Module examples: fluent_bit](examples/modules/fluent_bit.md) |
 | `examples/modules/gem/` | [Module examples: gem](examples/modules/gem.md) |
 | `examples/modules/git/` | [Module examples: git](examples/modules/git.md) |
 | `examples/modules/go/` | [Module examples: go](examples/modules/go.md) |
@@ -202,6 +203,11 @@ sub-directory. Pick a page from the navigation, or start from this table:
     target only hosts where `cscli` and the Local API are available. The operation
     examples apply for real after the dry plan, so review the plan before running
     them), and the
+    `fluent_bit` examples also carry no family guard and use inline inventories:
+    target only hosts where Fluent Bit is installed, its repositories provide the
+    package for the install example, and its service definition exists for the
+    configure/service examples. The operation examples apply for real after the
+    dry plan, so review the plan before running them), and the
     `server` examples on the
     [server page](examples/modules/server.md) carry no family guard at all
     (their shared `provision_server.py` installs whatever each script reads or

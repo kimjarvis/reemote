@@ -1,0 +1,85 @@
+# Module examples: fluent_bit
+
+Scripts under `examples/modules/fluent_bit/` cover the four facts and four
+operations of the [`fluent_bit`](../../modules/fluent_bit.md) module. Fact
+examples gather over real SSH connections, close every host in `finally`, and
+print results in inventory order. Operation examples build a branch-free
+`deploy` generator, print a dry-run plan, then apply it and print the log.
+
+The examples use inline inventories and carry no family guard. Edit the inventory
+to target your own machines. Package installation requires repositories that
+provide `fluent-bit`; configuration and service examples require Fluent Bit and
+its service definition to exist already. Elevated operation requests use
+`sudo=True`. The pytest suite never runs these scripts against the network.
+
+## Version
+
+[`FluentBitVersion`][reemote.modules.fluent_bit.fluent_bit.FluentBitVersion]
+returns the installed version, or `None` when Fluent Bit is absent.
+
+::: fluent_bit_version
+    options:
+      members: []
+
+## Configuration check
+
+[`FluentBitConfigCheck`][reemote.modules.fluent_bit.fluent_bit.FluentBitConfigCheck]
+dry-runs a configuration and returns validity plus diagnostics.
+
+::: fluent_bit_config_check
+    options:
+      members: []
+
+## Plugins
+
+[`FluentBitPlugins`][reemote.modules.fluent_bit.fluent_bit.FluentBitPlugins]
+lists compiled plugins as sorted, qualified names.
+
+::: fluent_bit_plugins
+    options:
+      members: []
+
+## Buffer statistics
+
+[`FluentBitBufferStats`][reemote.modules.fluent_bit.fluent_bit.FluentBitBufferStats]
+reads storage metrics from Fluent Bit's local monitoring endpoint.
+
+::: fluent_bit_buffer_stats
+    options:
+      members: []
+
+## Install
+
+[`fluent_bit.install`][reemote.modules.fluent_bit.fluent_bit.install]
+installs or removes the distribution package through apt, dnf or apk.
+
+::: fluent_bit_install
+    options:
+      members: []
+
+## Configure
+
+[`fluent_bit.configure`][reemote.modules.fluent_bit.fluent_bit.configure]
+deploys and validates the main configuration and optional parser/plugin files.
+
+::: fluent_bit_configure
+    options:
+      members: []
+
+## Pipeline includes
+
+[`fluent_bit.pipeline_include`][reemote.modules.fluent_bit.fluent_bit.pipeline_include]
+installs or removes one classic-format pipeline fragment.
+
+::: fluent_bit_pipeline_include
+    options:
+      members: []
+
+## Service
+
+[`fluent_bit.service`][reemote.modules.fluent_bit.fluent_bit.service]
+ensures the systemd or OpenRC service runtime and boot state.
+
+::: fluent_bit_service
+    options:
+      members: []

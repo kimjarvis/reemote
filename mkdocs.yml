@@ -52,6 +52,7 @@ plugins:
             - examples/modules/files
             - examples/modules/firewalld
             - examples/modules/flatpak
+            - examples/modules/fluent_bit
             - examples/modules/gem
             - examples/modules/git
             - examples/modules/go
@@ -201,6 +202,7 @@ nav:
             - podman: modules/podman.md
             - quadlet: modules/quadlet.md
           - Monitoring:
+            - fluent_bit: modules/fluent_bit.md
             - zabbix: modules/zabbix.md
       - Actions: actions/actions.md
       - Connectors:
@@ -310,6 +312,7 @@ nav:
 #          - files: examples/modules/files.md
 #          - firewalld: examples/modules/firewalld.md
 #          - flatpak: examples/modules/flatpak.md
+#          - fluent_bit: examples/modules/fluent_bit.md
 #          - gem: examples/modules/gem.md
 #          - git: examples/modules/git.md
 #          - go: examples/modules/go.md

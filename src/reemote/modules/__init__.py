@@ -57,6 +57,10 @@ and their typed command descriptors,
 facts beside the ``packages``/``latest`` operations and the
 ``FlatpakInstallCommand``/``FlatpakUpdateCommand``/``FlatpakRemoveCommand``
 descriptors they yield,
+``modules/fluent_bit/fluent_bit.py`` holds the ``FluentBitVersion``,
+``FluentBitConfigCheck``, ``FluentBitPlugins`` and ``FluentBitBufferStats`` facts
+beside the ``install``, ``configure``, ``pipeline_include`` and ``service``
+operations and the ``FluentBitPackageCommand`` descriptor,
 ``modules/gem/gem.py`` holds the ``GemPackages``, ``GemRemoteVersions`` and
 ``GemUserInstallDir`` facts (the package facts share their
 ``GemPackageInfo`` entry type) beside the ``packages`` operation and the
@@ -230,8 +234,8 @@ and
 ``modules/server/server.py`` holds the ``wait_service`` operation (which
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
-``from reemote.modules import apk, apt, buildx, caddy, cargo, crowdsec, crontab, dnf, docker_compose, fail2ban, files, firewalld, flatpak, gem, git, go, gpg, hardware, incus, iptables, logrotate, lxd, mysql, netplan, nftables, npm, openrc, pip, pnpm, podman, postgresql, quadlet, rustup, selinux, snap, step_ca, sysctl, systemd, systemd_networkd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
-and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``buildx.BuildxBuilders`` / ``buildx.builder`` / ``caddy.CaddyVersion`` / ``caddy.config`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``crowdsec.CrowdSecVersion`` / ``docker_compose.ComposeProjects`` / ``docker_compose.compose`` / ``fail2ban.Fail2banJails`` / ``dnf.packages`` /
+``from reemote.modules import apk, apt, buildx, caddy, cargo, crowdsec, crontab, dnf, docker_compose, fail2ban, files, firewalld, flatpak, fluent_bit, gem, git, go, gpg, hardware, incus, iptables, logrotate, lxd, mysql, netplan, nftables, npm, openrc, pip, pnpm, podman, postgresql, quadlet, rustup, selinux, snap, step_ca, sysctl, systemd, systemd_networkd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
+and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``buildx.BuildxBuilders`` / ``buildx.builder`` / ``caddy.CaddyVersion`` / ``caddy.config`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``crowdsec.CrowdSecVersion`` / ``docker_compose.ComposeProjects`` / ``docker_compose.compose`` / ``fail2ban.Fail2banJails`` / ``fluent_bit.FluentBitVersion`` / ``fluent_bit.configure`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
 ``iptables.IptablesChains`` / ``incus.IncusInstances`` / ``incus.ensure_instance`` / ``logrotate.LogrotateConfig`` / ``logrotate.rule`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``netplan.NetplanConfig`` / ``netplan.config`` / ``nftables.NftablesRuleset`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``pnpm.PnpmOutdated`` / ``pnpm.update`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
 ``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``systemd_networkd.network_unit`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.AvailablePythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``wireguard.WireguardInterfaces`` / ``wireguard.configure_interface`` / ``zfs.ZfsPools`` / ``zfs.dataset`` / ``zabbix.host`` / ``server.wait_service``.
@@ -251,6 +255,7 @@ from . import (
     files,
     firewalld,
     flatpak,
+    fluent_bit,
     gem,
     git,
     go,
@@ -300,6 +305,7 @@ __all__ = [
     "files",
     "firewalld",
     "flatpak",
+    "fluent_bit",
     "gem",
     "git",
     "go",
