@@ -41,6 +41,7 @@ plugins:
           paths:
             - examples/modules/apk
             - examples/modules/apt
+            - examples/modules/buildx
             - examples/modules/cargo
             - examples/modules/crontab
             - examples/modules/dnf
@@ -181,6 +182,7 @@ nav:
             - mysql: modules/mysql.md
             - postgresql: modules/postgresql.md
           - Containers:
+            - buildx: modules/buildx.md
             - lxd: modules/lxd.md
             - podman: modules/podman.md
             - quadlet: modules/quadlet.md

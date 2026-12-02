@@ -128,6 +128,8 @@ a real asyncssh transport is missing:
   / ``podman_networks`` / ``elevated_podman_networks``
   / ``podman_container_inspect`` / ``podman_image_inspect``
   / ``elevated_podman_container_inspect`` / ``elevated_podman_image_inspect``
+  / ``buildx_available`` / ``buildx_builders`` / ``buildx_active_builder``
+  / ``buildx_disk_usage`` / ``docker_image_tags`` and their ``elevated_*`` stores
   / ``command_paths``:
   the state the library's facts (``DnfPackages``, ``FileLink``, ``FileExists``,
   ``File``, ``Directory``, ``Link``, ``Socket``, ``SameFile``, ``FileFlags``,
@@ -238,6 +240,9 @@ a real asyncssh transport is missing:
   for flagged requests), ``PodmanContainerInspect`` and ``PodmanImageInspect``
   (each reads a reference-keyed ``podman_*_inspect`` seam or its elevated
   counterpart, with an absent reference reading as None),
+  ``BuildxAvailable``, ``BuildxBuilders``, ``BuildxActiveBuilder``,
+  ``BuildxDiskUsage`` and the private ``_DockerImageTags`` (each reads its
+  ``buildx_*``/``docker_image_tags`` seam or elevated counterpart),
   ``Uptime``, ``User``, ``Users`` (the server-local ``_HomeDirectory`` and
   ``_HomeIsLink`` home probes read the shared ``directory_stats`` and
   ``link_stats`` seams), ``Which``, ``ZfsPools``, ``ZfsDatasets``,
@@ -321,6 +326,11 @@ from reemote.modules.apt.apt import (
     DebPackageInfo,
     _is_version_glob,
     _pin_satisfied_by,
+)
+from reemote.modules.buildx.buildx import (
+    BuildxBuildCommand,
+    BuildxBuilderCommand,
+    BuildxPruneCommand,
 )
 from reemote.modules.cargo.cargo import (
     CargoCacheRemoveCommand,
@@ -1864,6 +1874,26 @@ class SimulatedHost(Host):
         default_factory=dict
     )
     elevated_podman_image_inspect: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Docker Buildx state -- ``BuildxAvailable``, ``BuildxBuilders``,
+    # ``BuildxActiveBuilder`` and ``BuildxDiskUsage`` read these stores, while
+    # ``_DockerImageTags`` backs ``buildx.build`` tag idempotence. The active
+    # builder is stored as a string (empty means none); the builder rows use the
+    # fact's canonical shape. Elevated requests use parallel stores because the
+    # selected builder and image store belong to the Docker identity.
+    buildx_available: bool = True
+    buildx_builders: dict[str, dict[str, Any]] = field(default_factory=dict)
+    buildx_active_builder: str = ""
+    buildx_disk_usage: dict[str, str] = field(
+        default_factory=lambda: {"total": "", "reclaimable": "", "shared": "", "private": ""}
+    )
+    docker_image_tags: set[str] = field(default_factory=set)
+    elevated_buildx_available: bool = True
+    elevated_buildx_builders: dict[str, dict[str, Any]] = field(default_factory=dict)
+    elevated_buildx_active_builder: str = ""
+    elevated_buildx_disk_usage: dict[str, str] = field(
+        default_factory=lambda: {"total": "", "reclaimable": "", "shared": "", "private": ""}
+    )
+    elevated_docker_image_tags: set[str] = field(default_factory=set)
     # The branch a repository is on (``git describe --all``, the
     # heads/tags prefix stripped), backing ``GitBranch``: repo path ->
     # branch name. An absent repo reads as "", like the short-circuited
@@ -3936,6 +3966,12 @@ class SimulatedHost(Host):
                 pass  # compose has no fact-visible state in the simulation
             case PodmanContainerExecCommand():
                 pass  # exec has no fact-visible state in the simulation
+            case BuildxBuilderCommand():
+                self.manage_buildx_builder(cmd, elevated)
+            case BuildxPruneCommand():
+                self.prune_buildx_cache(cmd, elevated)
+            case BuildxBuildCommand():
+                self.build_buildx_images(cmd, elevated)
             case SnapInstallCommand(packages=packages, channel=channel):
                 self.install_snap_packages(packages, channel)
             case SnapRefreshCommand(packages=packages, channel=channel):
@@ -9759,6 +9795,62 @@ class SimulatedHost(Host):
         return dict(
             value.split("=", 1) if "=" in value else (value, "")
             for value in values
+        )
+
+    def manage_buildx_builder(
+        self, cmd: BuildxBuilderCommand, elevated: bool = False
+    ) -> None:
+        """Apply one simulated Buildx builder lifecycle command."""
+        prefix = "elevated_" if elevated else ""
+        builders = getattr(self, f"{prefix}buildx_builders")
+        if cmd.action == "remove":
+            builders.pop(cmd.builder, None)
+            if getattr(self, f"{prefix}buildx_active_builder") == cmd.builder:
+                setattr(self, f"{prefix}buildx_active_builder", "")
+            for row in builders.values():
+                row["is_default"] = False
+            return
+        if cmd.action == "inspect":
+            if cmd.builder in builders:
+                builders[cmd.builder]["status"] = "running"
+            return
+        if cmd.action == "use":
+            for row in builders.values():
+                row["is_default"] = False
+            if cmd.builder in builders:
+                builders[cmd.builder]["is_default"] = True
+                setattr(self, f"{prefix}buildx_active_builder", cmd.builder)
+            return
+        for row in builders.values():
+            row["is_default"] = False
+        builders[cmd.builder] = {
+            "driver": cmd.driver,
+            "status": "running" if cmd.bootstrap else "inactive",
+            "platforms": list(cmd.platforms),
+            "endpoint": "",
+            "is_default": False,
+        }
+
+    def build_buildx_images(
+        self, cmd: BuildxBuildCommand, elevated: bool = False
+    ) -> None:
+        """Record tags only when the build loads its result into Docker."""
+        if not cmd.load:
+            return
+        store = "elevated_docker_image_tags" if elevated else "docker_image_tags"
+        getattr(self, store).update(cmd.tags)
+
+    def prune_buildx_cache(
+        self, cmd: BuildxPruneCommand, elevated: bool = False
+    ) -> None:
+        """Apply the fact-visible effect of a simulated Buildx cache prune."""
+        store = (
+            "elevated_buildx_disk_usage" if elevated else "buildx_disk_usage"
+        )
+        setattr(
+            self,
+            store,
+            {"total": "", "reclaimable": "", "shared": "", "private": ""},
         )
 
     def manage_podman_container(
