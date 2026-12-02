@@ -86,7 +86,7 @@ a real asyncssh transport is missing:
   / ``mysql_plugins`` / ``mysql_replication`` / ``mysql_status``
   / ``mysql_tables`` / ``mysql_user_grants`` / ``mysql_users``
   / ``mysql_variables``
-  / ``network_devices`` / ``npm_packages`` / ``pnpm_packages``
+  / ``network_devices`` / ``networkd_links`` / ``npm_packages`` / ``pnpm_packages``
   / ``elevated_pnpm_packages`` / ``elevated_pnpm_modules_up_to_date``
   / ``pnpm_modules_up_to_date`` / ``pnpm_outdated``
   / ``elevated_pnpm_outdated`` / ``pnpm_version`` / ``openrc_runlevels``
@@ -165,6 +165,10 @@ a real asyncssh transport is missing:
   ``MysqlConnections``, ``MysqlDatabases``, ``MysqlEngines``, ``MysqlIndexes``,
   ``MysqlPlugins``, ``MysqlReplication``, ``MysqlStatus``, ``MysqlTables``,
   ``MysqlUserGrants``, ``MysqlUsers``, ``MysqlVariables``, ``NetworkDevices``,
+  ``NetworkdUnits`` / ``NetworkdUnitFile`` / ``NetworkdConfig`` (the unit and
+  manager-config reads project the shared ``remote_files`` seam onto
+  ``/etc/systemd/network`` and ``networkd.conf`` paths) and ``NetworkdLinks``
+  (reads ``networkd_links``),
   ``NpmPackages``,
   ``OpenrcConfigFile``, ``OpenrcEnabled``,
   ``OpenrcRunlevels``, ``OpenrcServices``, ``OpenrcStatus``, ``OpenrcVersion``,
@@ -727,6 +731,13 @@ from reemote.modules.systemd.systemd import (
     SystemdTmpfilesCommand,
     SystemdUnitFile,
     _ReloadReport,
+)
+from reemote.modules.systemd_networkd.systemd_networkd import (
+    NetworkctlCommand,
+    NetworkdFileInstallCommand,
+    NetworkdFileRemoveCommand,
+    NetworkdFileUploadCommand,
+    NetworkdLinkInfo,
 )
 from reemote.modules.tailscale.tailscale import (
     TailscaleAuthenticateCommand,
@@ -2746,6 +2757,17 @@ class SimulatedHost(Host):
     # version None), backing ``SystemdVersion``. Defaults to {} -- a simulated
     # host whose systemctl could not be read.
     systemd_version: dict[str, Any] = field(default_factory=dict)
+    # Simulated systemd-networkd: the link table ``NetworkdLinks`` reads
+    # (interface name -> ``NetworkdLinkInfo``, the same record the fact
+    # returns), which is what ``link_state`` reconciles against. Defaults to {}
+    # -- an unseeded host knows no links, so ``link_state`` raises
+    # ``OperationError`` instead of guessing that an unknown name is already
+    # down. The read copies the table; ``apply_networkctl_action`` (the
+    # ``networkctl up``/``down`` arm) flips the named links' ``up`` flag. Unit
+    # files and manager-config drop-ins ride the shared
+    # ``remote_files``/``file_stats`` stores, so a simulated install converges
+    # there.
+    networkd_links: dict[str, NetworkdLinkInfo] = field(default_factory=dict)
     # Simulated ufw: the status record backing ``UfwStatus`` (the active
     # flag, the logging level word and the three default policies).
     # Defaults to the inactive/empty record -- an unseeded host reads like
@@ -3258,6 +3280,14 @@ class SimulatedHost(Host):
                 self.install_systemd_conf_file(spool, dest)
             case SystemdFileRemoveCommand(path=path):
                 self.remove_systemd_conf_file(path)
+            case NetworkdFileUploadCommand(content=content, dest=dest):
+                self.put_file(io.BytesIO(content.encode()), dest)
+            case NetworkdFileInstallCommand(spool=spool, dest=dest):
+                self.install_networkd_unit(spool, dest)
+            case NetworkdFileRemoveCommand(path=path):
+                self.remove_networkd_unit(path)
+            case NetworkctlCommand(action=action, interfaces=interfaces):
+                self.apply_networkctl_action(action, interfaces)
             case TailscaleAuthUploadCommand(auth_key=auth_key, dest=dest):
                 self.put_file(io.BytesIO(auth_key.encode()), dest)
             case TailscaleAuthenticateCommand(spool=spool):
@@ -5912,6 +5942,65 @@ class SimulatedHost(Host):
             return
         for key, value in _parse_conf(data.decode("utf-8")).items():
             self.set_sysctl(key, value)
+
+    def install_networkd_unit(self, spool: str, dest: str) -> None:
+        """Record a simulated systemd-networkd unit install of the spooled text.
+
+        The ``systemd_networkd.network_unit`` write direction: the paired
+        ``NetworkdFileUploadCommand`` spools the unit text into
+        ``remote_files`` (through ``put_file``), then this install pops the
+        spool and stores the bytes at ``dest`` -- the same store
+        ``NetworkdUnitFile``/``NetworkdUnits`` read back -- so a repeat with
+        identical content is a no-op. Mirrors ``install_sysctl_conf_file``: the
+        path is added to ``existing_files`` plus a minimal root-owned mode-644
+        ``file_stats`` row (the real command's ``chmod 0644``, which
+        ``NetworkdUnits`` renders as the ``stat -c %a`` spelling ``"644"``). An
+        absent spool path installs nothing.
+        """
+        data = self.remote_files.pop(spool, None)
+        if data is None:
+            return
+        self.remote_files[dest] = data
+        self.existing_files.add(dest)
+        self.file_stats[dest] = {
+            "user": "root",
+            "group": "root",
+            "mode": 644,
+            "size": len(data),
+        }
+
+    def remove_networkd_unit(self, path: str) -> None:
+        """Record a simulated networkd unit removal (``network_unit(present=False)``).
+
+        The content bytes (``remote_files``), the existence marker
+        (``existing_files``) and any ``file_stats`` row all go, so the unit
+        facts stay consistent. An absent path is tolerated -- ``rm -f`` exits 0
+        on a missing file. Mirrors ``remove_sysctl_conf_file``.
+        """
+        self.remote_files.pop(path, None)
+        self.existing_files.discard(path)
+        self.file_stats.pop(path, None)
+
+    def apply_networkctl_action(
+        self, action: str, interfaces: tuple[str, ...]
+    ) -> None:
+        """Record a simulated ``networkctl`` action on the named links.
+
+        ``up``/``down`` toggle the kernel ``IFF_UP`` flag the real command
+        sets, which is the state ``link_state`` compares, so a repeat apply
+        converges. The other three actions change no state the facts report --
+        re-reading unit files the ``remote_files`` store already holds, or
+        renewing a lease the simulation does not model -- so they are
+        no-ops. An interface missing from the table gains no entry: the real
+        command fails on an unknown name, and ``link_state`` already refuses to
+        build a command for one.
+        """
+        if action not in ("up", "down"):
+            return
+        for name in interfaces:
+            info = self.networkd_links.get(name)
+            if info is not None:
+                info["up"] = action == "up"
 
     def install_cron_file(self, spool: str, dest: str) -> None:
         """Install a spooled system-cron file into the shared filesystem seams."""

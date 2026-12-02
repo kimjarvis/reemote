@@ -58,6 +58,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 
 | Module | Purpose |
 | --- | --- |
+| [systemd_networkd](systemd_networkd.md) | systemd-networkd `.network`/`.netdev`/`.link` unit files, `networkctl` link state and the manager configuration |
 | [tailscale](tailscale.md) | Tailscale daemon/node facts, authentication, connection state, runtime preferences and forwarding |
 
 ## System configuration
