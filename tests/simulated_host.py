@@ -99,7 +99,7 @@ a real asyncssh transport is missing:
   / ``pnpm_modules_up_to_date`` / ``pnpm_outdated``
   / ``elevated_pnpm_outdated`` / ``pnpm_version`` / ``openrc_runlevels``
   / ``openrc_service_states``
-  / ``openrc_version`` / ``pip_packages``
+  / ``openrc_version`` / ``pip_packages`` / ``pam_u2f_installed``
   / ``processes``
   / ``postgres_connections`` / ``postgres_databases``
   / ``postgres_default_privileges`` / ``postgres_extensions``
@@ -219,6 +219,9 @@ a real asyncssh transport is missing:
   ``NpmPackages``,
   ``OpenrcConfigFile``, ``OpenrcEnabled``,
   ``OpenrcRunlevels``, ``OpenrcServices``, ``OpenrcStatus``, ``OpenrcVersion``,
+  ``PamU2fInstalled`` (reads ``pam_u2f_installed``), ``PamU2fConfig``,
+  ``PamU2fMappings`` and ``PamServiceU2fRule`` (the three protected-file facts
+  read the shared ``remote_files``/``file_stats`` seams),
   ``Packages`` (the uv-local fact reads the ``uv_packages`` seam, and the
   uv-local ``_VenvExists`` probe behind ``uv.venv`` and the ``_ToolDirConfigured``
   probe behind ``uv.tools_update_shell`` read the ``uv_venvs`` and
@@ -312,6 +315,13 @@ from reemote.modules.fail2ban.fail2ban import (
     Fail2banJailStatusInfo,
     Fail2banReloadCommand,
     Fail2banSetCommand,
+)
+
+from reemote.modules.pam_u2f.pam_u2f import (
+    PamU2fFileInstallCommand,
+    PamU2fFilePermissionsCommand,
+    PamU2fFileUploadCommand,
+    PamU2fInstallCommand,
 )
 
 from reemote.actions import Result
@@ -3221,6 +3231,8 @@ class SimulatedHost(Host):
     # simulated reads offline.
     wireguard_installed: bool = False
     wireguard_ip_forward: bool = False
+    # Module availability backing ``PamU2fInstalled``; non-None so reads stay offline.
+    pam_u2f_installed: bool = False
     # Installed Smallstep binaries (binary name -> version), backing
     # ``StepCaVersion`` and ``StepCliVersion``. The empty default projects to
     # None for both facts; ``install_step_binaries`` records the pinned version.
@@ -3856,6 +3868,23 @@ class SimulatedHost(Host):
                 self.set_tailscale_prefs(flags, elevated=elevated)
             case SysctlSetCommand(key=key, value=value):
                 self.set_sysctl(key, value)
+            case PamU2fInstallCommand():
+                self.pam_u2f_installed = True
+            case PamU2fFileUploadCommand(content=content, dest=dest):
+                self.put_file(io.BytesIO(content.encode()), dest)
+                self.file_stats[dest] = {
+                    "user": "root", "group": "root", "mode": 600,
+                    "size": len(content.encode()),
+                }
+            case PamU2fFileInstallCommand(spool=spool, dest=dest, mode=mode):
+                # Seam modes are decimal digits spelling an octal mode (600 == 0600).
+                self.install_file(spool, dest, int(f"{mode:04o}"), user="root", group="root")
+            case PamU2fFilePermissionsCommand(dest=dest, mode=mode):
+                self.existing_files.add(dest)
+                stats = self.file_stats.setdefault(
+                    dest, {"size": len(self.remote_files.get(dest, b""))}
+                )
+                stats.update(user="root", group="root", mode=int(f"{mode:04o}"))
             case WireguardInstallCommand():
                 self.wireguard_installed = True
             case WireguardForwardingCommand():

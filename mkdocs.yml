@@ -68,6 +68,7 @@ plugins:
             - examples/modules/nftables
             - examples/modules/npm
             - examples/modules/openrc
+            - examples/modules/pam_u2f
             - examples/modules/pip
             - examples/modules/pnpm
             - examples/modules/podman
@@ -192,6 +193,7 @@ nav:
             - fail2ban: modules/fail2ban.md
             - gpg: modules/gpg.md
             - step_ca: modules/step_ca.md
+            - pam_u2f: modules/pam_u2f.md
           - Databases:
             - mysql: modules/mysql.md
             - postgresql: modules/postgresql.md
@@ -325,6 +327,7 @@ nav:
 #          - mysql: examples/modules/mysql.md
 #          - npm: examples/modules/npm.md
 #          - openrc: examples/modules/openrc.md
+#          - pam_u2f: examples/modules/pam_u2f.md
 #          - pip: examples/modules/pip.md
 #          - pnpm: examples/modules/pnpm.md
 #          - podman: examples/modules/podman.md
