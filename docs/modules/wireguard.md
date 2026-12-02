@@ -1,9 +1,12 @@
 # WireGuard module
 
-The `wireguard` namespace manages WireGuard interfaces through the standard
-`wg`, `wg-quick` and systemd tooling. It exposes read-only facts for live state
-and idempotent operations for installation, key preservation, configuration,
-peer synchronization and service management.
+The `wireguard` module manages WireGuard VPN interfaces through the standard
+`wg`, `wg-quick` and systemd tooling, with read-only facts and idempotent
+operations for installation, keys, configuration, peers and service state. It
+targets WireGuard only; service reconciliation uses systemd, so OpenRC hosts must
+manage their init system separately.
+
+<!---
 
 A typical deploy ensures the tools and keypair first, writes the complete
 interface configuration, synchronizes peer-only changes when the interface is
@@ -71,6 +74,8 @@ while still detecting endpoint and other peer changes.
 enables IPv4 forwarding in the running kernel. Service facts and operations use
 systemd; OpenRC users can still use the installation, key and configuration
 operations but must manage their init system separately.
+
+--->
 
 ::: reemote.modules.wireguard.wireguard
     options:

@@ -2,7 +2,9 @@
 
 The `nftables` module reads structured `nft -j list ruleset` JSON and manages
 individual tables, chains, sets, rules, and complete atomic rulesets. Targeted
-operations never flush unrelated firewall state.
+operations never flush unrelated firewall state. It does not install the `nft`
+tooling or manage `firewalld`/`ufw`; compose package-manager and those firewall
+namespaces separately.
 
 ## Facts
 
