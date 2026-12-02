@@ -143,6 +143,11 @@ and ``SelinuxConfigFile`` facts beside the ``boolean``, ``file_context``,
 ``SystemdDependencies`` facts beside the ``service``, ``daemon_reload``,
 ``mask``, ``reset_failed``, ``dropin``, ``tmpfiles``, ``sysusers`` and
 ``preset`` operations and the typed command descriptors they yield,
+``modules/systemd_networkd/systemd_networkd.py`` holds the ``NetworkdUnits``,
+``NetworkdUnitFile``, ``NetworkdLinks`` (with its ``NetworkdUnitInfo`` and
+``NetworkdLinkInfo`` entry types) and ``NetworkdConfig`` facts beside the
+``network_unit``, ``link_state``, ``reconfigure_links`` and ``reload``
+operations and their typed command descriptors,
 ``modules/sysctl/sysctl.py`` holds the ``Sysctl``, ``SysctlFile`` and
 ``SysctlFiles`` facts beside the ``setting`` and ``conf`` operations and
 the typed command descriptors they yield,
@@ -183,11 +188,11 @@ and
 ``modules/server/server.py`` holds the ``wait_service`` operation (which
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
-``from reemote.modules import apk, apt, cargo, crontab, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, nftables, npm, openrc, pip, pnpm, postgresql, quadlet, rustup, selinux, snap, sysctl, systemd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
+``from reemote.modules import apk, apt, cargo, crontab, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, nftables, npm, openrc, pip, pnpm, postgresql, quadlet, rustup, selinux, snap, sysctl, systemd, systemd_networkd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
 and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
 ``iptables.IptablesChains`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``nftables.NftablesRuleset`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``pnpm.PnpmOutdated`` / ``pnpm.update`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
-``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.AvailablePythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``wireguard.WireguardInterfaces`` / ``wireguard.configure_interface`` / ``zfs.ZfsPools`` / ``zfs.dataset`` / ``zabbix.host`` / ``server.wait_service``.
+``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``systemd_networkd.network_unit`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.AvailablePythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``wireguard.WireguardInterfaces`` / ``wireguard.configure_interface`` / ``zfs.ZfsPools`` / ``zfs.dataset`` / ``zabbix.host`` / ``server.wait_service``.
 """
 
 from . import (
@@ -220,6 +225,7 @@ from . import (
     snap,
     sysctl,
     systemd,
+    systemd_networkd,
     tailscale,
     ufw,
     uv,
@@ -258,6 +264,7 @@ __all__ = [
     "snap",
     "sysctl",
     "systemd",
+    "systemd_networkd",
     "tailscale",
     "ufw",
     "uv",

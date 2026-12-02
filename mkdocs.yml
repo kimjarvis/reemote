@@ -69,6 +69,7 @@ plugins:
             - examples/modules/sysctl
             - examples/modules/tailscale
             - examples/modules/systemd
+            - examples/modules/systemd_networkd
             - examples/modules/ufw
             - examples/modules/uv
             - examples/modules/wireguard
@@ -162,6 +163,7 @@ nav:
             - nftables: modules/nftables.md
             - ufw: modules/ufw.md
           - Networking:
+            - systemd_networkd: modules/systemd_networkd.md
             - tailscale: modules/tailscale.md
           - System Configuration:
             - crontab: modules/crontab.md
