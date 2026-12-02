@@ -7,7 +7,9 @@
 default ``flush=False`` adds the declared demo table without replacing tables,
 chains or rules managed by Docker, Podman, libvirt or fail2ban. This operation is
 intentionally non-idempotent: every request validates and loads the ruleset.
-The mutation needs ``sudo``.
+The mutation is elevated with the family's own escalator -- ``sudo`` on Ubuntu
+and RedHat, ``doas`` on Alpine -- and guarded by ``when=is_nftables_host``, so
+the demo host whose kernel cannot open the Netlink socket is skipped.
 
 Run it with::
 
@@ -24,7 +26,7 @@ from reemote import Host, OperationRequest, nftables, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from nftables_example_common import run_example
+from nftables_example_common import is_nftables_host, privilege_kwargs, run_example
 
 RULESET = """
 table inet reemote_demo {
@@ -43,7 +45,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         ruleset=RULESET,
         flush=False,
         validate=True,
-        sudo=True,
+        **privilege_kwargs(host.family),
+        when=is_nftables_host,
     )
 
 

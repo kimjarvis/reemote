@@ -118,6 +118,17 @@ def _normalize_timeout(value: Any) -> str:
     return f"{seconds:g}s"
 
 
+def _nft_string(value: str) -> str:
+    """Render a value as an nft string literal.
+
+    nft re-lexes the transaction text itself and only accepts double-quoted
+    strings, so the shell quoting from ``shlex.quote`` is not enough: it leaves
+    ``:``, ``'`` and spaces untouched and never protects against a ``"``.
+    """
+    escaped = value.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
 def _normalize_element_text(value: str) -> str:
     tokens = shlex.split(value)
     normalized: list[str] = []
@@ -129,7 +140,7 @@ def _normalize_element_text(value: str) -> str:
             index += 2
             continue
         if token == "comment" and index + 1 < len(tokens):
-            normalized.extend(("comment", shlex.quote(tokens[index + 1])))
+            normalized.extend(("comment", _nft_string(tokens[index + 1])))
             index += 2
             continue
         normalized.append(token)
@@ -145,8 +156,13 @@ def _element_text(value: Any) -> str:
         if value.get("timeout") is not None:
             parts.extend(("timeout", _normalize_timeout(value["timeout"])))
         if value.get("comment") is not None:
-            parts.extend(("comment", shlex.quote(str(value["comment"]))))
+            parts.extend(("comment", _nft_string(str(value["comment"]))))
         return _normalize_element_text(" ".join(parts))
+    if isinstance(value, dict):
+        # ``nft -j`` reports a prefix element as {"prefix": {...}} and a named
+        # set as {"set": [...]}. Those objects have to come back as nft syntax,
+        # or the delete this record feeds would carry raw JSON to the lexer.
+        return _json_value(value)
     return json.dumps(value, sort_keys=True)
 
 
@@ -478,6 +494,12 @@ def _nft_transaction_shell(commands: Iterable[str], *, check: bool = False) -> s
 
 
 def _rule_comment(rule: dict[str, Any]) -> str | None:
+    # ``nft -j list ruleset`` hoists a rule's comment onto the rule object and
+    # leaves it out of ``expr``; the expr-level shape is what a transaction this
+    # module wrote reads back through the simulated seam. Both are honoured.
+    top = rule.get("comment")
+    if isinstance(top, str):
+        return top
     for expression in rule.get("expr", []):
         if isinstance(expression.get("comment"), str):
             return expression["comment"]
@@ -550,7 +572,7 @@ def _expression_text(expression: dict[str, Any]) -> str:
     if "not" in expression:
         return f"not {_expression_text(expression['not'])}"
     if "comment" in expression:
-        return f"comment {shlex.quote(expression['comment'])}"
+        return f"comment {_nft_string(expression['comment'])}"
     return json.dumps(expression, sort_keys=True)
 
 
@@ -617,11 +639,17 @@ def _rules_equal(
 def _rule_text(rule: dict[str, Any]) -> str:
     if "_requested" in rule:
         return rule["_requested"]
-    return " ".join(_expression_text(expression) for expression in rule.get("expr", []))
+    text = " ".join(
+        _expression_text(expression) for expression in rule.get("expr", [])
+    )
+    comment = rule.get("comment")
+    if isinstance(comment, str):
+        text = f"{text} {_quoted_comment(comment)}".strip()
+    return text
 
 
 def _quoted_comment(comment: str) -> str:
-    return f"comment {shlex.quote(comment)}"
+    return f"comment {_nft_string(comment)}"
 
 
 @dataclass(frozen=True)
@@ -687,7 +715,13 @@ class NftablesSetCommand(Command):
             )
         if self.action not in ("add", "delete"):
             raise ValueError(f"unsupported set action {self.action!r}")
-        return f"nft {action} set {scope} {shlex.quote(self.name)}{self.definition or ''}"
+        if self.definition:
+            # The definition carries semicolons, so it must travel through the
+            # self-wrapped transaction shell rather than a bare nft command.
+            return _nft_transaction_shell(
+                (f"{action} set {scope} {shlex.quote(self.name)}{self.definition}",)
+            )
+        return f"nft {action} set {scope} {shlex.quote(self.name)}"
 
 
 @dataclass(frozen=True)
@@ -970,11 +1004,13 @@ async def chain(
 
 
 def _set_definition(set_type: str, flags: tuple[str, ...], timeout: str | None) -> str:
-    parts = ["type", shlex.quote(set_type)]
+    # Every clause of an inline set block is its own nft statement, so each one
+    # has to be semicolon-terminated or nft stops parsing at the next keyword.
+    parts = [f"type {shlex.quote(set_type)};"]
     if flags:
-        parts.append("flags " + ", ".join(shlex.quote(flag) for flag in flags))
+        parts.append("flags " + ", ".join(shlex.quote(flag) for flag in flags) + ";")
     if timeout is not None:
-        parts.append(f"timeout {shlex.quote(timeout)}")
+        parts.append(f"timeout {shlex.quote(timeout)};")
     return " { " + " ".join(parts) + " }"
 
 
@@ -1155,7 +1191,7 @@ async def rule(
     rules = await ctx.facts.get(NftablesRules, family=family, table=table, chain=chain)
     if comment is not None:
         matched = [item for item in rules if _rule_comment(item) == comment]
-        full_rule = rule if f"comment {shlex.quote(comment)}" in rule else f"{rule} {_quoted_comment(comment)}"
+        full_rule = rule if _quoted_comment(comment) in rule else f"{rule} {_quoted_comment(comment)}"
     else:
         matched = [
             item

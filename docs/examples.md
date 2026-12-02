@@ -116,9 +116,9 @@ sub-directory. Pick a page from the navigation, or start from this table:
     (their shared helper first provisions Node.js and npm, then installs pnpm
     globally through `npm.packages`, so the `alpine` host is skipped), the
     [`mysql` examples](examples/modules/mysql.md) on `is_mysql_host` (Ubuntu and
-    RedHat: their provisioning helper installs the `mysql-server` RPM and brings
-    the `mysqld` unit up on `web1` and `web2`, while the demo `ubuntu` host
-    already runs MySQL 8.4 as a snap, so the `alpine` host is skipped), the
+    RedHat: their provisioning helper installs the distro `mysql-server`
+    package and brings the daemon up — `mysql` on Ubuntu, `mysqld` on RedHat —
+    then ensures the `shop` fixture schema, so the `alpine` host is skipped), the
     [`lxd` examples](examples/modules/lxd.md) on `is_supported` (Ubuntu and
     RedHat: their provisioning helper installs the same `lxd` snap on both —
     Enterprise Linux carries no `lxd` RPM, so the RedHat hosts get `snapd` from

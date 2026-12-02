@@ -37,29 +37,28 @@ facts themselves are documented on the
 **Host prerequisite.** These examples need a running MySQL server plus the
 `mysql`/`mysqldump` client, and each script provisions what its hosts are
 missing: before its own logic it awaits `provision_mysql` from the sibling
-`provision_mysql.py`, which idempotently installs the `mysql-server` RPM
-(the `mysql` and `mysqldump` clients come with it) and brings the `mysqld`
-unit up — running and enabled — on the inventory's RedHat entries, so a
-converged host plans no change. The demo Ubuntu host already runs
-MySQL 8.4.10 as a snap, so the helper contacts no other family there:
-installing the deb beside the live snap would collide on its socket and
-port. Either way the
-`sudo=True` requests connect as `root` through the unix socket's
-`auth_socket`, and the demo CentOS Stream 9 hosts' sudo runs in the
-`unconfined_t` domain, so the socket carries these examples live on the
-RedHat hosts too.
+`provision_mysql.py`, which idempotently installs the distro `mysql-server`
+package and brings the daemon up — running and enabled — on both supported
+families: the `mysql` unit on Ubuntu (deb) and `mysqld` on RedHat (RPM). The
+demo Ubuntu host's MySQL snap is gone, so Ubuntu is provisioned through
+`apt` like RedHat through `dnf`; a host whose snap were still live would
+have to remove it first, since its socket and port collide with the deb's
+daemon. Either way the `sudo=True` requests connect as `root` through the
+unix socket's `auth_socket`, and the demo CentOS Stream 9 hosts' sudo runs
+in the `unconfined_t` domain, so the socket carries these examples live on
+the RedHat hosts too.
 
 No MySQL account is needed for the login OS user: the read-only fact
 scripts gather as the login user first and re-read elevated with `sudo`
 when the server denies them (the `FileContents` fallback precedent).
 Hosts in the `"Alpine"` family have no part in this story, so every
 request carries `when=is_mysql_host` and the driver renders their slots
-as `[skipped: when guard is_mysql_host]`. The demo schema the later
-examples assume is created by the scripts themselves —
-`mysql_database.py` creates `shop`, `mysql_table.py` its `orders` table,
-`mysql_user.py` the `shop_app`@`localhost` account (run those first, in
-that order) — or replace `inventory.json` in your working directory with
-your own file of MySQL machines.
+as `[skipped: when guard is_mysql_host]`. After provisioning, the helper
+runs an idempotent fixture pass that ensures the demo schema the later
+examples assume: the `shop` database, its `orders` table, the
+`shop_app`@`localhost` account and the `shop_readonly` role. No script
+ordering is therefore required — or replace `inventory.json` in your
+working directory with your own file of MySQL machines.
 
 ## Managing a database
 

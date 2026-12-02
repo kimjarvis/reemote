@@ -6,7 +6,10 @@
 The deploy yields ``nftables.table`` for ``inet reemote_demo`` twice. The first
 request creates the table when absent; the second is a no-op in apply because
 its fresh fact cache sees the first command. No existing table or rule is
-flushed. Every mutation is elevated with ``sudo`` because it needs CAP_NET_ADMIN.
+flushed. Every mutation is elevated with the family's own escalator -- ``sudo``
+on Ubuntu and RedHat, ``doas`` on stock Alpine, which ships no ``sudo`` binary --
+and carries ``when=is_nftables_host``, the guard for the families whose demo
+kernel loads ``nf_tables``; the Alpine demo host renders as skipped.
 
 Run it with::
 
@@ -23,13 +26,26 @@ from reemote import Host, OperationRequest, nftables, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from nftables_example_common import run_example
+from nftables_example_common import is_nftables_host, privilege_kwargs, run_example
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Yield the same idempotent table request twice."""
-    yield op(nftables.table, name="Ensure demo table", table_name="reemote_demo", sudo=True)
-    yield op(nftables.table, name="Ensure demo table again", table_name="reemote_demo", sudo=True)
+    become = privilege_kwargs(host.family)
+    yield op(
+        nftables.table,
+        name="Ensure demo table",
+        table_name="reemote_demo",
+        **become,
+        when=is_nftables_host,
+    )
+    yield op(
+        nftables.table,
+        name="Ensure demo table again",
+        table_name="reemote_demo",
+        **become,
+        when=is_nftables_host,
+    )
 
 
 async def main() -> None:

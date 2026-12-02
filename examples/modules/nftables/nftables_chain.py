@@ -7,7 +7,9 @@ The deploy ensures ``inet reemote_demo`` exists, then creates an ``input`` base
 chain with the standard filter hook. A policy-only difference is applied with
 ``nft chain ... '{ policy ...; }'`` rather than deleting the chain, so unrelated
 rules survive. The chain request is yielded twice to demonstrate apply-phase
-idempotence. All mutations require ``sudo``.
+idempotence. All mutations are elevated with the family's own escalator --
+``sudo`` on Ubuntu and RedHat, ``doas`` on Alpine -- and guarded by
+``when=is_nftables_host``, so the Alpine demo host renders as skipped.
 
 Run it with::
 
@@ -24,12 +26,19 @@ from reemote import Host, OperationRequest, nftables, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from nftables_example_common import run_example
+from nftables_example_common import is_nftables_host, privilege_kwargs, run_example
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Ensure the demo table and its base chain."""
-    yield op(nftables.table, name="Ensure demo table", table_name="reemote_demo", sudo=True)
+    become = privilege_kwargs(host.family)
+    yield op(
+        nftables.table,
+        name="Ensure demo table",
+        table_name="reemote_demo",
+        **become,
+        when=is_nftables_host,
+    )
     for label in ("Ensure input chain", "Ensure input chain again"):
         yield op(
             nftables.chain,
@@ -40,7 +49,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
             hook="input",
             priority="filter",
             policy="accept",
-            sudo=True,
+            **become,
+            when=is_nftables_host,
         )
 
 

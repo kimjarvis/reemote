@@ -237,10 +237,15 @@ replica configuration or second host.
 
 Every script in that directory also provisions the server it talks to:
 before its own logic it awaits `provision_mysql` from the sibling
-`provision_mysql.py`, which installs the `mysql-server` RPM and brings the
-`mysqld` unit up on the inventory's RedHat hosts. The demo Ubuntu host
-already runs MySQL 8.4 as a snap, so the helper leaves that family alone,
-and hosts in the `"Alpine"` family are skipped by each request's
-`is_mysql_host` guard.
+`provision_mysql.py`, which installs the distro `mysql-server` package and
+brings the daemon up on both supported families — the `mysql` unit on
+Ubuntu (deb) and `mysqld` on RedHat (RPM). The Ubuntu demo host's MySQL
+snap is gone, so Ubuntu is provisioned through `apt` like RedHat through
+`dnf`; a host whose snap were still live would have to remove it first,
+since its socket and port collide with the deb's daemon. Hosts in the
+`"Alpine"` family are skipped by each request's `is_mysql_host` guard,
+and after installing the helper runs an idempotent fixture pass that
+ensures the `shop` database, its `orders` table, the `shop_app` user and
+the `shop_readonly` role the examples depend on.
 
 --->
