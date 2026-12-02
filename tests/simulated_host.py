@@ -73,6 +73,7 @@ a real asyncssh transport is missing:
   / ``os_kernel``
   / ``kernel_modules`` / ``os_kernel_version`` / ``login_records``
   / ``linux_distribution``
+  / ``logrotate_version``
   / ``linux_gui`` / ``listening_ports`` / ``locales`` / ``lsb_release``
   / ``lsblk_devices`` / ``memory`` / ``swap_enabled``
   / ``lxd_containers`` / ``lxd_image_aliases`` / ``lxd_images``
@@ -178,7 +179,10 @@ a real asyncssh transport is missing:
   ``LxdInstanceState``, ``LxdInstances``, ``LxdNetworks``,
   ``LxdOperations``, ``LxdProfiles``, ``LxdProjectConfig``,
   ``LxdProjects``, ``LxdServerInfo``, ``LxdServerResources``,
-  ``LxdStoragePools``, ``LxdStorageVolumes``, ``Memory``, ``Mounts``, ``MysqlBinaryLogs``, ``MysqlColumns``,
+  ``LxdStoragePools``, ``LxdStorageVolumes``, ``LogrotateVersion`` (reads
+  ``logrotate_version``), ``LogrotateConfig`` and ``LogrotateStatus`` (both
+  project the shared ``remote_files`` seam onto the standard logrotate paths),
+  ``Memory``, ``Mounts``, ``MysqlBinaryLogs``, ``MysqlColumns``,
   ``MysqlConnections``, ``MysqlDatabases``, ``MysqlEngines``, ``MysqlIndexes``,
   ``MysqlPlugins``, ``MysqlReplication``, ``MysqlStatus``, ``MysqlTables``,
   ``MysqlUserGrants``, ``MysqlUsers``, ``MysqlVariables``, ``NetworkDevices``,
@@ -518,6 +522,14 @@ from reemote.modules.iptables.iptables import (
     IptablesZeroCommand,
     _normalize_host,
     _parse_iptables_rule,
+)
+from reemote.modules.logrotate.logrotate import (
+    LogrotateInstallCommand,
+    LogrotateRemoveCommand,
+    LogrotateRotateCommand,
+    LogrotateServiceCommand,
+    LogrotateUploadCommand,
+    LogrotateValidateCommand,
 )
 from reemote.modules.lxd.lxd import (
     LxdContainer,
@@ -3036,6 +3048,9 @@ class SimulatedHost(Host):
     # Local certificate metadata (certificate path -> the record
     # ``StepCaCertInfo`` returns). The read copies the record.
     step_certs: dict[str, StepCaCertMetadata] = field(default_factory=dict)
+    # Installed logrotate version, backing ``LogrotateVersion``. The empty
+    # default projects to None, modelling a host without the binary.
+    logrotate_version: str = ""
 
 
     # Canned action answers (the exact shell string -> the ``Result``-shaped
@@ -3309,6 +3324,16 @@ class SimulatedHost(Host):
                 spool=spool, dest=dest, mode=mode, user=user, group=group
             ):
                 self.install_file(spool, dest, mode, user, group)
+            case LogrotateUploadCommand(content=content, dest=dest):
+                self.put_file(io.BytesIO(content.encode()), dest)
+            case LogrotateValidateCommand():
+                pass  # the simulation models no logrotate parser
+            case LogrotateInstallCommand(spool=spool, dest=dest):
+                self.install_file(spool, dest, 0o644, user="root", group="root")
+            case LogrotateRemoveCommand(config_file=path):
+                self.remove_file(path)
+            case LogrotateRotateCommand():
+                pass  # the simulation models no rotated logs or state timestamps
             case UnarchiveSpoolCommand(content=content, dest=dest):
                 self.put_file(io.BytesIO(content), dest)
             case UnarchiveCommand(src=src, dest=dest):
@@ -3501,6 +3526,14 @@ class SimulatedHost(Host):
                 self.enabled_services.discard(unit)
                 if now:
                     self.services[unit] = "inactive"
+            case LogrotateServiceCommand(action="start", unit=unit):
+                self.services[unit] = "active"
+            case LogrotateServiceCommand(action="stop", unit=unit):
+                self.services[unit] = "inactive"
+            case LogrotateServiceCommand(action="enable", unit=unit):
+                self.enabled_services.add(unit)
+            case LogrotateServiceCommand(action="disable", unit=unit):
+                self.enabled_services.discard(unit)
             case SystemctlCommand(action="mask", unit=unit):
                 self.mask_systemd_unit(unit)
             case SystemctlCommand(action="unmask", unit=unit):

@@ -6,7 +6,7 @@ Runnable showcase scripts living in `examples/` — *usage* demonstrations
 through the public API only, never part of the library. The tree is split in
 three: `examples/modules/<namespace>/` holds one script per fact or operation
 of a library module (currently `apk`, `apt`, `cargo`, `dnf`, `docker_compose`, `files`, `firewalld`,
-`flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `iptables`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
+`flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `iptables`, `logrotate`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
 `openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `quadlet`, `rustup`, `selinux`,
 `server`, `snap`, `step_ca`, `sysctl`, `systemd`, `tailscale`, `ufw`, `uv`, `wireguard`, `zabbix` and `zfs`), plus the cross-module `dnf_put_get`
 health-check scenario under `files/`,
@@ -38,6 +38,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | `examples/modules/gpg/` | [Module examples: gpg](examples/modules/gpg.md) |
 | `examples/modules/hardware/` | [Module examples: hardware](examples/modules/hardware.md) |
 | `examples/modules/iptables/` | [Module examples: iptables](examples/modules/iptables.md) |
+| `examples/modules/logrotate/` | [Module examples: logrotate](examples/modules/logrotate.md) |
 | `examples/modules/nftables/` | [Module examples: nftables](examples/modules/nftables.md) |
 | `examples/modules/lxd/` | [Module examples: lxd](examples/modules/lxd.md) |
 | `examples/modules/mysql/` | [Module examples: mysql](examples/modules/mysql.md) |
@@ -168,6 +169,9 @@ sub-directory. Pick a page from the navigation, or start from this table:
     Podman: target only hosts where it is installed and usable by the inventory
     user (quadlets need Podman 5.6.0 or newer). The operation examples apply for
     real after the dry plan, so review the plan before running them), the
+    `logrotate` examples also carry no family guard and do not provision
+    logrotate or create application log files; target only hosts where those
+    prerequisites already exist and review the plan before forcing rotation, the
     `docker_compose` examples also carry no family guard and do not provision
     Docker or Compose: target only hosts where Compose is installed and the
     project files already exist. The operation examples apply for real after the

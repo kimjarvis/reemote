@@ -1,0 +1,65 @@
+# Module examples: logrotate
+
+Scripts under `examples/modules/logrotate/` — one per fact or operation of the
+[`logrotate`](../../modules/logrotate.md) module. They read `inventory.json`,
+close fact-gather connections in `finally`, and print a dry-run plan before
+applying operations. They connect for real: review the
+[Examples overview](../../examples.md) before running them.
+
+The fact scripts are read-only. The rule script installs a real drop-in for
+`/var/log/myapp/*.log`; create the application's log directory and service
+first. The rotation script forces real rotation and updates logrotate state, so
+run it only where that is intended. The timer script is systemd-only. Mutating
+examples use sudo on ordinary hosts and passwordless doas on Alpine.
+
+## Installed version, rules and state
+
+`logrotate_version.py` gathers `LogrotateVersion`; `logrotate_config.py` gathers
+`LogrotateConfig`; and `logrotate_status.py` gathers `LogrotateStatus`. Missing
+binaries or state files produce empty or `None` values rather than failing the
+gather.
+
+::: logrotate_version
+    options:
+      members: []
+
+::: logrotate_config
+    options:
+      members: []
+
+::: logrotate_status
+    options:
+      members: []
+
+## Managing a rule
+
+`logrotate_rule.py` requests the same typed rule twice, demonstrating that the
+first apply spools, validates and installs it while the second is a no-op. The
+staged validation checks the exact bytes before the elevated install.
+
+::: logrotate_rule
+    options:
+      members: []
+
+## Validation and forced rotation
+
+`logrotate_validate.py` runs a debug dry run without changing logs or state.
+`logrotate_rotate.py` forces rotation with verbose output and is intentionally
+non-idempotent.
+
+::: logrotate_validate
+    options:
+      members: []
+
+::: logrotate_rotate
+    options:
+      members: []
+
+## Scheduler
+
+`logrotate_service.py` requests the same timer state twice to demonstrate
+apply-phase convergence of both the running and enabled flags.
+
+::: logrotate_service
+    options:
+      members: []
