@@ -43,6 +43,7 @@ plugins:
             - examples/modules/apt
             - examples/modules/cargo
             - examples/modules/crontab
+            - examples/modules/crowdsec
             - examples/modules/dnf
             - examples/modules/docker_compose
             - examples/modules/files
@@ -177,6 +178,7 @@ nav:
             - sysctl: modules/sysctl.md
             - zfs: modules/zfs.md
           - Security and Keys:
+            - crowdsec: modules/crowdsec.md
             - gpg: modules/gpg.md
           - Databases:
             - mysql: modules/mysql.md

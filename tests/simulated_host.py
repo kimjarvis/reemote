@@ -123,6 +123,9 @@ a real asyncssh transport is missing:
   / ``docker_compose_projects`` / ``docker_compose_services`` /
   / ``docker_compose_rendered_configs`` / ``docker_compose_version`` and their
   ``elevated_*`` counterparts
+  / ``crowdsec_version`` / ``crowdsec_decisions`` / ``crowdsec_collections`` /
+  ``crowdsec_bouncers`` / ``crowdsec_machines`` / ``crowdsec_hub_status`` and their
+  ``elevated_*`` counterparts
   / ``virtualenv_python_versions`` / ``podman_system_info`` / ``podman_containers``
   / ``elevated_podman_system_info`` / ``elevated_podman_containers``
   / ``podman_images`` / ``podman_volumes`` / ``podman_pods`` / ``podman_quadlets``
@@ -244,6 +247,10 @@ a real asyncssh transport is missing:
   ``ComposeProjects``, ``ComposeProjectServices``, ``ComposeRenderedConfig`` and
   ``ComposeVersion`` (each reads its ``docker_compose_*`` seam or
   ``elevated_docker_compose_*`` counterpart for flagged requests),
+  ``CrowdSecVersion``, ``CrowdSecDecisions``, ``CrowdSecCollections``,
+  ``CrowdSecBouncers``, ``CrowdSecMachines`` and ``CrowdSecHubStatus`` (each reads
+  its ``crowdsec_*`` seam or elevated counterpart for flagged requests),
+  ``CrowdSecAcquisConfigFile`` (reads the shared ``remote_files`` seam),
   ``Uptime``, ``User``, ``Users`` (the server-local ``_HomeDirectory`` and
   ``_HomeIsLink`` home probes read the shared ``directory_stats`` and
   ``link_stats`` seams), ``Which``, ``ZfsPools``, ``ZfsDatasets``,
@@ -343,6 +350,18 @@ from reemote.modules.crontab.crontab import (
     CronFileUploadCommand,
     CrontabInstallCommand,
     CrontabUploadCommand,
+)
+from reemote.modules.crowdsec.crowdsec import (
+    CrowdSecAcquisInstallCommand,
+    CrowdSecAcquisUploadCommand,
+    CrowdSecBouncerCommand,
+    CrowdSecCollectionCommand,
+    CrowdSecDecisionCommand,
+    CrowdSecHubCommand,
+    CrowdSecMachineAddCommand,
+    CrowdSecMachineCommand,
+    CrowdSecMachinePasswordCommand,
+    _KeyUploadCommand,
 )
 from reemote.modules.dnf.dnf import (
     DnfCleanCommand,
@@ -1858,6 +1877,22 @@ class SimulatedHost(Host):
     elevated_docker_compose_services: dict[tuple[str, tuple[str, ...], str | None], list[dict[str, Any]]] = field(default_factory=dict)
     elevated_docker_compose_rendered_configs: dict[tuple[str, tuple[str, ...], str | None], str] = field(default_factory=dict)
     elevated_docker_compose_version: str = ""
+    # CrowdSec's cscli inventory, backing the six command facts. Elevated
+    # requests use parallel stores because management commands may target a
+    # different Local API identity. ``acquis_config`` uses ``remote_files`` for
+    # its raw-content read-back rather than a dedicated parsed store.
+    crowdsec_version: str = ""
+    crowdsec_decisions: list[dict[str, Any]] = field(default_factory=list)
+    crowdsec_collections: dict[str, dict[str, Any]] = field(default_factory=dict)
+    crowdsec_bouncers: dict[str, dict[str, Any]] = field(default_factory=dict)
+    crowdsec_machines: dict[str, dict[str, Any]] = field(default_factory=dict)
+    crowdsec_hub_status: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
+    elevated_crowdsec_version: str = ""
+    elevated_crowdsec_decisions: list[dict[str, Any]] = field(default_factory=list)
+    elevated_crowdsec_collections: dict[str, dict[str, Any]] = field(default_factory=dict)
+    elevated_crowdsec_bouncers: dict[str, dict[str, Any]] = field(default_factory=dict)
+    elevated_crowdsec_machines: dict[str, dict[str, Any]] = field(default_factory=dict)
+    elevated_crowdsec_hub_status: dict[str, list[dict[str, Any]]] = field(default_factory=dict)
     # Podman's raw JSON documents -- stores for ``PodmanSystemInfo`` (object),
     # ``PodmanPs``/``PodmanImages``/``PodmanVolumes``/``PodmanPods``/
     # ``PodmanQuadlets``/``PodmanNetworks`` (arrays). Every fact deep-copies its
@@ -3952,6 +3987,26 @@ class SimulatedHost(Host):
                 pass  # one-off execution has no fact-visible state
             case ComposeUpCheckCommand():
                 self.check_wait(cmd)
+            case CrowdSecDecisionCommand():
+                self.manage_crowdsec_decision(cmd, elevated)
+            case CrowdSecBouncerCommand():
+                self.manage_crowdsec_bouncer(cmd, elevated)
+            case CrowdSecMachinePasswordCommand(password=password, dest=dest):
+                self.put_file(io.BytesIO(password.encode()), dest)
+            case _KeyUploadCommand(content=content, dest=dest):
+                self.put_file(io.BytesIO(content.encode()), dest)
+            case CrowdSecMachineAddCommand():
+                self.add_crowdsec_machine(cmd, elevated)
+            case CrowdSecMachineCommand(machine_name=machine_name):
+                self.remove_crowdsec_machine(machine_name, elevated)
+            case CrowdSecCollectionCommand():
+                self.manage_crowdsec_collection(cmd, elevated)
+            case CrowdSecHubCommand(action=action):
+                self.manage_crowdsec_hub(action, elevated)
+            case CrowdSecAcquisUploadCommand(content=content, dest=dest):
+                self.put_file(io.BytesIO(content.encode()), dest)
+            case CrowdSecAcquisInstallCommand(spool=spool, path=path, mode=mode):
+                self.install_file(spool, path, int(mode, 8))
             case PodmanContainerCommand():
                 self.manage_podman_container(cmd, elevated)
             case PodmanImageCommand():
@@ -4010,6 +4065,86 @@ class SimulatedHost(Host):
                 raise TypeError(f"unknown command descriptor: {cmd!r}")
 
     # State mutations, invoked only via execute_command.
+
+    def _crowdsec_store(self, name: str, elevated: bool = False) -> Any:
+        prefix = "elevated_" if elevated else ""
+        return getattr(self, f"{prefix}crowdsec_{name}")
+
+    def manage_crowdsec_decision(
+        self, cmd: CrowdSecDecisionCommand, elevated: bool = False
+    ) -> None:
+        """Record a simulated ``cscli decisions`` add or filtered delete."""
+        decisions = self._crowdsec_store("decisions", elevated)
+        decisions[:] = [
+            row
+            for row in decisions
+            if not (
+                str(row.get("value")) == cmd.value
+                and str(row.get("scope", "")).lower() == cmd.scope
+                and str(row.get("type", "ban")).lower()
+                == cmd.decision_type.lower()
+            )
+        ]
+        if cmd.action == "add":
+            decisions.append(
+                {
+                    "id": len(decisions) + 1,
+                    "value": cmd.value,
+                    "scope": cmd.scope,
+                    "type": cmd.decision_type,
+                    "duration": cmd.duration,
+                    "origin": "cscli",
+                    "scenario": cmd.reason,
+                }
+            )
+
+    def manage_crowdsec_bouncer(
+        self, cmd: CrowdSecBouncerCommand, elevated: bool = False
+    ) -> None:
+        """Record a simulated bouncer registration without storing its API key."""
+        bouncers = self._crowdsec_store("bouncers", elevated)
+        if cmd.action == "delete":
+            bouncers.pop(cmd.bouncer_name, None)
+            return
+        if cmd.api_key_path is not None:
+            self.remote_files.pop(cmd.api_key_path, None)
+        bouncers[cmd.bouncer_name] = {"name": cmd.bouncer_name, "revoked": False}
+
+    def add_crowdsec_machine(
+        self, cmd: CrowdSecMachineAddCommand, elevated: bool = False
+    ) -> None:
+        """Record machine enrollment and consume the private password spool."""
+        self.remote_files.pop(cmd.password_path, None)
+        self._crowdsec_store("machines", elevated)[cmd.machine_name] = {
+            "machineId": cmd.machine_name,
+            "registered": True,
+        }
+
+    def remove_crowdsec_machine(
+        self, machine_name: str, elevated: bool = False
+    ) -> None:
+        self._crowdsec_store("machines", elevated).pop(machine_name, None)
+
+    def manage_crowdsec_collection(
+        self, cmd: CrowdSecCollectionCommand, elevated: bool = False
+    ) -> None:
+        collections = self._crowdsec_store("collections", elevated)
+        if cmd.action == "remove":
+            collections.pop(cmd.collection_name, None)
+        else:
+            collections[cmd.collection_name] = {
+                "name": cmd.collection_name,
+                "status": "enabled",
+                "version": "",
+            }
+
+    def manage_crowdsec_hub(self, action: str, elevated: bool = False) -> None:
+        if action != "upgrade":
+            return
+        for rows in self._crowdsec_store("hub_status", elevated).values():
+            for row in rows:
+                if str(row.get("status", "")).lower() == "outdated":
+                    row["status"] = "current"
 
     def manage_docker_compose(self, cmd: ComposeCommand, elevated: bool = False) -> None:
         """Record lifecycle changes without inventing service inventory.
