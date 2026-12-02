@@ -35,29 +35,32 @@ exact build) -- so both names are asked for, and ``nodejs`` alone would leave th
 offered there as a module; no stream is enabled, because the examples need only
 *an* npm and the plain RPM is the shortest path to one.
 
-On Ubuntu the demo host's Node.js build is the NodeSource ``nodejs`` deb the
-``nodejs`` role installs, and that deb both owns ``/usr/bin/npm`` and declares
-``Provides: npm``/``Conflicts: npm`` -- so the one name puts the client on the
-PATH, and adding Ubuntu's own ``npm`` deb to the transaction is precisely what
-fails: apt answers ``E: Unable to correct problems, you have held broken
-packages`` (exit 100), because that deb pulls the ``node-*`` chain the NodeSource
-build carries inside itself. A deploy built on Ubuntu's own ``nodejs`` deb,
-which ships the client as a separate ``npm`` package, extends the tuple the same
-way the RedHat one does.
+On Ubuntu the runtime and the client are the question of which build the host
+resolves. Ubuntu's own ``nodejs`` deb (noble/universe: ``18.19.1+dfsg``) ships
+the ``node`` binary only -- the client is its own ``npm`` deb, which pulls the
+``node-*`` chain behind it -- while the NodeSource ``nodejs`` deb the ``nodejs``
+role installs owns ``/usr/bin/npm`` and declares ``Provides: npm``/
+``Conflicts: npm``, so asking for Ubuntu's ``npm`` alongside that build is what
+fails with ``E: Unable to correct problems, you have held broken packages``
+(exit 100). Because a helper cannot know which build a host carries without
+looking, the Ubuntu deploy installs the runtime and then *probes*: ``npm`` is
+asked for, one elevated step at a time, only on the hosts where the probe found
+no client. A NodeSource host therefore stops after the first request, and a host
+handed Ubuntu's build -- the current demo host, whose NodeSource definition has
+been removed -- gets the separate client deb that completes it.
 
 Neither deploy configures a repository of its own: the examples only need *an*
-npm, any version, and each host's existing sources resolve one -- on the Ubuntu
-demo host that means the NodeSource definition the ``nodejs`` role installs,
-which is what the ``nodejs`` name resolves to there. A deploy that
-must pin a release would add an ``apt.repo``/``dnf.repo`` request for that
+npm, any version, and each host's existing sources resolve one. A deploy that
+must pin a release would add an ``apt.repo``/``dnf.repo`` request for the
 NodeSource definition before this step, exactly as that role's migration does,
 and the npm operations in the sibling examples are unchanged by whichever build
 is installed.
 
-Both families are selected *before* a deploy runs, so neither deploy carries a
+Both families are selected *before* a deploy runs, so no deploy carries a
 ``when`` guard: ``provision_npm`` groups the inventory by ``family`` and drives
 only the matching deploy, so a host is contacted exactly once and by the manager
-that exists on it. Elevation is the same on both -- ``apt``/``dnf`` write a
+that exists on it (the client follow-up is a third pass over the subset that
+lacks ``npm``). Elevation is the same on both -- ``apt``/``dnf`` write a
 root-owned package database that ``sudo`` reaches, and unlike the Alpine host
 both demo families ship it.
 
@@ -92,40 +95,74 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    Shell,
     apt,
     dnf,
+    gather_action,
     op,
     run,
     validate_inventory,
 )
 
-# The Ubuntu package that puts ``node`` *and* ``npm`` on the PATH: the NodeSource
-# ``nodejs`` deb installed on the demo host owns ``/usr/bin/npm`` and provides
-# the ``npm`` name, while Ubuntu's separate ``npm`` deb conflicts with it (see the
-# module docstring). A module-level tuple, so the request kwargs stay hashable and
-# identical in the prepare and apply phases.
+# The Ubuntu package that puts ``node`` on the PATH. Whether that is enough for
+# ``npm`` depends on which build the host resolves, so the client is not asked
+# for here: the probe below decides. A module-level tuple, so the request kwargs
+# stay hashable and identical in the prepare and apply phases.
 UBUNTU_NPM_PACKAGES = ("nodejs",)
 
+# Ubuntu's own client deb, for the hosts whose runtime build does not carry it.
+# Heavy by design (it pulls the distro's ``node-*`` chain), but it is the only
+# client available from Ubuntu's sources, and it is never sent to a host that
+# already has an ``npm``.
+UBUNTU_NPM_CLIENT_PACKAGES = ("npm",)
+
 # The two Enterprise Linux RPMs for the same step, both from AppStream: there the
-# client really is a separate package, so ``npm`` rides beside ``nodejs``.
+# client really is a separate package that co-installates with the runtime, so
+# both names are asked for at once and no probe is needed.
 REDHAT_NPM_PACKAGES = ("nodejs", "npm")
+
+# Ask the host whether it already has an ``npm``. Run unprivileged through
+# ``gather_action`` as an action (not a fact), and ``|| true`` so the probe
+# reports "absent" as exit 0 with empty stdout rather than raising: a missing
+# client is the condition being tested for, not a failure.
+NPM_PROBE_COMMAND = "sh -c 'command -v npm || true'"
 
 
 def install_nodejs_and_npm_apt(host: Host) -> Generator[OperationRequest]:
-    """Install the Node.js runtime and the npm client with ``apt.packages``.
+    """Install the Node.js runtime with ``apt.packages``.
 
     A branch-free deploy yielding one request, so the sequence is identical in
     the prepare and apply phases. ``apt.packages`` is idempotent on the
     ``AptPackages`` fact: a host that already has the deb plans no change.
     Installing writes system state, so the request is flagged ``sudo=True`` and
     the driver elevates the rendered ``apt-get -y ... install nodejs``. The
-    request names only the runtime because the installed build ships the client
-    inside it; Ubuntu's separate ``npm`` deb would break the transaction.
+    request names only the runtime because whether it also carries the client
+    depends on the build the host resolves -- Ubuntu's own deb does not, the
+    NodeSource one does -- and :func:`provision_npm` settles that with a probe
+    rather than a guess.
     """
     yield op(
         apt.packages,
-        name="Install nodejs and npm",
+        name="Install nodejs",
         packages=UBUNTU_NPM_PACKAGES,
+        sudo=True,
+    )
+
+
+def install_npm_client_apt(host: Host) -> Generator[OperationRequest]:
+    """Add Ubuntu's separate ``npm`` deb to a host whose runtime lacks the client.
+
+    The follow-up pass of the Ubuntu half, sent only to the entries the probe
+    found without an ``npm``. ``apt.packages`` is idempotent again, so a host
+    where the client arrived between the probe and this request plans no change;
+    a NodeSource host is never in this deploy at all, which is what keeps the
+    ``Conflicts: npm`` transaction from being attempted (see the module
+    docstring).
+    """
+    yield op(
+        apt.packages,
+        name="Install npm",
+        packages=UBUNTU_NPM_CLIENT_PACKAGES,
         sudo=True,
     )
 
@@ -150,12 +187,39 @@ def install_nodejs_and_npm_dnf(host: Host) -> Generator[OperationRequest]:
 
 
 # Each inventory family's provisioning deploy -- its package manager and its
-# ``npm``-providing packages, frozen into one request each. ``"Alpine"`` has no
-# entry: the npm examples skip that family, so nothing is installed on it.
+# ``nodejs`` packages, frozen into one request. ``"Alpine"`` has no entry: the npm
+# examples skip that family, so nothing is installed on it.
 PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
     "Ubuntu": install_nodejs_and_npm_apt,
     "RedHat": install_nodejs_and_npm_dnf,
 }
+
+# Families whose runtime install can leave the client missing, mapped to the
+# deploy that completes them. Only the families listed here are probed: on
+# Enterprise Linux the client is asked for beside the runtime in one
+# transaction, so nothing is left to check there.
+CLIENT_FOLLOWUPS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+    "Ubuntu": install_npm_client_apt,
+}
+
+
+async def _entries_missing_npm(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return the entries whose host has no ``npm`` on its PATH.
+
+    ``gather_action`` re-connects (each deploy closed its hosts) and closes them
+    again when it finishes, so fresh ``Host`` objects are built here. The probe
+    answers between two deploys rather than inside one, which is why it may steer
+    the second deploy at all: a request generator that branched on host state
+    would raise ``DeterminismError``. Non-zero exits are not expected (the command
+    ends in ``|| true``), and any stdout text counts as "the client is there".
+    """
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    results = await gather_action(hosts, Shell, command=NPM_PROBE_COMMAND)
+    return [
+        entry
+        for entry in entries
+        if not (results.get(entry["host"]) or {}).get("stdout", "").strip()
+    ]
 
 
 async def provision_npm(inventory: list[dict[str, Any]]) -> None:
@@ -165,9 +229,13 @@ async def provision_npm(inventory: list[dict[str, Any]]) -> None:
     ``run`` per family, driven by that family's deploy from :data:`PROVISIONERS`:
     the inventory is grouped by ``family`` first, so no host is contacted by a
     package manager it does not have, and an entry of an unknown family -- the
-    Alpine host -- is left alone entirely. Returns nothing and prints nothing --
-    it is a pure helper; the caller (an example's ``main`` or this module's) owns
-    the output.
+    Alpine host -- is left alone entirely. For each family listed in
+    :data:`CLIENT_FOLLOWUPS` the installed hosts are then probed for ``npm`` and
+    only the ones without it get the follow-up deploy, which is what lets the same
+    helper serve a NodeSource build (probe hits, nothing sent) and Ubuntu's own
+    build (probe misses, client deb installed). Returns nothing and prints
+    nothing -- it is a pure helper; the caller (an example's ``main`` or this
+    module's) owns the output.
 
     Each ``run`` drives its deploy to completion over the real SSH transport and
     closes the hosts it opened. An unreachable host or a rejected sudo
@@ -177,8 +245,15 @@ async def provision_npm(inventory: list[dict[str, Any]]) -> None:
     """
     for family, deploy in PROVISIONERS.items():
         entries = [entry for entry in inventory if entry.get("family") == family]
-        if entries:
-            await run(entries, deploy)
+        if not entries:
+            continue
+        await run(entries, deploy)
+        followup = CLIENT_FOLLOWUPS.get(family)
+        if followup is None:
+            continue
+        missing = await _entries_missing_npm(entries)
+        if missing:
+            await run(missing, followup)
 
 
 async def main() -> None:
