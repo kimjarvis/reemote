@@ -69,6 +69,7 @@ plugins:
             - examples/modules/selinux
             - examples/modules/server
             - examples/modules/snap
+            - examples/modules/step_ca
             - examples/modules/sysctl
             - examples/modules/tailscale
             - examples/modules/systemd
@@ -178,6 +179,7 @@ nav:
             - zfs: modules/zfs.md
           - Security and Keys:
             - gpg: modules/gpg.md
+            - step_ca: modules/step_ca.md
           - Databases:
             - mysql: modules/mysql.md
             - postgresql: modules/postgresql.md
@@ -312,6 +314,7 @@ nav:
 #          - selinux: examples/modules/selinux.md
 #          - server: examples/modules/server.md
 #          - snap: examples/modules/snap.md
+#          - step_ca: examples/modules/step_ca.md
 #          - sysctl: examples/modules/sysctl.md
 #          - systemd: examples/modules/systemd.md
 #          - ufw: examples/modules/ufw.md

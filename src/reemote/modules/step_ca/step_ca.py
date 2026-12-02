@@ -1,0 +1,1182 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Smallstep ``step-ca`` facts and idempotent operations.
+
+The five public facts inspect installed versions, initialization, configuration
+and certificate metadata. Operations reconcile accounts, pinned binaries,
+directories, initialization, the systemd unit and provisioners. CA passwords
+are always read from files; OIDC client secrets are deliberately not accepted
+as operation arguments because they would appear in process listings and logs.
+"""
+
+import json
+import re
+import shlex
+from collections.abc import AsyncGenerator, Iterable
+from dataclasses import dataclass
+from pathlib import PurePosixPath
+from typing import Any, TypedDict
+
+from ...commands import Command
+from ...core import OpContext
+from ...hosts import CommandError, Host, PrivilegeUnavailableError
+
+_ABSENT = "__REEMOTE_STEP_CA_ABSENT_7f29b1__"
+_DENIAL_MARKERS = (
+    "permission denied",
+    "a password is required",
+    "operation not permitted",
+)
+_VERSION = re.compile(r"(?:Smallstep CA/|Smallstep CLI/|step version\s+)([^\s]+)")
+
+
+class StepCaVersion:
+    """The installed ``step-ca`` version, or ``None`` when it is absent.
+
+    **Commands:**
+
+    ```bash
+    if command -v step-ca >/dev/null 2>&1; then step-ca --version; fi
+    ```
+
+    **Returns:**
+
+    ```python
+    str | None
+    ```
+
+    **Raises:**
+
+    ```python
+    HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/step_ca/step_ca_version.py``.
+    """
+
+    COMMAND = "if command -v step-ca >/dev/null 2>&1; then step-ca --version; fi"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> str | None:
+        for line in output:
+            match = _VERSION.search(line)
+            if match:
+                return match.group(1)
+        return None
+
+    @classmethod
+    async def process(cls, host: Host) -> str | None:
+        if hasattr(host, "step_versions"):
+            return host.step_versions.get("step-ca")
+        return cls.parse((await host.run_shell(cls.COMMAND)).splitlines())
+
+
+class StepCliVersion:
+    """The installed ``step`` CLI version, or ``None`` when it is absent.
+
+    **Commands:**
+
+    ```bash
+    if command -v step >/dev/null 2>&1; then step version; fi
+    ```
+
+    **Returns:**
+
+    ```python
+    str | None
+    ```
+
+    **Raises:**
+
+    ```python
+    HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/step_ca/step_cli_version.py``.
+    """
+
+    COMMAND = "if command -v step >/dev/null 2>&1; then step version; fi"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> str | None:
+        for line in output:
+            match = _VERSION.search(line)
+            if match:
+                return match.group(1)
+        return None
+
+    @classmethod
+    async def process(cls, host: Host) -> str | None:
+        if hasattr(host, "step_versions"):
+            return host.step_versions.get("step")
+        return cls.parse((await host.run_shell(cls.COMMAND)).splitlines())
+
+
+def _protected_command(config_path: str) -> str:
+    path = shlex.quote(config_path)
+    return (
+        f"if output=$(LC_ALL=C cat -- {path} 2>&1); then printf '%s' \"$output\"; "
+        f"else case \"$output\" in *'No such file or directory'*) "
+        f"printf '%s\\n' {_ABSENT};; "
+        "*) printf '%s\\n' \"$output\" >&2; exit 1;; esac; fi"
+    )
+
+
+async def _protected_result(host: Host, command: str) -> str:
+    result = await host.run_shell_result(command)
+    if result.exit_status == 0:
+        return result.stdout or ""
+    combined = f"{result.stdout or ''}\n{result.stderr or ''}".lower()
+    if any(marker in combined for marker in _DENIAL_MARKERS):
+        try:
+            return await host.run_shell_privileged_auto(command)
+        except PrivilegeUnavailableError as exc:
+            raise CommandError(host.name, command, 1, result.stderr) from exc
+    raise CommandError(host.name, command, result.exit_status, result.stderr)
+
+
+async def _protected_text(host: Host, config_path: str) -> str:
+    command = _protected_command(config_path)
+    if hasattr(host, "remote_files"):
+        content = host.remote_files.get(config_path)
+        return _ABSENT if content is None else content.decode()
+    return await _protected_result(host, command)
+
+
+def _protected_exists_command(path: str) -> str:
+    return (
+        f"if output=$(LC_ALL=C stat -- {shlex.quote(path)} 2>&1); then printf yes; "
+        f"else case \"$output\" in *'No such file or directory'*) printf no;; "
+        "*) printf '%s\\n' \"$output\" >&2; exit 1;; esac; fi"
+    )
+
+
+class StepCaInitialized:
+    """Whether the CA configuration exists; initialization is never repeated.
+
+    **Commands:**
+
+    ```bash
+    if output=$(LC_ALL=C stat -- <config_path> 2>&1); then printf yes; else printf no; fi
+    ```
+
+    **Returns:**
+
+    ```python
+    bool
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandError, HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/step_ca/step_ca_initialized.py``.
+    """
+
+    @classmethod
+    def command(cls, config_path: str = "/etc/step-ca/config/ca.json") -> str:
+        return _protected_exists_command(config_path)
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> bool:
+        return "".join(output).strip() == "yes"
+
+    @classmethod
+    async def process(
+        cls, host: Host, config_path: str = "/etc/step-ca/config/ca.json"
+    ) -> bool:
+        if hasattr(host, "remote_files"):
+            return config_path in host.remote_files
+        return cls.parse([await _protected_result(host, cls.command(config_path))])
+
+
+class StepCaConfig:
+    """Parsed ``ca.json``, or ``None`` when the CA is not initialized.
+
+    **Commands:**
+
+    ```bash
+    if output=$(LC_ALL=C cat -- <config_path> 2>&1); then printf '%s' "$output"; else printf '<absent-marker>'; fi
+    ```
+
+    **Returns:**
+
+    ```python
+    dict[str, Any] | None
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandError, HostConnectionError, JSONDecodeError, TypeError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/step_ca/step_ca_config.py``.
+    """
+
+    @classmethod
+    def command(cls, config_path: str = "/etc/step-ca/config/ca.json") -> str:
+        return _protected_command(config_path)
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> dict[str, Any] | None:
+        text = "\n".join(output).strip()
+        if not text or text == _ABSENT:
+            return None
+        value = json.loads(text)
+        if not isinstance(value, dict):
+            raise TypeError("step-ca configuration must be a JSON object")
+        return value
+
+    @classmethod
+    async def process(
+        cls, host: Host, config_path: str = "/etc/step-ca/config/ca.json"
+    ) -> dict[str, Any] | None:
+        return cls.parse([await _protected_text(host, config_path)])
+
+
+class StepCaCertMetadata(TypedDict):
+    """Certificate identity and expiry metadata.
+
+    Attributes:
+        subject: Distinguished subject name, or a JSON-encoded structured subject.
+        issuer: Distinguished issuer name, or a JSON-encoded structured issuer.
+        not_after: Certificate expiry timestamp from ``validity.end``; empty when absent.
+    """
+
+    subject: str
+    issuer: str
+    not_after: str
+
+
+def _certificate_name(distinguished_name: Any, structured: Any) -> str:
+    if isinstance(distinguished_name, str) and distinguished_name:
+        return distinguished_name
+    if isinstance(structured, str):
+        return structured
+    if isinstance(structured, dict):
+        return json.dumps(structured, sort_keys=True)
+    return ""
+
+
+class StepCaCertInfo:
+    """Inspect a local CA certificate through ``step certificate inspect``.
+
+    **Commands:**
+
+    ```bash
+    if command -v step >/dev/null 2>&1 && test -f <cert_path>; then step certificate inspect --format json -- <cert_path>; fi
+    ```
+
+    **Returns:**
+
+    ```python
+    StepCaCertMetadata | None
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandError, HostConnectionError, JSONDecodeError, TypeError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/step_ca/step_ca_cert_info.py``.
+    """
+
+    @classmethod
+    def command(cls, cert_path: str = "/etc/step-ca/certs/root_ca.crt") -> str:
+        path = shlex.quote(cert_path)
+        return (
+            "if command -v step >/dev/null 2>&1 && "
+            f"test -f {path}; then step certificate inspect --format json -- {path}; fi"
+        )
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> StepCaCertMetadata | None:
+        text = "\n".join(output).strip()
+        if not text:
+            return None
+        value = json.loads(text)
+        if not isinstance(value, dict):
+            raise TypeError("step certificate inspect must return a JSON object")
+        validity = value.get("validity", {})
+        not_after = validity.get("end", "") if isinstance(validity, dict) else ""
+        return StepCaCertMetadata(
+            subject=_certificate_name(value.get("subject_dn"), value.get("subject")),
+            issuer=_certificate_name(value.get("issuer_dn"), value.get("issuer")),
+            not_after=str(
+                not_after or value.get("notAfter") or value.get("not_after") or ""
+            ),
+        )
+
+    @classmethod
+    async def process(
+        cls, host: Host, cert_path: str = "/etc/step-ca/certs/root_ca.crt"
+    ) -> StepCaCertMetadata | None:
+        if hasattr(host, "step_certs"):
+            value = host.step_certs.get(cert_path)
+            return None if value is None else dict(value)
+        return cls.parse([await host.run_shell(cls.command(cert_path))])
+
+
+class _StepGroup:
+    @classmethod
+    async def process(cls, host: Host, group: str) -> bool:
+        if hasattr(host, "os_groups"):
+            return group in host.os_groups
+        command = f"getent group {shlex.quote(group)}"
+        return bool((await host.run_shell(command)).strip())
+
+
+class _StepUser:
+    @classmethod
+    async def process(cls, host: Host, user: str) -> str | None:
+        if hasattr(host, "os_users"):
+            entry = host.os_users.get(user)
+            return None if entry is None else str(entry.get("shell", ""))
+        command = f"getent passwd {shlex.quote(user)}"
+        line = (await host.run_shell(command)).strip()
+        return line.split(":")[-1] if line else None
+
+
+class _StepDirectory:
+    @classmethod
+    async def process(cls, host: Host, path: str) -> tuple[str, str, str] | None:
+        if hasattr(host, "directory_stats"):
+            stats = host.directory_stats.get(path)
+            if not stats:
+                return None
+            return str(stats["user"]), str(stats["group"]), str(stats["mode"])
+        output = await _protected_result(host, _protected_stats_command(path))
+        if output == _ABSENT:
+            return None
+        parts = output.split()
+        return (parts[0], parts[1], parts[2]) if len(parts) == 3 else None
+
+
+class _StepFileStats:
+    @classmethod
+    async def process(cls, host: Host, path: str) -> tuple[str, str, str] | None:
+        if hasattr(host, "file_stats"):
+            stats = host.file_stats.get(path)
+            if not stats:
+                return None
+            return str(stats["user"]), str(stats["group"]), str(stats["mode"])
+        return await _protected_stats(host, path)
+
+
+def _protected_stats_command(path: str) -> str:
+    return (
+        f"if output=$(LC_ALL=C stat -c '%U %G %a' -- {shlex.quote(path)} 2>&1); "
+        f'then printf \'%s\' "$output"; else case "$output" in '
+        f"*'No such file or directory'*) printf '%s' {_ABSENT};; "
+        "*) printf '%s\\n' \"$output\" >&2; exit 1;; esac; fi"
+    )
+
+
+async def _protected_stats(host: Host, path: str) -> tuple[str, str, str] | None:
+    output = await _protected_result(host, _protected_stats_command(path))
+    if output == _ABSENT:
+        return None
+    parts = output.split()
+    return (parts[0], parts[1], parts[2]) if len(parts) == 3 else None
+
+
+class _StepUnit:
+    @classmethod
+    async def process(cls, host: Host, path: str) -> str | None:
+        if hasattr(host, "remote_files"):
+            content = host.remote_files.get(path)
+            return None if content is None else content.decode()
+        output = await host.run_shell(
+            f"if test -f {shlex.quote(path)}; then cat {shlex.quote(path)}; fi"
+        )
+        return output if output else None
+
+
+class _StepService:
+    @classmethod
+    async def process(cls, host: Host, service: str) -> tuple[bool, bool]:
+        if hasattr(host, "services"):
+            return (
+                host.services.get(service) == "active",
+                service in host.enabled_services,
+            )
+        command = (
+            f"systemctl is-active --quiet {shlex.quote(service)} && printf a; "
+            f"systemctl is-enabled --quiet {shlex.quote(service)} && printf e"
+        )
+        state = await host.run_shell(command)
+        return "a" in state, "e" in state
+
+
+@dataclass(frozen=True)
+class StepGroupAddCommand(Command):
+    user: str = "step"
+
+    def shell(self) -> str:
+        return f"groupadd --system {shlex.quote(self.user)}"
+
+
+@dataclass(frozen=True)
+class StepUserAddCommand(Command):
+    user: str = "step"
+    group: str = "step"
+    login_shell: str = "/usr/sbin/nologin"
+
+    def shell(self) -> str:
+        return (
+            f"useradd --system --gid {shlex.quote(self.group)} "
+            f"--shell {shlex.quote(self.login_shell)} --no-create-home {shlex.quote(self.user)}"
+        )
+
+
+@dataclass(frozen=True)
+class StepUserModifyCommand(Command):
+    user: str = "step"
+    login_shell: str = "/usr/sbin/nologin"
+
+    def shell(self) -> str:
+        return (
+            f"usermod --shell {shlex.quote(self.login_shell)} {shlex.quote(self.user)}"
+        )
+
+
+@dataclass(frozen=True)
+class StepDirectoryCommand(Command):
+    path: str
+    user: str
+    group: str
+    mode: str
+
+    def shell(self) -> str:
+        body = (
+            f"mkdir -p {shlex.quote(self.path)} && "
+            f"chown {shlex.quote(self.user)}:{shlex.quote(self.group)} {shlex.quote(self.path)} && "
+            f"chmod {shlex.quote(self.mode)} {shlex.quote(self.path)}"
+        )
+        return f"sh -c {shlex.quote(body)}"
+
+
+@dataclass(frozen=True)
+class StepPasswordModeCommand(Command):
+    password_file: str
+    user: str = "step"
+    group: str = "step"
+
+    def shell(self) -> str:
+        path = shlex.quote(self.password_file)
+        body = (
+            f"if test -f {path}; then "
+            f"chown {shlex.quote(self.user)}:{shlex.quote(self.group)} {path} && "
+            f"chmod 0400 {path}; fi"
+        )
+        return f"sh -c {shlex.quote(body)}"
+
+
+@dataclass(frozen=True)
+class StepInstallBinariesCommand(Command):
+    version: str
+    cli_source_url: str
+    cli_sha256: str
+    ca_source_url: str
+    ca_sha256: str
+    bin_dir: str = "/usr/local/bin"
+
+    def shell(self) -> str:
+        body = (
+            "set -eu; tmp=$(mktemp -d); "
+            "trap 'rm -rf \"$tmp\"' EXIT HUP INT TERM; "
+            'mkdir -p "$tmp/cli" "$tmp/ca"; '
+            f'curl -fsSL {shlex.quote(self.cli_source_url)} -o "$tmp/cli.tar.gz"; '
+            f"printf '%s  %s\\n' {shlex.quote(self.cli_sha256)} \"$tmp/cli.tar.gz\" | sha256sum -c -; "
+            'tar -xzf "$tmp/cli.tar.gz" -C "$tmp/cli"; '
+            f'curl -fsSL {shlex.quote(self.ca_source_url)} -o "$tmp/ca.tar.gz"; '
+            f"printf '%s  %s\\n' {shlex.quote(self.ca_sha256)} \"$tmp/ca.tar.gz\" | sha256sum -c -; "
+            'tar -xzf "$tmp/ca.tar.gz" -C "$tmp/ca"; '
+            f'install -m 0755 "$tmp/cli/step" {shlex.quote(self.bin_dir.rstrip("/") + "/step")}; '
+            f'install -m 0755 "$tmp/ca/step-ca" {shlex.quote(self.bin_dir.rstrip("/") + "/step-ca")}'
+        )
+        return f"sh -c {shlex.quote(body)}"
+
+
+@dataclass(frozen=True)
+class StepCaInitCommand(Command):
+    ca_name: str
+    dns_names: tuple[str, ...]
+    address: str
+    provisioner_name: str
+    password_file: str
+    config_path: str
+    deployment_type: str = "standalone"
+    user: str = "step"
+    group: str = "step"
+
+    @property
+    def step_path(self) -> str:
+        return str(PurePosixPath(self.config_path).parent.parent)
+
+    def shell(self) -> str:
+        args = ["step", "ca", "init", f"--name={self.ca_name}"]
+        args.extend(f"--dns={dns}" for dns in self.dns_names)
+        args.extend(
+            [
+                f"--address={self.address}",
+                f"--provisioner={self.provisioner_name}",
+                f"--password-file={self.password_file}",
+                f"--deployment-type={self.deployment_type}",
+            ]
+        )
+        # Recheck in the privileged shell to close the prepare/apply race. The
+        # CLI derives every PKI path from STEPPATH; it has no --ca-config flag.
+        body = (
+            "set -eu; "
+            f"if test -e {shlex.quote(self.config_path)}; then exit 0; fi; "
+            f"export STEPPATH={shlex.quote(self.step_path)}; "
+            + " ".join(shlex.quote(arg) for arg in args)
+            + " </dev/null; "
+            f"chown -R {shlex.quote(self.user)}:{shlex.quote(self.group)} "
+            f"{shlex.quote(self.step_path)}"
+        )
+        return f"sh -c {shlex.quote(body)}"
+
+
+@dataclass(frozen=True)
+class StepUnitInstallCommand(Command):
+    path: str
+    content: str
+
+    def shell(self) -> str:
+        body = (
+            "set -eu; tmp=$(mktemp); trap 'rm -f \"$tmp\"' EXIT HUP INT TERM; "
+            f"printf '%s' {shlex.quote(self.content)} > \"$tmp\"; "
+            f'install -o root -g root -m 0644 "$tmp" {shlex.quote(self.path)}'
+        )
+        return f"sh -c {shlex.quote(body)}"
+
+
+@dataclass(frozen=True)
+class StepServiceCommand(Command):
+    service: str
+    running: bool
+    enabled: bool
+    daemon_reload: bool = False
+    restarted: bool = False
+
+    def shell(self) -> str:
+        steps = ["systemctl daemon-reload"] if self.daemon_reload else []
+        if self.restarted and self.running:
+            steps.append(f"systemctl restart {shlex.quote(self.service)}")
+        else:
+            steps.append(
+                f"systemctl {'start' if self.running else 'stop'} {shlex.quote(self.service)}"
+            )
+        steps.append(
+            f"systemctl {'enable' if self.enabled else 'disable'} {shlex.quote(self.service)}"
+        )
+        return f"sh -c {shlex.quote(' && '.join(steps))}"
+
+
+@dataclass(frozen=True)
+class StepProvisionerAddCommand(Command):
+    provisioner_name: str
+    provisioner_type: str
+    ca_config: str
+    ca_url: str = "https://localhost:9000"
+    create: bool = False
+    force_cn: bool = False
+    require_eab: bool = False
+    challenge: str = ""
+    client_id: str = ""
+    configuration_endpoint: str = ""
+    admins: tuple[str, ...] = ()
+    domains: tuple[str, ...] = ()
+    groups: tuple[str, ...] = ()
+    x5c_roots: str = ""
+    password_file: str = ""
+    admin_cert: str = ""
+    admin_key: str = ""
+    admin_password_file: str = ""
+
+    def shell(self) -> str:
+        args = ["step", "ca", "provisioner", "add", self.provisioner_name]
+        args.append(f"--type={self.provisioner_type}")
+        args.extend([f"--ca-config={self.ca_config}", f"--ca-url={self.ca_url}"])
+        for enabled, flag in (
+            (self.create, "--create"),
+            (self.force_cn, "--force-cn"),
+            (self.require_eab, "--require-eab"),
+        ):
+            if enabled:
+                args.append(flag)
+        for flag, value in (
+            ("--challenge", self.challenge),
+            ("--client-id", self.client_id),
+            ("--configuration-endpoint", self.configuration_endpoint),
+            ("--x5c-roots", self.x5c_roots),
+            ("--password-file", self.password_file),
+            ("--admin-cert", self.admin_cert),
+            ("--admin-key", self.admin_key),
+            ("--admin-password-file", self.admin_password_file),
+        ):
+            if value:
+                args.append(f"{flag}={value}")
+        for flag, values in (
+            ("--admin", self.admins),
+            ("--domain", self.domains),
+            ("--group", self.groups),
+        ):
+            args.extend(f"{flag}={value}" for value in values)
+        return " ".join(shlex.quote(arg) for arg in args)
+
+
+async def ensure_user(
+    ctx: OpContext,
+    user: str = "step",
+    group: str = "step",
+    shell: str = "/usr/sbin/nologin",
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Create the system group and user, or reconcile an existing login shell.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        user (str, optional): System account name. Defaults to "step".
+        group (str, optional): Primary group name. Defaults to "step".
+        shell (str, optional): Login shell. Defaults to "/usr/sbin/nologin".
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated account management commands.
+
+    **Raises:**
+
+    ```python
+    HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/step_ca/step_ca_ensure_user.py``.
+    """
+    reasons = []
+    if not await ctx.facts.get(_StepGroup, group=group):
+        ctx.changed = True
+        reasons.append("group will be created")
+        yield StepGroupAddCommand(user=group)
+    current = await ctx.facts.get(_StepUser, user=user)
+    if current is None:
+        ctx.changed = True
+        reasons.append("user will be created")
+        yield StepUserAddCommand(user=user, group=group, login_shell=shell)
+    elif current != shell:
+        ctx.changed = True
+        reasons.append("login shell will be updated")
+        yield StepUserModifyCommand(user=user, login_shell=shell)
+    ctx.reason = (
+        "; ".join(reasons)
+        if reasons
+        else f"user {user} and group {group} already exist"
+    )
+
+
+async def install_binaries(
+    ctx: OpContext,
+    version: str,
+    cli_source_url: str,
+    cli_sha256: str,
+    ca_source_url: str,
+    ca_sha256: str,
+    bin_dir: str = "/usr/local/bin",
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Install pinned, checksum-verified Smallstep CLI and CA release archives.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        version (str): Explicit semantic release version, such as ``0.28.2``.
+        cli_source_url (str): CLI archive URL; ``{version}`` is expanded.
+        cli_sha256 (str): Expected 64-character hexadecimal CLI archive digest.
+        ca_source_url (str): CA archive URL; ``{version}`` is expanded.
+        ca_sha256 (str): Expected 64-character hexadecimal CA archive digest.
+        bin_dir (str, optional): Binary installation directory. Defaults to
+            "/usr/local/bin".
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated checksum-verified binary installation command.
+
+    **Raises:**
+
+    ```python
+    HostConnectionError, ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/step_ca/step_ca_install_binaries.py``.
+    """
+
+    # ``step`` and ``step-ca`` come from separate Smallstep repositories and
+    # release archives. Each archive must contain its binary at the root.
+    # Installing either binary changes the request; exact installed versions
+    # make it a no-op. The complete mutation runs elevated behind ``sudo=True``.
+    if not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", version):
+        raise ValueError("version must be an explicit release version")
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", cli_sha256):
+        raise ValueError("cli_sha256 must be a 64-character hexadecimal digest")
+    if not re.fullmatch(r"[0-9a-fA-F]{64}", ca_sha256):
+        raise ValueError("ca_sha256 must be a 64-character hexadecimal digest")
+    cli_url = cli_source_url.replace("{version}", version)
+    ca_url = ca_source_url.replace("{version}", version)
+    if "{version}" in cli_url or "{version}" in ca_url:
+        raise ValueError("source URLs still contain an unresolved {version}")
+    versions = (
+        await ctx.facts.get(StepCaVersion),
+        await ctx.facts.get(StepCliVersion),
+    )
+    if all(value == version for value in versions):
+        ctx.reason = f"step and step-ca are already {version}"
+        return
+    ctx.changed = True
+    ctx.reason = f"step and step-ca will be installed at {version}"
+    yield StepInstallBinariesCommand(
+        version, cli_url, cli_sha256, ca_url, ca_sha256, bin_dir
+    )
+
+
+async def ensure_directories(
+    ctx: OpContext,
+    user: str = "step",
+    group: str = "step",
+    config_dir: str = "/etc/step-ca/config",
+    secrets_dir: str = "/etc/step-ca/secrets",
+    data_dir: str = "/etc/step-ca/db",
+    password_file: str = "/etc/step-ca/secrets/password.txt",
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Reconcile CA directories and tighten an existing password file to 0400.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        user (str, optional): Directory and password owner. Defaults to "step".
+        group (str, optional): Directory and password group. Defaults to "step".
+        config_dir (str, optional): Configuration directory. Defaults to
+            "/etc/step-ca/config".
+        secrets_dir (str, optional): Secrets directory. Defaults to
+            "/etc/step-ca/secrets".
+        data_dir (str, optional): Persistent database directory. Defaults to
+            "/etc/step-ca/db" (the CLI's default database under ``STEPPATH``).
+        password_file (str, optional): Existing CA password file to restrict.
+            Defaults to "/etc/step-ca/secrets/password.txt".
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated directory and password permission commands.
+
+    **Raises:**
+
+    ```python
+    HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/step_ca/step_ca_ensure_directories.py``.
+    """
+    reasons = []
+    for path in dict.fromkeys((config_dir, secrets_dir, data_dir)):
+        desired_mode = "700" if path == data_dir else "750"
+        desired = (user, group, desired_mode)
+        current = await ctx.facts.get(_StepDirectory, path=path)
+        if current != desired:
+            ctx.changed = True
+            reasons.append(f"{path} will be reconciled")
+            yield StepDirectoryCommand(path, user, group, desired_mode)
+    if await ctx.facts.get(_StepFileStats, path=password_file) not in (
+        None,
+        (user, group, "400"),
+    ):
+        ctx.changed = True
+        reasons.append("password file will be restricted to 0400")
+        yield StepPasswordModeCommand(password_file, user, group)
+    ctx.reason = (
+        "; ".join(reasons)
+        if reasons
+        else "CA directories and password permissions are already reconciled"
+    )
+
+
+async def initialize_ca(
+    ctx: OpContext,
+    ca_name: str,
+    dns_names: tuple[str, ...] = ("localhost",),
+    address: str = ":443",
+    provisioner_name: str = "admin",
+    password_file: str = "/etc/step-ca/secrets/password.txt",
+    config_path: str = "/etc/step-ca/config/ca.json",
+    deployment_type: str = "standalone",
+    user: str = "step",
+    group: str = "step",
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Initialize once, guarded by the existence of ``ca.json``.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        ca_name (str): Human-readable certificate authority name.
+        dns_names (tuple[str, ...], optional): DNS subject alternative names.
+            Defaults to ("localhost",).
+        address (str, optional): Listen address. Defaults to ":443".
+        provisioner_name (str, optional): Initial JWK provisioner name.
+            Defaults to "admin".
+        password_file (str, optional): Existing password file. Defaults to
+            "/etc/step-ca/secrets/password.txt".
+        config_path (str, optional): Target ``ca.json`` path. Defaults to
+            "/etc/step-ca/config/ca.json".
+        deployment_type (str, optional): One of standalone, linked or hosted.
+            Defaults to "standalone".
+        user (str, optional): Owner of generated CA files. Defaults to "step".
+        group (str, optional): Group of generated CA files. Defaults to "step".
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated non-interactive CA initialization command.
+
+    **Raises:**
+
+    ```python
+    CommandError, HostConnectionError, ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/step_ca/step_ca_initialize_ca.py``.
+    """
+
+    # The password must already exist in a readable file. This operation never
+    # generates or logs it, and an initialized CA is never overwritten.
+    if not ca_name.strip():
+        raise ValueError("ca_name must not be empty")
+    if not dns_names or any(not dns.strip() for dns in dns_names):
+        raise ValueError("dns_names must contain at least one non-empty name")
+    if deployment_type not in ("standalone", "linked", "hosted"):
+        raise ValueError("deployment_type must be standalone, linked or hosted")
+    if not provisioner_name.strip() or not password_file.strip():
+        raise ValueError("provisioner_name and password_file must not be empty")
+    if not user.strip() or not group.strip():
+        raise ValueError("user and group must not be empty")
+    path = PurePosixPath(config_path)
+    if (
+        not path.is_absolute()
+        or path.parent.name != "config"
+        or path.name != "ca.json"
+        or str(path.parent.parent) == "/"
+    ):
+        raise ValueError(
+            "config_path must be <step_path>/config/ca.json under an absolute STEPPATH"
+        )
+    if await ctx.facts.get(StepCaInitialized, config_path=config_path):
+        ctx.reason = "CA is already initialized"
+        return
+    ctx.changed = True
+    ctx.reason = "CA will be initialized"
+    yield StepCaInitCommand(
+        ca_name,
+        dns_names,
+        address,
+        provisioner_name,
+        password_file,
+        config_path,
+        deployment_type,
+        user,
+        group,
+    )
+
+
+def _systemd_argument(value: str) -> str:
+    escaped = value.replace("%", "%%").replace("$", "$$")
+    escaped = (
+        escaped.replace("\\", "\\\\")
+        .replace('"', '\\"')
+        .replace("\n", "\\n")
+        .replace("\r", "\\r")
+        .replace("\t", "\\t")
+    )
+    return f'"{escaped}"'
+
+
+def _unit_content(
+    user: str,
+    step_ca_bin: str,
+    config_path: str,
+    password_file: str,
+    data_dir: str,
+    certs_dir: str,
+    bind_capability: bool,
+) -> str:
+    lines = [
+        "[Unit]",
+        "Description=Smallstep Certificate Authority",
+        "After=network-online.target",
+        "Wants=network-online.target",
+        "",
+        "[Service]",
+        f"User={user}",
+        "ExecStart="
+        + " ".join(
+            _systemd_argument(arg)
+            for arg in (step_ca_bin, config_path, "--password-file", password_file)
+        ),
+        "Restart=on-failure",
+        "RestartSec=5",
+        "NoNewPrivileges=true",
+        "PrivateTmp=true",
+        "ProtectSystem=strict",
+        "ProtectHome=true",
+        "ReadWritePaths="
+        + " ".join(
+            _systemd_argument(path) for path in dict.fromkeys((data_dir, certs_dir))
+        ),
+    ]
+    if bind_capability:
+        lines.append("AmbientCapabilities=CAP_NET_BIND_SERVICE")
+    lines.extend(["", "[Install]", "WantedBy=multi-user.target", ""])
+    return "\n".join(lines)
+
+
+async def configure_service(
+    ctx: OpContext,
+    user: str = "step",
+    service: str = "step-ca.service",
+    unit_path: str = "/etc/systemd/system/step-ca.service",
+    step_ca_bin: str = "/usr/local/bin/step-ca",
+    config_path: str = "/etc/step-ca/config/ca.json",
+    password_file: str = "/etc/step-ca/secrets/password.txt",
+    data_dir: str = "/etc/step-ca/db",
+    certs_dir: str = "/etc/step-ca/certs",
+    running: bool = True,
+    enabled: bool = True,
+    bind_capability: bool = False,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Install the systemd unit, then reconcile daemon reload and service state.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        user (str, optional): Unprivileged service account. Defaults to "step".
+        service (str, optional): systemd unit name. Defaults to "step-ca.service".
+        unit_path (str, optional): Unit installation path. Defaults to
+            "/etc/systemd/system/step-ca.service".
+        step_ca_bin (str, optional): CA executable path. Defaults to
+            "/usr/local/bin/step-ca".
+        config_path (str, optional): CA configuration path. Defaults to
+            "/etc/step-ca/config/ca.json".
+        password_file (str, optional): CA password file. Defaults to
+            "/etc/step-ca/secrets/password.txt".
+        data_dir (str, optional): Writable database directory. Defaults to
+            "/etc/step-ca/db" (the CLI's default under ``STEPPATH``).
+        certs_dir (str, optional): Writable certificate directory. Defaults to
+            "/etc/step-ca/certs".
+        running (bool, optional): Whether the service should run. Defaults to True.
+        enabled (bool, optional): Whether the service should start at boot.
+            Defaults to True.
+        bind_capability (bool, optional): Grant CAP_NET_BIND_SERVICE for a
+            privileged listen port. Defaults to False.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated unit installation and service management commands.
+
+    **Raises:**
+
+    ```python
+    HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/step_ca/step_ca_configure_service.py``.
+    """
+    content = _unit_content(
+        user,
+        step_ca_bin,
+        config_path,
+        password_file,
+        data_dir,
+        certs_dir,
+        bind_capability,
+    )
+    unit_changed = await ctx.facts.get(_StepUnit, path=unit_path) != content
+    active, boot_enabled = await ctx.facts.get(_StepService, service=service)
+    service_changed = active != running or boot_enabled != enabled
+    if not unit_changed and not service_changed:
+        ctx.reason = f"{service} and its unit are already configured"
+        return
+    ctx.changed = True
+    ctx.reason = f"{service} configuration will be reconciled"
+    if unit_changed:
+        yield StepUnitInstallCommand(unit_path, content)
+    yield StepServiceCommand(
+        service, running, enabled, unit_changed, unit_changed and running
+    )
+
+
+async def ensure_provisioner(
+    ctx: OpContext,
+    provisioner_name: str,
+    provisioner_type: str = "ACME",
+    ca_config: str = "/etc/step-ca/config/ca.json",
+    ca_url: str = "https://localhost:9000",
+    create: bool = False,
+    force_cn: bool = False,
+    require_eab: bool = False,
+    challenge: str = "",
+    client_id: str = "",
+    configuration_endpoint: str = "",
+    admins: tuple[str, ...] = (),
+    domains: tuple[str, ...] = (),
+    groups: tuple[str, ...] = (),
+    x5c_roots: str = "",
+    password_file: str = "",
+    admin_cert: str = "",
+    admin_key: str = "",
+    admin_password_file: str = "",
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Add an ACME, JWK, OIDC, SCEP or X5C provisioner when its name is absent.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        provisioner_name (str): Provisioner name to ensure.
+        provisioner_type (str, optional): ACME, JWK, OIDC, SCEP or X5C.
+            Defaults to "ACME".
+        ca_config (str, optional): CA configuration path. Defaults to
+            "/etc/step-ca/config/ca.json".
+        ca_url (str, optional): CA URL passed to the CLI. Defaults to
+            "https://localhost:9000".
+        create (bool, optional): Create a new JWK provisioner. Defaults to False.
+        force_cn (bool, optional): Require the requested common name. Defaults to False.
+        require_eab (bool, optional): Require ACME external account binding.
+            Defaults to False.
+        challenge (str, optional): ACME challenge method. SCEP inline challenge
+            secrets are rejected because they would appear in plans and logs.
+            Defaults to "".
+        client_id (str, optional): OIDC client ID. Defaults to "".
+        configuration_endpoint (str, optional): OIDC discovery endpoint.
+            Defaults to "".
+        admins (tuple[str, ...], optional): OIDC administrator subjects.
+            Defaults to ().
+        domains (tuple[str, ...], optional): OIDC domain subjects. Defaults to ().
+        groups (tuple[str, ...], optional): OIDC group subjects. Defaults to ().
+        x5c_roots (str, optional): X5C root certificate path. Defaults to "".
+        password_file (str, optional): Existing JWK encryption password file;
+            required with ``create=True``. Defaults to "".
+        admin_cert (str, optional): Administrative certificate path. Defaults to "".
+        admin_key (str, optional): Administrative key path. Defaults to "".
+        admin_password_file (str, optional): Administrative password file.
+            Defaults to "".
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated provisioner creation command.
+
+    **Raises:**
+
+    ```python
+    CommandError, HostConnectionError, JSONDecodeError, TypeError, ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/step_ca/step_ca_ensure_provisioner.py``.
+    """
+
+    # Existing names are never overwritten. OIDC client secrets are deliberately
+    # unsupported: passing them in argv would expose them in plans and logs.
+    kind = provisioner_type.upper()
+    if kind not in ("ACME", "JWK", "OIDC", "SCEP", "X5C"):
+        raise ValueError("provisioner_type must be ACME, JWK, OIDC, SCEP or X5C")
+    if not provisioner_name.strip():
+        raise ValueError("provisioner_name must not be empty")
+    if kind == "JWK" and not create:
+        raise ValueError("JWK provisioner creation requires create=True")
+    config = await ctx.facts.get(StepCaConfig, config_path=ca_config)
+    if config is None:
+        raise ValueError("CA must be initialized before adding a provisioner")
+    for existing in config.get("provisioners", []):
+        if existing.get("name") == provisioner_name:
+            if str(existing.get("type", "")).upper() != kind:
+                raise ValueError(
+                    f"provisioner {provisioner_name!r} already exists with a different type"
+                )
+            ctx.reason = f"provisioner {provisioner_name} already exists"
+            return
+    if kind == "JWK" and (not create or not password_file.strip()):
+        raise ValueError(
+            "JWK provisioner creation requires create=True and password_file"
+        )
+    if kind == "OIDC" and (not client_id.strip() or not configuration_endpoint.strip()):
+        raise ValueError("OIDC requires client_id and configuration_endpoint")
+    if kind == "X5C" and not x5c_roots.strip():
+        raise ValueError("X5C requires x5c_roots")
+    if kind == "SCEP" and challenge:
+        raise ValueError("SCEP challenge secrets cannot be passed in command arguments")
+    if (
+        kind == "ACME"
+        and challenge
+        and challenge not in ("http-01", "dns-01", "tls-alpn-01", "device-attest-01")
+    ):
+        raise ValueError(
+            "ACME challenge must be http-01, dns-01, tls-alpn-01 or device-attest-01"
+        )
+    ctx.changed = True
+    ctx.reason = f"provisioner {provisioner_name} will be added"
+    yield StepProvisionerAddCommand(
+        provisioner_name,
+        kind,
+        ca_config,
+        ca_url,
+        create,
+        force_cn,
+        require_eab,
+        challenge,
+        client_id,
+        configuration_endpoint,
+        admins,
+        domains,
+        groups,
+        x5c_roots,
+        password_file,
+        admin_cert,
+        admin_key,
+        admin_password_file,
+    )
+
+
+__all__ = [
+    "StepCaCertInfo",
+    "StepCaCertMetadata",
+    "StepCaConfig",
+    "StepCaInitCommand",
+    "StepCaInitialized",
+    "StepCaVersion",
+    "StepCliVersion",
+    "StepDirectoryCommand",
+    "StepGroupAddCommand",
+    "StepInstallBinariesCommand",
+    "StepPasswordModeCommand",
+    "StepProvisionerAddCommand",
+    "StepServiceCommand",
+    "StepUnitInstallCommand",
+    "StepUserAddCommand",
+    "StepUserModifyCommand",
+    "configure_service",
+    "ensure_directories",
+    "ensure_provisioner",
+    "ensure_user",
+    "initialize_ca",
+    "install_binaries",
+]

@@ -118,7 +118,8 @@ a real asyncssh transport is missing:
   ``wireguard_interfaces`` / ``wireguard_public_keys`` / ``wireguard_peers`` /
   ``wireguard_peer_config_checksums`` / ``wireguard_service_states`` /
   ``wireguard_installed`` / ``wireguard_ip_forward`` /
-  ``virtualenv_python_versions`` / ``zfs_pools`` / ``zfs_datasets``
+  / ``virtualenv_python_versions`` / ``zfs_pools`` / ``zfs_datasets``
+  / ``step_versions`` / ``step_certs``
   / ``uv_shell_configured`` / ``uv_tools`` / ``uv_venvs``
   / ``docker_compose_projects`` / ``docker_compose_services`` /
   / ``docker_compose_rendered_configs`` / ``docker_compose_version`` and their
@@ -780,6 +781,19 @@ from reemote.modules.snap.snap import (
     SnapPackageInfo,
     SnapRefreshCommand,
     SnapRemoveCommand,
+)
+from reemote.modules.step_ca.step_ca import (
+    StepCaCertMetadata,
+    StepCaInitCommand,
+    StepDirectoryCommand,
+    StepGroupAddCommand,
+    StepInstallBinariesCommand,
+    StepPasswordModeCommand,
+    StepProvisionerAddCommand,
+    StepServiceCommand,
+    StepUnitInstallCommand,
+    StepUserAddCommand,
+    StepUserModifyCommand,
 )
 from reemote.modules.sysctl.sysctl import (
     Sysctl,
@@ -3015,6 +3029,13 @@ class SimulatedHost(Host):
     # simulated reads offline.
     wireguard_installed: bool = False
     wireguard_ip_forward: bool = False
+    # Installed Smallstep binaries (binary name -> version), backing
+    # ``StepCaVersion`` and ``StepCliVersion``. The empty default projects to
+    # None for both facts; ``install_step_binaries`` records the pinned version.
+    step_versions: dict[str, str | None] = field(default_factory=dict)
+    # Local certificate metadata (certificate path -> the record
+    # ``StepCaCertInfo`` returns). The read copies the record.
+    step_certs: dict[str, StepCaCertMetadata] = field(default_factory=dict)
 
 
     # Canned action answers (the exact shell string -> the ``Result``-shaped
@@ -3564,6 +3585,26 @@ class SimulatedHost(Host):
                 self.remove_sysctl_conf_file(path)
             case SysctlReloadCommand(path=path):
                 self.reload_sysctl_file(path)
+            case StepGroupAddCommand(user=group):
+                self.add_step_group(group)
+            case StepUserAddCommand(user=user, group=group, login_shell=login_shell):
+                self.add_step_user(user, group, login_shell)
+            case StepUserModifyCommand(user=user, login_shell=login_shell):
+                self.modify_step_user(user, login_shell)
+            case StepDirectoryCommand(path=path, user=user, group=group, mode=mode):
+                self.make_step_directory(path, user, group, mode)
+            case StepPasswordModeCommand(password_file=path, user=user, group=group):
+                self.restrict_step_password(path, user, group)
+            case StepInstallBinariesCommand(version=version):
+                self.install_step_binaries(version)
+            case StepCaInitCommand():
+                self.initialize_step_ca(cmd)
+            case StepUnitInstallCommand(path=path, content=content):
+                self.install_step_unit(path, content)
+            case StepServiceCommand():
+                self.manage_step_service(cmd)
+            case StepProvisionerAddCommand():
+                self.add_step_provisioner(cmd)
             case NetplanFileUploadCommand(content=content, dest=dest):
                 self.put_file(io.BytesIO(content.encode()), dest)
             case NetplanFileInstallCommand(
@@ -4010,6 +4051,83 @@ class SimulatedHost(Host):
                 raise TypeError(f"unknown command descriptor: {cmd!r}")
 
     # State mutations, invoked only via execute_command.
+
+    def add_step_group(self, group: str) -> None:
+        if group not in self.os_groups:
+            self.os_groups.append(group)
+        self.os_group_details.setdefault(group, {"gid": None, "members": ()})
+
+    def add_step_user(self, user: str, group: str, shell: str) -> None:
+        self.os_users[user] = {
+            "home": f"/home/{user}",
+            "comment": None,
+            "shell": shell,
+            "group": group,
+            "groups": [],
+            "uid": 1000 + len(self.os_users),
+            "gid": None,
+            "lastlog": None,
+            "login_time": None,
+            "password": None,
+        }
+
+    def modify_step_user(self, user: str, shell: str) -> None:
+        info = self.os_users.get(user)
+        if info is not None:
+            info["shell"] = shell
+
+    def make_step_directory(self, path: str, user: str, group: str, mode: str) -> None:
+        self.directory_stats[path] = {"user": user, "group": group, "mode": mode}
+
+    def restrict_step_password(self, path: str, user: str, group: str) -> None:
+        stats = self.file_stats.get(path)
+        if isinstance(stats, dict):
+            stats["user"] = user
+            stats["group"] = group
+            stats["mode"] = "400"
+
+    def install_step_binaries(self, version: str) -> None:
+        self.step_versions["step"] = version
+        self.step_versions["step-ca"] = version
+
+    def initialize_step_ca(self, cmd: StepCaInitCommand) -> None:
+        if cmd.config_path in self.remote_files:
+            return
+        config = {
+            "address": cmd.address,
+            "dnsNames": list(cmd.dns_names),
+            "provisioners": [{"type": "JWK", "name": cmd.provisioner_name}],
+            "db": {"type": "badger", "dataSource": posixpath.join(cmd.step_path, "db")},
+        }
+        self.remote_files[cmd.config_path] = json.dumps(config).encode()
+        self.file_stats[cmd.config_path] = {"user": cmd.user, "group": cmd.group, "mode": "644"}
+        self.directory_stats[posixpath.join(cmd.step_path, "certs")] = {
+            "user": cmd.user, "group": cmd.group, "mode": "700"
+        }
+        self.directory_stats[posixpath.join(cmd.step_path, "db")] = {
+            "user": cmd.user, "group": cmd.group, "mode": "700"
+        }
+
+    def install_step_unit(self, path: str, content: str) -> None:
+        self.remote_files[path] = content.encode()
+        self.file_stats[path] = {"user": "root", "group": "root", "mode": "644"}
+        self.systemd_reload_pending.add(posixpath.basename(path))
+
+    def manage_step_service(self, cmd: StepServiceCommand) -> None:
+        if cmd.daemon_reload:
+            self.reload_systemd_units()
+        self.services[cmd.service] = "active" if cmd.running else "inactive"
+        if cmd.enabled:
+            self.enabled_services.add(cmd.service)
+        else:
+            self.enabled_services.discard(cmd.service)
+
+    def add_step_provisioner(self, cmd: StepProvisionerAddCommand) -> None:
+        raw = self.remote_files.get(cmd.ca_config)
+        config = json.loads(raw) if raw else {"provisioners": []}
+        provisioners = config.setdefault("provisioners", [])
+        provisioners.append({"type": cmd.provisioner_type, "name": cmd.provisioner_name})
+        self.remote_files[cmd.ca_config] = json.dumps(config).encode()
 
     def manage_docker_compose(self, cmd: ComposeCommand, elevated: bool = False) -> None:
         """Record lifecycle changes without inventing service inventory.

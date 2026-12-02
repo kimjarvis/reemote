@@ -148,6 +148,11 @@ and ``SelinuxConfigFile`` facts beside the ``boolean``, ``file_context``,
 ``file_context_mapping``, ``port``, ``mode``, ``kernel_enabled``, ``login``,
 ``module``, ``permissive_domain``, ``restorecon``, ``autorelabel`` and
 ``config`` operations and the typed command descriptors they yield,
+``modules/step_ca/step_ca.py`` holds the ``StepCaVersion``, ``StepCliVersion``,
+``StepCaInitialized``, ``StepCaConfig`` and ``StepCaCertInfo`` facts beside the
+``ensure_user``, ``install_binaries``, ``ensure_directories``, ``initialize_ca``,
+``configure_service`` and ``ensure_provisioner`` operations and their typed
+command descriptors,
 ``modules/systemd/systemd.py`` holds the ``SystemdServiceState``,
 ``SystemdServiceEnabled``, ``SystemdStatus``, ``SystemdEnabled``,
 ``SystemdUnitProperties``, ``SystemdUnitStatus``, ``SystemdFailedUnits``,
@@ -201,7 +206,7 @@ and
 ``modules/server/server.py`` holds the ``wait_service`` operation (which
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
-``from reemote.modules import apk, apt, cargo, crontab, dnf, docker_compose, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, netplan, nftables, npm, openrc, pip, pnpm, podman, postgresql, quadlet, rustup, selinux, snap, sysctl, systemd, systemd_networkd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
+``from reemote.modules import apk, apt, cargo, crontab, dnf, docker_compose, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, netplan, nftables, npm, openrc, pip, pnpm, podman, postgresql, quadlet, rustup, selinux, snap, step_ca, sysctl, systemd, systemd_networkd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
 and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``docker_compose.ComposeProjects`` / ``docker_compose.compose`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
 ``iptables.IptablesChains`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``netplan.NetplanConfig`` / ``netplan.config`` / ``nftables.NftablesRuleset`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``pnpm.PnpmOutdated`` / ``pnpm.update`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
@@ -239,6 +244,7 @@ from . import (
     selinux,
     server,
     snap,
+    step_ca,
     sysctl,
     systemd,
     systemd_networkd,
@@ -281,6 +287,7 @@ __all__ = [
     "selinux",
     "server",
     "snap",
+    "step_ca",
     "sysctl",
     "systemd",
     "systemd_networkd",

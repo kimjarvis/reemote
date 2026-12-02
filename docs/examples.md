@@ -8,7 +8,7 @@ three: `examples/modules/<namespace>/` holds one script per fact or operation
 of a library module (currently `apk`, `apt`, `cargo`, `dnf`, `docker_compose`, `files`, `firewalld`,
 `flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `iptables`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
 `openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `quadlet`, `rustup`, `selinux`,
-`server`, `snap`, `sysctl`, `systemd`, `tailscale`, `ufw`, `uv`, `wireguard`, `zabbix` and `zfs`), plus the cross-module `dnf_put_get`
+`server`, `snap`, `step_ca`, `sysctl`, `systemd`, `tailscale`, `ufw`, `uv`, `wireguard`, `zabbix` and `zfs`), plus the cross-module `dnf_put_get`
 health-check scenario under `files/`,
 `examples/actions/` holds [action](actions.md) demonstrations (bespoke shell,
 staged scripts, connection waits), and
@@ -53,6 +53,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | `examples/modules/selinux/` | [Module examples: selinux](examples/modules/selinux.md) |
 | `examples/modules/server/` | [Module examples: server](examples/modules/server.md) |
 | `examples/modules/snap/` | [Module examples: snap](examples/modules/snap.md) |
+| `examples/modules/step_ca/` | [Module examples: step_ca](examples/modules/step_ca.md) |
 | `examples/modules/sysctl/` | [Module examples: sysctl](examples/modules/sysctl.md) |
 | `examples/modules/systemd/` | [Module examples: systemd](examples/modules/systemd.md) |
 | `examples/modules/tailscale/` | [Module examples: tailscale](examples/modules/tailscale.md) |
@@ -170,7 +171,10 @@ sub-directory. Pick a page from the navigation, or start from this table:
     `docker_compose` examples also carry no family guard and do not provision
     Docker or Compose: target only hosts where Compose is installed and the
     project files already exist. The operation examples apply for real after the
-    dry plan, so review the plan before running them), and the
+    dry plan, so review the plan before running them), the
+    `step_ca` examples also carry no family guard and do not provision Smallstep:
+    target only dedicated hosts, provision password files out of band, and review
+    the plan before initialization creates real CA key material, and the
     `server` examples on the
     [server page](examples/modules/server.md) carry no family guard at all
     (their shared `provision_server.py` installs whatever each script reads or
