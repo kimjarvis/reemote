@@ -119,6 +119,15 @@ a real asyncssh transport is missing:
   ``wireguard_peer_config_checksums`` / ``wireguard_service_states`` /
   ``wireguard_installed`` / ``wireguard_ip_forward`` /
   ``virtualenv_python_versions`` / ``zfs_pools`` / ``zfs_datasets``
+  / ``uv_shell_configured`` / ``uv_tools`` / ``uv_venvs``
+  / ``virtualenv_python_versions`` / ``podman_system_info`` / ``podman_containers``
+  / ``elevated_podman_system_info`` / ``elevated_podman_containers``
+  / ``podman_images`` / ``podman_volumes`` / ``podman_pods`` / ``podman_quadlets``
+  / ``elevated_podman_images`` / ``elevated_podman_volumes``
+  / ``elevated_podman_pods`` / ``elevated_podman_quadlets``
+  / ``podman_networks`` / ``elevated_podman_networks``
+  / ``podman_container_inspect`` / ``podman_image_inspect``
+  / ``elevated_podman_container_inspect`` / ``elevated_podman_image_inspect``
   / ``command_paths``:
   the state the library's facts (``DnfPackages``, ``FileLink``, ``FileExists``,
   ``File``, ``Directory``, ``Link``, ``Socket``, ``SameFile``, ``FileFlags``,
@@ -223,6 +232,12 @@ a real asyncssh transport is missing:
   ``WireguardServiceState`` and ``WireguardConfig`` (the config and metadata
   facts read the shared ``remote_files``/``existing_files``/``file_stats`` seams),
   ``UfwApplications``, ``UfwRules``, ``UfwStatus``,
+  ``PodmanSystemInfo``, ``PodmanPs``, ``PodmanImages``, ``PodmanVolumes``,
+  ``PodmanPods``, ``PodmanQuadlets``, ``PodmanNetworks`` (each reads its
+  ``podman_*`` seam for login requests or its ``elevated_podman_*`` counterpart
+  for flagged requests), ``PodmanContainerInspect`` and ``PodmanImageInspect``
+  (each reads a reference-keyed ``podman_*_inspect`` seam or its elevated
+  counterpart, with an absent reference reading as None),
   ``Uptime``, ``User``, ``Users`` (the server-local ``_HomeDirectory`` and
   ``_HomeIsLink`` home probes read the shared ``directory_stats`` and
   ``link_stats`` seams), ``Which``, ``ZfsPools``, ``ZfsDatasets``,
@@ -611,6 +626,19 @@ from reemote.modules.pnpm.pnpm import (
 )
 from reemote.modules.pnpm.pnpm import (
     _scope_key as _pnpm_scope_key,
+)
+from reemote.modules.podman.podman import (
+    PodmanBuildCommand,
+    PodmanComposeCommand,
+    PodmanContainerCommand,
+    PodmanContainerExecCommand,
+    PodmanImageCommand,
+    PodmanNetworkCommand,
+    PodmanPruneCommand,
+    PodmanVolumeCommand,
+    _canonical_image_digest_reference,
+    _canonical_image_reference,
+    _image_exists,
 )
 from reemote.modules.postgresql.postgresql import (
     _PRIVILEGE_ALIASES,
@@ -1804,6 +1832,38 @@ class SimulatedHost(Host):
     # ``origin`` so ``destroy_dependents`` can model ``zfs destroy -R``. Defaults
     # to {} -- no datasets, keeping all four facts seam-first on an unseeded host.
     zfs_datasets: dict[str, dict[str, str]] = field(default_factory=dict)
+    # Podman's raw JSON documents -- stores for ``PodmanSystemInfo`` (object),
+    # ``PodmanPs``/``PodmanImages``/``PodmanVolumes``/``PodmanPods``/
+    # ``PodmanQuadlets``/``PodmanNetworks`` (arrays). Every fact deep-copies its
+    # seam so nested labels, mounts and network options cannot be mutated by a
+    # caller. The empty defaults model a host with no corresponding objects and
+    # keep every read seam-first; Podman operation descriptors mutate the
+    # container, image, volume and network stores on apply. Elevated requests use
+    # parallel stores because rootful and rootless Podman have separate state.
+    podman_system_info: dict[str, Any] = field(default_factory=dict)
+    podman_containers: list[dict[str, Any]] = field(default_factory=list)
+    podman_images: list[dict[str, Any]] = field(default_factory=list)
+    podman_volumes: list[dict[str, Any]] = field(default_factory=list)
+    podman_pods: list[dict[str, Any]] = field(default_factory=list)
+    podman_quadlets: list[dict[str, Any]] = field(default_factory=list)
+    podman_networks: list[dict[str, Any]] = field(default_factory=list)
+    # Singular inspect answers, keyed by the exact container/image reference the
+    # caller supplies. Empty defaults model an unseeded simulated host and keep
+    # reads seam-first; a missing key projects to None. These are read-only seams
+    # until container/image reconciliation consumes inspect data.
+    podman_container_inspect: dict[str, dict[str, Any]] = field(default_factory=dict)
+    podman_image_inspect: dict[str, dict[str, Any]] = field(default_factory=dict)
+    elevated_podman_system_info: dict[str, Any] = field(default_factory=dict)
+    elevated_podman_containers: list[dict[str, Any]] = field(default_factory=list)
+    elevated_podman_images: list[dict[str, Any]] = field(default_factory=list)
+    elevated_podman_volumes: list[dict[str, Any]] = field(default_factory=list)
+    elevated_podman_pods: list[dict[str, Any]] = field(default_factory=list)
+    elevated_podman_quadlets: list[dict[str, Any]] = field(default_factory=list)
+    elevated_podman_networks: list[dict[str, Any]] = field(default_factory=list)
+    elevated_podman_container_inspect: dict[str, dict[str, Any]] = field(
+        default_factory=dict
+    )
+    elevated_podman_image_inspect: dict[str, dict[str, Any]] = field(default_factory=dict)
     # The branch a repository is on (``git describe --all``, the
     # heads/tags prefix stripped), backing ``GitBranch``: repo path ->
     # branch name. An absent repo reads as "", like the short-circuited
@@ -3023,8 +3083,8 @@ class SimulatedHost(Host):
         which ``send_command`` forwards (issue #86). Almost every mutator is
         identity-blind -- an installed package is installed for everyone -- but a
         descriptor that acts on the *invoking* user has to mutate the state that
-        user owns, and ``CrontabInstallCommand`` is the one such descriptor: it
-        picks which crontab store the spool lands in.
+        user owns. ``CrontabInstallCommand`` selects that user's crontab, while
+        Podman commands select separate rootless and rootful Podman stores.
         """
         elevated = sudo or su or doas
         match cmd:
@@ -3860,6 +3920,22 @@ class SimulatedHost(Host):
                 self.update_pnpm_project(directory, elevated)
             case PnpmRunCommand():
                 pass  # script execution has no fact-visible state in the simulation
+            case PodmanContainerCommand():
+                self.manage_podman_container(cmd, elevated)
+            case PodmanImageCommand():
+                self.manage_podman_image(cmd, elevated)
+            case PodmanBuildCommand():
+                self.build_podman_images(cmd, elevated)
+            case PodmanVolumeCommand():
+                self.manage_podman_volume(cmd, elevated)
+            case PodmanNetworkCommand():
+                self.manage_podman_network(cmd, elevated)
+            case PodmanPruneCommand():
+                self.prune_podman_resources(cmd, elevated)
+            case PodmanComposeCommand():
+                pass  # compose has no fact-visible state in the simulation
+            case PodmanContainerExecCommand():
+                pass  # exec has no fact-visible state in the simulation
             case SnapInstallCommand(packages=packages, channel=channel):
                 self.install_snap_packages(packages, channel)
             case SnapRefreshCommand(packages=packages, channel=channel):
@@ -9654,6 +9730,199 @@ class SimulatedHost(Host):
         self.lxd_storage_volumes[cmd.pool] = [
             v for v in volumes if v.get("name") != cmd.volume
         ] + [entry]
+
+    @staticmethod
+    def _podman_store_name(field_name: str, elevated: bool) -> str:
+        """Select the login or rootful store for one Podman fact."""
+        return f"elevated_{field_name}" if elevated else field_name
+
+    @staticmethod
+    def _podman_image_present(images: list[dict[str, Any]], reference: str) -> bool:
+        """Match one image reference with the operation's normalization rules."""
+        return _image_exists(images, reference)
+
+    @staticmethod
+    def _podman_image_is_dangling(image: dict[str, Any]) -> bool:
+        """Return Podman's dangling state, with a legacy JSON-shape fallback."""
+        dangling = image.get("Dangling")
+        if isinstance(dangling, bool):
+            return dangling
+        return not (
+            image.get("Names")
+            or image.get("RepoTags")
+            or image.get("RepoDigests")
+        )
+
+    @staticmethod
+    def _podman_options(values: tuple[str, ...]) -> dict[str, str]:
+        """Project repeated ``key=value`` CLI options into their JSON mapping."""
+        return dict(
+            value.split("=", 1) if "=" in value else (value, "")
+            for value in values
+        )
+
+    def manage_podman_container(
+        self, cmd: PodmanContainerCommand, elevated: bool = False
+    ) -> None:
+        """Apply a simulated container lifecycle command to the selected store."""
+        store = self._podman_store_name("podman_containers", elevated)
+        containers = getattr(self, store)
+        if cmd.action in ("start", "stop"):
+            for row in containers:
+                if cmd.container in (row.get("Names") or []) or str(
+                    row.get("Id") or ""
+                ).startswith(cmd.container):
+                    row["State"] = "running" if cmd.action == "start" else "exited"
+                    return
+            return
+        containers = [
+            row
+            for row in containers
+            if cmd.container not in (row.get("Names") or [])
+            and not str(row.get("Id") or "").startswith(cmd.container)
+        ]
+        if cmd.action != "remove":
+            digest = hashlib.sha256(f"{cmd.container}\0{cmd.image}".encode()).hexdigest()
+            containers.append(
+                {
+                    "Id": digest,
+                    "Names": [cmd.container],
+                    "Image": cmd.image,
+                    "ImageID": "",
+                    "State": "created",
+                    "Labels": self._podman_options(cmd.labels),
+                    "Networks": list(cmd.networks),
+                    "Ports": list(cmd.ports),
+                    "Mounts": list(cmd.mounts),
+                }
+            )
+        setattr(self, store, containers)
+
+    def manage_podman_image(
+        self, cmd: PodmanImageCommand, elevated: bool = False
+    ) -> None:
+        """Apply a simulated image pull/removal to the selected identity store."""
+        store = self._podman_store_name("podman_images", elevated)
+        images = getattr(self, store)
+        if cmd.action == "remove":
+            setattr(
+                self,
+                store,
+                [
+                    row
+                    for row in images
+                    if not self._podman_image_present([row], cmd.image)
+                ],
+            )
+            return
+        if self._podman_image_present(images, cmd.image):
+            return
+        reference = _canonical_image_reference(cmd.image)
+        digest_reference = _canonical_image_digest_reference(reference)
+        is_digest = digest_reference is not None
+        digest = hashlib.sha256(cmd.image.encode()).hexdigest()
+        images.append(
+            {
+                "Id": digest,
+                "Names": [] if is_digest else [reference],
+                "RepoTags": None if is_digest else [reference],
+                "RepoDigests": [digest_reference] if digest_reference else [],
+                "Digest": "",
+                "Containers": 0,
+            }
+        )
+        setattr(self, store, images)
+
+    def build_podman_images(
+        self, cmd: PodmanBuildCommand, elevated: bool = False
+    ) -> None:
+        """Record every tag produced by a simulated Podman build."""
+        for tag in cmd.tags:
+            self.manage_podman_image(
+                PodmanImageCommand(action="pull", image=tag), elevated
+            )
+
+    def manage_podman_volume(
+        self, cmd: PodmanVolumeCommand, elevated: bool = False
+    ) -> None:
+        """Apply a simulated volume create/removal to the selected store."""
+        store = self._podman_store_name("podman_volumes", elevated)
+        volumes = [
+            row for row in getattr(self, store) if row.get("Name") != cmd.volume
+        ]
+        if cmd.action == "create":
+            volumes.append(
+                {
+                    "Name": cmd.volume,
+                    "Driver": cmd.driver or "local",
+                    "Labels": self._podman_options(cmd.labels),
+                    "Options": self._podman_options(cmd.options),
+                    "MountCount": 0,
+                }
+            )
+        setattr(self, store, volumes)
+
+    def manage_podman_network(
+        self, cmd: PodmanNetworkCommand, elevated: bool = False
+    ) -> None:
+        """Apply a simulated network create/removal to the selected store."""
+        store = self._podman_store_name("podman_networks", elevated)
+        networks = [
+            row for row in getattr(self, store) if row.get("name") != cmd.network
+        ]
+        if cmd.action == "create":
+            networks.append(
+                {
+                    "name": cmd.network,
+                    "driver": cmd.driver or "bridge",
+                    "subnets": [{"subnet": cmd.subnet, "gateway": cmd.gateway}]
+                    if cmd.subnet
+                    else [],
+                    "ipam_options": self._podman_options(cmd.ipam_opts),
+                    "labels": self._podman_options(cmd.labels),
+                    "options": self._podman_options(cmd.opts),
+                }
+            )
+        setattr(self, store, networks)
+
+    def prune_podman_resources(
+        self, cmd: PodmanPruneCommand, elevated: bool = False
+    ) -> None:
+        """Apply the fact-visible part of a simulated Podman system prune."""
+        container_store = self._podman_store_name("podman_containers", elevated)
+        image_store = self._podman_store_name("podman_images", elevated)
+        volume_store = self._podman_store_name("podman_volumes", elevated)
+        setattr(
+            self,
+            container_store,
+            [
+                row
+                for row in getattr(self, container_store)
+                if row.get("State") == "running"
+            ],
+        )
+        setattr(
+            self,
+            image_store,
+            [
+                row
+                for row in getattr(self, image_store)
+                if not (
+                    (cmd.all or self._podman_image_is_dangling(row))
+                    and not row.get("Containers")
+                )
+            ],
+        )
+        if cmd.volumes:
+            setattr(
+                self,
+                volume_store,
+                [
+                    row
+                    for row in getattr(self, volume_store)
+                    if row.get("MountCount")
+                ],
+            )
 
     def _flatpak_package_store(
         self, method: str
