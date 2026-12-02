@@ -110,6 +110,10 @@ descriptors they yield,
 ``modules/pnpm/pnpm.py`` holds the ``PnpmPackages`` fact (with its
 ``PnpmPackageInfo`` entry type), ``PnpmOutdated`` (with ``PnpmOutdatedInfo``),
 ``PnpmModulesUpToDate`` and ``PnpmVersion``,
+``modules/quadlet/quadlet.py`` holds the ``QuadletGeneratorPath``, ``QuadletUnits``,
+``QuadletGeneratedUnits``, ``QuadletLint`` and ``UserLingerEnabled`` facts beside
+the ``unit``, ``directory``, ``validate``, ``service`` and ``prune`` operations
+for Podman Quadlet systemd-generator units and their typed command descriptors,
 ``modules/postgresql/postgresql.py`` holds the ``PostgresqlConnections``,
 ``PostgresqlDatabases``, ``PostgresqlExtensions``, ``PostgresqlIndexes``,
 ``PostgresqlPrivileges``, ``PostgresqlPublications``,
@@ -170,7 +174,7 @@ and
 ``modules/server/server.py`` holds the ``wait_service`` operation (which
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
-``from reemote.modules import apk, apt, cargo, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, npm, openrc, pip, pnpm, postgresql, rustup, selinux, snap, sysctl, systemd, tailscale, ufw, uv, zabbix, server``
+``from reemote.modules import apk, apt, cargo, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, npm, openrc, pip, pnpm, postgresql, quadlet, rustup, selinux, snap, sysctl, systemd, tailscale, ufw, uv, zabbix, server``
 and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
 ``iptables.IptablesChains`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
@@ -200,6 +204,7 @@ from . import (
     pip,
     pnpm,
     postgresql,
+    quadlet,
     rustup,
     selinux,
     server,
@@ -235,6 +240,7 @@ __all__ = [
     "pip",
     "pnpm",
     "postgresql",
+    "quadlet",
     "rustup",
     "selinux",
     "server",

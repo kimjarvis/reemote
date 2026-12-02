@@ -621,6 +621,19 @@ from reemote.modules.postgresql.postgresql import (
     PostgresqlTablespaceCommand,
     _normalize_object,
 )
+from reemote.modules.quadlet.quadlet import (
+    QUADLET_SUFFIXES,
+    QuadletDirectoryCommand,
+    QuadletFileInstallCommand,
+    QuadletFileRemoveCommand,
+    QuadletFileUploadCommand,
+    QuadletGeneratedUnit,
+    QuadletRemoveTreeCommand,
+    QuadletSystemctlCommand,
+    QuadletValidateCommand,
+    _ensure_mode_int,
+    _generated_service_name,
+)
 from reemote.modules.rustup.rustup import (
     RustupComponentAddCommand,
     RustupComponentRemoveCommand,
@@ -2746,6 +2759,28 @@ class SimulatedHost(Host):
     # version None), backing ``SystemdVersion``. Defaults to {} -- a simulated
     # host whose systemctl could not be read.
     systemd_version: dict[str, Any] = field(default_factory=dict)
+    # Simulated Podman Quadlet -- the seams the five quadlet facts read and the
+    # seven quadlet descriptors mutate. ``quadlet_generator_path`` is the located
+    # generator binary (the ``QuadletGeneratorPath`` answer); it defaults to the
+    # canonical Debian/Ubuntu path so an unseeded host "has Quadlet installed"
+    # and ``validate`` does not raise -- a test sets it to ``""`` to model an
+    # absent generator (the fact projects ``""`` to None). ``quadlet_units``
+    # (source filename -> ``{"type", "mtime"}``) backs ``QuadletUnits`` and is
+    # mutated by the file install/remove arms; ``quadlet_generated_units``
+    # (generated systemd unit name -> ``QuadletGeneratedUnit``) backs
+    # ``QuadletGeneratedUnits`` and is mutated by the systemctl arm; an empty
+    # record models a unit the manager has not generated. ``quadlet_lint`` is the
+    # generator's dry-run stderr lines (``QuadletLint``), a read-only seam a test
+    # seeds. ``quadlet_linger`` is the set of users with lingering enabled
+    # (``UserLingerEnabled``), also read-only. Source-file contents ride the
+    # shared ``remote_files`` store (the ``_QuadletConfFile`` read-back) and
+    # directory mode/owner the shared ``directory_stats`` store (the
+    # ``_QuadletDirectory`` read), so a simulated write converges.
+    quadlet_generator_path: str = "/usr/lib/systemd/system-generators/podman-system-generator"
+    quadlet_units: dict[str, dict[str, Any]] = field(default_factory=dict)
+    quadlet_generated_units: dict[str, QuadletGeneratedUnit] = field(default_factory=dict)
+    quadlet_lint: list[dict[str, str]] = field(default_factory=list)
+    quadlet_linger: set[str] = field(default_factory=set)
     # Simulated ufw: the status record backing ``UfwStatus`` (the active
     # flag, the logging level word and the three default policies).
     # Defaults to the inactive/empty record -- an unseeded host reads like
@@ -3258,6 +3293,32 @@ class SimulatedHost(Host):
                 self.install_systemd_conf_file(spool, dest)
             case SystemdFileRemoveCommand(path=path):
                 self.remove_systemd_conf_file(path)
+            case QuadletFileUploadCommand(content=content, dest=dest):
+                self.put_file(io.BytesIO(content.encode()), dest)
+            case QuadletFileInstallCommand(spool=spool, dest=dest):
+                self.install_quadlet_conf_file(spool, dest)
+            case QuadletFileRemoveCommand(path=path):
+                self.remove_quadlet_conf_file(path)
+            case QuadletDirectoryCommand(
+                path=path, mode=mode, owner=owner, group=group
+            ):
+                self.make_quadlet_directory(path, mode, owner, group)
+            case QuadletRemoveTreeCommand(path=path):
+                self.remove_quadlet_tree(path)
+            case QuadletValidateCommand():
+                pass  # the generator dry-run reports diagnostics, mutates nothing
+            case QuadletSystemctlCommand(action="daemon-reload"):
+                self.regenerate_quadlet_units()
+            case QuadletSystemctlCommand(
+                action="start" | "restart" | "reload", unit=unit
+            ):
+                self.set_quadlet_unit_state(unit, active="active")
+            case QuadletSystemctlCommand(action="stop", unit=unit):
+                self.set_quadlet_unit_state(unit, active="inactive")
+            case QuadletSystemctlCommand(action="enable", unit=unit):
+                self.set_quadlet_unit_state(unit, enabled="enabled")
+            case QuadletSystemctlCommand(action="disable", unit=unit):
+                self.set_quadlet_unit_state(unit, enabled="")
             case TailscaleAuthUploadCommand(auth_key=auth_key, dest=dest):
                 self.put_file(io.BytesIO(auth_key.encode()), dest)
             case TailscaleAuthenticateCommand(spool=spool):
@@ -5790,6 +5851,109 @@ class SimulatedHost(Host):
         self.remote_files.pop(path, None)
         self.existing_files.discard(path)
         self.file_stats.pop(path, None)
+
+    def install_quadlet_conf_file(self, spool: str, dest: str) -> None:
+        """Record a simulated quadlet unit file install of the spooled text.
+
+        The ``quadlet.unit`` write direction: the paired
+        ``QuadletFileUploadCommand`` spools the rendered INI into
+        ``remote_files`` (through ``put_file``); this install pops the spool
+        and stores the bytes at ``dest`` -- the same store the private
+        ``_QuadletConfFile`` fact reads back -- so a repeat with identical
+        sections is a no-op. Mirrors ``install_systemd_conf_file`` (root-owned
+        mode-644 ``file_stats`` row) and keeps the ``QuadletUnits`` source
+        listing (``quadlet_units``) in sync so ``prune`` observes the file.
+        An absent spool installs nothing.
+        """
+        data = self.remote_files.pop(spool, None)
+        if data is None:
+            return
+        self.remote_files[dest] = data
+        self.existing_files.add(dest)
+        self.file_stats[dest] = {
+            "user": "root",
+            "group": "root",
+            "mode": 644,
+            "size": len(data),
+        }
+        name = PurePosixPath(dest).name
+        if name.endswith(QUADLET_SUFFIXES):
+            self.quadlet_units[name] = {"type": name.rpartition(".")[2], "mtime": 0.0}
+
+    def remove_quadlet_conf_file(self, path: str) -> None:
+        """Record a simulated quadlet source removal, unlisting the unit.
+
+        The content bytes, the existence marker, any ``file_stats`` row and the
+        ``QuadletUnits`` listing entry all go, so both ``quadlet.unit``
+        (``present=False``) and ``quadlet.prune`` converge on a repeat. An
+        absent path is tolerated -- ``rm -f`` exits 0 on a missing file.
+        """
+        self.remote_files.pop(path, None)
+        self.existing_files.discard(path)
+        self.file_stats.pop(path, None)
+        self.quadlet_units.pop(PurePosixPath(path).name, None)
+
+    def make_quadlet_directory(
+        self, path: str, mode: str | int | None, owner: str | None, group: str | None
+    ) -> None:
+        """Record a simulated ``quadlet.directory`` mkdir -p/chmod/chown.
+
+        Rides the shared ``directory_stats`` seam the private
+        ``_QuadletDirectory`` fact reads: a missing path is created root-owned
+        at the default ``755`` mode, then only the mode/owner steps the
+        descriptor carries (the operation omits whatever already matched) are
+        applied -- so a repeat ``quadlet.directory`` reads back a match and is
+        a no-op. The mode is normalised to the canonical octal-digit int the
+        seam uses.
+        """
+        row = self.directory_stats.get(path)
+        if not isinstance(row, dict):
+            row = {"mode": 755, "user": "root", "group": "root"}
+            self.directory_stats[path] = row
+        if mode is not None:
+            resolved = _ensure_mode_int(mode)
+            row["mode"] = resolved if isinstance(resolved, int) else mode
+        if owner:
+            row["user"] = owner
+        if group:
+            row["group"] = group
+
+    def remove_quadlet_tree(self, path: str) -> None:
+        """Record a simulated ``quadlet.directory(present=False)`` rm -rf."""
+        self.directory_stats.pop(path, None)
+
+    def regenerate_quadlet_units(self) -> None:
+        """Model ``daemon-reload`` running the Quadlet generator.
+
+        Every source file listed in ``quadlet_units`` becomes a loaded
+        generated systemd unit (the ``{load, active, enabled}`` record
+        ``QuadletGeneratedUnits`` reads through its own name mapping); an
+        already-modelled unit keeps its live state and only gains
+        ``load=loaded``, so a reload never reports a spurious change.
+        """
+        for name in list(self.quadlet_units):
+            generated = _generated_service_name(name)
+            record = self.quadlet_generated_units.setdefault(
+                generated, {"load": "", "active": "", "enabled": ""}
+            )
+            record["load"] = "loaded"
+
+    def set_quadlet_unit_state(
+        self, unit: str, *, active: str | None = None, enabled: str | None = None
+    ) -> None:
+        """Apply one ``quadlet.service`` systemctl verb to the generated record.
+
+        Creates the record (loaded, currently inactive) when the manager has
+        not modelled the unit yet, then sets only the property the verb
+        touches, so a repeat start/enable reads back a match and no-ops.
+        """
+        record = self.quadlet_generated_units.setdefault(
+            unit, {"load": "loaded", "active": "inactive", "enabled": ""}
+        )
+        if active is not None:
+            record["active"] = active
+        if enabled is not None:
+            record["enabled"] = enabled
 
     def authenticate_tailscale(self, spool: str, *, elevated: bool = False) -> None:
         """Model authentication from a private key spool, then remove the spool."""

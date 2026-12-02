@@ -7,7 +7,7 @@ through the public API only, never part of the library. The tree is split in
 three: `examples/modules/<namespace>/` holds one script per fact or operation
 of a library module (currently `apk`, `apt`, `cargo`, `dnf`, `files`, `firewalld`,
 `flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `iptables`, `nftables`, `lxd`, `mysql`, `npm`,
-`openrc`, `pip`, `pnpm`, `postgresql`, `rustup`, `selinux`,
+`openrc`, `pip`, `pnpm`, `postgresql`, `quadlet`, `rustup`, `selinux`,
 `server`, `snap`, `sysctl`, `systemd`, `tailscale`, `ufw`, `uv` and `zabbix`), plus the cross-module `dnf_put_get`
 health-check scenario under `files/`,
 `examples/actions/` holds [action](actions.md) demonstrations (bespoke shell,
@@ -45,6 +45,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | `examples/modules/pip/` | [Module examples: pip](examples/modules/pip.md) |
 | `examples/modules/pnpm/` | [Module examples: pnpm](examples/modules/pnpm.md) |
 | `examples/modules/postgresql/` | [Module examples: postgresql](examples/modules/postgresql.md) |
+| `examples/modules/quadlet/` | [Module examples: quadlet](examples/modules/quadlet.md) |
 | `examples/modules/rustup/` | [Module examples: rustup](examples/modules/rustup.md) |
 | `examples/modules/selinux/` | [Module examples: selinux](examples/modules/selinux.md) |
 | `examples/modules/server/` | [Module examples: server](examples/modules/server.md) |

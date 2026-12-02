@@ -61,6 +61,7 @@ plugins:
             - examples/modules/pip
             - examples/modules/pnpm
             - examples/modules/postgresql
+            - examples/modules/quadlet
             - examples/modules/rustup
             - examples/modules/selinux
             - examples/modules/server
@@ -172,6 +173,7 @@ nav:
             - postgresql: modules/postgresql.md
           - Containers:
             - lxd: modules/lxd.md
+            - quadlet: modules/quadlet.md
           - Monitoring:
             - zabbix: modules/zabbix.md
       - Actions: actions/actions.md
