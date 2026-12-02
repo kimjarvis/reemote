@@ -9,18 +9,6 @@ import tomllib
 from types import SimpleNamespace
 
 import pytest
-from reemote.modules.ruff.ruff import (
-    RuffCheckIssues,
-    RuffFormatCommand,
-    RuffFormatDiff,
-    RuffInstallCommand,
-    RuffIssue,
-    RuffLintCommand,
-    RuffPath,
-    RuffVersion,
-    _has_applicable_fix,
-    _toml_dumps,
-)
 
 from reemote.core import FactCache, OpContext, OperationError, OperationRequest, op
 from reemote.drivers import (
@@ -39,6 +27,18 @@ from reemote.modules.files.files import (
     FileCommand,
     InstallCommand,
     InstallSpoolCommand,
+)
+from reemote.modules.ruff.ruff import (
+    RuffCheckIssues,
+    RuffFormatCommand,
+    RuffFormatDiff,
+    RuffInstallCommand,
+    RuffIssue,
+    RuffLintCommand,
+    RuffPath,
+    RuffVersion,
+    _has_applicable_fix,
+    _toml_dumps,
 )
 from tests.simulated_host import SimulatedHost
 

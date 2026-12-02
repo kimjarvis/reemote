@@ -10,6 +10,12 @@ from dataclasses import FrozenInstanceError
 from types import SimpleNamespace
 
 import pytest
+
+import reemote
+from reemote import Host, OperationRequest, fail2ban, format_log, op
+from reemote.core import FactCache, OpContext
+from reemote.drivers import command_shell, gather_fact, run, send_command
+from reemote.hosts import CommandNotFoundError, HostConnectionError
 from reemote.modules.fail2ban.fail2ban import (
     Fail2banBannedIps,
     Fail2banJails,
@@ -17,12 +23,6 @@ from reemote.modules.fail2ban.fail2ban import (
     Fail2banReloadCommand,
     Fail2banSetCommand,
 )
-
-import reemote
-from reemote import Host, OperationRequest, fail2ban, format_log, op
-from reemote.core import FactCache, OpContext
-from reemote.drivers import command_shell, gather_fact, run, send_command
-from reemote.hosts import CommandNotFoundError, HostConnectionError
 from tests.simulated_host import SimulatedHost
 
 STATUS = """Status

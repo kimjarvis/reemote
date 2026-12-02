@@ -322,26 +322,6 @@ from pathlib import PurePosixPath
 from types import SimpleNamespace
 from typing import Any, Literal
 
-from reemote.modules.fail2ban.fail2ban import (
-    Fail2banJailStatusInfo,
-    Fail2banReloadCommand,
-    Fail2banSetCommand,
-)
-
-from reemote.modules.pam_u2f.pam_u2f import (
-    PamU2fFileInstallCommand,
-    PamU2fFilePermissionsCommand,
-    PamU2fFileUploadCommand,
-    PamU2fInstallCommand,
-)
-
-from reemote.modules.ruff.ruff import (
-    RuffFormatCommand,
-    RuffInstallCommand,
-    RuffLintCommand,
-    _has_applicable_fix,
-)
-
 from reemote.actions import Result
 from reemote.commands import Command, StringCommand, WaitTimeoutError
 from reemote.hosts import CommandError, Host, PrivilegeToolState
@@ -477,6 +457,11 @@ from reemote.modules.docker_compose.docker_compose import (
     ComposeServiceExecCommand,
     ComposeServicesReady,
     ComposeUpCheckCommand,
+)
+from reemote.modules.fail2ban.fail2ban import (
+    Fail2banJailStatusInfo,
+    Fail2banReloadCommand,
+    Fail2banSetCommand,
 )
 from reemote.modules.files.files import (
     ChattrCommand,
@@ -741,6 +726,12 @@ from reemote.modules.openrc.openrc import (
     RcUpdateCommand,
     RunlevelCommand,
 )
+from reemote.modules.pam_u2f.pam_u2f import (
+    PamU2fFileInstallCommand,
+    PamU2fFilePermissionsCommand,
+    PamU2fFileUploadCommand,
+    PamU2fInstallCommand,
+)
 from reemote.modules.pip.pip import (
     PipForceReinstallCommand,
     PipInstallCommand,
@@ -826,6 +817,12 @@ from reemote.modules.quadlet.quadlet import (
     QuadletValidateCommand,
     _ensure_mode_int,
     _generated_service_name,
+)
+from reemote.modules.ruff.ruff import (
+    RuffFormatCommand,
+    RuffInstallCommand,
+    RuffLintCommand,
+    _has_applicable_fix,
 )
 from reemote.modules.rustup.rustup import (
     RustupComponentAddCommand,

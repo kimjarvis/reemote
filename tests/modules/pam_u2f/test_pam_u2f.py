@@ -6,15 +6,6 @@
 from collections.abc import Generator
 
 import pytest
-from reemote.modules.pam_u2f.pam_u2f import (
-    _PamU2fFile,
-    _render_config,
-    _render_mappings,
-    _spool_path,
-    _validate_config,
-    _validate_mappings,
-    _validate_rule,
-)
 
 from reemote import (
     FactCache,
@@ -41,6 +32,15 @@ from reemote import (
     send_command,
 )
 from reemote.drivers import command_shell
+from reemote.modules.pam_u2f.pam_u2f import (
+    _PamU2fFile,
+    _render_config,
+    _render_mappings,
+    _spool_path,
+    _validate_config,
+    _validate_mappings,
+    _validate_rule,
+)
 from tests.simulated_host import SimulatedHost
 
 CONFIG = "authfile = /etc/u2f_mappings\ncue = \nnouserok = \n"
