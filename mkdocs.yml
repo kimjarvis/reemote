@@ -44,6 +44,7 @@ plugins:
             - examples/modules/cargo
             - examples/modules/crontab
             - examples/modules/dnf
+            - examples/modules/fail2ban
             - examples/modules/files
             - examples/modules/firewalld
             - examples/modules/flatpak
@@ -176,6 +177,7 @@ nav:
             - sysctl: modules/sysctl.md
             - zfs: modules/zfs.md
           - Security and Keys:
+            - fail2ban: modules/fail2ban.md
             - gpg: modules/gpg.md
           - Databases:
             - mysql: modules/mysql.md
@@ -288,6 +290,7 @@ nav:
 #          - cargo: examples/modules/cargo.md
 #          - crontab: examples/modules/crontab.md
 #          - dnf: examples/modules/dnf.md
+#          - fail2ban: examples/modules/fail2ban.md
 #          - files: examples/modules/files.md
 #          - firewalld: examples/modules/firewalld.md
 #          - flatpak: examples/modules/flatpak.md

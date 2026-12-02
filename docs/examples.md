@@ -5,7 +5,7 @@
 Runnable showcase scripts living in `examples/` — *usage* demonstrations
 through the public API only, never part of the library. The tree is split in
 three: `examples/modules/<namespace>/` holds one script per fact or operation
-of a library module (currently `apk`, `apt`, `cargo`, `dnf`, `files`, `firewalld`,
+of a library module (currently `apk`, `apt`, `cargo`, `dnf`, `fail2ban`, `files`, `firewalld`,
 `flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `iptables`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
 `openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `quadlet`, `rustup`, `selinux`,
 `server`, `snap`, `sysctl`, `systemd`, `tailscale`, `ufw`, `uv`, `wireguard`, `zabbix` and `zfs`), plus the cross-module `dnf_put_get`
@@ -28,6 +28,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | `examples/modules/apt/` | [Module examples: apt](examples/modules/apt.md) |
 | `examples/modules/cargo/` | [Module examples: cargo](examples/modules/cargo.md) |
 | `examples/modules/dnf/` | [Module examples: dnf](examples/modules/dnf.md) |
+| `examples/modules/fail2ban/` | [Module examples: fail2ban](examples/modules/fail2ban.md) |
 | `examples/modules/files/` | [Module examples: files](examples/modules/files.md) |
 | `examples/modules/firewalld/` | [Module examples: firewalld](examples/modules/firewalld.md) |
 | `examples/modules/flatpak/` | [Module examples: flatpak](examples/modules/flatpak.md) |
@@ -156,6 +157,11 @@ sub-directory. Pick a page from the navigation, or start from this table:
     permitting only that escalator; the module deliberately
     drops pyinfra's `requires_command` gating, so a host without uv exits 127
     and raises `CommandNotFoundError` rather than answering an empty listing),
+    the `fail2ban` examples carry no family guard and do not provision
+    fail2ban: target only hosts where it is installed, the `sshd` jail is
+    configured and the service is running; a missing `fail2ban-client` raises
+    `CommandNotFoundError`. The operation examples apply real runtime bans and
+    reloads after the dry plan, so review the plan before running them),
     the `zfs` examples carry no family guard at all (their inventory must point
     only at hosts where ZFS is installed, its kernel module is loaded and a pool
     already exists; the examples do not provision any of these, and a missing

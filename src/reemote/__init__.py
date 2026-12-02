@@ -95,6 +95,7 @@ from .modules import (
     cargo,
     crontab,
     dnf,
+    fail2ban,
     files,
     firewalld,
     flatpak,
@@ -257,6 +258,14 @@ from .modules.dnf.dnf import (
     RpmPackageInfo,
     RpmProvide,
     RpmProvides,
+)
+from .modules.fail2ban.fail2ban import (
+    Fail2banBannedIps,
+    Fail2banJails,
+    Fail2banJailStatus,
+    Fail2banJailStatusInfo,
+    Fail2banReloadCommand,
+    Fail2banSetCommand,
 )
 from .modules.files.files import (
     ChattrCommand,
@@ -1150,6 +1159,12 @@ __all__ = [
     "EtcHostsUploadCommand",
     "FactCache",
     "FactRequest",
+    "Fail2banBannedIps",
+    "Fail2banJailStatus",
+    "Fail2banJailStatusInfo",
+    "Fail2banJails",
+    "Fail2banReloadCommand",
+    "Fail2banSetCommand",
     "File",
     "FileCommand",
     "FileContents",
@@ -1809,6 +1824,7 @@ __all__ = [
     "crontab",
     "dnf",
     "fact",
+    "fail2ban",
     "files",
     "firewalld",
     "flatpak",

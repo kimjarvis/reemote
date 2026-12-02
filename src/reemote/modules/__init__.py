@@ -21,7 +21,11 @@ entry-management operation and the typed command descriptors it yields,
 ``modules/dnf/dnf.py`` holds the dnf fact classes
 (``DnfPackages``, ``DnfRepositories``, ``DnfEnabledModules``,
 ``DnfDisabledModules``) beside the ``packages`` operation and the typed
-command descriptors it yields, ``modules/files/files.py`` holds
+command descriptors it yields, ``modules/fail2ban/fail2ban.py`` holds the ``Fail2banJails``,
+``Fail2banBannedIps`` and ``Fail2banJailStatus`` facts beside the
+``ensure_ip_banned``, ``ensure_ip_unbanned`` and ``reload_config`` operations
+and their typed command descriptors,
+``modules/files/files.py`` holds
 ``FileLink``/``FileExists``/``Link``/``SameFile`` beside the
 ``link``/``file`` operations,
 ``modules/firewalld/firewalld.py`` holds the ``FirewalldStatus``,
@@ -197,7 +201,7 @@ and
 ``modules/server/server.py`` holds the ``wait_service`` operation (which
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
-``from reemote.modules import apk, apt, cargo, crontab, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, netplan, nftables, npm, openrc, pip, pnpm, podman, postgresql, quadlet, rustup, selinux, snap, sysctl, systemd, systemd_networkd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
+``from reemote.modules import apk, apt, cargo, crontab, dnf, fail2ban, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, netplan, nftables, npm, openrc, pip, pnpm, podman, postgresql, quadlet, rustup, selinux, snap, sysctl, systemd, systemd_networkd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
 and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
 ``iptables.IptablesChains`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``netplan.NetplanConfig`` / ``netplan.config`` / ``nftables.NftablesRuleset`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``pnpm.PnpmOutdated`` / ``pnpm.update`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
@@ -210,6 +214,7 @@ from . import (
     cargo,
     crontab,
     dnf,
+    fail2ban,
     files,
     firewalld,
     flatpak,
@@ -251,6 +256,7 @@ __all__ = [
     "cargo",
     "crontab",
     "dnf",
+    "fail2ban",
     "files",
     "firewalld",
     "flatpak",
