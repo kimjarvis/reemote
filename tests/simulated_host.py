@@ -99,6 +99,7 @@ a real asyncssh transport is missing:
   / ``postgres_replication`` / ``postgres_role_memberships`` / ``postgres_roles``
   / ``postgres_schemas`` / ``postgres_settings`` / ``postgres_subscriptions``
   / ``postgres_tables`` / ``postgres_tablespaces`` / ``python_versions``
+  / ``ruff_check_issues`` / ``ruff_format_diff`` / ``ruff_path`` / ``ruff_version``
   / ``rustup_components`` / ``rustup_targets`` / ``rustup_toolchains``
   / ``selinux_booleans`` / ``selinux_file_contexts``
   / ``selinux_fcontext_mappings`` / ``selinux_ports`` / ``selinux_mode``
@@ -209,7 +210,8 @@ a real asyncssh transport is missing:
   ``PostgresqlPublications``, ``PostgresqlReplication``,
   ``PostgresqlRoleMemberships``, ``PostgresqlRoles``, ``PostgresqlSchemas``,
   ``PostgresqlSettings``, ``PostgresqlSubscriptions``, ``PostgresqlTables``,
-  ``PostgresqlTablespaces``, ``RustupComponents``, ``RustupDefaultToolchain``
+  ``PostgresqlTablespaces``, ``RuffCheckIssues``, ``RuffFormatDiff``,
+  ``RuffPath``, ``RuffVersion``, ``RustupComponents``, ``RustupDefaultToolchain``
   (which projects the ``rustup_toolchains`` store through
   ``RustupToolchains``), ``RustupTargets``, ``RustupToolchains`` (whose store
   is keyed by the qualified names ``rustup toolchain list`` prints, its
@@ -265,6 +267,13 @@ from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
 from types import SimpleNamespace
 from typing import Any
+
+from reemote.modules.ruff.ruff import (
+    RuffFormatCommand,
+    RuffInstallCommand,
+    RuffLintCommand,
+    _has_applicable_fix,
+)
 
 from reemote.actions import Result
 from reemote.commands import Command, StringCommand, WaitTimeoutError
@@ -2625,6 +2634,17 @@ class SimulatedHost(Host):
     # a simulated host using the shadow ``groupadd``/``useradd`` tools, which is
     # every non-Alpine layout and what a test not naming BusyBox should get.
     busybox_applets: bool = False
+    # Ruff's version banner token and executable path, backing ``RuffVersion``
+    # and ``RuffPath``. Empty-string defaults project to None, modelling a host
+    # without Ruff while keeping the seam-first fact reads offline. The install
+    # and uninstall mutators maintain both fields together.
+    ruff_version: str = ""
+    ruff_path: str = ""
+    # Ruff's JSON diagnostics and formatter diff, backing ``RuffCheckIssues`` and
+    # ``RuffFormatDiff``. Defaults model a clean, already-formatted checkout; the
+    # lint/format command mutators remove only the state their command can fix.
+    ruff_check_issues: list[dict[str, Any]] = field(default_factory=list)
+    ruff_format_diff: str = ""
     # Installed rustup toolchains (toolchain name -> is the default),
     # backing ``RustupToolchains`` -- the channel half of each entry is
     # derived from the name, so the store cannot contradict it -- and
@@ -3827,6 +3847,12 @@ class SimulatedHost(Host):
                 pass  # the simulation models no build artifacts to clear
             case CargoCacheRemoveCommand():
                 pass  # the simulation models no cache contents to clear
+            case RuffInstallCommand(version=version, present=present):
+                self.install_ruff(version, present)
+            case RuffLintCommand(unsafe_fixes=unsafe_fixes):
+                self.fix_ruff(unsafe_fixes)
+            case RuffFormatCommand():
+                self.format_ruff()
             case RustupToolchainInstallCommand(toolchains=toolchain_names):
                 self.install_rustup_toolchains(toolchain_names)
             case RustupToolchainRemoveCommand(toolchains=toolchain_names):
@@ -10909,6 +10935,35 @@ class SimulatedHost(Host):
             ]
             if not versions:
                 self.cargo_packages.pop(name, None)
+
+    def install_ruff(self, version: str | None, present: bool) -> None:
+        """Record Ruff installation, version replacement, or removal.
+
+        An unpinned install uses a deterministic placeholder version and keeps an
+        existing executable path; a pinned install records the requested version.
+        Removal clears the version, path, diagnostics, and formatting diff because
+        none can be observed without the binary.
+        """
+        if not present:
+            self.ruff_version = ""
+            self.ruff_path = ""
+            self.ruff_check_issues.clear()
+            self.ruff_format_diff = ""
+            return
+        self.ruff_version = version or self.ruff_version or "0.17.2"
+        self.ruff_path = self.ruff_path or "/usr/local/bin/ruff"
+
+    def fix_ruff(self, unsafe_fixes: bool) -> None:
+        """Remove diagnostics whose fixes the rendered command can apply."""
+        self.ruff_check_issues[:] = [
+            issue
+            for issue in self.ruff_check_issues
+            if not _has_applicable_fix(issue, unsafe_fixes)
+        ]
+
+    def format_ruff(self) -> None:
+        """Record that the simulated formatter made the diff empty."""
+        self.ruff_format_diff = ""
 
     def install_rustup_toolchains(self, toolchains: tuple[str, ...]) -> None:
         """Record a simulated ``rustup toolchain install``: mark them installed.

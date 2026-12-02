@@ -1,0 +1,103 @@
+# Module examples: ruff
+
+Scripts under `examples/modules/ruff/` — one per fact or operation of the
+[`ruff`](../../modules/ruff.md) module. See the
+[Examples overview](../../examples.md) for the shared "connects for real"
+warning and error-reporting contract.
+
+The examples read the project-root `inventory.json`, validate it, and use the
+public `Host`, `gather_fact`, `op`, and `run` APIs. The lint and format examples
+assume Ruff is already installed on every target and that the selected source
+paths exist. Run `ruff_installed.py` first, or install Ruff with your normal
+package workflow, and adjust the example paths for the application being
+managed.
+
+## Reading the Ruff version
+
+`RuffVersion` runs a guarded `ruff --version` and returns the version token, or
+`None` when the executable is unavailable. The script gathers it across the
+inventory and prints each answer as JSON.
+
+::: ruff_version
+    options:
+      members: []
+
+## Locating the Ruff executable
+
+`RuffPath` uses the shell's `command -v` lookup and returns the first executable
+path, or `None`. This distinguishes system, virtualenv, `uv tool`, and `pipx`
+placements without assuming an installer layout.
+
+::: ruff_path
+    options:
+      members: []
+
+## Reading lint diagnostics
+
+`RuffCheckIssues` runs `ruff check --output-format json` and accepts Ruff's
+normal finding exit status. The script gathers diagnostics for `src` and prints
+the structured result, including rule codes, locations, messages, and fix
+metadata.
+
+::: ruff_check_issues
+    options:
+      members: []
+
+## Reading formatting differences
+
+`RuffFormatDiff` runs `ruff format --check --diff`. An empty string means the
+selected files already match Ruff's formatter; otherwise the fact returns the
+unified diff.
+
+::: ruff_format_diff
+    options:
+      members: []
+
+## Installing or removing Ruff
+
+`ruff.installed` reconciles presence and an optional exact version. The script
+pins Ruff through `uv tool install --force`, repeats the request to demonstrate
+idempotence, then removes it and repeats the removal.
+
+::: ruff_installed
+    options:
+      members: []
+
+## Managing Ruff TOML configuration
+
+`ruff.config` serializes hashable tuple-of-pairs configuration and delegates the
+write to `files.install`. The example writes a small `ruff.toml`, repeats the
+request as a no-op, and removes the file again.
+
+::: ruff_config
+    options:
+      members: []
+
+## Applying automatic lint fixes
+
+`ruff.fix` first gathers diagnostics and runs `ruff check --fix` only when a
+safe fix is applicable. The example enables `F401` and `I001`, applies fixes,
+then repeats the request so the second pass is a no-op after the first apply.
+
+::: ruff_fix
+    options:
+      members: []
+
+## Formatting source files
+
+`ruff.format` gathers the formatting diff and writes only when files differ.
+The example formats `src`, then repeats the request to demonstrate convergence.
+
+::: ruff_format
+    options:
+      members: []
+
+## Enforcing a lint gate
+
+`ruff.check` is read-only: clean diagnostics yield no commands, while a
+remaining diagnostic raises `OperationError` during preparation. The example
+checks `src` after the mutation-oriented examples have run.
+
+::: ruff_check
+    options:
+      members: []
