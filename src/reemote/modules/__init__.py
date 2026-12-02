@@ -25,6 +25,11 @@ facts beside the ``packages`` operation and the
 ``modules/crontab/crontab.py`` holds the ``Crontab`` whole-table fact and
 its structured ``CrontabEntries`` companion beside the ``crontab``
 entry-management operation and the typed command descriptors it yields,
+``modules/crowdsec/crowdsec.py`` holds the ``CrowdSecVersion``,
+``CrowdSecDecisions``, ``CrowdSecCollections``, ``CrowdSecBouncers``,
+``CrowdSecMachines``, ``CrowdSecHubStatus`` and ``CrowdSecAcquisConfigFile`` facts
+beside the ``decision``, ``bouncer``, ``machine``, ``collections``, ``collection``,
+``hub_upgrade`` and ``acquis_config`` operations and their typed descriptors,
 ``modules/docker_compose/docker_compose.py`` holds the ``ComposeProjects``,
 ``ComposeProjectServices``, ``ComposeRenderedConfig`` and ``ComposeVersion``
 facts beside the ``compose``, ``pull_or_build``, ``service_exec`` and
@@ -235,6 +240,7 @@ from . import (
     caddy,
     cargo,
     crontab,
+    crowdsec,
     dnf,
     docker_compose,
     files,
@@ -282,6 +288,7 @@ __all__ = [
     "caddy",
     "cargo",
     "crontab",
+    "crowdsec",
     "dnf",
     "docker_compose",
     "files",

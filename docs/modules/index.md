@@ -80,6 +80,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 
 | Module | Purpose |
 | --- | --- |
+| [crowdsec](crowdsec.md) | CrowdSec `cscli` inventory — decisions, bouncers, machines, Hub collections/upgrades and acquisition configuration |
 | [gpg](gpg.md) | GPG keys and keyrings — import/export, trust, generation, deletion, verification |
 | [step_ca](step_ca.md) | Smallstep `step-ca` — installed versions, initialization/configuration and certificate facts, pinned binaries, service accounts, systemd and provisioners |
 
