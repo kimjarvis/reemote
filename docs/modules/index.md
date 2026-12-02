@@ -71,6 +71,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 | [selinux](selinux.md) | SELinux mode and kernel boot parameters, booleans, file contexts, logins, ports, users, modules, permissive domains |
 | [server](server.md) | Users, groups, hostname, mounts, fstab entries, timezone, kernel modules, locale, `/etc/hosts`, authorized_keys, processes, ports; shell/script/wait operations |
 | [sysctl](sysctl.md) | Kernel parameters — sysctl settings and drop-in `.conf` files |
+| [sysctl_d](sysctl_d.md) | Linux `sysctl.d` — drop-in listing and parsing, live kernel values, whole-file/keyed edits, reloads and allowlist pruning |
 | [crontab](crontab.md) | Scheduled cron entries — user crontabs and structured `/etc/cron.d` management |
 | [zfs](zfs.md) | ZFS storage pools, datasets, filesystems, snapshots and volumes — raw properties from `zpool get`/`zfs get` |
 
