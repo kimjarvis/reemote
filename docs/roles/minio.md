@@ -2,7 +2,7 @@
 
 Installs and runs MinIO object storage.
 
-Adapted from Ansible role: [`wezhai/minio`](https://github.com/wezhai/minio)
+Adapted from Ansible role: [`wezhai/minio`](https://github.com/wezhai/ansible-minio)
 
 Supported OSs: Ubuntu
 

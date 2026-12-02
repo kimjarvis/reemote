@@ -2,7 +2,7 @@
 
 Installs and configures the Zabbix monitoring agent.
 
-Adapted from Ansible role: [`dj-wasabi/ansible-zabbix-agent`](https://github.com/ansible-community/ansible-zabbix-agent)
+Adapted from Ansible role: [`dj-wasabi/ansible-zabbix-agent`](https://github.com/dj-wasabi/ansible-zabbix-agent)
 
 Supported OSs: Ubuntu, RedHat
 

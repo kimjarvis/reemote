@@ -1,6 +1,6 @@
 # systemd — systemd unit role
 
-Manages arbitrary systemd service units.
+Manages systemd units and their runtime state.
 
 Adapted from Ansible role: [`0x0I/systemd`](https://github.com/0x0I/ansible-role-systemd)
 

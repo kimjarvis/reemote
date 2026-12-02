@@ -1,6 +1,6 @@
 # rustup — Rust toolchain role
 
-Installs the Rust toolchain with rustup.
+Installs the Rust toolchain from system packages and manages Cargo crates.
 
 Adapted from Ansible role: [`hurricanehrndz.rustup`](https://github.com/hurricanehrndz/ansible-rustup)
 
