@@ -100,6 +100,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 
 | Module | Purpose |
 | --- | --- |
+| [fluent_bit](fluent_bit.md) | Fluent Bit version, configuration validation, compiled plugins and buffer statistics; distribution package, classic pipeline configuration/includes and systemd/OpenRC service management |
 | [zabbix](zabbix.md) | Zabbix server API (control-side JSON-RPC) — host groups, monitored hosts and interfaces, host macros |
 
 --->

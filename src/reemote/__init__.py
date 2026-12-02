@@ -99,6 +99,7 @@ from .modules import (
     files,
     firewalld,
     flatpak,
+    fluent_bit,
     gem,
     git,
     go,
@@ -347,6 +348,14 @@ from .modules.flatpak.flatpak import (
     FlatpakRemoveCommand,
     FlatpakUpdateCommand,
     FlatpakUpdates,
+)
+from .modules.fluent_bit.fluent_bit import (
+    FluentBitBufferStats,
+    FluentBitConfigCheck,
+    FluentBitConfigCheckResult,
+    FluentBitPackageCommand,
+    FluentBitPlugins,
+    FluentBitVersion,
 )
 from .modules.gem.gem import (
     GemInstallCommand,
@@ -1218,6 +1227,12 @@ __all__ = [
     "FlatpakRemoveCommand",
     "FlatpakUpdateCommand",
     "FlatpakUpdates",
+    "FluentBitBufferStats",
+    "FluentBitConfigCheck",
+    "FluentBitConfigCheckResult",
+    "FluentBitPackageCommand",
+    "FluentBitPlugins",
+    "FluentBitVersion",
     "FoundFile",
     "Fstab",
     "FstabEntry",
@@ -1832,6 +1847,7 @@ __all__ = [
     "files",
     "firewalld",
     "flatpak",
+    "fluent_bit",
     "format_log",
     "format_plan",
     "format_waves",

@@ -122,7 +122,9 @@ a real asyncssh transport is missing:
   / ``uv_shell_configured`` / ``uv_tools`` / ``uv_venvs``
   / ``docker_compose_projects`` / ``docker_compose_services`` /
   / ``docker_compose_rendered_configs`` / ``docker_compose_version`` and their
-  ``elevated_*`` counterparts
+  ``elevated_*`` counterparts / ``fluent_bit_version`` /
+  ``fluent_bit_config_checks`` / ``fluent_bit_plugins`` /
+  ``fluent_bit_buffer_stats``
   / ``virtualenv_python_versions`` / ``podman_system_info`` / ``podman_containers``
   / ``elevated_podman_system_info`` / ``elevated_podman_containers``
   / ``podman_images`` / ``podman_volumes`` / ``podman_pods`` / ``podman_quadlets``
@@ -244,6 +246,9 @@ a real asyncssh transport is missing:
   ``ComposeProjects``, ``ComposeProjectServices``, ``ComposeRenderedConfig`` and
   ``ComposeVersion`` (each reads its ``docker_compose_*`` seam or
   ``elevated_docker_compose_*`` counterpart for flagged requests),
+  ``FluentBitVersion``, ``FluentBitConfigCheck``, ``FluentBitPlugins`` and
+  ``FluentBitBufferStats`` (each reads its ``fluent_bit_*`` seam; the empty
+  version string models an absent binary),
   ``Uptime``, ``User``, ``Users`` (the server-local ``_HomeDirectory`` and
   ``_HomeIsLink`` home probes read the shared ``directory_stats`` and
   ``link_stats`` seams), ``Which``, ``ZfsPools``, ``ZfsDatasets``,
@@ -435,6 +440,7 @@ from reemote.modules.flatpak.flatpak import (
     FlatpakRemoveCommand,
     FlatpakUpdateCommand,
 )
+from reemote.modules.fluent_bit.fluent_bit import FluentBitPackageCommand
 from reemote.modules.gem.gem import (
     GemInstallCommand,
     GemRemoveCommand,
@@ -1890,6 +1896,14 @@ class SimulatedHost(Host):
         default_factory=dict
     )
     elevated_podman_image_inspect: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Fluent Bit facts: the empty version string means the upstream binary is
+    # absent; config checks are keyed by path so callers can inspect alternative
+    # configurations. The package command mutates the version (and package-manager
+    # stores) so a second install/remove plan converges without falling through to SSH.
+    fluent_bit_version: str = ""
+    fluent_bit_config_checks: dict[str, dict[str, Any]] = field(default_factory=dict)
+    fluent_bit_plugins: list[str] = field(default_factory=list)
+    fluent_bit_buffer_stats: dict[str, Any] = field(default_factory=dict)
     # The branch a repository is on (``git describe --all``, the
     # heads/tags prefix stripped), backing ``GitBranch``: repo path ->
     # branch name. An absent repo reads as "", like the short-circuited
@@ -3138,6 +3152,21 @@ class SimulatedHost(Host):
                 self.remove_apk_virtual(tag, packages)
             case ApkVirtualCommand(tag=tag, packages=packages):
                 self.add_apk_virtual(tag, packages)
+            case FluentBitPackageCommand(manager=manager, version=version, present=present):
+                package = "fluent-bit" if version is None else f"fluent-bit={version}"
+                if present:
+                    if manager == "apt":
+                        self.install_apt_packages((package,))
+                    elif manager == "dnf":
+                        self.install_packages((package,))
+                    else:
+                        self.install_apk_packages((package,))
+                    self.fluent_bit_version = version or "0.0.0"
+                else:
+                    self.remove_apt_packages(("fluent-bit",))
+                    self.remove_packages(("fluent-bit",))
+                    self.remove_apk_packages(("fluent-bit",))
+                    self.fluent_bit_version = ""
             case DnfInstallCommand(packages=packages):
                 self.install_packages(packages)
             case DnfDowngradeCommand(packages=packages):
