@@ -77,15 +77,18 @@ renamed to `table_name`, `chain_name`, and `set_name`: `op()` reserves `name` fo
 the human-readable request label, so retaining `name` would make the operations
 impossible to call through the normal public request API.
 
-Every mutating operation needs root; flag its request `sudo=True` (or use the
-inventory's selected privilege mechanism).
+Every mutating operation needs root; flag its request `sudo=True`, `doas=True`
+or the inventory's selected privilege mechanism.
 
 ## Examples
 
 The scripts under [`examples/modules/nftables/`](../examples/modules/nftables.md)
 cover all five facts and all six operations. They read the project-root
-`inventory.json`, connect for real, and never run as part of the offline pytest
-suite. The examples assume `nft` is installed and the inventory user can read or
-elevate to read firewall state.
+`inventory.json`, await a shared provisioner that installs the `nftables`
+package where it is missing, and connect for real; they never run as part of the
+offline pytest suite. Each mutation selects `sudo` on Ubuntu/RedHat or `doas` on
+stock Alpine, and the `is_nftables_host` guard skips the demo Alpine host because
+its kernel carries no `nf_tables` module. The other three hosts read or elevate
+to read and reconcile firewall state.
 
 -->

@@ -42,15 +42,21 @@ async and driven by ``asyncio.run``.
 
 **Host prerequisite.** This example needs a running MySQL server, and the script
 provisions it: before its own logic it awaits ``provision_mysql`` from the sibling
-``provision_mysql.py``, which idempotently installs the ``mysql-server`` RPM (with the
-``mysql`` client) and brings the ``mysqld`` unit up on the RedHat hosts -- a converged
-host plans no change. The demo Ubuntu host already runs MySQL 8.4.10 as a snap whose
-``root@localhost`` account uses ``auth_socket``, so the helper contacts no other family
-there. Either way the ``sudo=True`` operations connect through the unix socket as root
-without a password. Fact reads ride the login user first and are re-read elevated with
-``sudo`` when the server denies them (the ``FileContents`` fallback precedent), so the
-login OS user needs no MySQL account of its own. Replace ``inventory.json`` in the
-current working directory with your own file of MySQL machines to run live.
+``provision_mysql.py``, which idempotently installs the ``mysql-server`` package
+(with the ``mysql`` client) and brings the database unit up on both MySQL families --
+the RPM and its ``mysqld`` unit on RedHat, the deb and its ``mysql`` unit on Ubuntu --
+so a converged host plans no change. The demo Ubuntu host no longer runs the MySQL
+snap its earlier baseline assumed, which is exactly why Ubuntu is provisioned through
+``apt`` like the other family; where a snap server is still live, its socket and port
+collide with the deb's daemon and the snap has to be removed first. The provisioner
+also seeds the shared demo schema -- the ``shop`` database, its ``orders`` table, the
+``shop_app`` account and the ``shop_readonly`` role -- so an example that expects them
+finds them on a fresh host. Either way the ``sudo=True`` operations connect through the
+unix socket as root without a password. Fact reads ride the login user first and are
+re-read elevated with ``sudo`` when the server denies them (the ``FileContents``
+fallback precedent), so the login OS user needs no MySQL account of its own. Replace
+``inventory.json`` in the current working directory with your own file of MySQL
+machines to run live.
 
 The inventory is read from ``inventory.json`` in the current working directory; edit it
 there to target your machines.
@@ -106,9 +112,9 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install and start the MySQL server the fact reads come from on the
-        # RedHat hosts before the gather, so the example reads a real server
-        # there too (see provision_mysql.py).
+        # Install and start the MySQL server the fact reads come from on both
+        # MySQL families before the gather, so the example reads a real server
+        # on each of them too (see provision_mysql.py).
         print("\n== Provisioning MySQL (provision_mysql.py) ==")
         await provision_mysql(inventory)
 

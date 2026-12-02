@@ -67,11 +67,11 @@ plans as a true no-op with no command at all.
 nothing else: it stages its own replication configuration through
 ``mysql.sql`` and resets it again at the end, and it provisions the server it stages
 onto -- before its own logic it awaits ``provision_mysql`` from the sibling
-``provision_mysql.py``, which idempotently installs the ``mysql-server`` RPM (with the
-``mysql`` client) and brings the ``mysqld`` unit up on the RedHat hosts. The demo Ubuntu
-host already runs MySQL 8.4.10 as a snap whose ``root@localhost`` account uses
-``auth_socket``, so the helper contacts no other family there; either way the
-``sudo=True`` operations connect through the unix socket as root without a password.
+``provision_mysql.py``, which idempotently installs the ``mysql-server`` package (with
+the ``mysql`` client) and brings the database unit up on both MySQL families -- the RPM
+and its ``mysqld`` unit on RedHat, the deb and its ``mysql`` unit on Ubuntu, whose MySQL
+snap is gone; either way the ``sudo=True`` operations connect through the unix socket as
+root without a password.
 Fact reads ride the login user first and are re-read elevated with ``sudo`` when the
 server denies them (the ``FileContents`` fallback precedent), so the login OS user needs
 no MySQL account of its own. The source host is never contacted, so no second server
@@ -215,9 +215,9 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install and start the MySQL server the deploy talks to on the RedHat
-        # hosts before anything is planned, so the example runs against a real
-        # server there too (see provision_mysql.py).
+        # Install and start the MySQL server the deploy talks to on both MySQL
+        # families before anything is planned, so the example runs against a
+        # real server there too (see provision_mysql.py).
         print("\n== Provisioning MySQL (provision_mysql.py) ==")
         await provision_mysql(inventory)
 

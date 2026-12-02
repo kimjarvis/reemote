@@ -65,10 +65,10 @@ aborts the statement, and a ``mysql -e`` client exits once its statement ends).
 **Host prerequisite.** This example needs a running MySQL server and an
 ``mysql`` client on it, and the script provisions them: before its own logic it awaits
 ``provision_mysql`` from the sibling ``provision_mysql.py``, which idempotently installs
-the ``mysql-server`` RPM (with the ``mysql`` client) and brings the ``mysqld`` unit up on
-the RedHat hosts; the demo Ubuntu host already runs MySQL 8.4.10 as a snap whose
-``root@localhost`` account uses ``auth_socket``, so the helper contacts no other family
-there. Either way the ``sudo=True`` operations connect through the unix socket as root
+the ``mysql-server`` package (with the ``mysql`` client) and brings the database unit
+up on both MySQL families -- the RPM and its ``mysqld`` unit on RedHat, the deb and its
+``mysql`` unit on Ubuntu, whose MySQL snap is gone. Either way the ``sudo=True``
+operations connect through the unix socket as root
 without a password -- and so does the staged session, which is why its action is
 elevated too. The login OS user needs no MySQL account of its own. Replace
 ``inventory.json`` in the current working directory
@@ -228,9 +228,9 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Install and start the MySQL server the deploy talks to on the RedHat
-        # hosts before anything is planned, so the example runs against a real
-        # server there too (see provision_mysql.py).
+        # Install and start the MySQL server the deploy talks to on both MySQL
+        # families before anything is planned, so the example runs against a
+        # real server there too (see provision_mysql.py).
         print("\n== Provisioning MySQL (provision_mysql.py) ==")
         await provision_mysql(inventory)
 

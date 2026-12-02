@@ -2,9 +2,13 @@
 
 Scripts under `examples/modules/nftables/` demonstrate the five facts and six
 operations of the [`nftables`](../../modules/nftables.md) module. They read and
-validate `inventory.json`, connect to those hosts for real, and assume `nft` is
-installed with CAP_NET_ADMIN available to the inventory user or its configured
-privilege escalation. Review the inventory and dry-run plan before applying.
+validate `inventory.json`, await the sibling `nftables_example_common.py`
+provisioner to install `nftables` where it is missing, and connect to those hosts
+for real. Every mutation selects its family's escalator — `sudo` on Ubuntu and
+RedHat, `doas` on stock Alpine — and carries `when=is_nftables_host`, because the
+demo Alpine kernel has no `nf_tables` module and cannot open nft's Netlink socket
+even as root. The other three hosts reconcile a real ruleset; Alpine renders as
+skipped. Review the inventory and dry-run plan before applying.
 
 The five read-only scripts gather one fact per host and print JSON:
 `nftables_ruleset.py`, `nftables_tables.py`, `nftables_chains.py`,
