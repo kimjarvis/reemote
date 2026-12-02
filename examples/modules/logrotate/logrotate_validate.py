@@ -1,0 +1,68 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Example: validate logrotate configuration with a debug dry run.
+
+The inventory is read from ``inventory.json`` in the current working directory.
+``logrotate.validate`` is intentionally stateless: every request yields
+``logrotate -d /etc/logrotate.conf``. The command does not rotate logs or update
+state, and a syntax error fails the apply. The example uses sudo on ordinary
+hosts and doas on Alpine so protected drop-ins can be read.
+
+Run it with::
+
+    uv run python examples/modules/logrotate/logrotate_validate.py
+"""
+
+import asyncio
+import json
+import sys
+from collections.abc import Generator
+from pathlib import Path
+
+from reemote import (
+    CommandError,
+    Host,
+    HostConnectionError,
+    InventoryError,
+    OperationRequest,
+    PrivilegeError,
+    format_log,
+    format_plan,
+    logrotate,
+    op,
+    run,
+    validate_inventory,
+)
+
+
+def deploy(host: Host) -> Generator[OperationRequest]:
+    yield op(
+        logrotate.validate,
+        name="Validate logrotate configuration",
+        config_file="/etc/logrotate.conf",
+        sudo=host.family != "Alpine",
+        doas=host.family == "Alpine",
+    )
+
+
+async def main() -> None:
+    try:
+        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        plans, report, _ = await run(inventory, deploy, dry=True)
+        print(format_plan(plans))
+        assert report is None
+        _, report, _ = await run(inventory, deploy)
+        assert report is not None
+        print(format_log(report))
+    except (OSError, json.JSONDecodeError, InventoryError, ValueError) as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

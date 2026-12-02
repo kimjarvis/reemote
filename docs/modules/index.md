@@ -67,6 +67,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 | Module | Purpose |
 | --- | --- |
 | [hardware](hardware.md) | CPU, DMI/SMBIOS, block devices, disk stats, network interfaces, IPv4/IPv6 addresses, memory, swap state |
+| [logrotate](logrotate.md) | Log rotation facts, validated drop-in rules, forced rotation and systemd timer management |
 | [netplan](netplan.md) | Ubuntu netplan — merged configuration text, renderer and drop-in listing, `0600` YAML drop-in writes with `netplan generate` validation, removal and (self-rolling-back) apply |
 | [selinux](selinux.md) | SELinux mode and kernel boot parameters, booleans, file contexts, logins, ports, users, modules, permissive domains |
 | [server](server.md) | Users, groups, hostname, mounts, fstab entries, timezone, kernel modules, locale, `/etc/hosts`, authorized_keys, processes, ports; shell/script/wait operations |
@@ -79,6 +80,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 | Module | Purpose |
 | --- | --- |
 | [gpg](gpg.md) | GPG keys and keyrings — import/export, trust, generation, deletion, verification |
+| [step_ca](step_ca.md) | Smallstep `step-ca` — installed versions, initialization/configuration and certificate facts, pinned binaries, service accounts, systemd and provisioners |
 
 ## Databases
 
@@ -91,6 +93,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 
 | Module | Purpose |
 | --- | --- |
+| [docker_compose](docker_compose.md) | Docker Compose projects, rendered configuration, versions, stack lifecycle, pull/build, one-off service commands and readiness waits |
 | [incus](incus.md) | Incus instances, storage pools, networks and profiles — raw JSON facts and non-destructive reconciliation |
 | [lxd](lxd.md) | LXD instances, images, profiles, projects, networks, storage pools/volumes, snapshots, operations |
 | [podman](podman.md) | Podman system information, containers, images, volumes, pods, quadlets and networks — raw JSON facts |

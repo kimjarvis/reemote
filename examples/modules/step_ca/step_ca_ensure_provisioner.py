@@ -1,0 +1,66 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Example: ensure an ACME provisioner exists in an initialized CA.
+
+The inventory is read from ``inventory.json``. ``step_ca.ensure_provisioner``
+reads ``ca.json`` and adds the named provisioner only when absent. An existing
+name with a different type is an error, never an overwrite. OIDC client secrets
+are intentionally not accepted because they would leak through argv and logs.
+
+Run it with::
+
+    uv run python examples/modules/step_ca/step_ca_ensure_provisioner.py
+"""
+
+import asyncio
+import json
+import sys
+from collections.abc import Generator
+from pathlib import Path
+
+from reemote import (
+    CommandError,
+    Host,
+    HostConnectionError,
+    InventoryError,
+    OperationRequest,
+    PrivilegeError,
+    format_log,
+    format_plan,
+    op,
+    run,
+    step_ca,
+    validate_inventory,
+)
+
+
+def deploy(host: Host) -> Generator[OperationRequest]:
+    for label in ("Ensure ACME provisioner", "Ensure ACME provisioner (again)"):
+        yield op(
+            step_ca.ensure_provisioner, name=label,
+            provisioner_name="acme", provisioner_type="ACME",
+            sudo=host.family != "Alpine", doas=host.family == "Alpine",
+        )
+
+
+async def main() -> None:
+    try:
+        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        plans, report, _ = await run(inventory, deploy, dry=True)
+        print(format_plan(plans))
+        assert report is None
+        _, report, _ = await run(inventory, deploy)
+        assert report is not None
+        print(format_log(report))
+    except (OSError, json.JSONDecodeError, InventoryError, ValueError) as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

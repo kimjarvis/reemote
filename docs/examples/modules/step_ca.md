@@ -1,0 +1,90 @@
+# Module examples: step_ca
+
+Scripts under `examples/modules/step_ca/` — one per fact or operation of the
+[`step_ca`](../../modules/step_ca.md) module. They read `inventory.json`, close
+connections in `finally`, and print a dry-run plan before applying operations.
+They connect for real: review the [Examples overview](../../examples.md) before
+running them.
+
+The operation examples use sudo on ordinary hosts and passwordless doas on
+Alpine. They do not install Smallstep or systemd packages. Initialization creates
+real CA key material; run it only on dedicated, disposable hosts. Provision the
+CA password file through your secret manager first — no example generates or
+prints a password.
+
+## Installed versions
+
+`step_ca_version.py` gathers `StepCaVersion`; `step_cli_version.py` gathers
+`StepCliVersion`. Missing binaries return `None`.
+
+::: step_ca_version
+    options:
+      members: []
+
+::: step_cli_version
+    options:
+      members: []
+
+## Initialization and configuration
+
+`step_ca_initialized.py` checks only `ca.json` existence. `step_ca_config.py`
+reads and prints parsed configuration, which may contain sensitive operational
+metadata. `step_ca_cert_info.py` inspects the local root certificate through the
+Smallstep CLI.
+
+::: step_ca_initialized
+    options:
+      members: []
+
+::: step_ca_config
+    options:
+      members: []
+
+::: step_ca_cert_info
+    options:
+      members: []
+
+## Service account and pinned binaries
+
+`step_ca_ensure_user.py` requests the dedicated account twice to demonstrate
+apply-phase idempotence. `step_ca_install_binaries.py` downloads separate CLI
+and CA archives and verifies both digests. Supply the `REEMOTE_STEP_*`
+environment variables documented in that script; its default zero digests fail
+closed rather than installing unverified binaries.
+
+::: step_ca_ensure_user
+    options:
+      members: []
+
+::: step_ca_install_binaries
+    options:
+      members: []
+
+## Directories, initialization and service
+
+`step_ca_ensure_directories.py` reconciles `0750` directories and an existing
+`0400` password file. `step_ca_initialize_ca.py` initializes only when `ca.json`
+is absent. `step_ca_configure_service.py` installs a hardened systemd unit and
+uses `CAP_NET_BIND_SERVICE` for a privileged listen port.
+
+::: step_ca_ensure_directories
+    options:
+      members: []
+
+::: step_ca_initialize_ca
+    options:
+      members: []
+
+::: step_ca_configure_service
+    options:
+      members: []
+
+## Provisioners
+
+`step_ca_ensure_provisioner.py` adds an ACME provisioner only when its name is
+absent. Existing names are never overwritten, and OIDC client secrets are not
+accepted as arguments.
+
+::: step_ca_ensure_provisioner
+    options:
+      members: []

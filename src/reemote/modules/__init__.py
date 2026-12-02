@@ -18,6 +18,10 @@ facts beside the ``packages`` operation and the
 ``modules/crontab/crontab.py`` holds the ``Crontab`` whole-table fact and
 its structured ``CrontabEntries`` companion beside the ``crontab``
 entry-management operation and the typed command descriptors it yields,
+``modules/docker_compose/docker_compose.py`` holds the ``ComposeProjects``,
+``ComposeProjectServices``, ``ComposeRenderedConfig`` and ``ComposeVersion``
+facts beside the ``compose``, ``pull_or_build``, ``service_exec`` and
+``up_check`` operations and their typed command descriptors,
 ``modules/dnf/dnf.py`` holds the dnf fact classes
 (``DnfPackages``, ``DnfRepositories``, ``DnfEnabledModules``,
 ``DnfDisabledModules``) beside the ``packages`` operation and the typed
@@ -82,6 +86,10 @@ command descriptors they yield,
 ``project``, ``network``, ``storage_pool``, ``storage_volume``,
 ``profile`` and ``operation`` operations and the typed command
 descriptors they yield,
+``modules/logrotate/logrotate.py`` holds the ``LogrotateVersion``,
+``LogrotateConfig`` and ``LogrotateStatus`` facts beside the ``rule``,
+``validate``, ``rotate`` and ``service`` operations and their typed command
+descriptors,
 ``modules/mysql/mysql.py`` holds the ``MysqlBinaryLogs``, ``MysqlColumns``,
 ``MysqlConnections``, ``MysqlDatabases``, ``MysqlEngines``,
 ``MysqlIndexes``, ``MysqlPlugins``, ``MysqlReplication``, ``MysqlStatus``,
@@ -148,6 +156,11 @@ and ``SelinuxConfigFile`` facts beside the ``boolean``, ``file_context``,
 ``file_context_mapping``, ``port``, ``mode``, ``kernel_enabled``, ``login``,
 ``module``, ``permissive_domain``, ``restorecon``, ``autorelabel`` and
 ``config`` operations and the typed command descriptors they yield,
+``modules/step_ca/step_ca.py`` holds the ``StepCaVersion``, ``StepCliVersion``,
+``StepCaInitialized``, ``StepCaConfig`` and ``StepCaCertInfo`` facts beside the
+``ensure_user``, ``install_binaries``, ``ensure_directories``, ``initialize_ca``,
+``configure_service`` and ``ensure_provisioner`` operations and their typed
+command descriptors,
 ``modules/systemd/systemd.py`` holds the ``SystemdServiceState``,
 ``SystemdServiceEnabled``, ``SystemdStatus``, ``SystemdEnabled``,
 ``SystemdUnitProperties``, ``SystemdUnitStatus``, ``SystemdFailedUnits``,
@@ -201,10 +214,10 @@ and
 ``modules/server/server.py`` holds the ``wait_service`` operation (which
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
-``from reemote.modules import apk, apt, cargo, crontab, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, incus, iptables, lxd, mysql, netplan, nftables, npm, openrc, pip, pnpm, podman, postgresql, quadlet, rustup, selinux, snap, sysctl, systemd, systemd_networkd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
-and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``dnf.packages`` /
+``from reemote.modules import apk, apt, cargo, crontab, dnf, docker_compose, files, firewalld, flatpak, gem, git, go, gpg, hardware, incus, iptables, logrotate, lxd, mysql, netplan, nftables, npm, openrc, pip, pnpm, podman, postgresql, quadlet, rustup, selinux, snap, step_ca, sysctl, systemd, systemd_networkd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
+and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``docker_compose.ComposeProjects`` / ``docker_compose.compose`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
-``iptables.IptablesChains`` / ``incus.IncusInstances`` / ``incus.ensure_instance`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``netplan.NetplanConfig`` / ``netplan.config`` / ``nftables.NftablesRuleset`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``pnpm.PnpmOutdated`` / ``pnpm.update`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
+``iptables.IptablesChains`` / ``incus.IncusInstances`` / ``incus.ensure_instance`` / ``logrotate.LogrotateConfig`` / ``logrotate.rule`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``netplan.NetplanConfig`` / ``netplan.config`` / ``nftables.NftablesRuleset`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``pnpm.PnpmOutdated`` / ``pnpm.update`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
 ``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``systemd_networkd.network_unit`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.AvailablePythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``wireguard.WireguardInterfaces`` / ``wireguard.configure_interface`` / ``zfs.ZfsPools`` / ``zfs.dataset`` / ``zabbix.host`` / ``server.wait_service``.
 """
 
@@ -214,6 +227,7 @@ from . import (
     cargo,
     crontab,
     dnf,
+    docker_compose,
     files,
     firewalld,
     flatpak,
@@ -224,6 +238,7 @@ from . import (
     hardware,
     incus,
     iptables,
+    logrotate,
     lxd,
     mysql,
     netplan,
@@ -239,6 +254,7 @@ from . import (
     selinux,
     server,
     snap,
+    step_ca,
     sysctl,
     systemd,
     systemd_networkd,
@@ -256,6 +272,7 @@ __all__ = [
     "cargo",
     "crontab",
     "dnf",
+    "docker_compose",
     "files",
     "firewalld",
     "flatpak",
@@ -266,6 +283,7 @@ __all__ = [
     "hardware",
     "incus",
     "iptables",
+    "logrotate",
     "lxd",
     "mysql",
     "netplan",
@@ -281,6 +299,7 @@ __all__ = [
     "selinux",
     "server",
     "snap",
+    "step_ca",
     "sysctl",
     "systemd",
     "systemd_networkd",

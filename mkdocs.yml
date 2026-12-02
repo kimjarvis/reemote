@@ -44,6 +44,7 @@ plugins:
             - examples/modules/cargo
             - examples/modules/crontab
             - examples/modules/dnf
+            - examples/modules/docker_compose
             - examples/modules/files
             - examples/modules/firewalld
             - examples/modules/flatpak
@@ -54,6 +55,7 @@ plugins:
             - examples/modules/hardware
             - examples/modules/incus
             - examples/modules/iptables
+            - examples/modules/logrotate
             - examples/modules/lxd
             - examples/modules/mysql
             - examples/modules/netplan
@@ -69,6 +71,7 @@ plugins:
             - examples/modules/selinux
             - examples/modules/server
             - examples/modules/snap
+            - examples/modules/step_ca
             - examples/modules/sysctl
             - examples/modules/tailscale
             - examples/modules/systemd
@@ -171,6 +174,7 @@ nav:
           - System Configuration:
             - crontab: modules/crontab.md
             - hardware: modules/hardware.md
+            - logrotate: modules/logrotate.md
             - netplan: modules/netplan.md
             - selinux: modules/selinux.md
             - server: modules/server.md
@@ -178,10 +182,12 @@ nav:
             - zfs: modules/zfs.md
           - Security and Keys:
             - gpg: modules/gpg.md
+            - step_ca: modules/step_ca.md
           - Databases:
             - mysql: modules/mysql.md
             - postgresql: modules/postgresql.md
           - Containers:
+            - docker_compose: modules/docker_compose.md
             - incus: modules/incus.md
             - lxd: modules/lxd.md
             - podman: modules/podman.md
@@ -290,6 +296,7 @@ nav:
 #          - cargo: examples/modules/cargo.md
 #          - crontab: examples/modules/crontab.md
 #          - dnf: examples/modules/dnf.md
+#          - docker_compose: examples/modules/docker_compose.md
 #          - files: examples/modules/files.md
 #          - firewalld: examples/modules/firewalld.md
 #          - flatpak: examples/modules/flatpak.md
@@ -311,6 +318,7 @@ nav:
 #          - selinux: examples/modules/selinux.md
 #          - server: examples/modules/server.md
 #          - snap: examples/modules/snap.md
+#          - step_ca: examples/modules/step_ca.md
 #          - sysctl: examples/modules/sysctl.md
 #          - systemd: examples/modules/systemd.md
 #          - ufw: examples/modules/ufw.md
