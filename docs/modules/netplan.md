@@ -1,5 +1,11 @@
 # netplan module
 
+The `netplan` module manages netplan's YAML configuration under `/etc/netplan`
+and reads both the merged and per-file network config, deliberately splitting
+writing and validating from applying so `apply` is its own request. It does not
+install `netplan` or own the underlying network daemon; compose
+[`systemd_networkd`](systemd_networkd.md) for `systemd-networkd` units.
+
 <!---
 
 The `netplan` namespace is the home for everything netplan — merged-configuration

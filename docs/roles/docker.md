@@ -1,12 +1,10 @@
 # docker — Docker CE role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.docker`](https://github.com/geerlingguy/ansible-role-docker) |
-| Module | [`reemote.roles.docker`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/docker.py) |
-| Runner | [`examples/roles/docker.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/docker.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` or `"RedHat"` OS family |
-| Variables | the entry's `docker` role mapping → `DockerVars` |
+Installs and configures Docker CE from the official Docker repository.
+
+Adapted from Ansible role: [`geerlingguy.docker`](https://github.com/geerlingguy/ansible-role-docker)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | `5` on a changed Ubuntu host with users (0–4), `7` on a fresh RedHat host (0–6, the two repo-guard barriers); one less without `users`; the handler wave disappears once converged |

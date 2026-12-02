@@ -1,12 +1,10 @@
 # node_exporter — Prometheus node metrics exporter role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.node_exporter`](https://github.com/geerlingguy/ansible-role-node_exporter) |
-| Module | [`reemote.roles.node_exporter`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/node_exporter.py) |
-| Runner | [`examples/roles/node_exporter.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/node_exporter.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
-| Variables | the entry's `node_exporter` role mapping → `NodeExporterVars` |
+Installs and runs the Prometheus node_exporter metrics agent.
+
+Adapted from Ansible role: [`geerlingguy.node_exporter`](https://github.com/geerlingguy/ansible-role-node_exporter)
+
+Supported OSs: Ubuntu
 
 <!---
 | Waves | 3 fresh / 3 converged (4 fresh when `version: "latest"` resolves) — `act` probe, request wave + checkpoint, handler + metrics fact |

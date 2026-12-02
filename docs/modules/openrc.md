@@ -1,5 +1,12 @@
 [//]: # (## openrc module)
 
+The `openrc` module manages OpenRC — Alpine's and Gentoo's init system — reading
+service state, runlevel membership and version, and reconciling services
+(start/stop/restart/reload, enable/disable) and runlevel directories and config
+files. It does not install packages or apply `.network` units, and offers no
+masking operation because OpenRC has no mask mechanism; compose
+[`apk`](apk.md) for software.
+
 ::: reemote.modules.openrc.openrc
     options:
       show_root_heading: false

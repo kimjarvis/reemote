@@ -1,12 +1,10 @@
 # php_pecl — PHP PECL extension role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.php-pecl`](https://github.com/geerlingguy/ansible-role-php-pecl) |
-| Module | [`reemote.roles.php_pecl`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/php_pecl.py) |
-| Example | [`examples/roles/php_pecl.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_pecl.py) |
-| Target | **Ubuntu** and **RedHat** — hosts in those two OS families |
-| Variables | the entry's `php_pecl` role mapping → `PhpPeclVars` |
+Installs PHP extensions through PECL.
+
+Adapted from Ansible role: [`geerlingguy.php-pecl`](https://github.com/geerlingguy/ansible-role-php-pecl)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 1–2 (the request + first act close wave 0; each further act closes its own) |

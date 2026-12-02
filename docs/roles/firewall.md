@@ -1,12 +1,10 @@
 # firewall — iptables firewall role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.firewall`](https://github.com/geerlingguy/ansible-role-firewall) |
-| Module | [`reemote.roles.firewall`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/firewall.py) |
-| Example | [`examples/roles/firewall.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/firewall.py) |
-| Target | **Ubuntu** and **RedHat** — hosts in those two OS families |
-| Variables | the entry's `firewall` role mapping → `FirewallVars` |
+Configures an iptables firewall and its rules.
+
+Adapted from Ansible role: [`geerlingguy.firewall`](https://github.com/geerlingguy/ansible-role-firewall)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 2 converged / 3 changed / 4 first run (the flush and handler waves are conditional) |

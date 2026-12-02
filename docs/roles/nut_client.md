@@ -1,12 +1,10 @@
 # nut_client — Network UPS Tools client role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.nut_client`](https://github.com/geerlingguy/ansible-role-nut_client) |
-| Module | [`reemote.roles.nut_client`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/nut_client.py) |
-| Runner | [`examples/roles/nut_client.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nut_client.py) |
-| Target | **Ubuntu and RedHat** — hosts in either OS family; upstream's `meta/main.yml` declares Debian, RedHat and Fedora, its two `vars/` files are `Debian.yml` and `RedHat.yml` and its CI matrix is `ubuntu2404`/`debian12`/`rockylinux10`/`fedora43`, while Alpine appears nowhere in the role |
-| Variables | the entry's `nut_client` role mapping → `NutClientVars` |
+Installs and configures the Network UPS Tools client.
+
+Adapted from Ansible role: [`geerlingguy.nut_client`](https://github.com/geerlingguy/ansible-role-nut_client)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 2 fresh / 1 converged — identical on both families (the only barrier is the handler checkpoint, so nothing else splits a wave) |

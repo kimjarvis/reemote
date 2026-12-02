@@ -1,12 +1,10 @@
 # php_memcached — PHP Memcached extension role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.php-memcached`](https://github.com/geerlingguy/ansible-role-php-memcached) |
-| Module | [`reemote.roles.php_memcached`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/php_memcached.py) |
-| Example | [`examples/roles/php_memcached.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_memcached.py) |
-| Target | **Ubuntu** and **RedHat** — hosts in those two OS families |
-| Variables | the entry's `php_memcached` role mapping → `PhpMemcachedVars` |
+Installs the PHP Memcached extension.
+
+Adapted from Ansible role: [`geerlingguy.php-memcached`](https://github.com/geerlingguy/ansible-role-php-memcached)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | Ubuntu 3 changed / 2 converged; RedHat 5 changed / 3 converged (the enable wave disappears once CRB is on) |

@@ -1,12 +1,10 @@
 # ssh_chroot_jail — SSH chroot jail role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.ssh-chroot-jail`](https://github.com/geerlingguy/ansible-role-ssh-chroot-jail) |
-| Module | [`reemote.roles.ssh_chroot_jail`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/ssh_chroot_jail.py) |
-| Runner | [`examples/roles/ssh_chroot_jail.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/ssh_chroot_jail.py) |
-| Target | **Ubuntu, RedHat** — upstream declares Debian and Ubuntu in `meta/main.yml` and ships a live `vars/RedHat.yml` (best-effort: its Rocky CI job is commented out); Alpine has no upstream vars file at all, so the role's `include_vars` cannot resolve one |
-| Variables | the entry's `ssh_chroot_jail` role mapping → `SshChrootJailVars` |
+Builds an OpenSSH chroot jail for a group of users.
+
+Adapted from Ansible role: [`geerlingguy.ssh-chroot-jail`](https://github.com/geerlingguy/ansible-role-ssh-chroot-jail)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 7 on a fresh jail / 3 converged — waves 1 and 4 each drop out when their own gate is satisfied, so the count is the host's |

@@ -1,12 +1,10 @@
 # ntp — NTP time-daemon role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.ntp`](https://github.com/geerlingguy/ansible-role-ntp) |
-| Module | [`reemote.roles.ntp`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/ntp.py) |
-| Runner | [`examples/roles/ntp.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/ntp.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
-| Variables | the entry's `ntp` role mapping → `NtpVars` |
+Installs and configures an NTP time synchronization daemon.
+
+Adapted from Ansible role: [`geerlingguy.ntp`](https://github.com/geerlingguy/ansible-role-ntp)
+
+Supported OSs: Ubuntu
 
 <!---
 | Waves | `5` on a changed host (0–4); `4` once converged — the handler wave disappears |

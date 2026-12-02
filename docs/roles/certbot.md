@@ -1,12 +1,10 @@
 # certbot — Certbot role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.certbot`](https://github.com/geerlingguy/ansible-role-certbot) |
-| Module | [`reemote.roles.certbot`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/certbot.py) |
-| Runner | [`examples/roles/certbot.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/certbot.py) |
-| Target | **Ubuntu and RedHat** — hosts in the `"Ubuntu"` or `"RedHat"` OS family |
-| Variables | the entry's `certbot` role mapping → `CertbotVars` |
+Installs Certbot and configures certificates and automatic renewal.
+
+Adapted from Ansible role: [`geerlingguy.certbot`](https://github.com/geerlingguy/ansible-role-certbot)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | Ubuntu (and Fedora): `2 + 2C` with `C` configured certificates (four with one cert, fresh or converged), `2` with cert creation off; Rocky/AlmaLinux: one setup wave ahead, `3 + 2C` / `3` |

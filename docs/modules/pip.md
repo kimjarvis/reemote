@@ -1,5 +1,11 @@
 # pip module
 
+The `pip` module manages Python packages installed with pip — reading the
+environment's frozen packages, and reconciling installs, upgrades,
+force-reinstalls, requirement files and removals, plus creating virtual
+environments. It does not install the Python interpreter itself; compose
+[`uv`](uv.md) or a package manager for interpreters.
+
 ::: reemote.modules.pip.pip
     options:
       show_root_heading: false

@@ -1,12 +1,10 @@
 # glusterfs — GlusterFS server role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.glusterfs`](https://github.com/geerlingguy/ansible-role-glusterfs) |
-| Module | [`reemote.roles.glusterfs`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/glusterfs.py) |
-| Example | [`examples/roles/glusterfs.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/glusterfs.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
-| Variables | the entry's `glusterfs` role mapping → `GlusterfsVars` |
+Installs GlusterFS and configures its storage service.
+
+Adapted from Ansible role: [`geerlingguy.glusterfs`](https://github.com/geerlingguy/ansible-role-glusterfs)
+
+Supported OSs: Ubuntu
 
 <!---
 | Waves | 2 (2 on a converged rerun — the checkpoint still closes wave 0) |

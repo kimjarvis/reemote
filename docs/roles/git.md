@@ -1,12 +1,10 @@
 # git — Git role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.git`](https://github.com/geerlingguy/ansible-role-git) |
-| Module | [`reemote.roles.git`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/git.py) |
-| Runner | [`examples/roles/git.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/git.py) |
-| Target | **Ubuntu, RedHat** — the two families the Ansible role branches on; Alpine has no upstream path |
-| Variables | the entry's `git` role mapping → `GitVars` |
+Installs Git from the operating system packages.
+
+Adapted from Ansible role: [`geerlingguy.git`](https://github.com/geerlingguy/ansible-role-git)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | `1` — no barrier at all: the whole role is one request wave per host |

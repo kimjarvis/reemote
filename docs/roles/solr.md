@@ -1,12 +1,10 @@
 # solr — install and configure Apache Solr from its release tarball
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.solr`](https://github.com/geerlingguy/ansible-role-solr) |
-| Module | [`reemote.roles.solr`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/solr.py) |
-| Example | [`examples/roles/solr.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/solr.py) |
-| Target | **Ubuntu, RedHat** — hosts in either OS family |
-| Variables | the entry's `solr` role mapping → `SolrVars` |
+Installs Apache Solr from its release tarball.
+
+Adapted from Ansible role: [`geerlingguy.solr`](https://github.com/geerlingguy/ansible-role-solr)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 7 fresh / 5 converged (Ubuntu; RedHat 8 fresh, same 5 converged) |

@@ -1,12 +1,10 @@
 # kubectl — kubectl role
 
-| | |
-| --- | --- |
-| Role | [`andrewrothstein.kubectl`](https://github.com/andrewrothstein/ansible-kubectl) |
-| Module | [`reemote.roles.kubectl`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/kubectl.py) |
-| Runner | [`examples/roles/kubectl.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kubectl.py) |
-| Target | **Ubuntu, RedHat, Alpine** — hosts in any family the inventory schema allows |
-| Variables | the entry's `kubectl` role mapping → `KubectlVars` |
+Installs the kubectl Kubernetes command-line tool.
+
+Adapted from Ansible role: [`andrewrothstein.kubectl`](https://github.com/andrewrothstein/ansible-kubectl)
+
+Supported OSs: Ubuntu, RedHat, Alpine
 
 <!---
 | Waves | exactly 2 — the `Arch` fact gate, then the three requests (a dry pass parks at the gate, 1 wave) |

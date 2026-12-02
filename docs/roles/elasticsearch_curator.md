@@ -1,12 +1,10 @@
 # elasticsearch_curator — Elasticsearch Curator role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.elasticsearch-curator`](https://github.com/geerlingguy/ansible-role-elasticsearch-curator) |
-| Module | [`reemote.roles.elasticsearch_curator`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/elasticsearch_curator.py) |
-| Runner | [`examples/roles/elasticsearch_curator.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/elasticsearch_curator.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` or `"RedHat"` OS family |
-| Variables | the entry's `elasticsearch_curator` role mapping → `ElasticsearchCuratorVars` |
+Installs and configures Elasticsearch Curator for managing Elasticsearch indices.
+
+Adapted from Ansible role: [`geerlingguy.elasticsearch-curator`](https://github.com/geerlingguy/ansible-role-elasticsearch-curator)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | exactly 3, on either family and on every pass |

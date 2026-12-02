@@ -1,5 +1,11 @@
 # iptables module
 
+The `iptables` module reads iptables and ip6tables chains, rules, tables and
+ipsets, and manages chains, policies, rules, ipsets and save/restore persistence.
+It does not install the netfilter tools or run a firewall backend service, and
+does not manage the `nftables`, `firewalld` or `ufw` layers; compose
+[`nftables`](nftables.md) or [`firewalld`](firewalld.md) where those own the ruleset.
+
 ::: reemote.modules.iptables.iptables
     options:
       show_root_heading: false

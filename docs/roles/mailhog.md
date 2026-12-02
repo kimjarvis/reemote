@@ -1,12 +1,10 @@
 # mailhog — mailhog role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.mailhog`](https://github.com/geerlingguy/ansible-role-mailhog) |
-| Module | [`reemote.roles.mailhog`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/mailhog.py) |
-| Runner | [`examples/roles/mailhog.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/mailhog.py) |
-| Target | **Ubuntu, RedHat** — hosts in those OS families, systemd only (Alpine is never declared upstream) |
-| Variables | the entry's `mailhog` role mapping → `MailhogVars` |
+Installs MailHog and its mhsendmail command for testing email.
+
+Adapted from Ansible role: [`geerlingguy.mailhog`](https://github.com/geerlingguy/ansible-role-mailhog)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | exactly 2 — the `Arch` fact gate, then the five requests (a dry pass parks at the gate, 1 wave) |

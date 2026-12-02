@@ -1,12 +1,10 @@
 # kibana — Kibana dashboard role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.kibana`](https://github.com/geerlingguy/ansible-role-kibana) |
-| Module | [`reemote.roles.kibana`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/kibana.py) |
-| Runner | [`examples/roles/kibana.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kibana.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` or `"RedHat"` OS family |
-| Variables | the entry's `kibana` role mapping → `KibanaVars` |
+Installs and configures Kibana.
+
+Adapted from Ansible role: [`geerlingguy.kibana`](https://github.com/geerlingguy/ansible-role-kibana)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | Ubuntu `2` on a changing pass (requests, then handler), `1` once converged; RedHat `3` fresh / `2` converged — the leading `control` key fetch closes an empty wave 0 — one checkpoint, no facts |

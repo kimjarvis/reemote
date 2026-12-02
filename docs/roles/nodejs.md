@@ -1,12 +1,10 @@
 # nodejs — Node.js + npm role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.nodejs`](https://github.com/geerlingguy/ansible-role-nodejs) |
-| Module | [`reemote.roles.nodejs`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/nodejs.py) |
-| Runner | [`examples/roles/nodejs.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nodejs.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
-| Variables | the entry's `nodejs` role mapping → `NodejsVars`; `npm_config_*` read raw from `host.extra` (D5) |
+Installs Node.js and npm from the NodeSource repository.
+
+Adapted from Ansible role: [`geerlingguy.nodejs`](https://github.com/geerlingguy/ansible-role-nodejs)
+
+Supported OSs: Ubuntu
 
 <!---
 | Waves | `1` — no barrier at all: the whole role is one request wave |

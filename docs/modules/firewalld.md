@@ -1,5 +1,12 @@
 # firewalld module
 
+The `firewalld` module drives the running firewalld daemon through its
+`firewall-cmd` CLI — reading status, zones, services, ipsets and policies, and
+reconciling zones, ports, service assignments, ipsets and rich rules at runtime
+or permanently. Custom service definitions are permanent-only, and policies are
+read-only; the module does not install `firewalld` or manage its service, so
+compose [`systemd`](systemd.md) for the daemon.
+
 ::: reemote.modules.firewalld.firewalld
     options:
       show_root_heading: false

@@ -1,12 +1,10 @@
 # redis — Redis cache role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.redis`](https://github.com/geerlingguy/ansible-role-redis) |
-| Module | [`reemote.roles.redis`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/redis.py) |
-| Runner | [`examples/roles/redis.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/redis.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` and `"RedHat"` OS families |
-| Variables | the entry's `redis` role mapping → `RedisVars` |
+Installs and configures the Redis caching service.
+
+Adapted from Ansible role: [`geerlingguy.redis`](https://github.com/geerlingguy/ansible-role-redis)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | `2` on a changing pass (requests, then handler), `1` once converged — one checkpoint, no facts |

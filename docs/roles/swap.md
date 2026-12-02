@@ -1,12 +1,10 @@
 # swap — swap file role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.swap`](https://github.com/geerlingguy/ansible-role-swap) |
-| Module | [`reemote.roles.swap`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/swap.py) |
-| Example | [`examples/roles/swap.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/swap.py) |
-| Target | **Ubuntu, RedHat** — hosts in either OS family. Upstream `meta/main.yml` declares Debian and Ubuntu, but its CI matrix runs the same play on `rockylinux10` as well, and no task of the role's branches on a family at all; Alpine has neither an upstream declaration nor a CI instance |
-| Variables | the entry's `swap` role mapping → `SwapVars` |
+Creates and manages a swap file.
+
+Adapted from Ansible role: [`geerlingguy.swap`](https://github.com/geerlingguy/ansible-role-swap)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 5 on a fresh `present` host — 7 on a resize of an active file, 4 for `absent` with one, 2 converged — **the same counts on both families** |

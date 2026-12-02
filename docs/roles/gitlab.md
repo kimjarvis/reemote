@@ -1,12 +1,10 @@
 # gitlab — GitLab CE omnibus role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.gitlab`](https://github.com/geerlingguy/ansible-role-gitlab) |
-| Module | [`reemote.roles.gitlab`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/gitlab.py) |
-| Runner | [`examples/roles/gitlab.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/gitlab.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` or `"RedHat"` OS family |
-| Variables | the entry's `gitlab` role mapping → `GitlabVars` |
+Installs and configures the GitLab CE omnibus package.
+
+Adapted from Ansible role: [`geerlingguy.gitlab`](https://github.com/geerlingguy/ansible-role-gitlab)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | host-dependent: `8` on a fresh host (four acts, three facts, one checkpoint), `4` once converged (three facts, one checkpoint, no handler wave) |

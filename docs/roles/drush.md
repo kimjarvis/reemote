@@ -1,12 +1,10 @@
 # drush — Drush role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.drush`](https://github.com/geerlingguy/ansible-role-drush) |
-| Module | [`reemote.roles.drush`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/drush.py) |
-| Runner | [`examples/roles/drush.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/drush.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` or `"RedHat"` OS family |
-| Variables | the entry's `drush` role mapping → `DrushVars` |
+Installs Drush, the Drupal command-line shell.
+
+Adapted from Ansible role: [`geerlingguy.drush`](https://github.com/geerlingguy/ansible-role-drush)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | exactly `3` on every host and every pass (`fact(FileLink)`, `fact(File)`, the requests) |

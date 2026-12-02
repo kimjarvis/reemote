@@ -1,5 +1,12 @@
 # postgresql module
 
+The `postgresql` module inspects a running PostgreSQL cluster — databases, roles
+and memberships, privileges, extensions, indexes, publications, replication and
+connections — and reconciles databases, roles, memberships, privileges,
+extensions, schemas, tablespaces, indexes, publications, subscriptions and
+settings through `psql`. It does not install the server or manage its service;
+compose package-manager and [`systemd`](systemd.md) operations for those tasks.
+
 ::: reemote.modules.postgresql.postgresql
     options:
       show_root_heading: false

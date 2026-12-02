@@ -1,12 +1,10 @@
 # kubernetes — Kubernetes cluster node role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.kubernetes`](https://github.com/geerlingguy/ansible-role-kubernetes) |
-| Module | [`reemote.roles.kubernetes`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/kubernetes.py) |
-| Example | [`examples/roles/kubernetes.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kubernetes.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` and `"RedHat"` OS families; the Ansible role ships no Alpine branch, so the migration ships none either |
-| Variables | the entry's `kubernetes` role mapping → `KubernetesVars`
+Installs and bootstraps a Kubernetes cluster node.
+
+Adapted from Ansible role: [`geerlingguy.kubernetes`](https://github.com/geerlingguy/ansible-role-kubernetes)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | control plane **8 fresh / 6 converged** on Ubuntu; **10 / 8** on RedHat (the `control` key fetch and the checkpoint-gated makecache); node **4 / 3** |

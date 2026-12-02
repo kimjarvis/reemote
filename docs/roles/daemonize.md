@@ -1,12 +1,10 @@
 # daemonize — build the `daemonize` utility from source
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.daemonize`](https://github.com/geerlingguy/ansible-role-daemonize) |
-| Module | [`reemote.roles.daemonize`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/daemonize.py) |
-| Example | [`examples/roles/daemonize.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/daemonize.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
-| Variables | the entry's `daemonize` role mapping → `DaemonizeVars` |
+Builds and installs the daemonize utility from source.
+
+Adapted from Ansible role: [`geerlingguy.daemonize`](https://github.com/geerlingguy/ansible-role-daemonize)
+
+Supported OSs: Ubuntu
 
 <!---
 | Waves | 2 fresh / 1 converged (a host that already has the binary never emits the build wave) |

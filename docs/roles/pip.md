@@ -1,12 +1,10 @@
 # pip — Python pip packages role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.pip`](https://github.com/geerlingguy/ansible-role-pip) |
-| Module | [`reemote.roles.pip`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/pip.py) |
-| Runner | [`examples/roles/pip.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/pip.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
-| Variables | the entry's `pip` role mapping → `PipVars` |
+Installs pip and manages Python packages.
+
+Adapted from Ansible role: [`geerlingguy.pip`](https://github.com/geerlingguy/ansible-role-pip)
+
+Supported OSs: Ubuntu
 
 <!---
 | Waves | `2` — the `PythonVersion` barrier, then the whole role in one request wave |

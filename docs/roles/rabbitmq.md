@@ -1,12 +1,10 @@
 # rabbitmq — install RabbitMQ from the vendor repositories or release RPM
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.rabbitmq`](https://github.com/geerlingguy/ansible-role-rabbitmq) |
-| Module | [`reemote.roles.rabbitmq`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/rabbitmq.py) |
-| Example | [`examples/roles/rabbitmq.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/rabbitmq.py) |
-| Target | **Ubuntu, RedHat** — hosts in either OS family |
-| Variables | the entry's `rabbitmq` role mapping → `RabbitmqVars` |
+Installs RabbitMQ from the vendor repositories.
+
+Adapted from Ansible role: [`geerlingguy.rabbitmq`](https://github.com/geerlingguy/ansible-role-rabbitmq)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 2 fresh / 2 converged (Ubuntu — the cache refresh always reports; RedHat 3 fresh / 3 converged, quiet on every request) |

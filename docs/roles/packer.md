@@ -1,12 +1,10 @@
 # packer — packer role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.packer`](https://github.com/geerlingguy/ansible-role-packer) |
-| Module | [`reemote.roles.packer`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/packer.py) |
-| Runner | [`examples/roles/packer.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/packer.py) |
-| Target | **Ubuntu** — hosts in that OS family, which is the inventory's apt-family name and covers upstream's Debian platform (RedHat was retired upstream, Alpine is never declared) |
-| Variables | the entry's `packer` role mapping → `PackerVars` |
+Installs Packer, HashiCorp's machine image builder.
+
+Adapted from Ansible role: [`geerlingguy.packer`](https://github.com/geerlingguy/ansible-role-packer)
+
+Supported OSs: Ubuntu
 
 <!---
 | Waves | exactly 1, on every pass — the two requests, with no barrier anywhere (a dry pass plans that same wave) |

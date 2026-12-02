@@ -1,5 +1,11 @@
 # dnf module
 
+The `dnf` module reads RPM/dnf package state — installed and upgradable packages,
+repositories, module streams and groups — and reconciles packages, version pins,
+repositories, keys, module streams and group membership. It targets `dnf`/`yum`
+families only; compose [`apt`](apt.md) or [`apk`](apk.md) for other distributions
+and [`systemd`](systemd.md) for services.
+
 ::: reemote.modules.dnf.dnf
     options:
       show_root_heading: false

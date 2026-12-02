@@ -1,12 +1,10 @@
 # users — account, group, SSH key and profile management role
 
-| | |
-| --- | --- |
-| Role | [`singleplatform-eng/ansible-users`](https://github.com/singleplatform-eng/ansible-users) |
-| Module | [`reemote.roles.users`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/users.py) |
-| Example | [`examples/roles/users.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/users.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` and `"RedHat"` OS families |
-| Variables | the entry's `users` role mapping → `UsersVars` |
+Manages user accounts, groups, SSH keys, and profiles.
+
+Adapted from Ansible role: [`singleplatform-eng/ansible-users`](https://github.com/singleplatform-eng/ansible-users)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 1 (`2` only under the `on_create` password gate) |

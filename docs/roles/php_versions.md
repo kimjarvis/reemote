@@ -1,12 +1,10 @@
 # php_versions — PHP versions role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.php-versions`](https://github.com/geerlingguy/ansible-role-php-versions) |
-| Module | [`reemote.roles.php_versions`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/php_versions.py) |
-| Runner | [`examples/roles/php_versions.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_versions.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
-| Variables | the entry's `php_versions` role mapping → `PhpVersionsVars` |
+Installs alternate PHP versions from the Sury repository.
+
+Adapted from Ansible role: [`geerlingguy.php-versions`](https://github.com/geerlingguy/ansible-role-php-versions)
+
+Supported OSs: Ubuntu
 
 <!---
 | Waves | `3` on a changed host (0–2); `2` once converged — the gated wave vanishes entirely |

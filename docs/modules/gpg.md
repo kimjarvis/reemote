@@ -1,5 +1,11 @@
 # gpg module
 
+The `gpg` module reads and manages GPG keys on the target host — keys in a file
+or keychain, keyrings and their format, ownertrust and full key metadata — and
+reconciles key import and trust. It does not install `gnupg` or write package
+signing keyrings directly; compose [`apt`](apt.md)/[`dnf`](dnf.md) for repository
+keys.
+
 ::: reemote.modules.gpg.gpg
     options:
       show_root_heading: false

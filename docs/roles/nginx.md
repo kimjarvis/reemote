@@ -1,12 +1,10 @@
 # nginx — nginx virtual-host role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.nginx`](https://github.com/geerlingguy/ansible-role-nginx) |
-| Module | [`reemote.roles.nginx`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/nginx.py) |
-| Example | [`examples/roles/nginx.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nginx.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
-| Variables | the entry's `nginx` role mapping → `NginxVars` |
+Installs and configures the nginx web server.
+
+Adapted from Ansible role: [`geerlingguy.nginx`](https://github.com/geerlingguy/ansible-role-nginx)
+
+Supported OSs: Ubuntu
 
 <!---
 | Waves | 4 (3 on a converged rerun — the handler wave disappears) |

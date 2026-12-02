@@ -1,5 +1,11 @@
 # sysctl module
 
+The `sysctl` module is reemote's canonical home for kernel runtime parameters —
+reading the current and persistent `sysctl` values and reconciling a setting both
+at runtime and in a persistent config file. It supersedes the older
+`server.sysctl` recipe; it does not load modules or manage services, so compose
+[`server`](server.md) modprobe steps and [`systemd`](systemd.md) for those.
+
 <!---
 
 The `sysctl` namespace is the canonical home for everything sysctl — runtime

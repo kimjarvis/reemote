@@ -1,12 +1,10 @@
 # logstash — Logstash log pipeline role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.logstash`](https://github.com/geerlingguy/ansible-role-logstash) |
-| Module | [`reemote.roles.logstash`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/logstash.py) |
-| Runner | [`examples/roles/logstash.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/logstash.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` or `"RedHat"` OS family |
-| Variables | the entry's `logstash` role mapping → `LogstashVars` |
+Installs and configures Logstash.
+
+Adapted from Ansible role: [`geerlingguy.logstash`](https://github.com/geerlingguy/ansible-role-logstash)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | `3` on **both** Ubuntu passes — one checkpoint plus the plugin-list `act`, then a tail that always follows; `4` on RedHat — a leading `control` key fetch closes an empty wave 0; `+1` wave per missing plugin |

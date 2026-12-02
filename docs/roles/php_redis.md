@@ -1,12 +1,10 @@
 # php_redis — PHP Redis (PhpRedis) extension role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.php-redis`](https://github.com/geerlingguy/ansible-role-php-redis) |
-| Module | [`reemote.roles.php_redis`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/php_redis.py) |
-| Example | [`examples/roles/php_redis.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_redis.py) |
-| Target | **Ubuntu** and **RedHat** — hosts in those two OS families |
-| Variables | the entry's `php_redis` role mapping → `PhpRedisVars` |
+Installs the PhpRedis extension for PHP.
+
+Adapted from Ansible role: [`geerlingguy.php-redis`](https://github.com/geerlingguy/ansible-role-php-redis)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 3 changed / 2 converged, **on both families** (there is no repository step to add one) |

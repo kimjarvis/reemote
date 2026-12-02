@@ -1,5 +1,12 @@
 # mysql module
 
+The `mysql` module inspects a running MySQL/MariaDB server — databases, users,
+grants, roles, tables, columns, indexes, binary logs, replication and status — and
+reconciles databases, users, privileges, roles, tables, indexes, plugins, replica
+threads and variables through the SQL client. It does not install the server or
+manage its service; compose package-manager and [`systemd`](systemd.md) operations
+for those tasks.
+
 ::: reemote.modules.mysql.mysql
     options:
       show_root_heading: false

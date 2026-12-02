@@ -1,12 +1,10 @@
 # systemd — systemd unit role
 
-| | |
-| --- | --- |
-| Role | [`0x0I/systemd`](https://github.com/0x0I/ansible-role-systemd) |
-| Module | [`reemote.roles.systemd`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/systemd.py) |
-| Example | [`examples/roles/systemd.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/systemd.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` and `"RedHat"` OS families |
-| Variables | the entry's `systemd` role mapping → `SystemdVars` |
+Manages arbitrary systemd service units.
+
+Adapted from Ansible role: [`0x0I/systemd`](https://github.com/0x0I/ansible-role-systemd)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 2 (files + checkpoint, then handlers + launch); **3** with a per-user unit |

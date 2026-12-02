@@ -1,12 +1,10 @@
 # dotfiles — user dotfiles role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.dotfiles`](https://github.com/geerlingguy/ansible-role-dotfiles) |
-| Module | [`reemote.roles.dotfiles`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/dotfiles.py) |
-| Example | [`examples/roles/dotfiles.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/dotfiles.py) |
-| Target | **Ubuntu, RedHat** — hosts in the two families upstream's CI exercises |
-| Variables | the entry's `dotfiles` role mapping → `DotfilesVars` |
+Clones a dotfiles repository and symlinks configuration files into the user's home.
+
+Adapted from Ansible role: [`geerlingguy.dotfiles`](https://github.com/geerlingguy/ansible-role-dotfiles)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | **2 fresh / 2 converged on both families** — the `Home` read closes wave 0, the clone and every link run in wave 1; there is no handler wave to drop |

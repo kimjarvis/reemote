@@ -1,5 +1,11 @@
 # snap module
 
+The `snap` module manages Snap Store packages — reading an installed snap's
+identity and version, the list of installed snaps, and a snap's (or the virtual
+`system` namespace's) configuration — and reconciles installs, removals, channel
+switches and config options. It does not install `snapd` or manage its service;
+compose package-manager and [`systemd`](systemd.md) operations for those tasks.
+
 ::: reemote.modules.snap.snap
     options:
       show_root_heading: false

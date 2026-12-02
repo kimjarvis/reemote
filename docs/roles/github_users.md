@@ -1,12 +1,10 @@
 # github_users — GitHub users role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.github-users`](https://github.com/geerlingguy/ansible-role-github-users) |
-| Module | [`reemote.roles.github_users`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/github_users.py) |
-| Runner | [`examples/roles/github_users.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/github_users.py) |
-| Target | **Ubuntu, RedHat, Alpine** — hosts in any family the inventory schema allows |
-| Variables | the entry's `github_users` role mapping → `GithubUsersVars` |
+Manages Linux users and their authorized SSH keys from GitHub.
+
+Adapted from Ansible role: [`geerlingguy.github-users`](https://github.com/geerlingguy/ansible-role-github-users)
+
+Supported OSs: Ubuntu, RedHat, Alpine
 
 <!---
 | Waves | 2 with a non-empty `users` list (the creations, then the `control` fetch barrier closes that wave, then the key writes and the removals) · 1 when `users` is empty, because there is nothing to fetch · 0 on an off-family or unconfigured host |

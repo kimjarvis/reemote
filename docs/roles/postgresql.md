@@ -1,12 +1,10 @@
 # postgresql — PostgreSQL server + data-plane role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.postgresql`](https://github.com/geerlingguy/ansible-role-postgresql) |
-| Module | [`reemote.roles.postgresql`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/postgresql.py) |
-| Example | [`examples/roles/postgresql.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/postgresql.py) |
-| Target | **Ubuntu, RedHat** — the two halves of upstream's `setup`/`vars` dispatch, `setup-RedHat.yml` + `vars/RedHat-<major>.yml` (CentOS Stream 9 or 10) and `setup-Debian.yml` + `vars/Ubuntu-<major>.yml` (Ubuntu 16.04-26.04); no Alpine file exists, so no Alpine target |
-| Variables | the entry's `postgresql` role mapping → `PostgresqlVars` |
+Installs PostgreSQL and manages databases, users, and configuration.
+
+Adapted from Ansible role: [`geerlingguy.postgresql`](https://github.com/geerlingguy/ansible-role-postgresql)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Passes | **2** — `postgresql` on the root view, `postgresql_data` on the `postgres` view |

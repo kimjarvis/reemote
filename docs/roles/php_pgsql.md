@@ -1,12 +1,10 @@
 # php_pgsql — PHP PostgreSQL (pgsql) extension role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.php-pgsql`](https://github.com/geerlingguy/ansible-role-php-pgsql) |
-| Module | [`reemote.roles.php_pgsql`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/php_pgsql.py) |
-| Example | [`examples/roles/php_pgsql.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_pgsql.py) |
-| Target | **Ubuntu** and **RedHat** — hosts in those two OS families |
-| Variables | the entry's `php_pgsql` role mapping → `PhpPgsqlVars` |
+Installs the PHP PostgreSQL extension.
+
+Adapted from Ansible role: [`geerlingguy.php-pgsql`](https://github.com/geerlingguy/ansible-role-php-pgsql)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 3 changed / 2 converged, **on both families** (there is no repository step to add one) |

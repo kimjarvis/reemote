@@ -1,12 +1,10 @@
 # supervisor — Supervisor process-control role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.supervisor`](https://github.com/geerlingguy/ansible-role-supervisor) |
-| Module | [`reemote.roles.supervisor`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/supervisor.py) |
-| Runner | [`examples/roles/supervisor.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/supervisor.py) |
-| Target | **Ubuntu, RedHat** (systemd) — hosts in the `"Ubuntu"` and `"RedHat"` OS families |
-| Variables | the entry's `supervisor` role mapping → `SupervisorVars` |
+Installs and configures the Supervisor process manager.
+
+Adapted from Ansible role: [`geerlingguy.supervisor`](https://github.com/geerlingguy/ansible-role-supervisor)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | `2` on a changing pass (requests, then handler), `1` once converged — one checkpoint, no facts |

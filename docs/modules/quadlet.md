@@ -1,5 +1,13 @@
 # quadlet module
 
+The `quadlet` module manages Podman Quadlet systemd-generator units
+(`.container`, `.volume`, `.network`, `.pod`, `.kube`, `.image`, `.build`) under
+the generator source directory. The units become real systemd units after
+`systemctl daemon-reload` runs the generator, which the module chains on unit
+changes; its `service` operation reconciles the generated units' running and
+enabled state. It does not install Podman or the Quadlet generator; compose
+[`podman`](podman.md) and package-manager operations for those.
+
 <!---
 
 The `quadlet` namespace manages Podman Quadlet systemd-generator units

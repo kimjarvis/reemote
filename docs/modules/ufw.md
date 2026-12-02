@@ -1,5 +1,11 @@
 # ufw module
 
+The `ufw` module manages the Uncomplicated Firewall — reading status, the
+numbered ruleset and installed application profiles, and reconciling rules,
+application profile rules, default policies, logging, reset and enable/disable.
+It does not install `ufw` or manipulate the underlying `iptables`/`nftables`
+directly; compose those namespaces for rules beyond ufw's model.
+
 ::: reemote.modules.ufw.ufw
     options:
       show_root_heading: false

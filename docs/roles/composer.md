@@ -1,12 +1,10 @@
 # composer — Composer role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.composer`](https://github.com/geerlingguy/ansible-role-composer) |
-| Module | [`reemote.roles.composer`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/composer.py) |
-| Runner | [`examples/roles/composer.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/composer.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
-| Variables | the entry's `composer` role mapping → `ComposerVars` |
+Installs Composer, the PHP dependency manager.
+
+Adapted from Ansible role: [`geerlingguy.composer`](https://github.com/geerlingguy/ansible-role-composer)
+
+Supported OSs: Ubuntu
 
 <!---
 | Waves | `5 + 2P` for a fresh host with `P` global packages (7 with one package); `3 + P` once converged |

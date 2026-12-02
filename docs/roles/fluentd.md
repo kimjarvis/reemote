@@ -1,12 +1,10 @@
 # fluentd — Treasure Data td-agent Fluentd role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.fluentd`](https://github.com/geerlingguy/ansible-role-fluentd) |
-| Module | [`reemote.roles.fluentd`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/fluentd.py) |
-| Example | [`examples/roles/fluentd.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/fluentd.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` and `"RedHat"` OS families |
-| Variables | the entry's `fluentd` role mapping → `FluentdVars` |
+Installs and configures Fluentd through the td-agent package.
+
+Adapted from Ansible role: [`geerlingguy.fluentd`](https://github.com/geerlingguy/ansible-role-fluentd)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | **4 fresh / 3 converged on both families** — the family's leading read closes wave 0, setup + package is wave 1 (gated by the `fluent-gem` probe, D13), the config/plugin/service tail is wave 2, and the restart handler is wave 3 |

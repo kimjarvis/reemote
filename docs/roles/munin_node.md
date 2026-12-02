@@ -1,12 +1,10 @@
 # munin_node — Munin node monitoring role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.munin-node`](https://github.com/geerlingguy/ansible-role-munin-node) |
-| Module | [`reemote.roles.munin_node`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/munin_node.py) |
-| Runner | [`examples/roles/munin_node.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/munin_node.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` and `"RedHat"` OS families |
-| Variables | the entry's `munin_node` role mapping → `MuninNodeVars` |
+Installs and configures the Munin node monitoring agent.
+
+Adapted from Ansible role: [`geerlingguy.munin-node`](https://github.com/geerlingguy/ansible-role-munin-node)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | `2` on a changing pass (the whole task list, then the handler), `1` once converged — both families, one checkpoint, no facts |

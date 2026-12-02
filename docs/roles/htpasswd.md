@@ -1,12 +1,10 @@
 # htpasswd — Apache password-file role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.htpasswd`](https://github.com/geerlingguy/ansible-role-htpasswd) |
-| Module | [`reemote.roles.htpasswd`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/htpasswd.py) |
-| Runner | [`examples/roles/htpasswd.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/htpasswd.py) |
-| Target | **Ubuntu, RedHat** — hosts in those two OS families |
-| Variables | the entry's `htpasswd` role mapping → `HtpasswdVars` |
+Manages htpasswd entries for Apache HTTP authentication.
+
+Adapted from Ansible role: [`geerlingguy.htpasswd`](https://github.com/geerlingguy/ansible-role-htpasswd)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | `1 + P` (`P` credential paths); 1 install-only |

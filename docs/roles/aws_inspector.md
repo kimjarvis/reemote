@@ -1,12 +1,10 @@
 # aws_inspector — install and configure the AWS Inspector agent
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.aws-inspector`](https://github.com/geerlingguy/ansible-role-aws-inspector) |
-| Module | [`reemote.roles.aws_inspector`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/aws_inspector.py) |
-| Example | [`examples/roles/aws_inspector.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/aws_inspector.py) |
-| Target | **Ubuntu, RedHat** — hosts in either OS family (D1) |
-| Variables | the entry's `aws_inspector` role mapping → `AwsInspectorVars` |
+Installs and manages the AWS Inspector agent.
+
+Adapted from Ansible role: [`geerlingguy.aws-inspector`](https://github.com/geerlingguy/ansible-role-aws-inspector)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 4 fresh / 3 converged (1 under `role_test_mode`) — the installer's wave only opens while the `creates:` gate is still open |

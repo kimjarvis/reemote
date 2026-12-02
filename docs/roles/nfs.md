@@ -1,12 +1,10 @@
 # nfs — NFS export server role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.nfs`](https://github.com/geerlingguy/ansible-role-nfs) |
-| Module | [`reemote.roles.nfs`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/nfs.py) |
-| Runner | [`examples/roles/nfs.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nfs.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
-| Variables | the entry's `nfs` role mapping → `NfsVars` |
+Installs NFS server tools and configures shared exports.
+
+Adapted from Ansible role: [`geerlingguy.nfs`](https://github.com/geerlingguy/ansible-role-nfs)
+
+Supported OSs: Ubuntu
 
 <!---
 | Waves | `2` on a changing pass (requests, then the handler command), `1` once converged — one checkpoint, one `act`, no facts |

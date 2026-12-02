@@ -1,12 +1,10 @@
 # samba — Samba file-server role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.samba`](https://github.com/geerlingguy/ansible-role-samba) |
-| Module | [`reemote.roles.samba`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/samba.py) |
-| Runner | [`examples/roles/samba.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/samba.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` and `"RedHat"` OS families |
-| Variables | the entry's `samba` role mapping → `SambaVars` |
+Installs and configures the Samba file server.
+
+Adapted from Ansible role: [`geerlingguy.samba`](https://github.com/geerlingguy/ansible-role-samba)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | `1` on a changing pass **and** `1` once converged — both families, no barrier at all |

@@ -1,12 +1,10 @@
 # zabbix_agent — Zabbix agent role
 
-| | |
-| --- | --- |
-| Role | [`dj-wasabi/ansible-zabbix-agent`](https://github.com/ansible-community/ansible-zabbix-agent) (4.4-era) |
-| Module | [`reemote.roles.zabbix_agent`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/zabbix_agent.py) |
-| Example | [`examples/roles/zabbix_agent.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/zabbix_agent.py) |
-| Target | **Ubuntu, RedHat** — the two families upstream ships a `vars`/`tasks` pair for, `tasks/Debian.yml` and `tasks/RedHat.yml`; no Alpine file exists, so no Alpine target |
-| Variables | the entry's `zabbix_agent` role mapping → `ZabbixAgentVars` |
+Installs and configures the Zabbix monitoring agent.
+
+Adapted from Ansible role: [`dj-wasabi/ansible-zabbix-agent`](https://github.com/ansible-community/ansible-zabbix-agent)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 5 on a fresh host, 4 once converged — **the same counts on both families**, because RedHat's gated metadata clean substitutes for Ubuntu's `FindFiles` wave (D15) |

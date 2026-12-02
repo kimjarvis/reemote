@@ -1,5 +1,11 @@
 # go module
 
+The `go` module manages Go binaries installed with `go install` — reading
+installed tools, the active toolchain version and target, `go env`, side-by-side
+SDKs, module metadata and embedded build info, and reconciling package installs
+and removals. It does not install the Go toolchain itself; compose a package
+manager or a download for the SDK.
+
 ::: reemote.modules.go.go
     options:
       show_root_heading: false

@@ -1,5 +1,11 @@
 # zfs module
 
+The `zfs` module reads ZFS pools, datasets, filesystems, snapshots and volumes,
+and manages datasets, snapshots, volumes, clones and their properties. Pools
+themselves are read-only here — it does not create or destroy pools or install
+ZFS; compose package-manager operations for the software and manage pool layout
+separately.
+
 ::: reemote.modules.zfs.zfs
     options:
       show_root_heading: false

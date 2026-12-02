@@ -1,12 +1,10 @@
 # java — OpenJDK role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.java`](https://github.com/geerlingguy/ansible-role-java) |
-| Module | [`reemote.roles.java`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/java.py) |
-| Runner | [`examples/roles/java.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/java.py) |
-| Target | **Ubuntu** and **RedHat** — hosts in either family; Alpine hosts are skipped |
-| Variables | the entry's `java` role mapping → `JavaVars` |
+Installs OpenJDK and optionally configures Java environment variables.
+
+Adapted from Ansible role: [`geerlingguy.java`](https://github.com/geerlingguy/ansible-role-java)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | `2` — the `LinuxDistribution` barrier, then the whole role in one request wave |

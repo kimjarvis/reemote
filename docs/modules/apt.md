@@ -1,5 +1,11 @@
 # apt module
 
+The `apt` module reads Debian-family package state — installed, held and
+autoremovable packages, pending autoclean, GPG keys and source files — and
+reconciles packages, repositories, signing keys, hold marks and cache
+operations. It targets `apt`/`apt-get` only; compose [`dnf`](dnf.md) or
+[`apk`](apk.md) for other distributions and [`systemd`](systemd.md) for services.
+
 ::: reemote.modules.apt.apt
     options:
       show_root_heading: false

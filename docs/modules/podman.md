@@ -1,5 +1,11 @@
 # podman module
 
+The `podman` module reads Podman inventory — system info, containers, images,
+pods, networks and volumes — and manages containers, images, volumes and
+networks, with build, prune, compose and exec helpers. It does not install
+`podman` or manage its systemd units, and does not author Quadlet units; compose
+[`systemd`](systemd.md) and [`quadlet`](quadlet.md) for those.
+
 ::: reemote.modules.podman.podman
     options:
       show_root_heading: false

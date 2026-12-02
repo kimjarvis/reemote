@@ -1,5 +1,11 @@
 # flatpak module
 
+The `flatpak` module manages Flatpak applications — reading installed apps and
+pending updates in the system or user installation, and reconciling installs,
+updates and removals optionally from a named remote. It does not install
+`flatpak` itself or configure its remotes; compose package-manager operations for
+the tool and [`files`](files.md) for its configuration.
+
 ::: reemote.modules.flatpak.flatpak
     options:
       show_root_heading: false

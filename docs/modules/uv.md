@@ -1,5 +1,11 @@
 # uv module
 
+The `uv` module manages Python tooling through `uv` — reading the environment's
+packages, uv's install layout and version, installed `uv tool` projects, and
+present and downloadable interpreters — and reconciling package installs, tool
+management and Python downloads. It does not install system packages or
+non-Python tools; compose [`apt`](apt.md)/[`dnf`](dnf.md) for those.
+
 ::: reemote.modules.uv.uv
     options:
       show_root_heading: false

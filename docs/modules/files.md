@@ -1,5 +1,11 @@
 # files module
 
+The `files` module manages the file tree on the target host — regular files,
+directories, symlinks and hard links, their ownership, mode and ext2-family
+attributes, and content edits and transfers to and from the controller. It does
+not render a template engine; pass already-generated content to its write
+operations, and compose other namespaces for services and software.
+
 ::: reemote.modules.files.files
     options:
       show_root_heading: false

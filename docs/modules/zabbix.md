@@ -1,5 +1,11 @@
 # zabbix module
 
+The `zabbix` module performs control-side Zabbix API operations — creating and
+updating host groups, hosts and host macros on the Zabbix server. Like
+`files.fetch_url`, it runs from the controller over HTTPS and never touches the
+target host, so these are plain coroutine functions rather than `op()`
+operations, and it does not install or configure the Zabbix agent.
+
 ::: reemote.modules.zabbix.zabbix
     options:
       show_root_heading: false

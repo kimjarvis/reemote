@@ -1,12 +1,10 @@
 # repo_remi — Remi repository role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.repo-remi`](https://github.com/geerlingguy/ansible-role-repo-remi) |
-| Module | [`reemote.roles.repo_remi`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/repo_remi.py) |
-| Runner | [`examples/roles/repo_remi.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/repo_remi.py) |
-| Target | **RedHat** — hosts in the `"RedHat"` OS family |
-| Variables | the entry's `remi` role mapping → `RemiVars` |
+Installs Remi's RPM repository on Enterprise Linux systems.
+
+Adapted from Ansible role: [`geerlingguy.repo-remi`](https://github.com/geerlingguy/ansible-role-repo-remi)
+
+Supported OSs: RedHat
 
 <!---
 | Waves | 3–4 (wave 2, the control fetch, only when the repo file is absent) |

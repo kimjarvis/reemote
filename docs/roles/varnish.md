@@ -1,12 +1,10 @@
 # varnish — Varnish Cache role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.varnish`](https://github.com/geerlingguy/ansible-role-varnish) |
-| Module | [`reemote.roles.varnish`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/varnish.py) |
-| Runner | [`examples/roles/varnish.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/varnish.py) |
-| Target | **Ubuntu, RedHat** — the two families upstream ships a `setup-*.yml` and a `vars/*.yml` for; no Alpine file exists, so no Alpine target |
-| Variables | the entry's `varnish` role mapping → `VarnishVars` |
+Installs and configures Varnish Cache.
+
+Adapted from Ansible role: [`geerlingguy.varnish`](https://github.com/geerlingguy/ansible-role-varnish)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | `3` on a changed Ubuntu host (0–2), `4` on a changed RedHat one (the extra wave is the gated cache refresh, D9); `2` and `3` once converged — the handler wave disappears |

@@ -1,12 +1,10 @@
 # ruby — Ruby runtime and gems role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.ruby`](https://github.com/geerlingguy/ansible-role-ruby) |
-| Module | [`reemote.roles.ruby`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/ruby.py) |
-| Runner | [`examples/roles/ruby.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/ruby.py) |
-| Target | **Ubuntu, RedHat** — the two families upstream ships a `setup-*.yml`/`vars/*.yml` pair for; no Alpine file exists, so no Alpine target |
-| Variables | the entry's `ruby` role mapping → `RubyVars` |
+Installs Ruby and bundler gem on Linux.
+
+Adapted from Ansible role: [`geerlingguy.ruby`](https://github.com/geerlingguy/ansible-role-ruby)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | `0`–`1` — one `FileExists` barrier: wave 0 provisions, wave 1 runs the gem loop |

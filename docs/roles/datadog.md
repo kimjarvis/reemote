@@ -1,12 +1,10 @@
 # datadog — Datadog Agent role
 
-| | |
-| --- | --- |
-| Role | [`datadog.datadog`](https://github.com/DataDog/ansible-datadog) 5.6.0 |
-| Module | [`reemote.roles.datadog`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/datadog.py) |
-| Runner | [`examples/roles/datadog.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/datadog.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
-| Variables | the entry's `datadog` role mapping → `DatadogVars` |
+Installs and configures the Datadog Agent.
+
+Adapted from Ansible role: [`datadog.datadog`](https://github.com/DataDog/ansible-datadog)
+
+Supported OSs: Ubuntu
 
 <!---
 | Waves | up to 10 (fewer once converged; the conditional FindFiles barrier and handler wave disappear) |

@@ -1,5 +1,12 @@
 # selinux module
 
+The `selinux` module reads SELinux policy state — booleans, file contexts and
+their persistent mappings, port labels, runtime and config mode, loaded policy
+and modules — and reconciles booleans, contexts, ports, mode, modules and boot
+parameters through `getsebool`/`semanage`/`setenforce`/`grubby`. It does not install
+the tooling or reboot the host; compose package-manager operations for
+`policycoreutils` and an explicit reboot when a boot change must take effect.
+
 ::: reemote.modules.selinux.selinux
     options:
       show_root_heading: false

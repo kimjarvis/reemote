@@ -1,5 +1,11 @@
 # npm module
 
+The `npm` module manages npm packages — reading installed top-level packages and
+pending updates globally or in one project, and reconciling installs, updates and
+removals with version pins. It does not install the Node.js runtime or npm
+themselves; compose a package manager (or tooling such as a version manager) for
+the runtime.
+
 ::: reemote.modules.npm.npm
     options:
       show_root_heading: false

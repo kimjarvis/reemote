@@ -1,12 +1,10 @@
 # exim — Exim mail transfer agent role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.exim`](https://github.com/geerlingguy/ansible-role-exim) |
-| Module | [`reemote.roles.exim`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/exim.py) |
-| Runner | [`examples/roles/exim.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/exim.py) |
-| Target | **Ubuntu and RedHat** — hosts in either OS family; the README leads with "RedHat/CentOS or Debian/Ubuntu", the role ships `vars/Debian.yml` **and** `vars/RedHat.yml`, and its CI matrix is `rockylinux10`/`ubuntu2404`/`debian13`, while Alpine appears nowhere in the role |
-| Variables | the entry's `exim` role mapping → `EximVars` |
+Installs and configures the Exim mail transfer agent.
+
+Adapted from Ansible role: [`geerlingguy.exim`](https://github.com/geerlingguy/ansible-role-exim)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 2 fresh / 1 converged on Ubuntu — and **1 wave either way** on a default RedHat host, because the only notifying tasks are the Debian-only config edits (2 with `primary_hostname` set) |

@@ -1,12 +1,10 @@
 # backup — Rsync backup scheme role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.backup`](https://github.com/geerlingguy/ansible-role-backup) |
-| Module | [`reemote.roles.backup`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/backup.py) |
-| Runner | [`examples/roles/backup.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/backup.py) |
-| Target | **Ubuntu and RedHat** — hosts in the `"Ubuntu"` or `"RedHat"` OS family |
-| Variables | the entry's `backup` role mapping → `BackupVars` |
+Configures rsync backups and schedules them with cron.
+
+Adapted from Ansible role: [`geerlingguy.backup`](https://github.com/geerlingguy/ansible-role-backup)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | **exactly `1`**, on every host, fresh or converged — both families, no barrier of any kind |

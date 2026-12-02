@@ -1,12 +1,10 @@
 # php — PHP role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.php`](https://github.com/geerlingguy/ansible-role-php) |
-| Module | [`reemote.roles.php`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/php.py) |
-| Runner | [`examples/roles/php.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
-| Variables | the entry's `php` role mapping → `PhpVars` |
+Installs and configures PHP and PHP-FPM.
+
+Adapted from Ansible role: [`geerlingguy.php`](https://github.com/geerlingguy/ansible-role-php)
+
+Supported OSs: Ubuntu
 
 <!---
 | Waves | 12 fresh, 11 converged — eleven barriers plus the handler wave |

@@ -1,5 +1,11 @@
 # rustup module
 
+The `rustup` module manages Rust toolchains under a `RUSTUP_HOME` — reading
+installed toolchains, the default, and a toolchain's target triples and
+components, and reconciling toolchain installs/removals, default selection,
+targets and components. It does not install `rustup` itself or manage individual
+crates; use [`cargo`](cargo.md) for crates.
+
 ::: reemote.modules.rustup.rustup
     options:
       show_root_heading: false

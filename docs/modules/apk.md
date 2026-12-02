@@ -1,5 +1,12 @@
 [//]: # (## apk module)
 
+The `apk` module reads Alpine's apk package state — installed and world packages,
+holds, repositories and pending upgrades — and reconciles packages, version
+pins, holds, virtual package groups, repository lines, index updates and
+upgrades. It manages apk packages only; compose [`apt`](apt.md) or
+[`dnf`](dnf.md) for other distributions and other namespaces for files and
+services.
+
 ::: reemote.modules.apk.apk
     options:
       show_root_heading: false

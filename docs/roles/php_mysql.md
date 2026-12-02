@@ -1,12 +1,10 @@
 # php_mysql — PHP MySQL extension role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.php-mysql`](https://github.com/geerlingguy/ansible-role-php-mysql) |
-| Module | [`reemote.roles.php_mysql`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/php_mysql.py) |
-| Example | [`examples/roles/php_mysql.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_mysql.py) |
-| Target | **Ubuntu** and **RedHat** — hosts in those two OS families |
-| Variables | the entry's `php_mysql` role mapping → `PhpMySqlVars` |
+Installs the PHP MySQL extension.
+
+Adapted from Ansible role: [`geerlingguy.php-mysql`](https://github.com/geerlingguy/ansible-role-php-mysql)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 2 converged / 3 changed (the handler wave only rides the installing pass) |

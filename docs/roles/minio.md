@@ -1,12 +1,10 @@
 # minio — MinIO object-storage role
 
-| | |
-| --- | --- |
-| Role | [`wezhai/minio`](https://github.com/wezhai/minio) |
-| Module | [`reemote.roles.minio`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/minio.py) |
-| Example | [`examples/roles/minio.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/minio.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
-| Variables | the entry's `minio` role mapping → `MinioVars` |
+Installs and runs MinIO object storage.
+
+Adapted from Ansible role: [`wezhai/minio`](https://github.com/wezhai/minio)
+
+Supported OSs: Ubuntu
 
 <!---
 | Waves | 8 changed / 8 converged on the full feature set (`1 + H + one per `mc` act + trailing sync wave`) |

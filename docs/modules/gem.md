@@ -1,5 +1,10 @@
 # gem module
 
+The `gem` module manages RubyGems packages — reading installed gems and their
+remote versions, and reconciling installs, upgrades and removals system-wide or
+into the invoking user's gem directory. It does not install the Ruby interpreter
+or RubyGems themselves; compose package-manager operations for the runtime.
+
 ::: reemote.modules.gem.gem
     options:
       show_root_heading: false

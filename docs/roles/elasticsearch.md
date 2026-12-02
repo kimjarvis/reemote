@@ -1,12 +1,10 @@
 # elasticsearch — Elasticsearch search engine role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.elasticsearch`](https://github.com/geerlingguy/ansible-role-elasticsearch) |
-| Module | [`reemote.roles.elasticsearch`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/elasticsearch.py) |
-| Runner | [`examples/roles/elasticsearch.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/elasticsearch.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` or `"RedHat"` OS family |
-| Variables | the entry's `elasticsearch` role mapping → `ElasticsearchVars` |
+Installs and configures Elasticsearch.
+
+Adapted from Ansible role: [`geerlingguy.elasticsearch`](https://github.com/geerlingguy/ansible-role-elasticsearch)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | `2` on **both** Ubuntu passes — one checkpoint, no facts; `3` on RedHat — a leading `control` key fetch closes an empty wave 0 and the same checkpoint tail follows |

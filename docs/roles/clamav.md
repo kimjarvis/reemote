@@ -1,12 +1,10 @@
 # clamav — ClamAV antivirus role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.clamav`](https://github.com/geerlingguy/ansible-role-clamav) |
-| Module | [`reemote.roles.clamav`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/clamav.py) |
-| Example | [`examples/roles/clamav.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/clamav.py) |
-| Target | **Ubuntu and RedHat** — hosts in the `"Ubuntu"` or `"RedHat"` OS family |
-| Variables | the entry's `clamav` role mapping → `ClamavVars` |
+Installs and configures the ClamAV antivirus scanner.
+
+Adapted from Ansible role: [`geerlingguy.clamav`](https://github.com/geerlingguy/ansible-role-clamav)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | Ubuntu: 4 on a fresh host — 2 on a converged rerun; RedHat: 5 fresh — 3 converged (the freshclam act, the gated reload and the handler wave are conditional) |

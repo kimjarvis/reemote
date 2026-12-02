@@ -1,12 +1,10 @@
 # go — Go role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.go`](https://github.com/geerlingguy/ansible-role-go) |
-| Module | [`reemote.roles.go`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/go.py) |
-| Runner | [`examples/roles/go.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/go.py) |
-| Target | **Ubuntu** and **RedHat** — hosts in either family, which covers all four platforms `meta/main.yml` declares (Ubuntu, Debian, Fedora, Amazon); Alpine is nowhere in the role |
-| Variables | the entry's `go` role mapping → `GoVars` |
+Installs the Go programming language toolchain.
+
+Adapted from Ansible role: [`geerlingguy.go`](https://github.com/geerlingguy/ansible-role-go)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | exactly `2` on every pass — the `act(Shell)` version probe, then the requests its answer selects — and `1` on a dry pass, which parks on that probe |

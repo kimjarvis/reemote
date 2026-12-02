@@ -1,12 +1,10 @@
 # apache_php_fpm — Apache PHP-FPM (mod_proxy_fcgi) role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.apache-php-fpm`](https://github.com/geerlingguy/ansible-role-apache-php-fpm) |
-| Module | [`reemote.roles.apache_php_fpm`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/apache_php_fpm.py) |
-| Example | [`examples/roles/apache_php_fpm.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/apache_php_fpm.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
-| Variables | the entry's `apache_php_fpm` role mapping → `ApachePhpFpmVars` |
+Enables Apache's PHP-FPM support through mod_proxy_fcgi.
+
+Adapted from Ansible role: [`geerlingguy.apache-php-fpm`](https://github.com/geerlingguy/ansible-role-apache-php-fpm)
+
+Supported OSs: Ubuntu
 
 <!---
 | Waves | 2 fresh / 1 converged (the handler wave disappears when nothing changed) |

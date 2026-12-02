@@ -1,12 +1,10 @@
 # postfix — Postfix mail server role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.postfix`](https://github.com/geerlingguy/ansible-role-postfix) |
-| Module | [`reemote.roles.postfix`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/postfix.py) |
-| Runner | [`examples/roles/postfix.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/postfix.py) |
-| Target | **Ubuntu and RedHat** — hosts in either OS family; upstream's `meta/main.yml` declares Debian and Ubuntu, its README leads with "RedHat/CentOS or Debian/Ubuntu" and its CI matrix is `rockylinux9`/`ubuntu2404`/`debian12`, while Alpine appears nowhere in the role |
-| Variables | the entry's `postfix` role mapping → `PostfixVars` |
+Installs and configures the Postfix mail transfer agent.
+
+Adapted from Ansible role: [`geerlingguy.postfix`](https://github.com/geerlingguy/ansible-role-postfix)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 2 fresh / 1 converged — identical on both families (the only barrier is the handler checkpoint, so nothing else splits a wave) |

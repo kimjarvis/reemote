@@ -1,5 +1,11 @@
 # server module
 
+The `server` module is reemote's general-purpose host namespace — architecture,
+date and identity facts, environment variables, `/etc/hosts` and `fstab`, users
+and groups, FIPS state, shell execution and mount/modprobe operations. Service
+reconciliation now lives in [`systemd`](systemd.md) (and [`openrc`](openrc.md) on
+Alpine); `server.service` is a deprecated alias, so prefer those namespaces.
+
 <!---
 
 The systemd surface that used to live here — the `SystemdServiceState` and

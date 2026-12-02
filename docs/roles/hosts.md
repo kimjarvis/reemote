@@ -1,12 +1,10 @@
 # hosts — hostname and hosts-file role
 
-| | |
-| --- | --- |
-| Role | [`ajsalminen/ansible-role-hosts`](https://github.com/ajsalminen/ansible-role-hosts) |
-| Module | [`reemote.roles.hosts`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/hosts.py) |
-| Runner | [`examples/roles/hosts.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/hosts.py) |
-| Target | **Ubuntu, RedHat, Alpine** — hosts in any family the inventory schema allows |
-| Variables | the entry's `hosts` role mapping → `HostsVars` |
+Manages the entries in the system hosts file.
+
+Adapted from Ansible role: [`ajsalminen/ansible-role-hosts`](https://github.com/ajsalminen/ansible-role-hosts)
+
+Supported OSs: Ubuntu, RedHat, Alpine
 
 <!---
 | Waves | 2 (barrier + requests); 1 when `hosts_content` or the address is set |

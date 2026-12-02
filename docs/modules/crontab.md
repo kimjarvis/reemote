@@ -1,5 +1,11 @@
 # crontab module
 
+The `crontab` module manages scheduled cron entries — per-user crontab tables and
+system files such as those under `/etc/cron.d` — reconciling each entry against
+the current table or file. It does not install or manage the cron daemon; compose
+package-manager and [`systemd`](systemd.md) (or [`openrc`](openrc.md)) operations
+for that.
+
 <!---
 
 The `crontab` namespace is the canonical home for scheduled cron entries —

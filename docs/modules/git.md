@@ -1,5 +1,11 @@
 # git module
 
+The `git` module inspects and manages git repositories on the host — branch,
+config, HEAD, remote, status, submodule, tag and tracking-branch facts, plus
+operations for clones, worktrees and configuration. It does not install `git`
+itself or host repositories; compose package-manager operations for the binary
+and a remote service for the code.
+
 ::: reemote.modules.git.git
     options:
       show_root_heading: false

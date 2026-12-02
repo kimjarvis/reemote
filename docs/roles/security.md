@@ -1,12 +1,10 @@
 # security — SSH, sudoers, Fail2Ban and unattended-upgrades hardening role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.security`](https://github.com/geerlingguy/ansible-role-security) |
-| Module | [`reemote.roles.security`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/security.py) |
-| Example | [`examples/roles/security.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/security.py) |
-| Target | **Ubuntu, RedHat** — the two families upstream ships a `vars/<OS>.yml` for; no Alpine file exists, so no Alpine target |
-| Variables | the entry's `security` role mapping → `SecurityVars` |
+Applies common Linux security hardening settings.
+
+Adapted from Ansible role: [`geerlingguy.security`](https://github.com/geerlingguy/ansible-role-security)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 2 changed / 1 converged (the handler wave disappears) |

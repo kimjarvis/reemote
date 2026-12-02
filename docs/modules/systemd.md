@@ -1,5 +1,11 @@
 # systemd module
 
+The `systemd` module is reemote's canonical home for systemd — `systemctl` unit
+state and enabled facts, manager, target and unit-file facts, and operations for
+services, drop-ins, daemon reloads and unit management. It does not install
+systemd or drive a non-systemd init system; use [`openrc`](openrc.md) on Alpine
+and package-manager operations for installation.
+
 <!---
 
 The `systemd` namespace is the canonical home for systemd visibility and

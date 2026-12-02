@@ -1,5 +1,11 @@
 # cargo module
 
+The `cargo` module manages Rust crates installed globally with `cargo install` —
+reading installed crates, their latest published versions and one `CARGO_HOME`'s
+config, and reconciling crate installs, git sources, feature/lockfile selection
+and cache cleanup. It does not install the Rust toolchain itself; compose
+[`rustup`](rustup.md) for toolchains and a package manager for `cargo`.
+
 ::: reemote.modules.cargo.cargo
     options:
       show_root_heading: false

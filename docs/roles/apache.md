@@ -1,12 +1,10 @@
 # apache — Apache virtual-host role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.apache`](https://github.com/geerlingguy/ansible-role-apache) |
-| Module | [`reemote.roles.apache`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/apache.py) |
-| Example | [`examples/roles/apache.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/apache.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` and `"RedHat"` OS families |
-| Variables | the entry's `apache` role mapping → `ApacheVars` |
+Installs and configures the Apache HTTP server with virtual hosts.
+
+Adapted from Ansible role: [`geerlingguy.apache`](https://github.com/geerlingguy/ansible-role-apache)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | Ubuntu: 3 **+ one per SSL vhost** (4 with a single certificate); RedHat: +1–3 ahead of configure for the distribution/cert/gencerts reads |

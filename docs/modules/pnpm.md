@@ -1,5 +1,11 @@
 # pnpm module
 
+The `pnpm` module manages pnpm packages — reading installed top-level packages,
+lockfile-versus-`node_modules` drift, pending registry updates and the client
+version, globally or in a project, and reconciling package adds/updates/removals
+and project installs. It does not install the Node.js runtime or pnpm itself;
+compose a package manager (or tooling such as a version manager) for the runtime.
+
 ::: reemote.modules.pnpm.pnpm
     options:
       show_root_heading: false

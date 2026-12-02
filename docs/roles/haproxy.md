@@ -1,12 +1,10 @@
 # haproxy — HAProxy load-balancer role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.haproxy`](https://github.com/geerlingguy/ansible-role-haproxy) |
-| Module | [`reemote.roles.haproxy`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/haproxy.py) |
-| Example | [`examples/roles/haproxy.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/haproxy.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` and `"RedHat"` OS families |
-| Variables | the entry's `haproxy` role mapping → `HaproxyVars` |
+Installs and configures the HAProxy load balancer.
+
+Adapted from Ansible role: [`geerlingguy.haproxy`](https://github.com/geerlingguy/ansible-role-haproxy)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | **Ubuntu: 4 fresh / 3 converged; RedHat: 3 fresh / 2 converged** — Ubuntu's extra wave is the `/etc/default/haproxy` existence read (D4) |

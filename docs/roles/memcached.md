@@ -1,12 +1,10 @@
 # memcached — Memcached cache role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.memcached`](https://github.com/geerlingguy/ansible-role-memcached) |
-| Module | [`reemote.roles.memcached`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/memcached.py) |
-| Runner | [`examples/roles/memcached.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/memcached.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` and `"RedHat"` OS families |
-| Variables | the entry's `memcached` role mapping → `MemcachedVars` |
+Installs and configures the Memcached caching service.
+
+Adapted from Ansible role: [`geerlingguy.memcached`](https://github.com/geerlingguy/ansible-role-memcached)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | `2` on a changing pass (requests, then handler), `1` once converged — both families, one checkpoint, no facts |

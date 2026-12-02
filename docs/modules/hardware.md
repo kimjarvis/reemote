@@ -1,5 +1,10 @@
 # hardware module
 
+The `hardware` module exposes read-only facts about the host — block devices and
+disk usage, CPU and memory, network interfaces and addresses, default-route
+details, `/proc` and DMI/SMBIOS identity, and swap state. It ships no operations;
+compose other namespaces to act on what it reports.
+
 ::: reemote.modules.hardware.hardware
     options:
       show_root_heading: false

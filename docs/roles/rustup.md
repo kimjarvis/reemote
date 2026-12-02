@@ -1,12 +1,10 @@
 # rustup — Rust toolchain role
 
-| | |
-| --- | --- |
-| Role | [`hurricanehrndz.rustup`](https://github.com/hurricanehrndz/ansible-rustup) |
-| Module | [`reemote.roles.rustup`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/rustup.py) |
-| Runner | [`examples/roles/rustup.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/rustup.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` or `"RedHat"` OS family (Alpine is unsupported upstream) |
-| Variables | the entry's `rustup` role mapping → `RustupVars` |
+Installs the Rust toolchain with rustup.
+
+Adapted from Ansible role: [`hurricanehrndz.rustup`](https://github.com/hurricanehrndz/ansible-rustup)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | `2` on a target host (wave 0 the packages, a `fact(FileExists)` barrier, wave 1 the crates — plus the toolchain on Ubuntu); `1` while the family's binary is absent |

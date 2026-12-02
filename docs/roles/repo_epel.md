@@ -1,12 +1,10 @@
 # repo_epel — EPEL repository role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.repo-epel`](https://github.com/geerlingguy/ansible-role-repo-epel) |
-| Module | [`reemote.roles.repo_epel`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/repo_epel.py) |
-| Runner | [`examples/roles/repo_epel.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/repo_epel.py) |
-| Target | **RedHat** — hosts in the `"RedHat"` OS family |
-| Variables | the entry's `epel` role mapping → `EpelVars` |
+Installs the EPEL repository on Enterprise Linux systems.
+
+Adapted from Ansible role: [`geerlingguy.repo-epel`](https://github.com/geerlingguy/ansible-role-repo-epel)
+
+Supported OSs: RedHat
 
 <!---
 | Waves | 3–4 (wave 2, the control fetch, only when the repo file is absent) |

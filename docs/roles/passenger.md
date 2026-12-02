@@ -1,12 +1,10 @@
 # passenger — Phusion Passenger (nginx module) role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.passenger`](https://github.com/geerlingguy/ansible-role-passenger) |
-| Module | [`reemote.roles.passenger`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/passenger.py) |
-| Runner | [`examples/roles/passenger.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/passenger.py) |
-| Target | **Ubuntu** — hosts in the `"Ubuntu"` OS family |
-| Variables | the entry's `passenger` role mapping → `PassengerVars` |
+Installs Phusion Passenger and configures it with nginx.
+
+Adapted from Ansible role: [`geerlingguy.passenger`](https://github.com/geerlingguy/ansible-role-passenger)
+
+Supported OSs: Ubuntu
 
 <!---
 | Waves | `5` on a changed host (0–4); `4` once converged — the handler wave disappears |

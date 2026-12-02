@@ -1,12 +1,10 @@
 # php_xdebug — PHP Xdebug role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.php-xdebug`](https://github.com/geerlingguy/ansible-role-php-xdebug) |
-| Module | [`reemote.roles.php_xdebug`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/php_xdebug.py) |
-| Runner | [`examples/roles/php_xdebug.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_xdebug.py) |
-| Target | **Ubuntu** — inherited from [`php`](php.md)'s family guard, not restated |
-| Variables | the entry's `php_xdebug` role mapping → `PhpXdebugVars` |
+Builds and enables the Xdebug PHP extension.
+
+Adapted from Ansible role: [`geerlingguy.php-xdebug`](https://github.com/geerlingguy/ansible-role-php-xdebug)
+
+Supported OSs: Ubuntu
 
 <!---
 | Depends on | [`reemote.roles.php`](php.md) — run inside this role's own body |

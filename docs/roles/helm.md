@@ -1,12 +1,10 @@
 # helm — helm role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.helm`](https://github.com/geerlingguy/ansible-role-helm) |
-| Module | [`reemote.roles.helm`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/helm.py) |
-| Runner | [`examples/roles/helm.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/helm.py) |
-| Target | **Ubuntu, RedHat** — hosts in those OS families (Alpine is never declared upstream) |
-| Variables | the entry's `helm` role mapping → `HelmVars` |
+Installs the Helm Kubernetes package manager.
+
+Adapted from Ansible role: [`geerlingguy.helm`](https://github.com/geerlingguy/ansible-role-helm)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 2 fresh (the `FileExists` gate, then the two requests) / 2 converged (the gate, then the version probe) / 3 with a stale binary — a dry pass parks at the gate, 1 wave |

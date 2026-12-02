@@ -1,12 +1,10 @@
 # containerd — containerd role
 
-| | |
-| --- | --- |
-| Role | [`geerlingguy.containerd`](https://github.com/geerlingguy/ansible-role-containerd) |
-| Module | [`reemote.roles.containerd`](https://github.com/kimjarvis/reemote/blob/main/src/reemote/roles/containerd.py) |
-| Runner | [`examples/roles/containerd.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/containerd.py) |
-| Target | **Ubuntu, RedHat** — hosts in the `"Ubuntu"` or `"RedHat"` OS family |
-| Variables | the entry's `containerd` role mapping → `ContainerdVars` |
+Installs containerd from the Docker repository and configures it.
+
+Adapted from Ansible role: [`geerlingguy.containerd`](https://github.com/geerlingguy/ansible-role-containerd)
+
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | `4` on a changed Ubuntu host (0–3), `6` on a fresh RedHat host (0–5, the two control fetches); one fewer once converged on either family |

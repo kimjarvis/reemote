@@ -1,5 +1,10 @@
 # lxd module
 
+The `lxd` module manages LXD containers, virtual machines, images, profiles,
+networks, projects and storage through the `lxc` CLI, and reads server information
+and resource state. It does not install LXD or manage the `lxd` daemon's service;
+compose package-manager and [`systemd`](systemd.md) operations for those tasks.
+
 ::: reemote.modules.lxd.lxd
     options:
       show_root_heading: false
