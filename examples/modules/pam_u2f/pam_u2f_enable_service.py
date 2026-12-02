@@ -1,0 +1,70 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Example: protect sudo with ``pam_u2f.enable_pam_u2f_service``.
+
+The script reads and validates ``inventory.json`` and appends an active
+``pam_u2f.so`` rule to ``/etc/pam.d/sudo`` only when no such rule exists. Existing
+PAM controls and options are never rewritten. The target service file must exist.
+
+WARNING: a bad PAM stack can lock out sudo or login. Keep an independent root
+shell or console session open, test the rule in a second session, and understand
+that remote SSH does not automatically forward a local authenticator. Edit the
+rule and inventory before running; ``run`` closes every connection it opens.
+
+Run it with::
+
+    uv run python examples/modules/pam_u2f/pam_u2f_enable_service.py
+"""
+
+import asyncio
+import json
+import sys
+from collections.abc import Generator
+from pathlib import Path
+
+from reemote import (
+    CommandError,
+    Host,
+    HostConnectionError,
+    InventoryError,
+    OperationRequest,
+    PrivilegeError,
+    format_log,
+    format_plan,
+    op,
+    pam_u2f,
+    run,
+    validate_inventory,
+)
+
+
+def deploy(host: Host) -> Generator[OperationRequest]:
+    """Require a registered key plus the usual sudo authentication."""
+    yield op(
+        pam_u2f.enable_pam_u2f_service,
+        name="Require U2F for sudo",
+        service="sudo",
+        sudo=True,
+    )
+
+
+async def main() -> None:
+    try:
+        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        plans, _, _hosts = await run(inventory, deploy, dry=True)
+        print(format_plan(plans))
+        _plans, report, _hosts = await run(inventory, deploy)
+        assert report is not None
+        print(format_log(report))
+    except (OSError, json.JSONDecodeError, InventoryError) as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

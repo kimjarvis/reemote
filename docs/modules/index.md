@@ -79,6 +79,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 | Module | Purpose |
 | --- | --- |
 | [gpg](gpg.md) | GPG keys and keyrings — import/export, trust, generation, deletion, verification |
+| [pam_u2f](pam_u2f.md) | pam-u2f — installation, global configuration, centralized FIDO2/U2F mappings and PAM service rules |
 
 ## Databases
 

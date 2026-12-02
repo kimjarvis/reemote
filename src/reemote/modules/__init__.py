@@ -108,6 +108,10 @@ and ``ruleset`` operations and their typed command descriptors,
 ``OpenrcVersion`` facts beside the ``service``, ``runlevel`` and
 ``custom_runlevel`` operations and the typed command descriptors they
 yield,
+``modules/pam_u2f/pam_u2f.py`` holds the ``PamU2fInstalled``, ``PamU2fConfig``,
+``PamU2fMappings`` and ``PamServiceU2fRule`` facts beside the
+``install_pam_u2f``, ``configure_pam_u2f``, ``sync_u2f_mappings`` and
+``enable_pam_u2f_service`` operations and their typed command descriptors,
 ``modules/pip/pip.py`` holds the ``PipPackages`` fact (with its
 ``PipPackageInfo`` entry type) beside the ``packages``, ``virtualenv`` and
 ``venv`` operations and the
@@ -201,7 +205,7 @@ and
 ``modules/server/server.py`` holds the ``wait_service`` operation (which
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
-``from reemote.modules import apk, apt, cargo, crontab, dnf, docker_compose, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, netplan, nftables, npm, openrc, pip, pnpm, podman, postgresql, quadlet, rustup, selinux, snap, sysctl, systemd, systemd_networkd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
+``from reemote.modules import apk, apt, cargo, crontab, dnf, docker_compose, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, netplan, nftables, npm, openrc, pam_u2f, pip, pnpm, podman, postgresql, quadlet, rustup, selinux, snap, sysctl, systemd, systemd_networkd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
 and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``docker_compose.ComposeProjects`` / ``docker_compose.compose`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
 ``iptables.IptablesChains`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``netplan.NetplanConfig`` / ``netplan.config`` / ``nftables.NftablesRuleset`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``pnpm.PnpmOutdated`` / ``pnpm.update`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
@@ -230,6 +234,7 @@ from . import (
     nftables,
     npm,
     openrc,
+    pam_u2f,
     pip,
     pnpm,
     podman,
@@ -272,6 +277,7 @@ __all__ = [
     "nftables",
     "npm",
     "openrc",
+    "pam_u2f",
     "pip",
     "pnpm",
     "podman",
