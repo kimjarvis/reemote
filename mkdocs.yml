@@ -52,6 +52,7 @@ plugins:
             - examples/modules/go
             - examples/modules/gpg
             - examples/modules/hardware
+            - examples/modules/incus
             - examples/modules/iptables
             - examples/modules/lxd
             - examples/modules/mysql
@@ -181,6 +182,7 @@ nav:
             - mysql: modules/mysql.md
             - postgresql: modules/postgresql.md
           - Containers:
+            - incus: modules/incus.md
             - lxd: modules/lxd.md
             - podman: modules/podman.md
             - quadlet: modules/quadlet.md

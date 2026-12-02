@@ -70,6 +70,10 @@ a real asyncssh transport is missing:
   / ``iptables_persistence`` / ``iptables_rules`` / ``iptables_tables``
   / ``iptables_version`` / ``ipv4_addrs`` / ``ipv6_addrs``
   / ``init_system``
+  / ``incus_instances`` / ``incus_storage_pools`` / ``incus_networks``
+  / ``incus_profiles`` / ``elevated_incus_instances``
+  / ``elevated_incus_storage_pools`` / ``elevated_incus_networks``
+  / ``elevated_incus_profiles``
   / ``os_kernel``
   / ``kernel_modules`` / ``os_kernel_version`` / ``login_records``
   / ``linux_distribution``
@@ -166,7 +170,10 @@ a real asyncssh transport is missing:
   ``Ip6tablesVersion``, ``IpSets``, ``IptablesChains``, ``IptablesRules``,
   ``IptablesRulesOrdered``, ``IptablesTables``, ``IptablesVersion``,
   ``IptablesModules``, ``IptablesPersistence``, ``Ip6tablesPersistence``,
-  ``Ipv4Addrs``, ``Ipv6Addrs``, ``InitSystem``, ``Kernel``,
+  ``Ipv4Addrs``, ``Ipv6Addrs``, ``InitSystem``,
+  ``IncusInstances``, ``IncusStoragePools``, ``IncusNetworks``,
+  ``IncusProfiles`` (each reads its ``incus_*`` seam or elevated counterpart),
+  ``Kernel``,
   ``KernelModules``, ``KernelVersion``, ``Last``,
   ``LinuxDistribution``, ``LinuxGui``, ``LinuxName``, ``Locales``,
   ``LsbRelease``, ``LsBlk``, ``LxdContainers``, ``LxdImageAliases``,
@@ -264,7 +271,7 @@ from datetime import UTC, datetime
 from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
 from types import SimpleNamespace
-from typing import Any
+from typing import Any, Literal
 
 from reemote.actions import Result
 from reemote.commands import Command, StringCommand, WaitTimeoutError
@@ -487,6 +494,21 @@ from reemote.modules.hardware.hardware import (
     DiskStat,
     LsBlkNode,
     NetworkDevice,
+)
+from reemote.modules.incus.incus import (
+    IncusInitCommand,
+    IncusInstance,
+    IncusLaunchCommand,
+    IncusNetwork,
+    IncusNetworkCreateCommand,
+    IncusProfile,
+    IncusProfileCreateCommand,
+    IncusProfileDeviceAddCommand,
+    IncusProfileDeviceSetCommand,
+    IncusSetCommand,
+    IncusStateCommand,
+    IncusStorageCreateCommand,
+    IncusStoragePool,
 )
 from reemote.modules.iptables.iptables import (
     _PROTOCOL_MATCH_MODULE,
@@ -2347,6 +2369,19 @@ class SimulatedHost(Host):
     # no copy is needed at the seam. A read-only seam: the ``hardware``
     # namespace holds no swap operation, so nothing mutates it.
     swap_enabled: bool = False
+    # Simulated Incus: name-keyed records matching the four JSON list facts.
+    # Elevated requests use parallel stores so a rootful daemon view never
+    # contaminates the login user's view (the Podman/crontab precedent).
+    incus_instances: dict[str, IncusInstance] = field(default_factory=dict)
+    incus_storage_pools: dict[str, IncusStoragePool] = field(default_factory=dict)
+    incus_networks: dict[str, IncusNetwork] = field(default_factory=dict)
+    incus_profiles: dict[str, IncusProfile] = field(default_factory=dict)
+    elevated_incus_instances: dict[str, IncusInstance] = field(default_factory=dict)
+    elevated_incus_storage_pools: dict[str, IncusStoragePool] = field(
+        default_factory=dict
+    )
+    elevated_incus_networks: dict[str, IncusNetwork] = field(default_factory=dict)
+    elevated_incus_profiles: dict[str, IncusProfile] = field(default_factory=dict)
     # Simulated LXD: one daemon per host (the remote/project kwargs
     # address that daemon, they do not key the seams). Server-wide seams
     # hold the entry lists / documents their facts return verbatim;
@@ -3744,6 +3779,24 @@ class SimulatedHost(Host):
                 self.reset_ufw()
             case UfwRuleCommand():
                 self.manage_ufw_rule(cmd)
+            case IncusStorageCreateCommand():
+                self.create_incus_storage_pool(cmd, elevated)
+            case IncusNetworkCreateCommand():
+                self.create_incus_network(cmd, elevated)
+            case IncusProfileCreateCommand():
+                self.create_incus_profile(cmd, elevated)
+            case IncusProfileDeviceAddCommand():
+                self.add_incus_profile_device(cmd, elevated)
+            case IncusProfileDeviceSetCommand():
+                self.set_incus_profile_device(cmd, elevated)
+            case IncusSetCommand():
+                self.set_incus_config(cmd, elevated)
+            case IncusLaunchCommand():
+                self.launch_incus_instance(cmd, elevated)
+            case IncusInitCommand():
+                self.init_incus_instance(cmd, elevated)
+            case IncusStateCommand():
+                self.set_incus_instance_state(cmd, elevated)
             case LxdLaunchCommand():
                 self.launch_lxd_instance(cmd)
             case LxdStateCommand():
@@ -9033,6 +9086,184 @@ class SimulatedHost(Host):
             if row_key == target:
                 del self.ufw_rules[index]
                 return
+
+    def _incus_store(
+        self,
+        resource: Literal["instances", "storage_pools", "networks", "profiles"],
+        elevated: bool,
+    ) -> dict[str, Any]:
+        """Select the login or elevated Incus state store."""
+        if elevated:
+            return getattr(self, f"elevated_incus_{resource}")
+        return getattr(self, f"incus_{resource}")
+
+    def create_incus_storage_pool(
+        self, cmd: IncusStorageCreateCommand, elevated: bool = False
+    ) -> None:
+        """Record a simulated ``incus storage create``."""
+        self._incus_store("storage_pools", elevated)[cmd.pool_name] = {
+            "name": cmd.pool_name,
+            "driver": cmd.driver,
+            "status": "Created",
+            "state": "Ready",
+            "config": dict(cmd.config),
+            "locations": [],
+            "used_by": [],
+        }
+
+    def create_incus_network(
+        self, cmd: IncusNetworkCreateCommand, elevated: bool = False
+    ) -> None:
+        """Record a simulated ``incus network create``."""
+        self._incus_store("networks", elevated)[cmd.network_name] = {
+            "name": cmd.network_name,
+            "type": cmd.network_type,
+            "managed": True,
+            "status": "Created",
+            "state": "Ready",
+            "config": dict(cmd.config),
+            "locations": [],
+            "used_by": [],
+        }
+
+    def create_incus_profile(
+        self, cmd: IncusProfileCreateCommand, elevated: bool = False
+    ) -> None:
+        """Record a simulated ``incus profile create``."""
+        self._incus_store("profiles", elevated)[cmd.profile_name] = {
+            "name": cmd.profile_name,
+            "description": "",
+            "config": {},
+            "devices": {},
+            "used_by": [],
+        }
+
+    def add_incus_profile_device(
+        self, cmd: IncusProfileDeviceAddCommand, elevated: bool = False
+    ) -> None:
+        """Record a simulated ``incus profile device add``."""
+        profile = self._incus_store("profiles", elevated).setdefault(
+            cmd.profile_name,
+            {
+                "name": cmd.profile_name,
+                "description": "",
+                "config": {},
+                "devices": {},
+                "used_by": [],
+            },
+        )
+        devices = dict(profile.get("devices") or {})
+        devices[cmd.device_name] = {"type": cmd.device_type, **dict(cmd.config)}
+        profile["devices"] = devices
+        self._refresh_incus_profile(cmd.profile_name, elevated)
+
+    def set_incus_profile_device(
+        self, cmd: IncusProfileDeviceSetCommand, elevated: bool = False
+    ) -> None:
+        """Record a simulated ``incus profile device set``."""
+        profile = self._incus_store("profiles", elevated).get(cmd.profile_name)
+        if profile is None:
+            return
+        devices = {
+            name: dict(spec) for name, spec in (profile.get("devices") or {}).items()
+        }
+        if cmd.device_name in devices:
+            devices[cmd.device_name][cmd.key] = cmd.value
+            profile["devices"] = devices
+            self._refresh_incus_profile(cmd.profile_name, elevated)
+
+    def set_incus_config(self, cmd: IncusSetCommand, elevated: bool = False) -> None:
+        """Record a simulated ``incus <resource> set`` for config keys."""
+        resource = {
+            "storage": "storage_pools",
+            "network": "networks",
+            "profile": "profiles",
+            "config": "instances",
+        }[cmd.resource]
+        entry = self._incus_store(resource, elevated).get(cmd.target)
+        if entry is None:
+            return
+        config = dict(entry.get("config") or {})
+        config[cmd.key] = cmd.value
+        entry["config"] = config
+        if cmd.resource == "profile":
+            self._refresh_incus_profile(cmd.target, elevated)
+        elif cmd.resource == "config" and "expanded_config" in entry:
+            expanded = dict(entry.get("expanded_config") or {})
+            expanded[cmd.key] = cmd.value
+            entry["expanded_config"] = expanded
+
+    def launch_incus_instance(
+        self, cmd: IncusLaunchCommand, elevated: bool = False
+    ) -> None:
+        """Record a simulated ``incus launch`` as a running instance."""
+        self._create_incus_instance(cmd, elevated, status="Running")
+
+    def init_incus_instance(
+        self, cmd: IncusInitCommand, elevated: bool = False
+    ) -> None:
+        """Record a simulated ``incus init`` as a stopped instance."""
+        self._create_incus_instance(cmd, elevated, status="Stopped")
+
+    def _create_incus_instance(
+        self,
+        cmd: IncusLaunchCommand | IncusInitCommand,
+        elevated: bool,
+        *,
+        status: Literal["Running", "Stopped"],
+    ) -> None:
+        """Build the record shared by launch and stopped init creation."""
+        profiles = list(cmd.profiles) or ["default"]
+        profile_store = self._incus_store("profiles", elevated)
+        expanded_config: dict[str, str] = {}
+        expanded_devices: dict[str, dict[str, str]] = {}
+        for profile_name in profiles:
+            profile = profile_store.get(profile_name)
+            if profile is not None:
+                expanded_config.update(profile.get("config") or {})
+                expanded_devices.update(profile.get("devices") or {})
+        expanded_config.update(dict(cmd.config))
+        self._incus_store("instances", elevated)[cmd.instance_name] = {
+            "name": cmd.instance_name,
+            "description": "",
+            "status": status,
+            "type": "virtual-machine" if cmd.vm else "container",
+            "architecture": "x86_64",
+            "location": "none",
+            "profiles": profiles,
+            "config": dict(cmd.config),
+            "devices": {},
+            "expanded_config": expanded_config,
+            "expanded_devices": expanded_devices,
+        }
+
+    def set_incus_instance_state(
+        self, cmd: IncusStateCommand, elevated: bool = False
+    ) -> None:
+        """Record a simulated ``incus start`` or ``incus stop``."""
+        entry = self._incus_store("instances", elevated).get(cmd.instance_name)
+        if entry is not None:
+            entry["status"] = "Running" if cmd.action == "start" else "Stopped"
+
+    def _refresh_incus_profile(self, profile_name: str, elevated: bool) -> None:
+        """Re-expand instances applying an edited profile."""
+        profile = self._incus_store("profiles", elevated).get(profile_name)
+        if profile is None:
+            return
+        for entry in self._incus_store("instances", elevated).values():
+            if profile_name not in (entry.get("profiles") or []):
+                continue
+            expanded_config: dict[str, str] = {}
+            expanded_devices: dict[str, dict[str, str]] = {}
+            store = self._incus_store("profiles", elevated)
+            for name in entry.get("profiles") or []:
+                applied = store.get(name)
+                if applied is not None:
+                    expanded_config.update(applied.get("config") or {})
+                    expanded_devices.update(applied.get("devices") or {})
+            expanded_config.update(entry.get("config") or {})
+            entry["expanded_config"] = expanded_config
+            entry["expanded_devices"] = expanded_devices
 
     def _lxd_instance(self, name: str) -> LxdInstance | None:
         """The stored listing entry for one instance, or None. Pure lookup."""
