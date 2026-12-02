@@ -120,6 +120,9 @@ a real asyncssh transport is missing:
   ``wireguard_installed`` / ``wireguard_ip_forward`` /
   ``virtualenv_python_versions`` / ``zfs_pools`` / ``zfs_datasets``
   / ``uv_shell_configured`` / ``uv_tools`` / ``uv_venvs``
+  / ``docker_compose_projects`` / ``docker_compose_services`` /
+  / ``docker_compose_rendered_configs`` / ``docker_compose_version`` and their
+  ``elevated_*`` counterparts
   / ``virtualenv_python_versions`` / ``podman_system_info`` / ``podman_containers``
   / ``elevated_podman_system_info`` / ``elevated_podman_containers``
   / ``podman_images`` / ``podman_volumes`` / ``podman_pods`` / ``podman_quadlets``
@@ -238,6 +241,9 @@ a real asyncssh transport is missing:
   for flagged requests), ``PodmanContainerInspect`` and ``PodmanImageInspect``
   (each reads a reference-keyed ``podman_*_inspect`` seam or its elevated
   counterpart, with an absent reference reading as None),
+  ``ComposeProjects``, ``ComposeProjectServices``, ``ComposeRenderedConfig`` and
+  ``ComposeVersion`` (each reads its ``docker_compose_*`` seam or
+  ``elevated_docker_compose_*`` counterpart for flagged requests),
   ``Uptime``, ``User``, ``Users`` (the server-local ``_HomeDirectory`` and
   ``_HomeIsLink`` home probes read the shared ``directory_stats`` and
   ``link_stats`` seams), ``Which``, ``ZfsPools``, ``ZfsDatasets``,
@@ -368,6 +374,12 @@ from reemote.modules.dnf.dnf import _compare_rpm_versions as _compare_dnf_rpm_ve
 from reemote.modules.dnf.dnf import _is_version_glob as _is_dnf_version_glob
 from reemote.modules.dnf.dnf import _newest_rpm_version as _newest_dnf_rpm_version
 from reemote.modules.dnf.dnf import _pin_satisfied_by as _dnf_pin_satisfied_by
+from reemote.modules.docker_compose.docker_compose import (
+    ComposeCommand,
+    ComposeServiceExecCommand,
+    ComposeServicesReady,
+    ComposeUpCheckCommand,
+)
 from reemote.modules.files.files import (
     ChattrCommand,
     ChmodCommand,
@@ -1832,6 +1844,20 @@ class SimulatedHost(Host):
     # ``origin`` so ``destroy_dependents`` can model ``zfs destroy -R``. Defaults
     # to {} -- no datasets, keeping all four facts seam-first on an unseeded host.
     zfs_datasets: dict[str, dict[str, str]] = field(default_factory=dict)
+    # Docker Compose's JSON inventory and resolved YAML, backing the four
+    # docker_compose facts. Services/config are keyed by
+    # (project_directory, files, project_name); the lifecycle descriptor maintains
+    # projects/services while pull/build/exec have no fact-visible effect.
+    # Elevated requests use parallel stores because rootless and rootful Docker
+    # have separate project and service state.
+    docker_compose_projects: list[dict[str, Any]] = field(default_factory=list)
+    docker_compose_services: dict[tuple[str, tuple[str, ...], str | None], list[dict[str, Any]]] = field(default_factory=dict)
+    docker_compose_rendered_configs: dict[tuple[str, tuple[str, ...], str | None], str] = field(default_factory=dict)
+    docker_compose_version: str = ""
+    elevated_docker_compose_projects: list[dict[str, Any]] = field(default_factory=list)
+    elevated_docker_compose_services: dict[tuple[str, tuple[str, ...], str | None], list[dict[str, Any]]] = field(default_factory=dict)
+    elevated_docker_compose_rendered_configs: dict[tuple[str, tuple[str, ...], str | None], str] = field(default_factory=dict)
+    elevated_docker_compose_version: str = ""
     # Podman's raw JSON documents -- stores for ``PodmanSystemInfo`` (object),
     # ``PodmanPs``/``PodmanImages``/``PodmanVolumes``/``PodmanPods``/
     # ``PodmanQuadlets``/``PodmanNetworks`` (arrays). Every fact deep-copies its
@@ -3920,6 +3946,12 @@ class SimulatedHost(Host):
                 self.update_pnpm_project(directory, elevated)
             case PnpmRunCommand():
                 pass  # script execution has no fact-visible state in the simulation
+            case ComposeCommand():
+                self.manage_docker_compose(cmd, elevated)
+            case ComposeServiceExecCommand():
+                pass  # one-off execution has no fact-visible state
+            case ComposeUpCheckCommand():
+                self.check_wait(cmd)
             case PodmanContainerCommand():
                 self.manage_podman_container(cmd, elevated)
             case PodmanImageCommand():
@@ -3978,6 +4010,40 @@ class SimulatedHost(Host):
                 raise TypeError(f"unknown command descriptor: {cmd!r}")
 
     # State mutations, invoked only via execute_command.
+
+    def manage_docker_compose(self, cmd: ComposeCommand, elevated: bool = False) -> None:
+        """Record lifecycle changes without inventing service inventory.
+
+        ``up`` creates/replaces the project row and preserves any seeded service
+        rows (the simulation does not parse Compose YAML); ``down`` removes both.
+        Pull/build/exec have no fact-visible state.
+        """
+        if cmd.action not in ("up", "down"):
+            return
+        prefix = "elevated_" if elevated else ""
+        projects = getattr(self, f"{prefix}docker_compose_projects")
+        services = getattr(self, f"{prefix}docker_compose_services")
+        key = (cmd.project_directory, cmd.files, cmd.project_name)
+        name = cmd.project_name or cmd.project_directory.rstrip("/").rsplit("/", 1)[-1]
+        if cmd.action == "down":
+            setattr(
+                self,
+                f"{prefix}docker_compose_projects",
+                [row for row in projects if row.get("Name") != name],
+            )
+            services.pop(key, None)
+            return
+        row = {
+            "Name": name,
+            "Status": "running(2)",
+            "ConfigFiles": cmd.files or (f"{cmd.project_directory}/compose.yaml",),
+        }
+        setattr(
+            self,
+            f"{prefix}docker_compose_projects",
+            [existing for existing in projects if existing.get("Name") != name] + [row],
+        )
+        services.setdefault(key, [])
 
     def _resolve_apk_pin(self, name: str, version: str) -> str:
         """The version a pinned apk install records for ``name``.
@@ -11205,7 +11271,7 @@ class SimulatedHost(Host):
             row = self.zfs_datasets.setdefault(dataset_name, {"type": dataset_type})
         row.update(properties)
 
-    def check_wait(self, cmd: WaitForFactCommand) -> None:
+    def check_wait(self, cmd: WaitForFactCommand | ComposeUpCheckCommand) -> None:
         """Evaluate a simulated wait once, without polling or sleeping.
 
         The in-memory state never changes on its own, so there is nothing to
@@ -11217,6 +11283,19 @@ class SimulatedHost(Host):
         cannot be awaited here); a wait on a fact this simulation does not
         model is a hard error, like any unknown descriptor.
         """
+        if isinstance(cmd, ComposeUpCheckCommand):
+            prefix = "elevated_" if cmd.sudo or cmd.su or cmd.doas else ""
+            services = getattr(self, f"{prefix}docker_compose_services")
+            value = services.get(
+                (cmd.project_directory, cmd.files, cmd.project_name), []
+            )
+            predicate = ComposeServicesReady(cmd.services, cmd.require_healthy)
+            if not predicate(value):
+                raise WaitTimeoutError(
+                    f"host {self.name}: {cmd} -- condition not met within "
+                    f"{cmd.timeout}s (last value: {value!r})"
+                )
+            return
         if cmd.fact_cls is SystemdServiceState:
             (unit,) = cmd.args
             value = self.services.get(unit)

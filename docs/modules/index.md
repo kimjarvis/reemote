@@ -91,6 +91,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 
 | Module | Purpose |
 | --- | --- |
+| [docker_compose](docker_compose.md) | Docker Compose projects, rendered configuration, versions, stack lifecycle, pull/build, one-off service commands and readiness waits |
 | [lxd](lxd.md) | LXD instances, images, profiles, projects, networks, storage pools/volumes, snapshots, operations |
 | [podman](podman.md) | Podman system information, containers, images, volumes, pods, quadlets and networks — raw JSON facts |
 | [quadlet](quadlet.md) | Podman Quadlet systemd-generator units (`.container`/`.volume`/`.network`/`.pod`/`.kube`/`.image`/`.build`) — source files, generated units, lint, and lifecycle |

@@ -44,6 +44,7 @@ plugins:
             - examples/modules/cargo
             - examples/modules/crontab
             - examples/modules/dnf
+            - examples/modules/docker_compose
             - examples/modules/files
             - examples/modules/firewalld
             - examples/modules/flatpak
@@ -181,6 +182,7 @@ nav:
             - mysql: modules/mysql.md
             - postgresql: modules/postgresql.md
           - Containers:
+            - docker_compose: modules/docker_compose.md
             - lxd: modules/lxd.md
             - podman: modules/podman.md
             - quadlet: modules/quadlet.md
@@ -288,6 +290,7 @@ nav:
 #          - cargo: examples/modules/cargo.md
 #          - crontab: examples/modules/crontab.md
 #          - dnf: examples/modules/dnf.md
+#          - docker_compose: examples/modules/docker_compose.md
 #          - files: examples/modules/files.md
 #          - firewalld: examples/modules/firewalld.md
 #          - flatpak: examples/modules/flatpak.md
