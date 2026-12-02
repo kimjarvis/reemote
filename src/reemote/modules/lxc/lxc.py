@@ -1,0 +1,913 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+# Classic LXC management through the liblxc command-line tools. This is a
+# reemote-original module: pyinfra has no classic-LXC namespace. The four facts
+# and five operations implement the supplied proposal, adapted to reemote's
+# async-generator/descriptor model and hashable request arguments.
+
+import hashlib
+import io
+import re
+import shlex
+from collections.abc import AsyncGenerator, Iterable
+from copy import deepcopy
+from dataclasses import dataclass
+from pathlib import PurePosixPath
+from typing import Any, Literal, TypedDict
+
+from ...commands import Command, TransferCommand
+from ...core import OpContext
+from ...hosts import Host
+
+_CONTAINER_NAME = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+_CONFIG_KEY = re.compile(r"^lxc\.[A-Za-z0-9_.-]+$")
+_RAISES = "CommandNotFoundError, HostConnectionError, PrivilegeError"
+
+
+def _validate_container_name(container_name: str) -> None:
+    if not _CONTAINER_NAME.fullmatch(container_name):
+        raise ValueError(f"invalid LXC container name {container_name!r}")
+
+
+def _config_pairs(config: tuple[str, ...]) -> tuple[tuple[str, str], ...]:
+    pairs = []
+    for entry in config:
+        key, separator, value = entry.partition("=")
+        if not separator or not _CONFIG_KEY.fullmatch(key):
+            raise ValueError(f"invalid LXC config entry {entry!r}: expected lxc.<key>=<value>")
+        pairs.append((key, value))
+    return tuple(pairs)
+
+
+def _parse_config(content: str | None) -> dict[str, str]:
+    options: dict[str, str] = {}
+    for line in (content or "").splitlines():
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        key, separator, value = stripped.partition("=")
+        if separator and key.strip():
+            options[key.strip()] = value.strip()
+    return options
+
+
+def _transform_config(
+    content: str | None, pairs: tuple[tuple[str, str], ...], present: bool
+) -> str:
+    """Reconcile whole ``key = value`` lines, preserving every other line."""
+    requested = dict(pairs)
+    managed = set(requested)
+    output: list[str] = []
+    seen: set[str] = set()
+    for line in (content or "").splitlines():
+        stripped = line.strip()
+        key, separator, _ = stripped.partition("=")
+        key = key.strip()
+        if separator and key in managed:
+            if key in seen:
+                continue
+            seen.add(key)
+            if present:
+                output.append(f"{key} = {requested[key]}")
+        else:
+            output.append(line)
+    if present:
+        for key, value in requested.items():
+            if key not in seen:
+                output.append(f"{key} = {value}")
+    if not output:
+        return ""
+    text = "\n".join(output)
+    if not content or content.endswith("\n"):
+        text += "\n"
+    return text
+
+
+def _config_spool_path(dest: str) -> str:
+    digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
+    return f"/tmp/reemote-lxc-config-{digest}/config"
+
+
+async def _fact_shell(
+    cls: type,
+    host: Host,
+    shell: str,
+    sudo: bool,
+    su: bool,
+    doas: bool,
+) -> str:
+    if sudo or su or doas:
+        return await host.run_shell_privileged(shell, sudo=sudo, su=su, doas=doas)
+    return await host.run_shell(shell)
+
+
+def _fact_seam(host: Host, name: str, sudo: bool, su: bool, doas: bool) -> Any:
+    seam = f"elevated_{name}" if sudo or su or doas else name
+    return getattr(host, seam, None)
+
+
+# --- Facts -------------------------------------------------------------------
+
+
+class LxcContainer(TypedDict):
+    """One row from the classic LXC container listing.
+
+    Attributes:
+        state: The container state, such as ``RUNNING`` or ``STOPPED``.
+        ipv4: The IPv4 address, or ``-`` when none is assigned.
+        autostart: The autostart flag, ``0`` or ``1``.
+    """
+
+    state: str
+    ipv4: str
+    autostart: str
+
+
+class LxcContainers:
+    """All defined classic LXC containers.
+
+    **Commands:**
+
+    ```bash
+    lxc-ls -f -F NAME,STATE,IPV4,AUTOSTART -1
+    ```
+
+    **Returns:**
+
+    ```python
+    dict[str, LxcContainer]
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/lxc/lxc_lxc_containers.py``.
+    """
+
+    # The proposal's ``--line-break`` is not a supported liblxc option; ``-1``
+    # is the verified one-column-per-line spelling on LXC 6.0.4.
+    COMMAND = "lxc-ls -f -F NAME,STATE,IPV4,AUTOSTART -1"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> dict[str, LxcContainer]:
+        containers: dict[str, LxcContainer] = {}
+        for line in output:
+            fields = line.split()
+            if len(fields) < 4 or fields[0] == "NAME":
+                continue
+            name, state, ipv4, autostart = fields[:4]
+            containers[name] = {
+                "state": state,
+                "ipv4": ipv4,
+                "autostart": autostart,
+            }
+        return containers
+
+    @classmethod
+    async def process(
+        cls,
+        host: Host,
+        sudo: bool = False,
+        su: bool = False,
+        doas: bool = False,
+    ) -> dict[str, LxcContainer]:
+        state = _fact_seam(host, "lxc_containers", sudo, su, doas)
+        if state is not None:
+            return deepcopy(state)
+        stdout = await _fact_shell(cls, host, cls.COMMAND, sudo, su, doas)
+        return cls.parse(stdout.splitlines())
+
+
+class LxcContainerInfo:
+    """Detailed runtime and network information about one classic LXC container.
+
+    **Commands:**
+
+    ```bash
+    lxc-info -n <container_name>
+    ```
+
+    **Returns:**
+
+    ```python
+    dict[str, str] | None
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/lxc/lxc_lxc_container_info.py``.
+    """
+
+    @classmethod
+    def command(cls, container_name: str) -> str:
+        _validate_container_name(container_name)
+        return f"lxc-info -n {shlex.quote(container_name)}"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> dict[str, str] | None:
+        info: dict[str, str] = {}
+        for line in output:
+            key, separator, value = line.partition(":")
+            if separator and key.strip():
+                info[key.strip().lower().replace(" ", "_")] = value.strip()
+        return info or None
+
+    @classmethod
+    async def process(
+        cls,
+        host: Host,
+        container_name: str,
+        sudo: bool = False,
+        su: bool = False,
+        doas: bool = False,
+    ) -> dict[str, str] | None:
+        state = _fact_seam(host, "lxc_container_info", sudo, su, doas)
+        if state is not None:
+            return deepcopy(state.get(container_name))
+        stdout = await _fact_shell(
+            cls, host, cls.command(container_name), sudo, su, doas
+        )
+        return cls.parse(stdout.splitlines())
+
+
+class LxcTemplates:
+    """Locally installed classic LXC creation templates.
+
+    **Commands:**
+
+    ```bash
+    ls -1 /usr/share/lxc/templates 2>/dev/null || true
+    ```
+
+    **Returns:**
+
+    ```python
+    list[str]
+    ```
+
+    **Raises:**
+
+    ```python
+    HostConnectionError, PrivilegeError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/lxc/lxc_lxc_templates.py``.
+    """
+
+    COMMAND = "ls -1 /usr/share/lxc/templates 2>/dev/null || true"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> list[str]:
+        return sorted({line.strip() for line in output if line.strip()})
+
+    @classmethod
+    async def process(
+        cls,
+        host: Host,
+        sudo: bool = False,
+        su: bool = False,
+        doas: bool = False,
+    ) -> list[str]:
+        state = _fact_seam(host, "lxc_templates", sudo, su, doas)
+        if state is not None:
+            return list(state)
+        stdout = await _fact_shell(cls, host, cls.COMMAND, sudo, su, doas)
+        return cls.parse(stdout.splitlines())
+
+
+class LxcConfigPath:
+    """The host's configured classic LXC container directory.
+
+    **Commands:**
+
+    ```bash
+    lxc-config lxc.lxcpath
+    ```
+
+    **Returns:**
+
+    ```python
+    str
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/lxc/lxc_lxc_config_path.py``.
+    """
+
+    COMMAND = "lxc-config lxc.lxcpath"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> str:
+        lines = [line.strip() for line in output if line.strip()]
+        return lines[-1] if lines else "/var/lib/lxc"
+
+    @classmethod
+    async def process(
+        cls,
+        host: Host,
+        sudo: bool = False,
+        su: bool = False,
+        doas: bool = False,
+    ) -> str:
+        state = _fact_seam(host, "lxc_config_path", sudo, su, doas)
+        if state is not None:
+            return str(state)
+        stdout = await _fact_shell(cls, host, cls.COMMAND, sudo, su, doas)
+        return cls.parse(stdout.splitlines())
+
+
+def _config_file_command(container_name: str, lxc_path: str) -> str:
+    _validate_container_name(container_name)
+    base = lxc_path or "/var/lib/lxc"
+    dest = str(PurePosixPath(base) / container_name / "config")
+    return (
+        f"test -e {shlex.quote(dest)} && "
+        f"{{ printf '#reemote-lxc-config\\n'; cat -- {shlex.quote(dest)}; }}"
+    )
+
+
+class LxcConfig:
+    """The ``lxc.*`` configuration options of one classic LXC container.
+
+    **Commands:**
+
+    ```bash
+    lxc-info -n <container_name> -c 'lxc.*'
+    ```
+
+    **Returns:**
+
+    ```python
+    dict[str, str]
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/lxc/lxc_lxc_config.py``.
+    """
+
+    # ``lxc-info -c 'lxc.*'`` resolves both default and overridden lxc.lxcpath
+    # values; parsing the config file directly would miss inherited defaults.
+    @classmethod
+    def command(cls, container_name: str) -> str:
+        _validate_container_name(container_name)
+        return f"lxc-info -n {shlex.quote(container_name)} -c 'lxc.*'"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> dict[str, str]:
+        return _parse_config("\n".join(output))
+
+    @classmethod
+    async def process(
+        cls,
+        host: Host,
+        container_name: str,
+        sudo: bool = False,
+        su: bool = False,
+        doas: bool = False,
+    ) -> dict[str, str]:
+        state = _fact_seam(host, "lxc_configs", sudo, su, doas)
+        if state is not None:
+            return deepcopy(state.get(container_name, {}))
+        stdout = await _fact_shell(
+            cls, host, cls.command(container_name), sudo, su, doas
+        )
+        return cls.parse(stdout.splitlines())
+
+
+class LxcConfigFile:
+    """The raw text of one classic LXC container's config file, or ``None``.
+
+    **Commands:**
+
+    ```bash
+    test -e <lxc_path>/<container_name>/config && { printf '#reemote-lxc-config\n'; cat -- <lxc_path>/<container_name>/config; }
+    ```
+
+    **Returns:**
+
+    ```python
+    str | None
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/lxc/lxc_lxc_config_file.py``.
+    """
+
+    @classmethod
+    def command(cls, container_name: str, lxc_path: str = "") -> str:
+        return _config_file_command(container_name, lxc_path)
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> str | None:
+        text = "".join(output)
+        marker = "#reemote-lxc-config\n"
+        return text[len(marker):] if text.startswith(marker) else None
+
+    @classmethod
+    async def process(
+        cls,
+        host: Host,
+        container_name: str,
+        lxc_path: str = "",
+        sudo: bool = False,
+        su: bool = False,
+        doas: bool = False,
+    ) -> str | None:
+        state = _fact_seam(host, "lxc_config_files", sudo, su, doas)
+        if state is not None:
+            return state.get(container_name)
+        stdout = await _fact_shell(
+            cls, host, cls.command(container_name, lxc_path), sudo, su, doas
+        )
+        return cls.parse([stdout])
+
+
+class LxcSnapshots:
+    """The snapshots of one classic LXC container.
+
+    **Commands:**
+
+    ```bash
+    lxc-snapshot -n <container_name> -L
+    ```
+
+    **Returns:**
+
+    ```python
+    list[str]
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/lxc/lxc_lxc_snapshots.py``.
+    """
+
+    @classmethod
+    def command(cls, container_name: str) -> str:
+        _validate_container_name(container_name)
+        return f"lxc-snapshot -n {shlex.quote(container_name)} -L"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> list[str]:
+        names = []
+        for line in output:
+            name = line.strip().split()[0] if line.strip() else ""
+            if name and name.upper() not in {"NAME", "SNAP", "SNAPSHOTS"}:
+                names.append(name)
+        return names
+
+    @classmethod
+    async def process(
+        cls,
+        host: Host,
+        container_name: str,
+        sudo: bool = False,
+        su: bool = False,
+        doas: bool = False,
+    ) -> list[str]:
+        state = _fact_seam(host, "lxc_snapshots", sudo, su, doas)
+        if state is not None:
+            return list(state.get(container_name, []))
+        stdout = await _fact_shell(
+            cls, host, cls.command(container_name), sudo, su, doas
+        )
+        return cls.parse(stdout.splitlines())
+
+
+# --- Operations --------------------------------------------------------------
+
+
+@dataclass(frozen=True)
+class LxcCommand(Command):
+    """One liblxc lifecycle, attach or snapshot command."""
+
+    action: Literal["create", "start", "stop", "destroy", "restart", "attach", "snapshot"]
+    container_name: str
+    template: str = "download"
+    template_args: tuple[str, ...] = ()
+    command: str = ""
+    as_user: str | None = None
+    snapshot_name: str | None = None
+    present: bool = True
+
+    def shell(self) -> str:
+        name = shlex.quote(self.container_name)
+        if self.action == "create":
+            parts = ["lxc-create", "-n", name, "-t", shlex.quote(self.template)]
+            if self.template_args:
+                parts.append("--")
+                parts.extend(shlex.quote(arg) for arg in self.template_args)
+            return " ".join(parts)
+        if self.action == "attach":
+            parts = ["lxc-attach", "-n", name]
+            if self.as_user:
+                if not self.as_user.isdigit() or not self.as_user.isascii():
+                    raise ValueError("as_user must be a numeric UID inside the container")
+                parts.extend(["-u", self.as_user])
+            parts.extend(["--", self.command])
+            return " ".join(parts)
+        if self.action == "snapshot":
+            if not self.present and self.snapshot_name:
+                return f"lxc-snapshot -n {name} -d {shlex.quote(self.snapshot_name)}"
+            return f"lxc-snapshot -n {name}"
+        return f"lxc-{self.action} -n {name}"
+
+
+@dataclass(frozen=True)
+class LxcConfigUploadCommand(TransferCommand):
+    """Upload transformed config text to the deterministic spool path."""
+
+    content: str
+    dest: str
+
+    def __str__(self) -> str:
+        return f"scp LXC config -> {self.dest}"
+
+    async def transfer(self, host: Host) -> None:
+        parent = shlex.quote(str(PurePosixPath(self.dest).parent))
+        await host.run_shell(f"mkdir -p {parent}")
+        await host.upload_file(io.BytesIO(self.content.encode()), self.dest)
+
+
+@dataclass(frozen=True)
+class LxcConfigInstallCommand(Command):
+    """Install the spooled config file and remove its private directory."""
+
+    spool: str
+    dest: str
+
+    def shell(self) -> str:
+        spool = shlex.quote(self.spool)
+        dest = shlex.quote(self.dest)
+        parent = shlex.quote(str(PurePosixPath(self.dest).parent))
+        spool_dir = shlex.quote(str(PurePosixPath(self.spool).parent))
+        inner = f"mkdir -p {parent} && cp {spool} {dest} && chmod 0644 {dest} && rm -rf {spool_dir}"
+        return f"sh -c {shlex.quote(inner)}"
+
+
+async def container(
+    ctx: OpContext,
+    container_name: str,
+    present: bool = True,
+    template: str = "download",
+    template_args: tuple[str, ...] = (),
+    config: tuple[str, ...] = (),
+    running: bool = True,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Create, configure, start, stop or destroy a classic LXC container.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        container_name (str): Name of the container.
+        present (bool, optional): Ensure the container exists. Defaults to True.
+        template (str, optional): Creation template. Defaults to ``download``.
+        template_args (tuple[str, ...], optional): Template arguments. Defaults to ().
+        config (tuple[str, ...], optional): ``lxc.key=value`` entries. Defaults to ().
+        running (bool, optional): Ensure the container is running when present.
+            Defaults to True.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated LXC lifecycle and configuration commands.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/lxc/lxc_container.py``.
+    """
+
+    # Reemote-original adaptation of the proposal. ``name`` becomes
+    # ``container_name`` because op() reserves it for the request label; mutable
+    # lists/dicts become tuples. Configuration uses spool-and-install, not an
+    # in-place root-owned file edit. Reads use the request's escalation.
+    _validate_container_name(container_name)
+    pairs = _config_pairs(config)
+    containers = await ctx.facts.get(LxcContainers, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas)
+    exists = container_name in containers
+    reasons: list[str] = []
+    if not present:
+        if exists:
+            ctx.changed = True
+            reasons.append(f"{container_name} will be destroyed")
+            if containers[container_name]["state"] == "RUNNING":
+                yield LxcCommand("stop", container_name)
+            yield LxcCommand("destroy", container_name)
+        else:
+            reasons.append(f"{container_name} already absent")
+    elif not exists:
+        ctx.changed = True
+        reasons.append(f"{container_name} will be created")
+        yield LxcCommand("create", container_name, template, tuple(template_args))
+    else:
+        reasons.append(f"{container_name} already exists")
+
+    if present and pairs:
+        base = await ctx.facts.get(LxcConfigPath, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas)
+        if not exists:
+            current = None
+        else:
+            current = await ctx.facts.get(
+                LxcConfigFile, container_name, base,
+                sudo=ctx.sudo, su=ctx.su, doas=ctx.doas,
+            )
+        transformed = _transform_config(current, pairs, True)
+        if transformed != current:
+            ctx.changed = True
+            reasons.append(f"configuration will be written for {container_name}")
+            dest = str(PurePosixPath(base) / container_name / "config")
+            spool = _config_spool_path(dest)
+            yield LxcConfigUploadCommand(transformed, spool)
+            yield LxcConfigInstallCommand(spool, dest)
+        else:
+            reasons.append(f"{container_name} configuration already matches")
+
+    if present:
+        state = "STOPPED" if not exists else containers[container_name]["state"]
+        if running and state != "RUNNING":
+            ctx.changed = True
+            reasons.append(f"{container_name} will be started")
+            yield LxcCommand("start", container_name)
+        elif not running and state == "RUNNING":
+            ctx.changed = True
+            reasons.append(f"{container_name} will be stopped")
+            yield LxcCommand("stop", container_name)
+        else:
+            reasons.append(f"{container_name} already {'running' if running else 'stopped'}")
+    ctx.reason = "; ".join(reasons)
+
+
+async def state(
+    ctx: OpContext,
+    container_name: str,
+    running: bool = True,
+    restart: bool = False,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Ensure a classic LXC container is running or stopped.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        container_name (str): Name of the container.
+        running (bool, optional): Desired running state. Defaults to True.
+        restart (bool, optional): Stop and start a running container, or start a
+            stopped one. Defaults to False.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated LXC start/stop commands.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/lxc/lxc_state.py``.
+    """
+
+    # The proposal's imperative ``lxc.restart`` is expressed as stop then start;
+    # no container is created implicitly.
+    _validate_container_name(container_name)
+    containers = await ctx.facts.get(LxcContainers, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas)
+    current = containers.get(container_name)
+    if current is None:
+        raise ValueError(f"LXC container {container_name!r} does not exist")
+    if restart and current["state"] == "RUNNING":
+        ctx.changed = True
+        ctx.reason = f"{container_name} will be restarted"
+        yield LxcCommand("stop", container_name)
+        yield LxcCommand("start", container_name)
+    elif (running and current["state"] != "RUNNING") or (not running and current["state"] == "RUNNING"):
+        ctx.changed = True
+        ctx.reason = f"{container_name} will be {'started' if running else 'stopped'}"
+        yield LxcCommand("start" if running else "stop", container_name)
+    else:
+        ctx.reason = f"{container_name} already {'running' if running else 'stopped'}"
+
+
+async def config(
+    ctx: OpContext,
+    container_name: str,
+    options: tuple[str, ...],
+    present: bool = True,
+    restart: bool = False,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Reconcile ``lxc.*`` options in a classic LXC container's config file.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        container_name (str): Name of the container.
+        options (tuple[str, ...]): ``lxc.key=value`` entries to set or remove.
+        present (bool, optional): Add/update entries rather than remove them.
+            Defaults to True.
+        restart (bool, optional): Restart afterward when the container is running.
+            Defaults to False.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated config upload/install and optional restart commands.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/lxc/lxc_config.py``.
+    """
+
+    # Reemote-original adaptation. Raw content is preserved through a pure
+    # transform; unprivileged scp uploads to a dest-derived sha1 spool, then an
+    # elevated sh -c installs it and removes the spool directory.
+    _validate_container_name(container_name)
+    pairs = _config_pairs(options)
+    base = await ctx.facts.get(LxcConfigPath, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas)
+    current = await ctx.facts.get(
+        LxcConfigFile, container_name, base,
+        sudo=ctx.sudo, su=ctx.su, doas=ctx.doas,
+    )
+    if current is None:
+        raise ValueError(f"LXC container {container_name!r} does not exist")
+    transformed = _transform_config(current, pairs, present)
+    changed = transformed != current
+    ctx.changed = changed
+    if changed:
+        dest = str(PurePosixPath(base) / container_name / "config")
+        spool = _config_spool_path(dest)
+        yield LxcConfigUploadCommand(transformed, spool)
+        yield LxcConfigInstallCommand(spool, dest)
+    containers = await ctx.facts.get(LxcContainers, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas)
+    running_now = containers.get(container_name, {}).get("state") == "RUNNING"
+    if restart and running_now:
+        if changed:
+            ctx.reason = f"{container_name} configuration updated; will be restarted"
+        else:
+            ctx.reason = f"{container_name} configuration already matches; will be restarted"
+        ctx.changed = True
+        yield LxcCommand("stop", container_name)
+        yield LxcCommand("start", container_name)
+    else:
+        ctx.reason = (
+            f"{container_name} configuration {'updated' if changed else 'already matches'}"
+        )
+
+
+async def attach(
+    ctx: OpContext,
+    container_name: str,
+    command: str,
+    as_user: str | None = None,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Run a shell command inside a running classic LXC container.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        container_name (str): Name of the container.
+        command (str): Command passed to the container's shell.
+        as_user (str | None, optional): Numeric UID inside the container.
+            Defaults to None (the default root identity).
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: The attach command, always (the operation is stateless).
+
+    **Raises:**
+
+    ```python
+    ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/lxc/lxc_attach.py``.
+    """
+
+    # The proposal's ``as_user`` is explicitly a container UID, not reemote's
+    # host-side privilege meta-parameter. lxc-attach accepts numeric UIDs only.
+    _validate_container_name(container_name)
+    if not command:
+        raise ValueError("command must not be empty")
+    if as_user is not None and (not as_user.isdigit() or not as_user.isascii()):
+        raise ValueError("as_user must be a numeric UID inside the container")
+    ctx.changed = True
+    ctx.reason = f"will run {command!r} inside {container_name}"
+    yield LxcCommand("attach", container_name, command=command, as_user=as_user)
+
+
+async def snapshot(
+    ctx: OpContext,
+    container_name: str,
+    snapshot_name: str | None = None,
+    present: bool = True,
+    **kwargs: Any,
+) -> AsyncGenerator[Command]:
+    """Create or destroy a classic LXC container snapshot.
+
+    Args:
+        ctx (OpContext): Execution context for the operation.
+        container_name (str): Name of the container.
+        snapshot_name (str | None, optional): Snapshot to remove, or a name for
+            the create command's identity. Defaults to None (automatic name).
+        present (bool, optional): Create rather than destroy. Defaults to True.
+        **kwargs: Additional keyword arguments.
+
+    Yields:
+        Command: Generated snapshot command.
+
+    **Raises:**
+
+    ```python
+    CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/lxc/lxc_snapshot.py``.
+    """
+
+    # lxc-snapshot has no explicit-name create option. With snapshot_name set,
+    # creation is still stateless; deletion is idempotent against LxcSnapshots.
+    _validate_container_name(container_name)
+    if snapshot_name and (
+        snapshot_name.startswith("-") or any(char.isspace() for char in snapshot_name)
+    ):
+        raise ValueError(f"invalid LXC snapshot name {snapshot_name!r}")
+    if not present and snapshot_name is None:
+        raise ValueError("snapshot_name is required when present=False")
+    if present:
+        ctx.changed = True
+        ctx.reason = f"will snapshot {container_name}"
+        yield LxcCommand("snapshot", container_name, snapshot_name=snapshot_name)
+        return
+    snapshots = await ctx.facts.get(
+        LxcSnapshots, container_name, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
+    )
+    if snapshot_name in snapshots:
+        ctx.changed = True
+        ctx.reason = f"snapshot {snapshot_name} will be removed from {container_name}"
+        yield LxcCommand(
+            "snapshot", container_name, snapshot_name=snapshot_name, present=False
+        )
+    else:
+        ctx.reason = f"snapshot {snapshot_name} already absent from {container_name}"
+
+
+__all__ = [
+    "LxcCommand",
+    "LxcConfig",
+    "LxcConfigFile",
+    "LxcConfigInstallCommand",
+    "LxcConfigPath",
+    "LxcConfigUploadCommand",
+    "LxcContainer",
+    "LxcContainerInfo",
+    "LxcContainers",
+    "LxcSnapshots",
+    "LxcTemplates",
+    "attach",
+    "config",
+    "container",
+    "snapshot",
+    "state",
+]

@@ -61,6 +61,7 @@ plugins:
             - examples/modules/incus
             - examples/modules/iptables
             - examples/modules/logrotate
+            - examples/modules/lxc
             - examples/modules/lxd
             - examples/modules/mysql
             - examples/modules/netplan
@@ -198,6 +199,7 @@ nav:
             - buildx: modules/buildx.md
             - docker_compose: modules/docker_compose.md
             - incus: modules/incus.md
+            - lxc: modules/lxc.md
             - lxd: modules/lxd.md
             - podman: modules/podman.md
             - quadlet: modules/quadlet.md

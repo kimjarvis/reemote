@@ -6,7 +6,7 @@ Runnable showcase scripts living in `examples/` — *usage* demonstrations
 through the public API only, never part of the library. The tree is split in
 three: `examples/modules/<namespace>/` holds one script per fact or operation
 of a library module (currently `apk`, `apt`, `buildx`, `caddy`, `cargo`, `crowdsec`, `dnf`, `docker_compose`, `fail2ban`, `files`, `firewalld`,
-`flatpak`, `fluent_bit`, `gem`, `git`, `go`, `gpg`, `hardware`, `incus`, `iptables`, `logrotate`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
+`flatpak`, `fluent_bit`, `gem`, `git`, `go`, `gpg`, `hardware`, `incus`, `iptables`, `logrotate`, `lxc`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
 `openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `quadlet`, `rustup`, `selinux`,
 `server`, `snap`, `step_ca`, `sysctl`, `systemd`, `tailscale`, `ufw`, `uv`, `wireguard`, `zabbix` and `zfs`), plus the cross-module `dnf_put_get`
 health-check scenario under `files/`,
@@ -45,6 +45,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | `examples/modules/incus/` | [Module examples: incus](examples/modules/incus.md) |
 | `examples/modules/iptables/` | [Module examples: iptables](examples/modules/iptables.md) |
 | `examples/modules/logrotate/` | [Module examples: logrotate](examples/modules/logrotate.md) |
+| `examples/modules/lxc/` | [Module examples: lxc](examples/modules/lxc.md) |
 | `examples/modules/nftables/` | [Module examples: nftables](examples/modules/nftables.md) |
 | `examples/modules/lxd/` | [Module examples: lxd](examples/modules/lxd.md) |
 | `examples/modules/mysql/` | [Module examples: mysql](examples/modules/mysql.md) |
@@ -188,6 +189,10 @@ sub-directory. Pick a page from the navigation, or start from this table:
     `logrotate` examples also carry no family guard and do not provision
     logrotate or create application log files; target only hosts where those
     prerequisites already exist and review the plan before forcing rotation, the
+    `lxc` examples also carry no family guard and do not provision classic LXC:
+    target only hosts where the liblxc tools are installed and configured, and
+    review the plan before running them because container operations apply for
+    real after the dry pass, the
     `docker_compose` examples also carry no family guard and do not provision
     Docker or Compose: target only hosts where Compose is installed and the
     project files already exist. The operation examples apply for real after the
