@@ -7,8 +7,8 @@ through the public API only, never part of the library. The tree is split in
 three: `examples/modules/<namespace>/` holds one script per fact or operation
 of a library module (currently `apk`, `apt`, `cargo`, `dnf`, `files`, `firewalld`,
 `flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `iptables`, `lxd`, `mysql`, `nftables`, `npm`,
-`openrc`, `pip`, `pnpm`, `postgresql`, `rustup`, `selinux`,
-`server`, `snap`, `sysctl`, `systemd`, `ufw`, `uv`, `wireguard`, `zabbix` and `zfs`), plus the cross-module `dnf_put_get`
+`openrc`, `pip`, `pnpm`, `postgresql`, `quadlet`, `rustup`, `selinux`,
+`server`, `snap`, `sysctl`, `systemd`, `tailscale`, `ufw`, `uv`, `wireguard`, `zabbix` and `zfs`), plus the cross-module `dnf_put_get`
 health-check scenario under `files/`,
 `examples/actions/` holds [action](actions.md) demonstrations (bespoke shell,
 staged scripts, connection waits), and
@@ -45,12 +45,14 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | `examples/modules/pip/` | [Module examples: pip](examples/modules/pip.md) |
 | `examples/modules/pnpm/` | [Module examples: pnpm](examples/modules/pnpm.md) |
 | `examples/modules/postgresql/` | [Module examples: postgresql](examples/modules/postgresql.md) |
+| `examples/modules/quadlet/` | [Module examples: quadlet](examples/modules/quadlet.md) |
 | `examples/modules/rustup/` | [Module examples: rustup](examples/modules/rustup.md) |
 | `examples/modules/selinux/` | [Module examples: selinux](examples/modules/selinux.md) |
 | `examples/modules/server/` | [Module examples: server](examples/modules/server.md) |
 | `examples/modules/snap/` | [Module examples: snap](examples/modules/snap.md) |
 | `examples/modules/sysctl/` | [Module examples: sysctl](examples/modules/sysctl.md) |
 | `examples/modules/systemd/` | [Module examples: systemd](examples/modules/systemd.md) |
+| `examples/modules/tailscale/` | [Module examples: tailscale](examples/modules/tailscale.md) |
 | `examples/modules/ufw/` | [Module examples: ufw](examples/modules/ufw.md) |
 | `examples/modules/uv/` | [Module examples: uv](examples/modules/uv.md) |
 | `examples/modules/wireguard/` | [Module examples: WireGuard](examples/modules/wireguard.md) |

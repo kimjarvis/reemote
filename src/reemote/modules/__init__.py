@@ -110,6 +110,10 @@ descriptors they yield,
 ``modules/pnpm/pnpm.py`` holds the ``PnpmPackages`` fact (with its
 ``PnpmPackageInfo`` entry type), ``PnpmOutdated`` (with ``PnpmOutdatedInfo``),
 ``PnpmModulesUpToDate`` and ``PnpmVersion``,
+``modules/quadlet/quadlet.py`` holds the ``QuadletGeneratorPath``, ``QuadletUnits``,
+``QuadletGeneratedUnits``, ``QuadletLint`` and ``UserLingerEnabled`` facts beside
+the ``unit``, ``directory``, ``validate``, ``service`` and ``prune`` operations
+for Podman Quadlet systemd-generator units and their typed command descriptors,
 ``modules/postgresql/postgresql.py`` holds the ``PostgresqlConnections``,
 ``PostgresqlDatabases``, ``PostgresqlExtensions``, ``PostgresqlIndexes``,
 ``PostgresqlPrivileges``, ``PostgresqlPublications``,
@@ -142,6 +146,10 @@ and ``SelinuxConfigFile`` facts beside the ``boolean``, ``file_context``,
 ``modules/sysctl/sysctl.py`` holds the ``Sysctl``, ``SysctlFile`` and
 ``SysctlFiles`` facts beside the ``setting`` and ``conf`` operations and
 the typed command descriptors they yield,
+``modules/tailscale/tailscale.py`` holds the ``TailscaleStatus``,
+``TailscaleIPs``, ``TailscalePrefs`` and ``TailscalePeerCount`` facts beside the
+``ensure_authenticated``, ``configure_node``, ``ensure_connection_state`` and
+``configure_ip_forwarding`` operations and their typed command descriptors,
 ``modules/ufw/ufw.py`` holds the ``UfwStatus``, ``UfwRules`` and
 ``UfwApplications`` facts beside the ``state``, ``default_policy``,
 ``rule``, ``logging`` and ``reset`` operations and the typed command
@@ -175,7 +183,7 @@ and
 ``modules/server/server.py`` holds the ``wait_service`` operation (which
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
-``from reemote.modules import apk, apt, cargo, crontab, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, nftables, npm, openrc, pip, pnpm, postgresql, rustup, selinux, snap, sysctl, systemd, ufw, uv, wireguard, zabbix, zfs, server``
+``from reemote.modules import apk, apt, cargo, crontab, dnf, files, firewalld, flatpak, gem, git, go, gpg, hardware, iptables, lxd, mysql, nftables, npm, openrc, pip, pnpm, postgresql, quadlet, rustup, selinux, snap, sysctl, systemd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
 and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
 ``iptables.IptablesChains`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``nftables.NftablesRuleset`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``pnpm.PnpmOutdated`` / ``pnpm.update`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
@@ -205,12 +213,14 @@ from . import (
     pip,
     pnpm,
     postgresql,
+    quadlet,
     rustup,
     selinux,
     server,
     snap,
     sysctl,
     systemd,
+    tailscale,
     ufw,
     uv,
     wireguard,
@@ -241,12 +251,14 @@ __all__ = [
     "pip",
     "pnpm",
     "postgresql",
+    "quadlet",
     "rustup",
     "selinux",
     "server",
     "snap",
     "sysctl",
     "systemd",
+    "tailscale",
     "ufw",
     "uv",
     "wireguard",

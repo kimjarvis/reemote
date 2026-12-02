@@ -61,11 +61,13 @@ plugins:
             - examples/modules/pip
             - examples/modules/pnpm
             - examples/modules/postgresql
+            - examples/modules/quadlet
             - examples/modules/rustup
             - examples/modules/selinux
             - examples/modules/server
             - examples/modules/snap
             - examples/modules/sysctl
+            - examples/modules/tailscale
             - examples/modules/systemd
             - examples/modules/ufw
             - examples/modules/uv
@@ -159,6 +161,8 @@ nav:
             - iptables: modules/iptables.md
             - nftables: modules/nftables.md
             - ufw: modules/ufw.md
+          - Networking:
+            - tailscale: modules/tailscale.md
           - System Configuration:
             - crontab: modules/crontab.md
             - hardware: modules/hardware.md
@@ -173,6 +177,7 @@ nav:
             - postgresql: modules/postgresql.md
           - Containers:
             - lxd: modules/lxd.md
+            - quadlet: modules/quadlet.md
           - Monitoring:
             - zabbix: modules/zabbix.md
       - Actions: actions/actions.md
