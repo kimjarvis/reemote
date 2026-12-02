@@ -81,6 +81,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 | Module | Purpose |
 | --- | --- |
 | [crowdsec](crowdsec.md) | CrowdSec `cscli` inventory — decisions, bouncers, machines, Hub collections/upgrades and acquisition configuration |
+| [fail2ban](fail2ban.md) | Fail2ban jails, banned IPs and jail status; idempotent runtime ban/unban and configuration reload |
 | [gpg](gpg.md) | GPG keys and keyrings — import/export, trust, generation, deletion, verification |
 | [step_ca](step_ca.md) | Smallstep `step-ca` — installed versions, initialization/configuration and certificate facts, pinned binaries, service accounts, systemd and provisioners |
 

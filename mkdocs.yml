@@ -48,6 +48,7 @@ plugins:
             - examples/modules/crowdsec
             - examples/modules/dnf
             - examples/modules/docker_compose
+            - examples/modules/fail2ban
             - examples/modules/files
             - examples/modules/firewalld
             - examples/modules/flatpak
@@ -186,6 +187,7 @@ nav:
             - zfs: modules/zfs.md
           - Security and Keys:
             - crowdsec: modules/crowdsec.md
+            - fail2ban: modules/fail2ban.md
             - gpg: modules/gpg.md
             - step_ca: modules/step_ca.md
           - Databases:
@@ -304,6 +306,7 @@ nav:
 #          - crontab: examples/modules/crontab.md
 #          - dnf: examples/modules/dnf.md
 #          - docker_compose: examples/modules/docker_compose.md
+#          - fail2ban: examples/modules/fail2ban.md
 #          - files: examples/modules/files.md
 #          - firewalld: examples/modules/firewalld.md
 #          - flatpak: examples/modules/flatpak.md

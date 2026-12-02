@@ -52,6 +52,9 @@ a real asyncssh transport is missing:
   / ``firewalld_permanent_ipsets`` / ``firewalld_permanent_policies``
   / ``firewalld_permanent_zones`` / ``firewalld_policies``
   / ``firewalld_services`` / ``firewalld_status`` / ``firewalld_zones``
+  / ``fail2ban_jails`` / ``fail2ban_banned_ips`` / ``fail2ban_jail_status``
+  / ``elevated_fail2ban_jails`` / ``elevated_fail2ban_banned_ips`` /
+  / ``elevated_fail2ban_jail_status``
   / ``fips_enabled`` / ``flatpak_package_info`` / ``gem_packages`` /
   ``gem_remote_versions`` / ``gem_user_install_dir`` / ``git_branches``
   / ``git_configs`` / ``git_head_detached`` / ``git_local_commits``
@@ -158,6 +161,8 @@ a real asyncssh transport is missing:
   ``DefaultIpv4Address``, ``DiskStats``, ``DmiInfo``, ``Env``, ``EtcHosts`` (parses the shared
   ``remote_files`` seam at the hosts-file path), ``FirewalldStatus``, ``FirewalldDefaultZone``,
   ``FirewalldZones``, ``FirewalldServices``, ``FirewalldIpSets``,
+  ``Fail2banJails``, ``Fail2banBannedIps`` and ``Fail2banJailStatus``
+  (each reads its ``fail2ban_*`` seam or elevated counterpart),
   ``FirewalldPolicies`` (the firewalld-local ``_FirewalldLockdown`` and
   ``_FirewalldPanicMode`` probes read the ``firewalld_lockdown`` and
   ``firewalld_panic_mode`` seams), ``FipsEnabled``, ``FlatpakPackage``, ``FlatpakPackages``,
@@ -296,6 +301,12 @@ from fnmatch import fnmatchcase
 from pathlib import PurePosixPath
 from types import SimpleNamespace
 from typing import Any, Literal
+
+from reemote.modules.fail2ban.fail2ban import (
+    Fail2banJailStatusInfo,
+    Fail2banReloadCommand,
+    Fail2banSetCommand,
+)
 
 from reemote.actions import Result
 from reemote.commands import Command, StringCommand, WaitTimeoutError
@@ -2930,6 +2941,18 @@ class SimulatedHost(Host):
     # demo-side ``sysctl`` recipe step stays a raw ``StringCommand`` with no
     # simulated effect.
     sysctls: dict[str, Any] = field(default_factory=dict)
+    # Fail2ban facts and runtime mutations. Parameterized stores are keyed by
+    # jail; set/unban keep the banned list and status counters in sync.
+    fail2ban_jails: list[str] = field(default_factory=list)
+    elevated_fail2ban_jails: list[str] = field(default_factory=list)
+    fail2ban_banned_ips: dict[str, list[str]] = field(default_factory=dict)
+    elevated_fail2ban_banned_ips: dict[str, list[str]] = field(default_factory=dict)
+    fail2ban_jail_status: dict[str, Fail2banJailStatusInfo] = field(
+        default_factory=dict
+    )
+    elevated_fail2ban_jail_status: dict[str, Fail2banJailStatusInfo] = field(
+        default_factory=dict
+    )
     # Tailscale node state backing TailscaleStatus, TailscaleIPs,
     # TailscalePeerCount and TailscalePrefs. Elevated requests read the matching
     # elevated_* stores. Defaults model a stopped, unauthenticated node.
@@ -3990,6 +4013,10 @@ class SimulatedHost(Host):
                 self.destroy_ipset(set_name)
             case IpsetEntryCommand(set_name=set_name, entry=entry, present=present):
                 self.manage_ipset_entry(set_name, entry, present)
+            case Fail2banSetCommand(jail=jail, action=action, ip=ip):
+                self.set_fail2ban_ban(jail, ip, action, elevated=elevated)
+            case Fail2banReloadCommand():
+                pass  # reload re-reads configuration; no file state is modeled
             case FirewalldZoneCommand():
                 self.manage_firewalld_zone(cmd)
             case FirewalldZoneTargetCommand():
@@ -6755,6 +6782,36 @@ class SimulatedHost(Host):
         )
         getattr(self, f"{prefix}tailscale_ips")[:] = status["tailscale_ips"]
         getattr(self, f"{prefix}tailscale_prefs")["want_running"] = True
+
+    def set_fail2ban_ban(
+        self, jail: str, ip: str, action: str, *, elevated: bool = False
+    ) -> None:
+        """Apply a simulated ban/unban to both canonical fail2ban stores."""
+        prefix = "elevated_" if elevated else ""
+        banned = getattr(self, f"{prefix}fail2ban_banned_ips")
+        statuses = getattr(self, f"{prefix}fail2ban_jail_status")
+        ips = banned.setdefault(jail, [])
+        status = statuses.setdefault(
+            jail,
+            {
+                "currently_failed": 0,
+                "total_failed": 0,
+                "currently_banned": 0,
+                "total_banned": 0,
+                "banned_ips": [],
+            },
+        )
+        if action == "banip":
+            if ip not in ips:
+                ips.append(ip)
+                status["total_banned"] += 1
+        elif action == "unbanip":
+            if ip in ips:
+                ips.remove(ip)
+        else:
+            raise TypeError(f"unsupported fail2ban action: {action}")
+        status["banned_ips"] = list(ips)
+        status["currently_banned"] = len(ips)
 
     def set_tailscale_connection(
         self, action: str, *, elevated: bool = False
