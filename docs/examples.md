@@ -83,7 +83,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
 !!! warning "The operation examples connect for real"
 
     Every script on these pages uses the *default* `Host.from_inventory`
-    factory and an inventory of real machines — read from the shared
+    factory and an inventory of real machines. Most read from the shared
     `inventory.json` in the current working directory (each script parses it
     and validates it up front with `validate_inventory`); the
     [`systemd_journald` examples](examples/modules/systemd_journald.md) carry an
@@ -290,8 +290,8 @@ prerequisites are not met (the timezone example on a non-systemd host),
 [`WaitTimeoutError`][reemote.commands.WaitTimeoutError]
 in the polling example and [`InventoryError`][reemote.hosts.InventoryError]
 (together with Python's own `OSError`/`json.JSONDecodeError` for the file
-itself) in every SSH example — they all read their inventory from a JSON
-file — prints the
+itself) in every JSON-inventory SSH example — they all read their inventory from
+a JSON file — prints the
 message on stderr and exits non-zero. The
 message already names the host and, for a failed command, the credential-free
 command text and its stderr, so a failing run reports the reason instead of a
