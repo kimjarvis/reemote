@@ -518,6 +518,12 @@ from reemote.modules.iptables.iptables import (
     _normalize_host,
     _parse_iptables_rule,
 )
+from reemote.modules.lxc.lxc import (
+    LxcCommand,
+    LxcConfigInstallCommand,
+    LxcConfigUploadCommand,
+    _parse_config,
+)
 from reemote.modules.lxd.lxd import (
     LxdContainer,
     LxdCopyCommand,
@@ -2373,6 +2379,23 @@ class SimulatedHost(Host):
     # no copy is needed at the seam. A read-only seam: the ``hardware``
     # namespace holds no swap operation, so nothing mutates it.
     swap_enabled: bool = False
+    # Simulated classic LXC: container listing/info, templates, configured
+    # lxcpath, parsed config, raw config text and snapshots. Elevated requests
+    # read separate elevated_* stores, matching the facts' identity split.
+    lxc_containers: dict[str, dict[str, str]] = field(default_factory=dict)
+    elevated_lxc_containers: dict[str, dict[str, str]] = field(default_factory=dict)
+    lxc_container_info: dict[str, dict[str, str]] = field(default_factory=dict)
+    elevated_lxc_container_info: dict[str, dict[str, str]] = field(default_factory=dict)
+    lxc_templates: list[str] = field(default_factory=list)
+    elevated_lxc_templates: list[str] = field(default_factory=list)
+    lxc_config_path: str = "/var/lib/lxc"
+    elevated_lxc_config_path: str = "/var/lib/lxc"
+    lxc_configs: dict[str, dict[str, str]] = field(default_factory=dict)
+    elevated_lxc_configs: dict[str, dict[str, str]] = field(default_factory=dict)
+    lxc_config_files: dict[str, str | None] = field(default_factory=dict)
+    elevated_lxc_config_files: dict[str, str | None] = field(default_factory=dict)
+    lxc_snapshots: dict[str, list[str]] = field(default_factory=dict)
+    elevated_lxc_snapshots: dict[str, list[str]] = field(default_factory=dict)
     # Simulated LXD: one daemon per host (the remote/project kwargs
     # address that daemon, they do not key the seams). Server-wide seams
     # hold the entry lists / documents their facts return verbatim;
@@ -3770,6 +3793,12 @@ class SimulatedHost(Host):
                 self.reset_ufw()
             case UfwRuleCommand():
                 self.manage_ufw_rule(cmd)
+            case LxcConfigUploadCommand(content=content, dest=dest):
+                self.put_file(io.BytesIO(content.encode()), dest)
+            case LxcConfigInstallCommand(spool=spool, dest=dest):
+                self.install_lxc_config_file(spool, dest, elevated)
+            case LxcCommand() as lxc_cmd:
+                self.manage_lxc_container(lxc_cmd, elevated)
             case LxdLaunchCommand():
                 self.launch_lxd_instance(cmd)
             case LxdStateCommand():
@@ -4871,6 +4900,67 @@ class SimulatedHost(Host):
             if parsed is not None:
                 entries.append(parsed)
         return entries
+
+    def install_lxc_config_file(self, spool: str, dest: str, elevated: bool) -> None:
+        """Install spooled LXC config text and refresh every related seam."""
+        data = self.remote_files.pop(spool, None)
+        if data is None:
+            return
+        text = data.decode("utf-8")
+        container_name = PurePosixPath(dest).parent.name
+        prefix = "elevated_" if elevated else ""
+        files = getattr(self, f"{prefix}lxc_config_files")
+        configs = getattr(self, f"{prefix}lxc_configs")
+        files[container_name] = text
+        configs[container_name] = _parse_config(text)
+        self.remote_files[dest] = data
+        self.existing_files.add(dest)
+        self.file_stats[dest] = {
+            "user": "root", "group": "root", "mode": 644, "size": len(data),
+        }
+        self.existing_files.discard(spool)
+        self.file_stats.pop(spool, None)
+
+    def manage_lxc_container(self, cmd: LxcCommand, elevated: bool) -> None:
+        """Mirror one classic-LXC descriptor into the selected identity's state."""
+        prefix = "elevated_" if elevated else ""
+        containers = getattr(self, f"{prefix}lxc_containers")
+        infos = getattr(self, f"{prefix}lxc_container_info")
+        configs = getattr(self, f"{prefix}lxc_configs")
+        files = getattr(self, f"{prefix}lxc_config_files")
+        snapshots = getattr(self, f"{prefix}lxc_snapshots")
+        name = cmd.container_name
+        if cmd.action == "create":
+            containers[name] = {"state": "STOPPED", "ipv4": "-", "autostart": "0"}
+            infos[name] = {"name": name, "state": "STOPPED", "pid": "-1"}
+            configs[name] = {}
+            files[name] = ""
+            snapshots[name] = []
+        elif cmd.action in {"start", "stop"}:
+            if name in containers:
+                state = "RUNNING" if cmd.action == "start" else "STOPPED"
+                containers[name]["state"] = state
+                infos.setdefault(name, {"name": name})["state"] = state
+                infos[name]["pid"] = "1" if cmd.action == "start" else "-1"
+        elif cmd.action == "destroy":
+            containers.pop(name, None)
+            infos.pop(name, None)
+            configs.pop(name, None)
+            files.pop(name, None)
+            snapshots.pop(name, None)
+        elif cmd.action == "snapshot":
+            if cmd.present:
+                existing = snapshots.setdefault(name, [])
+                number = 0
+                while f"snap{number}" in existing:
+                    number += 1
+                existing.append(f"snap{number}")
+            else:
+                snapshots.setdefault(name, [])
+                snapshots[name] = [
+                    snapshot for snapshot in snapshots[name] if snapshot != cmd.snapshot_name
+                ]
+        # attach/restart have no additional fact-visible effect in this model.
 
     def install_apt_repo_file(self, spool: str, dest: str) -> None:
         """Record a simulated ``apt.repo`` install of the spooled sources text.
