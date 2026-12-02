@@ -209,6 +209,10 @@ operations and their typed command descriptors,
 ``modules/sysctl/sysctl.py`` holds the ``Sysctl``, ``SysctlFile`` and
 ``SysctlFiles`` facts beside the ``setting`` and ``conf`` operations and
 the typed command descriptors they yield,
+``modules/sysctl_d/sysctl_d.py`` holds the ``SysctlDropInFiles``,
+``SysctlDropInConfig`` and ``SysctlEffective`` facts beside the ``file``,
+``setting``, ``reload`` and ``prune`` operations and their typed command
+descriptors,
 ``modules/tailscale/tailscale.py`` holds the ``TailscaleStatus``,
 ``TailscaleIPs``, ``TailscalePrefs`` and ``TailscalePeerCount`` facts beside the
 ``ensure_authenticated``, ``configure_node``, ``ensure_connection_state`` and
@@ -246,8 +250,8 @@ and
 ``modules/server/server.py`` holds the ``wait_service`` operation (which
 polls the relocated ``systemd.SystemdServiceState`` fact). The subpackages
 are re-exported here, so a deploy can keep writing
-``from reemote.modules import apk, apt, buildx, caddy, cargo, crowdsec, crontab, dnf, docker_compose, fail2ban, files, firewalld, flatpak, fluent_bit, gem, git, go, gpg, hardware, incus, iptables, logrotate, lxc, lxd, mysql, netplan, nftables, npm, openrc, pam_u2f, pip, pnpm, podman, postgresql, quadlet, ruff, rustup, selinux, snap, step_ca, sysctl, systemd, systemd_networkd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
-and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``buildx.BuildxBuilders`` / ``buildx.builder`` / ``caddy.CaddyVersion`` / ``caddy.config`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``crowdsec.CrowdSecVersion`` / ``docker_compose.ComposeProjects`` / ``docker_compose.compose`` / ``fail2ban.Fail2banJails`` / ``fluent_bit.FluentBitVersion`` / ``fluent_bit.configure`` / ``lxc.LxcContainers`` / ``pam_u2f.PamU2fInstalled`` / ``ruff.RuffVersion`` / ``ruff.installed`` / ``dnf.packages`` /
+``from reemote.modules import apk, apt, buildx, caddy, cargo, crowdsec, crontab, dnf, docker_compose, fail2ban, files, firewalld, flatpak, fluent_bit, gem, git, go, gpg, hardware, incus, iptables, logrotate, lxc, lxd, mysql, netplan, nftables, npm, openrc, pam_u2f, pip, pnpm, podman, postgresql, quadlet, ruff, rustup, selinux, snap, step_ca, sysctl, sysctl_d, systemd, systemd_networkd, tailscale, ufw, uv, wireguard, zabbix, zfs, server``
+and read ``apk.ApkInstalledPackages`` / ``apt.AptKeys`` / ``buildx.BuildxBuilders`` / ``buildx.builder`` / ``caddy.CaddyVersion`` / ``caddy.config`` / ``cargo.CargoPackages`` / ``cargo.CargoAvailableVersion`` / ``cargo.packages`` / ``crowdsec.CrowdSecVersion`` / ``docker_compose.ComposeProjects`` / ``docker_compose.compose`` / ``fail2ban.Fail2banJails`` / ``fluent_bit.FluentBitVersion`` / ``fluent_bit.configure`` / ``lxc.LxcContainers`` / ``pam_u2f.PamU2fInstalled`` / ``ruff.RuffVersion`` / ``ruff.installed`` / ``sysctl_d.SysctlDropInConfig`` / ``dnf.packages`` /
 ``files.link`` / ``firewalld.FirewalldZones`` / ``gem.GemPackages`` / ``gem.GemRemoteVersions`` / ``git.GitBranch`` / ``go.GoPackages`` / ``gpg.GpgKeys`` / ``hardware.BlockDevices`` /
 ``iptables.IptablesChains`` / ``incus.IncusInstances`` / ``incus.ensure_instance`` / ``logrotate.LogrotateConfig`` / ``logrotate.rule`` / ``lxd.LxdInstances`` / ``mysql.MysqlDatabases`` / ``netplan.NetplanConfig`` / ``netplan.config`` / ``nftables.NftablesRuleset`` / ``npm.NpmPackages`` / ``npm.NpmOutdated`` / ``openrc.OpenrcStatus`` / ``pnpm.PnpmOutdated`` / ``pnpm.update`` / ``postgresql.PostgresqlRoles`` / ``rustup.RustupToolchains`` /
 ``selinux.Mode`` / ``sysctl.setting`` / ``systemd.service`` / ``systemd_networkd.network_unit`` / ``ufw.UfwRules`` / ``uv.Info`` / ``uv.Packages`` / ``uv.Pythons`` / ``uv.AvailablePythons`` / ``uv.Tools`` / ``uv.packages`` / ``uv.tools`` / ``uv.venv`` / ``wireguard.WireguardInterfaces`` / ``wireguard.configure_interface`` / ``zfs.ZfsPools`` / ``zfs.dataset`` / ``zabbix.host`` / ``server.wait_service``.
@@ -296,6 +300,7 @@ from . import (
     snap,
     step_ca,
     sysctl,
+    sysctl_d,
     systemd,
     systemd_networkd,
     tailscale,
@@ -349,6 +354,7 @@ __all__ = [
     "snap",
     "step_ca",
     "sysctl",
+    "sysctl_d",
     "systemd",
     "systemd_networkd",
     "tailscale",

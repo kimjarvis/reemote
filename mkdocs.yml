@@ -81,6 +81,7 @@ plugins:
             - examples/modules/snap
             - examples/modules/step_ca
             - examples/modules/sysctl
+            - examples/modules/sysctl_d
             - examples/modules/tailscale
             - examples/modules/systemd
             - examples/modules/systemd_networkd
@@ -189,6 +190,7 @@ nav:
             - selinux: modules/selinux.md
             - server: modules/server.md
             - sysctl: modules/sysctl.md
+            - sysctl_d: modules/sysctl_d.md
             - zfs: modules/zfs.md
           - Security and Keys:
             - crowdsec: modules/crowdsec.md
@@ -340,6 +342,7 @@ nav:
 #          - snap: examples/modules/snap.md
 #          - step_ca: examples/modules/step_ca.md
 #          - sysctl: examples/modules/sysctl.md
+#          - sysctl_d: examples/modules/sysctl_d.md
 #          - systemd: examples/modules/systemd.md
 #          - ufw: examples/modules/ufw.md
 #          - uv: examples/modules/uv.md

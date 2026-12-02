@@ -257,7 +257,11 @@ a real asyncssh transport is missing:
   ``SnapPackage``, ``SnapPackages``, ``SnapOptions``,
   ``SmbiosInfo``, ``SimulateOperationWillChange``, ``SshKeyPair``, ``SwapEnabled``, ``Sysctl``, ``SysctlFile``,
   ``SysctlFiles`` (the two persistence reads project the shared
-  ``remote_files`` seam onto the standard sysctl paths), ``TailscaleStatus``,
+  ``remote_files`` seam onto the standard sysctl paths),
+  ``SysctlDropInFiles``, ``SysctlDropInConfig`` and ``SysctlEffective`` (which
+  project the shared ``remote_files``/``sysctls`` seams, with drop-in reads
+  honoring ``login_can_read``/``login_path_visible`` and an elevated fallback),
+  ``TailscaleStatus``,
   ``TailscaleIPs``, ``TailscalePeerCount`` and ``TailscalePrefs`` (each reads its
   ``tailscale_*`` seam or ``elevated_tailscale_*`` counterpart), ``TcpEndpoint``,
   ``Timezone``,
@@ -921,6 +925,15 @@ from reemote.modules.sysctl.sysctl import (
     SysctlReloadCommand,
     SysctlSetCommand,
     _parse_conf,
+)
+from reemote.modules.sysctl_d.sysctl_d import (
+    SysctlDFileInstallCommand,
+    SysctlDFileRemoveCommand,
+    SysctlDFileUploadCommand,
+    SysctlDReloadCommand,
+)
+from reemote.modules.sysctl_d.sysctl_d import (
+    _parse_conf as _parse_sysctl_d_conf,
 )
 from reemote.modules.systemd.systemd import (
     _UNIT_LOAD_ROOTS,
@@ -3931,6 +3944,14 @@ class SimulatedHost(Host):
                 self.remove_sysctl_conf_file(path)
             case SysctlReloadCommand(path=path):
                 self.reload_sysctl_file(path)
+            case SysctlDFileUploadCommand(content=content, dest=dest):
+                self.put_file(io.BytesIO(content.encode()), dest)
+            case SysctlDFileInstallCommand(spool=spool, dest=dest, mode=mode):
+                self.install_sysctl_d_file(spool, dest, mode)
+            case SysctlDFileRemoveCommand(path=path):
+                self.remove_file(path)
+            case SysctlDReloadCommand(path=path):
+                self.reload_sysctl_d(path)
             case StepGroupAddCommand(user=group):
                 self.add_step_group(group)
             case StepUserAddCommand(user=user, group=group, login_shell=login_shell):
@@ -7094,6 +7115,47 @@ class SimulatedHost(Host):
             return
         for key, value in _parse_conf(data.decode("utf-8")).items():
             self.set_sysctl(key, value)
+
+    def install_sysctl_d_file(self, spool: str, dest: str, mode: str) -> None:
+        """Install a sysctl_d spool with its requested mode into shared stores."""
+        self.install_file(spool, dest, int(mode, 8))
+
+    def reload_sysctl_d(self, path: str | None) -> None:
+        """Apply one drop-in, or all standard sysctl configuration in order."""
+        if path is not None:
+            paths = [path]
+        else:
+            paths = []
+            seen: set[str] = set()
+            directories = (
+                "/etc/sysctl.d",
+                "/run/sysctl.d",
+                "/usr/local/lib/sysctl.d",
+                "/usr/lib/sysctl.d",
+                "/lib/sysctl.d",
+            )
+            for directory in directories:
+                prefix = directory + "/"
+                candidates = sorted(
+                    name
+                    for name in self.remote_files
+                    if name.startswith(prefix)
+                    and "/" not in name[len(prefix) :]
+                    and name.endswith(".conf")
+                )
+                for name in candidates:
+                    basename = name[len(prefix) :]
+                    if basename not in seen:
+                        seen.add(basename)
+                        paths.append(name)
+            # procps applies the legacy file last; same-basename masking above
+            # prevents lower-priority directories from overriding a drop-in.
+            paths.append("/etc/sysctl.conf")
+        for name in paths:
+            data = self.remote_files.get(name)
+            if data is not None:
+                for key, value in _parse_sysctl_d_conf(data.decode("utf-8")).items():
+                    self.set_sysctl(key, value)
 
     def install_networkd_unit(self, spool: str, dest: str) -> None:
         """Record a simulated systemd-networkd unit install of the spooled text.

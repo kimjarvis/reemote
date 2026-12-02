@@ -8,6 +8,7 @@ three: `examples/modules/<namespace>/` holds one script per fact or operation
 of a library module (currently `apk`, `apt`, `buildx`, `caddy`, `cargo`, `crowdsec`, `dnf`, `docker_compose`, `fail2ban`, `files`, `firewalld`,
 `flatpak`, `fluent_bit`, `gem`, `git`, `go`, `gpg`, `hardware`, `incus`, `iptables`, `logrotate`, `lxc`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
 `openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `quadlet`, `ruff`, `rustup`, `selinux`,
+`server`, `snap`, `step_ca`, `sysctl`, `sysctl_d`, `systemd`, `tailscale`, `ufw`, `uv`, `wireguard`, `zabbix` and `zfs`), plus the cross-module `dnf_put_get`
 health-check scenario under `files/`,
 `examples/actions/` holds [action](actions.md) demonstrations (bespoke shell,
 staged scripts, connection waits), and
@@ -63,6 +64,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | `examples/modules/snap/` | [Module examples: snap](examples/modules/snap.md) |
 | `examples/modules/step_ca/` | [Module examples: step_ca](examples/modules/step_ca.md) |
 | `examples/modules/sysctl/` | [Module examples: sysctl](examples/modules/sysctl.md) |
+| `examples/modules/sysctl_d/` | [Module examples: sysctl_d](examples/modules/sysctl_d.md) |
 | `examples/modules/systemd/` | [Module examples: systemd](examples/modules/systemd.md) |
 | `examples/modules/tailscale/` | [Module examples: tailscale](examples/modules/tailscale.md) |
 | `examples/modules/ufw/` | [Module examples: ufw](examples/modules/ufw.md) |
