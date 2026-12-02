@@ -24,6 +24,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 | [uv](uv.md) | Python `uv` — the installation record, packages of the environment `uv pip list` resolves, installed tools and their entrypoints, interpreters present on the host and the downloadable catalogue, newest-exact interpreter upgrades |
 | [npm](npm.md) | Node.js `npm` — global and project packages, prefixes, `package.json` manifests |
 | [pnpm](pnpm.md) | Node.js `pnpm` — global and project dependency trees, lockfile freshness and client version |
+| [ruff](ruff.md) | Ruff Python linter/formatter — version and path, JSON diagnostics, formatting diffs, installation, TOML configuration, fixes and lint gates |
 | [gem](gem.md) | RubyGems `gem` — installed and remote version facts, newest-exact upgrades, version pins, repositories/local artifacts, native-build controls and installation-directory overrides |
 | [go](go.md) | Go `go install` binaries — import paths and module versions from the go bin directory |
 | [cargo](cargo.md) | Rust `cargo install` crates — crate names and versions from cargo's global install listing |

@@ -7,8 +7,7 @@ through the public API only, never part of the library. The tree is split in
 three: `examples/modules/<namespace>/` holds one script per fact or operation
 of a library module (currently `apk`, `apt`, `buildx`, `caddy`, `cargo`, `crowdsec`, `dnf`, `docker_compose`, `fail2ban`, `files`, `firewalld`,
 `flatpak`, `fluent_bit`, `gem`, `git`, `go`, `gpg`, `hardware`, `incus`, `iptables`, `logrotate`, `lxc`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
-`openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `quadlet`, `rustup`, `selinux`,
-`server`, `snap`, `step_ca`, `sysctl`, `systemd`, `tailscale`, `ufw`, `uv`, `wireguard`, `zabbix` and `zfs`), plus the cross-module `dnf_put_get`
+`openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `quadlet`, `ruff`, `rustup`, `selinux`,
 health-check scenario under `files/`,
 `examples/actions/` holds [action](actions.md) demonstrations (bespoke shell,
 staged scripts, connection waits), and
@@ -57,6 +56,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | `examples/modules/podman/` | [Module examples: podman](examples/modules/podman.md) |
 | `examples/modules/postgresql/` | [Module examples: postgresql](examples/modules/postgresql.md) |
 | `examples/modules/quadlet/` | [Module examples: quadlet](examples/modules/quadlet.md) |
+| `examples/modules/ruff/` | [Module examples: ruff](examples/modules/ruff.md) |
 | `examples/modules/rustup/` | [Module examples: rustup](examples/modules/rustup.md) |
 | `examples/modules/selinux/` | [Module examples: selinux](examples/modules/selinux.md) |
 | `examples/modules/server/` | [Module examples: server](examples/modules/server.md) |
@@ -158,6 +158,9 @@ sub-directory. Pick a page from the navigation, or start from this table:
     and upstream's own static installer on Enterprise Linux, which carries no
     rustup RPM in any repository, so the deploy and the gather run on all three
     families),
+    the `ruff` examples carry no family guard and do not provision Ruff: the
+    version and path facts report absence, while lint and format examples require
+    Ruff and the selected source paths to exist on every target,
     the `uv` examples carry no family guard at
     all (their provisioning helper installs uv on every host: Astral's
     `astral-uv` snap under `sudo` on Ubuntu and Enterprise Linux — neither the

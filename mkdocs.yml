@@ -74,6 +74,7 @@ plugins:
             - examples/modules/podman
             - examples/modules/postgresql
             - examples/modules/quadlet
+            - examples/modules/ruff
             - examples/modules/rustup
             - examples/modules/selinux
             - examples/modules/server
@@ -161,6 +162,7 @@ nav:
             - npm: modules/npm.md
             - pip: modules/pip.md
             - pnpm: modules/pnpm.md
+            - ruff: modules/ruff.md
             - rustup: modules/rustup.md
             - snap: modules/snap.md
             - uv: modules/uv.md
