@@ -161,6 +161,10 @@ command descriptors,
 ``SystemdDependencies`` facts beside the ``service``, ``daemon_reload``,
 ``mask``, ``reset_failed``, ``dropin``, ``tmpfiles``, ``sysusers`` and
 ``preset`` operations and the typed command descriptors they yield,
+``modules/systemd_journald/systemd_journald.py`` holds the ``JournaldConfig``,
+``JournaldDiskUsage``, ``JournaldStorageMode`` and ``JournaldVerifyStatus``
+facts beside the ``config``, ``persistent``, ``vacuum``, ``rotate`` and
+``flush`` operations and their typed command descriptors,
 ``modules/systemd_networkd/systemd_networkd.py`` holds the ``NetworkdUnits``,
 ``NetworkdUnitFile``, ``NetworkdLinks`` (with its ``NetworkdUnitInfo`` and
 ``NetworkdLinkInfo`` entry types) and ``NetworkdConfig`` facts beside the
@@ -247,6 +251,7 @@ from . import (
     step_ca,
     sysctl,
     systemd,
+    systemd_journald,
     systemd_networkd,
     tailscale,
     ufw,
@@ -290,6 +295,7 @@ __all__ = [
     "step_ca",
     "sysctl",
     "systemd",
+    "systemd_journald",
     "systemd_networkd",
     "tailscale",
     "ufw",

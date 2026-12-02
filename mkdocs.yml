@@ -73,6 +73,7 @@ plugins:
             - examples/modules/sysctl
             - examples/modules/tailscale
             - examples/modules/systemd
+            - examples/modules/systemd_journald
             - examples/modules/systemd_networkd
             - examples/modules/ufw
             - examples/modules/uv
@@ -160,6 +161,7 @@ nav:
           - Services:
             - openrc: modules/openrc.md
             - systemd: modules/systemd.md
+            - systemd_journald: modules/systemd_journald.md
             - wireguard: modules/wireguard.md
           - Firewalls:
             - firewalld: modules/firewalld.md
