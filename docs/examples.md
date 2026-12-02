@@ -5,7 +5,7 @@
 Runnable showcase scripts living in `examples/` — *usage* demonstrations
 through the public API only, never part of the library. The tree is split in
 three: `examples/modules/<namespace>/` holds one script per fact or operation
-of a library module (currently `apk`, `apt`, `cargo`, `dnf`, `docker_compose`, `files`, `firewalld`,
+of a library module (currently `apk`, `apt`, `buildx`, `cargo`, `dnf`, `docker_compose`, `files`, `firewalld`,
 `flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `incus`, `iptables`, `logrotate`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
 `openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `quadlet`, `rustup`, `selinux`,
 `server`, `snap`, `step_ca`, `sysctl`, `systemd`, `tailscale`, `ufw`, `uv`, `wireguard`, `zabbix` and `zfs`), plus the cross-module `dnf_put_get`
@@ -26,6 +26,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | --- | --- |
 | `examples/modules/apk/` | [Module examples: apk](examples/modules/apk.md) |
 | `examples/modules/apt/` | [Module examples: apt](examples/modules/apt.md) |
+| `examples/modules/buildx/` | [Module examples: buildx](examples/modules/buildx.md) |
 | `examples/modules/cargo/` | [Module examples: cargo](examples/modules/cargo.md) |
 | `examples/modules/dnf/` | [Module examples: dnf](examples/modules/dnf.md) |
 | `examples/modules/docker_compose/` | [Module examples: docker_compose](examples/modules/docker_compose.md) |
@@ -185,6 +186,10 @@ sub-directory. Pick a page from the navigation, or start from this table:
     `step_ca` examples also carry no family guard and do not provision Smallstep:
     target only dedicated hosts, provision password files out of band, and review
     the plan before initialization creates real CA key material, and the
+    `buildx` examples also carry no family guard and do not provision Docker or
+    Buildx: target only hosts where both are installed and usable by the inventory
+    user. The operation examples apply for real after the dry plan, so review the
+    plan before running them), and the
     `server` examples on the
     [server page](examples/modules/server.md) carry no family guard at all
     (their shared `provision_server.py` installs whatever each script reads or

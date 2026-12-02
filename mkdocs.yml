@@ -41,6 +41,7 @@ plugins:
           paths:
             - examples/modules/apk
             - examples/modules/apt
+            - examples/modules/buildx
             - examples/modules/cargo
             - examples/modules/crontab
             - examples/modules/dnf
@@ -187,6 +188,7 @@ nav:
             - mysql: modules/mysql.md
             - postgresql: modules/postgresql.md
           - Containers:
+            - buildx: modules/buildx.md
             - docker_compose: modules/docker_compose.md
             - incus: modules/incus.md
             - lxd: modules/lxd.md
