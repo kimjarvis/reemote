@@ -6,7 +6,7 @@ Runnable showcase scripts living in `examples/` — *usage* demonstrations
 through the public API only, never part of the library. The tree is split in
 three: `examples/modules/<namespace>/` holds one script per fact or operation
 of a library module (currently `apk`, `apt`, `cargo`, `dnf`, `files`, `firewalld`,
-`flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `iptables`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
+`flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `incus`, `iptables`, `lxd`, `mysql`, `netplan`, `nftables`, `npm`,
 `openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `quadlet`, `rustup`, `selinux`,
 `server`, `snap`, `sysctl`, `systemd`, `tailscale`, `ufw`, `uv`, `wireguard`, `zabbix` and `zfs`), plus the cross-module `dnf_put_get`
 health-check scenario under `files/`,
@@ -36,6 +36,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
 | `examples/modules/go/` | [Module examples: go](examples/modules/go.md) |
 | `examples/modules/gpg/` | [Module examples: gpg](examples/modules/gpg.md) |
 | `examples/modules/hardware/` | [Module examples: hardware](examples/modules/hardware.md) |
+| `examples/modules/incus/` | [Module examples: incus](examples/modules/incus.md) |
 | `examples/modules/iptables/` | [Module examples: iptables](examples/modules/iptables.md) |
 | `examples/modules/nftables/` | [Module examples: nftables](examples/modules/nftables.md) |
 | `examples/modules/lxd/` | [Module examples: lxd](examples/modules/lxd.md) |
@@ -165,7 +166,12 @@ sub-directory. Pick a page from the navigation, or start from this table:
     the `podman` examples also carry no family guard and do not provision
     Podman: target only hosts where it is installed and usable by the inventory
     user (quadlets need Podman 5.6.0 or newer). The operation examples apply for
-    real after the dry plan, so review the plan before running them), and the
+    real after the dry plan, so review the plan before running them), the
+    `incus` examples likewise carry no family guard and do not provision Incus:
+    target only hosts where the inventory user can run `incus` and access the
+    daemon. Their operation examples create or update pools, networks, profiles
+    and instances for real after the dry plan, so review the plan before running
+    them, and the
     `server` examples on the
     [server page](examples/modules/server.md) carry no family guard at all
     (their shared `provision_server.py` installs whatever each script reads or

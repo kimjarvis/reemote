@@ -91,6 +91,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 
 | Module | Purpose |
 | --- | --- |
+| [incus](incus.md) | Incus instances, storage pools, networks and profiles — raw JSON facts and non-destructive reconciliation |
 | [lxd](lxd.md) | LXD instances, images, profiles, projects, networks, storage pools/volumes, snapshots, operations |
 | [podman](podman.md) | Podman system information, containers, images, volumes, pods, quadlets and networks — raw JSON facts |
 | [quadlet](quadlet.md) | Podman Quadlet systemd-generator units (`.container`/`.volume`/`.network`/`.pod`/`.kube`/`.image`/`.build`) — source files, generated units, lint, and lifecycle |
