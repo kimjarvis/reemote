@@ -14,7 +14,7 @@ from reemote import Host, OperationRequest, apt, caddy, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from cadd_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from caddy_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
 
 __all__ = ["INVENTORY", "deploy", "main"]
 

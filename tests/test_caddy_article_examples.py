@@ -29,14 +29,14 @@ from reemote.modules.caddy.caddy import _spool_path
 from tests.simulated_host import SimulatedHost
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
-EXAMPLE_DIR = REPO_ROOT / "examples" / "articles" / "cadd"
+EXAMPLE_DIR = REPO_ROOT / "examples" / "articles" / "caddy"
 ARTICLE = REPO_ROOT / "docs" / "articles" / "caddy.md"
 ALPINE_ARTICLE = REPO_ROOT / "docs" / "articles" / "alpine.md"
 PYTHON_FENCE = re.compile(r"```python\n(.*?)\n```", re.DOTALL)
 JSON_FENCE = re.compile(r"```json\n(.*?)\n```", re.DOTALL)
 TEXT_FENCE = re.compile(r"```text\n(.*?)\n```", re.DOTALL)
 EXAMPLE_NAMES = (
-    "cadd_article_common",
+    "caddy_article_common",
     "hello",
     "https_site",
     "inspect_caddy",
@@ -174,10 +174,10 @@ def test_all_python_fences_parse_and_every_script_is_indexed():
         ast.parse(block, filename=f"caddy.md:python-{index}")
 
     for name in EXAMPLE_NAMES:
-        if name == "cadd_article_common":
+        if name == "caddy_article_common":
             continue
         assert f"[`{name}.py`]" in text, name
-        assert f"examples/articles/cadd/{name}.py" in text, name
+        assert f"examples/articles/caddy/{name}.py" in text, name
         tree = ast.parse((EXAMPLE_DIR / f"{name}.py").read_text(encoding="utf-8"))
         assert any(
             isinstance(node, ast.If)
@@ -188,7 +188,7 @@ def test_all_python_fences_parse_and_every_script_is_indexed():
 
 def test_real_host_cli_examples_start_without_shadowing_stdlib():
     for name in EXAMPLE_NAMES:
-        if name in {"cadd_article_common", "inspect_caddy"}:
+        if name in {"caddy_article_common", "inspect_caddy"}:
             continue
         completed = subprocess.run(
             [sys.executable, str(EXAMPLE_DIR / f"{name}.py"), "--help"],
@@ -302,13 +302,13 @@ def test_deploys_build_hashable_elevated_family_guarded_requests(
     assert len(requests) == expected
     assert all(request.sudo.elevates() for request in requests)
     assert all(
-        request.when == (examples["cadd_article_common"].is_ubuntu,)
+        request.when == (examples["caddy_article_common"].is_ubuntu,)
         for request in requests
     )
 
 
 async def test_common_execute_previews_before_explicit_apply(examples, monkeypatch):
-    common = examples["cadd_article_common"]
+    common = examples["caddy_article_common"]
     calls = []
     report = object()
 

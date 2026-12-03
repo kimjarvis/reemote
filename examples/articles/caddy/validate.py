@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install Caddy on the real Ubuntu inventory hosts."""
+"""Run Caddy's explicit, read-only Caddyfile validation on the Ubuntu hosts."""
 
 import asyncio
 import sys
@@ -13,17 +13,16 @@ from reemote import Host, OperationRequest, caddy, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from cadd_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from caddy_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
 
 __all__ = ["INVENTORY", "deploy", "main"]
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Install the distribution package, refreshing apt indexes first."""
+    """Always run the validator; a non-zero exit fails the apply phase."""
     yield op(
-        caddy.packages,
-        name="Install Caddy",
-        update=True,
+        caddy.validate,
+        name="Validate the live Caddyfile",
         sudo=True,
         when=is_ubuntu,
     )

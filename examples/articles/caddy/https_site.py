@@ -15,7 +15,7 @@ from reemote import Host, OperationRequest, caddy, files, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from cadd_article_common import INVENTORY, execute, is_ubuntu
+from caddy_article_common import INVENTORY, execute, is_ubuntu
 
 __all__ = [
     "INDEX_HTML",

@@ -20,7 +20,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from cadd_article_common import INVENTORY
+from caddy_article_common import INVENTORY
 
 __all__ = ["INVENTORY", "main"]
 

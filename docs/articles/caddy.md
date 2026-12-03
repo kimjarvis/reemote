@@ -159,23 +159,23 @@ git clone https://github.com/kimjarvis/reemote.git
 cd reemote
 ```
 
-Replace the cloned repository's `inventory.json` with the inventory above, or edit its Ubuntu entry. The scripts under [`examples/articles/cadd/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/cadd/) load that file, select only Ubuntu hosts, and use `sudo` for root-owned state. Mutating scripts preview by default; add `--apply` only after reviewing the plan.
+Replace the cloned repository's `inventory.json` with the inventory above, or edit its Ubuntu entry. The scripts under [`examples/articles/caddy/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/caddy/) load that file, select only Ubuntu hosts, and use `sudo` for root-owned state. Mutating scripts preview by default; add `--apply` only after reviewing the plan.
 
 | Example | Article concept |
 | --- | --- |
-| [`install.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/cadd/install.py) | Install the Caddy package |
-| [`hello.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/cadd/hello.py) | Publish a minimal HTTP response |
-| [`static_site.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/cadd/static_site.py) | Serve a document root |
-| [`reverse_proxy.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/cadd/reverse_proxy.py) | Run a backend and proxy to it |
-| [`https_site.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/cadd/https_site.py) | Add a real domain and automatic HTTPS |
-| [`inspect_caddy.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/cadd/inspect_caddy.py) | Gather version, validation, and service facts |
-| [`validate.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/cadd/validate.py) | Run the explicit Caddyfile validator |
-| [`vendor_repo.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/cadd/vendor_repo.py) | Use Caddy's official APT repository |
+| [`install.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/install.py) | Install the Caddy package |
+| [`hello.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/hello.py) | Publish a minimal HTTP response |
+| [`static_site.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/static_site.py) | Serve a document root |
+| [`reverse_proxy.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/reverse_proxy.py) | Run a backend and proxy to it |
+| [`https_site.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/https_site.py) | Add a real domain and automatic HTTPS |
+| [`inspect_caddy.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/inspect_caddy.py) | Gather version, validation, and service facts |
+| [`validate.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/validate.py) | Run the explicit Caddyfile validator |
+| [`vendor_repo.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/vendor_repo.py) | Use Caddy's official APT repository |
 
 Start with a read-only preview:
 
 ```bash
-uv run python examples/articles/cadd/install.py
+uv run python examples/articles/caddy/install.py
 ```
 
 ## Install Caddy
@@ -198,7 +198,7 @@ def deploy(host):
 Run the real-host example after reviewing its preview:
 
 ```bash
-uv run python examples/articles/cadd/install.py --apply
+uv run python examples/articles/caddy/install.py --apply
 ```
 
 Ubuntu's configured repositories may carry an older Caddy than upstream. When that matters, use `vendor_repo.py` instead. It installs the repository prerequisites, embeds a snapshot of Caddy's Cloudsmith signing key as a controller-side stream for [`apt.key`](../modules/apt.md), binds the stable APT source to that keyring with `signed-by` using [`apt.repo`](../modules/apt.md), and then calls the same `caddy.packages` operation. Package installation and repository configuration remain separate, inspectable steps. Update the embedded key snapshot if Caddy rotates its signing key.
@@ -236,8 +236,8 @@ The corresponding Caddyfile is:
 `reload=True` adds a graceful `reload-or-restart` only when the file actually changed. The final `caddy.service` request makes the unit running and enabled at boot without restarting an already-converged service.
 
 ```bash
-uv run python examples/articles/cadd/hello.py
-uv run python examples/articles/cadd/hello.py --apply
+uv run python examples/articles/caddy/hello.py
+uv run python examples/articles/caddy/hello.py --apply
 curl http://127.0.0.1/
 ```
 
@@ -257,8 +257,8 @@ A static site changes the application directives, not the deployment model. The 
 `root` selects the document root and `file_server` serves it. The full deploy installs Caddy, writes `/var/www/reemote-caddy/index.html`, installs the validated Caddyfile, and ensures the service is running:
 
 ```bash
-uv run python examples/articles/cadd/static_site.py
-uv run python examples/articles/cadd/static_site.py --apply
+uv run python examples/articles/caddy/static_site.py
+uv run python examples/articles/caddy/static_site.py --apply
 ```
 
 Previewing before applying is useful here because the example intentionally replaces `/etc/caddy/Caddyfile`. If that file already contains sites you need, merge the new site block into your managed content instead of overwriting it blindly.
@@ -276,8 +276,8 @@ A reverse proxy keeps the application on an internal port and lets Caddy own the
 The backend listens only on `127.0.0.1:8080`, so it is not exposed directly. Its systemd unit uses `DynamicUser=yes`, and the deploy passes `daemon_reload=True` to [`systemd.service`](../modules/systemd.md); Reemote reloads systemd only when the unit files require it.
 
 ```bash
-uv run python examples/articles/cadd/reverse_proxy.py
-uv run python examples/articles/cadd/reverse_proxy.py --apply
+uv run python examples/articles/caddy/reverse_proxy.py
+uv run python examples/articles/caddy/reverse_proxy.py --apply
 curl http://127.0.0.1/
 ```
 
@@ -310,8 +310,8 @@ www.example.com {
 Because the address contains a hostname, Caddy attempts to obtain and renew a publicly trusted certificate automatically and redirect HTTP to HTTPS. The script requires `--domain` so a preview cannot silently become a certificate request for the wrong name:
 
 ```bash
-uv run python examples/articles/cadd/https_site.py --domain www.example.com
-uv run python examples/articles/cadd/https_site.py --domain www.example.com --apply
+uv run python examples/articles/caddy/https_site.py --domain www.example.com
+uv run python examples/articles/caddy/https_site.py --domain www.example.com --apply
 curl https://www.example.com/
 ```
 
@@ -322,7 +322,7 @@ If a platform such as Railway terminates TLS before traffic reaches Caddy, Caddy
 [Reemote's Caddy facts](../modules/caddy.md) answer the read-only questions that surround a deploy: which version is installed, whether the current Caddyfile validates, whether the service is active, and whether it is enabled at boot. `inspect_caddy.py` gathers each fact across hosts concurrently, one fact type at a time, and prints one JSON record per host:
 
 ```bash
-uv run python examples/articles/cadd/inspect_caddy.py
+uv run python examples/articles/caddy/inspect_caddy.py
 ```
 
 For an explicit check, `validate.py` yields the stateless `caddy.validate` operation:
@@ -340,7 +340,7 @@ def deploy(host):
 Unlike a fact, this operation always runs the validator. A non-zero exit fails the apply phase instead of becoming a boolean result, which makes it suitable as a release gate:
 
 ```bash
-uv run python examples/articles/cadd/validate.py --apply
+uv run python examples/articles/caddy/validate.py --apply
 ```
 
 The same validation already happens automatically before `caddy.config` replaces a live file; the explicit operation is for checking a file you did not just install.
@@ -371,8 +371,8 @@ The tests build and hash every request, run the package, file, Caddyfile, and se
 For a live convergence check, preview first and apply only after reviewing the plan:
 
 ```bash
-uv run python examples/articles/cadd/hello.py --apply
-uv run python examples/articles/cadd/hello.py --apply
+uv run python examples/articles/caddy/hello.py --apply
+uv run python examples/articles/caddy/hello.py --apply
 ```
 
 On the second run, the Caddyfile and service report no change. The apt index refresh still reports a change because `update=True` is deliberately stateless. Do not run the reverse-proxy or HTTPS examples on a production host merely to test the article.
