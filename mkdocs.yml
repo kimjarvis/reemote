@@ -131,6 +131,7 @@ nav:
   - Guide: guide.md
   - Articles:
       - Alpine: articles/alpine.md
+      - Rust: articles/rust.md
       - Website: articles/website.md
 #  - Migrating: migrating.md
 #  - Articles:

@@ -121,6 +121,10 @@ SNAPSHOT_ARGS = {
 # through instead of raising -- the request it would build is a static literal
 # (covered by the scan below) and the script is run end to end further down.
 DRIVER_ONLY_ENTRYPOINTS = {
+    # The Rust article's target example deliberately yields only on Ubuntu.
+    # The harness fallback host has no family; the focused Rust article test
+    # exercises both the Ubuntu request and the RedHat no-op.
+    ("examples/articles/rust/extend_rustup.py", "deploy"),
     ("examples/actions/action_in_deploy_guard.py", "illegal_deploy"),
     # Every parent request in the outputs-relay demo is built *after* the
     # scoped child's fact barrier, so a break-at-barrier drain reaches none of
