@@ -300,9 +300,138 @@ async def test_compose_operation_matches_upstream_options_and_env():
         "--build --force-recreate --remove-orphans"
     )
     down = op(docker_compose.compose, project_directory="/srv/app", present=False)
-    down_ctx, down_commands = await materialize(SimulatedHost(name="h"), down)
+    down_ctx, down_commands = await materialize(
+        SimulatedHost(name="h", docker_compose_projects=[{"Name": "app"}]), down
+    )
+    assert down_ctx.changed
     assert down_ctx.reason == "remove Compose project from /srv/app"
     assert down_commands[0].action == "down"
+
+
+async def test_compose_down_idempotent_and_up_stateless():
+    host = SimulatedHost(name="h")
+
+    # present=True stays stateless: always changed, always yields, even fresh.
+    up_ctx, up_commands = await materialize(
+        host,
+        op(docker_compose.compose, project_directory="/srv/app", project_name="app"),
+    )
+    assert up_ctx.changed
+    assert [cmd.action for cmd in up_commands] == ["up"]
+
+    # present=False on an absent project is a no-op: not changed, no command.
+    absent_ctx, absent_commands = await materialize(
+        host,
+        op(
+            docker_compose.compose,
+            project_directory="/srv/app",
+            project_name="app",
+            present=False,
+        ),
+    )
+    assert not absent_ctx.changed
+    assert absent_commands == []
+    assert absent_ctx.reason == "Compose project already absent in /srv/app"
+
+    # A live stack (service rows keyed by the exact project selector) makes
+    # down report a real delta and yield the removal.
+    host.docker_compose_services[("/srv/app", (), "app")] = [
+        {"Service": "web", "State": "running"}
+    ]
+    present_ctx, present_commands = await materialize(
+        host,
+        op(
+            docker_compose.compose,
+            project_directory="/srv/app",
+            project_name="app",
+            present=False,
+        ),
+    )
+    assert present_ctx.changed
+    assert present_ctx.reason == "remove Compose project from /srv/app"
+    assert [cmd.action for cmd in present_commands] == ["down"]
+
+    # Executing the down clears the simulated state, so a repeat is a no-op.
+    for cmd in present_commands:
+        await send_command(host, cmd)
+    assert (
+        await ComposeProjectServices.process(host, "/srv/app", project_name="app") == []
+    )
+    repeat_ctx, repeat_commands = await materialize(
+        host,
+        op(
+            docker_compose.compose,
+            project_directory="/srv/app",
+            project_name="app",
+            present=False,
+        ),
+    )
+    assert not repeat_ctx.changed
+    assert repeat_commands == []
+
+
+async def test_compose_down_matches_project_row_when_no_service_rows():
+    # A ``compose ls`` row alone (a just-created or stopped project the
+    # simulation gives no service rows for) still counts as present, so a
+    # name-matching project tears down rather than being wrongly skipped.
+    ctx, commands = await materialize(
+        SimulatedHost(name="h", docker_compose_projects=[{"Name": "app"}]),
+        op(
+            docker_compose.compose,
+            project_directory="/srv/app",
+            project_name="app",
+            present=False,
+        ),
+    )
+    assert ctx.changed and [cmd.action for cmd in commands] == ["down"]
+
+    # A differently-named project's row does not satisfy the gate.
+    other_ctx, other_commands = await materialize(
+        SimulatedHost(name="h", docker_compose_projects=[{"Name": "other"}]),
+        op(
+            docker_compose.compose,
+            project_directory="/srv/app",
+            project_name="app",
+            present=False,
+        ),
+    )
+    assert not other_ctx.changed and other_commands == []
+
+
+async def test_compose_down_dir_basename_used_without_project_name():
+    # With no project_name the resolved name is the directory basename, so a
+    # ``compose ls`` row named for the directory is torn down.
+    ctx, commands = await materialize(
+        SimulatedHost(name="h", docker_compose_projects=[{"Name": "app"}]),
+        op(docker_compose.compose, project_directory="/srv/app", present=False),
+    )
+    assert ctx.changed and [cmd.action for cmd in commands] == ["down"]
+
+
+async def test_compose_down_reads_project_facts_at_request_identity():
+    # A stack that exists only under the root identity is absent to the login
+    # user, so an unprivileged down no-ops while the elevated one proceeds.
+    host = SimulatedHost(
+        name="h",
+        docker_compose_projects=[],
+        elevated_docker_compose_projects=[{"Name": "app"}],
+    )
+    login_ctx, login_commands = await materialize(
+        host,
+        op(docker_compose.compose, project_directory="/srv/app", present=False),
+    )
+    assert not login_ctx.changed and login_commands == []
+
+    elev_ctx, elev_commands = await materialize(
+        host,
+        op(
+            docker_compose.compose,
+            project_directory="/srv/app",
+            present=False,
+            sudo=True,
+        ),
+    )
+    assert elev_ctx.changed and [cmd.action for cmd in elev_commands] == ["down"]
 
 
 @pytest.mark.parametrize("pull", ["sometimes", "", True])

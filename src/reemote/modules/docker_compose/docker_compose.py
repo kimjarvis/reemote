@@ -4,7 +4,10 @@
 # Docker Compose inventory and lifecycle operations. The four facts are additions
 # to pyinfra's Docker namespace; lifecycle and service-exec parity comes from
 # pyinfra 3.x ``docker.compose``/``docker.container_exec``, and pull/build and
-# health waiting are the proposal's small Compose-specific wrappers.
+# health waiting are the proposal's small Compose-specific wrappers. Unlike
+# pyinfra's always-changed ``docker.compose``, ``compose`` reports a real delta
+# for ``present=False`` (gating ``down`` on the project facts); ``present=True``
+# stays stateless because a faithful recreate-diff needs a config-hash fact.
 
 import asyncio
 import json
@@ -55,6 +58,42 @@ def _project_key(
     project_name: str | None = None,
 ) -> tuple[str, tuple[str, ...], str | None]:
     return project_directory, _file_tuple(files), project_name
+
+
+def _project_name(
+    project_directory: str, project_name: str | None
+) -> str:
+    """The Compose project name a ``down`` selects, as Compose derives it.
+
+    Mirrors the ``SimulatedHost`` lifecycle mutator's rule: the explicit
+    ``project_name`` when given, otherwise the last path segment of the project
+    directory (Compose's default project naming). Only used to match a
+    ``compose ls`` row, which carries the name rather than the project selector.
+    """
+    return project_name or project_directory.rstrip("/").rsplit("/", 1)[-1]
+
+
+def _project_present(
+    projects: Iterable[dict[str, Any]],
+    services: Iterable[dict[str, Any]],
+    project_directory: str,
+    project_name: str | None,
+) -> bool:
+    """Whether a Compose project has anything a ``down`` would remove.
+
+    Service rows from ``compose ps --all`` are authoritative: they are gathered
+    with the exact project selector the ``down`` command uses, so they need no
+    name derivation. A ``compose ls --all`` row matching the resolved project
+    name is the fallback so a project that exists but reports no service rows
+    (e.g. one just created, or one with only stopped/hidden containers) is still
+    torn down rather than wrongly skipped. Favouring a spurious ``changed`` over
+    a spurious no-op is deliberate -- running ``down`` when nothing needs it is
+    harmless, silently leaving a live stack up is not.
+    """
+    if any(services):
+        return True
+    name = _project_name(project_directory, project_name)
+    return any(row.get("Name") == name for row in projects)
 
 
 def _json_rows(output: Iterable[str]) -> list[dict[str, Any]]:
@@ -548,8 +587,9 @@ async def compose(
             order. Defaults to None (Compose discovery).
         project_name (str | None, optional): Compose project name. Defaults to
             None (Compose derives it from the directory).
-        present (bool, optional): True runs ``up -d``; False runs ``down``.
-            Defaults to True.
+        present (bool, optional): True runs ``up -d`` (always, the operation is
+            stateless); False runs ``down`` only while the project is present
+            (idempotent removal). Defaults to True.
         pull (str | None, optional): Pull policy: ``always``, ``missing`` or
             ``never``. Defaults to None.
         build (bool, optional): Build before starting. Defaults to False.
@@ -565,22 +605,28 @@ async def compose(
         **kwargs: Additional keyword arguments.
 
     Yields:
-        Command: The Compose command, always (the operation is stateless).
+        Command: ``up -d`` always for ``present=True``; ``down`` only when the
+            project is present for ``present=False`` (idempotent removal).
 
     **Raises:**
 
     ```python
-    OperationError
+    CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError
     ```
 
     Examples:
         Examples can be found in ``examples/modules/docker_compose/docker_compose_compose.py``.
     """
 
-    # pyinfra ``docker.compose`` parity: deliberately non-idempotent and always
-    # yields. Compose itself reconciles the stack. ``files`` uses tuples because
-    # op() arguments must be hashable; the request's ``env`` meta-parameter is
-    # rendered by the driver for interpolation. ``**kwargs`` absorbs globals.
+    # ``present=True`` keeps pyinfra ``docker.compose`` parity: deliberately
+    # non-idempotent and always yields, because Compose itself reconciles the
+    # stack and a faithful recreate-diff needs a config-hash/dry-run fact neither
+    # project fact provides (deliberately deferred). ``present=False``
+    # instead reports a real delta: ``down`` is emitted only when the project is
+    # actually there, so a repeat removal is a no-op. ``files`` uses tuples
+    # because op() arguments must be hashable; the request's ``env``
+    # meta-parameter is rendered by the driver for interpolation. ``**kwargs``
+    # absorbs globals.
     if pull is not None and pull not in ("always", "missing", "never"):
         raise OperationError(
             'compose pull must be one of None, "always", "missing", "never"'
@@ -588,14 +634,48 @@ async def compose(
     file_list = _file_tuple(files)
     _project_args(project_directory, file_list, project_name)
     _compose_command(compose_command)
+
+    if not present:
+        # Read both project facts as the request's resolved identity so the
+        # check inspects the same Docker daemon the ``down`` command will act
+        # on (the ``up_check`` poll reads the same way).
+        services = await ctx.facts.get(
+            ComposeProjectServices,
+            project_directory,
+            file_list,
+            project_name,
+            compose_command,
+            sudo=ctx.sudo,
+            su=ctx.su,
+            doas=ctx.doas,
+        )
+        projects = await ctx.facts.get(
+            ComposeProjects,
+            compose_command,
+            sudo=ctx.sudo,
+            su=ctx.su,
+            doas=ctx.doas,
+        )
+        if not _project_present(projects, services, project_directory, project_name):
+            ctx.reason = f"Compose project already absent in {project_directory}"
+            return
+        ctx.changed = True
+        ctx.reason = f"remove Compose project from {project_directory}"
+        yield ComposeCommand(
+            action="down",
+            project_directory=project_directory,
+            files=file_list,
+            project_name=project_name,
+            remove_orphans=remove_orphans,
+            remove_volumes=remove_volumes,
+            compose_command=compose_command,
+        )
+        return
+
     ctx.changed = True
-    ctx.reason = (
-        f"deploy Compose project from {project_directory}"
-        if present
-        else f"remove Compose project from {project_directory}"
-    )
+    ctx.reason = f"deploy Compose project from {project_directory}"
     yield ComposeCommand(
-        action="up" if present else "down",
+        action="up",
         project_directory=project_directory,
         files=file_list,
         project_name=project_name,
