@@ -9,12 +9,12 @@ from types import SimpleNamespace
 import pytest
 
 import reemote
-from reemote import docker_compose
+from reemote import docker_compose_v2
 from reemote.commands import WaitTimeoutError
 from reemote.core import FactCache, OpContext, OperationError, op
 from reemote.drivers import command_shell, format_log, format_plan, run, send_command
 from reemote.hosts import Host
-from reemote.modules.docker_compose.docker_compose import (
+from reemote.modules.docker_compose_v2.docker_compose_v2 import (
     ComposeCommand,
     ComposeProjects,
     ComposeProjectServices,
@@ -280,7 +280,7 @@ def test_compose_command_rendering():
 
 async def test_compose_operation_matches_upstream_options_and_env():
     request = op(
-        docker_compose.compose,
+        docker_compose_v2.compose,
         project_directory="/srv/app",
         files=("base.yml", "prod.yml"),
         project_name="app",
@@ -299,7 +299,7 @@ async def test_compose_operation_matches_upstream_options_and_env():
         "--project-name app -f base.yml -f prod.yml up -d --pull always "
         "--build --force-recreate --remove-orphans"
     )
-    down = op(docker_compose.compose, project_directory="/srv/app", present=False)
+    down = op(docker_compose_v2.compose, project_directory="/srv/app", present=False)
     down_ctx, down_commands = await materialize(
         SimulatedHost(name="h", docker_compose_projects=[{"Name": "app"}]), down
     )
@@ -314,7 +314,7 @@ async def test_compose_down_idempotent_and_up_stateless():
     # present=True stays stateless: always changed, always yields, even fresh.
     up_ctx, up_commands = await materialize(
         host,
-        op(docker_compose.compose, project_directory="/srv/app", project_name="app"),
+        op(docker_compose_v2.compose, project_directory="/srv/app", project_name="app"),
     )
     assert up_ctx.changed
     assert [cmd.action for cmd in up_commands] == ["up"]
@@ -323,7 +323,7 @@ async def test_compose_down_idempotent_and_up_stateless():
     absent_ctx, absent_commands = await materialize(
         host,
         op(
-            docker_compose.compose,
+            docker_compose_v2.compose,
             project_directory="/srv/app",
             project_name="app",
             present=False,
@@ -341,7 +341,7 @@ async def test_compose_down_idempotent_and_up_stateless():
     present_ctx, present_commands = await materialize(
         host,
         op(
-            docker_compose.compose,
+            docker_compose_v2.compose,
             project_directory="/srv/app",
             project_name="app",
             present=False,
@@ -360,7 +360,7 @@ async def test_compose_down_idempotent_and_up_stateless():
     repeat_ctx, repeat_commands = await materialize(
         host,
         op(
-            docker_compose.compose,
+            docker_compose_v2.compose,
             project_directory="/srv/app",
             project_name="app",
             present=False,
@@ -377,7 +377,7 @@ async def test_compose_down_matches_project_row_when_no_service_rows():
     ctx, commands = await materialize(
         SimulatedHost(name="h", docker_compose_projects=[{"Name": "app"}]),
         op(
-            docker_compose.compose,
+            docker_compose_v2.compose,
             project_directory="/srv/app",
             project_name="app",
             present=False,
@@ -389,7 +389,7 @@ async def test_compose_down_matches_project_row_when_no_service_rows():
     other_ctx, other_commands = await materialize(
         SimulatedHost(name="h", docker_compose_projects=[{"Name": "other"}]),
         op(
-            docker_compose.compose,
+            docker_compose_v2.compose,
             project_directory="/srv/app",
             project_name="app",
             present=False,
@@ -414,7 +414,7 @@ async def test_compose_down_skips_project_list_when_services_present(monkeypatch
     ctx, commands = await materialize(
         host,
         op(
-            docker_compose.compose,
+            docker_compose_v2.compose,
             project_directory="/srv/app",
             project_name="app",
             present=False,
@@ -428,7 +428,7 @@ async def test_compose_down_dir_basename_used_without_project_name():
     # ``compose ls`` row named for the directory is torn down.
     ctx, commands = await materialize(
         SimulatedHost(name="h", docker_compose_projects=[{"Name": "app"}]),
-        op(docker_compose.compose, project_directory="/srv/app", present=False),
+        op(docker_compose_v2.compose, project_directory="/srv/app", present=False),
     )
     assert ctx.changed and [cmd.action for cmd in commands] == ["down"]
 
@@ -443,14 +443,14 @@ async def test_compose_down_reads_project_facts_at_request_identity():
     )
     login_ctx, login_commands = await materialize(
         host,
-        op(docker_compose.compose, project_directory="/srv/app", present=False),
+        op(docker_compose_v2.compose, project_directory="/srv/app", present=False),
     )
     assert not login_ctx.changed and login_commands == []
 
     elev_ctx, elev_commands = await materialize(
         host,
         op(
-            docker_compose.compose,
+            docker_compose_v2.compose,
             project_directory="/srv/app",
             present=False,
             sudo=True,
@@ -461,7 +461,7 @@ async def test_compose_down_reads_project_facts_at_request_identity():
 
 @pytest.mark.parametrize("pull", ["sometimes", "", True])
 async def test_compose_rejects_invalid_pull(pull):
-    request = op(docker_compose.compose, project_directory="/srv/app", pull=pull)
+    request = op(docker_compose_v2.compose, project_directory="/srv/app", pull=pull)
     with pytest.raises(OperationError):
         await materialize(SimulatedHost(name="h"), request)
 
@@ -470,21 +470,21 @@ async def test_compose_rejects_empty_project_and_unknown_kwargs_are_absorbed():
     with pytest.raises(OperationError):
         await materialize(
             SimulatedHost(name="h"),
-            op(docker_compose.compose, project_directory=""),
+            op(docker_compose_v2.compose, project_directory=""),
         )
-    request = op(docker_compose.compose, project_directory="/srv/app", future_option=True)
+    request = op(docker_compose_v2.compose, project_directory="/srv/app", future_option=True)
     ctx, commands = await materialize(SimulatedHost(name="h"), request)
     assert ctx.changed and len(commands) == 1
 
 
 async def test_pull_or_build_order_and_validation():
     host = SimulatedHost(name="h")
-    request = op(docker_compose.pull_or_build, project_directory="/srv/app")
+    request = op(docker_compose_v2.pull_or_build, project_directory="/srv/app")
     ctx, commands = await materialize(host, request)
     assert [cmd.action for cmd in commands] == ["pull", "build"]
     assert ctx.reason == "pull and build Compose project in /srv/app"
     request = op(
-        docker_compose.pull_or_build, project_directory="/srv/app", pull=False
+        docker_compose_v2.pull_or_build, project_directory="/srv/app", pull=False
     )
     _, commands = await materialize(host, request)
     assert [cmd.action for cmd in commands] == ["build"]
@@ -492,7 +492,7 @@ async def test_pull_or_build_order_and_validation():
         await materialize(
             host,
             op(
-                docker_compose.pull_or_build,
+                docker_compose_v2.pull_or_build,
                 project_directory="/srv/app",
                 pull=False,
                 build=False,
@@ -502,7 +502,7 @@ async def test_pull_or_build_order_and_validation():
 
 async def test_service_exec_shell_and_argv():
     request = op(
-        docker_compose.service_exec,
+        docker_compose_v2.service_exec,
         project_directory="/srv/app",
         service="web",
         command="echo ready && touch /tmp/ready",
@@ -522,7 +522,7 @@ async def test_service_exec_shell_and_argv():
     assert host.docker_compose_projects == []
     assert isinstance(commands[0], ComposeServiceExecCommand)
     request = op(
-        docker_compose.service_exec,
+        docker_compose_v2.service_exec,
         project_directory="/srv/app",
         service="web",
         command=("touch", "/tmp/a file"),
@@ -536,7 +536,7 @@ async def test_service_exec_shell_and_argv():
     with pytest.raises(OperationError):
         await materialize(
             SimulatedHost(name="h"),
-            op(docker_compose.service_exec, project_directory="/srv/app", service="web", command=()),
+            op(docker_compose_v2.service_exec, project_directory="/srv/app", service="web", command=()),
         )
 
 
@@ -562,7 +562,7 @@ async def test_up_check_wait_success_and_timeout():
         elevated_docker_compose_services={("/srv/app", (), "app"): SERVICES},
     )
     request = op(
-        docker_compose.up_check,
+        docker_compose_v2.up_check,
         project_directory="/srv/app",
         project_name="app",
         services=("web",),
@@ -581,7 +581,7 @@ async def test_up_check_wait_success_and_timeout():
     for kwargs in ({"timeout": -1}, {"interval": 0}):
         with pytest.raises(OperationError):
             await materialize(
-                host, op(docker_compose.up_check, project_directory="/srv/app", **kwargs)
+                host, op(docker_compose_v2.up_check, project_directory="/srv/app", **kwargs)
             )
 
 
@@ -590,13 +590,13 @@ async def test_end_to_end_lifecycle_and_waits():
 
     def deploy(name):
         yield op(
-            docker_compose.compose,
+            docker_compose_v2.compose,
             name="Deploy",
             project_directory="/srv/app",
             project_name="app",
         )
         yield op(
-            docker_compose.up_check,
+            docker_compose_v2.up_check,
             name="Wait",
             project_directory="/srv/app",
             project_name="app",
@@ -623,8 +623,8 @@ async def test_end_to_end_lifecycle_and_waits():
 
 
 def test_public_exports():
-    for name in docker_compose.__all__:
-        assert hasattr(docker_compose, name)
+    for name in docker_compose_v2.__all__:
+        assert hasattr(docker_compose_v2, name)
     for name in (
         "ComposeCommand",
         "ComposeProjectServices",
@@ -634,5 +634,5 @@ def test_public_exports():
         "ComposeUpCheckCommand",
         "ComposeVersion",
     ):
-        assert getattr(reemote, name) is getattr(docker_compose, name)
-    assert not hasattr(reemote, "compose") or reemote.compose is not docker_compose.compose
+        assert getattr(reemote, name) is getattr(docker_compose_v2, name)
+    assert not hasattr(reemote, "compose") or reemote.compose is not docker_compose_v2.compose

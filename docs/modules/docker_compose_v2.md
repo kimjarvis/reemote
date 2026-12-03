@@ -1,6 +1,6 @@
-# docker_compose module
+# docker_compose_v2 module
 
-The `docker_compose` module reads Docker Compose project inventory and manages
+The `docker_compose_v2` module reads Docker Compose project inventory and manages
 Compose stacks, image pulls/builds, one-off service commands and readiness waits.
 It requires Docker Compose v2; legacy Compose v1 does not support the JSON and
 lifecycle command grammar used here. It complements the general Docker
@@ -10,7 +10,7 @@ the [`files`](files.md) module first.
 
 ## Facts
 
-::: reemote.modules.docker_compose.docker_compose
+::: reemote.modules.docker_compose_v2.docker_compose_v2
     options:
       show_root_heading: false
       members:
@@ -39,7 +39,7 @@ Every fact has a deep-copying `SimulatedHost` seam for offline tests.
 
 ## Operations
 
-::: reemote.modules.docker_compose.docker_compose
+::: reemote.modules.docker_compose_v2.docker_compose_v2
     options:
       show_root_heading: false
       members:

@@ -10,7 +10,7 @@ the inventory user cannot access that Docker identity.
 
 Run it with::
 
-    uv run python examples/modules/docker_compose/docker_compose_project_services.py
+    uv run python examples/modules/docker_compose_v2/docker_compose_v2_project_services.py
 """
 
 import asyncio

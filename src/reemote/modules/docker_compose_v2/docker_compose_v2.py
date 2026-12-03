@@ -183,7 +183,7 @@ class ComposeProjects(_ComposeFact):
     ```
 
     Examples:
-        Examples can be found in ``examples/modules/docker_compose/docker_compose_projects.py``.
+        Examples can be found in ``examples/modules/docker_compose_v2/docker_compose_v2_projects.py``.
     """
 
     # A reemote addition to pyinfra's Docker facts. Raw Compose rows are retained
@@ -222,7 +222,7 @@ class ComposeProjectServices(_ComposeFact):
     ```
 
     Examples:
-        Examples can be found in ``examples/modules/docker_compose/docker_compose_project_services.py``.
+        Examples can be found in ``examples/modules/docker_compose_v2/docker_compose_v2_project_services.py``.
     """
 
     # The JSON rows include Compose's Service, State, Health and Publishers fields.
@@ -297,7 +297,7 @@ class ComposeRenderedConfig(_ComposeFact):
     ```
 
     Examples:
-        Examples can be found in ``examples/modules/docker_compose/docker_compose_rendered_config.py``.
+        Examples can be found in ``examples/modules/docker_compose_v2/docker_compose_v2_rendered_config.py``.
     """
 
     # Returns YAML text, not a dict: PyYAML is deliberately not a base-library
@@ -372,7 +372,7 @@ class ComposeVersion(_ComposeFact):
     ```
 
     Examples:
-        Examples can be found in ``examples/modules/docker_compose/docker_compose_version.py``.
+        Examples can be found in ``examples/modules/docker_compose_v2/docker_compose_v2_version.py``.
     """
 
     # Handles both ``Docker Compose version v2.x`` and Compose v1's
@@ -618,7 +618,7 @@ async def compose(
     ```
 
     Examples:
-        Examples can be found in ``examples/modules/docker_compose/docker_compose_compose.py``.
+        Examples can be found in ``examples/modules/docker_compose_v2/docker_compose_v2_compose.py``.
     """
 
     # ``present=True`` keeps pyinfra ``docker.compose`` parity: deliberately
@@ -733,7 +733,7 @@ async def pull_or_build(
     ```
 
     Examples:
-        Examples can be found in ``examples/modules/docker_compose/docker_compose_pull_or_build.py``.
+        Examples can be found in ``examples/modules/docker_compose_v2/docker_compose_v2_pull_or_build.py``.
     """
 
     # The proposal's Compose-specific wrapper. Both actions are non-idempotent;
@@ -811,7 +811,7 @@ async def service_exec(
     ```
 
     Examples:
-        Examples can be found in ``examples/modules/docker_compose/docker_compose_service_exec.py``.
+        Examples can be found in ``examples/modules/docker_compose_v2/docker_compose_v2_service_exec.py``.
     """
 
     # Extends pyinfra's ``docker.container_exec`` with Compose project/file
@@ -886,7 +886,7 @@ async def up_check(
     ```
 
     Examples:
-        Examples can be found in ``examples/modules/docker_compose/docker_compose_up_check.py``.
+        Examples can be found in ``examples/modules/docker_compose_v2/docker_compose_v2_up_check.py``.
     """
 
     # Like every wait, reads no facts and always yields: branching on pre-apply

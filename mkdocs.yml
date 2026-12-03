@@ -47,7 +47,7 @@ plugins:
             - examples/modules/crontab
             - examples/modules/crowdsec
             - examples/modules/dnf
-            - examples/modules/docker_compose
+            - examples/modules/docker_compose_v2
             - examples/modules/fail2ban
             - examples/modules/files
             - examples/modules/firewalld
@@ -212,7 +212,7 @@ nav:
             - postgresql: modules/postgresql.md
           - Containers:
             - buildx: modules/buildx.md
-            - docker_compose: modules/docker_compose.md
+            - docker_compose_v2: modules/docker_compose_v2.md
             - incus: modules/incus.md
             - lxc: modules/lxc.md
             - lxd: modules/lxd.md
@@ -324,7 +324,7 @@ nav:
 #          - caddy: examples/modules/caddy.md
 #          - crontab: examples/modules/crontab.md
 #          - dnf: examples/modules/dnf.md
-#          - docker_compose: examples/modules/docker_compose.md
+#          - docker_compose_v2: examples/modules/docker_compose_v2.md
 #          - fail2ban: examples/modules/fail2ban.md
 #          - files: examples/modules/files.md
 #          - firewalld: examples/modules/firewalld.md

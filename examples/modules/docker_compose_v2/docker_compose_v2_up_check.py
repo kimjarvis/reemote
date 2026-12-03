@@ -4,7 +4,7 @@
 """Wait for Docker Compose services to become healthy.
 
 The compose project should already be running on the real SSH hosts.
-``docker_compose.up_check`` always yields a wait descriptor; during apply it
+``docker_compose_v2.up_check`` always yields a wait descriptor; during apply it
 polls ``docker compose ps --all --format json`` until the selected services are
 running and healthy, or raises ``WaitTimeoutError``. The wait reads no plan-time
 facts, so the dry-run plan is deterministic.
@@ -15,7 +15,7 @@ same Docker identity. ``run`` closes its SSH connections.
 
 Run it with::
 
-    uv run python examples/modules/docker_compose/docker_compose_up_check.py
+    uv run python examples/modules/docker_compose_v2/docker_compose_v2_up_check.py
 """
 
 import asyncio
@@ -29,7 +29,7 @@ from reemote import (
     OperationRequest,
     PrivilegeError,
     WaitTimeoutError,
-    docker_compose,
+    docker_compose_v2,
     format_log,
     format_plan,
     op,
@@ -64,7 +64,7 @@ INVENTORY = [
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Deploy the demo project, then wait for its core services."""
     yield op(
-        docker_compose.compose,
+        docker_compose_v2.compose,
         name="Deploy demo Compose project",
         project_directory="/srv/app",
         project_name="app",
@@ -73,7 +73,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         sudo=True,
     )
     yield op(
-        docker_compose.up_check,
+        docker_compose_v2.up_check,
         name="Wait for demo Compose services",
         project_directory="/srv/app",
         project_name="app",

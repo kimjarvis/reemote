@@ -1,10 +1,10 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""The ``docker_compose`` module namespace."""
+"""The ``docker_compose_v2`` module namespace."""
 
-from . import docker_compose
-from .docker_compose import (
+from . import docker_compose_v2
+from .docker_compose_v2 import (
     ComposeCommand,
     ComposeProjects,
     ComposeProjectServices,
@@ -29,7 +29,7 @@ __all__ = [
     "ComposeUpCheckCommand",
     "ComposeVersion",
     "compose",
-    "docker_compose",
+    "docker_compose_v2",
     "pull_or_build",
     "service_exec",
     "up_check",

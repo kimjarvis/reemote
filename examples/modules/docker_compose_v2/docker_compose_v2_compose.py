@@ -4,7 +4,7 @@
 """Deploy a Docker Compose project from target-side files.
 
 The module-level inventory targets two real SSH hosts. The compose files must
-already exist under ``/srv/app`` on each host. ``docker_compose.compose`` is
+already exist under ``/srv/app`` on each host. ``docker_compose_v2.compose`` is
 stateless and always invokes ``docker compose up -d``; Compose itself skips
 services whose definitions have not changed. Set ``present=False`` to run
 ``down`` instead, optionally with ``remove_volumes=True``.
@@ -15,7 +15,7 @@ Use ``sudo=True`` when the inventory user cannot access the Docker daemon.
 
 Run it with::
 
-    uv run python examples/modules/docker_compose/docker_compose_compose.py
+    uv run python examples/modules/docker_compose_v2/docker_compose_v2_compose.py
 """
 
 import asyncio
@@ -28,7 +28,7 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
-    docker_compose,
+    docker_compose_v2,
     format_log,
     format_plan,
     op,
@@ -63,7 +63,7 @@ INVENTORY = [
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Bring the demo Compose project up in detached mode."""
     yield op(
-        docker_compose.compose,
+        docker_compose_v2.compose,
         name="Deploy demo Compose project",
         project_directory="/srv/app",
         project_name="app",

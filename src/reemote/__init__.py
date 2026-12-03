@@ -98,7 +98,7 @@ from .modules import (
     crontab,
     crowdsec,
     dnf,
-    docker_compose,
+    docker_compose_v2,
     fail2ban,
     files,
     firewalld,
@@ -316,7 +316,7 @@ from .modules.dnf.dnf import (
     RpmProvide,
     RpmProvides,
 )
-from .modules.docker_compose.docker_compose import (
+from .modules.docker_compose_v2.docker_compose_v2 import (
     ComposeCommand,
     ComposeProjects,
     ComposeProjectServices,
@@ -2145,7 +2145,7 @@ __all__ = [
     "crontab",
     "crowdsec",
     "dnf",
-    "docker_compose",
+    "docker_compose_v2",
     "fact",
     "fail2ban",
     "files",

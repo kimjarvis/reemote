@@ -101,7 +101,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 | Module | Purpose |
 | --- | --- |
 | [buildx](buildx.md) | Docker Buildx builders, selected builder and cache usage — builder lifecycle, selection, pruning and image builds |
-| [docker_compose](docker_compose.md) | Docker Compose projects, rendered configuration, versions, stack lifecycle, pull/build, one-off service commands and readiness waits |
+| [docker_compose_v2](docker_compose_v2.md) | Docker Compose projects, rendered configuration, versions, stack lifecycle, pull/build, one-off service commands and readiness waits |
 | [incus](incus.md) | Incus instances, storage pools, networks and profiles — raw JSON facts and non-destructive reconciliation |
 | [lxc](lxc.md) | Classic LXC containers — listing, runtime info, templates, effective/raw configuration, lifecycle, config reconciliation, attach and snapshots |
 | [lxd](lxd.md) | LXD instances, images, profiles, projects, networks, storage pools/volumes, snapshots, operations |

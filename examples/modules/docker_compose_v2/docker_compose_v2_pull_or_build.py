@@ -1,22 +1,20 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run a one-off migration command in a Docker Compose service.
+"""Pull images and build services for a Docker Compose project.
 
 The compose files must already exist under ``/srv/app`` on the real SSH hosts.
-``docker_compose.service_exec`` always runs ``docker compose run --rm`` and
-creates a disposable container for the selected service. The command is an
-explicit argv tuple here, so no shell is introduced inside the container.
-``env_vars`` supplies container environment variables; it is separate from the
-request-level ``env`` used for Compose interpolation.
+``docker_compose_v2.pull_or_build`` is stateless: it always pulls first and builds
+second, unless either action is disabled. This is useful before a later
+``docker_compose_v2.compose`` request recreates the stack.
 
 The example prints a dry-run plan and then applies the same branch-free deploy.
-Use ``sudo=True`` when the inventory user cannot access the Docker daemon.
+Use ``sudo=True`` only when the inventory user needs it for Docker access.
 ``run`` closes its SSH connections.
 
 Run it with::
 
-    uv run python examples/modules/docker_compose/docker_compose_service_exec.py
+    uv run python examples/modules/docker_compose_v2/docker_compose_v2_pull_or_build.py
 """
 
 import asyncio
@@ -29,7 +27,7 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
-    docker_compose,
+    docker_compose_v2,
     format_log,
     format_plan,
     op,
@@ -62,17 +60,15 @@ INVENTORY = [
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Apply database migrations in a disposable web container."""
+    """Refresh images and build the demo project's services."""
     yield op(
-        docker_compose.service_exec,
-        name="Run demo database migrations",
+        docker_compose_v2.pull_or_build,
+        name="Pull and build demo Compose project",
         project_directory="/srv/app",
         project_name="app",
         files=("compose.yaml", "compose.prod.yaml"),
-        service="web",
-        command=("python", "manage.py", "migrate", "--noinput"),
-        env_vars=(("DJANGO_SETTINGS_MODULE", "app.settings.production"),),
-        no_deps=True,
+        pull=True,
+        build=True,
         sudo=True,
     )
 
@@ -92,7 +88,7 @@ async def main() -> None:
         print(f"Invalid inventory: {exc}")
         raise SystemExit(1) from exc
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
-        print(f"Docker Compose service command failed: {exc}")
+        print(f"Docker Compose pull/build failed: {exc}")
         raise SystemExit(1) from exc
 
 

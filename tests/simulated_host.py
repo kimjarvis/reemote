@@ -452,7 +452,7 @@ from reemote.modules.dnf.dnf import _compare_rpm_versions as _compare_dnf_rpm_ve
 from reemote.modules.dnf.dnf import _is_version_glob as _is_dnf_version_glob
 from reemote.modules.dnf.dnf import _newest_rpm_version as _newest_dnf_rpm_version
 from reemote.modules.dnf.dnf import _pin_satisfied_by as _dnf_pin_satisfied_by
-from reemote.modules.docker_compose.docker_compose import (
+from reemote.modules.docker_compose_v2.docker_compose_v2 import (
     ComposeCommand,
     ComposeServiceExecCommand,
     ComposeServicesReady,
@@ -2007,7 +2007,7 @@ class SimulatedHost(Host):
     # to {} -- no datasets, keeping all four facts seam-first on an unseeded host.
     zfs_datasets: dict[str, dict[str, str]] = field(default_factory=dict)
     # Docker Compose's JSON inventory and resolved YAML, backing the four
-    # docker_compose facts. Services/config are keyed by
+    # docker_compose_v2 facts. Services/config are keyed by
     # (project_directory, files, project_name); the lifecycle descriptor maintains
     # projects/services while pull/build/exec have no fact-visible effect.
     # Elevated requests use parallel stores because rootless and rootful Docker

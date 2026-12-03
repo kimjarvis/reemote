@@ -9,7 +9,7 @@ including stopped projects. This example is read-only and closes its hosts.
 
 Run it with::
 
-    uv run python examples/modules/docker_compose/docker_compose_projects.py
+    uv run python examples/modules/docker_compose_v2/docker_compose_v2_projects.py
 """
 
 import asyncio
