@@ -1,0 +1,55 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Deploy a Flask application behind nginx on the real Ubuntu inventory hosts."""
+
+import asyncio
+import sys
+from pathlib import Path
+
+from reemote import format_log, run
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from website import (
+    app_changed,
+    app_deploy,
+    nginx_changed,
+    reload_nginx,
+    require_secret,
+    restart_app,
+)
+from website_article_common import INVENTORY, execute, parse_apply_flag
+
+__all__ = ["INVENTORY", "main"]
+
+
+async def main() -> None:
+    secret = require_secret()
+    deploy = lambda host: app_deploy(host, secret=secret)
+    report = await execute(deploy, apply_changes=parse_apply_flag(__doc__))
+    if report is None:
+        return
+
+    changed_nginx = nginx_changed(report)
+    if changed_nginx:
+        _, reload_report, _ = await run(
+            INVENTORY, lambda host: reload_nginx(host, changed_nginx)
+        )
+        assert reload_report is not None
+        print(format_log(reload_report))
+
+    changed_app = app_changed(report)
+    if changed_app:
+        _, restart_report, _ = await run(
+            INVENTORY, lambda host: restart_app(host, changed_app)
+        )
+        assert restart_report is not None
+        print(format_log(restart_report))
+    else:
+        print("Application unchanged; no restart needed")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
