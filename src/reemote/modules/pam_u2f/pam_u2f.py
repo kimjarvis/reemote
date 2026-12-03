@@ -256,7 +256,13 @@ class _PamU2fMetadata:
     @classmethod
     def command(cls, path: str) -> str:
         quoted = shlex.quote(path)
-        return f"if [ -e {quoted} ]; then stat -c '%a %U %G' -- {quoted}; fi"
+        # Self-wrap the compound ``if`` read in ``sh -c`` so an elevated
+        # (sudo/doas) call elevates the whole statement: those tools exec their
+        # payload directly rather than through a shell, so a bare
+        # ``sudo if [ -e ... ]; then ...; fi`` dies with a bash syntax error on
+        # the target. Matches ``_PamU2fFile.command`` and the install descriptor.
+        inner = f"if [ -e {quoted} ]; then stat -c '%a %U %G' -- {quoted}; fi"
+        return f"sh -c {shlex.quote(inner)}"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> tuple[int, str, str] | None:
@@ -456,7 +462,13 @@ class PamU2fInstallCommand(Command):
     """Install pam-u2f with the target's apt-get, dnf or apk package manager."""
 
     def shell(self) -> str:
-        return (
+        # Self-wrap the package-manager dispatch in ``sh -c`` so the elevated
+        # request elevates the whole ``if`` statement: sudo/doas exec their
+        # payload directly, so a bare ``sudo if command -v apt-get ...; fi``
+        # dies with a bash syntax error before installing anything. Matches the
+        # sibling ``PamU2fFileInstallCommand``/``PamU2fFilePermissionsCommand``
+        # descriptors, which already self-wrap their compound shells.
+        inner = (
             "if command -v apt-get >/dev/null 2>&1; then "
             "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "
             "libpam-u2f pamu2fcfg; "
@@ -464,6 +476,7 @@ class PamU2fInstallCommand(Command):
             "elif command -v apk >/dev/null 2>&1; then apk add --no-cache pam-u2f; "
             "else echo 'pam_u2f: no supported package manager' >&2; exit 1; fi"
         )
+        return f"sh -c {shlex.quote(inner)}"
 
 
 @dataclass(frozen=True)

@@ -208,6 +208,65 @@ def test_staged_validation_failure_cleans_spool_and_preserves_status(
     assert not spool_dir.exists()
 
 
+def test_staged_validation_success_preserves_spool_for_install(tmp_path, monkeypatch):
+    # Regression: a *passing* validation used to ``rm -rf`` the spool too, so the
+    # install command run next in the same deploy found no staged content and
+    # died with "cp: cannot stat ... No such file or directory" on real hosts
+    # (invisible to the SimulatedHost seam, which never executes the shell).
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    caddy = bin_dir / "caddy"
+    caddy.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    caddy.chmod(0o755)
+    monkeypatch.setenv("PATH", str(bin_dir), prepend=":")
+    spool_dir = tmp_path / "spool"
+    spool_dir.mkdir()
+    spool = spool_dir / "content"
+    spool.write_text("new\n", encoding="utf-8")
+    dest_dir = tmp_path / "etc"
+    dest_dir.mkdir()
+    dest = dest_dir / "Caddyfile"
+    dest.write_text("old\n", encoding="utf-8")
+
+    validate = subprocess.run(
+        ["sh", "-c", CaddyConfigValidateCommand(spool=str(spool), dest=str(dest)).shell()],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert validate.returncode == 0, validate.stderr
+    assert spool_dir.exists() and spool.read_text(encoding="utf-8") == "new\n"
+
+    # Chaining straight into the install command (the real deploy order) now
+    # succeeds: the spool survives validation and lands at the destination.
+    install = subprocess.run(
+        ["sh", "-c", CaddyConfigInstallCommand(spool=str(spool), dest=str(dest), mode=644).shell()],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert install.returncode == 0, install.stderr
+    assert dest.read_text(encoding="utf-8") == "new\n"
+    assert not spool_dir.exists()
+
+
+def test_staged_validation_shell_only_removes_spool_on_failure():
+    # Structural guard for the same fix: the rendered shell must gate the
+    # ``rm -rf`` behind a non-zero status test rather than remove unconditionally.
+    shell = CaddyConfigValidateCommand(
+        spool="/tmp/reemote-caddy-x/content", dest="/etc/caddy/Caddyfile"
+    ).shell()
+    inner = shlex.split(shell)[2]
+    assert inner.endswith('exit "$status"')
+    assert '[ "$status" -eq 0 ] || rm -rf' in inner
+    parsed = subprocess.run(
+        ["sh", "-n", "-c", inner], capture_output=True, text=True, check=False
+    )
+    assert parsed.returncode == 0, parsed.stderr
+
+
 async def test_staged_commands_reject_missing_spool():
     host = SimulatedHost(name="h")
     spool = _spool_path("/etc/caddy/Caddyfile")

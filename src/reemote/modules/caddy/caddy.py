@@ -350,9 +350,16 @@ class CaddyConfigValidateCommand(Command):
 
     def shell(self) -> str:
         spool_dir = shlex.quote(str(PurePosixPath(self.spool).parent))
+        # Remove the staged spool ONLY when validation fails: a successful
+        # validation must leave ``<spool>/content`` in place for the install
+        # command that runs next in the same deploy (its own trap then cleans
+        # the spool up). An unconditional ``rm -rf`` here deleted the spool on
+        # the success path too, so the follow-up ``cp`` failed with
+        # "No such file or directory" on real hosts. The validator's exit
+        # status still propagates so a failure aborts before the install runs.
         inner = (
             f"{CaddyConfigValidation.command(self.spool)}; status=$?; "
-            f"rm -rf -- {spool_dir}; exit $status"
+            f'[ "$status" -eq 0 ] || rm -rf -- {spool_dir}; exit "$status"'
         )
         return f"sh -c {shlex.quote(inner)}"
 

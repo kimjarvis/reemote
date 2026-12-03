@@ -3,6 +3,8 @@
 
 """Offline tests for pam-u2f facts, operations, descriptors and simulation."""
 
+import shlex
+import subprocess
 from collections.abc import Generator
 
 import pytest
@@ -34,6 +36,7 @@ from reemote import (
 from reemote.drivers import command_shell
 from reemote.modules.pam_u2f.pam_u2f import (
     _PamU2fFile,
+    _PamU2fMetadata,
     _render_config,
     _render_mappings,
     _spool_path,
@@ -235,6 +238,65 @@ def test_rule_mode_and_package_descriptors():
             _validate_rule(invalid)
 
 
+def test_elevated_compound_descriptors_self_wrap_in_sh_c():
+    # Regression: PamU2fInstallCommand and the _PamU2fMetadata fact read emitted
+    # a bare ``if ...; then ...; fi``. sudo/doas exec their payload directly, so
+    # the transport rendered ``sudo if [ -e ... ]; then ...; fi`` and bash died
+    # with "syntax error near unexpected token `then" on every real host. Both
+    # must now self-wrap in ``sh -c`` like their sibling descriptors, and the
+    # wrapped payload must be a parseable shell script.
+    install = PamU2fInstallCommand()
+    assert install.shell().startswith("sh -c ")
+    assert _PamU2fMetadata.command("/etc/security/pam_u2f.conf").startswith("sh -c ")
+    # The install op rides command_shell for the wire/log form; the metadata
+    # fact instead goes straight to run_shell_privileged(command(path)), so its
+    # own ``sh -c`` prefix is what elevates whole.
+    rendered = command_shell(install, sudo=True)
+    assert rendered.startswith("sudo sh -c ")
+    for script in (
+        shlex.split(rendered)[-1],
+        shlex.split(_PamU2fMetadata.command("/etc/security/pam_u2f.conf"))[-1],
+    ):
+        parsed = subprocess.run(
+            ["sh", "-n", "-c", script], capture_output=True, text=True, check=False
+        )
+        assert parsed.returncode == 0, parsed.stderr
+
+
+def test_metadata_command_reads_real_file_stats(tmp_path):
+    import os
+
+    target = tmp_path / "managed.conf"
+    target.write_text("data\n", encoding="utf-8")
+    os.chmod(target, 0o640)
+
+    result = subprocess.run(
+        ["sh", "-c", _PamU2fMetadata.command(str(target))],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert result.returncode == 0, result.stderr
+    fields = result.stdout.split()
+    assert len(fields) == 3 and int(fields[0], 8) == 0o640
+    assert _PamU2fMetadata.parse(result.stdout.splitlines()) == (
+        0o640,
+        fields[1],
+        fields[2],
+    )
+
+    missing = subprocess.run(
+        ["sh", "-c", _PamU2fMetadata.command(str(tmp_path / "absent"))],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+
+    assert missing.returncode == 0 and missing.stdout == ""
+    assert _PamU2fMetadata.parse([]) is None
+
+
 # --- Operations --------------------------------------------------------------
 
 
@@ -346,7 +408,7 @@ async def test_enable_service_appends_once_and_preserves_existing_rule():
 async def test_operations_forward_requested_privilege_to_protected_reads():
     path = "/etc/security/pam_u2f.conf"
     file_command = _PamU2fFile.command(path)
-    metadata_command = f"if [ -e {path} ]; then stat -c '%a %U %G' -- {path}; fi"
+    metadata_command = _PamU2fMetadata.command(path)
     host = CannedShellHost({
         file_command: f"{_PamU2fFile.MARKER}\n{CONFIG}",
         metadata_command: "644 root root\n",
