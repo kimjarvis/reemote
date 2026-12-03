@@ -165,7 +165,7 @@ On a real Alpine host, OpenRC is already installed. Add `"doas": true` to reques
 
 ## Runnable examples for the inventory Alpine host
 
-The examples live in the Reemote Git repository: <https://github.com/kimjarvis/reemote>. Clone it after configuring your SSH inventory:
+The examples live in the Reemote Git repository: <https://github.com/kimjarvis/reemote/tree/main>. Clone it after configuring your SSH inventory:
 
 ```bash
 git clone https://github.com/kimjarvis/reemote.git
@@ -260,7 +260,7 @@ This is the one place the container runtime itself appears in the workflow. The 
 
 ## The configuration deploy
 
-Save this as `configure.py`. It covers the original article's package upgrade, baseline tools, timezone, hostname, OpenRC services, firewall persistence, network files, SSH hardening, kernel settings and cron.
+Save this as `configure.py`. It covers package upgrade, baseline tools, timezone, hostname, OpenRC services, firewall persistence, network files, SSH hardening, kernel settings and cron.
 
 ```python
 # configure.py
@@ -577,7 +577,7 @@ asyncio.run(main())
 
 `gather_fact` reads every host concurrently and returns a dictionary keyed by host name. `hardware.Memory` uses `vmstat`, supplied by Alpine's `procps-ng` package and installed in the baseline above. This uses the same Docker inventory as `configure.py`, so it can run locally; substitute the SSH inventory by loading `inventory.json` as shown earlier. Notice the explicit `aclose()`: unlike `run()` and `gather_action()`, the fact fan-out does not own or close the hosts you give it.
 
-Actions cover the source article's primary/fallback pattern without `register`, `failed_when` or `ignore_errors`. A non-zero exit is returned as data:
+Actions cover a primary/fallback probe pattern without `register`, `failed_when` or `ignore_errors`. A non-zero exit is returned as data:
 
 ```python
 # fallback.py
@@ -639,6 +639,6 @@ The destination vocabulary is the point: `apk.packages` instead of `community.ge
 What disappears is the Python bootstrap, the Jinja layer and the callback-output parsing. What remains is a deploy you can import, unit-test, await, and inspect through `plans`, `report.entries` and structured facts. Alpine is still Alpine — you still need to understand `apk`, OpenRC and the difference between a container and a booted host — but the orchestration is now the same Python code as the rest of your system.
 
 - Reemote documentation: <https://reemote.org/>
-- Source: <https://github.com/kimjarvis/reemote>
+- Source: <https://github.com/kimjarvis/reemote/tree/main>
 - Install: `pip install reemote` (Python 3.13+)
 - License: EPL-2.0

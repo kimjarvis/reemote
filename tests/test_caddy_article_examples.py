@@ -230,13 +230,16 @@ def test_article_covers_requested_caddy_and_ansible_references():
         "https://caddyserver.com/docs/quick-starts/railway",
         "https://caddyserver.com/docs/architecture",
         "https://github.com/caddyserver/caddy",
-        "https://github.com/philnewm/ansible-caddy",
-        "https://github.com/eirikns/ansible-role-caddy",
-        "https://github.com/paultibbetts/ansible-role-caddy",
-        "https://github.com/wittdennis/ansible-role-install-caddy",
     )
     for url in required:
         assert url in text, url
+    for attribution in (
+        "philnewm",
+        "eirikns",
+        "paultibbetts",
+        "wittdennis",
+    ):
+        assert attribution not in text, attribution
 
 
 def test_article_links_reemote_apis_and_omits_peripheral_caddy_references():

@@ -1,0 +1,54 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Read logrotate's version, parsed rules and last-rotation state from real hosts."""
+
+import asyncio
+import json
+import shlex
+import sys
+from pathlib import Path
+
+from reemote import (
+    Host,
+    LogrotateConfig,
+    LogrotateStatus,
+    LogrotateVersion,
+    gather_fact,
+)
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from logrotate_article_common import INVENTORY
+
+__all__ = ["INVENTORY", "STATUS_SHELL", "main"]
+
+# Ubuntu ships /var/lib/logrotate/status root-owned and mode 0640, so the
+# unprivileged fact read comes back empty for a sudo login. The script runs
+# the fact's own guarded command elevated and reuses the fact's parser.
+STATUS_SHELL = f"sh -c {shlex.quote(LogrotateStatus.COMMAND)}"
+
+
+async def main() -> None:
+    hosts = [Host.from_inventory(entry) for entry in INVENTORY]
+    try:
+        versions = await gather_fact(hosts, LogrotateVersion)
+        configs = await gather_fact(hosts, LogrotateConfig)
+        statuses = {}
+        for host in hosts:
+            stdout = await host.run_shell_sudo(STATUS_SHELL)
+            statuses[host.name] = LogrotateStatus.parse(stdout.splitlines())
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    for host in hosts:
+        print(f"== {host.name}: logrotate version ==")
+        print(versions[host.name])
+        print(f"== {host.name}: parsed rules ==")
+        print(json.dumps(configs[host.name], indent=2))
+        print(f"== {host.name}: last-rotation status ==")
+        print(json.dumps(statuses[host.name], indent=2))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

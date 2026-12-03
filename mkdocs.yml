@@ -134,9 +134,12 @@ nav:
       - Caddy: articles/caddy.md
       - Crontab: articles/crontab.md
       - CrowdSec and WireGuard: articles/crowdsec.md
-      - Docker Compose: article/docker_compose_v2.md
+      - Docker Compose: articles/docker_compose_v2.md
       - Fail2ban: articles/fail2ban.md
-      - Fluent Bit: article/fluent_bit.md
+      - Fluent Bit: articles/fluent_bit.md
+      - Incus: articles/incus.md
+      - Logrotate: articles/logrotate.md
+      - PAM U2F: articles/pam_u2f.md
       - Configuration Management 1: articles/linux.md
       - Configuration Management 2: articles/website.md
       - Migrating Ansible Roles: articles/migrate.md

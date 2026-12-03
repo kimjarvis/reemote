@@ -273,11 +273,6 @@ def test_article_relative_links_and_references():
         if not target.startswith(("https://", "http://", "#")):
             assert (ARTICLE.parent / target.split("#")[0]).resolve().is_file(), target
     for domain in (
-        "b.aklein.me",
-        "oneuptime.com",
-        "dev.to/giasuddin90",
-        "tangramvision.com",
-        "colan.pro",
         "lumadock.com",
         "docs.crowdsec.net",
         "academy.crowdsec.net",
@@ -287,6 +282,14 @@ def test_article_relative_links_and_references():
         "kums.medium.com",
     ):
         assert domain in text
+    for attribution in (
+        "b.aklein.me",
+        "oneuptime",
+        "dev.to",
+        "tangramvision",
+        "colan.pro",
+    ):
+        assert attribution not in text, attribution
 
 
 def test_inventory_validates_and_loading_is_explicit(examples, inventory, tmp_path):

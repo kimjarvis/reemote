@@ -152,7 +152,7 @@ Replace the address, user, and key path with your own. The login user needs pass
 
 ## Runnable examples for the inventory Ubuntu host
 
-The examples live in the Reemote Git repository: <https://github.com/kimjarvis/reemote>. Clone it after configuring your SSH inventory:
+The examples live in the Reemote Git repository: <https://github.com/kimjarvis/reemote/tree/main>. Clone it after configuring your SSH inventory:
 
 ```bash
 git clone https://github.com/kimjarvis/reemote.git
@@ -347,14 +347,14 @@ The same validation already happens automatically before `caddy.config` replaces
 
 ## How this maps from Ansible roles
 
-The referenced Ansible roles all cover the same lifecycle, but they make different packaging and templating choices:
+Ansible roles for Caddy all cover the same lifecycle, but they make different packaging and templating choices:
 
-| Role | Main approach | Reemote equivalent |
+| Role pattern | Main approach | Reemote equivalent |
 | --- | --- | --- |
-| [`philnewm/ansible-caddy`](https://github.com/philnewm/ansible-caddy) | Present/absent tasks, service setup, and a container template | `caddy.packages`, `caddy.service`, and ordinary container or file operations |
-| [`eirikns/ansible-role-caddy`](https://github.com/eirikns/ansible-role-caddy) | Debian/Ubuntu package with structured virtual-host variables or raw Caddyfile content | Render the Caddyfile in Python, then call `caddy.config` |
-| [`paultibbetts/ansible-role-caddy`](https://github.com/paultibbetts/ansible-role-caddy) | Official APT repository by default, optional custom binary, template and environment-file support | `apt.key`/`apt.repo` plus `caddy.packages`; `files.install` for managed files |
-| [`wittdennis/ansible-role-install-caddy`](https://github.com/wittdennis/ansible-role-install-caddy) | Pinned GitHub binary with a generated systemd unit | Manage a pinned binary and unit with `files` operations, then reconcile it with `systemd.service` |
+| Container-oriented role | Present/absent tasks, service setup, and a container template | `caddy.packages`, `caddy.service`, and ordinary container or file operations |
+| Package role with host variables | Debian/Ubuntu package with structured virtual-host variables or raw Caddyfile content | Render the Caddyfile in Python, then call `caddy.config` |
+| Repository-backed role | Official APT repository by default, optional custom binary, template and environment-file support | `apt.key`/`apt.repo` plus `caddy.packages`; `files.install` for managed files |
+| Binary-download role | Pinned GitHub binary with a generated systemd unit | Manage a pinned binary and unit with `files` operations, then reconcile it with `systemd.service` |
 
 The difference is not that Reemote hides the same work behind a role. It exposes the steps as Python [`OperationRequest`](../core.md) objects. Package source, rendered Caddyfile content, and service state remain visible, testable values. There is no Jinja layer required for these examples, and the Caddyfile can be rendered with normal Python before either execution phase begins.
 

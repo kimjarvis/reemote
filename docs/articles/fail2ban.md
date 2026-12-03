@@ -102,7 +102,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](alpine.md); this article continues over SSH.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. 
 
 ## Inventory for real Ubuntu hosts
 
@@ -127,7 +127,7 @@ The remaining examples target booted Ubuntu servers with systemd, SSH key access
 
 That private address is a lab machine, not a public test service. Replace it, the login and the key path with your own real server's values. Add more Ubuntu entries with distinct host names to manage several machines. Verify each SSH host fingerprint and populate `~/.ssh/known_hosts`; do not disable host-key checking to make the first connection pass. The [SSH connector](../connectors/ssh.md) and [host inventory](../hosts.md) documentation explain connection and privilege settings.
 
-Keep a working console or another out-of-band recovery route. Know the **source address seen by the server**, including any NAT, VPN and IPv6 path, before supplying the management allowlist. Do not whitelist all private networks merely because the source playbook does so. Ubuntu's package scripts may start Fail2ban during installation, before your custom allowlist exists. Use a tested key login and keep console access throughout that first installation.
+Keep a working console or another out-of-band recovery route. Know the **source address seen by the server**, including any NAT, VPN and IPv6 path, before supplying the management allowlist. Do not whitelist all private networks merely because a stock jail template does so. Ubuntu's package scripts may start Fail2ban during installation, before your custom allowlist exists. Use a tested key login and keep console access throughout that first installation.
 
 ## Runnable examples and their order
 
@@ -164,7 +164,7 @@ The second apply should leave both files unchanged. Unlike the canonical image i
 
 ## From Ansible tasks to a Python deploy
 
-This workflow adapts [OneUptime's Ansible Fail2ban guide](https://oneuptime.com/blog/post/2026-02-21-ansible-configure-fail2ban/view) and [Vitalij Neverkevic's custom-module walkthrough](https://www.vitalijneverkevic.com/how-to-automate-fail2ban-with-ansible-part-1/). OneUptime combines package installation, default variables, per-service jails, custom filters, handlers and reporting. Neverkevic isolates the configuration interface in a Python-backed Ansible module. Here that interface is an ordinary Python renderer and deploy: no new Ansible module or Jinja template is needed.
+This workflow combines package installation, default variables, per-service jails, custom filters, handlers and reporting. A typical Ansible implementation isolates the configuration interface in a Python-backed module. Here that interface is an ordinary Python renderer and deploy: no new Ansible module or Jinja template is needed.
 
 | Ansible construct | Reemote implementation |
 | --- | --- |
@@ -187,7 +187,7 @@ The daemon, `fail2ban-server`, watches events; `fail2ban-client` configures and 
 - A **jail** binds a filter, event source, action and thresholds. `maxretry` matching failures within `findtime` trigger a ban lasting `bantime`.
 - An **action** under `/etc/fail2ban/action.d/` applies and removes the ban, commonly using nftables, iptables, UFW or firewalld. Other actions can send notifications or abuse reports.
 
-[Cycle's guide](https://cycle.io/learn/configuring-fail2ban) explains the journal-versus-file distinction and configuration precedence. Fail2ban reads `jail.conf`, `jail.d/*.conf`, `jail.local`, then `jail.d/*.local`, with later settings overriding earlier ones. We own only `jail.d/90-reemote.local` and two uniquely named custom filters; package-owned defaults and unrelated local files remain untouched. Review any later-sorting `.local` overrides before assuming our values win.
+[A configuration walkthrough](https://cycle.io/learn/configuring-fail2ban) explains the journal-versus-file distinction and configuration precedence. Fail2ban reads `jail.conf`, `jail.d/*.conf`, `jail.local`, then `jail.d/*.local`, with later settings overriding earlier ones. We own only `jail.d/90-reemote.local` and two uniquely named custom filters; package-owned defaults and unrelated local files remain untouched. Review any later-sorting `.local` overrides before assuming our values win.
 
 Example 2 installs the needed tools without upgrading the whole server:
 
@@ -217,7 +217,7 @@ Installing nftables does not replace the machine's base firewall, enable `nftabl
 
 ## Configure SSH and the management allowlist
 
-Example 3 replaces Neverkevic's in-place configuration editor with a deterministic `RawConfigParser` renderer. Raw mode preserves Fail2ban's own `%(action_)s` interpolation. The CLI requires at least one `--admin-network`, validates addresses/CIDRs, and accepts `--ssh-port` for a nonstandard SSH listener. It does not change sshd's listening port.
+Example 3 replaces the usual in-place configuration editor with a deterministic `RawConfigParser` renderer. Raw mode preserves Fail2ban's own `%(action_)s` interpolation. The CLI requires at least one `--admin-network`, validates addresses/CIDRs, and accepts `--ssh-port` for a nonstandard SSH listener. It does not change sshd's listening port.
 
 Its baseline includes these settings (the displayed administration address is documentation-only):
 
@@ -275,7 +275,7 @@ Repeat `--admin-network` for additional trusted IPv4 or IPv6 sources. Keep the s
 
 ## Validate first, then reload only changed hosts
 
-[Serverküche's walkthrough](https://serverkueche.de/en/tutorials/fail2ban-setup/) highlights an easy operational mistake: starting an already-running daemon does not load new jail settings. Example 3 therefore has three explicit boundaries after the file deploy:
+[An operations walkthrough](https://serverkueche.de/en/tutorials/fail2ban-setup/) highlights an easy operational mistake: starting an already-running daemon does not load new jail settings. Example 3 therefore has three explicit boundaries after the file deploy:
 
 1. Run the read-only `fail2ban-client -t` action on every selected host, and stop on any nonzero exit.
 2. Ensure the service is running and enabled with a separate stateful deploy.
@@ -300,7 +300,7 @@ Validation happens **after installing the files but before activating them**. Fa
 
 ## Add web and application protection deliberately
 
-OneUptime's web-server selection becomes the explicit `--nginx` option. It enables the packaged `nginx-http-auth` and `nginx-limit-req` filters plus our `reemote-nginx-probe` access-log filter. The script requires both nginx logs to be readable before writing configuration. It does not install nginx, enable basic authentication or configure nginx rate limits: these are prerequisites of the web service being protected, not effects of enabling a jail.
+An optional web-server jail becomes the explicit `--nginx` option. It enables the packaged `nginx-http-auth` and `nginx-limit-req` filters plus our `reemote-nginx-probe` access-log filter. The script requires both nginx logs to be readable before writing configuration. It does not install nginx, enable basic authentication or configure nginx rate limits: these are prerequisites of the web service being protected, not effects of enabling a jail.
 
 Every web jail uses `backend = polling`, overriding journal defaults. Basic-auth failures and rate-limit rejections come from `/var/log/nginx/error.log`; the narrow probe filter reads `/var/log/nginx/access.log`. It matches rejected requests for selected sensitive paths, not every 403 or 404. A legitimate missing page must not ban its visitor. The custom filter expects nginx's standard combined-log shape; a JSON log needs a different filter.
 
@@ -342,7 +342,7 @@ Those fixtures establish a small contract, not universal log-format compatibilit
 
 ## Inspect jails and exercise ban convergence
 
-Example 5 replaces the source article's shell parsing with typed facts:
+Example 5 replaces shell-output parsing with typed facts:
 
 ```python
 # fail2ban_inspect.py: inspect_hosts
@@ -401,11 +401,11 @@ Run this only after the SSH jail is active, and finish with unban. Both operatio
 
 Pass `--incremental` to example 3 to enable `bantime.increment` with a one-week maximum. Repeated bans can then grow according to Fail2ban's ban history. Keep the SQLite database persistent and review its retention policy; this example leaves `dbfile` and `dbpurgeage` at the distribution's values rather than claiming to establish indefinite ban history. Recidive is another approach, but requires Fail2ban's own log and can impose all-port bans. It is not enabled here.
 
-The source articles also discuss mail alerts. This policy deliberately uses `action_`, the ban-only action. `action_mwl` additionally sends mail with whois/log information and requires a working MTA, correct sender/recipient settings and consideration of sensitive log contents. The [DEV guide](https://dev.to/tanvirrahman/secure-your-linux-server-with-fail2ban-step-by-step-guide-3193) covers SSH/Postfix and email configuration; do not turn its optional mail action on without provisioning and testing those dependencies. Setting an email address alone does not send alerts or preserve bans.
+Published guides also discuss mail alerts. This policy deliberately uses `action_`, the ban-only action. `action_mwl` additionally sends mail with whois/log information and requires a working MTA, correct sender/recipient settings and consideration of sensitive log contents. [A step-by-step server guide](https://dev.to/tanvirrahman/secure-your-linux-server-with-fail2ban-step-by-step-guide-3193) covers SSH/Postfix and email configuration; do not turn its optional mail action on without provisioning and testing those dependencies. Setting an email address alone does not send alerts or preserve bans.
 
 Fail2ban is reactive: enough failures must reach the logs before a ban happens. Distributed password guessing can stay below each address's threshold. Keep SSH keys, authentication rate limits, updates and a restrictive base firewall. Local ban state is not a shared reputation service; unlike CrowdSec's collaborative intelligence, another server normally has no knowledge of this host's bans.
 
-When a jail is quiet, verify that its service is emitting the expected records and that its backend and filter match them. When a ban appears ineffective, check the selected action and the actual firewall layer. For nftables actions, inspect nftables rather than assuming an iptables listing is authoritative. A configuration syntax check cannot prove kernel support or packet filtering. The [Akamai Fail2ban tutorial](https://www.akamai.com/cloud/guides/using-fail2ban-to-secure-your-server-a-tutorial) is additional background on installation and operation; exact package defaults vary by distribution and release.
+When a jail is quiet, verify that its service is emitting the expected records and that its backend and filter match them. When a ban appears ineffective, check the selected action and the actual firewall layer. For nftables actions, inspect nftables rather than assuming an iptables listing is authoritative. A configuration syntax check cannot prove kernel support or packet filtering. [A cloud-provider Fail2ban tutorial](https://www.akamai.com/cloud/guides/using-fail2ban-to-secure-your-server-a-tutorial) is additional background on installation and operation; exact package defaults vary by distribution and release.
 
 ## Verify the implementation
 

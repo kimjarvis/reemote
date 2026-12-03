@@ -1,0 +1,55 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Read pam-u2f facts from real hosts without changing anything."""
+
+import asyncio
+import json
+import sys
+from pathlib import Path
+
+from reemote import (
+    Host,
+    PamServiceU2fRule,
+    PamU2fConfig,
+    PamU2fInstalled,
+    PamU2fMappings,
+    gather_fact,
+)
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from pam_u2f_article_common import INVENTORY
+from sync_mappings import AUTHFILE
+
+__all__ = ["AUTHFILE", "INVENTORY", "SERVICES", "main"]
+
+SERVICES = ("sshd", "sudo")
+
+
+async def main() -> None:
+    hosts = [Host.from_inventory(entry) for entry in INVENTORY]
+    try:
+        installed = await gather_fact(hosts, PamU2fInstalled)
+        configs = await gather_fact(hosts, PamU2fConfig, sudo=True)
+        mappings = await gather_fact(hosts, PamU2fMappings, AUTHFILE, sudo=True)
+        rules = {
+            service: await gather_fact(
+                hosts, PamServiceU2fRule, service, sudo=True
+            )
+            for service in SERVICES
+        }
+        for host in hosts:
+            print(f"== {host.name} ==")
+            print("installed:", installed[host.name])
+            print("config:", json.dumps(configs[host.name], indent=2))
+            print("mappings:", json.dumps(mappings[host.name], indent=2))
+            for service in SERVICES:
+                print(f"rule {service}:", rules[service][host.name])
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

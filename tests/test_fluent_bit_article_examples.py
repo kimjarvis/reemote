@@ -27,7 +27,7 @@ from reemote.modules.systemd.systemd import SystemctlCommand
 from tests.simulated_host import SimulatedHost
 
 ROOT = Path(__file__).resolve().parents[1]
-ARTICLE = ROOT / "docs/article/fluent_bit.md"
+ARTICLE = ROOT / "docs/articles/fluent_bit.md"
 EXAMPLES = ROOT / "examples/articles/fluent_bit"
 NAMES = (
     "fluent_bit_article_common",
@@ -173,7 +173,7 @@ def test_canonical_copy_structure_and_navigation():
     assert text.split("\n## ")[1].startswith("Try the canonical example first")
     assert text.index("## Inventory") < text.index("## Runnable example index")
     assert text.rsplit("\n## ", 1)[-1].startswith("Implementation summary")
-    assert "Fluent Bit: article/fluent_bit.md" in (ROOT / "mkdocs.yml").read_text()
+    assert "Fluent Bit: articles/fluent_bit.md" in (ROOT / "mkdocs.yml").read_text()
 
 
 async def test_canonical_python_executes_and_matches_transcript(monkeypatch, capsys):

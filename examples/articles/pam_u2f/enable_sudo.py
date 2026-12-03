@@ -1,0 +1,40 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Require a registered key for sudo with ``pam_u2f.enable_pam_u2f_service``."""
+
+import asyncio
+import sys
+from collections.abc import Generator
+from pathlib import Path
+
+from reemote import Host, OperationRequest, op, pam_u2f
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from pam_u2f_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from sync_mappings import AUTHFILE
+
+__all__ = ["INVENTORY", "SUDO_RULE", "deploy", "main"]
+
+SUDO_RULE = f"auth required pam_u2f.so authfile={AUTHFILE} cue"
+
+
+def deploy(host: Host) -> Generator[OperationRequest]:
+    yield op(
+        pam_u2f.enable_pam_u2f_service,
+        name="Require U2F for sudo",
+        service="sudo",
+        rule=SUDO_RULE,
+        sudo=True,
+        when=is_ubuntu,
+    )
+
+
+async def main() -> None:
+    await execute(deploy, apply_changes=parse_apply_flag(__doc__))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

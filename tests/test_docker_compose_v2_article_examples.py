@@ -37,7 +37,7 @@ from tests.simulated_host import SimulatedHost
 
 ROOT = Path(__file__).resolve().parents[1]
 DIRECTORY = ROOT / "examples/articles/docker_compose_v2"
-ARTICLE = ROOT / "docs/article/docker_compose_v2.md"
+ARTICLE = ROOT / "docs/articles/docker_compose_v2.md"
 NAMES = (
     "compose_article_common",
     "compose_stage",
@@ -873,7 +873,7 @@ def test_article_links_navigation_and_configuration_fences():
     config = yaml.safe_load((ROOT / "mkdocs.yml").read_text())
     articles = [entry["Articles"] for entry in config["nav"] if "Articles" in entry]
     assert len(articles) == 1
-    assert articles[0].count({"Docker Compose": "article/docker_compose_v2.md"}) == 1
+    assert articles[0].count({"Docker Compose": "articles/docker_compose_v2.md"}) == 1
     assert text.index("## Inventory for persistent Ubuntu hosts") < text.index(
         "## Indexed runnable examples"
     )

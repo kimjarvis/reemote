@@ -136,7 +136,7 @@ Every entry supplies `host`, `family`, and `connection`; current Reemote require
 
 ## Runnable examples for the inventory Ubuntu host
 
-The examples live in the Reemote Git repository: <https://github.com/kimjarvis/reemote>. Clone it after configuring your SSH inventory:
+The examples live in the Reemote Git repository: <https://github.com/kimjarvis/reemote/tree/main>. Clone it after configuring your SSH inventory:
 
 ```bash
 git clone https://github.com/kimjarvis/reemote.git
@@ -456,7 +456,7 @@ The documentation covers the complete module vocabulary and the two-phase execut
 ## References
 
 1. [Reemote documentation](https://reemote.org/)
-2. [Reemote source repository](https://github.com/kimjarvis/reemote)
+2. [Reemote source repository](https://github.com/kimjarvis/reemote/tree/main)
 3. [Python](https://www.python.org/)
 4. [uv](https://docs.astral.sh/uv/)
 5. [Caddy](https://caddyserver.com/)

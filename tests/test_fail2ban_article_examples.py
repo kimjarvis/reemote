@@ -173,14 +173,14 @@ def test_index_inventory_references_and_navigation(examples):
         if not target.startswith(("http:", "https:", "#")):
             assert (ARTICLE.parent / target.split("#")[0]).is_file(), target
     for domain in (
-        "oneuptime.com",
-        "vitalijneverkevic.com",
         "cycle.io",
         "serverkueche.de",
         "akamai.com",
         "dev.to",
     ):
         assert domain in text
+    for attribution in ("oneuptime", "neverkevic"):
+        assert attribution.lower() not in text.lower(), attribution
     assert "- Fail2ban: articles/fail2ban.md" in (ROOT / "mkdocs.yml").read_text()
     ubuntu = [
         entry

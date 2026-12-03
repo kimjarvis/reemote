@@ -156,7 +156,7 @@ This tunnel routes only individual peer addresses. It is not a default route, ex
 
 ## Runnable example index
 
-Clone [the repository](https://github.com/kimjarvis/reemote), use a revision containing the corrected WireGuard library, and install it on your controller with `uv pip install -e .`. The scripts are under [`examples/articles/crowdsec/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/crowdsec/). Other articles may also have files in that directory; this index identifies this article's examples.
+Clone [the repository](https://github.com/kimjarvis/reemote), use a revision containing the corrected WireGuard library, and install it on your controller with `uv pip install -e .`. The scripts are under [`examples/articles/crowdsec/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/crowdsec/). This index identifies this article's examples.
 
 | Script | What it teaches |
 | --- | --- |
@@ -301,26 +301,6 @@ With unchanged input and a fresh APT cache, operations converge to zero changes.
 Hub updates/upgrades, expired test decisions, explicit restarts, credential rotation, and adding/removing peers have different change semantics and are not part of that no-change claim. Removing a spoke from inventory removes its peer from the hub's desired WireGuard configuration on the next tunnel apply, but does not decommission its remote service, machine registration, or bouncer key. Revoke those deliberately on the hub and stop the retired host.
 
 The [offline pytest suite](https://github.com/kimjarvis/reemote/blob/main/tests/test_crowdsec_article_examples.py) executes the canonical code block and every real-host script with simulated hosts, then replays the documented multi-script workflow against persistent state. It also exercises shell rendering and registration/preflight failures with local stub tools. These are not live Ubuntu/WireGuard interoperability tests; they do not establish that a particular cloud firewall, kernel, journal source, package maintainer script, or bouncer is correctly deployed.
-
-## How the Ansible examples map to Python
-
-| Source | Retained behavior | Deliberate adaptation |
-| --- | --- | --- |
-| [AKlein: hub-and-spoke CrowdSec](https://b.aklein.me/2026/06/16/crowdsec-hub-and-spoke-fleet-security.html) | Central LAPI, detecting agents, shared decisions, private WireGuard transport, distinct bouncers | Native Ubuntu packages instead of Docker; port 8080 bound to the tunnel; SSH-only acquisition; bouncer secret delivery explicitly external |
-| [OneUptime: configure WireGuard](https://oneuptime.com/blog/post/2026-02-21-ansible-configure-wireguard-vpn/view) | Package installation, persistent key generation, peer configuration, change-driven services | A narrow management tunnel, not its optional NAT/full-tunnel gateway |
-| [DEV: WireGuard on EC2](https://dev.to/giasuddin90/automating-wireguard-vpn-setup-with-ansible-ec2-linux-a-step-by-step-guide-5058) | Real SSH inventory and public endpoint/security-group prerequisites | No downloaded client private keys, permissive private-key configs, or unconditional key replacement; cloud rules remain operator-owned |
-| [Tangram Vision: exploring Ansible with WireGuard](https://www.tangramvision.com/blog/exploring-ansible-via-setting-up-a-wireguard-vpn) | Gather public keys before building peer configuration; preserve identity on reruns | Python fact gathering and frozen peer records; valid inline keys inserted on-target by the library |
-| [Colan: protecting cloud networks](https://colan.pro/blog/protecting-cloud-networks-wireguard-ansible/) | Private access to cloud services and explicit topology | No automatic removal of SSH access and no implicit LAN/default-route forwarding |
-
-Ansible inventory becomes validated Python/JSON data; tasks become `op()` requests; registered public keys become an awaited fact snapshot; handlers become checkpoints followed by change-driven service operations. Native enrollment uses explicit action barriers rather than an unconditional shell task hidden in prepare. Profiles, the database, and fleet notification policy belong on the hub. Cloudflare bouncers, Telegram notifications, application-specific parsers, container log mounts, and full-tunnel VPN routing are useful extensions, not implemented features of this SSH-focused example.
-
-## Further reading
-
-For CrowdSec's engine/LAPI/remediation split, see the [official introduction](https://docs.crowdsec.net/u/getting_started/intro/), [technical documentation](https://docs.crowdsec.net/docs/intro/), [LAPI configuration](https://docs.crowdsec.net/docs/local_api/configuration/), [configuration overrides](https://docs.crowdsec.net/docs/configuration/crowdsec_configuration/), and [firewall bouncer documentation](https://docs.crowdsec.net/u/bouncers/firewall/). [Lumadock's introduction](https://lumadock.com/tutorials/what-is-crowdsec) and [CrowdSec Fundamentals](https://academy.crowdsec.net/courses/crowdsec-fundamentals) provide broader background.
-
-For tunnel concepts, start with [WireGuard](https://www.wireguard.com/), [Jason Eckert's introduction](https://jasoneckert.github.io/myblog/an-introduction-to-wireguard-vpn/), [Netmaker's overview](https://www.netmaker.io/resources/wireguard-vpn), and [the server/client walkthrough](https://kums.medium.com/wireguard-vpn-server-and-client-configuration-8a7aa6b47902). Their wider routing examples require additional firewall and forwarding decisions beyond this management tunnel.
-
-Do not enable routine WireGuard kernel debug logging just to feed CrowdSec. The authors of the [CrowdSec WireGuard collection](https://app.crowdsec.net/hub/author/crowdsecurity/collections/wireguard) discourage that use. WireGuard itself is deliberately quiet to unauthenticated peers; CrowdSec usually protects SSH, proxies, and applications alongside it, not the WireGuard UDP port. A server exposing only WireGuard may gain little from adding log-based detection.
 
 ## Implementation summary
 
