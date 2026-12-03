@@ -60,15 +60,18 @@ def _project_key(
     return project_directory, _file_tuple(files), project_name
 
 
-def _project_name(
+def _effective_project_name(
     project_directory: str, project_name: str | None
 ) -> str:
-    """The Compose project name a ``down`` selects, as Compose derives it.
+    """The name Compose lists this project under in ``compose ls``.
 
     Mirrors the ``SimulatedHost`` lifecycle mutator's rule: the explicit
     ``project_name`` when given, otherwise the last path segment of the project
-    directory (Compose's default project naming). Only used to match a
-    ``compose ls`` row, which carries the name rather than the project selector.
+    directory (Compose's default naming). Compose also sanitizes a directory-
+    derived name (lower-casing, dropping separators), which this helper does
+    not, so the match is a best-effort fallback reached only when the service
+    fact is empty; a project with any container is caught first by the
+    authoritative ``compose ps --all`` read.
     """
     return project_name or project_directory.rstrip("/").rsplit("/", 1)[-1]
 
@@ -81,18 +84,18 @@ def _project_present(
 ) -> bool:
     """Whether a Compose project has anything a ``down`` would remove.
 
-    Service rows from ``compose ps --all`` are authoritative: they are gathered
-    with the exact project selector the ``down`` command uses, so they need no
-    name derivation. A ``compose ls --all`` row matching the resolved project
-    name is the fallback so a project that exists but reports no service rows
-    (e.g. one just created, or one with only stopped/hidden containers) is still
-    torn down rather than wrongly skipped. Favouring a spurious ``changed`` over
-    a spurious no-op is deliberate -- running ``down`` when nothing needs it is
-    harmless, silently leaving a live stack up is not.
+    Service rows from ``compose ps --all`` are authoritative: gathered with the
+    exact project selector the ``down`` command uses, so they need no name
+    derivation. A ``compose ls --all`` row matching the effective project name is
+    the fallback for a project that is registered but reports no service rows (a
+    just-created or fully-stopped stack), so it is still torn down rather than
+    wrongly skipped. Favouring a spurious ``changed`` over a spurious no-op is
+    deliberate -- ``down`` on an empty project is harmless, silently leaving a
+    live stack running is not.
     """
     if any(services):
         return True
-    name = _project_name(project_directory, project_name)
+    name = _effective_project_name(project_directory, project_name)
     return any(row.get("Name") == name for row in projects)
 
 
@@ -636,9 +639,9 @@ async def compose(
     _compose_command(compose_command)
 
     if not present:
-        # Read both project facts as the request's resolved identity so the
-        # check inspects the same Docker daemon the ``down`` command will act
-        # on (the ``up_check`` poll reads the same way).
+        # Read the authoritative service fact first, as the request's resolved
+        # identity so the check inspects the same Docker daemon the ``down``
+        # command will act on (the ``up_check`` poll reads the same way).
         services = await ctx.facts.get(
             ComposeProjectServices,
             project_directory,
@@ -649,12 +652,19 @@ async def compose(
             su=ctx.su,
             doas=ctx.doas,
         )
-        projects = await ctx.facts.get(
-            ComposeProjects,
-            compose_command,
-            sudo=ctx.sudo,
-            su=ctx.su,
-            doas=ctx.doas,
+        # Only when no service row proves presence do we consult the project
+        # list (which includes stopped projects), saving an extra remote read
+        # on the common "tear down a running stack" path.
+        projects = (
+            []
+            if any(services)
+            else await ctx.facts.get(
+                ComposeProjects,
+                compose_command,
+                sudo=ctx.sudo,
+                su=ctx.su,
+                doas=ctx.doas,
+            )
         )
         if not _project_present(projects, services, project_directory, project_name):
             ctx.reason = f"Compose project already absent in {project_directory}"

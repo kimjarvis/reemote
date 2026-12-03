@@ -398,6 +398,31 @@ async def test_compose_down_matches_project_row_when_no_service_rows():
     assert not other_ctx.changed and other_commands == []
 
 
+async def test_compose_down_skips_project_list_when_services_present(monkeypatch):
+    # The authoritative service read alone proves presence, so the down gate must
+    # not issue the extra ``compose ls``. Regresses the lazy fetch: patch the
+    # project fact to raise, and a live stack still yields the down only because
+    # ComposeProjects is never consulted.
+    def _boom(*args, **kwargs):
+        raise AssertionError("ComposeProjects must not be read when services exist")
+
+    monkeypatch.setattr(ComposeProjects, "process", staticmethod(_boom))
+    host = SimulatedHost(
+        name="h",
+        docker_compose_services={("/srv/app", (), "app"): [{"Service": "web"}]},
+    )
+    ctx, commands = await materialize(
+        host,
+        op(
+            docker_compose.compose,
+            project_directory="/srv/app",
+            project_name="app",
+            present=False,
+        ),
+    )
+    assert ctx.changed and [cmd.action for cmd in commands] == ["down"]
+
+
 async def test_compose_down_dir_basename_used_without_project_name():
     # With no project_name the resolved name is the directory basename, so a
     # ``compose ls`` row named for the directory is torn down.
