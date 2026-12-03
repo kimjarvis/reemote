@@ -16,8 +16,9 @@ import sys
 import types
 from dataclasses import replace
 from functools import partial
+from io import BytesIO
 from pathlib import Path
-from unittest.mock import AsyncMock
+from unittest.mock import AsyncMock, MagicMock, Mock, call
 
 import pytest
 import yaml
@@ -26,7 +27,12 @@ from reemote import Host, InventoryError, OperationRequest, run, validate_invent
 from reemote.commands import WaitTimeoutError
 from reemote.core import FactCache, OpContext
 from reemote.drivers import command_shell
-from reemote.modules.docker_compose_v2 import ComposeCommand, ComposeServiceExecCommand
+from reemote.modules.docker_compose_v2 import (
+    ComposeCommand,
+    ComposeProjects,
+    ComposeProjectServices,
+    ComposeServiceExecCommand,
+)
 from tests.simulated_host import SimulatedHost
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -66,6 +72,16 @@ def examples():
             sys.modules.pop(name, None)
             if module is not None:
                 sys.modules[name] = module
+
+
+@pytest.fixture(scope="module")
+def application():
+    spec = importlib.util.spec_from_file_location(
+        "compose_article_app", DIRECTORY / "assets/app/app_runtime.py"
+    )
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
 
 
 @pytest.fixture
@@ -276,6 +292,17 @@ async def test_entrypoint_forwards_cli_choices(
         assert deployment is module.deploy
 
 
+async def test_preview_failure_prevents_apply(examples, monkeypatch):
+    common = examples["compose_article_common"]
+    runner = AsyncMock(side_effect=RuntimeError("preview failed"))
+    monkeypatch.setattr(common, "run", runner)
+    with pytest.raises(RuntimeError, match="preview failed"):
+        await common.execute(examples["hello"].deploy, apply_changes=True)
+    runner.assert_awaited_once_with(
+        common.INVENTORY, examples["hello"].deploy, dry=True
+    )
+
+
 async def test_hello_converges_on_persistent_ssh_host(examples, host):
     _, first, _ = await apply(host, examples["hello"].deploy)
     _, second, _ = await apply(host, examples["hello"].deploy)
@@ -315,6 +342,17 @@ async def test_bootstrap_waits_for_package_application_before_service(
         module.service,
     ]
     assert all(call.kwargs["apply_changes"] for call in execute.await_args_list)
+
+
+async def test_bootstrap_package_failure_prevents_service_planning(
+    examples, monkeypatch
+):
+    module = examples["bootstrap"]
+    execute = AsyncMock(side_effect=RuntimeError("package install failed"))
+    monkeypatch.setattr(module, "execute", execute)
+    with pytest.raises(RuntimeError, match="package install failed"):
+        await module.main(["--apply"])
+    execute.assert_awaited_once_with(module.packages, apply_changes=True)
 
 
 async def test_stage_installs_all_assets_and_protected_env_and_converges(
@@ -370,6 +408,8 @@ async def test_full_deploy_previews_without_mutation_and_reports_stateless_steps
     }
     await apply(host, deploy)
     _, repeat, _ = await apply(host, deploy)
+    assert len(repeat.log) == 12
+    assert [entry.changed for entry in repeat.log] == [False] * 9 + [True] * 3
     assert [entry.name for entry in repeat.log if entry.changed] == [
         "Build the application image",
         "Reconcile the application stack",
@@ -441,6 +481,58 @@ async def test_down_uses_updated_presence_gate_and_preserves_other_projects(
     assert await materialize(host, request) == []
 
 
+@pytest.mark.parametrize("row_count", [1, 3], ids=["single-object", "ndjson"])
+async def test_removal_falls_back_from_nonarray_service_json(
+    examples, monkeypatch, row_count
+):
+    common = examples["compose_article_common"]
+    host = Host(name="ubuntu", family="Ubuntu")
+    services = "\n".join(
+        json.dumps({"Service": name, "State": "running", "Health": "healthy"})
+        for name in ("web", "redis", "proxy")[:row_count]
+    )
+    projects = json.dumps([{"Name": common.PROJECT_NAME}, {"Name": "unrelated"}])
+    transport = AsyncMock(
+        side_effect=[
+            types.SimpleNamespace(stdout=output, stderr="", exit_status=0)
+            for output in (services, projects, "", '[{"Name":"unrelated"}]')
+        ]
+    )
+    monkeypatch.setattr(host, "run_shell_privileged_result", transport)
+    monkeypatch.setattr(
+        host, "run_shell", AsyncMock(side_effect=AssertionError("unprivileged read"))
+    )
+    (request,) = examples["remove"].deploy(host)
+    # Use real fact transport/parsing, not the simulator's already-parsed rows.
+    for present in (True, False):
+        ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"), sudo=True)
+        commands = [command async for command in request.func(ctx, **request.kwargs)]
+        assert ctx.changed is present
+        assert len(commands) == int(present)
+        if present:
+            command = commands[0]
+            assert command.action == "down" and not command.remove_volumes
+            assert command.project_directory == common.PROJECT_DIRECTORY
+            assert command.project_name == common.PROJECT_NAME
+            assert command.files == common.COMPOSE_FILES
+            assert "-v" not in command.shell().split()
+        else:
+            assert "already absent" in ctx.reason
+    assert (
+        transport.await_args_list
+        == [
+            call(
+                ComposeProjectServices.command(*key(common)),
+                sudo=True,
+                su=False,
+                doas=False,
+            ),
+            call(ComposeProjects.command(), sudo=True, su=False, doas=False),
+        ]
+        * 2
+    )
+
+
 async def test_rollout_is_serial_and_stops_before_next_host_on_failure(
     examples, monkeypatch
 ):
@@ -462,7 +554,9 @@ async def test_rollout_is_serial_and_stops_before_next_host_on_failure(
     assert calls == [("a", "v2", True)]
 
 
-@pytest.mark.parametrize("output", ['[{"ID":"abc"}]', '{"ID":"abc"}\n{"ID":"def"}'])
+@pytest.mark.parametrize(
+    "output", ["", '[{"ID":"abc"}]', '{"ID":"abc"}', '{"ID":"abc"}\n{"ID":"def"}']
+)
 async def test_inspection_preserves_cli_output_hashes_config_and_closes(
     examples, monkeypatch, capsys, host, output
 ):
@@ -488,7 +582,7 @@ async def test_inspection_preserves_cli_output_hashes_config_and_closes(
     assert "2.39.1" in text
     assert hashlib.sha256(secret_config.encode()).hexdigest() in text
     assert "do-not-print" not in text
-    assert close.await_count >= 1
+    assert close.await_count == 2
 
 
 async def test_inspection_rejects_validation_failure_and_cleans_up(
@@ -508,7 +602,62 @@ async def test_inspection_rejects_validation_failure_and_cleans_up(
     monkeypatch.setattr(host, "aclose", close)
     with pytest.raises(RuntimeError, match="validation or inspection failed"):
         await module.main([])
-    assert close.await_count >= 1
+    assert close.await_count == 2
+
+
+@pytest.mark.parametrize("missing", ["version", "configuration"])
+async def test_inspection_rejects_missing_facts_and_closes(
+    examples, monkeypatch, host, missing
+):
+    module = examples["inspect_stack"]
+    common = examples["compose_article_common"]
+    host.elevated_docker_compose_version = None if missing == "version" else "2.40.3"
+    # A None version seam falls through to the real parser; supply empty CLI output.
+    host.shell_results[command_shell("docker compose version", sudo=True)] = {
+        "exit_status": 0,
+        "stdout": "",
+        "stderr": "",
+    }
+    host.elevated_docker_compose_rendered_configs[key(common)] = (
+        None if missing == "configuration" else "services: {}\n"
+    )
+    host.shell_results[command_shell(module.INSPECT_COMMAND, sudo=True)] = {
+        "exit_status": 0,
+        "stdout": "",
+        "stderr": "",
+    }
+    monkeypatch.setattr(module, "INVENTORY", [{"host": host.name}])
+    monkeypatch.setattr(
+        module, "Host", types.SimpleNamespace(from_inventory=lambda _entry: host)
+    )
+    close = AsyncMock(wraps=host.aclose)
+    monkeypatch.setattr(host, "aclose", close)
+    with pytest.raises(RuntimeError, match="missing Compose version or configuration"):
+        await module.main([])
+    assert close.await_count == 2
+
+
+def test_inspection_validates_before_listing_under_one_privileged_shell(examples):
+    module = examples["inspect_stack"]
+    common = examples["compose_article_common"]
+    shell, option, body = shlex.split(module.INSPECT_COMMAND)
+    assert (shell, option) == ("sh", "-c")
+    validate, listing = body.split(" && ")
+    prefix = [
+        "docker",
+        "compose",
+        "--project-directory",
+        common.PROJECT_DIRECTORY,
+        "--project-name",
+        common.PROJECT_NAME,
+        "-f",
+        common.COMPOSE_FILES[0],
+        "-f",
+        common.COMPOSE_FILES[1],
+    ]
+    assert shlex.split(validate) == [*prefix, "config", "--quiet"]
+    assert shlex.split(listing) == [*prefix, "ps", "--all", "--format", "json"]
+    assert command_shell(module.INSPECT_COMMAND, sudo=True).startswith("sudo sh -c ")
 
 
 def test_assets_form_complete_private_persistent_application():
@@ -533,12 +682,8 @@ def test_assets_form_complete_private_persistent_application():
     assert "resolver 127.0.0.11 valid=5s ipv6=off;" in nginx
 
 
-def test_counter_health_and_failure_behavior():
-    spec = importlib.util.spec_from_file_location(
-        "compose_article_app", DIRECTORY / "assets/app/app_runtime.py"
-    )
-    module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+def test_counter_health_and_failure_behavior(application):
+    module = application
 
     class Cache:
         hits = 0
@@ -564,6 +709,75 @@ def test_counter_health_and_failure_behavior():
 
     status, body = module.response("/health", BrokenCache(), "v1", "production")
     assert status == 503 and "private" not in json.dumps(body)
+
+
+@pytest.mark.parametrize(
+    "path,failure,status",
+    [
+        ("/health", None, 200),
+        ("/", None, 200),
+        ("/missing", None, 404),
+        ("/health", "ping", 503),
+        ("/", "incr", 503),
+    ],
+)
+def test_application_http_handler_serializes_responses(
+    application, path, failure, status
+):
+    cache = Mock()
+    cache.incr.return_value = 7
+    if failure:
+        getattr(cache, failure).side_effect = RuntimeError("private backend details")
+    output = BytesIO()
+    connection = types.SimpleNamespace(
+        makefile=lambda *_args: BytesIO(f"GET {path} HTTP/1.0\r\n\r\n".encode()),
+        sendall=output.write,
+    )
+    handler = application.make_handler(cache, "v1", "production", (RuntimeError,))
+    handler(connection, ("127.0.0.1", 12345), None)
+    headers, body = output.getvalue().split(b"\r\n\r\n", 1)
+    assert headers.startswith(f"HTTP/1.0 {status} ".encode())
+    assert b"Content-Type: application/json\r\n" in headers
+    assert f"Content-Length: {len(body)}".encode() in headers
+    assert body.endswith(b"\n") and b"private" not in body
+    payload = json.loads(body)
+    if status == 200:
+        assert payload["release"] == "v1" and payload["environment"] == "production"
+        if path == "/":
+            assert payload["hits"] == 7
+            cache.incr.assert_called_once_with("hits")
+        else:
+            assert "hits" not in payload
+            cache.incr.assert_not_called()
+    elif status == 503:
+        assert payload == {"status": "unavailable", "release": "v1"}
+    else:
+        cache.ping.assert_not_called()
+        cache.incr.assert_not_called()
+
+
+def test_application_entrypoint_wires_redis_errors_and_server(application, monkeypatch):
+    class RedisError(Exception):
+        pass
+
+    cache = Mock()
+    cache.ping.side_effect = RedisError("private backend details")
+    redis = types.SimpleNamespace(Redis=Mock(return_value=cache), RedisError=RedisError)
+    monkeypatch.setitem(sys.modules, "redis", redis)
+    monkeypatch.setenv("APP_RELEASE", "v2")
+    monkeypatch.setenv("APP_ENV", "production")
+    factory = MagicMock()
+    monkeypatch.setattr(application, "ThreadingHTTPServer", factory)
+    handler = Mock(wraps=application.make_handler)
+    monkeypatch.setattr(application, "make_handler", handler)
+    application.main()
+    redis.Redis.assert_called_once_with(
+        host="redis", socket_timeout=2, socket_connect_timeout=2
+    )
+    handler.assert_called_once_with(cache, "v2", "production", (RedisError,))
+    assert factory.call_args.args[0] == ("0.0.0.0", 8000)
+    factory.return_value.__enter__.return_value.serve_forever.assert_called_once_with()
+    factory.return_value.__exit__.assert_called_once()
 
 
 async def test_documented_cli_sequence_replays_on_one_persistent_host(
@@ -634,11 +848,21 @@ async def test_documented_cli_sequence_replays_on_one_persistent_host(
                 "stderr": "",
             }
         await examples[name].main(shlex.split(arguments))
-    assert releases == ["v1", "v2", "v1", "v2"]
-    assert host.elevated_docker_compose_projects == []
-    assert common.PROJECT_DIRECTORY + "/.env" in host.remote_files
-    assert reports[-2].log[0].changed
-    assert not reports[-1].log[0].changed
+    assert releases == ["v1", "v1", "v2", "v1", "v2", "v1"]
+    assert host.elevated_docker_compose_projects[0]["Name"] == common.PROJECT_NAME
+    assert host.remote_files[common.PROJECT_DIRECTORY + "/.env"] == (
+        b"APP_RELEASE=v1\nAPP_ENV=production\n"
+    )
+    removals = [
+        report
+        for report in reports
+        if report.log[0].name == "Remove the article stack but retain its data"
+    ]
+    assert len(removals) == 2
+    assert removals[0].log[0].changed
+    assert not removals[1].log[0].changed
+    # Returning from the last v2 release changes only .env among staged files.
+    assert [entry.changed for entry in reports[-1].log] == [False] * 8 + [True] * 4
 
 
 def test_article_links_navigation_and_configuration_fences():
@@ -646,10 +870,16 @@ def test_article_links_navigation_and_configuration_fences():
     for target in re.findall(r"\]\(([^)]+)\)", text):
         if target.startswith("../"):
             assert (ARTICLE.parent / target.split("#", 1)[0]).is_file(), target
-    assert (
-        "- Docker Compose: article/docker_compose_v2.md"
-        in (ROOT / "mkdocs.yml").read_text()
+    config = yaml.safe_load((ROOT / "mkdocs.yml").read_text())
+    articles = [entry["Articles"] for entry in config["nav"] if "Articles" in entry]
+    assert len(articles) == 1
+    assert articles[0].count({"Docker Compose": "article/docker_compose_v2.md"}) == 1
+    assert text.index("## Inventory for persistent Ubuntu hosts") < text.index(
+        "## Indexed runnable examples"
     )
+    assert text.rsplit("\n## ", 1)[1].startswith("Implementation summary\n")
+    assert "## Verified Ubuntu SSH run" in text
+    assert "do not reproduce the separate live run" in text
     for language, name in (
         ("yaml", "compose.yaml"),
         ("yaml", "compose.production.yaml"),

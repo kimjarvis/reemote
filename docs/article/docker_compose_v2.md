@@ -395,7 +395,7 @@ The file contains no credentials—only a release label and environment name—b
 
 The inspection script runs an elevated `config --quiet` followed by `ps --all --format json`, preserving nonzero exit status. Before first deployment, no container rows is normal; invalid configuration is not. It prints raw container output and a SHA-256 of `ComposeRenderedConfig`, not the resolved YAML, which could contain sensitive interpolation values. `ComposeVersion` identifies the CLI in use.
 
-The current `ComposeProjectServices` fact expects a JSON array. A CLI producing a single object or newline-delimited objects can otherwise appear to have no parsed service rows. The inspection script preserves either form, and deployment readiness below checks HTTP independently. Check your installed CLI output before basing automation on service-row facts. `gather_action` closes its connections; the script also closes connections opened by subsequent `gather_fact` calls in a `finally` block.
+The current `ComposeProjectServices` fact expects a JSON array. The verified Ubuntu Compose 2.40.3 CLI emitted newline-delimited JSON (NDJSON) service objects, which this fact parses as an empty list; a single object has the same limitation. The inspection script preserves the raw output, and deployment readiness below checks HTTP independently. Removal still found the live project through the `ComposeProjects` fallback. This is not a general parser fix: check your installed CLI output before relying on service-row facts or `up_check`. `gather_action` closes its connections; the script also closes connections opened by subsequent `gather_fact` calls in a `finally` block.
 
 ## Build, reconcile and verify the release
 
@@ -451,7 +451,14 @@ The health URL is `http://127.0.0.1:18080/health` **on the remote host**, not on
 
 For workloads where container state is sufficient, `docker_compose_v2.up_check` can wait for selected service names to be running and optionally healthy. Every selected service needs a health check when `require_healthy=True`; a running container without one does not meet that condition. The HTTP check here verifies an application outcome rather than relying on container state alone.
 
-Run the same deployment again, with inspection before and after. Expect staging to converge, but the build, Compose reconciliation and readiness wait to report changed. Unchanged container IDs indicate reuse; changed IDs indicate recreation. The offline simulator verifies the reporting contract, not Docker's actual decisions or network behavior.
+Run the same deployment again, with inspection before and after:
+
+```bash
+uv run python examples/articles/docker_compose_v2/compose_deploy.py --release v1 --apply
+uv run python examples/articles/docker_compose_v2/inspect_stack.py
+```
+
+Expect staging to converge, but the build, Compose reconciliation and readiness wait to report changed. Unchanged container IDs indicate reuse; changed IDs indicate recreation. In the verified Ubuntu run, both same-release repeats recreated `web` after rebuilding while Redis and Nginx kept their IDs. The image IDs also changed; the cause of that build behavior was not established. Do not interpret an unchanged source tree as a guarantee of container reuse. The offline simulator verifies the reporting contract, not Docker's actual decisions or network behavior.
 
 ## Run a one-off application command
 
@@ -559,16 +566,49 @@ The first apply removes an existing project's containers and default network. Th
 
 Do not add volume removal or host-wide image pruning as incidental cleanup. Those actions have different data-loss and cross-project consequences and need a separate retention policy.
 
+To bring the application back with the retained data, use the same project identity:
+
+```bash
+uv run python examples/articles/docker_compose_v2/compose_deploy.py --release v1 --apply
+uv run python examples/articles/docker_compose_v2/inspect_stack.py
+```
+
+For a persistence check, record the counter and `docker volume inspect reemote-compose-article_redis_data` output on the target before removal and compare them after redeployment. `/health` does not increment the counter; requesting `/` does. Run lifecycle commands and dependent one-off jobs sequentially so they do not race over the shared `.env` and project state.
+
+## Verified Ubuntu SSH run
+
+All eight executable examples were run successfully against the inventory's `ubuntu` host (`192.168.0.251`) on Ubuntu 24.04.5 LTS. Docker was initially absent and port 18080 was free. The supplied bootstrap installed the distro packages, yielding Docker Engine 29.1.3 and Compose 2.40.3; Docker was active and enabled. These are observations from that host, not minimum-version requirements or a compatibility matrix.
+
+| Check | Observed result |
+| --- | --- |
+| Repeat bootstrap | Package refresh changed; installed packages and Docker service unchanged |
+| Staging | Nine operations changed on initial staging; all nine unchanged on identical repeats |
+| Repeat deployment | Nine staging operations unchanged; build, reconciliation and readiness reported changed |
+| Container identity | `web` recreated on both identical rebuild/deploy repeats; Redis and Nginx retained their IDs |
+| Readiness and releases | All three services healthy; `v1 → v2 → v1` succeeded through Nginx |
+| Negative readiness probe | Healthy HTTP with an incorrect release marker raised `WaitTimeoutError` |
+| One-off command | Both Redis checks succeeded and reported changed; no temporary containers remained |
+| Removal | First apply changed and removed containers/network; second apply unchanged with no command emitted |
+| Persistence | The same named Redis volume survived removal/redeployment; the stored counter remained `1` and the next `/` request returned `2` |
+
+Volume identity was checked by name, creation timestamp and mountpoint, as well as by reading the retained Redis value. After redeployment, all three containers were healthy and `/health` returned:
+
+```text
+{"status": "ok", "release": "v1", "environment": "production"}
+```
+
+The verification ended with `v1` running at the host-local `http://127.0.0.1:18080`, Docker enabled, and the original data volume retained. This records the end of that run, not a continuously monitored status. The single Ubuntu entry exercised `rolling.py`, but did not establish multi-host behavior or zero-downtime deployment; serial ordering and stop-on-failure are covered offline.
+
 ## Test the deployment contract
 
-[`tests/test_docker_compose_v2_article_examples.py`](https://github.com/kimjarvis/reemote/blob/main/tests/test_docker_compose_v2_article_examples.py) imports the actual scripts and runs them against persistent `SimulatedHost` state. It covers the canonical example, SSH inventory selection, preview-only defaults, every executable entrypoint, package/service sequencing, asset permissions, repeated staging, release changes, readiness failure, one-off argv, serial failure handling, inspection cleanup and presence-gated removal. It also checks the article excerpts against Python ASTs and the configuration fences against their asset files.
+[`tests/test_docker_compose_v2_article_examples.py`](https://github.com/kimjarvis/reemote/blob/main/tests/test_docker_compose_v2_article_examples.py) imports the actual scripts and runs them against persistent `SimulatedHost` state. It covers the canonical example, SSH inventory selection, preview-only defaults, every executable entrypoint, package/service sequencing, asset permissions, repeated staging, release changes, readiness failure, one-off argv, serial failure handling, inspection cleanup and presence-gated removal. Canned shell responses exercise the NDJSON removal fallback through the real fact parsers; in-memory HTTP requests test the application handler without Docker or Redis. The suite replays the documented CLI sequence through repeated deployment, removal and redeployment, checks article excerpts against Python ASTs and configuration fences against their asset files, and verifies the MkDocs article navigation entry.
 
 ```bash
 uv run pytest -q tests/test_docker_compose_v2_article_examples.py
 uv run pytest -q tests/modules/docker_compose_v2 tests/test_examples.py tests/test_fact_call_arity.py
 ```
 
-These are offline tests, not evidence of a live application deployment. The simulator does not build images, run Redis or emulate Docker DNS. Before using a new target, follow the staged real-host sequence above, inspect configuration and container IDs, exercise both releases, and confirm that data survives removal/redeployment. The earlier Podman transcript is copied from the canonical Alpine walkthrough; it is not a live test record for this Ubuntu stack.
+These pytest checks remain offline and do not reproduce the separate live run recorded above. The simulator does not build images, run Redis, persist a real Docker volume or emulate Docker DNS. Before using a new target, follow the staged real-host sequence above, inspect configuration and container IDs, exercise both releases, and confirm that data survives removal/redeployment. The earlier Podman transcript is copied from the canonical Alpine walkthrough; it is not a live test record for this Ubuntu stack.
 
 For failures, separate the layers: verify SSH and sudo first; check package availability and `docker compose` installation; use `inspect_stack.py` for config and container state; then examine service logs and the target-local health endpoint. A missing tool, bad image pull or unavailable Redis is not an idempotence result. Changes to the mounted Nginx configuration also require a deliberate reload or recreation of the proxy; file convergence alone does not reload an already-running process.
 
@@ -584,4 +624,4 @@ For failures, separate the layers: verify SSH and sudo first; check package avai
 
 ## Implementation summary
 
-The implementation separates host prerequisites, deterministic file staging, Compose lifecycle and application verification. Eight real-host programs share one validated Ubuntu SSH inventory and one project identity; all mutating entrypoints preview unless explicitly given `--apply`. The supplied Python/Redis/Nginx assets make the application reproducible enough to study without private images or placeholder credentials, and pytest exercises every example offline. Repeated file deployment converges, start/build/check operations honestly report execution, and the merged Compose fix makes repeated removal a no-op while retaining application data.
+The implementation separates host prerequisites, deterministic file staging, Compose lifecycle and application verification. Eight real-host programs share one validated Ubuntu SSH inventory and one project identity; all mutating entrypoints preview unless explicitly given `--apply`. The supplied Python/Redis/Nginx assets make the application reproducible enough to study without private images or placeholder credentials, and pytest exercises every example offline. Live Ubuntu execution confirmed readiness, release changes, repeat-run reporting and Redis volume persistence. Repeated file deployment converges, start/build/check operations report execution even when container reuse varies, and the merged Compose fix makes repeated removal a no-op while retaining application data. The NDJSON service-fact limitation remains explicit; raw inspection and host-local HTTP avoid relying on it for readiness.
