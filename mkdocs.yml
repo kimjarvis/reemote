@@ -133,6 +133,7 @@ nav:
       - Alpine: articles/alpine.md
       - Caddy: articles/caddy.md
       - Crontab: articles/crontab.md
+      - Fail2ban: articles/fail2ban.md
       - Migrating Ansible Roles: articles/migrate.md
       - Rust: articles/rust.md
       - Website: articles/website.md
