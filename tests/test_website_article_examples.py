@@ -915,7 +915,7 @@ def test_article_index_follows_inventory_and_nav_links_website():
     assert "--apply" in index
     assert "tests/test_website_article_examples.py" in text
     nav = (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
-    assert re.search(r"^\s+- Website: articles/website\.md$", nav, re.MULTILINE)
+    assert re.search(r"^\s+- Configuration Management 2: articles/website\.md$", nav, re.MULTILINE)
 
 
 def test_retired_tutorial_examples_are_gone():

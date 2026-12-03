@@ -136,10 +136,12 @@ nav:
       - CrowdSec and WireGuard: articles/crowdsec.md
       - Docker Compose: article/docker_compose_v2.md
       - Fail2ban: articles/fail2ban.md
-      - Linux: articles/linux.md
+      - Fluent Bit: article/fluent_bit.md
+      - Configuration Management 1: articles/linux.md
+      - Configuration Management 2: articles/website.md
       - Migrating Ansible Roles: articles/migrate.md
       - Rust: articles/rust.md
-      - Website: articles/website.md
+
 #  - Migrating: migrating.md
 #  - Articles:
 #      - Tutorials:

@@ -132,7 +132,7 @@ def test_canonical_section_is_copied_verbatim_from_alpine():
 
     assert caddy_section.startswith(canonical + "\n\n")
     assert caddy_section == f"{canonical}\n\n{bridge}"
-    assert caddy_article.startswith("# Caddy websites with Reemote\n")
+    assert caddy_article.startswith("# Caddy websites with Python\n")
     assert "Caddy is an open-source" in caddy_article.split("## ", 1)[0]
     assert "Reemote is a pure-Python" in caddy_article.split("## ", 1)[0]
 

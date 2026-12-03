@@ -130,7 +130,7 @@ def test_canonical_section_is_copied_verbatim_from_alpine():
     copied = section(text, heading).strip()
 
     assert copied == f"{canonical}\n\n{bridge}"
-    assert text.startswith("# Manage Crontab on servers with Reemote\n")
+    assert text.startswith("# Manage Crontab on servers in Python\n")
     assert "Crontab is the per-user table" in text.split("## ", 1)[0]
     assert "Reemote is a pure-Python" in text.split("## ", 1)[0]
 

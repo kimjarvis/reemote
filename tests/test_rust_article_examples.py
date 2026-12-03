@@ -170,7 +170,7 @@ def test_title_intro_and_verbatim_canonical_section():
     canonical = section(ALPINE_ARTICLE.read_text(encoding="utf-8"), heading).strip()
     rust_section = section(text, heading).strip()
 
-    assert text.startswith("# Manage Rust on servers with Reemote\n")
+    assert text.startswith("# Manage Rust on servers with Python\n")
     intro = text.split("## Try the canonical example first", 1)[0]
     assert "Cargo" in intro and "Rustup" in intro and "Reemote" in intro
     assert rust_section == f"{canonical}\n\n{BRIDGE}"
