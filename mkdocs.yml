@@ -129,6 +129,8 @@ plugins:
 nav:
   - Home: index.md
   - Guide: guide.md
+  - Articles:
+      - Alpine: articles/alpine.md
 #  - Migrating: migrating.md
 #  - Articles:
 #      - Tutorials:
