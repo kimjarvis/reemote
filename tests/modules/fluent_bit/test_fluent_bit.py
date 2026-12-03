@@ -3,8 +3,12 @@
 
 """Fluent Bit fact parsing, command rendering and operation idempotence."""
 
+import asyncio
 import io
 import json
+import os
+import subprocess
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -52,6 +56,25 @@ Processors:
 Outputs:
              stdout  Stdout output
 """
+
+# Fluent Bit decorates ``--help`` with bold and cursor-column escapes even when
+# stdout is a pipe, so the raw stream looks nothing like a rendered terminal.
+COLOURED_HELP = (
+    "Usage: /opt/fluent-bit/bin/fluent-bit [OPTION]\n"
+    "\n"
+    " \x1b[1mAvailable Options\x1b[0m\n"
+    "  \x1b[24G-c  --config=FILE\x1b[0m   specify a configuration file\n"
+    "\n"
+    " \x1b[1mInputs\x1b[0m\n"
+    "  \x1b[24Gcpu\x1b[0m    \x1b[24G\x1b[1mCPU Usage\x1b[0m\n"
+    "  \x1b[24Gmem\x1b[0m    \x1b[24G\x1b[1mMemory Usage\x1b[0m\n"
+    "  \x1b[24Gprocess_exporter_metricsProcess Exporter Metrics (Prometheus)\x1b[0m\n"
+    "\x1b[24G\x1b[0m\n"
+    " \x1b[1mOutputs\x1b[0m\n"
+    "  \x1b[24Gstdout\x1b[0m  \x1b[24G\x1b[1mStandard Output\x1b[0m\n"
+    " \x1b[1mHelp options\x1b[0m\n"
+    "  \x1b[24G-h  --help\x1b[0m   print this help\n"
+)
 CONFIG = """\
 [SERVICE]
     Flush 1
@@ -136,6 +159,15 @@ def test_plugins_parse_qualified_sorted_unique_names():
         "input:tail",
         "output:stdout",
         "processor:modify",
+    ]
+
+
+def test_plugins_parse_colourised_column_aligned_help():
+    assert FluentBitPlugins.parse(COLOURED_HELP.splitlines()) == [
+        "input:cpu",
+        "input:mem",
+        "input:process_exporter_metrics",
+        "output:stdout",
     ]
 
 
@@ -303,12 +335,59 @@ async def test_configure_spools_validates_then_installs_and_restarts():
         InstallCommand,
         SystemctlCommand,
     ]
-    assert commands[1].validate.startswith("if command -v fluent-bit")
-    assert "--dry-run -c {spool}; fi" in commands[1].validate
+    assert commands[1].validate.startswith("sh -c ")
+    assert '--dry-run -c "$1"' in commands[1].validate
+    assert commands[1].validate.endswith(" -- {spool}")
     assert commands[2].dest == "/etc/fluent-bit/fluent-bit.conf"
     assert commands[4].dest.endswith("parsers.conf")
     assert commands[-1] == SystemctlCommand(action="restart", unit="fluent-bit.service")
     assert ctx.changed
+
+
+@pytest.mark.parametrize(
+    "operation", [fluent_bit.configure, fluent_bit.pipeline_include]
+)
+@pytest.mark.parametrize("use_fallback", [False, True])
+@pytest.mark.parametrize("exit_status", [0, 23])
+async def test_validation_executes_under_sudo_with_quoted_paths(
+    operation, use_fallback, exit_status, tmp_path, monkeypatch
+):
+    bin_dir = tmp_path / "bin with 'quotes'"
+    bin_dir.mkdir()
+    sudo = bin_dir / "sudo"
+    sudo.write_text('#!/bin/sh\nexec "$@"\n')
+    sudo.chmod(0o755)
+    binary_path = bin_dir / "fluent-bit"
+    binary_path.write_text(f'#!/bin/sh\nprintf "%s\\n" "$@"\nexit {exit_status}\n')
+    binary_path.chmod(0o755)
+    monkeypatch.setattr(
+        "reemote.modules.fluent_bit.fluent_bit._FALLBACK_BINARY", str(binary_path)
+    )
+    binary = str(tmp_path / "absent fluent-bit") if use_fallback else "fluent-bit"
+    commands = [
+        cmd
+        async for cmd in operation(
+            context(SimulatedHost(name="h")),
+            io.StringIO(CONFIG),
+            dest="/etc/fluent-bit/test.conf",
+            binary=binary,
+            validate=True,
+        )
+    ]
+    validator = next(cmd for cmd in commands if isinstance(cmd, InstallValidateCommand))
+    spool = str(tmp_path / "staged 'config'; echo UNEXPECTED.conf")
+    validator = replace(validator, spool=spool)
+    result = await asyncio.to_thread(
+        subprocess.run,
+        ["/bin/sh", "-c", command_shell(validator, sudo=True)],
+        env={**os.environ, "PATH": f"{bin_dir}{os.pathsep}{os.defpath}"},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert result.returncode == exit_status, result.stderr
+    assert result.stdout.splitlines() == ["--dry-run", "-c", spool]
+    assert not result.stderr
 
 
 async def test_configure_restarts_only_for_a_file_delta():

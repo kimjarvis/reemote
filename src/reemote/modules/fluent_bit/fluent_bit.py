@@ -28,6 +28,18 @@ DEFAULT_CONFIG = "/etc/fluent-bit/fluent-bit.conf"
 DEFAULT_BINARY = "fluent-bit"
 _FALLBACK_BINARY = "/opt/fluent-bit/bin/fluent-bit"
 
+# Fluent Bit decorates its help output with ANSI escapes even when stdout is
+# not a terminal: bold text plus cursor-column moves that align the description
+# column. Replacing each sequence with a space keeps the name and its
+# description separable, and deleting one merged the two into a bogus token.
+_ANSI_ESCAPE = re.compile(r"\x1b\[[0-9;?]*[ -/]*[@-~]|\x1b[@Z\\_]")
+
+# A plugin name is a lower-case identifier; descriptions begin with a capital
+# and option lines begin with a dash, so neither can be mistaken for one. Help
+# pads the name to a fixed column, so a long name runs straight into its
+# description and the match stops at the first upper-case letter.
+_PLUGIN_NAME = re.compile(r"[a-z][a-z0-9_-]*")
+
 
 def _binary_shell(binary: str, arguments: str = "", *, optional: bool = False) -> str:
     """Build a binary invocation, falling back to the upstream tarball path."""
@@ -189,6 +201,7 @@ class FluentBitPlugins:
     # Names are qualified as ``input:tail``, ``filter:grep``, ``output:stdout``
     # or ``processor:modify`` so identically named plugins remain distinct.
     # Externally loaded plugins cannot be enumerated without their shared objects.
+    # Help output may be colourised and column-aligned, so escapes become spaces.
 
     SECTIONS: ClassVar[dict[str, str]] = {
         "Inputs": "input",
@@ -203,15 +216,18 @@ class FluentBitPlugins:
         plugins: set[str] = set()
         section: str | None = None
         for raw_line in output:
-            line = raw_line.strip()
-            heading = line.rstrip(":").strip()
+            line = _ANSI_ESCAPE.sub(" ", raw_line)
+            stripped = line.strip()
+            heading = stripped.rstrip(":").strip()
             if heading in cls.SECTIONS:
                 section = cls.SECTIONS[heading]
                 continue
-            if not line or section and raw_line and not raw_line[0].isspace():
+            if not stripped or (section and not line[:1].isspace()):
                 section = None
-            elif section and re.fullmatch(r"[A-Za-z][\w-]*", line.split(None, 1)[0]):
-                plugins.add(f"{section}:{line.split(None, 1)[0]}")
+            elif section and (
+                matched := _PLUGIN_NAME.match(stripped.split(None, 1)[0])
+            ):
+                plugins.add(f"{section}:{matched.group()}")
         return sorted(plugins)
 
     @classmethod
@@ -398,6 +414,11 @@ async def _write_config(
     user: str | None,
     group: str | None,
 ) -> AsyncGenerator[Command]:
+    validator = None
+    if validate:
+        # Elevate the whole conditional and keep path substitution outside it.
+        script = _binary_shell(binary, '--dry-run -c "$1"')
+        validator = f"sh -c {quote(script)} -- {{spool}}"
     async for command in files.install(
         ctx,
         content,
@@ -405,7 +426,7 @@ async def _write_config(
         mode=mode,
         user=user,
         group=group,
-        validate=(_binary_shell(binary, "--dry-run -c {spool}") if validate else None),
+        validate=validator,
     ):
         yield command
 
