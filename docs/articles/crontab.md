@@ -123,23 +123,6 @@ Cron does not provide an interactive login environment. Use absolute paths, redi
 
 The [crontab module](../modules/crontab.md) manages user tables and system cron files. A user-table request follows the connection identity and any privilege flags; a system-file request carries an explicit `user` argument. In both cases, `cron_name` writes a stable `# reemote-name=...` marker, so changing a command or schedule updates the named entry rather than creating a duplicate.
 
-## Translating Ansible cron tasks
-
-The Ansible examples this article adapts map cleanly once the key differences are explicit:
-
-| Ansible `cron` concept | Reemote equivalent |
-| --- | --- |
-| `job` | `command` |
-| `name` used as entry identity | `cron_name`; the operation's own `name=` is only the log label |
-| `state: present` / `state: absent` | `present=True` / `present=False` |
-| `day`, `weekday` | `day_of_month`, `day_of_week` |
-| `special_time: daily` | `special_time="@daily"` |
-| `cron_file` plus `user` | `crontab.cron_file(path=..., user=...)` |
-| `user` for a user crontab | The connection identity or privilege flags, not an operation argument |
-| `disabled: true` | Not exposed; remove and re-add the job when pausing it |
-
-Ansible can comment out a job with `disabled=true` and can edit individual environment assignments in a user table. Reemote's user-table operation intentionally does not expose those parameters. Use a dedicated system cron file when you need to own environment settings. The keyed system-file operation preserves existing environment lines and comments.
-
 ## Inventory for the crontab hosts
 
 The examples use the repository's real Ubuntu SSH host. Save an equivalent inventory as `inventory.json`:
@@ -308,7 +291,7 @@ Run `python examples/articles/crontab/stage_jobs.py`, review the plan, then repe
 
 ## Create recurring jobs
 
-The basic Ansible cron example becomes three requests in one deploy. The first runs every ten minutes, the second runs at 02:00, and the third uses tuples for comma-separated minute and weekday values:
+The recurring jobs are three requests in one deploy. The first runs every ten minutes, the second runs at 02:00, and the third uses tuples for comma-separated minute and weekday values:
 
 ```python
 # schedule.py
@@ -373,7 +356,7 @@ The resulting user-table lines are `*/10 * * * *`, `0 2 * * *`, and `0,30 * * * 
 
 ## Use cron nicknames
 
-Ansible's `special_time: daily` and `special_time: reboot` become `@daily` and `@reboot`. These replace the five schedule fields rather than combining with them:
+Cron nicknames such as `@daily` and `@reboot` are passed as `special_time`. These replace the five schedule fields rather than combining with them:
 
 ```python
 # special_time.py
@@ -524,7 +507,7 @@ Without `cron_name`, identity follows the command, so changing the command would
 
 ## Own a complete system cron file
 
-Ansible's environment examples set variables such as `PATH` and `BACKUP_DIR`. Reemote's user-table operation preserves environment lines but does not manage them individually. For a file that Reemote owns completely, `files.install` is the direct equivalent:
+A dedicated system cron file can carry environment settings such as `PATH` and `MAILTO`. Reemote's user-table operation preserves environment lines but does not manage them individually. For a file that Reemote owns completely, `files.install` is the direct route:
 
 ```python
 # environment.py
@@ -687,7 +670,7 @@ Run it with `python examples/articles/crontab/inspect_crontab.py`. Unlike `run()
 
 ## Remove user jobs
 
-Ansible's `state: absent` maps to `present=False`. Removing by the stable marker also removes its marker comment, even if the command has changed since the entry was created:
+Removal is `present=False`. Removing by the stable marker also removes its marker comment, even if the command has changed since the entry was created:
 
 ```python
 # remove.py
@@ -858,7 +841,7 @@ Reemote's crontab implementation combines whole-table facts with control-side ke
 
 System cron management follows the same spool-and-install pattern. `CronFile` and `CronFileEntries` read the complete file and its required user column; `cron_file` preserves unrelated content, installs a changed file as root with mode `0644`, and removes an otherwise empty file when its last entry is deleted. Both operations compare live state before yielding commands, so an entry already in its desired state produces no transfer or install.
 
-The practical result is an Ansible-like workflow without YAML or Jinja: Python yields named requests, the prepare phase previews real host state, and the apply phase changes only what differs. Stable cron names provide identity across command changes, privilege flags select the user table, and the explicit `user` column keeps system jobs unambiguous. The [module reference](../modules/crontab.md) contains the complete API, and the [examples index](../examples.md) describes the shared real-host execution contract.
+The practical result is a workflow with no YAML or template files: Python yields named requests, the prepare phase previews real host state, and the apply phase changes only what differs. Stable cron names provide identity across command changes, privilege flags select the user table, and the explicit `user` column keeps system jobs unambiguous. The [module reference](../modules/crontab.md) contains the complete API, and the [examples index](../examples.md) describes the shared real-host execution contract.
 
 ## References
 

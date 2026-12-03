@@ -3,7 +3,7 @@
 
 """Render a netplan drop-in on the control side instead of templating it.
 
-A configuration-management playbook normally ships a template file plus a list of
+A configuration-management deploy normally ships a template file plus a list of
 dictionaries and lets the target render them together. Reemote has no template
 operation on the target: ``netplan.config`` takes the finished YAML text, so the
 rendering is an ordinary Python function that runs where the deploy runs. The
@@ -31,7 +31,13 @@ from pathlib import Path
 from reemote import netplan, op
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from netplan_article_common import LAB_DROPIN, execute, is_ubuntu, load_inventory, parser
+from netplan_article_common import (
+    LAB_DROPIN,
+    execute,
+    is_ubuntu,
+    load_inventory,
+    parser,
+)
 
 # (device, addresses, routes) with ``(address, label)`` and
 # ``(destination, gateway, metric)`` rows. ``None`` means "omit the field".

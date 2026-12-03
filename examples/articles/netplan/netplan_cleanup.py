@@ -10,7 +10,13 @@ from pathlib import Path
 from reemote import netplan, op
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from netplan_article_common import MANAGED_DROPINS, execute, is_ubuntu, load_inventory, parser
+from netplan_article_common import (
+    MANAGED_DROPINS,
+    execute,
+    is_ubuntu,
+    load_inventory,
+    parser,
+)
 
 
 def deploy(host):

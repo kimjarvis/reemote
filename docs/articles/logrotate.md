@@ -135,21 +135,19 @@ The managed-drop-in operation is a spool-and-install write: it renders the compl
 
 Three boundaries matter when composing it. The module does not install distribution packages — pair it with the [apt](../modules/apt.md), `dnf` or `apk` module first. It is systemd-only for scheduling — Alpine and cron-based hosts should manage their job through the [crontab](../modules/crontab.md) or [openrc](../modules/openrc.md) modules instead. And its typed arguments cover the common directives, not the whole logrotate grammar: options such as `maxsize`, `copytruncate` or `dateext` have no typed parameter, and the right way to manage a stanza that needs them is to own that one drop-in file wholesale with `files.install` and follow it with the module's `validate` operation. Both shapes appear below.
 
-## From Ansible logrotate tasks to Reemote
+## What managing logrotate takes
 
-The usual Ansible shape for logrotate is a `package` task, a Jinja template looped over a list of dictionaries, and a `validate:` hook; the Reemote equivalents need no template files at all, because the drop-in text is rendered on the control side from typed arguments:
+A rotation policy needs a small set of distinct jobs, and each one is a plain Reemote expression — no template files, because the drop-in text is rendered on the control side from typed arguments:
 
-| Task in an Ansible playbook | Reemote expression |
-| --- | --- |
-| `ansible.builtin.package: name: logrotate` | `op(apt.packages, packages=("logrotate",), sudo=True)` |
-| `template:` of one `/etc/logrotate.d` file | `op(logrotate.rule, paths=(...), config_file=..., ...)` |
-| `loop:` over config dictionaries | an ordinary Python loop yielding one `logrotate.rule` request |
-| `validate: "logrotate -d %s"` | built into `logrotate.rule` (`validate=True`), or `op(logrotate.validate, ...)` |
-| directives outside the typed set | whole-file ownership with `files.install` |
-| `command: logrotate -f <file>` | `op(logrotate.rotate, config_file=...)` |
-| `shell: cat /var/lib/logrotate/status` + `register` | the `LogrotateStatus` fact |
-| `service`/cron management of the trigger | `op(logrotate.service, ...)` on systemd hosts |
-| `state: absent` | `present=False` on the same rule request |
+- Ensuring the `logrotate` binary exists: `op(apt.packages, packages=("logrotate",), sudo=True)`.
+- Managing one `/etc/logrotate.d` drop-in: `op(logrotate.rule, paths=(...), config_file=..., ...)`.
+- Managing a fleet of policies: an ordinary Python loop yielding one `logrotate.rule` request per row.
+- Validating candidate bytes with `logrotate -d`: built into `logrotate.rule` (`validate=True`), or `op(logrotate.validate, ...)`.
+- Directives with no typed parameter: whole-file ownership with `files.install`.
+- Forcing a rotation now: `op(logrotate.rotate, config_file=...)`.
+- Reading rotation state: the `LogrotateStatus` fact.
+- Managing the trigger: `op(logrotate.service, ...)` on systemd hosts.
+- Removing a managed drop-in: `present=False` on the same rule request.
 
 Sequence-valued arguments are tuples (`paths=(...)`, `create=("0640", "root", "adm")`) because every operation request must remain hashable between the preview and the apply. The privilege flags come from the request (`sudo=True`), and the run-as user is a property of the inventory, never of the operation.
 
@@ -193,7 +191,7 @@ The scripts under [`examples/articles/logrotate/`](https://github.com/kimjarvis/
 | [`stage_logs.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/stage_logs.py) | Stage the fixture logs and the reload script the rules signal |
 | [`install_package.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/install_package.py) | `apt.packages` ensures the logrotate binary exists |
 | [`app_rule.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/app_rule.py) | Manage one drop-in from typed arguments |
-| [`multi_app.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/multi_app.py) | A Python loop over a rule table replaces the Jinja loop |
+| [`multi_app.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/multi_app.py) | An ordinary Python loop over a rule table |
 | [`size_based.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/size_based.py) | Own a drop-in with untyped directives wholesale, then validate it |
 | [`timer_state.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/timer_state.py) | Converge `logrotate.timer` running and enabled |
 | [`inspect_logrotate.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/inspect_logrotate.py) | Gather version, parsed-rule and rotation-state facts |
@@ -449,7 +447,7 @@ The operation compares that whole text against the current file before doing any
 
 ## Deploy a set of per-application rules
 
-Ansible expresses a fleet of rotation policies as a list of dictionaries looped through one Jinja template. In Reemote the policy table is a tuple of plain Python rows, and the loop yields one typed request per row — each request independently compares, spools, validates and installs its own drop-in:
+A fleet of rotation policies is a table of plain Python rows, and the loop yields one typed request per row — each request independently compares, spools, validates and installs its own drop-in:
 
 ```python
 # multi_app.py
@@ -874,7 +872,7 @@ The second `remove_rules.py` run should report no changes: every drop-in, fixtur
 
 Reemote's logrotate support is three facts and four operations wrapped around one disciplined write. `LogrotateVersion`, `LogrotateConfig` and `LogrotateStatus` read the binary release, the parsed stanzas of the main configuration and every drop-in, and the per-log rotation timestamps — each in a single round trip per host. `rule` renders one drop-in from typed arguments, compares the whole text against the live file, and on a real difference spools to a private `/tmp` directory, validates the exact bytes with `logrotate -d` and installs the file `root:root` mode `0644`; `present=False` removes only the managed file. `validate` and `rotate` are stateless by design: they re-run the dry check or force a real rotation on every pass rather than pretending to converge. `service` reconciles the `logrotate.timer` unit against live systemd state.
 
-The practical result is an Ansible-like workflow with no YAML templates and no callbacks to parse: rotation policies are hashable Python arguments in ordinary loops, package installation and scheduling compose from the neighbouring `apt`, `crontab` and `openrc` modules, the preview shows the real host state each decision was made from, and a second pass produces no writes for the stateful operations. The [module reference](../modules/logrotate.md) lists the complete API, and the [examples index](../examples.md) describes the shared real-host execution contract.
+The practical result is a workflow with no template files and no callbacks to parse: rotation policies are hashable Python arguments in ordinary loops, package installation and scheduling compose from the neighbouring `apt`, `crontab` and `openrc` modules, the preview shows the real host state each decision was made from, and a second pass produces no writes for the stateful operations. The [module reference](../modules/logrotate.md) lists the complete API, and the [examples index](../examples.md) describes the shared real-host execution contract.
 
 ## References
 

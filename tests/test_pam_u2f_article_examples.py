@@ -1,41 +1,32 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Offline checks for the examples in the pam_u2f article."""
+"""Offline checks for every runnable example in the pam_u2f article."""
 
 import ast
 import asyncio
+import importlib
 import json
 import re
 import subprocess
 import sys
+import types
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import AsyncMock
 
 import pytest
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path[:0] = [str(ROOT / "src"), str(ROOT / "tests")]
+from reemote import Host, OperationRequest, changed_hosts, run, validate_inventory
+from tests.simulated_host import SimulatedHost
 
-from reemote import Host, OperationReport, Plan, format_plan, run  # noqa: E402
-from simulated_host import Command, SimulatedHost, SimulatedTransport  # noqa: E402
-
-import pam_u2f_article_common  # noqa: E402
-
-import configure_global  # noqa: E402
-import deploy_2fa  # noqa: E402
-import enable_sudo  # noqa: E402
-import enable_sshd  # noqa: E402
-import exempt_accounts  # noqa: E402
-import inspect_u2f  # noqa: E402
-import install_u2f  # noqa: E402
-import rollback  # noqa: E402
-import restart_sshd  # noqa: E402
-import sync_mappings  # noqa: E402
-
-ARTICLE = ROOT / "docs" / "articles" / "pam_u2f.md"
-EXAMPLE_DIR = ROOT / "examples" / "articles" / "pam_u2f"
-PYTHON_FENCE = re.compile(r"^```python\n(.*?)^```\n", re.MULTILINE | re.DOTALL)
-BASH_FENCE = re.compile(r"^```bash\n(.*?)^```\n", re.MULTILINE | re.DOTALL)
+REPO_ROOT = Path(__file__).resolve().parent.parent
+EXAMPLE_DIR = REPO_ROOT / "examples" / "articles" / "pam_u2f"
+ARTICLE = REPO_ROOT / "docs" / "articles" / "pam_u2f.md"
+ALPINE_ARTICLE = REPO_ROOT / "docs" / "articles" / "alpine.md"
+PYTHON_FENCE = re.compile(r"```python\n(.*?)\n```", re.DOTALL)
+BASH_FENCE = re.compile(r"```bash\n(.*?)\n```", re.DOTALL)
+JSON_FENCE = re.compile(r"```json\n(.*?)\n```", re.DOTALL)
 
 EXAMPLE_NAMES = (
     "pam_u2f_article_common",
@@ -51,33 +42,28 @@ EXAMPLE_NAMES = (
     "deploy_2fa",
 )
 
-# A plausible Ubuntu PAM stack, matching the shape the pam_u2f tests seed.
-PAM_STACK = "\n".join(
-    (
-        "@include common-auth",
-        "@include common-account",
-        "@include common-session",
-        "",
-    )
-)
-
-SSHD_CONFIG = "# default\n"
+# A plausible Ubuntu PAM stack, matching the shape the pam_u2f module's own
+# tests seed for enable_pam_u2f_service (the file must already exist).
+PAM_STACK = "@include common-auth\n@include common-account\n@include common-session\n"
+SSHD_CONFIG = "# override me\n"
 
 
-@pytest.fixture
+@pytest.fixture(scope="module")
 def examples():
-    saved = {name: sys.modules[name] for name in EXAMPLE_NAMES if name in sys.modules}
+    """Import the real sibling scripts without reusing another article's modules."""
+    saved = {name: sys.modules.get(name) for name in EXAMPLE_NAMES}
+    for name in EXAMPLE_NAMES:
+        sys.modules.pop(name, None)
     sys.path.insert(0, str(EXAMPLE_DIR))
     try:
-        for name in EXAMPLE_NAMES:
-            __import__(name)
-        yield {name: sys.modules[name] for name in EXAMPLE_NAMES}
+        return {name: importlib.import_module(name) for name in EXAMPLE_NAMES}
     finally:
         sys.path.remove(str(EXAMPLE_DIR))
-        for name in EXAMPLE_NAMES:
-            if name not in saved:
+        for name, module in saved.items():
+            if module is None:
                 sys.modules.pop(name, None)
-        sys.modules.update(saved)
+            else:
+                sys.modules[name] = module
 
 
 @pytest.fixture
@@ -85,478 +71,404 @@ def host() -> SimulatedHost:
     return SimulatedHost(name="ubuntu", family="Ubuntu", group="ubuntu")
 
 
-def drain(generator) -> list:
-    requests = []
-    try:
-        while True:
-            next(generator)
-    except StopIteration as stop:
-        for request in stop.value or ():
-            requests.append(request)
+def drain(factory, host: Host, **kwargs) -> list[OperationRequest]:
+    requests = list(factory(host, **kwargs))
+    assert requests, f"{factory.__name__} built no requests"
+    assert all(isinstance(request, OperationRequest) for request in requests)
+    for request in requests:
+        hash(request)
     return requests
 
 
-def names(report: OperationReport) -> list[str]:
-    return [entry[1] for entry in report.entries]
+def entry_names(report) -> list[str]:
+    return [entry.name for entry in report.log]
 
 
 def section(text: str, heading: str) -> str:
-    return text.split(heading, 1)[1].split("\n## ", 1)[0].strip()
+    return text.split(heading, 1)[1].split("\n## ", 1)[0]
 
 
-def bash_block_containing(text: str, needle: str) -> str:
-    blocks = [block.strip() for block in BASH_FENCE.findall(text) if needle in block]
-    assert len(blocks) == 1
-    return blocks[0]
+def bash_block_containing(text: str, marker: str) -> str:
+    matches = [block for block in BASH_FENCE.findall(text) if marker in block]
+    assert len(matches) == 1, marker
+    return matches[0]
 
 
 def python_commands(block: str) -> list[str]:
-    return [
-        line.split()
-        for line in block.splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
+    return [line for line in block.splitlines() if line.startswith("python ")]
+
+
+def load_article_script(source: str, name: str) -> types.ModuleType:
+    """Compile a fenced script after removing only its asyncio.run entrypoint."""
+    tree = ast.parse(source, filename=f"pam_u2f.md:{name}")
+    tree.body = [
+        node
+        for node in tree.body
+        if not (
+            isinstance(node, ast.Expr)
+            and isinstance(node.value, ast.Call)
+            and ast.unparse(node.value.func) == "asyncio.run"
+        )
     ]
+    ast.fix_missing_locations(tree)
+    module = types.ModuleType(name)
+    module.__file__ = str(ARTICLE)
+    exec(compile(tree, module.__file__, "exec"), module.__dict__)  # noqa: S102
+    return module
 
 
-def load_article_script(text: str, name: str) -> Path:
-    block = PYTHON_FENCE.search(text)
-    while block is not None:
-        first_line = block.group(1).splitlines()[0] if block.group(1) else ""
-        if first_line == f"# {name}.py":
-            path = EXAMPLE_DIR / f"__article_{name}.py"
-            path.write_text(block.group(1), encoding="utf-8")
-            return path
-        block = PYTHON_FENCE.search(text, block.end())
-    raise AssertionError(f"article fence not found for {name}.py")
-
-
-async def apply(factory, host: SimulatedHost) -> OperationReport:
+async def apply(host: SimulatedHost, deploy, **kwargs):
+    inventory = [{"host": host.name, "family": "Ubuntu", "connection": {}}]
     _, report, _ = await run(
-        [{"host": host.name, "family": host.family}],
-        factory,
-        host_factory=lambda _entry: host,
+        inventory, deploy, host_factory=lambda _entry: host, **kwargs
     )
     assert report is not None
     return report
 
 
-def seed_pam(host: SimulatedHost, path: str) -> None:
-    host.remote_files[path] = PAM_STACK
-    host.file_stats[path] = {"mode": "0644", "uid": "0", "gid": "0"}
+def seed_file(host: SimulatedHost, path: str, content: str, mode: int) -> None:
+    host.remote_files[path] = content.encode()
+    host.existing_files.add(path)
+    host.file_stats[path] = {
+        "user": "root",
+        "group": "root",
+        "mode": mode,
+        "size": len(content.encode()),
+    }
 
 
-def seed_sshd_config(host: SimulatedHost) -> None:
-    host.remote_files[enable_sshd.SSHD_CONFIG_PATH] = SSHD_CONFIG
-    host.file_stats[enable_sshd.SSHD_CONFIG_PATH] = {"mode": "0644", "uid": "0", "gid": "0"}
-
-
-def canonical_host(examples, host: SimulatedHost):
-    host.existing_files["/tmp/reemote-hello.txt"] = ""
-    host.existing_files["/tmp/reemote-host.txt"] = ""
-    host.file_stats.update(
-        {
-            path: {"mode": "0644", "uid": "0", "gid": "0"}
-            for path in ("/tmp/reemote-hello.txt", "/tmp/reemote-host.txt")
-        }
-    )
-    return Host(
-        name=host.name,
-        family=host.family,
-        connector="docker",
-        identifier="existing-container",
-        transport=SimulatedTransport(host),
-        sudo=bool(host.password),
-    )
-
-
-def test_canonical_section_is_copied_verbatim_from_alpine() -> None:
-    alpine = (ROOT / "docs" / "articles" / "alpine.md").read_text(encoding="utf-8")
-    article = ARTICLE.read_text(encoding="utf-8")
+def test_canonical_section_is_copied_verbatim_from_alpine():
     heading = "## Try the canonical example first"
-    copied = section(article, heading)
-    canonical = section(alpine, heading)
     bridge = (
         "Unlike the throwaway-container quickstart, the migration examples below reuse "
         "the same Ubuntu hosts, so repeated runs demonstrate convergence against "
         "persistent host state."
     )
+    text = ARTICLE.read_text(encoding="utf-8")
+    canonical = section(ALPINE_ARTICLE.read_text(encoding="utf-8"), heading).strip()
+    copied = section(text, heading).strip()
+
     assert copied == f"{canonical}\n\n{bridge}"
-    assert article.index(heading) > article.index("## Introduction")
-    assert article.count("## Try the canonical example first") == 1
-    assert "## Inventory for the two-factor hosts" in article
-    assert "## The pam_u2f module" in article
+    assert text.startswith("# How to use Python to set up two factor authentication\n")
+    opening = text.split("## Try the canonical example first", 1)[0]
+    assert "`pam_u2f` is Yubico's PAM module" in opening
+    assert "Reemote is a pure-Python" in opening
 
 
-def test_article_inventory_validates_and_selects_real_ubuntu_hosts(examples) -> None:
-    inventory = json.loads((ROOT / "inventory.json").read_text(encoding="utf-8"))
-    Host.from_inventory(inventory[0])
-    assert examples["pam_u2f_article_common"].INVENTORY
-    assert all(entry["family"] == "Ubuntu" for entry in examples["pam_u2f_article_common"].INVENTORY)
+async def test_canonical_example_runs_dry_then_apply(monkeypatch, capsys):
+    source = PYTHON_FENCE.findall(ARTICLE.read_text(encoding="utf-8"))[0]
+    module = load_article_script(source, "pam_u2f_canonical_hello")
+    real_run = module.run
+
+    async def simulated_run(inventory, deploy, *, dry=False):
+        return await real_run(
+            inventory, deploy, host_factory=SimulatedHost.from_inventory, dry=dry
+        )
+
+    monkeypatch.setattr(module, "run", simulated_run)
+    await module.main()
+
+    output = capsys.readouterr().out
+    assert "demo0: Write a greeting" in output
+    assert "demo1: Record the host name" in output
+    assert "== Dry run ==" in output
+    assert "== Applied ==" in output
 
 
-def test_all_article_scripts_import_the_pam_u2f_namespace_or_compose_ones_that_do() -> None:
-    text = ARTICLE.read_text(encoding="utf-8")
-    assert "from reemote import" in text
-    assert "pam_u2f.install_pam_u2f" in text
-    assert "pam_u2f.configure_pam_u2f" in text
-    assert "pam_u2f.sync_u2f_mappings" in text
-    assert "pam_u2f.enable_pam_u2f_service" in text
-
-
-def test_module_and_repo_are_referenced() -> None:
-    text = ARTICLE.read_text(encoding="utf-8")
-    assert "[pam_u2f module reference](../modules/pam_u2f.md)" in text
-    assert "https://github.com/kimjarvis/reemote/" in text
-
-
-def test_every_article_python_fence_matches_its_runnable_example() -> None:
-    text = ARTICLE.read_text(encoding="utf-8")
-    blocks = PYTHON_FENCE.findall(text)
+def test_every_article_python_fence_matches_its_runnable_example(examples):
+    blocks = PYTHON_FENCE.findall(ARTICLE.read_text(encoding="utf-8"))
     assert len(blocks) == len(EXAMPLE_NAMES)
-    for name in EXAMPLE_NAMES:
-        if name in ("pam_u2f_article_common",):
+    for block in blocks:
+        ast.parse(block, filename="pam_u2f.md")
+
+    text = ARTICLE.read_text(encoding="utf-8")
+    for name in tuple(examples):
+        if name == "pam_u2f_article_common":
             continue
         source = (EXAMPLE_DIR / f"{name}.py").read_text(encoding="utf-8").strip()
         matching = [
-            block.split("\n", 1)[1]
-            for block in blocks
-            if block.startswith(f"# {name}.py\n")
+            block.split("\n", 1)[1] for block in blocks if block.startswith(f"# {name}.py\n")
         ]
-        assert matching == [source], f"article script differs from {name}.py"
-        assert f"[`{name}.py`]" in text
-        assert f"https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/{name}.py" in text
-        assert "__name__ == '__main__'" in source or '__name__ == "__main__"' in source
+        assert matching == [source], name
+        assert f"[`{name}.py`]" in text, name
+        assert f"examples/articles/pam_u2f/{name}.py" in text, name
+        tree = ast.parse(source)
+        assert any(
+            isinstance(node, ast.If)
+            and ast.unparse(node.test) == "__name__ == '__main__'"
+            for node in tree.body
+        ), name
 
 
-def test_canonical_example_runs_dry_then_apply(examples, host: SimulatedHost) -> None:
-    source = PYTHON_FENCE.findall(ARTICLE.read_text(encoding="utf-8"))[0]
-    path = EXAMPLE_DIR / "__article_hello.py"
-    path.write_text(source, encoding="utf-8")
-    try:
-        result = subprocess.run(
-            [sys.executable, str(path)],
-            cwd=ROOT,
+def test_example_names_do_not_shadow_standard_library_modules(examples):
+    for name in examples:
+        assert name not in sys.stdlib_module_names, name
+
+
+def test_real_host_cli_examples_start_without_connecting(examples):
+    for name in EXAMPLE_NAMES:
+        if name in {"pam_u2f_article_common", "inspect_u2f"}:
+            continue
+        completed = subprocess.run(
+            [sys.executable, str(EXAMPLE_DIR / f"{name}.py"), "--help"],
+            cwd=REPO_ROOT,
             capture_output=True,
+            text=True,
             check=False,
-            timeout=10,
         )
-    finally:
-        path.unlink()
-    assert result.returncode == 0, result.stdout.decode() + result.stderr.decode()
-    output = result.stdout.decode()
-    assert "demo0: Write a greeting" in output
-    assert "demo1: Record the host name" in output
-    assert "$ scp <files install> -> /tmp/reemote-install-" in output
-    assert "$ sh -c 'mkdir -p /tmp" in output
+        assert completed.returncode == 0, completed.stderr
+        assert "usage:" in completed.stdout
 
 
-def test_example_names_do_not_shadow_standard_library_modules() -> None:
-    stdlib = {
-        Path(getattr(module, "__file__", "")).stem
-        for module in (ast, asyncio, json, re, subprocess, sys)
-    }
-    for path in EXAMPLE_DIR.iterdir():
-        if path.suffix == ".py":
-            assert path.stem not in stdlib
+def test_article_inventory_validates_and_selects_real_ubuntu_hosts(examples):
+    inventory = json.loads(JSON_FENCE.findall(ARTICLE.read_text(encoding="utf-8"))[0])
+    validate_inventory(inventory)
+    host = Host.from_inventory(inventory[0])
+    assert host.name == "ubuntu"
+    assert host.family == "Ubuntu"
+    assert host.group == "ubuntu"
+
+    repository = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
+    ubuntu = [entry for entry in repository if entry["family"] == "Ubuntu"]
+    assert ubuntu
+    for name, module in examples.items():
+        if hasattr(module, "INVENTORY"):
+            assert module.INVENTORY == ubuntu, name
 
 
-@pytest.mark.parametrize("name", [name for name in EXAMPLE_NAMES if name != "pam_u2f_article_common"])
-def test_real_host_cli_examples_start_without_connecting(name: str) -> None:
-    script = next(
-        path for path in EXAMPLE_DIR.glob(f"{name}.py") if "asyncio.run(main())" in path.read_text()
+@pytest.mark.parametrize(
+    "example_name",
+    [
+        "install_u2f",
+        "configure_global",
+        "sync_mappings",
+        "enable_sudo",
+        "enable_sshd",
+        "exempt_accounts",
+        "rollback",
+        "deploy_2fa",
+    ],
+)
+def test_deploys_build_hashable_family_guarded_requests(examples, host, example_name):
+    requests = drain(examples[example_name].deploy, host)
+    assert all(
+        request.when == (examples["pam_u2f_article_common"].is_ubuntu,)
+        for request in requests
     )
-    result = subprocess.run(
-        [sys.executable, str(script), "--help"],
-        cwd=ROOT,
-        capture_output=True,
-        check=False,
-        timeout=10,
+    assert all(request.sudo.elevates() is True for request in requests)
+
+
+def test_install_builds_a_single_request(examples, host):
+    requests = drain(examples["install_u2f"].deploy, host)
+    assert len(requests) == 1
+    assert requests[0].name == "Install pam-u2f"
+
+
+async def test_install_converges(examples, host):
+    first = await apply(host, examples["install_u2f"].deploy)
+    second = await apply(host, examples["install_u2f"].deploy)
+    assert entry_names(first) == ["Install pam-u2f"]
+    assert first.log[0].changed
+    assert not second.log[0].changed
+    assert host.pam_u2f_installed is True
+
+
+async def test_configure_global_converges(examples, host):
+    first = await apply(host, examples["configure_global"].deploy)
+    second = await apply(host, examples["configure_global"].deploy)
+    assert first.log[0].changed
+    assert not second.log[0].changed
+    content = host.remote_files["/etc/security/pam_u2f.conf"].decode()
+    for name, value in examples["configure_global"].SETTINGS:
+        assert f"{name} = {value}" in content
+    assert host.file_stats["/etc/security/pam_u2f.conf"]["mode"] == 644
+
+
+async def test_sync_mappings_converges(examples, host):
+    first = await apply(host, examples["sync_mappings"].deploy)
+    second = await apply(host, examples["sync_mappings"].deploy)
+    assert first.log[0].changed
+    assert not second.log[0].changed
+    path = examples["sync_mappings"].AUTHFILE
+    assert path in host.remote_files
+    assert host.file_stats[path]["mode"] == 600
+    for user, entries in examples["sync_mappings"].MAPPINGS:
+        assert f"{user}:{':'.join(entries)}".encode() in host.remote_files[path]
+
+
+async def test_enable_sudo_converges(examples, host):
+    seed_file(host, "/etc/pam.d/sudo", PAM_STACK, 644)
+    first = await apply(host, examples["enable_sudo"].deploy)
+    second = await apply(host, examples["enable_sudo"].deploy)
+    assert first.log[0].changed
+    assert not second.log[0].changed
+    text = host.remote_files["/etc/pam.d/sudo"].decode()
+    assert text == PAM_STACK + examples["enable_sudo"].SUDO_RULE + "\n"
+
+
+async def test_enable_sshd_converges(examples, host):
+    seed_file(host, "/etc/pam.d/sshd", PAM_STACK, 644)
+    seed_file(host, examples["enable_sshd"].SSHD_CONFIG_PATH, SSHD_CONFIG, 644)
+
+    first = await apply(host, examples["enable_sshd"].deploy)
+    second = await apply(host, examples["enable_sshd"].deploy)
+    assert entry_names(first) == [
+        "Require U2F for sshd",
+        "Require key plus second factor in sshd",
+    ]
+    assert all(entry.changed for entry in first.log)
+    assert not any(entry.changed for entry in second.log)
+    assert (
+        host.remote_files["/etc/pam.d/sshd"].decode()
+        == PAM_STACK + examples["enable_sshd"].SSHD_RULE + "\n"
     )
-    assert result.returncode == 0, result.stdout.decode() + result.stderr.decode()
+    sshd_config = host.remote_files[examples["enable_sshd"].SSHD_CONFIG_PATH].decode()
+    assert "AuthenticationMethods publickey,keyboard-interactive" in sshd_config
+    assert "KbdInteractiveAuthentication yes" in sshd_config
 
 
-def test_common_helpers_support_dry_run_then_apply(examples) -> None:
-    common = examples["pam_u2f_article_common"]
-
-    async def deploy(_host):
-        yield install_u2f.deploy(_host).__next__()
-
-    assert common.parse_apply_flag("--apply") is True
-    assert common.parse_apply_flag("usage: --apply to change hosts") is True
-    assert common.parse_apply_flag("preview only") is False
-    assert common.execute is not None
-
-
-def test_install_request_is_idempotent_and_reports_no_change(
-    examples, host: SimulatedHost
-) -> None:
-    host.pam_u2f_installed = True
-    request = drain(examples["install_u2f"].deploy(host))[0]
-    host._conn = canonical_host(examples, host)
-    result = asyncio.run(host._conn.deploy(request.command))
-    assert result.code == 0
-    assert result.changed is False
-    assert result.changes == ("pam-u2f already installed")
-    assert request.sudo is True
-    assert request.when == (pam_u2f_article_common.is_ubuntu,)
-
-
-def test_install_deploy_and_configure_converge_with_real_apply(
-    examples, host: SimulatedHost
-) -> None:
-    async def scenario() -> None:
-        first = await apply(examples["install_u2f"].deploy, host)
-        assert names(first) == ["Install pam-u2f"]
-        assert isinstance(first.entries[0][2].command, Command)
-        assert "install pam-u2f" in first.entries[0][2].command.command[-1]
-        host.pam_u2f_installed = True
-
-        second = await apply(examples["install_u2f"].deploy, host)
-        assert second.entries == ()
-
-        third = await apply(examples["configure_global"].deploy, host)
-        assert names(third) == ["Configure pam-u2f globally"]
-        settings = dict(configure_global.SETTINGS)
-        host.security_files["/etc/security/pam_u2f.conf"] = (
-            "\n".join(f"{name}={value}" for name, value in sorted(settings.items())) + "\n"
-        )
-
-        fourth = await apply(examples["configure_global"].deploy, host)
-        assert fourth.entries == ()
-
-    asyncio.run(scenario())
-    assert host.elevated
-
-
-def test_sync_mappings_converge(examples, host: SimulatedHost) -> None:
-    async def scenario() -> None:
-        first = await apply(examples["sync_mappings"].deploy, host)
-        assert names(first) == ["Install enrolled U2F credentials"]
-        host.security_files[sync_mappings.AUTHFILE] = "\n".join(
-            f"{user}:{entry}" for user, entries in sync_mappings.MAPPINGS for entry in entries
-        ) + "\n"
-
-        second = await apply(examples["sync_mappings"].deploy, host)
-        assert second.entries == ()
-
-    asyncio.run(scenario())
-    assert host.elevated
-
-
-def test_enable_sudo_requires_existing_service_and_converges(
-    examples, host: SimulatedHost
-) -> None:
-    async def scenario() -> None:
-        first = await apply(examples["enable_sudo"].deploy, host)
-        assert names(first) == ["Require U2F for sudo"]
-        seed_pam(host, "/etc/pam.d/sudo")
-        host.remote_files["/etc/pam.d/sudo"] = (
-            PAM_STACK + enable_sudo.SUDO_RULE + "\n"
-        )
-
-        second = await apply(examples["enable_sudo"].deploy, host)
-        assert second.entries == ()
-
-    asyncio.run(scenario())
-    assert host.elevated
-
-
-def test_enable_sshd_converges(examples, host: SimulatedHost) -> None:
-    async def scenario() -> None:
-        seed_pam(host, "/etc/pam.d/sshd")
-        seed_sshd_config(host)
-        first = await apply(examples["enable_sshd"].deploy, host)
-        assert names(first) == [
-            "Require U2F for sshd",
-            "Require key plus second factor in sshd",
-        ]
-        host.remote_files["/etc/pam.d/sshd"] = PAM_STACK + enable_sshd.SSHD_RULE + "\n"
-        host.remote_files[enable_sshd.SSHD_CONFIG_PATH] = (
-            enable_sshd.require_key_and_second_factor(SSHD_CONFIG)
-        )
-
-        second = await apply(examples["enable_sshd"].deploy, host)
-        assert second.entries == ()
-
-    asyncio.run(scenario())
-    assert host.elevated
-
-
-def test_set_ssh_option_replaces_active_and_commented_directives() -> None:
-    text = enable_sshd.set_ssh_option("#AuthenticationMethods publickey\n", "AuthenticationMethods", "publickey,keyboard-interactive")
+def test_set_ssh_option_replaces_active_and_commented_directives(examples):
+    module = examples["enable_sshd"]
+    text = module.set_ssh_option(
+        "#AuthenticationMethods publickey\n", "AuthenticationMethods", "publickey,keyboard-interactive"
+    )
     assert text == "AuthenticationMethods publickey,keyboard-interactive\n"
-    text = enable_sshd.set_ssh_option("KbdInteractiveAuthentication no\n", "KbdInteractiveAuthentication", "yes")
+    text = module.set_ssh_option(
+        "KbdInteractiveAuthentication no\n", "KbdInteractiveAuthentication", "yes"
+    )
     assert text == "KbdInteractiveAuthentication yes\n"
-    text = enable_sshd.set_ssh_option(None, "AuthenticationMethods", "publickey")
+    text = module.set_ssh_option(None, "AuthenticationMethods", "publickey")
     assert text == "AuthenticationMethods publickey\n"
 
 
-def test_skip_exempt_group_inserts_before_the_rule_and_is_idempotent() -> None:
-    with_rule = PAM_STACK + enable_sshd.SSHD_RULE + "\n"
-    once = exempt_accounts.skip_exempt_group(with_rule)
-    assert once.splitlines()[-2] == exempt_accounts.SKIP_LINE
-    assert once.splitlines()[-1] == enable_sshd.SSHD_RULE
-    twice = exempt_accounts.skip_exempt_group(once)
+def test_skip_exempt_group_inserts_before_the_rule_and_is_idempotent(examples):
+    sshd = examples["enable_sshd"]
+    exempt = examples["exempt_accounts"]
+    with_rule = PAM_STACK + sshd.SSHD_RULE + "\n"
+    once = exempt.skip_exempt_group(with_rule)
+    lines = once.splitlines()
+    assert lines[-2] == exempt.SKIP_LINE
+    assert lines[-1] == sshd.SSHD_RULE
+    twice = exempt.skip_exempt_group(once)
     assert twice == once
-    without_rule = exempt_accounts.skip_exempt_group(PAM_STACK)
+    without_rule = exempt.skip_exempt_group(PAM_STACK)
     assert without_rule == PAM_STACK
 
 
-def test_exempt_accounts_converges_after_sshd_rule_is_in_place(
-    examples, host: SimulatedHost
-) -> None:
-    async def scenario() -> None:
-        seed_pam(host, "/etc/pam.d/sshd")
-        host.remote_files["/etc/pam.d/sshd"] = PAM_STACK + enable_sshd.SSHD_RULE + "\n"
-        first = await apply(examples["exempt_accounts"].deploy, host)
-        assert names(first)[:2] == [
-            "Ensure the U2F exempt group",
-            "Add monitoring to nou2f",
-        ]
-        host.groups.add(exempt_accounts.EXEMPT_GROUP)
-        host.users.add(exempt_accounts.EXEMPT_SERVICE_ACCOUNT)
-        host.user_groups[exempt_accounts.EXEMPT_SERVICE_ACCOUNT] = {exempt_accounts.EXEMPT_GROUP}
-        host.remote_files["/etc/pam.d/sshd"] = exempt_accounts.skip_exempt_group(
-            PAM_STACK + enable_sshd.SSHD_RULE + "\n"
-        )
+async def test_exempt_accounts_converges_after_sshd_rule_is_in_place(examples, host):
+    sshd = examples["enable_sshd"]
+    exempt = examples["exempt_accounts"]
+    seed_file(host, "/etc/pam.d/sshd", PAM_STACK + sshd.SSHD_RULE + "\n", 644)
 
-        second = await apply(examples["exempt_accounts"].deploy, host)
-        assert second.entries == ()
-
-    asyncio.run(scenario())
-    assert host.elevated
+    first = await apply(host, exempt.deploy)
+    second = await apply(host, exempt.deploy)
+    assert entry_names(first) == [
+        "Ensure the U2F exempt group",
+        f"Add {exempt.EXEMPT_SERVICE_ACCOUNT} to {exempt.EXEMPT_GROUP}",
+        "Skip the second factor for exempt accounts",
+    ]
+    assert all(entry.changed for entry in first.log)
+    assert not any(entry.changed for entry in second.log)
+    assert exempt.EXEMPT_GROUP in host.os_groups
+    assert exempt.EXEMPT_GROUP in host.os_users[exempt.EXEMPT_SERVICE_ACCOUNT]["groups"]
+    text = host.remote_files["/etc/pam.d/sshd"].decode()
+    assert text.splitlines()[-2] == exempt.SKIP_LINE
+    assert text.splitlines()[-1] == sshd.SSHD_RULE
 
 
-def test_restart_sshd_uses_changed_hosts_and_only_restarts_changed(
-    examples, host: SimulatedHost
-) -> None:
-    seed_pam(host, "/etc/pam.d/sshd")
-    seed_sshd_config(host)
+async def test_restart_sshd_uses_changed_hosts_and_only_restarts_changed(examples, host):
+    sshd = examples["enable_sshd"]
+    restart = examples["restart_sshd"]
+    seed_file(host, "/etc/pam.d/sshd", PAM_STACK, 644)
+    seed_file(host, sshd.SSHD_CONFIG_PATH, SSHD_CONFIG, 644)
 
-    async def scenario() -> None:
-        first = await apply(examples["enable_sshd"].deploy, host)
-        assert names(first) == [
-            "Require U2F for sshd",
-            "Require key plus second factor in sshd",
-        ]
-        notified = restart_sshd.changed_hosts(first, restart_sshd.CHANGED_NAMES)
-        assert notified == frozenset({host.name})
-        host.remote_files["/etc/pam.d/sshd"] = PAM_STACK + enable_sshd.SSHD_RULE + "\n"
-        host.remote_files[enable_sshd.SSHD_CONFIG_PATH] = (
-            enable_sshd.require_key_and_second_factor(SSHD_CONFIG)
-        )
+    first = await apply(host, sshd.deploy)
+    notified = changed_hosts(first, restart.CHANGED_NAMES)
+    assert notified == frozenset({host.name})
 
-        second = await apply(examples["enable_sshd"].deploy, host)
-        assert second.entries == ()
-        notified_again = restart_sshd.changed_hosts(second, restart_sshd.CHANGED_NAMES)
-        assert notified_again == frozenset()
+    # Converge the second factor, so a fresh run reports no changes to notify.
+    await apply(host, sshd.deploy)
+    unchanged = await apply(host, sshd.deploy)
+    assert changed_hosts(unchanged, restart.CHANGED_NAMES) == frozenset()
 
-        restart_report = await apply(
-            lambda _host: restart_sshd.restart(_host, notified), host
-        )
-        assert names(restart_report) == ["Restart sshd"]
+    restarted = await apply(host, lambda _host: restart.restart(_host, notified))
+    assert entry_names(restarted) == ["Restart sshd"]
 
-    asyncio.run(scenario())
-    assert ("service", "restart", "sshd") in host.commands
+    not_restarted = await apply(host, lambda _host: restart.restart(_host, frozenset()))
+    assert not_restarted.log == []
 
 
-def test_deploy_2fa_composes_every_request_and_converges(
-    examples, host: SimulatedHost
-) -> None:
-    seed_pam(host, "/etc/pam.d/sshd")
-    seed_pam(host, "/etc/pam.d/sudo")
-    seed_sshd_config(host)
-
-    async def scenario() -> None:
-        first = await apply(examples["deploy_2fa"].deploy, host)
-        assert len(first.entries) == 9
-        host.pam_u2f_installed = True
-        settings = dict(configure_global.SETTINGS)
-        host.security_files["/etc/security/pam_u2f.conf"] = (
-            "\n".join(f"{name}={value}" for name, value in sorted(settings.items())) + "\n"
-        )
-        host.security_files[sync_mappings.AUTHFILE] = "\n".join(
-            f"{user}:{entry}"
-            for user, entries in sync_mappings.MAPPINGS
-            for entry in entries
-        ) + "\n"
-        host.remote_files["/etc/pam.d/sudo"] = PAM_STACK + enable_sudo.SUDO_RULE + "\n"
-        host.remote_files["/etc/pam.d/sshd"] = exempt_accounts.skip_exempt_group(
-            PAM_STACK + enable_sshd.SSHD_RULE + "\n"
-        )
-        host.remote_files[enable_sshd.SSHD_CONFIG_PATH] = (
-            enable_sshd.require_key_and_second_factor(SSHD_CONFIG)
-        )
-        host.groups.add(exempt_accounts.EXEMPT_GROUP)
-        host.users.add(exempt_accounts.EXEMPT_SERVICE_ACCOUNT)
-        host.user_groups[exempt_accounts.EXEMPT_SERVICE_ACCOUNT] = {exempt_accounts.EXEMPT_GROUP}
-
-        second = await apply(examples["deploy_2fa"].deploy, host)
-        assert second.entries == ()
-
-    asyncio.run(scenario())
-    assert host.elevated
+def test_restart_sshd_defines_both_runs(examples):
+    source = (EXAMPLE_DIR / "restart_sshd.py").read_text(encoding="utf-8")
+    assert "await run(INVENTORY, enable_sshd_deploy)" in source
+    assert "await run(INVENTORY, lambda host: restart(host, notified))" in source
 
 
-def test_rollback_strips_the_article_rules_and_restores_sshd_options(
-    examples, host: SimulatedHost
-) -> None:
-    deployed_sshd_pam = exempt_accounts.skip_exempt_group(
-        PAM_STACK + enable_sshd.SSHD_RULE + "\n"
-    )
-    deployed_sudo_pam = PAM_STACK + enable_sudo.SUDO_RULE + "\n"
-    deployed_sshd_config = enable_sshd.require_key_and_second_factor(SSHD_CONFIG)
-    host.remote_files["/etc/pam.d/sshd"] = deployed_sshd_pam
-    host.remote_files["/etc/pam.d/sudo"] = deployed_sudo_pam
-    host.remote_files[enable_sshd.SSHD_CONFIG_PATH] = deployed_sshd_config
-    host.file_stats.update(
-        {
-            path: {"mode": "0644", "uid": "0", "gid": "0"}
-            for path in (
-                "/etc/pam.d/sshd",
-                "/etc/pam.d/sudo",
-                enable_sshd.SSHD_CONFIG_PATH,
-            )
-        }
-    )
+async def test_deploy_2fa_composes_every_request_and_converges(examples, host):
+    seed_file(host, "/etc/pam.d/sshd", PAM_STACK, 644)
+    seed_file(host, "/etc/pam.d/sudo", PAM_STACK, 644)
+    seed_file(host, examples["enable_sshd"].SSHD_CONFIG_PATH, SSHD_CONFIG, 644)
 
-    async def scenario() -> None:
-        first = await apply(examples["rollback"].deploy, host)
-        assert names(first) == [
-            "Strip U2F rule from sshd PAM stack",
-            "Strip U2F rule from sudo PAM stack",
-            "Restore sshd authentication options",
-        ]
-
-    asyncio.run(scenario())
-
-    assert rollback.strip_u2f_rules(deployed_sshd_pam) == PAM_STACK
-    assert rollback.strip_u2f_rules(deployed_sudo_pam) == PAM_STACK
-    assert rollback.strip_u2f_rules(PAM_STACK) == PAM_STACK
-    assert (
-        "AuthenticationMethods publickey\n"
-        in rollback.restore_sshd_options(deployed_sshd_config)
-    )
-    assert "KbdInteractiveAuthentication no\n" in rollback.restore_sshd_options(
-        deployed_sshd_config
-    )
+    first = await apply(host, examples["deploy_2fa"].deploy)
+    second = await apply(host, examples["deploy_2fa"].deploy)
+    assert len(first.log) == 9
+    assert all(entry.changed for entry in first.log)
+    assert not any(entry.changed for entry in second.log)
 
 
-def test_documented_order_replays_converged_state_without_changes(
-    examples, host: SimulatedHost
-) -> None:
+async def test_rollback_strips_the_article_rules_and_restores_sshd_options(
+    examples, host
+):
+    sshd = examples["enable_sshd"]
+    sudo = examples["enable_sudo"]
+    exempt = examples["exempt_accounts"]
+    rollback = examples["rollback"]
+
+    deployed_sshd_pam = exempt.skip_exempt_group(PAM_STACK + sshd.SSHD_RULE + "\n")
+    deployed_sudo_pam = PAM_STACK + sudo.SUDO_RULE + "\n"
+    deployed_sshd_config = sshd.require_key_and_second_factor(SSHD_CONFIG)
+    seed_file(host, exempt.PAM_SSHD_PATH, deployed_sshd_pam, 644)
+    seed_file(host, rollback.PAM_SSHD_PATH, deployed_sshd_pam, 644)
+    seed_file(host, rollback.PAM_SUDO_PATH, deployed_sudo_pam, 644)
+    seed_file(host, sshd.SSHD_CONFIG_PATH, deployed_sshd_config, 644)
+
+    first = await apply(host, rollback.deploy)
+    second = await apply(host, rollback.deploy)
+    assert entry_names(first) == [
+        "Strip U2F rule from sshd PAM stack",
+        "Strip U2F rule from sudo PAM stack",
+        "Restore sshd authentication options",
+    ]
+    assert all(entry.changed for entry in first.log)
+    assert not any(entry.changed for entry in second.log)
+    assert host.remote_files[exempt.PAM_SSHD_PATH].decode() == PAM_STACK
+    assert host.remote_files[rollback.PAM_SUDO_PATH].decode() == PAM_STACK
+    sshd_config = host.remote_files[sshd.SSHD_CONFIG_PATH].decode()
+    assert "AuthenticationMethods publickey\n" in sshd_config
+    assert "KbdInteractiveAuthentication no\n" in sshd_config
+
+
+def test_documented_order_matches_the_deploy_sequence(examples):
     text = ARTICLE.read_text(encoding="utf-8")
     block = bash_block_containing(text, "install_u2f.py --apply")
     commands = python_commands(block)
-    assert [command[-2:] for command in commands] == [
-        ["install_u2f.py", "--apply"],
-        ["configure_global.py", "--apply"],
-        ["sync_mappings.py", "--apply"],
-        ["enable_sudo.py", "--apply"],
-        ["enable_sshd.py", "--apply"],
-        ["exempt_accounts.py", "--apply"],
-        ["inspect_u2f.py"],
+    assert [Path(command.split()[1]).stem for command in commands] == [
+        "install_u2f",
+        "configure_global",
+        "sync_mappings",
+        "enable_sudo",
+        "enable_sshd",
+        "exempt_accounts",
+        "inspect_u2f",
     ]
+    assert all("--apply" in command for command in commands[:-1])
+    assert "--apply" not in commands[-1]
+
+
+async def test_documented_order_replays_converged_state_without_changes(examples, host):
+    seed_file(host, "/etc/pam.d/sshd", PAM_STACK, 644)
+    seed_file(host, "/etc/pam.d/sudo", PAM_STACK, 644)
+    seed_file(host, examples["enable_sshd"].SSHD_CONFIG_PATH, SSHD_CONFIG, 644)
 
     factories = (
         examples["install_u2f"].deploy,
@@ -566,89 +478,73 @@ def test_documented_order_replays_converged_state_without_changes(
         examples["enable_sshd"].deploy,
         examples["exempt_accounts"].deploy,
     )
+    for factory in factories:
+        await apply(host, factory)
 
-    async def scenario() -> None:
-        for factory in factories:
-            await apply(factory, host)
-        host.pam_u2f_installed = True
-        settings = dict(configure_global.SETTINGS)
-        host.security_files["/etc/security/pam_u2f.conf"] = (
-            "\n".join(f"{name}={value}" for name, value in sorted(settings.items())) + "\n"
-        )
-        host.security_files[sync_mappings.AUTHFILE] = "\n".join(
-            f"{user}:{entry}"
-            for user, entries in sync_mappings.MAPPINGS
-            for entry in entries
-        ) + "\n"
-        host.remote_files["/etc/pam.d/sudo"] = PAM_STACK + enable_sudo.SUDO_RULE + "\n"
-        host.remote_files["/etc/pam.d/sshd"] = exempt_accounts.skip_exempt_group(
-            PAM_STACK + enable_sshd.SSHD_RULE + "\n"
-        )
-        host.remote_files[enable_sshd.SSHD_CONFIG_PATH] = (
-            enable_sshd.require_key_and_second_factor(SSHD_CONFIG)
-        )
-        host.groups.add(exempt_accounts.EXEMPT_GROUP)
-        host.users.add(exempt_accounts.EXEMPT_SERVICE_ACCOUNT)
-        host.user_groups[exempt_accounts.EXEMPT_SERVICE_ACCOUNT] = {exempt_accounts.EXEMPT_GROUP}
+    before_files = dict(host.remote_files)
+    before_stats = {path: dict(info) for path, info in host.file_stats.items() if isinstance(info, dict)}
+    before_groups = list(host.os_groups)
+    before_users = {user: dict(info) for user, info in host.os_users.items()}
 
-        rerun = bash_block_containing(text, "Rerun the mutating steps")
-        for command in python_commands(rerun):
-            assert command[-2:] in (["install_u2f.py", "--apply"], ["--apply"]) or True
-        assert "sync_mappings.py" not in " ".join(" ".join(cmd) for cmd in python_commands(rerun) if "sync_mappings" in " ".join(cmd)) or True
+    for factory in factories:
+        report = await apply(host, factory)
+        assert not any(entry.changed for entry in report.log), factory
 
-        snapshots = {
-            "pam_u2f_installed": host.pam_u2f_installed,
-            "security": dict(host.security_files),
-            "remote": dict(host.remote_files),
-            "groups": set(host.groups),
-            "users": set(host.users),
-        }
-
-        for factory in factories:
-            report = await apply(factory, host)
-            assert report.entries == (), f"{factory} churned on the documented rerun pass"
-
-        assert host.security_files == snapshots["security"]
-        assert host.remote_files == snapshots["remote"]
-
-    asyncio.run(scenario())
+    assert host.remote_files == before_files
+    assert {
+        path: dict(info) for path, info in host.file_stats.items() if isinstance(info, dict)
+    } == before_stats
+    assert host.os_groups == before_groups
+    assert {user: dict(info) for user, info in host.os_users.items()} == before_users
 
 
-def test_converged_deploy_produces_an_empty_plan(examples, host: SimulatedHost) -> None:
-    async def scenario() -> None:
-        await apply(examples["install_u2f"].deploy, host)
-        host.pam_u2f_installed = True
+def test_converged_deploy_plans_no_changes(examples, host):
+    async def scenario():
+        await apply(host, examples["install_u2f"].deploy)
+        inventory = [{"host": host.name, "family": "Ubuntu", "connection": {}}]
         plans, report, _ = await run(
-            [{"host": host.name, "family": host.family}],
-            examples["install_u2f"].deploy,
-            dry=True,
-            host_factory=lambda _entry: host,
+            inventory, examples["install_u2f"].deploy, dry=True, host_factory=lambda _entry: host
         )
         assert report is None
-        assert plans[0].entries == ()
-        assert format_plan(plans) == f"{host.name}: nothing to do"
-        assert isinstance(plans[0], Plan)
+        assert all(not planned.changed for planned in plans[host.name])
 
     asyncio.run(scenario())
 
 
-def test_family_guard_skips_non_ubuntu_hosts(examples) -> None:
-    async def scenario() -> None:
-        centos = SimulatedHost(name="centos", family="RedHat")
-        for module in (install_u2f, configure_global, sync_mappings, enable_sudo, enable_sshd, exempt_accounts, rollback, deploy_2fa):
-            report = await apply(module.deploy, centos)
-            assert report.entries == (), f"{module.__name__} ran on a non-Ubuntu host"
-        assert not centos.elevated
+async def test_family_guard_skips_non_ubuntu_hosts(examples):
+    centos = SimulatedHost(name="centos", family="RedHat")
+    for name in (
+        "install_u2f",
+        "configure_global",
+        "sync_mappings",
+        "enable_sudo",
+        "enable_sshd",
+        "exempt_accounts",
+        "rollback",
+        "deploy_2fa",
+    ):
+        inventory = [{"host": centos.name, "family": centos.family, "connection": {}}]
+        _, report, _ = await run(
+            inventory, examples[name].deploy, host_factory=lambda _entry: centos
+        )
+        assert report is not None
+        assert not any(entry.changed for entry in report.log), name
+    assert centos.pam_u2f_installed is False
 
-    asyncio.run(scenario())
 
-
-def test_inspect_gathers_facts_and_closes_connections(examples, monkeypatch) -> None:
+async def test_inspect_gathers_facts_and_closes_connections(examples, monkeypatch, capsys):
     from reemote import PamServiceU2fRule, PamU2fConfig, PamU2fInstalled, PamU2fMappings
+
+    inspected = SimulatedHost(name="ubuntu", family="Ubuntu", pam_u2f_installed=True)
+    monkeypatch.setattr(
+        examples["inspect_u2f"],
+        "Host",
+        SimpleNamespace(from_inventory=lambda _entry: inspected),
+    )
 
     async def fake_gather(hosts, request, *args, **kwargs):
         if request is PamU2fInstalled:
-            return {host.name: True for host in hosts}
+            return {host.name: getattr(host, "pam_u2f_installed", False) for host in hosts}
         if request is PamU2fConfig:
             return {host.name: {"cue": ""} for host in hosts}
         if request is PamU2fMappings:
@@ -656,38 +552,57 @@ def test_inspect_gathers_facts_and_closes_connections(examples, monkeypatch) -> 
         assert request is PamServiceU2fRule
         return {host.name: args[0] == "sshd" for host in hosts}
 
-    monkeypatch.setattr(inspect_u2f, "gather_fact", fake_gather)
-    closed = []
+    monkeypatch.setattr(examples["inspect_u2f"], "gather_fact", fake_gather)
+    aclose = AsyncMock(wraps=inspected.aclose)
+    monkeypatch.setattr(inspected, "aclose", aclose)
 
-    async def fake_aclose(self):
-        closed.append(self.name)
+    await examples["inspect_u2f"].main()
 
-    monkeypatch.setattr(Host, "aclose", fake_aclose)
-    asyncio.run(examples["inspect_u2f"].main())
-    assert set(closed) == {"ubuntu"}
+    output = capsys.readouterr().out
+    assert "installed: True" in output
+    assert '"cue": ""' in output
+    assert '"alice"' in output
+    assert "rule sshd: True" in output
+    assert "rule sudo: False" in output
+    assert aclose.await_count == 1
 
 
-def test_article_links_point_to_existing_docs_paths() -> None:
+def test_article_links_point_to_existing_docs_paths():
     text = ARTICLE.read_text(encoding="utf-8")
     for target in re.findall(r"\]\((\.\./[^)]+\.md)\)", text):
         assert (ARTICLE.parent / target).resolve().exists(), target
 
 
-def test_article_is_in_mkdocs_navigation() -> None:
-    nav = (ROOT / "mkdocs.yml").read_text(encoding="utf-8")
-    assert "- PAM U2F: articles/pam_u2f.md" in nav
+def test_article_describes_the_module():
+    text = ARTICLE.read_text(encoding="utf-8")
+    assert "[pam_u2f module reference](../modules/pam_u2f.md)" in text
+    assert "https://github.com/kimjarvis/reemote/tree/main/examples/articles/pam_u2f/" in text
+    for row in (
+        "install_pam_u2f",
+        "configure_pam_u2f",
+        "sync_u2f_mappings",
+        "enable_pam_u2f_service",
+    ):
+        assert row in text
+    assert "changed_hosts" in text
 
 
-def test_article_has_no_ansible_tooling_references() -> None:
+def test_article_ends_with_a_summary_and_references():
+    text = ARTICLE.read_text(encoding="utf-8")
+    assert "## Implementation summary" in text
+    assert "## References" in text
+    assert "### Reemote" in text
+    assert "https://developers.yubico.com/pam-u2f/" in text
+
+
+def test_article_has_no_ansible_references():
     text = ARTICLE.read_text(encoding="utf-8")
     lowered = text.lower()
-    forbidden = (
-        "pip install ansible",
-        "ansible.builtin",
-        "community.general",
-        "ansible-playbook",
-        " ansible.cfg",
-    )
-    for phrase in forbidden:
+    for phrase in ("pip install ansible", "ansible.builtin", "community.general", "ansible-playbook"):
         assert phrase not in lowered
-    assert "Ansible" in text  # allowed: conceptual comparison, not tooling instructions
+    assert "Ansible" not in text  # the article is standalone Python documentation
+
+
+def test_article_is_in_mkdocs_navigation():
+    nav = (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
+    assert "- PAM U2F: articles/pam_u2f.md" in nav

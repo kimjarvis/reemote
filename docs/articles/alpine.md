@@ -10,7 +10,7 @@ This article introduces that workflow using Alpine 3.20. It starts with the cano
 
 Alpine uses `apk`, OpenRC, musl and BusyBox. Those are not incidental packaging details. They determine which commands exist, which configuration files matter, and how a service starts.
 
-The biggest difference from an Ansible Alpine playbook is that **Reemote needs only a POSIX shell on the target**. Ansible normally pushes Python modules to the managed node; Alpine ships without Python, so its playbooks begin with a `raw` task to install an interpreter. Reemote executes through `sshd` or `docker exec` instead. If you want Python for your application, install it as an ordinary package — not as a prerequisite for the automation tool.
+The most important property of this workflow is that **Reemote needs only a POSIX shell on the target**. Tools that push Python modules to the managed node need an interpreter before they can do any work; Alpine ships without Python, so such a workflow begins by installing one. Reemote executes through `sshd` or `docker exec` instead. If you want Python for your application, install it as an ordinary package — not as a prerequisite for the automation tool.
 
 There are two other constraints worth knowing before copying commands:
 
@@ -121,7 +121,7 @@ An image identifier creates a throwaway container for each host. On close, Reemo
 
 ## Inventory for SSH connections to Alpine hosts
 
-The Docker inventory is useful for development, but production Alpine machines normally use SSH. Reemote's inventory is a Python list of dictionaries, not an Ansible INI file. Save this as `inventory.json`:
+The Docker inventory is useful for development, but production Alpine machines normally use SSH. Reemote's inventory is a plain JSON array of dictionaries. Save this as `inventory.json`:
 
 ```json
 [
@@ -491,7 +491,7 @@ This is a container lab, not a safe firewall prescription for your only route to
 
 ## OpenRC without systemd assumptions
 
-Replace Ansible's generic `service` task with `openrc.service`. Its two axes are explicit:
+`openrc.service` manages boot membership and runtime state along two explicit axes:
 
 ```python
 yield op(openrc.service, name="Enable sshd", service="sshd",
@@ -504,7 +504,7 @@ The first call manages `rc-update` only. Alpine's `dcron-openrc` package names t
 
 ## Handlers are ordinary Python
 
-Ansible's `notify: restart sshd` becomes two runs connected by the first run's report. `changed_hosts` freezes the names of hosts whose named request actually changed; the handler deploy then closes over that immutable set.
+A notification-style restart becomes two runs connected by the first run's report. `changed_hosts` freezes the names of hosts whose named request actually changed; the handler deploy then closes over that immutable set.
 
 ```python
 # restart_ssh.py
@@ -549,7 +549,7 @@ A lambda used **outside** a yielded request is fine; a lambda stored inside an o
 
 ## Monitoring, failures and scheduled automation
 
-Ansible's `setup` output is available as typed Reemote facts. This read-only example prints a host summary without embedding a Jinja template:
+Host inventory reads come back as typed Reemote facts. This read-only example prints a host summary without a template file:
 
 ```python
 # inventory_summary.py
@@ -577,7 +577,7 @@ asyncio.run(main())
 
 `gather_fact` reads every host concurrently and returns a dictionary keyed by host name. `hardware.Memory` uses `vmstat`, supplied by Alpine's `procps-ng` package and installed in the baseline above. This uses the same Docker inventory as `configure.py`, so it can run locally; substitute the SSH inventory by loading `inventory.json` as shown earlier. Notice the explicit `aclose()`: unlike `run()` and `gather_action()`, the fact fan-out does not own or close the hosts you give it.
 
-Actions cover a primary/fallback probe pattern without `register`, `failed_when` or `ignore_errors`. A non-zero exit is returned as data:
+Actions cover a primary/fallback probe pattern without special control-flow directives for capturing or tolerating failures. A non-zero exit is returned as data:
 
 ```python
 # fallback.py
@@ -634,9 +634,9 @@ The SSH inventory was schema-validated with `Host.from_inventory`; the documenta
 
 ## What Reemote changes
 
-The destination vocabulary is the point: `apk.packages` instead of `community.general.apk`, `openrc.service` instead of hoping a generic service module picks the right init system, `files.install` for complete content, `files.transform` for protected edits, and `iptables.rule` plus `iptables.save` for firewall state and persistence.
+The destination vocabulary is the point: `apk.packages` for Alpine packages, `openrc.service` instead of hoping a generic service abstraction picks the right init system, `files.install` for complete content, `files.transform` for protected edits, and `iptables.rule` plus `iptables.save` for firewall state and persistence.
 
-What disappears is the Python bootstrap, the Jinja layer and the callback-output parsing. What remains is a deploy you can import, unit-test, await, and inspect through `plans`, `report.entries` and structured facts. Alpine is still Alpine — you still need to understand `apk`, OpenRC and the difference between a container and a booted host — but the orchestration is now the same Python code as the rest of your system.
+What disappears is the Python bootstrap on the managed node and the callback-output parsing. What remains is a deploy you can import, unit-test, await, and inspect through `plans`, `report.entries` and structured facts. Alpine is still Alpine — you still need to understand `apk`, OpenRC and the difference between a container and a booted host — but the orchestration is now the same Python code as the rest of your system.
 
 - Reemote documentation: <https://reemote.org/>
 - Source: <https://github.com/kimjarvis/reemote/tree/main>

@@ -22,8 +22,8 @@ __all__ = [
     "SSHD_RULE",
     "deploy",
     "main",
-    "set_ssh_option",
     "require_key_and_second_factor",
+    "set_ssh_option",
 ]
 
 SSHD_CONFIG_PATH = "/etc/ssh/sshd_config"

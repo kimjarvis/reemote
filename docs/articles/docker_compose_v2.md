@@ -1,6 +1,6 @@
 # Deploy applications with docker compose in Python
 
-Reemote is a pure-Python configuration-management library: ordinary generators describe operations, typed facts read host state, and a two-phase runner prepares the work before applying it. Its `docker_compose_v2` module manages Docker Compose projects, image preparation, one-off containers and readiness checks through the modern `docker compose` CLI. This article takes the familiar Ansible deployment sequence—install Docker, stage an application, start it, verify it, update it—and expresses it as tested Python running against persistent Ubuntu hosts over SSH.
+Reemote is a pure-Python configuration-management library: ordinary generators describe operations, typed facts read host state, and a two-phase runner prepares the work before applying it. Its `docker_compose_v2` module manages Docker Compose projects, image preparation, one-off containers and readiness checks through the modern `docker compose` CLI. This article walks through the complete deployment sequence—install Docker, stage an application, start it, verify it, update it—as tested Python running against persistent Ubuntu hosts over SSH.
 
 ## Try the canonical example first
 
@@ -183,21 +183,11 @@ uv run python examples/articles/docker_compose_v2/hello.py --apply
 
 Docker's [Compose application model](https://docs.docker.com/compose/intro/compose-application-model/) describes services, networks, volumes, configs and secrets as one project. Compose builds or selects images, connects containers by service name and reconciles them on one Docker host. Reemote supplies the host inventory, package installation, file content, privilege selection and deployment order. Compose is not a cross-host scheduler.
 
-The [Docker quickstart](https://docs.docker.com/compose/gettingstarted/) uses a Python/Redis counter. This version adds Nginx so readiness can check the complete request path. It also follows the progression of the [OneUptime deployment article](https://oneuptime.com/blog/post/2026-02-21-how-to-use-ansible-to-deploy-applications-with-docker-compose/view): prerequisites, variables, Compose files, environment configuration, deployment, health verification and release changes. Its private Node.js/PostgreSQL stack is replaced here by a fully supplied teaching application using public base images; there is no pretend database migration or missing private application repository.
+The [Docker quickstart](https://docs.docker.com/compose/gettingstarted/) uses a Python/Redis counter. This version adds Nginx so readiness can check the complete request path, and follows a full deployment progression: prerequisites, variables, Compose files, environment configuration, deployment, health verification and release changes. The application is fully supplied with public base images; there is no pretend database migration or missing private application repository.
 
-The translation from Ansible is mostly about ownership and execution, not renaming every YAML key:
+Ownership is the organising principle. Reemote holds the validated inventory and the family predicate that selects hosts; `apt` and `systemd` operations own the package and service state; frozen asset text goes to `files.install`; `docker_compose_v2.compose` carries explicit project identity; a host-local `server.wait_url` operation performs readiness; `service_exec` creates a temporary container for one-off commands; and each inventory entry gets one awaited deployment.
 
-| Ansible deployment concept | This Reemote implementation |
-| --- | --- |
-| Inventory and host selection | Validated Python/JSON inventory and a family predicate |
-| Package and service tasks | `apt` and `systemd` operations |
-| Template/copy and file permissions | Frozen asset text passed to `files.install` |
-| `community.docker.docker_compose_v2` lifecycle | `docker_compose_v2.compose` with explicit project identity |
-| Registered health result and retries | A host-local `server.wait_url` operation |
-| One-off management command | `service_exec`, which creates a temporary container |
-| `serial: 1` | One awaited deployment per inventory entry |
-
-The [module reference](../modules/docker_compose_v2.md) groups the API into project facts, lifecycle/image operations, one-off commands and readiness polling. It does not install Docker. Do not pass Ansible-only options such as `state="restarted"`, `profiles` or `env_files` to these operations: the Python API is different, and extra keyword arguments are not a guarantee of support.
+The [module reference](../modules/docker_compose_v2.md) groups the API into project facts, lifecycle/image operations, one-off commands and readiness polling. It does not install Docker. The available arguments are the documented Python ones — options such as `state="restarted"`, `profiles` or `env_files` do not exist here, and extra keyword arguments are not a guarantee of support.
 
 Keep the identity constant across staging, deployment, inspection and removal: directory `/opt/reemote-compose-article`, project name `reemote-compose-article`, and the ordered base/production Compose files. The scripts pass absolute target filenames so their behavior does not depend on an SSH login directory. Sequence arguments are tuples because operation requests must be hashable.
 
@@ -510,7 +500,7 @@ uv run python examples/articles/docker_compose_v2/compose_deploy.py --release v1
 
 The teaching releases use the same source under different local image tags and change `APP_RELEASE`. This demonstrates environment convergence, image selection and verification, not immutable artifact rollback. In production, retain the exact earlier image digest, configuration and compatible data state; rebuilding a tag from today's source is not a reliable rollback. Neither the named volume nor a database schema is reverted by selecting an older image.
 
-The [Ansible by Example article](https://www.ansiblebyexample.com/articles/ansible-docker-compose-deploy-multi-container-apps) also discusses rolling deployment. Reemote's ordinary multi-host runner advances operations in lockstep, so a host-by-host rollout needs an explicit outer loop:
+Reemote's ordinary multi-host runner advances operations in lockstep, so a host-by-host rollout needs an explicit outer loop:
 
 ```python
 # rolling.py: rollout
@@ -529,9 +519,7 @@ Each host finishes its health check before the next starts. An exception stops t
 
 ### Hand off from CI without hiding deployment authority
 
-The [Medium article on Ansible and GitHub Actions](https://medium.com/swlh/deploying-docker-compose-applications-with-ansible-and-github-actions-7f1740392507) provides the broader build/test/publish/deploy theme. The full Medium and Baeldung pages were unavailable during preparation, so this article does not claim a line-for-line translation of their playbooks or workflow files.
-
-For CI, keep that separation of responsibilities: test the application, build and publish an immutable image, then use an approved deployment job to stage the selected digest and configuration, reconcile, and check health. Store SSH and registry credentials in the CI secret system, verify SSH host keys, restrict deployment environments and serialize competing jobs for the same project. Preview and apply are separate network reads, so a preview is not a lock against another deploy.
+A CI pipeline owns build/test/publish; the deployment run owns stage/reconcile/verify. Keep that separation of responsibilities: test the application, build and publish an immutable image, then use an approved deployment job to stage the selected digest and configuration, reconcile, and check health. Store SSH and registry credentials in the CI secret system, verify SSH host keys, restrict deployment environments and serialize competing jobs for the same project. Preview and apply are separate network reads, so a preview is not a lock against another deploy.
 
 The runnable examples deliberately build on the target and require no registry credentials. Adopting prebuilt private images requires changing that image/build policy and arranging registry authentication under the same identity that runs Compose. No production CI workflow or automatic registry login is installed by these scripts.
 
@@ -614,10 +602,6 @@ For failures, separate the layers: verify SSH and sudo first; check package avai
 
 ## Sources and further reading
 
-- [OneUptime: deploy applications with Docker Compose using Ansible](https://oneuptime.com/blog/post/2026-02-21-how-to-use-ansible-to-deploy-applications-with-docker-compose/view): the main deployment progression adapted here.
-- [Ansible by Example: deploy multi-container apps](https://www.ansiblebyexample.com/articles/ansible-docker-compose-deploy-multi-container-apps): lifecycle, health verification, persistence and serial rollout considerations.
-- [Baeldung: How to Use Docker Compose in Ansible](https://www.baeldung.com/ops/docker-compose-ansible): related Compose-file/automation background; only indexed information was available during preparation.
-- [Medium: Deploying Docker Compose applications with Ansible and GitHub Actions](https://medium.com/swlh/deploying-docker-compose-applications-with-ansible-and-github-actions-7f1740392507): the CI build/test/publish/deploy theme, not an imported workflow.
 - [Docker: Compose application model](https://docs.docker.com/compose/intro/compose-application-model/) and [getting started](https://docs.docker.com/compose/gettingstarted/): application resources, project identity and the Python/Redis example.
 - [Dokploy: What is Docker Compose?](https://dokploy.com/blog/what-is-docker-compose): single-host Compose concepts and production considerations.
 - [Reemote Compose API](../modules/docker_compose_v2.md), [file operations](../modules/files.md) and [server readiness](../modules/server.md): the actual Python contracts used by the examples.

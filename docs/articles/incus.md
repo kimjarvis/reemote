@@ -162,20 +162,13 @@ uv run python examples/articles/incus/incus_hello.py
 uv run python examples/articles/incus/incus_hello.py --apply
 ```
 
-## From Ansible playbooks to Python deployments
+## Provisioning the server, not the guests
 
-Ansible tooling meets Incus in two distinct uses that are worth keeping apart. The first provisions the Incus server itself: packages, storage pools, networks, profiles and instances, normally from a localhost playbook driving the `incus` CLI or its collection modules. The second reaches inside already-running instances by using Incus as a connection plugin, so tasks execute inside the container.
+Incus automation splits into two uses that are worth keeping apart. The first provisions the Incus server itself: packages, storage pools, networks, profiles and instances. The second reaches inside already-running instances, so commands execute in the guest.
 
-This article adapts the first use to Reemote: the Incus server is an ordinary SSH host in the inventory, and its resources are declared with the [`incus` module](../modules/incus.md). Reemote never connects into the instances — guest configuration belongs to the instance itself or to a separate inventory entry for it.
+This article covers the first use: the Incus server is an ordinary SSH host in the inventory, and its resources are declared with the [`incus` module](../modules/incus.md). Reemote never connects into the instances — guest configuration belongs to the instance itself or to a separate inventory entry for it.
 
-| Playbook pattern | Reemote expression used here |
-| --- | --- |
-| Localhost play driving the `incus` CLI | SSH inventory of the Incus server; operations elevate with `sudo=True` |
-| Trust material and remote aliases | SSH public-key login in the inventory; no daemon trust needed |
-| `command`/`shell` tasks guarded by facts | `incus.ensure_*` operations that read facts and emit only drift commands |
-| `--check` mode before `--apply` | Preview is the default; `--apply` performs the changes |
-| Handlers notified on change | Convergence is built in: a second run sends no commands |
-| Connection-plugin tasks inside containers | Out of scope here; manage instances at the server boundary |
+The properties that shape every example below are Reemote's own: the daemon is reached over SSH and elevated per request with `sudo=True`; trust material is just the operator's SSH public key, so no daemon trust is configured; the `incus.ensure_*` operations read facts and emit only drift commands instead of running guarded shell; preview is the default and `--apply` performs the changes; and convergence is built in, so a second run sends no commands at all.
 
 The examples use Reemote's lockstep runner: every host finishes an operation before any host advances. That is not a rolling one-host-at-a-time provisioning policy. Use a one-host inventory when a maintenance window requires that restriction.
 
@@ -329,4 +322,4 @@ Simulation does not run a real Incus daemon or prove image availability. The ind
 
 ## Implementation summary
 
-The Ansible-style install/provision workflow is now a set of ordinary Python programs targeting the `Ubuntu` OS family. `apt.packages` provisions the daemon package and a post-deploy probe initializes it once; the four `incus.ensure_*` operations reconcile storage pools, networks, profiles and instances against live facts, emitting only drift commands while never deleting unrequested keys or rewriting creation-time properties; explicit power actions stay separate from convergent deploys; and the fact-gathering inspector proves the end state. The same SSH host retains its daemon configuration across runs, and the article's pytest suite checks that the final deployment converges without a single mutating command.
+The install/provision workflow is now a set of ordinary Python programs targeting the `Ubuntu` OS family. `apt.packages` provisions the daemon package and a post-deploy probe initializes it once; the four `incus.ensure_*` operations reconcile storage pools, networks, profiles and instances against live facts, emitting only drift commands while never deleting unrequested keys or rewriting creation-time properties; explicit power actions stay separate from convergent deploys; and the fact-gathering inspector proves the end state. The same SSH host retains its daemon configuration across runs, and the article's pytest suite checks that the final deployment converges without a single mutating command.

@@ -13,8 +13,8 @@ from reemote import Host, OperationRequest, files, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from enable_sudo import SUDO_RULE
 from enable_sshd import SSHD_CONFIG_PATH, SSHD_RULE, set_ssh_option
+from enable_sudo import SUDO_RULE
 from exempt_accounts import SKIP_LINE
 from pam_u2f_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
 

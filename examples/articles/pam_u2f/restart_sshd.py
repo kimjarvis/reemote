@@ -13,6 +13,7 @@ from reemote import (
     OperationRequest,
     changed_hosts,
     format_log,
+    format_plan,
     op,
     run,
     systemd,
@@ -21,9 +22,11 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from enable_sshd import INVENTORY, deploy as enable_sshd_deploy
+from enable_sshd import INVENTORY
+from enable_sshd import deploy as enable_sshd_deploy
+from pam_u2f_article_common import parse_apply_flag
 
-__all__ = ["CHANGED_NAMES", "INVENTORY", "restart", "main"]
+__all__ = ["CHANGED_NAMES", "INVENTORY", "main", "restart"]
 
 CHANGED_NAMES = (
     "Require U2F for sshd",
@@ -44,6 +47,15 @@ def restart(host: Host, notified: frozenset[str]) -> Generator[OperationRequest]
 
 
 async def main() -> None:
+    apply_changes = parse_apply_flag(__doc__)
+
+    plans, _report, _hosts = await run(INVENTORY, enable_sshd_deploy, dry=True)
+    print("== Dry run ==")
+    print(format_plan(plans))
+    if not apply_changes:
+        print("\nPreview only; pass --apply to change the host.")
+        return
+
     _, report, _hosts = await run(INVENTORY, enable_sshd_deploy)
     assert report is not None
     print(format_log(report))

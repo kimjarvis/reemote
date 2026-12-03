@@ -188,7 +188,7 @@ The [WireGuard module](../modules/wireguard.md) groups its capabilities around i
 
 The [CrowdSec module](../modules/crowdsec.md) covers detection content and acquisitions, machine and bouncer registrations, decision lifecycle, Hub maintenance, and inventory/health facts. Registration is not installation of a remote agent or bouncer. Its machine operation writes credentials on the host running `cscli`, and its bouncer operation needs a caller-supplied key. This article uses native target-side agent registration so no machine password needs to be uploaded or returned to the controller.
 
-Supporting [APT](../modules/apt.md), [files](../modules/files.md), [systemd](../modules/systemd.md), [actions](../actions/actions.md), and [handlers](../handlers.md) handle the surrounding operating-system work. There is no Ansible interpreter hidden behind the Python: an operation yields commands and transfers, while facts decide whether work is needed.
+Supporting [APT](../modules/apt.md), [files](../modules/files.md), [systemd](../modules/systemd.md), [actions](../actions/actions.md), and [handlers](../handlers.md) handle the surrounding operating-system work. There is no interpreter hidden behind the Python: an operation yields commands and transfers, while facts decide whether work is needed.
 
 ## Bootstrap packages and identities
 
@@ -301,6 +301,14 @@ With unchanged input and a fresh APT cache, operations converge to zero changes.
 Hub updates/upgrades, expired test decisions, explicit restarts, credential rotation, and adding/removing peers have different change semantics and are not part of that no-change claim. Removing a spoke from inventory removes its peer from the hub's desired WireGuard configuration on the next tunnel apply, but does not decommission its remote service, machine registration, or bouncer key. Revoke those deliberately on the hub and stop the retired host.
 
 The [offline pytest suite](https://github.com/kimjarvis/reemote/blob/main/tests/test_crowdsec_article_examples.py) executes the canonical code block and every real-host script with simulated hosts, then replays the documented multi-script workflow against persistent state. It also exercises shell rendering and registration/preflight failures with local stub tools. These are not live Ubuntu/WireGuard interoperability tests; they do not establish that a particular cloud firewall, kernel, journal source, package maintainer script, or bouncer is correctly deployed.
+
+## Further reading
+
+For CrowdSec's engine/LAPI/remediation split, see the [official introduction](https://docs.crowdsec.net/u/getting_started/intro/), [technical documentation](https://docs.crowdsec.net/docs/intro/), [LAPI configuration](https://docs.crowdsec.net/docs/local_api/configuration/), [configuration overrides](https://docs.crowdsec.net/docs/configuration/crowdsec_configuration/), and [firewall bouncer documentation](https://docs.crowdsec.net/u/bouncers/firewall/). [Lumadock's introduction](https://lumadock.com/tutorials/what-is-crowdsec) and [CrowdSec Fundamentals](https://academy.crowdsec.net/courses/crowdsec-fundamentals) provide broader background.
+
+For tunnel concepts, start with [WireGuard](https://www.wireguard.com/), [Jason Eckert's introduction](https://jasoneckert.github.io/myblog/an-introduction-to-wireguard-vpn/), [Netmaker's overview](https://www.netmaker.io/resources/wireguard-vpn), and [the server/client walkthrough](https://kums.medium.com/wireguard-vpn-server-and-client-configuration-8a7aa6b47902). Their wider routing examples require additional firewall and forwarding decisions beyond this management tunnel.
+
+Do not enable routine WireGuard kernel debug logging just to feed CrowdSec. The authors of the [CrowdSec WireGuard collection](https://app.crowdsec.net/hub/author/crowdsecurity/collections/wireguard) discourage that use. WireGuard itself is deliberately quiet to unauthenticated peers; CrowdSec usually protects SSH, proxies, and applications alongside it, not the WireGuard UDP port. A server exposing only WireGuard may gain little from adding log-based detection.
 
 ## Implementation summary
 

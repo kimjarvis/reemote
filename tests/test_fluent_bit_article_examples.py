@@ -247,7 +247,6 @@ def test_article_links_and_sources():
         if not target.startswith(("https://", "http://", "#")):
             assert (ARTICLE.parent / target.split("#")[0]).resolve().is_file(), target
     for domain in (
-        "middlewaretechnologies.in",
         "betterstack.com",
         "docs.fluentbit.io/manual",
         "coralogix.com",

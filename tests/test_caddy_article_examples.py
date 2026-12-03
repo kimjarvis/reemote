@@ -219,7 +219,7 @@ def test_article_inventory_validates_and_caddyfile_fences_are_present():
     assert any("www.example.com {" in block for block in text_fences)
 
 
-def test_article_covers_requested_caddy_and_ansible_references():
+def test_article_covers_requested_caddy_references():
     text = ARTICLE.read_text(encoding="utf-8")
     required = (
         "https://caddyserver.com/docs/getting-started",

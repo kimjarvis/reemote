@@ -345,18 +345,11 @@ uv run python examples/articles/caddy/validate.py --apply
 
 The same validation already happens automatically before `caddy.config` replaces a live file; the explicit operation is for checking a file you did not just install.
 
-## How this maps from Ansible roles
+## Why the steps stay visible
 
-Ansible roles for Caddy all cover the same lifecycle, but they make different packaging and templating choices:
+Caddy deployments differ mainly in packaging and templating choices: a container-based install, a distribution package with structured virtual-host settings, a repository-backed install with a pinned custom binary, or a downloaded binary with a generated systemd unit. Reemote covers each with the same primitives — `apt.key`/`apt.repo` plus `caddy.packages` for repository installs, `files.install` for managed files, ordinary `files` and `systemd.service` operations for a pinned binary — rather than hiding the work behind a role.
 
-| Role pattern | Main approach | Reemote equivalent |
-| --- | --- | --- |
-| Container-oriented role | Present/absent tasks, service setup, and a container template | `caddy.packages`, `caddy.service`, and ordinary container or file operations |
-| Package role with host variables | Debian/Ubuntu package with structured virtual-host variables or raw Caddyfile content | Render the Caddyfile in Python, then call `caddy.config` |
-| Repository-backed role | Official APT repository by default, optional custom binary, template and environment-file support | `apt.key`/`apt.repo` plus `caddy.packages`; `files.install` for managed files |
-| Binary-download role | Pinned GitHub binary with a generated systemd unit | Manage a pinned binary and unit with `files` operations, then reconcile it with `systemd.service` |
-
-The difference is not that Reemote hides the same work behind a role. It exposes the steps as Python [`OperationRequest`](../core.md) objects. Package source, rendered Caddyfile content, and service state remain visible, testable values. There is no Jinja layer required for these examples, and the Caddyfile can be rendered with normal Python before either execution phase begins.
+It exposes the steps as Python [`OperationRequest`](../core.md) objects. Package source, rendered Caddyfile content, and service state remain visible, testable values. No template engine is required for these examples, and the Caddyfile can be rendered with normal Python before either execution phase begins.
 
 ## Test the examples and check convergence
 

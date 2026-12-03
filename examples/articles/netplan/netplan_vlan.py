@@ -30,7 +30,13 @@ from pathlib import Path
 from reemote import netplan, op
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from netplan_article_common import VLAN_DROPIN, execute, is_ubuntu, load_inventory, parser
+from netplan_article_common import (
+    VLAN_DROPIN,
+    execute,
+    is_ubuntu,
+    load_inventory,
+    parser,
+)
 
 VLAN_CONTENT = """\
 # Managed by Reemote. One parent, two VLANs, one bridge.

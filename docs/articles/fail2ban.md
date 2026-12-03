@@ -102,7 +102,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. 
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](alpine.md); this article continues over SSH.
 
 ## Inventory for real Ubuntu hosts
 
@@ -162,19 +162,19 @@ uv run python examples/articles/crowdsec/fail2ban_hello.py --apply
 
 The second apply should leave both files unchanged. Unlike the canonical image inventory, these hosts survive between invocations.
 
-## From Ansible tasks to a Python deploy
+## One workflow, several ordinary Python parts
 
-This workflow combines package installation, default variables, per-service jails, custom filters, handlers and reporting. A typical Ansible implementation isolates the configuration interface in a Python-backed module. Here that interface is an ordinary Python renderer and deploy: no new Ansible module or Jinja template is needed.
+This workflow combines package installation, default variables, per-service jails, custom filters, handlers and reporting. All of it is an ordinary Python renderer plus ordinary Python deploys — no new module to write and no template files to ship. Each concern has its own explicit Reemote expression:
 
-| Ansible construct | Reemote implementation |
+| Concern | Reemote implementation |
 | --- | --- |
-| Package task with `become` | `apt.packages` with `sudo=True` |
-| `group_vars` and jail templates | Explicit Python arguments and an INI renderer |
-| File/template loop | Python loop yielding `files.install` requests |
-| `notify` and handler | `changed_hosts` from the apply report, followed by a reload deploy |
-| `command`, `register`, `failed_when` | A `Shell` action and an explicit exit-status check |
-| Status-report shell script | Typed jail facts returned as Python data |
-| Check mode | `run(..., dry=True)` |
+| Privileged package installation | `apt.packages` with `sudo=True` |
+| Shared defaults and jail settings | Explicit Python arguments and an INI renderer |
+| Looping over managed files | A Python loop yielding `files.install` requests |
+| Restart/reload on change | `changed_hosts` from the apply report, followed by a reload deploy |
+| Running a check command and reading its result | A `Shell` action and an explicit exit-status check |
+| Status reporting | Typed jail facts returned as Python data |
+| Preview without mutation | `run(..., dry=True)` |
 
 The [Fail2ban module](../modules/fail2ban.md) handles runtime inspection and targeted ban or reload requests. Installation, root-owned configuration and boot-time service state remain the jobs of the [APT](../modules/apt.md), [files](../modules/files.md) and [systemd](../modules/systemd.md) modules. This separation matters: a ban operation cannot configure a missing jail or install a missing daemon.
 

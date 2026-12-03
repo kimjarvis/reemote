@@ -169,20 +169,20 @@ uv run python examples/articles/fluent_bit/fluent_bit_hello.py --inventory fluen
 uv run python examples/articles/fluent_bit/fluent_bit_hello.py --inventory fluent-bit-inventory.json --apply
 ```
 
-## From Ansible roles to a Python deployment
+## A Fluent Bit deployment in Python
 
-The [Middleware Technologies tutorial](https://middlewaretechnologies.in/2023/12/how-to-install-and-configure-fluent-bit-using-ansible.html) installs Fluent Bit, copies a classic configuration, exercises start/stop/restart roles, and watches CPU records in the journal. Its original platform is Fedora; this adaptation uses Reemote's `RedHat` family and Enterprise Linux repositories instead. We preserve the progression while separating deliberate maintenance actions from convergent configuration.
+The classic first look at Fluent Bit on a RedHat-family machine installs the package, copies a configuration file, exercises start/stop/restart, and watches CPU records in the journal. Reemote expresses the same progression as ordinary Python against its `RedHat` family and Enterprise Linux repositories, separating deliberate maintenance actions from convergent configuration:
 
-| Original Ansible responsibility | Reemote expression used here |
+| Responsibility | Reemote expression used here |
 | --- | --- |
 | Inventory and connectivity check | SSH inventory and greeting or read-only fact script |
-| Repository and package tasks | `dnf.repo` followed by `fluent_bit.install` |
-| Template copied as root | A stable `StringIO` passed to `fluent_bit.configure` |
+| Repository and package installation | `dnf.repo` followed by `fluent_bit.install` |
+| Configuration copied as root | A stable `StringIO` passed to `fluent_bit.configure` |
 | Started/enabled service | `fluent_bit.service` with runtime and boot state |
-| Tagged stop/restart roles | Explicit service CLI actions requiring `--apply` |
+| Stop/restart maintenance | Explicit service CLI actions requiring `--apply` |
 | Journal verification | The inspection script's `--journal` option |
 
-The source playbook uses `serial: 1`. These examples use Reemote's lockstep runner: both hosts finish an operation before either advances. That is not a rolling one-host-at-a-time restart policy. Use a one-host inventory when a maintenance window requires that restriction.
+These examples use Reemote's lockstep runner: both hosts finish an operation before either advances. That is not a rolling one-host-at-a-time restart policy. Use a one-host inventory when a maintenance window requires that restriction.
 
 ### The pipeline we are managing
 
@@ -196,11 +196,11 @@ The [`fluent_bit` module](../modules/fluent_bit.md) covers package lifecycle, cl
 
 Repository provisioning is separate: the module does not add vendor repositories or execute downloaded installers. Configuration is content-driven and takes seekable IO streams, not local path strings. A changed main configuration is uploaded to a spool, checked with Fluent Bit's `--dry-run`, and installed only after the check succeeds. Changed configuration starts a stopped daemon or restarts an active one; unchanged content does neither. A separate service operation still starts a daemon that someone has stopped.
 
-These examples use classic `.conf` files to match the source tutorial and current module. The official [classic-mode documentation](https://docs.fluentbit.io/manual/administration/configuring-fluent-bit/classic-mode) announces deprecation at the end of 2026; consult the [current manual](https://docs.fluentbit.io/manual) when choosing a format for a new long-lived deployment. This article does not implement a YAML migration or claim YAML-only features.
+These examples use classic `.conf` files, the format the module validates. The official [classic-mode documentation](https://docs.fluentbit.io/manual/administration/configuring-fluent-bit/classic-mode) announces deprecation at the end of 2026; consult the [current manual](https://docs.fluentbit.io/manual) when choosing a format for a new long-lived deployment. This article does not implement a YAML migration or claim YAML-only features.
 
 ## Install the RedHat-family package
 
-The source tutorial's default-repository assumption is not carried into this deployment. `fluent_bit_bootstrap.py` reads each host's distribution before preparing changes. It requires major release 9 and a recognized Enterprise Linux distribution ID. Its repository mapping uses `centos`, `rockylinux` or `almalinux` under `https://packages.fluentbit.io/`, followed by `/9/`. For RHEL 9 it selects the Rocky Linux build, following the vendor's guidance that CentOS Stream dependencies can be newer than downstream RHEL dependencies. Validate that choice against your RHEL package policy; it is not a vendor-provided native RHEL build.
+A default-repository assumption is not carried into this deployment. `fluent_bit_bootstrap.py` reads each host's distribution before preparing changes. It requires major release 9 and a recognized Enterprise Linux distribution ID. Its repository mapping uses `centos`, `rockylinux` or `almalinux` under `https://packages.fluentbit.io/`, followed by `/9/`. For RHEL 9 it selects the Rocky Linux build, following the vendor's guidance that CentOS Stream dependencies can be newer than downstream RHEL dependencies. Validate that choice against your RHEL package policy; it is not a vendor-provided native RHEL build.
 
 Download the vendor's ASCII-armored public signing key from <https://packages.fluentbit.io/fluentbit.key> to the controller as `fluentbit.key`. Review its fingerprint against current vendor signing-key information through a trusted channel before proceeding. The script checks the armor header, not authenticity. The official [Red Hat and CentOS instructions](https://docs.fluentbit.io/manual/installation/downloads/linux/redhat-centos) explain the repositories, dependency differences and key updates.
 
@@ -215,7 +215,7 @@ An unpinned `fluent_bit.install` ensures presence, not a continuous upgrade to t
 
 ## Configure CPU collection and start the service
 
-With the package installed, reproduce the source tutorial's CPU records. The CPU script creates a module-level `CONFIG = io.StringIO(...)` containing this exact configuration:
+With the package installed, set up the classic CPU-to-stdout pipeline. The CPU script creates a module-level `CONFIG = io.StringIO(...)` containing this exact configuration:
 
 ```ini
 [SERVICE]
@@ -278,7 +278,7 @@ The journal should contain `cpu.local` records with CPU percentage fields. Value
 
 ## Start, stop and restart deliberately
 
-The source tutorial demonstrates all three service actions. Keep these as explicit maintenance choices rather than stopping and restarting the daemon on every configuration run. Each command below previews only; add `--apply` to the action you intend to perform.
+The service has three ordinary actions. Keep these as explicit maintenance choices rather than stopping and restarting the daemon on every configuration run. Each command below previews only; add `--apply` to the action you intend to perform.
 
 ```bash
 uv run python examples/articles/fluent_bit/fluent_bit_service.py stop --inventory fluent-bit-inventory.json
@@ -364,4 +364,4 @@ Simulation does not run a real Fluent Bit parser or prove vendor package availab
 
 ## Implementation summary
 
-The Ansible installation/configuration/service workflow is now a set of ordinary Python programs targeting the `RedHat` OS family. DNF provisions the vendor repository and Fluent Bit package; configuration streams provide CPU collection or parsed and filtered log collection; validated content changes drive service restarts; systemd state and monitoring facts make the outcome inspectable. The same SSH hosts retain files, package state and tail offsets across runs, and the article's pytest suite checks that the final deployment converges without unnecessary writes or restarts.
+The installation/configuration/service workflow is now a set of ordinary Python programs targeting the `RedHat` OS family. DNF provisions the vendor repository and Fluent Bit package; configuration streams provide CPU collection or parsed and filtered log collection; validated content changes drive service restarts; systemd state and monitoring facts make the outcome inspectable. The same SSH hosts retain files, package state and tail offsets across runs, and the article's pytest suite checks that the final deployment converges without unnecessary writes or restarts.

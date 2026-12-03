@@ -666,7 +666,7 @@ async def test_documented_user_convergence_sequence_reaches_zero_changes(
     assert host.crontab_text == before
 
 
-def test_article_covers_ansible_mappings_and_crontab_references():
+def test_article_covers_crontab_references():
     text = ARTICLE.read_text(encoding="utf-8")
     required = (
         "https://aws.plainenglish.io/crontab-in-linux-a-complete-beginner-friendly-guide-178b13d16d30",
@@ -678,7 +678,6 @@ def test_article_covers_ansible_mappings_and_crontab_references():
         "../hosts.md",
         "### Reemote",
         "### Cron background",
-        "disabled=true",
         "present=False",
         "special_time=\"@daily\"",
         "user=\"root\"",
