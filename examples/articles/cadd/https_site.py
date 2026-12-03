@@ -1,0 +1,103 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Serve the static website over automatic HTTPS on the Ubuntu inventory hosts."""
+
+import argparse
+import asyncio
+import re
+import sys
+from collections.abc import Generator
+from pathlib import Path
+
+from reemote import Host, OperationRequest, caddy, files, op
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from cadd_article_common import INVENTORY, execute, is_ubuntu
+
+__all__ = [
+    "INDEX_HTML",
+    "INVENTORY",
+    "deploy",
+    "main",
+    "parse_args",
+    "render_caddyfile",
+]
+
+INDEX_HTML = """<!doctype html>
+<html lang="en">
+  <head><meta charset="utf-8"><title>Reemote + Caddy</title></head>
+  <body><h1>Hello from a static Caddy website</h1></body>
+</html>
+"""
+
+_DOMAIN = re.compile(r"[A-Za-z0-9.-]+(?::[0-9]+)?")
+
+
+def render_caddyfile(domain: str) -> str:
+    """Render a hostname site block after rejecting Caddyfile metacharacters."""
+    if not _DOMAIN.fullmatch(domain):
+        raise ValueError(f"invalid site domain: {domain!r}")
+    return f"""{domain} {{
+    root * /var/www/reemote-caddy
+    file_server
+}}
+"""
+
+
+def deploy(host: Host, domain: str | None = None) -> Generator[OperationRequest]:
+    """Publish the static site and let Caddy obtain certificates for its name."""
+    site_domain = domain or host.extra.get("site_domain") or "localhost"
+    yield op(
+        caddy.packages,
+        name="Install Caddy",
+        update=True,
+        sudo=True,
+        when=is_ubuntu,
+    )
+    yield op(
+        files.install,
+        name="Publish the HTTPS index page",
+        content=INDEX_HTML,
+        dest="/var/www/reemote-caddy/index.html",
+        user="root",
+        group="root",
+        mode="0644",
+        sudo=True,
+        when=is_ubuntu,
+    )
+    yield op(
+        caddy.config,
+        name="Publish the HTTPS Caddyfile",
+        content=render_caddyfile(site_domain),
+        reload=True,
+        sudo=True,
+        when=is_ubuntu,
+    )
+    yield op(
+        caddy.service,
+        name="Ensure Caddy running and enabled",
+        sudo=True,
+        when=is_ubuntu,
+    )
+
+
+def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
+    """Require both explicit apply and a real DNS name for the HTTPS example."""
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--apply", action="store_true", help="apply the previewed changes"
+    )
+    parser.add_argument("--domain", required=True, help="DNS name pointing at the host")
+    return parser.parse_args(argv)
+
+
+async def main() -> None:
+    args = parse_args()
+    await execute(lambda host: deploy(host, args.domain), apply_changes=args.apply)
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

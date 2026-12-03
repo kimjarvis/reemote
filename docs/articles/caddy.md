@@ -1,0 +1,405 @@
+# Caddy websites with Reemote
+
+Caddy is an open-source, Go-based web server built around a small, self-contained binary, a readable configuration format, and automatic HTTPS. It can serve static files, reverse-proxy applications, obtain and renew certificates, and reload configuration without dropping requests. Reemote is a pure-Python configuration-management library: your [inventory and deployment logic](../guide.md) are ordinary Python, while Reemote gathers facts, [previews changes, and applies idempotent operations](../drivers.md) over SSH or a container connector.
+
+This article builds a Caddy website from the smallest useful deployment to a static site, a reverse proxy, and a public HTTPS endpoint. It uses Reemote's `caddy` module for the package, Caddyfile, validation, and service work, and ordinary `files` and `systemd` operations for the surrounding application pieces.
+
+## Try the canonical example first
+
+Install Python 3.13 or newer and Docker or Podman. The connector requires you to name the CLI explicitly; there is no default.
+
+```bash
+uv venv .venv
+source .venv/bin/activate
+uv pip install reemote
+```
+
+Save this as `hello.py`. It is the canonical example configured for Podman. The offline pytest suite simulates the connector, and the example was also verified live with Podman. Change both `docker_cmd` values to `"docker"` if that is your local CLI.
+
+```python
+# hello.py
+import asyncio
+
+from reemote import files, format_log, format_plan, op, run
+
+INVENTORY = [
+    {
+        "host": "demo0",
+        "family": "Alpine",
+        "connection": {
+            "connector": "docker",
+            "identifier": "alpine:3.20",
+            "docker_cmd": "podman",
+        },
+    },
+    {
+        "host": "demo1",
+        "family": "Alpine",
+        "connection": {
+            "connector": "docker",
+            "identifier": "alpine:3.20",
+            "docker_cmd": "podman",
+        },
+    },
+]
+
+
+def deploy(host):
+    yield op(
+        files.install,
+        name="Write a greeting",
+        content="Hello from reemote!\n",
+        dest="/tmp/reemote-hello.txt",
+        mode="0644",
+    )
+    yield op(
+        files.install,
+        name="Record the host name",
+        content=f"written on {host.name}\n",
+        dest="/tmp/reemote-host.txt",
+        mode="0644",
+    )
+
+
+async def main():
+    plans, report, _ = await run(INVENTORY, deploy, dry=True)
+    print("== Dry run ==")
+    print(format_plan(plans))
+    assert report is None
+
+    _, report, _ = await run(INVENTORY, deploy)
+    print("\n== Applied ==")
+    assert report is not None
+    print(format_log(report))
+
+
+asyncio.run(main())
+```
+
+Run it with `python hello.py`. The dry run connects to both containers and reads real state, but sends no mutating deploy commands inside them. The connector may still create, commit, and remove its temporary containers. The apply then advances through the two operations in lockstep: both hosts finish writing the greeting before either starts recording its name.
+
+Verified output from Podman is shown below. The dry-run plan is host-major, while the apply log is step-major: both `Write a greeting` entries appear before either `Record the host name` entry.
+
+```text
+== Dry run ==
+demo0: Write a greeting         [changed: content /tmp/reemote-hello.txt is absent, will install]
+demo0: Record the host name     [changed: content /tmp/reemote-host.txt is absent, will install]
+demo1: Write a greeting         [changed: content /tmp/reemote-hello.txt is absent, will install]
+demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absent, will install]
+
+== Applied ==
+demo0: Write a greeting         [changed: content /tmp/reemote-hello.txt is absent, will install]
+    $ scp <files install> -> /tmp/reemote-install-2e52d4f8373a608a/content
+    $ sh -c 'mkdir -p /tmp && cp /tmp/reemote-install-2e52d4f8373a608a/content /tmp/reemote-hello.txt && chmod 644 /tmp/reemote-hello.txt && rm -rf /tmp/reemote-install-2e52d4f8373a608a'
+demo1: Write a greeting         [changed: content /tmp/reemote-hello.txt is absent, will install]
+    $ scp <files install> -> /tmp/reemote-install-2e52d4f8373a608a/content
+    $ sh -c 'mkdir -p /tmp && cp /tmp/reemote-install-2e52d4f8373a608a/content /tmp/reemote-hello.txt && chmod 644 /tmp/reemote-hello.txt && rm -rf /tmp/reemote-install-2e52d4f8373a608a'
+demo0: Record the host name     [changed: content /tmp/reemote-host.txt is absent, will install]
+    $ scp <files install> -> /tmp/reemote-install-8c7265455d37e471/content
+    $ sh -c 'mkdir -p /tmp && cp /tmp/reemote-install-8c7265455d37e471/content /tmp/reemote-host.txt && chmod 644 /tmp/reemote-host.txt && rm -rf /tmp/reemote-install-8c7265455d37e471'
+demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absent, will install]
+    $ scp <files install> -> /tmp/reemote-install-8c7265455d37e471/content
+    $ sh -c 'mkdir -p /tmp && cp /tmp/reemote-install-8c7265455d37e471/content /tmp/reemote-host.txt && chmod 644 /tmp/reemote-host.txt && rm -rf /tmp/reemote-install-8c7265455d37e471'
+```
+
+An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
+
+Unlike the throwaway-container quickstart, the Caddy examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state.
+
+## Caddy in brief
+
+Caddy's native configuration is JSON, but most people write a **Caddyfile**. The Caddyfile is an input format for a configuration adapter: Caddy adapts it to the same JSON structure that its core loads. That gives a short syntax for common websites without giving up the underlying JSON model.
+
+A Caddyfile starts with a site address and contains directives below it:
+
+```text
+:80 {
+    respond "Hello from Caddy!"
+}
+```
+
+The `:80` address listens on plaintext HTTP without matching a particular hostname. `respond` returns a fixed response. Replacing that directive with `root * /var/www/site` and `file_server` serves files; replacing it with `reverse_proxy 127.0.0.1:8080` forwards requests to an application.
+
+Caddy's architecture explains why those changes stay small. A single command bootstraps a core that manages configuration, while modules do the specialized work. The standard HTTP and TLS apps provide the web server, handlers, proxies, and certificate automation. Configuration reloads provision the new module graph before cleaning up the old one, so a successful reload is graceful and a failed reload leaves the previous configuration running.
+
+For a public name such as `www.example.com`, Caddy attempts automatic HTTPS by default. That requires correct public DNS records and reachable ports 80 and 443; UDP 443 is used for HTTP/3. A bare IP address, an unreachable name, or a platform that already terminates TLS changes the certificate story, so the examples begin with HTTP and add a real domain only at the end.
+
+## Inventory for the Caddy hosts
+
+The [Caddy module](../modules/caddy.md) currently manages Debian/Ubuntu packages and systemd services. Save an SSH inventory for an Ubuntu host as `inventory.json`:
+
+```json
+[
+  {
+    "host": "ubuntu",
+    "family": "Ubuntu",
+    "connection": {
+      "connector": "ssh",
+      "address": "192.168.0.251",
+      "port": 22,
+      "username": "supervisor",
+      "key_path": "~/.ssh/id_ed25519"
+    },
+    "group": "web",
+    "tags": ["caddy"]
+  }
+]
+```
+
+Replace the address, user, and key path with your own. The login user needs passwordless sudo for the elevated operations, or sudo credentials supplied through the [inventory's `privilege` mapping](../hosts.md). Verify the SSH host key and populate `~/.ssh/known_hosts` rather than disabling host-key checking. See the [SSH connector reference](../connectors/ssh.md) for connection options; the canonical example above uses the [Docker connector](../connectors/docker.md).
+
+[`family` is required](../hosts.md). It is also the right eligibility test when a deploy is reused across a mixed inventory: the runnable examples select Ubuntu entries from the repository inventory and attach `when=is_ubuntu` as an [eligibility guard](../core.md) to their requests.
+
+## Runnable examples for the inventory Ubuntu host
+
+The examples live in the Reemote Git repository: <https://github.com/kimjarvis/reemote>. Clone it after configuring your SSH inventory:
+
+```bash
+git clone https://github.com/kimjarvis/reemote.git
+cd reemote
+```
+
+Replace the cloned repository's `inventory.json` with the inventory above, or edit its Ubuntu entry. The scripts under [`examples/articles/cadd/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/cadd/) load that file, select only Ubuntu hosts, and use `sudo` for root-owned state. Mutating scripts preview by default; add `--apply` only after reviewing the plan.
+
+| Example | Article concept |
+| --- | --- |
+| [`install.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/cadd/install.py) | Install the Caddy package |
+| [`hello.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/cadd/hello.py) | Publish a minimal HTTP response |
+| [`static_site.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/cadd/static_site.py) | Serve a document root |
+| [`reverse_proxy.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/cadd/reverse_proxy.py) | Run a backend and proxy to it |
+| [`https_site.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/cadd/https_site.py) | Add a real domain and automatic HTTPS |
+| [`inspect_caddy.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/cadd/inspect_caddy.py) | Gather version, validation, and service facts |
+| [`validate.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/cadd/validate.py) | Run the explicit Caddyfile validator |
+| [`vendor_repo.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/cadd/vendor_repo.py) | Use Caddy's official APT repository |
+
+Start with a read-only preview:
+
+```bash
+uv run python examples/articles/cadd/install.py
+```
+
+## Install Caddy
+
+The first deploy contains one state operation:
+
+```python
+def deploy(host):
+    yield op(
+        caddy.packages,
+        name="Install Caddy",
+        update=True,
+        sudo=True,
+        when=is_ubuntu,
+    )
+```
+
+[`caddy.packages`](../modules/caddy.md) is a focused package operation for the Debian/Ubuntu `caddy` package. It reads apt's installed-package fact and emits an install only when the package is absent. `update=True` refreshes apt indexes first; that refresh is intentionally stateless, so it reports a change on every run even after the package itself has converged.
+
+Run the real-host example after reviewing its preview:
+
+```bash
+uv run python examples/articles/cadd/install.py --apply
+```
+
+Ubuntu's configured repositories may carry an older Caddy than upstream. When that matters, use `vendor_repo.py` instead. It installs the repository prerequisites, embeds a snapshot of Caddy's Cloudsmith signing key as a controller-side stream for [`apt.key`](../modules/apt.md), binds the stable APT source to that keyring with `signed-by` using [`apt.repo`](../modules/apt.md), and then calls the same `caddy.packages` operation. Package installation and repository configuration remain separate, inspectable steps. Update the embedded key snapshot if Caddy rotates its signing key.
+
+## Serve a first response
+
+Package installation alone does not describe a website. The next example publishes a minimal Caddyfile and reconciles the service:
+
+```python
+CADDYFILE = ':80 {\n    respond "Hello from Caddy and Reemote!"\n}\n'
+
+
+def deploy(host):
+    yield op(caddy.packages, name="Install Caddy", update=True, sudo=True)
+    yield op(
+        caddy.config,
+        name="Publish the hello Caddyfile",
+        content=CADDYFILE,
+        reload=True,
+        sudo=True,
+    )
+    yield op(caddy.service, name="Ensure Caddy running and enabled", sudo=True)
+```
+
+The corresponding Caddyfile is:
+
+```text
+:80 {
+    respond "Hello from Caddy and Reemote!"
+}
+```
+
+[`caddy.config`](../modules/caddy.md) is the important safety boundary. It compares the requested content and metadata with the live file, transfers the new text to a temporary spool, and runs `caddy validate --config <spool> --adapter caddyfile` against those exact bytes. Only after validation succeeds does it install the file atomically with the requested owner, group, and mode. A syntax error therefore aborts before the live Caddyfile is replaced.
+
+`reload=True` adds a graceful `reload-or-restart` only when the file actually changed. The final `caddy.service` request makes the unit running and enabled at boot without restarting an already-converged service.
+
+```bash
+uv run python examples/articles/cadd/hello.py
+uv run python examples/articles/cadd/hello.py --apply
+curl http://127.0.0.1/
+```
+
+Run the `curl` command on the managed host, or use its address from your workstation. The response should be `Hello from Caddy and Reemote!`.
+
+## Serve static files
+
+A static site changes the application directives, not the deployment model. The example first installs `index.html` with [`files.install`](../modules/files.md), then publishes this Caddyfile:
+
+```text
+:80 {
+    root * /var/www/reemote-caddy
+    file_server
+}
+```
+
+`root` selects the document root and `file_server` serves it. The full deploy installs Caddy, writes `/var/www/reemote-caddy/index.html`, installs the validated Caddyfile, and ensures the service is running:
+
+```bash
+uv run python examples/articles/cadd/static_site.py
+uv run python examples/articles/cadd/static_site.py --apply
+```
+
+Previewing before applying is useful here because the example intentionally replaces `/etc/caddy/Caddyfile`. If that file already contains sites you need, merge the new site block into your managed content instead of overwriting it blindly.
+
+## Reverse-proxy an application
+
+A reverse proxy keeps the application on an internal port and lets Caddy own the public listener. The runnable example makes that concrete: it installs Python, writes a tiny HTTP server, installs a systemd unit for it, starts the backend, and publishes this Caddyfile:
+
+```text
+:80 {
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+The backend listens only on `127.0.0.1:8080`, so it is not exposed directly. Its systemd unit uses `DynamicUser=yes`, and the deploy passes `daemon_reload=True` to [`systemd.service`](../modules/systemd.md); Reemote reloads systemd only when the unit files require it.
+
+```bash
+uv run python examples/articles/cadd/reverse_proxy.py
+uv run python examples/articles/cadd/reverse_proxy.py --apply
+curl http://127.0.0.1/
+```
+
+The response should come from the backend: `Hello from the backend!`. In a real deployment, replace the demo source and unit with your application's own service definition. The Caddy operation stays the same.
+
+## Add HTTPS with a real domain
+
+HTTP is a useful intermediate step, but Caddy's signature feature is automatic HTTPS. Point a DNS `A` or `AAAA` record at the host, confirm that the record resolves publicly, and allow TCP 80 and 443 plus UDP 443 through the firewall.
+
+The HTTPS example renders the hostname into the site address:
+
+```python
+def render_caddyfile(domain):
+    return f"""{domain} {{
+    root * /var/www/reemote-caddy
+    file_server
+}}
+"""
+```
+
+For `www.example.com`, the result is:
+
+```text
+www.example.com {
+    root * /var/www/reemote-caddy
+    file_server
+}
+```
+
+Because the address contains a hostname, Caddy attempts to obtain and renew a publicly trusted certificate automatically and redirect HTTP to HTTPS. The script requires `--domain` so a preview cannot silently become a certificate request for the wrong name:
+
+```bash
+uv run python examples/articles/cadd/https_site.py --domain www.example.com
+uv run python examples/articles/cadd/https_site.py --domain www.example.com --apply
+curl https://www.example.com/
+```
+
+If a platform such as Railway terminates TLS before traffic reaches Caddy, Caddy is not the edge-facing server. In that topology, configure the Caddyfile as though it is being proxied to and disable Caddy's automatic HTTPS with the appropriate global option rather than trying to obtain a certificate that cannot succeed.
+
+## Inspect and validate Caddy
+
+[Reemote's Caddy facts](../modules/caddy.md) answer the read-only questions that surround a deploy: which version is installed, whether the current Caddyfile validates, whether the service is active, and whether it is enabled at boot. `inspect_caddy.py` gathers each fact across hosts concurrently, one fact type at a time, and prints one JSON record per host:
+
+```bash
+uv run python examples/articles/cadd/inspect_caddy.py
+```
+
+For an explicit check, `validate.py` yields the stateless `caddy.validate` operation:
+
+```python
+def deploy(host):
+    yield op(
+        caddy.validate,
+        name="Validate the live Caddyfile",
+        sudo=True,
+        when=is_ubuntu,
+    )
+```
+
+Unlike a fact, this operation always runs the validator. A non-zero exit fails the apply phase instead of becoming a boolean result, which makes it suitable as a release gate:
+
+```bash
+uv run python examples/articles/cadd/validate.py --apply
+```
+
+The same validation already happens automatically before `caddy.config` replaces a live file; the explicit operation is for checking a file you did not just install.
+
+## How this maps from Ansible roles
+
+The referenced Ansible roles all cover the same lifecycle, but they make different packaging and templating choices:
+
+| Role | Main approach | Reemote equivalent |
+| --- | --- | --- |
+| [`philnewm/ansible-caddy`](https://github.com/philnewm/ansible-caddy) | Present/absent tasks, service setup, and a container template | `caddy.packages`, `caddy.service`, and ordinary container or file operations |
+| [`eirikns/ansible-role-caddy`](https://github.com/eirikns/ansible-role-caddy) | Debian/Ubuntu package with structured virtual-host variables or raw Caddyfile content | Render the Caddyfile in Python, then call `caddy.config` |
+| [`paultibbetts/ansible-role-caddy`](https://github.com/paultibbetts/ansible-role-caddy) | Official APT repository by default, optional custom binary, template and environment-file support | `apt.key`/`apt.repo` plus `caddy.packages`; `files.install` for managed files |
+| [`wittdennis/ansible-role-install-caddy`](https://github.com/wittdennis/ansible-role-install-caddy) | Pinned GitHub binary with a generated systemd unit | Manage a pinned binary and unit with `files` operations, then reconcile it with `systemd.service` |
+
+The difference is not that Reemote hides the same work behind a role. It exposes the steps as Python [`OperationRequest`](../core.md) objects. Package source, rendered Caddyfile content, and service state remain visible, testable values. There is no Jinja layer required for these examples, and the Caddyfile can be rendered with normal Python before either execution phase begins.
+
+## Test the examples and check convergence
+
+The canonical container example is copied verbatim from the Alpine article and exercised offline with simulated Docker hosts. The SSH examples select the repository's Ubuntu inventory entry, but pytest substitutes `SimulatedHost`; the regular suite opens no network connection.
+
+```bash
+uv run pytest tests/test_caddy_article_examples.py
+```
+
+The tests build and hash every request, run the package, file, Caddyfile, and service deploys to convergence in memory, check preview/apply ordering and HTTPS argument safeguards, verify the generated backend and unit, and parse the inventory and article snippets. `tests/test_examples.py` additionally scans every new example for mutable operation arguments and checks sibling imports.
+
+For a live convergence check, preview first and apply only after reviewing the plan:
+
+```bash
+uv run python examples/articles/cadd/hello.py --apply
+uv run python examples/articles/cadd/hello.py --apply
+```
+
+On the second run, the Caddyfile and service report no change. The apt index refresh still reports a change because `update=True` is deliberately stateless. Do not run the reverse-proxy or HTTPS examples on a production host merely to test the article.
+
+## Implementation summary
+
+Caddy supplies the web server, Caddyfile adapter, HTTP handlers, reverse proxy, TLS automation, and graceful configuration reloads. Reemote supplies the deployment workflow around it: an SSH inventory, typed facts, a deterministic [preview/apply cycle](../drivers.md), package reconciliation, validated spool-and-install for the Caddyfile, and systemd service state.
+
+The progression is deliberate. Install the package, publish one HTTP response, add static files, put an application behind `reverse_proxy`, and only then add a public hostname for automatic HTTPS. Each stage is a small Python deploy with a runnable real-host example and an offline test, and each uses the same Caddy module safety properties: compare before changing, validate staged bytes, replace atomically, and reload only after a real configuration change.
+
+## References
+
+1. [Caddy getting started](https://caddyserver.com/docs/getting-started)
+2. [Caddyfile quick-start](https://caddyserver.com/docs/quick-starts/caddyfile)
+3. [Static files quick-start](https://caddyserver.com/docs/quick-starts/static-files)
+4. [Reverse proxy quick-start](https://caddyserver.com/docs/quick-starts/reverse-proxy)
+5. [HTTPS quick-start](https://caddyserver.com/docs/quick-starts/https)
+6. [Railway quick-start](https://caddyserver.com/docs/quick-starts/railway)
+7. [Caddy architecture](https://caddyserver.com/docs/architecture)
+8. [Caddy source repository](https://github.com/caddyserver/caddy)
+9. [Reemote guide](../guide.md)
+10. [Reemote drivers and execution model](../drivers.md)
+11. [Reemote core objects](../core.md)
+12. [Reemote hosts and inventory](../hosts.md)
+13. [Reemote Caddy module reference](../modules/caddy.md)
+14. [Reemote files module reference](../modules/files.md)
+15. [Reemote systemd module reference](../modules/systemd.md)
+16. [Reemote apt module reference](../modules/apt.md)
+17. [Reemote SSH connector reference](../connectors/ssh.md)
+18. [Reemote Docker connector reference](../connectors/docker.md)

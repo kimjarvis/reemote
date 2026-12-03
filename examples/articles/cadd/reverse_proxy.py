@@ -1,0 +1,134 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Run a small backend and reverse-proxy it through Caddy on Ubuntu hosts."""
+
+import asyncio
+import sys
+from collections.abc import Generator
+from pathlib import Path
+
+from reemote import Host, OperationRequest, apt, caddy, files, op, systemd
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from cadd_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+
+__all__ = [
+    "APP_SOURCE",
+    "BACKEND_UNIT",
+    "CADDYFILE",
+    "INVENTORY",
+    "deploy",
+    "main",
+]
+
+APP_SOURCE = """from http.server import BaseHTTPRequestHandler, HTTPServer
+
+
+class Handler(BaseHTTPRequestHandler):
+    def do_GET(self):
+        body = b"Hello from the backend!\\n"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+
+if __name__ == "__main__":
+    HTTPServer(("127.0.0.1", 8080), Handler).serve_forever()
+"""
+
+BACKEND_UNIT = """[Unit]
+Description=Reemote Caddy demo backend
+After=network.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/python3 /opt/reemote-caddy-backend/app.py
+DynamicUser=yes
+Restart=on-failure
+
+[Install]
+WantedBy=multi-user.target
+"""
+
+CADDYFILE = """:80 {
+    reverse_proxy 127.0.0.1:8080
+}
+"""
+
+
+def deploy(host: Host) -> Generator[OperationRequest]:
+    """Install the backend, run it under systemd and proxy to it with Caddy."""
+    yield op(
+        caddy.packages,
+        name="Install Caddy",
+        update=True,
+        sudo=True,
+        when=is_ubuntu,
+    )
+    yield op(
+        apt.packages,
+        name="Install Python for the demo backend",
+        packages=("python3",),
+        update=True,
+        sudo=True,
+        when=is_ubuntu,
+    )
+    yield op(
+        files.install,
+        name="Publish the backend source",
+        content=APP_SOURCE,
+        dest="/opt/reemote-caddy-backend/app.py",
+        user="root",
+        group="root",
+        mode="0644",
+        sudo=True,
+        when=is_ubuntu,
+    )
+    yield op(
+        files.install,
+        name="Publish the backend systemd unit",
+        content=BACKEND_UNIT,
+        dest="/etc/systemd/system/reemote-caddy-backend.service",
+        user="root",
+        group="root",
+        mode="0644",
+        sudo=True,
+        when=is_ubuntu,
+    )
+    yield op(
+        systemd.service,
+        name="Run the demo backend",
+        service="reemote-caddy-backend",
+        running=True,
+        enabled=True,
+        daemon_reload=True,
+        sudo=True,
+        when=is_ubuntu,
+    )
+    yield op(
+        caddy.config,
+        name="Publish the reverse-proxy Caddyfile",
+        content=CADDYFILE,
+        reload=True,
+        sudo=True,
+        when=is_ubuntu,
+    )
+    yield op(
+        caddy.service,
+        name="Ensure Caddy running and enabled",
+        sudo=True,
+        when=is_ubuntu,
+    )
+
+
+async def main() -> None:
+    await execute(deploy, apply_changes=parse_apply_flag(__doc__))
+
+
+if __name__ == "__main__":
+    asyncio.run(main())
