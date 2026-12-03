@@ -1,4 +1,4 @@
-# Deploying a Website with Reemote
+# Configuration management in Python, deploying a website
 
 Setting up a website means keeping several machines in a known state: packages installed, configuration files written, services running, and certificates renewed. Reemote approaches that problem as a Python library: your inventory, deployment logic, and integrations are ordinary Python code, while Reemote supplies the facts, idempotent operations, and execution model that turn that code into changes on remote machines.
 

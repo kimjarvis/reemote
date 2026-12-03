@@ -911,11 +911,11 @@ async def test_inventory_backend_servers_reach_the_installed_file():
 
 
 async def test_frontend_port_override_reaches_the_bind_line():
-    inventory = make_inventory(frontend_bind_address="0.0.0.0", frontend_port=8080)
+    inventory = make_inventory(frontend_bind_address="0.0.0.0", frontend_port=8081)
     hosts = make_hosts(inventory)
     await run_role(inventory, hosts)
 
-    assert "    bind 0.0.0.0:8080\n" in config_text(hosts["ubuntu"]).decode()
+    assert "    bind 0.0.0.0:8081\n" in config_text(hosts["ubuntu"]).decode()
 
 
 # --- the body's own failures (D5, D6) -----------------------------------------

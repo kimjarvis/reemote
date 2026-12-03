@@ -48,10 +48,11 @@ Every fact has a deep-copying `SimulatedHost` seam for offline tests.
         - service_exec
         - up_check
 
-`compose` mirrors pyinfra's stateless `docker.compose`: `present=True` always
-runs `up -d`, while `present=False` runs `down`. Compose itself decides which
-services need changing. The operation supports overlay files, project naming,
-pull policy, builds, forced recreation, orphan removal and volume removal.
+`compose` always runs `up -d` for `present=True`; Compose itself decides which
+services need changing. With `present=False`, it reads project and service state
+at the request's privilege level and runs `down` only when the project is present.
+A repeated removal is a no-op. The operation supports overlay files, project
+naming, pull policy, builds, forced recreation, orphan removal and volume removal.
 
 `pull_or_build` is a stateless helper that yields `pull` and then `build`, with
 either action independently disabled. `service_exec` is also stateless and runs
@@ -64,6 +65,10 @@ selected services are running and, when requested, healthy. It reads no
 plan-time facts, preserving deterministic requests, and raises `WaitTimeoutError`
 at the deadline.
 
-All four operations are non-idempotent and report a change on every run. Use
-`sudo=True` only when the inventory user cannot access Docker; rootless Docker
-must run under the inventory user's own identity.
+Bringing a project up, pulling/building, one-off commands and readiness waits
+report a change on every run; removing an already-absent project does not.
+A changed `up` report means Compose reconciliation ran, not necessarily that a
+container was recreated. The removal gate does not inventory leftover volumes
+or networks independently, so it is not a general-purpose resource cleanup.
+Use `sudo=True` only when the inventory user cannot access Docker; rootless
+Docker must run under the inventory user's own identity.

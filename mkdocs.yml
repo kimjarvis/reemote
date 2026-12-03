@@ -133,7 +133,10 @@ nav:
       - Alpine: articles/alpine.md
       - Caddy: articles/caddy.md
       - Crontab: articles/crontab.md
+      - CrowdSec and WireGuard: articles/crowdsec.md
+      - Docker Compose: article/docker_compose_v2.md
       - Fail2ban: articles/fail2ban.md
+      - Linux: articles/linux.md
       - Migrating Ansible Roles: articles/migrate.md
       - Rust: articles/rust.md
       - Website: articles/website.md

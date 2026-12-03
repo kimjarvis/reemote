@@ -3,17 +3,17 @@
 
 [Reemote](https://reemote.org/) is a Python library for configuring and deploying servers, specifically built to support the migration of Ansible-based workflows into pure Python.
 
-## Try it in under a minute
+## Try the canonical example first
 
-Reemote ships a **docker connector** that runs your deploy inside a local container, so you need neither a remote host nor an SSH key to see the two phases work. **Docker or Podman must be installed locally** — the connector shells out to whichever CLI you name in the inventory, and there is no default. Two steps:
+Install Python 3.13 or newer, uv, and Docker or Podman. The connector requires you to name the CLI explicitly; there is no default.
 
 ```bash
-# 1. Install (Python 3.13+; pip works just as well as uv)
-uv venv .venv && source .venv/bin/activate && uv pip install reemote
-
-# 2. Save the script below as hello.py, then run it
-python hello.py
+uv venv .venv
+source .venv/bin/activate
+uv pip install reemote
 ```
+
+Save this as `hello.py`. It is the canonical example configured for Podman. The offline pytest suite simulates the connector, and the example was also verified live with Podman. Change both `docker_cmd` values to `"docker"` if that is your local CLI.
 
 ```python
 # hello.py
@@ -21,34 +21,53 @@ import asyncio
 
 from reemote import files, format_log, format_plan, op, run
 
-INVENTORY = [{
-    "host": "demo",
-    "family": "Alpine",
-    "connection": {
-        "connector": "docker",
-        "identifier": "alpine:3.20",
-        "docker_cmd": "podman",   # or "docker"
+INVENTORY = [
+    {
+        "host": "demo0",
+        "family": "Alpine",
+        "connection": {
+            "connector": "docker",
+            "identifier": "alpine:3.20",
+            "docker_cmd": "podman",
+        },
     },
-}]
+    {
+        "host": "demo1",
+        "family": "Alpine",
+        "connection": {
+            "connector": "docker",
+            "identifier": "alpine:3.20",
+            "docker_cmd": "podman",
+        },
+    },
+]
 
 
 def deploy(host):
-    yield op(files.install,
-             name="Write a greeting",
-             content="Hello from reemote!\n",
-             dest="/tmp/reemote-hello.txt",
-             mode="0644")
+    yield op(
+        files.install,
+        name="Write a greeting",
+        content="Hello from reemote!\n",
+        dest="/tmp/reemote-hello.txt",
+        mode="0644",
+    )
+    yield op(
+        files.install,
+        name="Record the host name",
+        content=f"written on {host.name}\n",
+        dest="/tmp/reemote-host.txt",
+        mode="0644",
+    )
 
 
 async def main():
-    # Dry run: facts are gathered for real, nothing is mutated.
-    plans, _, _ = await run(INVENTORY, deploy, dry=True)
-    print("== Dry run: what would change ==")
+    plans, report, _ = await run(INVENTORY, deploy, dry=True)
+    print("== Dry run ==")
     print(format_plan(plans))
+    assert report is None
 
-    # Apply: the same deploy, executed against a fresh container.
     _, report, _ = await run(INVENTORY, deploy)
-    print("\n== Applied: what changed ==")
+    print("\n== Applied ==")
     assert report is not None
     print(format_log(report))
 
@@ -56,44 +75,33 @@ async def main():
 asyncio.run(main())
 ```
 
-Reemote starts a throwaway `alpine:3.20` container, previews the change without touching it, then runs the same deploy for real against a second container, prints the resulting command log, and finally commits each container into a new image and removes it. Verified output:
+Run it with `python hello.py`. The dry run connects to both containers and reads real state, but sends no mutating deploy commands inside them. The connector may still create, commit, and remove its temporary containers. The apply then advances through the two operations in lockstep: both hosts finish writing the greeting before either starts recording its name.
+
+Verified output from Podman is shown below. The dry-run plan is host-major, while the apply log is step-major: both `Write a greeting` entries appear before either `Record the host name` entry.
 
 ```text
-== Dry run: what would change ==
-demo: Write a greeting         [changed: content /tmp/reemote-hello.txt is absent, will install]
+== Dry run ==
+demo0: Write a greeting         [changed: content /tmp/reemote-hello.txt is absent, will install]
+demo0: Record the host name     [changed: content /tmp/reemote-host.txt is absent, will install]
+demo1: Write a greeting         [changed: content /tmp/reemote-hello.txt is absent, will install]
+demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absent, will install]
 
-== Applied: what changed ==
-demo: Write a greeting         [changed: content /tmp/reemote-hello.txt is absent, will install]
+== Applied ==
+demo0: Write a greeting         [changed: content /tmp/reemote-hello.txt is absent, will install]
     $ scp <files install> -> /tmp/reemote-install-2e52d4f8373a608a/content
     $ sh -c 'mkdir -p /tmp && cp /tmp/reemote-install-2e52d4f8373a608a/content /tmp/reemote-hello.txt && chmod 644 /tmp/reemote-hello.txt && rm -rf /tmp/reemote-install-2e52d4f8373a608a'
+demo1: Write a greeting         [changed: content /tmp/reemote-hello.txt is absent, will install]
+    $ scp <files install> -> /tmp/reemote-install-2e52d4f8373a608a/content
+    $ sh -c 'mkdir -p /tmp && cp /tmp/reemote-install-2e52d4f8373a608a/content /tmp/reemote-hello.txt && chmod 644 /tmp/reemote-hello.txt && rm -rf /tmp/reemote-install-2e52d4f8373a608a'
+demo0: Record the host name     [changed: content /tmp/reemote-host.txt is absent, will install]
+    $ scp <files install> -> /tmp/reemote-install-8c7265455d37e471/content
+    $ sh -c 'mkdir -p /tmp && cp /tmp/reemote-install-8c7265455d37e471/content /tmp/reemote-host.txt && chmod 644 /tmp/reemote-host.txt && rm -rf /tmp/reemote-install-8c7265455d37e471'
+demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absent, will install]
+    $ scp <files install> -> /tmp/reemote-install-8c7265455d37e471/content
+    $ sh -c 'mkdir -p /tmp && cp /tmp/reemote-install-8c7265455d37e471/content /tmp/reemote-host.txt && chmod 644 /tmp/reemote-host.txt && rm -rf /tmp/reemote-install-8c7265455d37e471'
 ```
 
-The dry-run line and the first line of the apply log are the same line — that is the point. The plan the dry-run showed you is the plan the apply executed, verbatim, with the shell commands appended. Each `run(...)` starts its own throwaway container from `alpine:3.20`, so both phases observe the same absent file; the demo is about the two-phase pattern, not idempotence.
-
-The inventory is a plain Python list of host dictionaries carrying connection information. Reemote is agentless: for SSH targets the connection block is passed to asyncssh.
-
-A deploy is a generator that yields operation requests in order — here, a single `files.install`. In general these operations map closely to their Ansible counterparts, so the vocabulary will be familiar.
-
-The following deploy installs and starts nginx:
-
-```python
-def deploy(host):
-    yield op(apt.packages, name="Install nginx",
-             packages=("nginx",), sudo=True)
-    yield op(files.install, name="Write landing page",
-             content=PAGE, dest="/var/www/html/index.html",
-             mode="0644", sudo=True)
-    yield op(systemd.service, name="Run nginx",
-             service="nginx", running=True, enabled=True, sudo=True)
-```
-
-Point that deploy at your staging inventory with `dry=True` first and you get a per-host, per-operation diff of what staging is about to look like — the packages that will be installed, the file that will change, the service that will be started or left alone — before any of it happens. Read it, then run the same code without `dry=True` to apply.
-
-The library is asynchronous. Operations are dispatched to every host in the inventory concurrently, and the controller waits for every host to finish an operation before advancing to the next.
-
-`run(...)` returns the plans and the report as structured objects your program can inspect, so the dry-run diff is not just printable text — it is data you can gate a rollout on, log to a dashboard, or attach to a pull request.
-
-Reemote is a Python library for automation. It has no CLI, and there is no DSL to learn. The library is thoroughly documented, and this repository contains over 400 usage examples.
+An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
 ## License & Intellectual Property
 

@@ -6,6 +6,17 @@ operations for installation, keys, configuration, peers and service state. It
 targets WireGuard only; service reconciliation uses systemd, so OpenRC hosts must
 manage their init system separately.
 
+Interface configuration uses the base64 private key required by `wg-quick`,
+not a filename. `configure_interface` uploads a secret-free template, validates
+and inserts the existing `<key_dir>/<interface>.key` **on the target**, then
+atomically installs the configuration as `root:root` mode `0600`. Run
+`ensure_keypair` first. Missing or invalid keys leave the previous configuration
+untouched; existing filename-based configurations are repaired on the next apply.
+Private keys are absent from uploads, plans and logs. Spool directories must be
+owned by the SSH login user with mode `0700`; unsafe existing directories and
+symlinks are rejected before upload. The explicit `WireguardConfig` fact returns
+raw secret-bearing text; do not print its value.
+
 <!---
 
 A typical deploy ensures the tools and keypair first, writes the complete
@@ -45,10 +56,12 @@ under `umask 077` and published with an atomic, no-replace hard link, so a
 concurrently created key is never overwritten. Custom key directories containing
 spaces are quoted correctly.
 
-`configure_interface` renders deterministic wg-quick text and compares it with
-the complete current file. On drift it spools the new text with an unprivileged
-SCP transfer, then installs it as `root:root` with mode `0600`. Configuration
-contents and private keys are not rendered in plans or logs. Matching content with
+`configure_interface` compares a deterministic template with the current file
+masked on the target, checking that its inline private key matches the separate
+key file. On drift it spools only the template with an unprivileged SCP transfer,
+then inserts the validated key in a private temporary file on the target and
+atomically installs it as `root:root` with mode `0600`. Configuration contents
+and private keys are not rendered in plans or logs. Matching content with
 incorrect ownership or mode is repaired without rewriting the file. Passing
 `present=False` removes only the configuration and preserves the private key.
 

@@ -128,7 +128,9 @@ from reemote.roles import DatadogVars, datadog
 
 DATADOG_API_KEY = os.environ.get("DATADOG_API_KEY", "")
 DATADOG_OVERRIDES = (
-    {"api_key": DATADOG_API_KEY} if DATADOG_API_KEY else {"manage_config": False}
+    {"api_key": DATADOG_API_KEY}
+    if DATADOG_API_KEY
+    else {"manage_config": False, "enabled": False}
 )
 
 async def main() -> None:
@@ -153,10 +155,10 @@ uv run python examples/roles/datadog.py
 missing key while `manage_config` is true (the default, and the Ansible role's
 own `sanitize-checks` gate). Instead of stopping there, the example takes the key
 from the environment and otherwise runs the role's install-only path —
-`manage_config: False`, the `datadog_manage_config: false` spelling upstream.
-With no key set the run still converges: the repository, the agent package and
-the running unit are managed, and no config, check or `conf.d` request is emitted
-at all. To manage config, name the secret and the overrides carry it:
+`manage_config: False` plus `enabled: False`. With no key set the run still
+converges: the repository and agent package are managed, all agent units are
+left stopped and disabled, and no config, check or `conf.d` request is emitted.
+Supplying a key manages configuration and starts the agent:
 
 ```bash
 DATADOG_API_KEY=your_key uv run python examples/roles/datadog.py

@@ -39,7 +39,7 @@
     "host": "ubuntu",
     "family": "Ubuntu",
     "connection": {
-      "address": "192.168.0.127",
+      "address": "192.168.0.251",
       "username": "supervisor",
       "known_hosts": null,
       "key_path": "~/.ssh/id_ed25519"

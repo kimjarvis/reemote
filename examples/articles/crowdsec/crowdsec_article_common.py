@@ -1,0 +1,217 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Inventory, preview and non-secret configuration shared by the fleet examples."""
+
+import argparse
+import io
+import json
+import re
+import shlex
+from ipaddress import IPv4Interface, IPv4Network
+from pathlib import Path
+
+from reemote import (
+    Shell,
+    act,
+    checkpoint,
+    crowdsec,
+    files,
+    op,
+    run_waves,
+    systemd,
+    validate_inventory,
+)
+
+INVENTORY_PATH = Path(__file__).resolve().parents[3] / "inventory.json"
+INTERFACE = "wg-crowdsec"
+CREDENTIALS = "/etc/crowdsec/reemote-agent.yaml"
+ACQUIS = "/etc/crowdsec/reemote-acquis.yaml"
+ACQUIS_DIR = "/etc/crowdsec/reemote-acquis.d"
+ACQUIS_TEXT = """source: journalctl
+journalctl_filter:
+  - _SYSTEMD_UNIT=ssh.service
+labels:
+  type: syslog
+"""
+
+
+def parser(description, *, mutating=True):
+    result = argparse.ArgumentParser(description=description)
+    result.add_argument("--inventory", type=Path, default=INVENTORY_PATH)
+    if mutating:
+        result.add_argument("--apply", action="store_true", help="change real hosts")
+    return result
+
+
+def load_inventory(path):
+    inventory = json.loads(path.read_text(encoding="utf-8"))
+    validate_inventory(inventory)
+    selected = [entry for entry in inventory if entry.get("group") == "crowdsec"]
+    if len(selected) < 2:
+        raise ValueError("select one hub and at least one spoke with group=crowdsec")
+    addresses = set()
+    names = set()
+    for entry in selected:
+        if (
+            entry["family"] != "Ubuntu"
+            or entry["connection"].get("connector", "ssh") != "ssh"
+        ):
+            raise ValueError("the CrowdSec fleet requires persistent Ubuntu SSH hosts")
+        name = entry["host"]
+        if not re.fullmatch(r"[a-z][a-z0-9-]{0,40}", name) or name in names:
+            raise ValueError("fleet host names must be unique lowercase DNS labels")
+        names.add(name)
+        if entry.get("crowdsec_role") not in {"hub", "spoke"}:
+            raise ValueError("each fleet entry needs crowdsec_role=hub or spoke")
+        address = IPv4Interface(entry.get("wg_address", ""))
+        private = any(
+            address.ip in IPv4Network(network)
+            for network in (
+                "10.0.0.0/8",
+                "172.16.0.0/12",
+                "192.168.0.0/16",
+            )
+        )
+        if address.network.prefixlen != 32 or not private:
+            raise ValueError("wg_address must be an RFC1918 IPv4 /32")
+        if address.ip in addresses:
+            raise ValueError("WireGuard addresses must be unique")
+        addresses.add(address.ip)
+    hubs = [entry for entry in selected if entry["crowdsec_role"] == "hub"]
+    if len(hubs) != 1:
+        raise ValueError("exactly one CrowdSec hub is required")
+    endpoint = hubs[0].get("wg_endpoint", "")
+    if not re.fullmatch(r"[a-zA-Z0-9.-]+:51820", endpoint):
+        raise ValueError("the hub needs wg_endpoint=public-hostname:51820")
+    return selected
+
+
+def hub_entry(inventory):
+    return next(entry for entry in inventory if entry["crowdsec_role"] == "hub")
+
+
+def lapi_url(hub):
+    return f"http://{IPv4Interface(hub['wg_address']).ip}:8080/"
+
+
+def eligible(host):
+    return host.family == "Ubuntu" and host.group == "crowdsec"
+
+
+def shell_command(inner):
+    """Keep compound syntax inside elevation, including redirects and fallbacks."""
+    return f"sh -c {shlex.quote(inner)}"
+
+
+def require_success(result, label):
+    # Do not print arbitrary command output: a credential tool may emit secrets.
+    if result["exit_status"] != 0:
+        raise RuntimeError(
+            f"{label} failed (exit {result['exit_status']}); inspect the host securely"
+        )
+
+
+async def execute(inventory, deploy, *, apply_changes):
+    preview, _ = await run_waves(inventory, deploy, dry=True)
+    print(preview.tree())
+    print(
+        "Preview stops at the first barrier; later actions and waves are not previewed."
+    )
+    if not apply_changes:
+        print("Preview only; pass --apply to change the hosts.")
+        return None
+    report, _ = await run_waves(inventory, deploy)
+    print(report.tree())
+    return report
+
+
+def detection_config(host, hub):
+    """Own an SSH-only acquisition source and the article's .local override."""
+    if not eligible(host):
+        return
+    is_hub = host.extra["crowdsec_role"] == "hub"
+    if is_hub:
+        api = (
+            "api:\n  server:\n    enable: true\n"
+            f"    listen_uri: {IPv4Interface(hub['wg_address']).ip}:8080\n"
+        )
+        yield op(
+            files.install,
+            name="Point hub client at private LAPI",
+            content=f"url: {lapi_url(hub)}\n",
+            dest="/etc/crowdsec/local_api_credentials.yaml.local",
+            user="root",
+            group="root",
+            mode="0644",
+            sudo=True,
+        )
+    else:
+        api = (
+            "api:\n  server:\n    enable: false\n"
+            f"  client:\n    credentials_path: {CREDENTIALS}\n"
+        )
+    content = (
+        f"crowdsec_service:\n  acquisition_path: {ACQUIS}\n"
+        f"  acquisition_dir: {ACQUIS_DIR}\n" + api
+    )
+    yield op(
+        files.install,
+        name="Configure CrowdSec role",
+        dest="/etc/crowdsec/config.yaml.local",
+        content=content,
+        mode="0644",
+        user="root",
+        group="root",
+        sudo=True,
+    )
+    yield op(
+        files.directory,
+        name="Own article acquisition directory",
+        path=ACQUIS_DIR,
+        user="root",
+        group="root",
+        mode="0755",
+        sudo=True,
+    )
+    yield op(
+        crowdsec.acquis_config,
+        name="Read SSH journal",
+        content=io.StringIO(ACQUIS_TEXT),
+        path=ACQUIS,
+        reload=False,
+        sudo=True,
+    )
+    for collection in ("crowdsecurity/linux", "crowdsecurity/sshd"):
+        yield op(
+            crowdsec.collection,
+            name=f"Install {collection}",
+            collection_name=collection,
+            sudo=True,
+        )
+    yield op(
+        files.install,
+        name="Order CrowdSec after the tunnel",
+        dest="/etc/systemd/system/crowdsec.service.d/reemote-wireguard.conf",
+        content=f"[Unit]\nRequires=wg-quick@{INTERFACE}.service\nAfter=wg-quick@{INTERFACE}.service\n",
+        mode="0644",
+        user="root",
+        group="root",
+        sudo=True,
+    )
+    report = yield checkpoint("CrowdSec configuration complete")
+    result = yield act(Shell, command="crowdsec -t", sudo=True)
+    require_success(result, "CrowdSec configuration validation")
+    yield op(
+        systemd.service,
+        name="Run CrowdSec",
+        service="crowdsec",
+        enabled=True,
+        daemon_reload=True,
+        restarted=any(
+            entry.changed and entry.host == host.name for entry in report.log
+        ),
+        sudo=True,
+    )
+    result = yield act(Shell, command="cscli lapi status", sudo=True)
+    require_success(result, "CrowdSec LAPI authentication")

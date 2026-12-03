@@ -9,7 +9,7 @@ Why express server configuration in Python at all? Because a deployment then sha
 !!! note "Reading order"
 
     Everything below is ordered so understanding builds up. Start with the
-    [under-a-minute demo on the Home page](index.md#try-it-in-under-a-minute-docker-connector),
+    [under-a-minute demo on the Home page](index.md#try-the-canonical-example-first)
     then skim
     [Core vocabulary](#core-vocabulary) and [Your first deployment](#your-first-deployment)
     to run the same program against a real server. Return to the model sections

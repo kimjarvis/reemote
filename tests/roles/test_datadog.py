@@ -269,9 +269,10 @@ async def run_role(
     hosts: dict[str, SimulatedHost],
     *,
     dry: bool = False,
+    overrides: dict[str, Any] | None = None,
 ) -> Any:
     """Resolve variables, await the async factory, and run one wave pass."""
-    v = resolve_vars(DatadogVars, "datadog", inventory)
+    v = resolve_vars(DatadogVars, "datadog", inventory, overrides=overrides)
 
     def factory(entry: dict[str, Any]) -> SimulatedHost:
         return hosts[entry["host"]]
@@ -368,6 +369,24 @@ async def test_first_pass_installs_and_configures_the_agent(rig, canned_fetch):
         e for e in log if "sysprobe" in e.name and e.changed
     ]
     assert not sysprobe_restarts
+
+
+async def test_install_only_without_key_leaves_agent_disabled(rig, canned_fetch):
+    inventory, hosts = rig
+    inventory[0]["roles"]["datadog"] = {}
+    overrides = {"manage_config": False, "enabled": False}
+
+    await run_role(inventory, hosts, overrides=overrides)
+    host = hosts["ubuntu"]
+
+    assert "datadog-agent" in host.apt_packages
+    assert AGENT_YAML not in host.existing_files
+    assert host.services.get("datadog-agent.service") != "active"
+    assert "datadog-agent.service" not in host.enabled_services
+
+    settle(host)
+    second = await run_role(inventory, hosts, overrides=overrides)
+    assert changed_entries(second) == []
 
 
 async def test_non_ubuntu_host_is_never_touched(rig, canned_fetch):

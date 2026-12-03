@@ -309,6 +309,7 @@ state when an operation is changed, and the next operation's fact reads see
 the mutation.
 """
 
+import base64
 import hashlib
 import io
 import json
@@ -1014,6 +1015,7 @@ from reemote.modules.uv.uv import (
     _pin_satisfied_by as _uv_pin_satisfied_by,
 )
 from reemote.modules.wireguard.wireguard import (
+    _PRIVATE_KEY_PLACEHOLDER,
     WireguardConfigInstallCommand,
     WireguardConfigRemoveCommand,
     WireguardConfigUploadCommand,
@@ -3943,8 +3945,8 @@ class SimulatedHost(Host):
                 self.reconcile_wireguard_metadata(path)
             case WireguardConfigUploadCommand(content=content, dest=dest):
                 self.put_file(io.BytesIO(content.encode()), dest)
-            case WireguardConfigInstallCommand(spool=spool, dest=dest):
-                self.install_file(spool, dest, 0o600)
+            case WireguardConfigInstallCommand():
+                self.install_wireguard_config(cmd)
             case WireguardConfigRemoveCommand(path=path):
                 self.remove_file(path)
             case WireguardSyncPeersCommand(interface=interface, key_dir=key_dir):
@@ -7490,7 +7492,7 @@ class SimulatedHost(Host):
                     interface, hashlib.sha256(data).hexdigest()
                 )
             return
-        private = f"simulated-private-key-{interface}\n".encode()
+        private = base64.b64encode(hashlib.sha256(interface.encode()).digest()) + b"\n"
         self.make_directory(str(PurePosixPath(path).parent))
         self.remote_files[path] = private
         self.existing_files.add(path)
@@ -7501,6 +7503,24 @@ class SimulatedHost(Host):
             "size": len(private),
         }
         self.wireguard_public_keys[interface] = hashlib.sha256(private).hexdigest()
+
+    def install_wireguard_config(self, command: WireguardConfigInstallCommand) -> None:
+        """Insert the target key, rejecting missing keys or malformed templates."""
+        key_path = str(PurePosixPath(command.dest).with_suffix(".key"))
+        private = self.remote_files.get(key_path, b"").strip()
+        template = self.remote_files.get(command.spool, b"").decode()
+        lines = template.splitlines()
+        if not re.fullmatch(rb"[A-Za-z0-9+/]{43}=", private) or lines.count(
+            _PRIVATE_KEY_PLACEHOLDER
+        ) != 1:
+            raise CommandError(self.name, command.shell(), 1, "Invalid WireGuard key or template")
+        content = "\n".join(
+            f"PrivateKey = {private.decode()}" if line == _PRIVATE_KEY_PLACEHOLDER else line
+            for line in lines
+        ) + "\n"
+        self.install_file(command.spool, command.dest, 0o600)
+        self.remote_files[command.dest] = content.encode()
+        self.file_stats[command.dest]["size"] = len(content.encode())
 
     def reconcile_wireguard_metadata(self, path: str) -> None:
         """Enforce root:root 0600 without changing the managed file's bytes."""

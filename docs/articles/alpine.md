@@ -1,4 +1,4 @@
-# Configuring Alpine Linux with Reemote
+# Configuring Alpine Linux with Python
 
 ## Introduction
 

@@ -9,11 +9,14 @@ real SSH. The desired configuration contains an address, listen port, MTU and
 one peer. Replace ``PEER_PUBLIC_KEY``, the peer endpoint and the allowed IPs
 with values for your own tunnel before applying the example.
 
-The operation compares the complete rendered text with the root-owned file and
-writes only on drift. An unprivileged SCP transfer spools the configuration
-under ``/tmp``; an elevated install then sets ``root:root`` ownership and mode
-``0600`` and removes the spool. Private keys are never included in plans or
-logs. The example guards on Ubuntu and RedHat and uses ``sudo=True``.
+The operation compares a secret-free template with the root-owned file and
+checks its key against the target's key file. An unprivileged SCP transfer spools
+only the template under ``/tmp``; the elevated installer inserts the actual
+base64 private key on the target and atomically publishes ``root:root`` mode
+``0600`` configuration. Missing or invalid keys fail without replacing the old
+configuration. Private keys never appear in uploads, plans or logs. The example
+ensures tools and a persistent key first, guards on Ubuntu and RedHat, and uses
+``sudo=True``.
 
 Run it with::
 
@@ -58,7 +61,9 @@ def is_systemd_host(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Render the same complete wg0 configuration on every eligible host."""
+    """Render the same wg0 settings with each eligible host's own private key."""
+    yield op(wireguard.install_wireguard, name="Install WireGuard", sudo=True, when=is_systemd_host)
+    yield op(wireguard.ensure_keypair, name="Ensure keypair", sudo=True, when=is_systemd_host)
     yield op(
         wireguard.configure_interface,
         name="Configure wg0",

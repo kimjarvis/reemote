@@ -209,7 +209,7 @@ from reemote import resolve_vars, run_waves, validate_inventory
 from reemote.roles import HaproxyVars, haproxy
 
 HAPROXY_OVERRIDES = {
-    "frontend_port": 8080,
+    "frontend_port": 8081,
     "backend_servers": ({"name": "app1", "address": "127.0.0.1:3000"},),
 }
 
@@ -231,8 +231,8 @@ uv run python examples/roles/haproxy.py
 ```
 
 The shipped `inventory.json` carries no `haproxy` role mapping, so the
-overrides decide three things. `frontend_port: 8080` moves the front-end off the
-port the demo hosts already serve HTTP on, one `backend_servers` entry gives the
+overrides decide three things. `frontend_port: 8081` leaves port `80` to the base
+web server and port `8080` to Apache's demo vhost, one `backend_servers` entry gives the
 `habackend` a `server` line — upstream's default list is empty, and while
 `haproxy -c` accepts a server-less backend with a warning, a config with nowhere
 to balance is not a useful demo — and `backend_httpchk: HEAD / HTTP/1.1` is the
@@ -262,9 +262,9 @@ stderr message and exit 1.
 
 > **Shared demo host.** The `ubuntu` demo host runs the other role examples too,
 > and it serves HTTP on `80` (nginx) *and* on `8080` (apache2) already — which is
-> why the override above uses `8080` and why a live run stops apache2 first,
-> then puts it back. After a real run HAProxy is `active` and `enabled`, owning
-> `:8080`, with `/etc/haproxy/haproxy.cfg` replaced by the rendered file (a
+> why the override above uses `8081`, so all three services can remain enabled
+> across reboots. After a real run HAProxy is `active` and `enabled`, owning
+> `:8081`, with `/etc/haproxy/haproxy.cfg` replaced by the rendered file (a
 > purge does not restore the packaged one) and `/var/lib/haproxy/stats` as its
 > socket. To undo a real run:
 >

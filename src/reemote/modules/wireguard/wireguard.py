@@ -28,6 +28,8 @@ from ...core import OpContext
 from ...hosts import Host
 
 _INTERFACE_RE = re.compile(r"[a-zA-Z0-9_.-]{1,15}\Z")
+_PRIVATE_KEY_PLACEHOLDER = "PrivateKey = @REEMOTE_PRIVATE_KEY@"
+_PRIVATE_KEY_MISMATCH = "PrivateKey = @REEMOTE_PRIVATE_KEY_MISMATCH@"
 
 
 def _validate_interface(interface: str) -> None:
@@ -88,6 +90,10 @@ class WireguardPeerConfig:
 
 # --- Facts -------------------------------------------------------------------
 
+# Elevated fact commands wrap their complete shell expression in ``sh -c``:
+# sudo/doas exec directly, so conditionals, redirects and fallbacks must stay
+# inside that shell, while authentication failures must remain outside them.
+
 
 class WireguardInterfaces:
     """The active WireGuard interface names.
@@ -117,7 +123,7 @@ class WireguardInterfaces:
     # A reemote original based on the WireGuard proposal: ``wg show interfaces``
     # prints one whitespace-separated line. No interface means empty output and
     # therefore []. Missing ``wg`` is guarded so an uninstalled host reads [].
-    COMMAND = "wg show interfaces 2>/dev/null || true"
+    COMMAND = "sh -c 'wg show interfaces 2>/dev/null || true'"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[str]:
@@ -177,10 +183,11 @@ class WireguardPublicKey:
         _validate_interface(interface)
         key = shlex.quote(_key_path(interface, key_dir))
         iface = shlex.quote(interface)
-        return (
+        inner = (
             f"if [ -r {key} ]; then wg pubkey < {key}; "
             f"else wg show {iface} public-key 2>/dev/null || true; fi"
         )
+        return f"sh -c {shlex.quote(inner)}"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> str | None:
@@ -242,7 +249,8 @@ class WireguardPeers:
     @classmethod
     def command(cls, interface: str = "wg0") -> str:
         _validate_interface(interface)
-        return f"wg show {shlex.quote(interface)} dump 2>/dev/null || true"
+        inner = f"wg show {shlex.quote(interface)} dump 2>/dev/null || true"
+        return f"sh -c {shlex.quote(inner)}"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, WireguardPeerInfo]:
@@ -378,6 +386,9 @@ class WireguardServiceState:
 class WireguardConfig:
     """The raw WireGuard interface configuration, or None when absent.
 
+    The returned text includes the private key. Treat it as a secret: do not
+    print it, serialize it into reports, or write it to an unprotected file.
+
     **Commands:**
 
     ```bash
@@ -408,7 +419,8 @@ class WireguardConfig:
     @classmethod
     def command(cls, interface: str = "wg0", key_dir: str = "/etc/wireguard") -> str:
         path = shlex.quote(_config_path(interface, key_dir))
-        return f"if [ -e {path} ]; then printf '{cls.MARKER}\\n'; cat -- {path}; fi"
+        inner = f"if [ -e {path} ]; then printf '{cls.MARKER}\\n'; cat -- {path}; fi"
+        return f"sh -c {shlex.quote(inner)}"
 
     @classmethod
     def parse(cls, output: str) -> str | None:
@@ -438,6 +450,63 @@ class WireguardConfig:
         else:
             stdout = await host.run_shell(cls.command(interface, key_dir), check=True)
         return cls.parse(stdout)
+
+
+class _WireguardConfigTemplate(WireguardConfig):
+    """Read config with the private key masked, checking it against the key file.
+
+    Only a matching key becomes the template placeholder. Missing or changed
+    keys produce a different marker so configuration reconciliation sees drift.
+    The real transport performs this comparison on the target, not the controller.
+    """
+
+    @classmethod
+    def command(cls, interface: str = "wg0", key_dir: str = "/etc/wireguard") -> str:
+        path = shlex.quote(_config_path(interface, key_dir))
+        key = shlex.quote(_key_path(interface, key_dir))
+        script = (
+            'BEGIN { getline key < ENVIRON["REEMOTE_WG_KEY"] } '
+            '/^[[:space:]]*PrivateKey[[:space:]]*=/ { '
+            'value = $0; sub(/^[^=]*=[[:space:]]*/, "", value); '
+            'sub(/[[:space:]]*$/, "", value); '
+            'if (key != "" && value == key) '
+            f'print "{_PRIVATE_KEY_PLACEHOLDER}"; '
+            f'else print "{_PRIVATE_KEY_MISMATCH}"; next }} '
+            '{ print }'
+        )
+        inner = (
+            f"if [ -e {path} ]; then printf '{cls.MARKER}\\n'; "
+            f"REEMOTE_WG_KEY={key} awk {shlex.quote(script)} {path}; fi"
+        )
+        return f"sh -c {shlex.quote(inner)}"
+
+    @classmethod
+    async def process(
+        cls,
+        host: Host,
+        interface: str = "wg0",
+        key_dir: str = "/etc/wireguard",
+        sudo: bool = False,
+        su: bool = False,
+        doas: bool = False,
+    ) -> str | None:
+        _validate_interface(interface)
+        remote = getattr(host, "remote_files", None)
+        if remote is None:
+            return await super().process(
+                host, interface, key_dir, sudo=sudo, su=su, doas=doas
+            )
+        data = remote.get(_config_path(interface, key_dir))
+        if data is None:
+            return None
+        key = remote.get(_key_path(interface, key_dir), b"").decode().rstrip("\n")
+        lines = []
+        for line in data.decode().splitlines():
+            if re.match(r"\s*PrivateKey\s*=", line):
+                matches = bool(key) and line.split("=", 1)[1].strip() == key
+                line = _PRIVATE_KEY_PLACEHOLDER if matches else _PRIVATE_KEY_MISMATCH
+            lines.append(line)
+        return "".join(f"{line}\n" for line in lines)
 
 
 def _has_numeric_endpoint(endpoint: str | None) -> bool:
@@ -501,11 +570,12 @@ class _WireguardFileMetadata:
     @classmethod
     def command(cls, path: str) -> str:
         quoted = shlex.quote(path)
-        return (
+        inner = (
             f"if [ -e {quoted} ]; then printf 'present\n'; "
             f"stat -c '%u %g %a' {quoted} 2>/dev/null || true; "
             "else printf 'absent\n'; fi"
         )
+        return f"sh -c {shlex.quote(inner)}"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, Any]:
@@ -518,7 +588,10 @@ class _WireguardFileMetadata:
         return result
 
     @classmethod
-    async def process(cls, host: Host, path: str) -> dict[str, Any]:
+    async def process(
+        cls, host: Host, path: str,
+        sudo: bool = False, su: bool = False, doas: bool = False,
+    ) -> dict[str, Any]:
         existing = getattr(host, "existing_files", None)
         stats = getattr(host, "file_stats", None)
         remote = getattr(host, "remote_files", None)
@@ -533,7 +606,12 @@ class _WireguardFileMetadata:
                     mode=int(stat["mode"], 8) if isinstance(stat.get("mode"), str) else stat.get("mode"),
                 )
             return result
-        stdout = await host.run_shell(cls.command(path), check=True)
+        if sudo or su or doas:
+            stdout = await host.run_shell_privileged(
+                cls.command(path), sudo=sudo, su=su, doas=doas
+            )
+        else:
+            stdout = await host.run_shell(cls.command(path), check=True)
         return cls.parse(stdout.splitlines())
 
 
@@ -543,13 +621,14 @@ class _WireguardKeyFile:
     @classmethod
     def command(cls, interface: str, key_dir: str) -> str:
         key = shlex.quote(_key_path(interface, key_dir))
-        return (
+        inner = (
             f"if [ -e {key} ]; then printf 'present\\n'; "
             f"stat -c '%u %g %a' {key} 2>/dev/null || true; "
             f"if public=$(wg pubkey < {key} 2>/dev/null) && [ -n \"$public\" ]; "
             "then printf 'valid\\n'; else printf 'invalid\\n'; fi; "
             "else printf 'absent\\n'; fi"
         )
+        return f"sh -c {shlex.quote(inner)}"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, Any]:
@@ -595,7 +674,8 @@ class _WireguardPeerConfigChecksum:
     def command(cls, interface: str) -> str:
         _validate_interface(interface)
         path = shlex.quote(f"/var/lib/reemote/wireguard/{interface}.peer-sha256")
-        return f"if [ -e {path} ]; then cat -- {path}; fi"
+        inner = f"if [ -e {path} ]; then cat -- {path}; fi"
+        return f"sh -c {shlex.quote(inner)}"
 
     @classmethod
     async def process(
@@ -675,7 +755,8 @@ def _render_config(
         raise ValueError("mtu must be between 68 and 65535")
     lines = ["[Interface]"]
     lines.extend(f"Address = {value}" for value in addresses)
-    lines.append(f"PrivateKey = {_key_path(interface, key_dir).rsplit('/', 1)[1]}")
+    _validate_interface(interface)
+    lines.append(_PRIVATE_KEY_PLACEHOLDER)
     if listen_port is not None:
         lines.append(f"ListenPort = {listen_port}")
     if mtu is not None:
@@ -756,7 +837,7 @@ class WireguardMetadataCommand(Command):
 
 @dataclass(frozen=True)
 class WireguardConfigUploadCommand(TransferCommand):
-    """Spool one complete WireGuard configuration under ``/tmp``."""
+    """Spool a WireGuard configuration template containing no private key."""
 
     content: str
     dest: str
@@ -766,13 +847,26 @@ class WireguardConfigUploadCommand(TransferCommand):
 
     async def transfer(self, host: Host) -> None:
         parent = shlex.quote(str(PurePosixPath(self.dest).parent))
-        await host.run_shell(f"mkdir -p {parent}")
+        dest = shlex.quote(self.dest)
+        prepare = (
+            f"if [ -e {parent} ] || [ -L {parent} ]; then "
+            f"test -d {parent} && test ! -L {parent} && "
+            f"test \"$(stat -c %u {parent})\" = \"$(id -u)\" && "
+            f"test \"$(stat -c %a {parent})\" = 700; "
+            f"else umask 077 && mkdir -m 0700 {parent}; fi && test ! -L {dest}"
+        )
+        await host.run_shell(prepare, check=True)
         await host.upload_file(io.BytesIO(self.content.encode()), self.dest)
 
 
 @dataclass(frozen=True)
 class WireguardConfigInstallCommand(Command):
-    """Install a spooled configuration as root-owned mode ``0600``."""
+    """Insert the target's private key and atomically install mode ``0600``.
+
+    The spool contains only a placeholder. The secret is read and validated on
+    the target, then written into a private temporary file beside the destination.
+    A failed read, validation or install leaves the previous configuration intact.
+    """
 
     spool: str
     dest: str
@@ -780,11 +874,26 @@ class WireguardConfigInstallCommand(Command):
     def shell(self) -> str:
         spool = shlex.quote(self.spool)
         dest = shlex.quote(self.dest)
-        parent = shlex.quote(str(PurePosixPath(self.dest).parent))
+        path = PurePosixPath(self.dest)
+        parent = shlex.quote(str(path.parent))
+        key = shlex.quote(str(path.with_suffix(".key")))
+        template = shlex.quote(str(path.parent / f".{path.name}.XXXXXX"))
         spool_dir = shlex.quote(str(PurePosixPath(self.spool).parent))
+        placeholder = shlex.quote(_PRIVATE_KEY_PLACEHOLDER)
         inner = (
-            f"mkdir -p {parent} && cp -- {spool} {dest} && "
-            f"chown root:root {dest} && chmod 0600 {dest} && rm -rf {spool_dir}"
+            f"umask 077; key=$(cat -- {key}) || exit 1; "
+            "printf '%s\\n' \"$key\" | wg pubkey >/dev/null 2>&1 || "
+            "{ printf 'Invalid WireGuard private key\\n' >&2; exit 1; }; "
+            f"mkdir -p {parent} && tmp=$(mktemp {template}) || exit 1; "
+            "trap 'rm -f -- \"$tmp\"' EXIT; trap 'exit 1' HUP INT TERM; "
+            "count=0; while IFS= read -r line; do "
+            f"if [ \"$line\" = {placeholder} ]; then "
+            "count=$((count + 1)); printf 'PrivateKey = %s\\n' \"$key\" || exit 1; "
+            "else printf '%s\\n' \"$line\" || exit 1; fi; "
+            f"done < {spool} > \"$tmp\" || exit 1; "
+            "[ \"$count\" -eq 1 ] || exit 1; "
+            "chown root:root \"$tmp\" && chmod 0600 \"$tmp\" && "
+            f"mv -f -- \"$tmp\" {dest} && rm -rf -- {spool_dir}"
         )
         return f"sh -c {shlex.quote(inner)}"
 
@@ -966,6 +1075,16 @@ async def configure_interface(
 ) -> AsyncGenerator[Command]:
     """Manage one WireGuard interface's root-owned wg-quick configuration.
 
+    Run ``ensure_keypair`` first. ``PrivateKey`` in a wg-quick configuration
+    requires the base64 key itself, not its filename. Only a secret-free template
+    is uploaded; the elevated installer reads ``<key_dir>/<interface>.key`` on
+    the target, validates it with ``wg pubkey``, and atomically publishes the
+    complete configuration as ``root:root`` mode ``0600``. Failures preserve the
+    previous configuration. Reconciliation masks the key on the target while
+    checking it against the authoritative key file, so key drift is repaired
+    without returning private material to the controller. Existing filename-based
+    configurations are repaired automatically. Plans and logs contain no key.
+
     Args:
         ctx (OpContext): Execution context for the operation.
         interface (str, optional): WireGuard interface name. Defaults to "wg0".
@@ -1001,7 +1120,7 @@ async def configure_interface(
     _validate_interface(interface)
     path = _config_path(interface, key_dir)
     current = await ctx.facts.get(
-        WireguardConfig,
+        _WireguardConfigTemplate,
         interface,
         key_dir,
         sudo=ctx.sudo,
@@ -1017,7 +1136,9 @@ async def configure_interface(
             yield WireguardConfigRemoveCommand(path=path)
         return
     content = _render_config(interface, address, listen_port, mtu, peers, key_dir)
-    metadata = await ctx.facts.get(_WireguardFileMetadata, path)
+    metadata = await ctx.facts.get(
+        _WireguardFileMetadata, path, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
+    )
     if current == content:
         if current is not None and not _metadata_matches(metadata):
             ctx.changed = True

@@ -42,8 +42,8 @@ The call-site ``overrides`` channel
 ``HAPROXY_OVERRIDES`` adds the one thing upstream's defaults cannot ship and
 still validate -- a ``server`` line in the backend, since an empty
 ``haproxy_backend_servers`` renders a backend with no servers -- moves the
-frontend off port ``80``, which the demo hosts already hand to another web
-server, and shortens ``backend_httpchk`` to what a current HAProxy accepts.
+frontend to port ``8081``, leaving Apache's demo vhost on ``8080`` undisturbed,
+and shortens ``backend_httpchk`` to what a current HAProxy accepts.
 That last one is a real constraint, not a stylistic choice: upstream's default
 ``HEAD / HTTP/1.1\\r\\nHost:localhost`` reaches the file as literal
 backslash escapes, and HAProxy 2.8 (Ubuntu 24.04) rejects the resulting line --
@@ -96,14 +96,13 @@ Sharing the demo host
 ---------------------
 
 The ``ubuntu`` demo host serves HTTP on port ``80`` (nginx) and on ``8080``
-(apache2, left running by the Apache example), so a live run stops apache2 for
-the duration and starts it again afterwards; the override moves the frontend to
-``8080`` either way, since ``80`` is owned by the base image. The ``web1`` and
-``web2`` RedHat hosts likewise carry whatever the other role examples left
-behind. After a real run HAProxy is up on ``frontend_port``, its stats socket
-lives at ``/var/lib/haproxy/stats``, and ``/etc/haproxy/haproxy.cfg`` holds the
-rendered file (the packaged one is not restored on purge). To undo a real
-run::
+(apache2, left running by the Apache example), so the override moves the
+frontend to ``8081`` and both web servers can remain enabled across reboots.
+The ``web1`` and ``web2`` RedHat hosts likewise carry whatever the other role
+examples left behind. After a real run HAProxy is up on ``frontend_port``, its
+stats socket lives at ``/var/lib/haproxy/stats``, and ``/etc/haproxy/haproxy.cfg``
+holds the rendered file (the packaged one is not restored on purge). To undo a
+real run::
 
     ssh <user>@<ubuntu-host> 'sudo systemctl disable --now haproxy'
     ssh <user>@<ubuntu-host> 'sudo apt-get purge --auto-remove -y haproxy'
@@ -140,7 +139,7 @@ from reemote.roles import HaproxyVars, haproxy
 # ``roles.haproxy.backend_servers`` carries; ``resolve_vars`` validates it into a
 # frozen ``BackendServer``, so the tuple stays hashable.
 HAPROXY_OVERRIDES = {
-    "frontend_port": 8080,
+    "frontend_port": 8081,
     "backend_servers": ({"name": "app1", "address": "127.0.0.1:3000"},),
     # Upstream's default carries a literal backslash-r backslash-n after the
     # version string, which a current HAProxy (2.8.30 on Ubuntu 24.04) refuses;

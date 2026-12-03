@@ -1,0 +1,9 @@
+services:
+  proxy:
+    ports:
+      - "127.0.0.1:18080:80"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

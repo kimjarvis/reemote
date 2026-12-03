@@ -1,4 +1,4 @@
-# Manage Crontab on servers with Reemote
+# Manage Crontab on servers in Python
 
 Crontab is the per-user table that tells the cron daemon which commands to run and when; system cron files under `/etc/cron.d` add an explicit user column for centrally managed jobs. Reemote is a pure-Python configuration-management library that manages those schedules as ordinary Python operations: it reads the current table, previews changes, applies only differences, and preserves unrelated entries. This article starts with the canonical Reemote quickstart, then builds persistent, real-host examples for creating, updating, inspecting, and removing cron jobs.
 

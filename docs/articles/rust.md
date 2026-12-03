@@ -1,4 +1,4 @@
-# Manage Rust on servers with Reemote
+# Manage Rust on servers with Python
 
 Cargo is Rust's package manager and build tool: it resolves dependencies, compiles crates and installs command-line programs. Rustup manages Rust toolchains, including the compiler, standard library, targets and components. Reemote brings the two together on real servers: its `rustup` role provisions the toolchain, its modules manage toolchains and crates idempotently, and ordinary Python deploys compile and run your Rust programs over SSH.
 

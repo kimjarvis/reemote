@@ -3,10 +3,16 @@
 
 """Offline tests for WireGuard facts, descriptors, operations and simulation."""
 
+import asyncio
+import base64
 import os
+import runpy
 import shlex
+import shutil
 import subprocess
 from collections.abc import Generator
+from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -16,6 +22,7 @@ from reemote import (
     Host,
     OpContext,
     OperationRequest,
+    PrivilegeError,
     UnhashableArgumentError,
     WireguardConfig,
     WireguardConfigInstallCommand,
@@ -43,15 +50,21 @@ from reemote import (
     wireguard,
 )
 from reemote.modules.wireguard.wireguard import (
+    _PRIVATE_KEY_MISMATCH,
+    _PRIVATE_KEY_PLACEHOLDER,
     _parse_config_peers,
     _render_config,
     _spool_path,
+    _WireguardConfigTemplate,
+    _WireguardFileMetadata,
     _WireguardForwarding,
     _WireguardInstalled,
+    _WireguardKeyFile,
     _WireguardPeerConfigChecksum,
 )
 from tests.simulated_host import SimulatedHost
 
+PRIVATE_KEY = base64.b64encode(bytes(range(32))).decode()
 PEER_A = "A" * 43 + "="
 PEER_B = "B" * 43 + "="
 DUMP = (
@@ -63,7 +76,7 @@ DUMP = (
 CONFIG = (
     "[Interface]\n"
     "Address = 10.0.0.1/24\n"
-    "PrivateKey = wg0.key\n"
+    f"PrivateKey = {PRIVATE_KEY}\n"
     "ListenPort = 51820\n"
     "MTU = 1420\n"
     "\n[Peer]\n"
@@ -110,6 +123,179 @@ async def materialize(host: Host, request: OperationRequest):
 
 
 # --- Facts -------------------------------------------------------------------
+
+
+ELEVATION_FLAGS = [
+    pytest.param({"sudo": True, "su": False, "doas": False}, id="sudo"),
+    pytest.param({"sudo": False, "su": False, "doas": True}, id="doas"),
+    pytest.param({"sudo": True, "su": False, "doas": True}, id="doas-sudo"),
+]
+ELEVATED_FACT_READS = [
+    pytest.param(WireguardInterfaces, (), id="interfaces"),
+    pytest.param(WireguardPeers, ("wg0",), id="peers"),
+    pytest.param(WireguardPublicKey, ("wg0", "/etc/wg keys'"), id="public-key"),
+    pytest.param(WireguardConfig, ("wg0", "/etc/wg keys'"), id="raw-config"),
+    pytest.param(_WireguardConfigTemplate, ("wg0", "/etc/wg keys'"), id="masked-config"),
+    pytest.param(_WireguardFileMetadata, ("/etc/wg keys'/wg0.conf",), id="metadata"),
+    pytest.param(_WireguardKeyFile, ("wg0", "/etc/wg keys'"), id="key-file"),
+    pytest.param(_WireguardPeerConfigChecksum, ("wg0",), id="checksum"),
+]
+
+
+@pytest.mark.parametrize("privilege", [{}, {"sudo_user": "wg reader", "doas_user": "wg reader"}], ids=["root", "run-as"])
+@pytest.mark.parametrize("flags", ELEVATION_FLAGS)
+@pytest.mark.parametrize(("fact_class", "args"), ELEVATED_FACT_READS)
+async def test_privileged_fact_commands_parse_through_real_builder(privilege, flags, fact_class, args):
+    class SyntaxHost(Host):
+        async def _run_shell(self, shell):
+            syntax = await asyncio.to_thread(
+                subprocess.run, ["sh", "-n", "-c", shell],
+                capture_output=True, text=True, check=False,
+            )
+            assert syntax.returncode == 0, syntax.stderr
+            tokens = shlex.split(shell)
+            prefix = []
+            if flags["doas"]:
+                prefix.extend(("doas", "-n"))
+                if privilege:
+                    prefix.extend(("-u", privilege["doas_user"]))
+            if flags["sudo"]:
+                prefix.append("sudo")
+                if privilege:
+                    prefix.extend(("-u", privilege["sudo_user"]))
+            assert tokens[:len(prefix)] == prefix
+            assert tokens[len(prefix):len(prefix) + 2] == ["sh", "-c"]
+            assert len(tokens) == len(prefix) + 3
+            inner_syntax = await asyncio.to_thread(
+                subprocess.run, ["sh", "-n", "-c", tokens[-1]],
+                capture_output=True, text=True, check=False,
+            )
+            assert inner_syntax.returncode == 0, inner_syntax.stderr
+            assert PRIVATE_KEY not in shell
+            return SimpleNamespace(exit_status=0, stdout="", stderr="")
+
+    host = SyntaxHost(name="syntax", privilege=privilege)
+    await fact_class.process(host, *args, **flags)
+
+
+@pytest.fixture
+def elevated_fact_host(tmp_path, monkeypatch):
+    """Keep Host's real escalation/error handling; replace only SSH and tools."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    for tool, denial in (
+        ("sudo", "sudo: a password is required"),
+        ("doas", "doas: authentication failed"),
+    ):
+        script = bin_dir / tool
+        script.write_text(
+            '#!/bin/sh\nif [ "$REEMOTE_TEST_DENY" = 1 ]; then\n'
+            f"  printf '{denial}\\n' >&2; exit 1\nfi\n"
+            'if [ "$1" = -n ]; then shift; fi\n'
+            'if [ "$1" = -u ]; then shift 2; fi\n'
+            'export REEMOTE_TEST_ELEVATED=1\nexec "$@"\n'
+        )
+        script.chmod(0o755)
+    for tool in ("cat", "stat", "awk"):
+        executable = shutil.which(tool)
+        assert executable is not None
+        script = bin_dir / tool
+        script.write_text(
+            '#!/bin/sh\n[ "$REEMOTE_TEST_ELEVATED" = 1 ] || exit 93\n'
+            'if [ "$REEMOTE_TEST_FAIL_READ" = 1 ]; then\n'
+            '  printf "fixture read failure\\n" >&2; exit 74\nfi\n'
+            f'exec {shlex.quote(executable)} "$@"\n'
+        )
+        script.chmod(0o755)
+    wg = bin_dir / "wg"
+    wg.write_text(
+        '#!/bin/sh\n[ "$REEMOTE_TEST_ELEVATED" = 1 ] || exit 93\n'
+        'case "$*" in\n'
+        'pubkey) IFS= read -r key\n'
+        f'  [ "$key" = {shlex.quote(PRIVATE_KEY)} ] || exit 2\n'
+        f"  printf '%s\\n' {PEER_A} ;;\n"
+        "'show interfaces') printf 'wg0\\n' ;;\n"
+        f"'show wg0 dump') printf '%s' {shlex.quote(DUMP)} ;;\n"
+        '*) exit 2 ;;\nesac\n'
+    )
+    wg.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.delenv("REEMOTE_TEST_ELEVATED", raising=False)
+    monkeypatch.delenv("REEMOTE_TEST_DENY", raising=False)
+    monkeypatch.delenv("REEMOTE_TEST_FAIL_READ", raising=False)
+
+    class ExecutingHost(Host):
+        async def _run_shell(self, shell):
+            result = await asyncio.to_thread(
+                subprocess.run, ["sh", "-c", shell],
+                capture_output=True, text=True, check=False,
+            )
+            return SimpleNamespace(
+                exit_status=result.returncode, stdout=result.stdout, stderr=result.stderr
+            )
+
+    return ExecutingHost(
+        name="local-fact-test", privilege={"sudo_user": "wg reader", "doas_user": "wg reader"}
+    )
+
+
+@pytest.mark.parametrize("flags", ELEVATION_FLAGS)
+async def test_elevated_fact_commands_execute_with_quoted_paths(tmp_path, elevated_fact_host, flags):
+    key_dir = tmp_path / "wg keys' directory"
+    key_dir.mkdir(mode=0o700)
+    key_path = key_dir / "wg0.key"
+    config_path = key_dir / "wg0.conf"
+    key_path.write_text(PRIVATE_KEY + "\n")
+    config_path.write_text(CONFIG)
+    key_path.chmod(0o600)
+    config_path.chmod(0o600)
+    host = elevated_fact_host
+    args = (host, "wg0", str(key_dir))
+    expected_template = CONFIG.replace(f"PrivateKey = {PRIVATE_KEY}", _PRIVATE_KEY_PLACEHOLDER)
+    expected_metadata = {"exists": True, "owner": os.getuid(), "group": os.getgid(), "mode": 0o600}
+    for _ in range(2):
+        assert await WireguardConfig.process(*args, **flags) == CONFIG
+        assert await _WireguardConfigTemplate.process(*args, **flags) == expected_template
+        assert await _WireguardFileMetadata.process(host, str(config_path), **flags) == expected_metadata
+        assert await _WireguardKeyFile.process(*args, **flags) == {**expected_metadata, "valid": True}
+        assert await WireguardPublicKey.process(*args, **flags) == PEER_A
+        assert await WireguardInterfaces.process(host, **flags) == ["wg0"]
+        assert await WireguardPeers.process(host, "wg0", **flags) == WireguardPeers.parse(DUMP.splitlines())
+    assert key_path.read_text() == PRIVATE_KEY + "\n"
+    assert config_path.read_text() == CONFIG
+    assert await WireguardConfig.process(host, "missing", str(key_dir), **flags) is None
+    assert await _WireguardConfigTemplate.process(host, "missing", str(key_dir), **flags) is None
+    assert await _WireguardFileMetadata.process(host, str(key_dir / "missing.conf"), **flags) == {"exists": False}
+    assert await _WireguardKeyFile.process(host, "missing", str(key_dir), **flags) == {"exists": False, "valid": False}
+    assert await WireguardPublicKey.process(host, "missing", str(key_dir), **flags) is None
+    config_path.write_text("")
+    assert await WireguardConfig.process(*args, **flags) == ""
+    assert await _WireguardConfigTemplate.process(*args, **flags) == ""
+
+
+@pytest.mark.parametrize("flags", ELEVATION_FLAGS)
+@pytest.mark.parametrize("fact_class", [WireguardConfig, _WireguardConfigTemplate])
+async def test_elevated_config_read_failure_is_not_an_empty_file(
+    tmp_path, monkeypatch, elevated_fact_host, flags, fact_class,
+):
+    config_path = tmp_path / "wg0.conf"
+    config_path.write_text(CONFIG)
+    monkeypatch.setenv("REEMOTE_TEST_FAIL_READ", "1")
+    with pytest.raises(CommandError, match="fixture read failure") as error:
+        await fact_class.process(elevated_fact_host, "wg0", str(tmp_path), **flags)
+    assert error.value.exit_status == 74
+    assert PRIVATE_KEY not in str(error.value)
+    assert config_path.read_text() == CONFIG
+
+
+@pytest.mark.parametrize("flags", ELEVATION_FLAGS)
+@pytest.mark.parametrize(("fact_class", "args"), ELEVATED_FACT_READS)
+async def test_elevated_fact_authentication_failures_are_not_swallowed(
+    monkeypatch, elevated_fact_host, flags, fact_class, args,
+):
+    monkeypatch.setenv("REEMOTE_TEST_DENY", "1")
+    with pytest.raises(PrivilegeError):
+        await fact_class.process(elevated_fact_host, *args, **flags)
 
 
 async def test_interfaces_real_transport_and_copying_seam():
@@ -220,7 +406,10 @@ async def test_service_state_parses_and_defaults():
 
 async def test_config_marker_parse_and_privileged_read():
     command = WireguardConfig.command("wg0")
-    assert command.startswith("if [ -e ") and command.endswith("; fi")
+    tokens = shlex.split(command)
+    assert tokens[:2] == ["sh", "-c"]
+    assert len(tokens) == 3
+    assert tokens[2].startswith("if [ -e ") and tokens[2].endswith("; fi")
     assert WireguardConfig.parse(f"{WireguardConfig.MARKER}\n") == ""
     assert WireguardConfig.parse("") is None
     assert WireguardConfig.parse(WireguardConfig.MARKER + "\n" + CONFIG) == CONFIG
@@ -261,12 +450,12 @@ def test_config_parser_ignores_interface_and_rejects_preshared_key():
         _parse_config_peers(CONFIG + f"\n[Peer]\nPublicKey = {PEER_B}\nPresharedKey = secret\n")
 
 
-def test_render_config_is_deterministic_and_uses_custom_key_dir():
+def test_render_config_is_a_deterministic_secret_free_template():
     peers = (WireguardPeerConfig(PEER_A, ("10.0.0.2/32",), persistent_keepalive=0),)
     content = _render_config("wg1", ("10.0.0.1/24", "fd00::1/64"), 51820, 1420, peers, "/etc/wg")
     assert content == (
         "[Interface]\nAddress = 10.0.0.1/24\nAddress = fd00::1/64\n"
-        "PrivateKey = wg1.key\nListenPort = 51820\nMTU = 1420\n\n[Peer]\n"
+        "PrivateKey = @REEMOTE_PRIVATE_KEY@\nListenPort = 51820\nMTU = 1420\n\n[Peer]\n"
         f"PublicKey = {PEER_A}\nAllowedIPs = 10.0.0.2/32\nPersistentKeepalive = 0\n"
     )
 
@@ -295,7 +484,9 @@ def test_descriptors_are_hashable_and_render_privileged_commands():
     assert not hasattr(upload, "shell")
     assert "scp <wireguard config>" in str(upload)
     installed = WireguardConfigInstallCommand(upload.dest, "/etc/wireguard/wg0.conf")
-    assert "chmod 0600 /etc/wireguard/wg0.conf" in installed.shell()
+    assert 'chmod 0600 "$tmp"' in installed.shell()
+    assert 'mv -f -- "$tmp" /etc/wireguard/wg0.conf' in installed.shell()
+    assert PRIVATE_KEY not in installed.shell()
     assert "chown root:root" in installed.shell()
     assert WireguardConfigRemoveCommand("/etc/wireguard/wg0.conf").shell() == "rm -f -- /etc/wireguard/wg0.conf"
     sync = WireguardSyncPeersCommand("wg0").shell()
@@ -332,8 +523,236 @@ def test_keypair_shell_never_replaces_an_existing_key(tmp_path, monkeypatch):
 async def test_transfer_spools_content_offline():
     host = SimulatedHost(name="h")
     dest = _spool_path("/etc/wireguard/wg0.conf")
-    await send_command(host, WireguardConfigUploadCommand(CONFIG, dest))
-    assert host.remote_files[dest] == CONFIG.encode()
+    template = CONFIG.replace(f"PrivateKey = {PRIVATE_KEY}", _PRIVATE_KEY_PLACEHOLDER)
+    await send_command(host, WireguardConfigUploadCommand(template, dest))
+    assert host.remote_files[dest] == template.encode()
+    assert PRIVATE_KEY.encode() not in host.remote_files[dest]
+
+
+@pytest.mark.parametrize("state", ["absent", "private", "public", "symlink", "file-symlink", "foreign"])
+async def test_upload_checks_spool_ownership_and_mode_before_transferring(tmp_path, monkeypatch, state):
+    parent = tmp_path / "spool's directory"
+    dest = parent / "interface.conf"
+    if state == "symlink":
+        parent.symlink_to(tmp_path, target_is_directory=True)
+    elif state != "absent":
+        parent.mkdir(mode=0o700)
+    if state == "public":
+        parent.chmod(0o777)
+    if state == "file-symlink":
+        dest.symlink_to(tmp_path / "other-file")
+    if state == "foreign":
+        bin_dir = tmp_path / "bin"
+        bin_dir.mkdir()
+        stat = bin_dir / "stat"
+        stat.write_text('#!/bin/sh\nprintf "foreign-owner\\n"\n')
+        stat.chmod(0o755)
+        monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    uploaded = []
+
+    class TransferHost(Host):
+        async def run_shell(self, shell, *, check=False):
+            assert check
+            result = await asyncio.to_thread(subprocess.run, ["sh", "-c", shell], capture_output=True, text=True, check=False)
+            if result.returncode:
+                raise CommandError(self.name, shell, result.returncode, result.stderr)
+            return result.stdout
+
+        async def upload_file(self, source, target):
+            uploaded.append((source.read(), target))
+
+    host = TransferHost(name="local-test")
+    command = WireguardConfigUploadCommand("template", str(dest))
+    if state in {"absent", "private"}:
+        await command.transfer(host)
+        assert uploaded == [(b"template", str(dest))]
+        assert parent.stat().st_mode & 0o777 == 0o700
+    else:
+        with pytest.raises(CommandError):
+            await command.transfer(host)
+        assert not uploaded
+
+
+@pytest.fixture
+def key_install_tools(tmp_path, monkeypatch):
+    """Run the real installer shell, stubbing only wg and root-only chown."""
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    wg = bin_dir / "wg"
+    wg.write_text(
+        '#!/bin/sh\n[ "$1" = pubkey ] || exit 1\nIFS= read -r key\n'
+        f'[ "$key" = {shlex.quote(PRIVATE_KEY)} ] || exit 1\n'
+        f"printf '%s\\n' {PEER_A}\n"
+    )
+    wg.chmod(0o755)
+    chown = bin_dir / "chown"
+    chown.write_text('#!/bin/sh\n[ "$1" = root:root ] && [ -f "$2" ]\n')
+    chown.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    return bin_dir
+
+
+@pytest.mark.parametrize("key_dir_name", ["keys", "wg keys' with spaces"])
+def test_install_shell_publishes_inline_key_privately(tmp_path, key_install_tools, key_dir_name):
+    key_dir = tmp_path / key_dir_name
+    key_dir.mkdir()
+    dest = key_dir / "wg1.conf"
+    dest.write_text("old configuration\n")
+    key_file = key_dir / "wg1.key"
+    key_file.write_text(PRIVATE_KEY + "\n")
+    spool_dir = tmp_path / "spool"
+    spool_dir.mkdir()
+    spool = spool_dir / "interface.conf"
+    template = _render_config("wg1", "10.0.0.1/24", 51820, None, (), str(key_dir))
+    spool.write_text(template)
+    command = WireguardConfigInstallCommand(str(spool), str(dest))
+    assert PRIVATE_KEY not in template + command.shell()
+    result = subprocess.run(["sh", "-c", command.shell()], capture_output=True, text=True, check=True)
+    assert PRIVATE_KEY not in result.stdout + result.stderr
+    assert dest.read_text() == template.replace(_PRIVATE_KEY_PLACEHOLDER, f"PrivateKey = {PRIVATE_KEY}")
+    value = next(line.split(" = ", 1)[1] for line in dest.read_text().splitlines() if line.startswith("PrivateKey"))
+    assert base64.b64decode(value, validate=True) == bytes(range(32))
+    assert dest.stat().st_mode & 0o777 == 0o600
+    assert key_file.read_text() == PRIVATE_KEY + "\n"
+    assert not spool_dir.exists()
+    assert not list(key_dir.glob(".wg1.conf.*"))
+    readback = subprocess.run(
+        ["sh", "-c", _WireguardConfigTemplate.command("wg1", str(key_dir))],
+        capture_output=True, text=True, check=True,
+    )
+    assert _WireguardConfigTemplate.parse(readback.stdout) == template
+    assert PRIVATE_KEY not in readback.stdout + readback.stderr
+
+
+@pytest.mark.parametrize("failure", ["missing-key", "invalid-key", "missing-placeholder", "duplicate-placeholder", "chown"])
+def test_install_shell_failure_preserves_config_and_cleans_temporary(tmp_path, key_install_tools, failure):
+    key_dir = tmp_path / "keys"
+    key_dir.mkdir()
+    dest = key_dir / "wg0.conf"
+    dest.write_text("previous configuration\n")
+    if failure != "missing-key":
+        (key_dir / "wg0.key").write_text("invalid\n" if failure == "invalid-key" else PRIVATE_KEY + "\n")
+    spool_dir = tmp_path / "spool"
+    spool_dir.mkdir()
+    spool = spool_dir / "interface.conf"
+    template = _render_config("wg0", None, None, None, (), str(key_dir))
+    if failure == "missing-placeholder":
+        template = template.replace(_PRIVATE_KEY_PLACEHOLDER, "")
+    if failure == "duplicate-placeholder":
+        template += _PRIVATE_KEY_PLACEHOLDER + "\n"
+    if failure == "chown":
+        (key_install_tools / "chown").write_text("#!/bin/sh\nexit 1\n")
+    spool.write_text(template)
+    result = subprocess.run(
+        ["sh", "-c", WireguardConfigInstallCommand(str(spool), str(dest)).shell()],
+        capture_output=True, text=True, check=False,
+    )
+    assert result.returncode != 0
+    assert dest.read_text() == "previous configuration\n"
+    assert not list(key_dir.glob(".wg0.conf.*"))
+    assert spool.read_text() == template
+    assert PRIVATE_KEY not in result.stdout + result.stderr
+
+
+@pytest.mark.parametrize("value", [PRIVATE_KEY, PEER_A, "wg0.key", ""])
+async def test_template_readback_masks_keys_and_detects_drift(tmp_path, value):
+    (tmp_path / "wg0.key").write_text(PRIVATE_KEY + "\n")
+    text = CONFIG.replace(PRIVATE_KEY, value)
+    (tmp_path / "wg0.conf").write_text(text)
+    result = await asyncio.to_thread(
+        subprocess.run,
+        ["sh", "-c", _WireguardConfigTemplate.command("wg0", str(tmp_path))],
+        capture_output=True, text=True, check=True,
+    )
+    expected = CONFIG.replace(
+        f"PrivateKey = {PRIVATE_KEY}",
+        _PRIVATE_KEY_PLACEHOLDER if value == PRIVATE_KEY else _PRIVATE_KEY_MISMATCH,
+    )
+    assert _WireguardConfigTemplate.parse(result.stdout) == expected
+    host = SimulatedHost(name="h", remote_files={
+        str(tmp_path / "wg0.key"): (PRIVATE_KEY + "\n").encode(),
+        str(tmp_path / "wg0.conf"): text.encode(),
+    })
+    assert await _WireguardConfigTemplate.process(host, "wg0", str(tmp_path)) == expected
+    assert PRIVATE_KEY not in result.stdout
+
+
+async def test_template_readback_handles_missing_files_without_returning_keys(tmp_path):
+    command = _WireguardConfigTemplate.command("wg0", str(tmp_path))
+    for content in (None, "", CONFIG):
+        if content is not None:
+            (tmp_path / "wg0.conf").write_text(content)
+        result = await asyncio.to_thread(
+            subprocess.run, ["sh", "-c", command],
+            capture_output=True, text=True, check=True,
+        )
+        parsed = _WireguardConfigTemplate.parse(result.stdout)
+        expected = content.replace(f"PrivateKey = {PRIVATE_KEY}", _PRIVATE_KEY_MISMATCH) if content else content
+        assert parsed == expected
+        assert PRIVATE_KEY not in result.stdout + result.stderr
+
+
+async def test_config_read_and_metadata_follow_requested_privilege():
+    template_command = _WireguardConfigTemplate.command()
+    metadata_command = _WireguardFileMetadata.command("/etc/wireguard/wg0.conf")
+    content = _render_config("wg0", None, None, None, (), "/etc/wireguard")
+    host = CannedShellHost({
+        template_command: WireguardConfig.MARKER + "\n" + content,
+        metadata_command: "present\n0 0 600\n",
+    })
+    ctx, commands = await materialize(host, op(wireguard.configure_interface, sudo=True, doas=True))
+    assert not ctx.changed and not commands
+    assert not host.shells
+    assert host.privileged_shells == [
+        (template_command, {"sudo": True, "su": False, "doas": True}),
+        (metadata_command, {"sudo": True, "su": False, "doas": True}),
+    ]
+
+
+@pytest.mark.parametrize("old_key", ["wg0.key", PEER_A, ""])
+async def test_configure_repairs_legacy_or_different_key_and_converges(old_key):
+    host = SimulatedHost(name="h", remote_files={
+        "/etc/wireguard/wg0.key": (PRIVATE_KEY + "\n").encode(),
+        "/etc/wireguard/wg0.conf": f"[Interface]\nPrivateKey = {old_key}\n".encode(),
+    })
+    request = op(wireguard.configure_interface, sudo=True)
+    ctx, commands = await materialize(host, request)
+    assert ctx.changed and len(commands) == 2
+    assert PRIVATE_KEY not in repr(commands)
+    for command in commands:
+        await send_command(host, command)
+    assert host.remote_files["/etc/wireguard/wg0.conf"] == f"[Interface]\nPrivateKey = {PRIVATE_KEY}\n".encode()
+    ctx, commands = await materialize(host, request)
+    assert not ctx.changed and not commands
+    host.remote_files["/etc/wireguard/wg0.key"] = (PEER_A + "\n").encode()
+    ctx, commands = await materialize(host, request)
+    assert ctx.changed and len(commands) == 2
+
+
+async def test_configure_missing_key_fails_without_overwriting():
+    host = SimulatedHost(name="h", remote_files={"/etc/wireguard/wg0.conf": b"previous\n"})
+    _ctx, commands = await materialize(host, op(wireguard.configure_interface))
+    await send_command(host, commands[0])
+    with pytest.raises(CommandError):
+        await send_command(host, commands[1])
+    assert host.remote_files["/etc/wireguard/wg0.conf"] == b"previous\n"
+
+
+async def test_raw_config_example_does_not_print_secrets(tmp_path, monkeypatch, capsys):
+    example = Path(__file__).resolve().parents[3] / "examples/modules/wireguard/wireguard_config.py"
+    program = runpy.run_path(str(example))
+    (tmp_path / "inventory.json").write_text('[{"host": "node", "family": "Ubuntu", "connection": {}}]')
+    monkeypatch.chdir(tmp_path)
+
+    async def gather(*args, **kwargs):
+        return {"node": CONFIG}
+
+    monkeypatch.setitem(program["main"].__globals__, "gather_fact", gather)
+    await program["main"]()
+    output = capsys.readouterr().out
+    assert PRIVATE_KEY not in output
+    assert '"present": true' in output
+    assert '"empty": false' in output
 
 
 # --- Operations --------------------------------------------------------------
@@ -396,7 +815,10 @@ async def test_ensure_keypair_preserves_seeded_file_and_reconciles_metadata():
 
 
 async def test_configure_interface_reconciles_metadata_without_rewriting():
-    host = SimulatedHost(name="h", remote_files={"/etc/wireguard/wg0.conf": CONFIG.encode()})
+    host = SimulatedHost(name="h", remote_files={
+        "/etc/wireguard/wg0.conf": CONFIG.encode(),
+        "/etc/wireguard/wg0.key": (PRIVATE_KEY + "\n").encode(),
+    })
     host.file_stats["/etc/wireguard/wg0.conf"] = {
         "user": "nobody", "group": "nogroup", "mode": 0o644
     }
@@ -414,7 +836,9 @@ async def test_configure_interface_reconciles_metadata_without_rewriting():
 
 
 async def test_configure_interface_installs_then_converges_and_removes_only_config():
-    host = SimulatedHost(name="h")
+    host = SimulatedHost(name="h", remote_files={
+        "/etc/wireguard/wg0.key": (PRIVATE_KEY + "\n").encode(),
+    })
     peers = (WireguardPeerConfig(PEER_A, ("10.0.0.2/32", "fd00::2/128"), "203.0.113.1:51820", 25),)
     request = op(
         wireguard.configure_interface,
@@ -425,6 +849,8 @@ async def test_configure_interface_installs_then_converges_and_removes_only_conf
     assert len(commands) == 2
     assert isinstance(commands[0], WireguardConfigUploadCommand)
     assert isinstance(commands[1], WireguardConfigInstallCommand)
+    assert PRIVATE_KEY not in repr(commands)
+    assert _PRIVATE_KEY_PLACEHOLDER in commands[0].content
     for command in commands:
         await send_command(host, command)
     assert host.remote_files["/etc/wireguard/wg0.conf"] == CONFIG.encode()
@@ -626,6 +1052,10 @@ async def test_run_prepare_apply_dry_and_second_pass_convergence():
     assert "Install WireGuard" in text and "Configure wg0" in text
     report = await run_apply(runtimes, plans=plans)
     log = format_log(report)
+    private = host.remote_files["/etc/wireguard/wg0.key"].decode().strip()
+    assert f"PrivateKey = {private}\n" in host.remote_files["/etc/wireguard/wg0.conf"].decode()
+    assert len(base64.b64decode(private, validate=True)) == 32
+    assert private not in text + log
     assert "sudo sh -c" in log
     assert "wg syncconf wg0" in log
     assert "systemctl start wg-quick@wg0.service" in log

@@ -48,11 +48,10 @@ install-only path::
     DATADOG_API_KEY=your_key uv run python examples/roles/datadog.py
 
 With no key set, ``DATADOG_OVERRIDES`` below passes ``manage_config: False``
-instead -- ``datadog_manage_config: false`` upstream -- which installs the
-repository and the agent package and starts the service, and emits no config,
-check or ``conf.d`` cleanup request at all. Either way the run converges
-without operator preparation; only the managed configuration needs a secret.
-To manage config from the inventory instead, add your key to the entry::
+and ``enabled: False`` -- the install-only path without starting an
+unconfigured agent. It installs the repository and the agent package, leaves
+all agent units stopped and disabled, and emits no config, check or ``conf.d``
+request. Supply a key to manage configuration and run the agent::
 
     "roles": {
         "datadog": {
@@ -87,15 +86,17 @@ from reemote.roles import DatadogVars, datadog
 
 # Call-site ``overrides``: the API key from the environment, or -- with no key
 # set -- the role's install-only path. ``manage_config`` false is the
-# ``datadog_manage_config: false`` spelling upstream: the repository, the agent
-# package and the running unit are still managed, and every config, check and
-# ``conf.d`` request (plus the api_key gate) is skipped. The inventory's
-# ``datadog`` role mapping still wins for any key not named here, and these
-# overrides win over it.
+# ``datadog_manage_config: false`` spelling upstream: the repository and agent
+# package are still managed, while ``enabled: False`` keeps the unconfigured
+# agent stopped and disabled. Every config, check and ``conf.d`` request is
+# skipped as well. The inventory's ``datadog`` role mapping still wins for any
+# key not named here, and these overrides win over it.
 DATADOG_API_KEY = os.environ.get("DATADOG_API_KEY", "")
 
 DATADOG_OVERRIDES: dict[str, object] = (
-    {"api_key": DATADOG_API_KEY} if DATADOG_API_KEY else {"manage_config": False}
+    {"api_key": DATADOG_API_KEY}
+    if DATADOG_API_KEY
+    else {"manage_config": False, "enabled": False}
 )
 
 
@@ -108,7 +109,7 @@ async def main() -> None:
         print(
             "== Managed config =="
             if DATADOG_API_KEY
-            else "== Install-only (no DATADOG_API_KEY; manage_config=False) =="
+            else "== Install-only (no DATADOG_API_KEY; agent disabled) =="
         )
 
         # Resolve the role's variables before any host is contacted.

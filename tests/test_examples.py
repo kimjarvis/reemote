@@ -69,6 +69,19 @@ IMMUTABLE_WRAPPERS = {"tuple", "frozenset"}
 # by script and function name, because two scripts share the factory name but
 # not the fact behind it.
 SNAPSHOT_ARGS = {
+    # Linux article factories close over rendered content or frozen outcomes.
+    (
+        "examples/articles/linux/caddy.py",
+        "build_caddy",
+    ): lambda name: {name: ":80 {\n    respond \"Hello world!\"\n}\n"},
+    (
+        "examples/articles/linux/caddy.py",
+        "build_restart",
+    ): lambda name: frozenset({name}),
+    (
+        "examples/articles/linux/conditional.py",
+        "build_debian_deploy",
+    ): lambda name: frozenset({name}),
     (
         "examples/demonstrations/composition/two_deploy_split.py",
         "build_configure_nginx",
@@ -125,6 +138,9 @@ DRIVER_ONLY_ENTRYPOINTS = {
     # The harness fallback host has no family; the focused Rust article test
     # exercises both the Ubuntu request and the RedHat no-op.
     ("examples/articles/rust/extend_rustup.py", "deploy"),
+    # The focused Linux article test seeds the per-host package metadata that
+    # this deploy requires; the repository inventory deliberately has none.
+    ("examples/articles/linux/deploy.py", "host_packages"),
     ("examples/actions/action_in_deploy_guard.py", "illegal_deploy"),
     # Every parent request in the outputs-relay demo is built *after* the
     # scoped child's fact barrier, so a break-at-barrier drain reaches none of

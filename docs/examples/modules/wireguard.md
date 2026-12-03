@@ -14,9 +14,9 @@ also supports apk. Edit the inventory before running any script.
 
 The five fact scripts are read-only. They gather interfaces, the local public
 key, live peers, service state and raw configuration text without changing the
-host. `WireguardPublicKey` prints `null` when no key is available, and
-`WireguardConfig` distinguishes an absent file (`null`) from an empty file
-(`""`).
+host. `WireguardPublicKey` prints `null` when no key is available.
+`WireguardConfig` returns secret-bearing raw text; its example prints only
+`present` and `empty` booleans, never the configuration or private key.
 
 ::: wireguard_interfaces
     options:
@@ -50,9 +50,10 @@ dry plan followed by the real apply.
 
 ## Preserving or creating a keypair
 
-`wireguard.ensure_keypair` reads the existing public key first and generates a
-private key only when none is available. The generated key is installed through
-a temporary file with mode `0600`; an existing keypair is never replaced.
+`wireguard.ensure_keypair` checks the private-key file itself and generates a
+key only when that file is absent and no live interface identity would be lost.
+The generated key is installed through a temporary file with mode `0600`; an
+existing valid keypair is never replaced.
 
 ::: wireguard_keypair
     options:
@@ -60,10 +61,13 @@ a temporary file with mode `0600`; an existing keypair is never replaced.
 
 ## Rendering interface configuration
 
-`wireguard.configure_interface` compares deterministic rendered text with the
-current root-owned file, then uses an unprivileged spool transfer and an
-elevated `root:root`/`0600` install only on drift. Replace the example's peer
-public key, endpoint and addresses before applying it.
+`wireguard.configure_interface` compares deterministic template text and the
+current key identity, then uploads only a secret-free template on drift. The
+elevated installer validates and inserts the target's existing base64 private
+key, atomically publishing a `root:root`/`0600` configuration. A failed key read
+or validation preserves the previous file. The example installs the tools and
+ensures a keypair first. Replace its peer public key, endpoint and addresses
+before applying it.
 
 ::: wireguard_configure
     options:

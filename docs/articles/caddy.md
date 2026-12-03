@@ -1,4 +1,4 @@
-# Caddy websites with Reemote
+# Caddy websites with Python
 
 Caddy is an open-source, Go-based web server built around a small, self-contained binary, a readable configuration format, and automatic HTTPS. It can serve static files, reverse-proxy applications, obtain and renew certificates, and reload configuration without dropping requests. Reemote is a pure-Python configuration-management library: your [inventory and deployment logic](../guide.md) are ordinary Python, while Reemote gathers facts, [previews changes, and applies idempotent operations](../drivers.md) over SSH or a container connector.
 

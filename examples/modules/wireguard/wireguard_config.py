@@ -7,8 +7,9 @@ The script reads and validates ``inventory.json``, materializes its entries with
 ``Host.from_inventory``, filters to Ubuntu and RedHat hosts, and gathers the raw
 ``/etc/wireguard/wg0.conf`` text concurrently with ``gather_fact``. The read is
 elevated because the managed configuration is root-owned mode ``0600``. An
-absent file is reported as JSON ``null``; an existing empty file is reported as
-an empty string, so the two states remain distinguishable.
+absent file and an empty file remain distinguishable through the printed
+``present`` and ``empty`` booleans. The raw text contains private key material
+and is deliberately never printed.
 
 Edit ``inventory.json`` to target your own machines and ensure its privilege
 settings permit the elevated read. Every opened connection is closed in
@@ -70,7 +71,8 @@ async def main() -> None:
 
     for host in hosts:
         print(f"== {host.name}: wireguard.WireguardConfig ==")
-        print(json.dumps(configs[host.name], indent=2))
+        content = configs[host.name]
+        print(json.dumps({"present": content is not None, "empty": content == ""}, indent=2))
 
 
 if __name__ == "__main__":

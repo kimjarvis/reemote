@@ -1,0 +1,587 @@
+# Deploy applications with docker compose in Python
+
+Reemote is a pure-Python configuration-management library: ordinary generators describe operations, typed facts read host state, and a two-phase runner prepares the work before applying it. Its `docker_compose_v2` module manages Docker Compose projects, image preparation, one-off containers and readiness checks through the modern `docker compose` CLI. This article takes the familiar Ansible deployment sequence—install Docker, stage an application, start it, verify it, update it—and expresses it as tested Python running against persistent Ubuntu hosts over SSH.
+
+## Try the canonical example first
+
+Install Python 3.13 or newer and Docker or Podman. The connector requires you to name the CLI explicitly; there is no default.
+
+```bash
+uv venv .venv
+source .venv/bin/activate
+uv pip install reemote
+```
+
+Save this as `hello.py`. It is the canonical example configured for Podman. The offline pytest suite simulates the connector, and the example was also verified live with Podman. Change both `docker_cmd` values to `"docker"` if that is your local CLI.
+
+```python
+# hello.py
+import asyncio
+
+from reemote import files, format_log, format_plan, op, run
+
+INVENTORY = [
+    {
+        "host": "demo0",
+        "family": "Alpine",
+        "connection": {
+            "connector": "docker",
+            "identifier": "alpine:3.20",
+            "docker_cmd": "podman",
+        },
+    },
+    {
+        "host": "demo1",
+        "family": "Alpine",
+        "connection": {
+            "connector": "docker",
+            "identifier": "alpine:3.20",
+            "docker_cmd": "podman",
+        },
+    },
+]
+
+
+def deploy(host):
+    yield op(
+        files.install,
+        name="Write a greeting",
+        content="Hello from reemote!\n",
+        dest="/tmp/reemote-hello.txt",
+        mode="0644",
+    )
+    yield op(
+        files.install,
+        name="Record the host name",
+        content=f"written on {host.name}\n",
+        dest="/tmp/reemote-host.txt",
+        mode="0644",
+    )
+
+
+async def main():
+    plans, report, _ = await run(INVENTORY, deploy, dry=True)
+    print("== Dry run ==")
+    print(format_plan(plans))
+    assert report is None
+
+    _, report, _ = await run(INVENTORY, deploy)
+    print("\n== Applied ==")
+    assert report is not None
+    print(format_log(report))
+
+
+asyncio.run(main())
+```
+
+Run it with `python hello.py`. The dry run connects to both containers and reads real state, but sends no mutating deploy commands inside them. The connector may still create, commit, and remove its temporary containers. The apply then advances through the two operations in lockstep: both hosts finish writing the greeting before either starts recording its name.
+
+Verified output from Podman is shown below. The dry-run plan is host-major, while the apply log is step-major: both `Write a greeting` entries appear before either `Record the host name` entry.
+
+```text
+== Dry run ==
+demo0: Write a greeting         [changed: content /tmp/reemote-hello.txt is absent, will install]
+demo0: Record the host name     [changed: content /tmp/reemote-host.txt is absent, will install]
+demo1: Write a greeting         [changed: content /tmp/reemote-hello.txt is absent, will install]
+demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absent, will install]
+
+== Applied ==
+demo0: Write a greeting         [changed: content /tmp/reemote-hello.txt is absent, will install]
+    $ scp <files install> -> /tmp/reemote-install-2e52d4f8373a608a/content
+    $ sh -c 'mkdir -p /tmp && cp /tmp/reemote-install-2e52d4f8373a608a/content /tmp/reemote-hello.txt && chmod 644 /tmp/reemote-hello.txt && rm -rf /tmp/reemote-install-2e52d4f8373a608a'
+demo1: Write a greeting         [changed: content /tmp/reemote-hello.txt is absent, will install]
+    $ scp <files install> -> /tmp/reemote-install-2e52d4f8373a608a/content
+    $ sh -c 'mkdir -p /tmp && cp /tmp/reemote-install-2e52d4f8373a608a/content /tmp/reemote-hello.txt && chmod 644 /tmp/reemote-hello.txt && rm -rf /tmp/reemote-install-2e52d4f8373a608a'
+demo0: Record the host name     [changed: content /tmp/reemote-host.txt is absent, will install]
+    $ scp <files install> -> /tmp/reemote-install-8c7265455d37e471/content
+    $ sh -c 'mkdir -p /tmp && cp /tmp/reemote-install-8c7265455d37e471/content /tmp/reemote-host.txt && chmod 644 /tmp/reemote-host.txt && rm -rf /tmp/reemote-install-8c7265455d37e471'
+demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absent, will install]
+    $ scp <files install> -> /tmp/reemote-install-8c7265455d37e471/content
+    $ sh -c 'mkdir -p /tmp && cp /tmp/reemote-install-8c7265455d37e471/content /tmp/reemote-host.txt && chmod 644 /tmp/reemote-host.txt && rm -rf /tmp/reemote-install-8c7265455d37e471'
+```
+
+An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
+
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the Alpine walkthrough; here, SSH keeps the application state between runs.
+
+## Inventory for persistent Ubuntu hosts
+
+Use a dedicated Ubuntu 24.04-or-newer machine with systemd, working SSH public-key login, noninteractive sudo for the deployment account, and outbound access to Ubuntu package repositories, public container registries and PyPI. Reemote needs Python 3.13+ on the controller, not on the SSH target. The application will carry its own Python inside a container.
+
+The repository's Ubuntu inventory host is shown below. Replace the address, account and key with your own, verified host details; this private address is not a public demo service. Save the list as the repository-root `inventory.json`, or keep other entries and edit just the Ubuntu entry.
+
+```json
+[
+  {
+    "host": "ubuntu",
+    "family": "Ubuntu",
+    "connection": {
+      "connector": "ssh",
+      "address": "192.168.0.251",
+      "username": "supervisor",
+      "key_path": "~/.ssh/id_ed25519"
+    }
+  }
+]
+```
+
+Verify the server fingerprint and populate `~/.ssh/known_hosts` before automation. Do not copy `"known_hosts": null` from a disposable lab inventory into production. The [SSH connector](../connectors/ssh.md) uses host-key verification by default.
+
+Clone the repository to obtain the complete scripts, assets and tests:
+
+```bash
+git clone https://github.com/kimjarvis/reemote.git
+cd reemote
+uv sync
+```
+
+All subsequent commands run from that checkout. The shared helper selects entries by `family == "Ubuntu"` and rejects a Docker connector for those entries. An inventory group name is not an operating-system check. Multiple selected hosts each get an independent stack and independent Redis data.
+
+## Indexed runnable examples
+
+The [example directory](https://github.com/kimjarvis/reemote/tree/main/examples/articles/docker_compose_v2/) contains the complete programs. Python snippets below are excerpts of their named functions, not standalone files with missing imports to reconstruct. `compose_article_common.py` supplies the inventory, argument parser, preview-first runner and shared project identity.
+
+| Step | Script | Purpose |
+| --- | --- | --- |
+| 1 | [`hello.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/hello.py) | Repeat the greeting on persistent SSH hosts |
+| 2 | [`bootstrap.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/bootstrap.py) | Install distro Docker, Compose and curl; start Docker |
+| 3 | [`compose_stage.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/compose_stage.py) | Stage the complete application and protected environment |
+| 4 | [`inspect_stack.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/inspect_stack.py) | Validate configuration, inspect containers and hash resolved config |
+| 5 | [`compose_deploy.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/compose_deploy.py) | Stage, build, reconcile and verify a release |
+| 6 | [`one_off.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/one_off.py) | Check Redis from a temporary application container |
+| 7 | [`rolling.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/rolling.py) | Deploy one host at a time, stopping on failure |
+| 8 | [`remove.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/remove.py) | Remove this project while retaining its data |
+
+Every mutating script previews by default. `--apply` prints a preview and then starts a fresh prepare/apply run; it is not an interactive approval prompt or an atomic transaction. Inspection only reads and therefore has no `--apply` option.
+
+```python
+# compose_article_common.py: execute
+async def execute(deploy, *, apply_changes=False, inventory=None):
+    targets = INVENTORY if inventory is None else inventory
+    print("Hosts:", ", ".join(entry["host"] for entry in targets))
+    plans, report, _ = await run(targets, deploy, dry=True)
+    print(format_plan(plans))
+    assert report is None
+    if not apply_changes:
+        print("Preview only; pass --apply to change these hosts.")
+        return None
+    _, report, _ = await run(targets, deploy)
+    assert report is not None
+    print(format_log(report))
+    return report
+```
+
+Start with the harmless greeting. Its second apply should have no changed operations:
+
+```bash
+uv run python examples/articles/docker_compose_v2/hello.py
+uv run python examples/articles/docker_compose_v2/hello.py --apply
+uv run python examples/articles/docker_compose_v2/hello.py --apply
+```
+
+## What Compose owns, and what Reemote owns
+
+Docker's [Compose application model](https://docs.docker.com/compose/intro/compose-application-model/) describes services, networks, volumes, configs and secrets as one project. Compose builds or selects images, connects containers by service name and reconciles them on one Docker host. Reemote supplies the host inventory, package installation, file content, privilege selection and deployment order. Compose is not a cross-host scheduler.
+
+The [Docker quickstart](https://docs.docker.com/compose/gettingstarted/) uses a Python/Redis counter. This version adds Nginx so readiness can check the complete request path. It also follows the progression of the [OneUptime deployment article](https://oneuptime.com/blog/post/2026-02-21-how-to-use-ansible-to-deploy-applications-with-docker-compose/view): prerequisites, variables, Compose files, environment configuration, deployment, health verification and release changes. Its private Node.js/PostgreSQL stack is replaced here by a fully supplied teaching application using public base images; there is no pretend database migration or missing private application repository.
+
+The translation from Ansible is mostly about ownership and execution, not renaming every YAML key:
+
+| Ansible deployment concept | This Reemote implementation |
+| --- | --- |
+| Inventory and host selection | Validated Python/JSON inventory and a family predicate |
+| Package and service tasks | `apt` and `systemd` operations |
+| Template/copy and file permissions | Frozen asset text passed to `files.install` |
+| `community.docker.docker_compose_v2` lifecycle | `docker_compose_v2.compose` with explicit project identity |
+| Registered health result and retries | A host-local `server.wait_url` operation |
+| One-off management command | `service_exec`, which creates a temporary container |
+| `serial: 1` | One awaited deployment per inventory entry |
+
+The [module reference](../modules/docker_compose_v2.md) groups the API into project facts, lifecycle/image operations, one-off commands and readiness polling. It does not install Docker. Do not pass Ansible-only options such as `state="restarted"`, `profiles` or `env_files` to these operations: the Python API is different, and extra keyword arguments are not a guarantee of support.
+
+Keep the identity constant across staging, deployment, inspection and removal: directory `/opt/reemote-compose-article`, project name `reemote-compose-article`, and the ordered base/production Compose files. The scripts pass absolute target filenames so their behavior does not depend on an SSH login directory. Sequence arguments are tuples because operation requests must be hashable.
+
+### What a changed report means after the API fix
+
+`compose(present=False)` now checks for project presence using the request's privilege identity. It checks project-scoped service rows first and consults the project list only if needed. If the project is already absent, it emits no `down` command and reports no change.
+
+That fix does **not** make the start path a predicted container diff. `compose(present=True)` still emits `up -d` and reports a change every time. Compose decides whether containers actually need replacing. Image preparation, one-off commands and readiness waits also report changes whenever they run. Compare container IDs and configuration, not just the Reemote changed count, when investigating recreation.
+
+## Install Docker before planning the application
+
+`bootstrap.py` uses Ubuntu's `docker.io` and `docker-compose-v2` packages. It assumes the Ubuntu repositories containing those packages are enabled. Use it on a dedicated machine without an existing Docker CE/vendor installation; do not mix package families or replace a production Docker installation without a migration plan. The [Docker role](../roles/docker.md) is an alternative for managing vendor repositories and packages.
+
+```python
+# bootstrap.py: packages, service
+def packages(host):
+    yield op(
+        apt.update, name="Refresh Ubuntu package indexes", sudo=True, when=is_ubuntu
+    )
+    yield op(
+        apt.packages,
+        name="Install Docker Engine, Compose plugin and curl",
+        packages=("docker.io", "docker-compose-v2", "curl"),
+        sudo=True,
+        when=is_ubuntu,
+    )
+
+
+def service(host):
+    yield op(
+        systemd.service,
+        name="Start and enable Docker",
+        service="docker",
+        running=True,
+        enabled=True,
+        sudo=True,
+        when=is_ubuntu,
+    )
+```
+
+```bash
+uv run python examples/articles/docker_compose_v2/bootstrap.py
+uv run python examples/articles/docker_compose_v2/bootstrap.py --apply
+```
+
+The script completes package installation before preparing the separate systemd deployment, because Docker's service facts are only meaningful after the unit exists. A repeated package refresh still reports a change; the installed packages and enabled/running service converge.
+
+All Docker commands in this walkthrough use `sudo=True`, as do writes under `/opt`. This intentionally uses the root-owned Docker daemon and configuration. A rootless installation requires a consistent different identity for both facts and operations; changing only the mutation would inspect one daemon and operate on another. Docker access is highly privileged even when granted through a group.
+
+## Define the application and environment overlay
+
+The base file supplies three services. `web` builds the supplied Python application, `redis` persists the hit counter, and `proxy` forwards HTTP. No database or application port is published in the base file.
+
+```yaml
+# compose.yaml
+services:
+  web:
+    image: reemote-compose-article-web:${APP_RELEASE:?set APP_RELEASE}
+    build: ./app
+    environment:
+      APP_RELEASE: ${APP_RELEASE}
+      APP_ENV: ${APP_ENV:?set APP_ENV}
+    restart: unless-stopped
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/health', timeout=2)"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  redis:
+    image: redis:7.4-alpine
+    command: ["redis-server", "--appendonly", "yes"]
+    restart: unless-stopped
+    volumes:
+      - redis_data:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+  proxy:
+    image: nginx:1.28-alpine
+    restart: unless-stopped
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    depends_on:
+      web:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 12
+volumes:
+  redis_data:
+```
+
+Compose creates a project-scoped default network: `redis` and `web` are DNS names on that network, not public hostnames. `depends_on` with `service_healthy` gates startup; it is not ongoing dependency repair. The named volume outlives ordinary container replacement and `down` without volume removal. Persistence is not a backup: host loss still loses local data unless you maintain and test backups.
+
+The production overlay is deliberately small:
+
+```yaml
+# compose.production.yaml
+services:
+  proxy:
+    ports:
+      - "127.0.0.1:18080:80"
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+```
+
+The word “production” names the overlay, not a claim that this demo is production-ready. It binds HTTP to the host's loopback interface and bounds proxy logs. A real deployment also needs TLS, authentication where appropriate, resource limits, log policy for all services, monitoring and backups. Overlay order matters: the base is loaded before this file, and Compose's merge rules are not equivalent to replacing arbitrary YAML lists.
+
+The proxy configuration uses Docker's embedded DNS resolver so a recreated `web` container can acquire a new address without leaving Nginx permanently pointing at the old one:
+
+```nginx
+# nginx.conf
+server {
+    listen 80;
+    server_name _;
+    resolver 127.0.0.11 valid=5s ipv6=off;
+    location / {
+        set $backend http://web:8000;
+        proxy_pass $backend;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+    }
+}
+```
+
+All build inputs are in [`assets/app/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/docker_compose_v2/assets/app/): a Dockerfile based on `python:3.13-slim`, `redis==5.2.1`, `.dockerignore` and `app_runtime.py`. The image runs as UID/GID 10001, and the Dockerfile copies only its requirements and application source. The project `.env` is outside the `app/` build context; `.dockerignore` additionally excludes `.env`, bytecode and cache directories.
+
+The application uses Python's standard-library HTTP server for teaching, not production serving. `/` increments the Redis counter; `/health` checks Redis without incrementing it. Both successful responses include the configured release. Backend errors return HTTP 503 without exposing exception details. The base image tags are version-scoped, not immutable digests; pin reviewed digests and a reproducible build process for production releases.
+
+## Stage files and protect interpolation values
+
+`compose_stage.py` reads controller-side asset text once, before the prepare/apply replay. Its `ASSETS` tuple includes both Compose files, Nginx configuration and every build input. The deploy generator itself performs no local file reads or immediate actions.
+
+```python
+# compose_stage.py: deploy
+def deploy(host, *, release="v1"):
+    if release not in ("v1", "v2"):
+        raise ValueError("release must be v1 or v2")
+    yield op(
+        files.directory,
+        name="Create protected Compose project directory",
+        path=PROJECT_DIRECTORY,
+        user="root",
+        group="root",
+        mode="0750",
+        sudo=True,
+        when=is_ubuntu,
+    )
+    for name, content in ASSETS:
+        yield op(
+            files.install,
+            name=f"Stage {name}",
+            content=content,
+            dest=f"{PROJECT_DIRECTORY}/{name}",
+            user="root",
+            group="root",
+            mode="0644",
+            sudo=True,
+            when=is_ubuntu,
+        )
+    yield op(
+        files.install,
+        name="Stage protected application environment",
+        content=f"APP_RELEASE={release}\nAPP_ENV=production\n",
+        dest=f"{PROJECT_DIRECTORY}/.env",
+        user="root",
+        group="root",
+        mode="0600",
+        sudo=True,
+        when=is_ubuntu,
+    )
+```
+
+```bash
+uv run python examples/articles/docker_compose_v2/compose_stage.py --release v1
+uv run python examples/articles/docker_compose_v2/compose_stage.py --release v1 --apply
+uv run python examples/articles/docker_compose_v2/inspect_stack.py
+```
+
+This stage contains nine operations: one protected directory, seven assets and one environment file. A repeat with unchanged inputs should be entirely unchanged. `.env` supplies Compose interpolation; only values explicitly listed under a service's `environment` become container environment variables. Missing required values fail Compose configuration resolution.
+
+The file contains no credentials—only a release label and environment name—but uses mode `0600` to establish the right ownership boundary. File mode is not secret management. Do not commit real credentials, bake them into an image, or assume container environment variables are hidden from Docker administrators. Choose a secret delivery mechanism appropriate to the application; Compose secrets are a delivery feature, not an automatic external vault.
+
+The inspection script runs an elevated `config --quiet` followed by `ps --all --format json`, preserving nonzero exit status. Before first deployment, no container rows is normal; invalid configuration is not. It prints raw container output and a SHA-256 of `ComposeRenderedConfig`, not the resolved YAML, which could contain sensitive interpolation values. `ComposeVersion` identifies the CLI in use.
+
+The current `ComposeProjectServices` fact expects a JSON array. A CLI producing a single object or newline-delimited objects can otherwise appear to have no parsed service rows. The inspection script preserves either form, and deployment readiness below checks HTTP independently. Check your installed CLI output before basing automation on service-row facts. `gather_action` closes its connections; the script also closes connections opened by subsequent `gather_fact` calls in a `finally` block.
+
+## Build, reconcile and verify the release
+
+The complete deployment reuses staging, builds the local application image, runs Compose and waits for HTTP through Nginx:
+
+```python
+# compose_deploy.py: deploy
+def deploy(host, *, release="v1"):
+    yield from stage_files(host, release=release)
+    yield op(
+        docker_compose_v2.pull_or_build,
+        name="Build the application image",
+        project_directory=PROJECT_DIRECTORY,
+        project_name=PROJECT_NAME,
+        files=COMPOSE_FILES,
+        pull=False,
+        build=True,
+        sudo=True,
+        when=is_ubuntu,
+    )
+    yield op(
+        docker_compose_v2.compose,
+        name="Reconcile the application stack",
+        project_directory=PROJECT_DIRECTORY,
+        project_name=PROJECT_NAME,
+        files=COMPOSE_FILES,
+        pull="missing",
+        remove_orphans=True,
+        sudo=True,
+        when=is_ubuntu,
+    )
+    yield op(
+        server.wait_url,
+        name="Verify the release through the reverse proxy",
+        url=HEALTH_URL,
+        contains=f'"release": "{release}"',
+        status=(200,),
+        timeout=120,
+        interval=2,
+        when=is_ubuntu,
+    )
+```
+
+```bash
+uv run python examples/articles/docker_compose_v2/compose_deploy.py --release v1
+uv run python examples/articles/docker_compose_v2/compose_deploy.py --release v1 --apply
+uv run python examples/articles/docker_compose_v2/inspect_stack.py
+```
+
+`pull=False` prevents an attempted registry pull of the locally built application image. The later `pull="missing"` allows Compose to obtain the public Redis and Nginx images. It is not a security-update policy for existing image tags. `remove_orphans=True` applies to this dedicated project name; do not reuse that name for unrelated workloads.
+
+The health URL is `http://127.0.0.1:18080/health` **on the remote host**, not on the controller. `server.wait_url` uses the target's curl, polls every two seconds for up to 120 seconds, and requires both HTTP 200 and the requested release marker. That tests Nginx, the application and Redis together. A wrong release must not pass just because an old process still answers HTTP. A timeout raises an error; already-applied files and containers are not automatically rolled back.
+
+For workloads where container state is sufficient, `docker_compose_v2.up_check` can wait for selected service names to be running and optionally healthy. Every selected service needs a health check when `require_healthy=True`; a running container without one does not meet that condition. The HTTP check here verifies an application outcome rather than relying on container state alone.
+
+Run the same deployment again, with inspection before and after. Expect staging to converge, but the build, Compose reconciliation and readiness wait to report changed. Unchanged container IDs indicate reuse; changed IDs indicate recreation. The offline simulator verifies the reporting contract, not Docker's actual decisions or network behavior.
+
+## Run a one-off application command
+
+The next step adapts the management-command pattern often used for migrations or maintenance. This application has no relational schema, so the executable example honestly does a Redis connectivity check instead:
+
+```python
+# one_off.py: deploy
+def deploy(host):
+    yield op(
+        docker_compose_v2.service_exec,
+        name="Check Redis from a one-off application container",
+        project_directory=PROJECT_DIRECTORY,
+        project_name=PROJECT_NAME,
+        files=COMPOSE_FILES,
+        service="web",
+        command=(
+            "python",
+            "-c",
+            (
+                "import redis; r = redis.Redis(host='redis', socket_timeout=2, "
+                "socket_connect_timeout=2); assert r.ping()"
+            ),
+        ),
+        no_deps=True,
+        sudo=True,
+        when=is_ubuntu,
+    )
+```
+
+```bash
+uv run python examples/articles/docker_compose_v2/one_off.py
+uv run python examples/articles/docker_compose_v2/one_off.py --apply
+```
+
+Despite its name, `service_exec` uses `docker compose run --rm`, **not** `docker compose exec`. It creates a new container with the service configuration and removes it after completion. The tuple is explicit argv; a string command instead runs through `sh -c`. `no_deps=True` assumes the earlier deployment has already started Redis. A failed command fails the deployment, and even this read-only check reports changed because a one-off container was created.
+
+For a real database migration, add an application-owned migration command with its own idempotence and compatibility guarantees. Take and restore-test backups before risky upgrades. A successful container start is not proof that a schema migration is safe to reverse.
+
+## Update, roll back and deploy serially
+
+The CLI fixes each invocation's release before the generator is replayed. Use the same deployment path for an update and a return to the earlier label:
+
+```bash
+uv run python examples/articles/docker_compose_v2/compose_deploy.py --release v2
+uv run python examples/articles/docker_compose_v2/compose_deploy.py --release v2 --apply
+uv run python examples/articles/docker_compose_v2/inspect_stack.py
+uv run python examples/articles/docker_compose_v2/compose_deploy.py --release v1 --apply
+```
+
+The teaching releases use the same source under different local image tags and change `APP_RELEASE`. This demonstrates environment convergence, image selection and verification, not immutable artifact rollback. In production, retain the exact earlier image digest, configuration and compatible data state; rebuilding a tag from today's source is not a reliable rollback. Neither the named volume nor a database schema is reverted by selecting an older image.
+
+The [Ansible by Example article](https://www.ansiblebyexample.com/articles/ansible-docker-compose-deploy-multi-container-apps) also discusses rolling deployment. Reemote's ordinary multi-host runner advances operations in lockstep, so a host-by-host rollout needs an explicit outer loop:
+
+```python
+# rolling.py: rollout
+async def rollout(*, release="v1", apply_changes=False):
+    deployment = partial(deploy, release=release)
+    for entry in INVENTORY:
+        await execute(deployment, inventory=[entry], apply_changes=apply_changes)
+```
+
+```bash
+uv run python examples/articles/docker_compose_v2/rolling.py --release v2
+uv run python examples/articles/docker_compose_v2/rolling.py --release v2 --apply
+```
+
+Each host finishes its health check before the next starts. An exception stops the loop. With only the supplied Ubuntu entry this is a single-host deployment; add verified Ubuntu SSH entries to exercise serial behavior. There is no automatic load-balancer drain/rejoin, no shared Redis cluster and no zero-downtime promise. A production rollout must coordinate those concerns explicitly.
+
+### Hand off from CI without hiding deployment authority
+
+The [Medium article on Ansible and GitHub Actions](https://medium.com/swlh/deploying-docker-compose-applications-with-ansible-and-github-actions-7f1740392507) provides the broader build/test/publish/deploy theme. The full Medium and Baeldung pages were unavailable during preparation, so this article does not claim a line-for-line translation of their playbooks or workflow files.
+
+For CI, keep that separation of responsibilities: test the application, build and publish an immutable image, then use an approved deployment job to stage the selected digest and configuration, reconcile, and check health. Store SSH and registry credentials in the CI secret system, verify SSH host keys, restrict deployment environments and serialize competing jobs for the same project. Preview and apply are separate network reads, so a preview is not a lock against another deploy.
+
+The runnable examples deliberately build on the target and require no registry credentials. Adopting prebuilt private images requires changing that image/build policy and arranging registry authentication under the same identity that runs Compose. No production CI workflow or automatic registry login is installed by these scripts.
+
+## Remove the stack without removing its data
+
+Keep staged configuration in place while removing the project:
+
+```python
+# remove.py: deploy
+def deploy(host):
+    yield op(
+        docker_compose_v2.compose,
+        name="Remove the article stack but retain its data",
+        project_directory=PROJECT_DIRECTORY,
+        project_name=PROJECT_NAME,
+        files=COMPOSE_FILES,
+        present=False,
+        remove_volumes=False,
+        remove_orphans=True,
+        sudo=True,
+        when=is_ubuntu,
+    )
+```
+
+```bash
+uv run python examples/articles/docker_compose_v2/remove.py
+uv run python examples/articles/docker_compose_v2/remove.py --apply
+uv run python examples/articles/docker_compose_v2/remove.py --apply
+```
+
+The first apply removes an existing project's containers and default network. The second is unchanged under the updated presence-gated Compose API. The named Redis volume, local images and staged files remain, so deploying again can recover the counter. The gate does not independently inventory orphaned volumes or networks; “already absent” means no project presence was found, not that every resource has been purged.
+
+Do not add volume removal or host-wide image pruning as incidental cleanup. Those actions have different data-loss and cross-project consequences and need a separate retention policy.
+
+## Test the deployment contract
+
+[`tests/test_docker_compose_v2_article_examples.py`](https://github.com/kimjarvis/reemote/blob/main/tests/test_docker_compose_v2_article_examples.py) imports the actual scripts and runs them against persistent `SimulatedHost` state. It covers the canonical example, SSH inventory selection, preview-only defaults, every executable entrypoint, package/service sequencing, asset permissions, repeated staging, release changes, readiness failure, one-off argv, serial failure handling, inspection cleanup and presence-gated removal. It also checks the article excerpts against Python ASTs and the configuration fences against their asset files.
+
+```bash
+uv run pytest -q tests/test_docker_compose_v2_article_examples.py
+uv run pytest -q tests/modules/docker_compose_v2 tests/test_examples.py tests/test_fact_call_arity.py
+```
+
+These are offline tests, not evidence of a live application deployment. The simulator does not build images, run Redis or emulate Docker DNS. Before using a new target, follow the staged real-host sequence above, inspect configuration and container IDs, exercise both releases, and confirm that data survives removal/redeployment. The earlier Podman transcript is copied from the canonical Alpine walkthrough; it is not a live test record for this Ubuntu stack.
+
+For failures, separate the layers: verify SSH and sudo first; check package availability and `docker compose` installation; use `inspect_stack.py` for config and container state; then examine service logs and the target-local health endpoint. A missing tool, bad image pull or unavailable Redis is not an idempotence result. Changes to the mounted Nginx configuration also require a deliberate reload or recreation of the proxy; file convergence alone does not reload an already-running process.
+
+## Sources and further reading
+
+- [OneUptime: deploy applications with Docker Compose using Ansible](https://oneuptime.com/blog/post/2026-02-21-how-to-use-ansible-to-deploy-applications-with-docker-compose/view): the main deployment progression adapted here.
+- [Ansible by Example: deploy multi-container apps](https://www.ansiblebyexample.com/articles/ansible-docker-compose-deploy-multi-container-apps): lifecycle, health verification, persistence and serial rollout considerations.
+- [Baeldung: How to Use Docker Compose in Ansible](https://www.baeldung.com/ops/docker-compose-ansible): related Compose-file/automation background; only indexed information was available during preparation.
+- [Medium: Deploying Docker Compose applications with Ansible and GitHub Actions](https://medium.com/swlh/deploying-docker-compose-applications-with-ansible-and-github-actions-7f1740392507): the CI build/test/publish/deploy theme, not an imported workflow.
+- [Docker: Compose application model](https://docs.docker.com/compose/intro/compose-application-model/) and [getting started](https://docs.docker.com/compose/gettingstarted/): application resources, project identity and the Python/Redis example.
+- [Dokploy: What is Docker Compose?](https://dokploy.com/blog/what-is-docker-compose): single-host Compose concepts and production considerations.
+- [Reemote Compose API](../modules/docker_compose_v2.md), [file operations](../modules/files.md) and [server readiness](../modules/server.md): the actual Python contracts used by the examples.
+
+## Implementation summary
+
+The implementation separates host prerequisites, deterministic file staging, Compose lifecycle and application verification. Eight real-host programs share one validated Ubuntu SSH inventory and one project identity; all mutating entrypoints preview unless explicitly given `--apply`. The supplied Python/Redis/Nginx assets make the application reproducible enough to study without private images or placeholder credentials, and pytest exercises every example offline. Repeated file deployment converges, start/build/check operations honestly report execution, and the merged Compose fix makes repeated removal a no-op while retaining application data.
