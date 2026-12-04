@@ -1,6 +1,8 @@
 # Manage Rust on servers with Python
 
-Cargo is Rust's package manager and build tool: it resolves dependencies, compiles crates and installs command-line programs. Rustup manages Rust toolchains, including the compiler, standard library, targets and components. Reemote brings the two together on real servers: its `rustup` role provisions the toolchain, its modules manage toolchains and crates idempotently, and ordinary Python deploys compile and run your Rust programs over SSH.
+Cargo is Rust's package manager and build tool: it resolves dependencies, compiles crates and installs command-line programs. Rustup manages Rust toolchains, including the compiler, standard library, targets and components.
+
+Reemote is a pure-Python configuration-management library that brings the two together on real servers: your inventory and deployment logic are ordinary Python, while Reemote gathers typed facts, previews changes, and applies idempotent operations over SSH or a container connector. This article starts with the canonical two-container quickstart, then builds persistent, real-host examples: the barrier-aware `rustup` role installs Rust from each distribution's own repositories, the `rustup` module adds a WebAssembly target to an existing toolchain, the `cargo` module installs the command-line crates `ripgrep`, `fd-find` and `bat`, and the last example compiles and runs a Rust program that invokes those three binaries. Every script previews the plan before it applies anything, and the stateful ones are rerun to confirm convergence.
 
 ## Try the canonical example first
 
