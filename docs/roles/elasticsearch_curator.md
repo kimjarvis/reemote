@@ -286,7 +286,7 @@ The rerun — same three waves, both reads still answered, every status flipped:
     ubuntu: Configure cron jobs for Elasticsearch Curator (Run elasticsearch curator actions.) [no change: crontab entry /usr/local/bin/curator ~/.curator/action.yml already up to date]
 ```
 
-On **RedHat** the two apt lines become one dnf line carrying the additive
+On `RedHat` the two apt lines become one dnf line carrying the additive
 `--enablerepo=epel`, and the wheel request never appears:
 
 ```text

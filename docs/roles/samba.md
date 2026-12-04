@@ -322,7 +322,7 @@ untouched `/etc/nginx/nginx.conf` still hashing `e9ae40a7ba2d…` and no
 
 ## 9. Scoped out
 
-* **Alpine**: upstream has no Alpine branch to migrate — no `vars/Alpine.yml` for
+* **`Alpine`**: upstream has no Alpine branch to migrate — no `vars/Alpine.yml` for
   the `include_vars` dispatch, no `when:` that matches, so the role would abort on
   the unguarded service task's undefined `samba_daemon`. Excluding it is family
   parity, not scope.

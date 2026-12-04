@@ -344,7 +344,7 @@ This model explains several design choices. Request arguments must be hashable a
 
 ## Conditional Operations
 
-Static conditions belong in `when` predicates. A deploy that installs a package only on Red Hat family hosts can select `dnf.packages` and attach a family guard; the earlier family-aware package example showed the selection half.
+Static conditions belong in `when` predicates. A deploy that installs a package only on `RedHat` family hosts can select `dnf.packages` and attach a family guard; the earlier family-aware package example showed the selection half.
 
 Conditions based on facts require one more step. Gather the fact before calling `run()`, freeze the result, and pass it into a deploy factory. [`conditional.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/conditional.py) gathers `server.LinuxName`, closes its connections, and passes the eligible names to `build_debian_deploy`:
 

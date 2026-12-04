@@ -341,7 +341,7 @@ while `Set Kibana configuration attributes [changed: …]` converges root:root
 
 ## 9. Scoped out
 
-* **Alpine** — upstream has no `setup-Alpine.yml` and no Alpine path anywhere,
+* **`Alpine`** — upstream has no `setup-Alpine.yml` and no Alpine path anywhere,
   so the family is out of scope on *both* sides: `TARGET_FAMILIES` is exactly
   the families the role ships a branch for.
 * **`kibana_package_state: absent` cleanup extras** (the role never stops or

@@ -321,7 +321,7 @@ and its simulated state stays empty.
 
 ## 9. Scoped out
 
-* **Alpine**: upstream has no Alpine branch to migrate — no `vars/Alpine.yml`
+* **`Alpine`**: upstream has no Alpine branch to migrate — no `vars/Alpine.yml`
   for the `include_vars` dispatch, no `memcached-Alpine.conf.j2`, no Alpine
   meta platform — so the guard silencing Alpine hosts is family parity, not
   scope.

@@ -77,7 +77,7 @@ the key transfer itself stays unprivileged, since the spool-and-install pair
 elevates only the final `cp`. The run-as identity and its password come from the
 inventory `privilege` section, never from the role.
 
-On **Alpine** nothing has to be installed: the account tooling is detected, not
+On `Alpine` nothing has to be installed: the account tooling is detected, not
 assumed. Because BusyBox ships `adduser`/`deluser` on every stock image,
 `server.user` renders those applets when `addgroup` resolves to the `busybox`
 binary and the shadow tools otherwise (issues #77, #89, D8). `bash` is not

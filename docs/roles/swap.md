@@ -291,7 +291,7 @@ build commands disappear from the stream entirely**, for both hosts:
 ```
 
 Convergence is the parity claim: two no-change waves on each host, and no
-command re-run anywhere. The **Alpine** host appears in no tree: no barrier
+command re-run anywhere. The `Alpine` host appears in no tree: no barrier
 record, no request line — it carries the same `swap` mapping as the two targets,
 so its silence is the guard and nothing else.
 

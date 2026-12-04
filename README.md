@@ -103,6 +103,14 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
+## Supported operating systems
+
+Reemote targets the `Ubuntu`, `RedHat`, and `Alpine` families — these are the only values the inventory `family` key accepts. Ubuntu 24.04 LTS, RHEL 9 and derivatives, and Alpine 3.24 or newer are expected to work. Testing is verified against these cloud images:
+
+- `Alpine`: `alpine-3.24.3-x86_64-cloudinit-r0.qcow2`
+- `Ubuntu`: `noble-server-cloudimg-amd64.img`
+- `RedHat`: `CentOS-Stream-GenericCloud-9-latest.x86_64.qcow2`
+
 ## License & Intellectual Property
 
 ### License

@@ -284,7 +284,7 @@ request line.
 * **Debian release vars** (`vars/Debian-*.yml`): the inventory schema has no
   Debian family — a Debian machine declared `Ubuntu` fails fast at the
   barrier (D3) rather than guessing across the family boundary.
-* **Alpine**: a parity exclusion, not a scope cut — the upstream role ships
+* **`Alpine`**: a parity exclusion, not a scope cut — the upstream role ships
   no Alpine setup file, no vars table, and is absent from its meta
   platforms and CI matrix. An Alpine host emits nothing at all.
 --->

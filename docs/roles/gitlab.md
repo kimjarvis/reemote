@@ -487,7 +487,7 @@ active+enabled on `:80`.
 
 ## 9. Scoped out
 
-* **Alpine**: upstream has no Alpine branch to migrate — `include_vars` has no
+* **`Alpine`**: upstream has no Alpine branch to migrate — `include_vars` has no
   `vars/Alpine.yml` to load, no task or handler mentions `apk`, and GitLab
   omnibus ships no Alpine packages — so the family guard's exclusion is
   upstream parity, not a scope cut.

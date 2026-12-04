@@ -299,7 +299,7 @@ either host, and the Alpine host appears in no tree: no record at all.
   packages, the `stat` marker, `get_url`, `unarchive`, `command:` make loop,
   the symlinks): a Phase 0 decision — the default path is the package install.
   Setting the flag fails at resolution rather than silently skipping (D8).
-* **Alpine** (and every other platform upstream's `meta` names but ships no
+* **`Alpine`** (and every other platform upstream's `meta` names but ships no
   `vars/*.yml` for): there is no branch to migrate, so `include_vars` had
   nothing to dispatch to and the reemote role has nothing to install. An Alpine
   host returns at the family guard — the same silence the RedHat half used to
