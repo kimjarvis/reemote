@@ -606,10 +606,6 @@ For failures, separate the layers: verify SSH and sudo first; check package avai
 - [Dokploy: What is Docker Compose?](https://dokploy.com/blog/what-is-docker-compose): single-host Compose concepts and production considerations.
 - [Reemote Compose API](../modules/docker_compose_v2.md), [file operations](../modules/files.md) and [server readiness](../modules/server.md): the actual Python contracts used by the examples.
 
-## Implementation summary
-
-The implementation separates host prerequisites, deterministic file staging, Compose lifecycle and application verification. Eight real-host programs share one validated Ubuntu SSH inventory and one project identity; all mutating entrypoints preview unless explicitly given `--apply`. The supplied Python/Redis/Nginx assets make the application reproducible enough to study without private images or placeholder credentials, and pytest exercises every example offline. Live Ubuntu execution confirmed readiness, release changes, repeat-run reporting and Redis volume persistence. Repeated file deployment converges, start/build/check operations report execution even when container reuse varies, and the merged Compose fix makes repeated removal a no-op while retaining application data. The NDJSON service-fact limitation remains explicit; raw inspection and host-local HTTP avoid relying on it for readiness.
-
 ## References
 
 - Reemote documentation: <https://reemote.org/>
@@ -617,3 +613,7 @@ The implementation separates host prerequisites, deterministic file staging, Com
 - Install: `pip install reemote` (Python 3.13+)
 - License: EPL-2.0
 - Discord: [https://discord.gg/de8MqzA3E](https://discord.gg/de8MqzA3E)
+
+## Implementation summary
+
+The implementation separates host prerequisites, deterministic file staging, Compose lifecycle and application verification. Eight real-host programs share one validated Ubuntu SSH inventory and one project identity; all mutating entrypoints preview unless explicitly given `--apply`. The supplied Python/Redis/Nginx assets make the application reproducible enough to study without private images or placeholder credentials, and pytest exercises every example offline. Live Ubuntu execution confirmed readiness, release changes, repeat-run reporting and Redis volume persistence. Repeated file deployment converges, start/build/check operations report execution even when container reuse varies, and the merged Compose fix makes repeated removal a no-op while retaining application data. The NDJSON service-fact limitation remains explicit; raw inspection and host-local HTTP avoid relying on it for readiness.

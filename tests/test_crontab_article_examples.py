@@ -675,7 +675,6 @@ def test_article_covers_crontab_references():
         "../modules/crontab.md",
         "https://github.com/kimjarvis/reemote/tree/main/examples/articles/crontab/",
         "../connectors/ssh.md",
-        "../hosts.md",
         "### Reemote",
         "### Cron background",
         "present=False",

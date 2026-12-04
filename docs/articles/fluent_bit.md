@@ -362,10 +362,6 @@ uv run pytest tests/test_fluent_bit_article_examples.py
 
 Simulation does not run a real Fluent Bit parser or prove vendor package availability. The indexed scripts provide the real-host counterparts: inspect their previews, apply to your lab, and check the journal and facts there. No new live-host verification is implied by the inherited canonical transcript above.
 
-## Implementation summary
-
-The installation/configuration/service workflow is now a set of ordinary Python programs targeting the `RedHat` OS family. DNF provisions the vendor repository and Fluent Bit package; configuration streams provide CPU collection or parsed and filtered log collection; validated content changes drive service restarts; systemd state and monitoring facts make the outcome inspectable. The same SSH hosts retain files, package state and tail offsets across runs, and the article's pytest suite checks that the final deployment converges without unnecessary writes or restarts.
-
 ## References
 
 - Reemote documentation: <https://reemote.org/>
@@ -373,3 +369,7 @@ The installation/configuration/service workflow is now a set of ordinary Python 
 - Install: `pip install reemote` (Python 3.13+)
 - License: EPL-2.0
 - Discord: [https://discord.gg/de8MqzA3E](https://discord.gg/de8MqzA3E)
+
+## Implementation summary
+
+The installation/configuration/service workflow is now a set of ordinary Python programs targeting the `RedHat` OS family. DNF provisions the vendor repository and Fluent Bit package; configuration streams provide CPU collection or parsed and filtered log collection; validated content changes drive service restarts; systemd state and monitoring facts make the outcome inspectable. The same SSH hosts retain files, package state and tail offsets across runs, and the article's pytest suite checks that the final deployment converges without unnecessary writes or restarts.
