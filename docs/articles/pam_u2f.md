@@ -896,16 +896,14 @@ What this leaves out is the part that cannot be automated: enrollment. `pamu2fcf
 
 ## References
 
-### Reemote
-
-- [pam_u2f module reference](../modules/pam_u2f.md)
-- [pam_u2f article examples](https://github.com/kimjarvis/reemote/tree/main/examples/articles/pam_u2f/)
-- [files module reference](../modules/files.md)
-- [systemd module reference](../modules/systemd.md)
-- [server module reference](../modules/server.md)
-- [SSH connector reference](../connectors/ssh.md)
-- [Hosts and inventory reference](../hosts.md)
-
 ### pam-u2f background
 
 - [Yubico pam-u2f documentation](https://developers.yubico.com/pam-u2f/)
+
+### Reemote
+
+- Reemote documentation: <https://reemote.org/>
+- Source: <https://github.com/kimjarvis/reemote/tree/main>
+- Install: `pip install reemote` (Python 3.13+)
+- License: EPL-2.0
+- Discord: [https://discord.gg/de8MqzA3E](https://discord.gg/de8MqzA3E)

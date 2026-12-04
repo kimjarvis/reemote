@@ -876,17 +876,13 @@ The practical result is a workflow with no template files and no callbacks to pa
 
 ## References
 
-### Reemote
-
-- [Logrotate module reference](../modules/logrotate.md)
-- [Logrotate article examples](https://github.com/kimjarvis/reemote/tree/main/examples/articles/logrotate/)
-- [SSH connector reference](../connectors/ssh.md)
-- [Hosts and inventory reference](../hosts.md)
-- [Crontab module reference](../modules/crontab.md)
-
-### Logrotate background
-
 - [How to Manage Log Files with Logrotate on Ubuntu (Better Stack)](https://betterstack.com/community/guides/logging/how-to-manage-log-files-with-logrotate-on-ubuntu-20-04/)
 - [Log rotation with Linux logrotate (Dash0)](https://www.dash0.com/guides/log-rotation-linux-logrotate)
 - [Log file control with logrotate (Datadog)](https://www.datadoghq.com/blog/log-file-control-with-logrotate/)
 - [Setting logrotate (Red Hat)](https://www.redhat.com/en/blog/setting-logrotate)
+
+- Reemote documentation: <https://reemote.org/>
+- Source: <https://github.com/kimjarvis/reemote/tree/main>
+- Install: `pip install reemote` (Python 3.13+)
+- License: EPL-2.0
+- Discord: [https://discord.gg/de8MqzA3E](https://discord.gg/de8MqzA3E)

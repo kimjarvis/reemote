@@ -378,21 +378,8 @@ The progression is deliberate. Install the package, publish one HTTP response, a
 
 ## References
 
-1. [Caddy getting started](https://caddyserver.com/docs/getting-started)
-2. [Caddyfile quick-start](https://caddyserver.com/docs/quick-starts/caddyfile)
-3. [Static files quick-start](https://caddyserver.com/docs/quick-starts/static-files)
-4. [Reverse proxy quick-start](https://caddyserver.com/docs/quick-starts/reverse-proxy)
-5. [HTTPS quick-start](https://caddyserver.com/docs/quick-starts/https)
-6. [Railway quick-start](https://caddyserver.com/docs/quick-starts/railway)
-7. [Caddy architecture](https://caddyserver.com/docs/architecture)
-8. [Caddy source repository](https://github.com/caddyserver/caddy)
-9. [Reemote guide](../guide.md)
-10. [Reemote drivers and execution model](../drivers.md)
-11. [Reemote core objects](../core.md)
-12. [Reemote hosts and inventory](../hosts.md)
-13. [Reemote Caddy module reference](../modules/caddy.md)
-14. [Reemote files module reference](../modules/files.md)
-15. [Reemote systemd module reference](../modules/systemd.md)
-16. [Reemote apt module reference](../modules/apt.md)
-17. [Reemote SSH connector reference](../connectors/ssh.md)
-18. [Reemote Docker connector reference](../connectors/docker.md)
+- Reemote documentation: <https://reemote.org/>
+- Source: <https://github.com/kimjarvis/reemote/tree/main>
+- Install: `pip install reemote` (Python 3.13+)
+- License: EPL-2.0
+- Discord: [https://discord.gg/de8MqzA3E](https://discord.gg/de8MqzA3E)

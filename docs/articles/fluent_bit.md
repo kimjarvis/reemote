@@ -365,3 +365,11 @@ Simulation does not run a real Fluent Bit parser or prove vendor package availab
 ## Implementation summary
 
 The installation/configuration/service workflow is now a set of ordinary Python programs targeting the `RedHat` OS family. DNF provisions the vendor repository and Fluent Bit package; configuration streams provide CPU collection or parsed and filtered log collection; validated content changes drive service restarts; systemd state and monitoring facts make the outcome inspectable. The same SSH hosts retain files, package state and tail offsets across runs, and the article's pytest suite checks that the final deployment converges without unnecessary writes or restarts.
+
+## References
+
+- Reemote documentation: <https://reemote.org/>
+- Source: <https://github.com/kimjarvis/reemote/tree/main>
+- Install: `pip install reemote` (Python 3.13+)
+- License: EPL-2.0
+- Discord: [https://discord.gg/de8MqzA3E](https://discord.gg/de8MqzA3E)

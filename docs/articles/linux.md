@@ -455,10 +455,14 @@ The documentation covers the complete module vocabulary and the two-phase execut
 
 ## References
 
-1. [Reemote documentation](https://reemote.org/)
-2. [Reemote source repository](https://github.com/kimjarvis/reemote/tree/main)
-3. [Python](https://www.python.org/)
-4. [uv](https://docs.astral.sh/uv/)
-5. [Caddy](https://caddyserver.com/)
-6. [SOPS](https://getsops.io/)
-7. [age](https://age-encryption.org/)
+1. [Python](https://www.python.org/)
+2. [uv](https://docs.astral.sh/uv/)
+3. [Caddy](https://caddyserver.com/)
+4. [SOPS](https://getsops.io/)
+5. [age](https://age-encryption.org/)
+
+- Reemote documentation: <https://reemote.org/>
+- Source: <https://github.com/kimjarvis/reemote/tree/main>
+- Install: `pip install reemote` (Python 3.13+)
+- License: EPL-2.0
+- Discord: [https://discord.gg/de8MqzA3E](https://discord.gg/de8MqzA3E)

@@ -424,3 +424,11 @@ For a live convergence check, apply example 2 without `--refresh` twice, then ex
 The migration turns package tasks, templates, loops, handlers and status commands into a small set of importable Python scripts. Reemote installs Fail2ban's dependencies, writes owned filter and jail files, validates the assembled configuration, starts the daemon and reloads only changed hosts. Typed facts provide inspection; fact-gated ban and unban operations provide controlled runtime changes. The real-host examples and offline tests share the same deploy functions, so the article's configuration is executable and repeatable rather than an untested collection of shell commands.
 
 The important boundary remains explicit: Reemote converges the configuration, while Fail2ban interprets the logs and enforces the local ban policy. Neither removes the need to verify authentication, log provenance, firewall behavior and a recovery path.
+
+## References
+
+- Reemote documentation: <https://reemote.org/>
+- Source: <https://github.com/kimjarvis/reemote/tree/main>
+- Install: `pip install reemote` (Python 3.13+)
+- License: EPL-2.0
+- Discord: [https://discord.gg/de8MqzA3E](https://discord.gg/de8MqzA3E)

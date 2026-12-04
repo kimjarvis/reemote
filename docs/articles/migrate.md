@@ -824,3 +824,11 @@ The upstream Apache role's knowledge survives in [`reemote.roles.apache`](https:
 - **Notifications and handlers** become a checkpoint, a changed-host set and a conditional restart.
 
 The result is reusable by other Python programs: resolve `ApacheVars`, call `apache(...)`, compose the resulting deploy and inspect its structured report. The configuration knowledge from Ansible remains; the orchestration is now ordinary Python that can be imported, tested and awaited.
+
+## References
+
+- Reemote documentation: <https://reemote.org/>
+- Source: <https://github.com/kimjarvis/reemote/tree/main>
+- Install: `pip install reemote` (Python 3.13+)
+- License: EPL-2.0
+- Discord: [https://discord.gg/de8MqzA3E](https://discord.gg/de8MqzA3E)

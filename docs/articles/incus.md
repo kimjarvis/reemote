@@ -323,3 +323,11 @@ Simulation does not run a real Incus daemon or prove image availability. The ind
 ## Implementation summary
 
 The install/provision workflow is now a set of ordinary Python programs targeting the `Ubuntu` OS family. `apt.packages` provisions the daemon package and a post-deploy probe initializes it once; the four `incus.ensure_*` operations reconcile storage pools, networks, profiles and instances against live facts, emitting only drift commands while never deleting unrequested keys or rewriting creation-time properties; explicit power actions stay separate from convergent deploys; and the fact-gathering inspector proves the end state. The same SSH host retains its daemon configuration across runs, and the article's pytest suite checks that the final deployment converges without a single mutating command.
+
+## References
+
+- Reemote documentation: <https://reemote.org/>
+- Source: <https://github.com/kimjarvis/reemote/tree/main>
+- Install: `pip install reemote` (Python 3.13+)
+- License: EPL-2.0
+- Discord: [https://discord.gg/de8MqzA3E](https://discord.gg/de8MqzA3E)

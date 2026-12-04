@@ -319,7 +319,10 @@ The website deploy is ordinary Python: a shared generator for nginx, separate ge
 
 There is no YAML inventory, second template language, remote agent, or callback-output parsing. Configuration is rendered control-side, secrets stay outside the inventory, and the plan, apply log, and typed facts remain inspectable data. nginx, Flask, systemd, and Certbot still have their own requirements; Reemote makes the sequence that connects them readable, reviewable, and reproducible.
 
+## References
+
 - Reemote documentation: <https://reemote.org/>
 - Source: <https://github.com/kimjarvis/reemote/tree/main>
 - Install: `pip install reemote` (Python 3.13+)
 - License: EPL-2.0
+- Discord: [https://discord.gg/de8MqzA3E](https://discord.gg/de8MqzA3E)

@@ -1196,14 +1196,6 @@ The practical result is a netplan workflow with no templates, no handlers and no
 
 ## References
 
-### Reemote
-
-- [Netplan module reference](../modules/netplan.md)
-- [Netplan article examples](https://github.com/kimjarvis/reemote/tree/main/examples/articles/netplan/)
-- [systemd_networkd module reference](../modules/systemd_networkd.md)
-- [SSH connector reference](../connectors/ssh.md)
-- [Hosts and inventory reference](../hosts.md)
-
 ### Netplan background
 
 - [Netplan documentation and tutorial](https://netplan.readthedocs.io/en/stable/)
@@ -1211,3 +1203,9 @@ The practical result is a netplan workflow with no templates, no handlers and no
 - [Netplan configuration examples](https://netplan.readthedocs.io/en/stable/examples/)
 - [A Netplan introduction on Ubuntu (Linuxize)](https://linuxize.com/post/netplan-configuration-on-ubuntu/)
 - [Netplan (Debian wiki)](https://wiki.debian.org/Netplan)
+
+- Reemote documentation: <https://reemote.org/>
+- Source: <https://github.com/kimjarvis/reemote/tree/main>
+- Install: `pip install reemote` (Python 3.13+)
+- License: EPL-2.0
+- Discord: [https://discord.gg/de8MqzA3E](https://discord.gg/de8MqzA3E)

@@ -638,7 +638,10 @@ The destination vocabulary is the point: `apk.packages` for Alpine packages, `op
 
 What disappears is the Python bootstrap on the managed node and the callback-output parsing. What remains is a deploy you can import, unit-test, await, and inspect through `plans`, `report.entries` and structured facts. Alpine is still Alpine — you still need to understand `apk`, OpenRC and the difference between a container and a booted host — but the orchestration is now the same Python code as the rest of your system.
 
+## References
+
 - Reemote documentation: <https://reemote.org/>
 - Source: <https://github.com/kimjarvis/reemote/tree/main>
 - Install: `pip install reemote` (Python 3.13+)
 - License: EPL-2.0
+- Discord: [https://discord.gg/de8MqzA3E](https://discord.gg/de8MqzA3E)

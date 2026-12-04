@@ -845,15 +845,16 @@ The practical result is a workflow with no YAML or template files: Python yields
 
 ## References
 
-### Reemote
-
-- [Crontab module reference](../modules/crontab.md)
-- [Crontab article examples](https://github.com/kimjarvis/reemote/tree/main/examples/articles/crontab/)
-- [SSH connector reference](../connectors/ssh.md)
-- [Hosts and inventory reference](../hosts.md)
-
 ### Cron background
 
 - [Crontab in Linux](https://aws.plainenglish.io/crontab-in-linux-a-complete-beginner-friendly-guide-178b13d16d30)
 - [Crontab and Cron Jobs](https://blog.geekinstitute.org/2025/12/crontab-and-cron-jobs.html)
 - [A Beginner's Guide to Crontab](https://medium.com/@sigmaworks/a-beginners-guide-to-crontab-81a01d75633f)
+
+### Reemote
+
+- Reemote documentation: <https://reemote.org/>
+- Source: <https://github.com/kimjarvis/reemote/tree/main>
+- Install: `pip install reemote` (Python 3.13+)
+- License: EPL-2.0
+- Discord: [https://discord.gg/de8MqzA3E](https://discord.gg/de8MqzA3E)

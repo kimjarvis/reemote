@@ -480,7 +480,10 @@ Reemote expresses the whole workflow as Python state and ordinary operations. Th
 
 The example program then uses those managed tools from a compiled Rust binary, while Reemote handles inventory selection, SSH transport, previews, elevation and structured results. The division is simple: rustup owns toolchains, Cargo owns crates and builds, and Reemote owns the repeatable server workflow around them.
 
+## References
+
 - Reemote documentation: <https://reemote.org/>
 - Source: <https://github.com/kimjarvis/reemote/tree/main>
 - Install: `pip install reemote` (Python 3.13+)
 - License: EPL-2.0
+- Discord: [https://discord.gg/de8MqzA3E](https://discord.gg/de8MqzA3E)
