@@ -64,23 +64,64 @@ before its first ``yield`` and appears in no wave. Within the two target
 families only the package task dispatches per host: ``apt.packages``
 (``apache2-utils``) on Ubuntu, ``dnf.packages`` (``httpd-tools``) on RedHat --
 every other request, the read barrier and the write pair, is shared.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the credential files back too.
+The pass mirrors the role's own merge: read the file, keep the lines that are
+not the demo's, write them back -- or delete the file when nothing else was in
+it.
+
+That read is why this pass carries a barrier and the other undos in this
+directory do not. The role is additive (``merge_credentials`` preserves a file
+it did not write), so the only way to be subtractive without losing somebody
+else's user is the same ``FileContents`` read the role's own write depends on.
+A pass that simply deleted ``/etc/apache2/.htpasswd`` would take a site's real
+credentials with the demo's.
+
+Two shapes fall out of the read. Lines remain -- the file was there before the
+demo, or another role's user shares it -- so the pass re-installs what is left,
+carrying the last credential's owner, group and mode exactly as the role's
+install pair did. No lines remain -- the file was the demo's own -- so
+``files.file(present=False)`` deletes it, which is the state the host arrived in.
+
+The paths and names come from this example's ``DEMO_CREDENTIALS``, the same
+mapping ``bind_credentials`` wrote into each inventory entry, so a demo that
+gains a user or moves its file gains the matching teardown line for free. One
+file per request pair, in first-appearance order, as the role groups them.
+
+``apache2-utils`` and ``httpd-tools`` stay installed. The role asks for them as
+the tool that edits the file rather than as the demo's payload, they are the
+packages a box running a webserver wants anyway, and on Debian
+``apache2-utils`` is entangled with ``apache2`` -- removing it here could take
+the webserver with it, which is a far worse residue than an unused utility.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    StageItem,
+    fact,
+    files,
+    op,
     resolve_vars,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import HtpasswdVars, htpasswd
+from reemote.roles.htpasswd import DEFAULT_MODE
 
 # The demo's two users, per target family -- upstream's ``htpasswd_credentials``
 # list, spelled the way each family's molecule scenario spells it: the path its
@@ -142,7 +183,70 @@ def bind_credentials(inventory: list[dict]) -> None:
         entry.setdefault("roles", {})["htpasswd"] = {"credentials": credentials}
 
 
+def undo_htpasswd(host: Host) -> Generator[StageItem, Any]:
+    """Un-merge the demo's users from each file it touched.
+
+    One ``FileContents`` barrier per file, then either the rewrite or
+    the deletion -- the same read the role needed to merge, so the
+    pass cannot invent content the host never had.
+    """
+    credentials = DEMO_CREDENTIALS.get(host.family)
+    if credentials is None:
+        return
+    for path in dict.fromkeys(str(item["path"]) for item in credentials):
+        names = {
+            str(item["name"]) for item in credentials if item["path"] == path
+        }
+        last = [item for item in credentials if item["path"] == path][-1]
+        owner = str(last["owner"])
+        group = str(last["group"])
+        mode = str(last.get("mode", DEFAULT_MODE))
+        current = yield fact(files.FileContents, path=path)
+        if current is None:
+            continue
+        kept = [
+            line
+            for line in current.splitlines()
+            if line.split(":", 1)[0] not in names
+        ]
+        if not kept:
+            yield op(
+                files.file,
+                name=f"Remove {path}.",
+                path=path,
+                present=False,
+                sudo=True,
+            )
+            continue
+        yield op(
+            files.install,
+            name=f"Remove the demo users from {path}.",
+            content="\n".join(kept) + "\n",
+            dest=path,
+            mode=mode,
+            user=owner,
+            group=group,
+            sudo=True,
+        )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the the two families the demo has credentials for the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in DEMO_CREDENTIALS]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run_waves(entries, undo_htpasswd)
+    print("\n== Undo pass: the demo's credential lines removed from both files ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -172,6 +276,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
         print(f"\nERROR: {exc}", file=sys.stderr)
@@ -193,6 +298,20 @@ async def main() -> None:
         # error whose message names the host and the failing command.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded basic-auth user on an otherwise clean run must fail the
+        # program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

@@ -72,26 +72,93 @@ body's opening ``if``, so such a host returns before its first ``yield`` and
 appears in no wave. The RedHat target runs the identical stream: every launcher
 operation is a family-agnostic ``files`` request, so the same three waves
 install the same phar there.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the launcher back too. The
+role's whole transaction is a single file -- the ``drush.phar`` downloaded to
+``drush_launcher_path`` -- so the pass is one request, and it is the same
+request the role's own cleanup task already makes: ``files.file(present=False,
+force=True)``, ``force`` because the path may hold the symlink the role replaces
+rather than the file it installed.
+
+The directory that holds it stays. On the default path that is
+``/usr/local/bin``, a system directory the demo only asserted existed; deleting
+it would be the teardown removing something it did not create. Nor is there a
+package to un-install: the role downloads the phar itself, which is why this
+pass has no manager request at all, and the PHP the launcher runs is the host's.
+
+The path is read from ``DrushVars()`` rather than written a second time, so a
+site that moves ``drush_launcher_path`` in its inventory moves the undo with it.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import DrushVars, drush
+from reemote.roles.drush import TARGET_FAMILIES
+
+# The variables the undo runs on. The demo passed no ``overrides``, so this
+# is the model on its defaults -- which is exactly what ``resolve_vars``
+# answered for an inventory entry with no ``drush`` mapping.
+_UNDO_VARS = DrushVars()
+
+
+def undo_drush(host: Host) -> Generator[OperationRequest]:
+    """Remove the launcher file, whatever kind it is.
+
+    One static request: the path is a validated variable, so the pass needs
+    neither the ``FileLink`` nor the ``File`` fact the deploy reads.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    yield op(
+        files.file,
+        name="Remove the Drush launcher.",
+        path=_UNDO_VARS.launcher_path,
+        present=False,
+        force=True,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_drush)
+    print("\n== Undo pass: the drush launcher removed ==")
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -122,6 +189,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -149,6 +217,19 @@ async def main() -> None:
         # failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded launcher on an otherwise clean run must fail the program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

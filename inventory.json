@@ -3,7 +3,7 @@
     "host": "alma10",
     "family": "RedHat",
     "connection": {
-      "address": "192.168.0.212",
+      "address": "192.168.0.234",
       "username": "supervisor",
       "known_hosts": null,
       "key_path": "~/.ssh/id_ed25519"

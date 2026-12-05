@@ -156,6 +156,57 @@ DRIVER_ONLY_ENTRYPOINTS = {
     # do declare; the two op literals it yields are covered by the static
     # hashability scan above.
     ("examples/roles/php_pecl.py", "build_prereqs"),
+    # The php_mysql undo mirrors the role's own opening barrier: the Ubuntu
+    # package name interpolates the php role's resolved version, so nothing can
+    # be named before the ``LinuxDistribution`` read answers -- a
+    # break-at-barrier drain therefore reaches no request. The two op literals
+    # it yields are covered by the static hashability scan above, and the whole
+    # stream by the role test under ``tests/roles/``.
+    ("examples/roles/php_mysql.py", "undo_php_mysql"),
+    # The php_pecl undo leads with the ``pecl uninstall`` actions, because
+    # ``pecl`` is the executable the purged ``php-pear`` package owns -- an
+    # action barrier is a barrier, so the drain stops before any request.
+    ("examples/roles/php_pecl.py", "undo_php_pecl"),
+    # The php_versions undo removes one artifact, the Sury repository, and its
+    # filename carries the release codename: like the role itself, the pass must
+    # read ``LinuxDistribution`` before it has anything to yield.
+    ("examples/roles/php_versions.py", "undo_php_versions"),
+    # The ntp undo mirrors the role's own opening barrier: the package and the
+    # config path are both entries of the vars table the gathered distribution
+    # selects (``ntpsec``/``ntp``), so the pass reads ``LinuxDistribution``
+    # before it has anything to yield. Its two op literals are covered by the
+    # static hashability scan above, and the stream by the role test under
+    # ``tests/roles/``.
+    ("examples/roles/ntp.py", "undo_ntp"),
+    # The two repository roles serve one family, and their undo passes guard on
+    # it the way the role bodies do: the harness's fallback host is declared
+    # Ubuntu, so a drain of ``undo_repo_epel``/``undo_repo_remi`` yields nothing
+    # at all. Their op literals are covered by the static hashability scan above
+    # (the loop over the pinned key ids included), and the streams by the role
+    # tests under ``tests/roles/``.
+    ("examples/roles/repo_epel.py", "undo_repo_epel"),
+    ("examples/roles/repo_remi.py", "undo_repo_remi"),
+    # The backup undo resolves the three paths it removes exactly as the role
+    # does -- ``backup_user`` falling back to the inventory entry's login user
+    # (deviation D2), ``backup_path`` to that user's home (D9). The harness's
+    # fallback host carries no connection username, so the pass has nothing it
+    # may name and yields nothing at all. Its four op literals are covered by
+    # the static hashability scan above, and the stream by the plan the role
+    # test under ``tests/roles/`` compares.
+    ("examples/roles/backup.py", "undo_backup"),
+    # The htpasswd undo leads with the ``FileContents`` read the role's own
+    # merge needs: it un-writes its lines instead of deleting a file it may not
+    # have created, so a break-at-barrier drain stops before any request. Its
+    # two op literals are covered by the static hashability scan above, and the
+    # stream by the merge the role test under ``tests/roles/`` compares.
+    ("examples/roles/htpasswd.py", "undo_htpasswd"),
+    # The hosts undo restores the one file whose earlier content is still
+    # recoverable -- /etc/hostname, from the name the kernel is answering to --
+    # so its single request only exists after the ``server.Hostname`` barrier
+    # and a break-at-barrier drain never reaches it. The op literal it yields is
+    # covered by the static hashability scan above, and the install the pass
+    # mirrors by the role test under ``tests/roles/``.
+    ("examples/roles/hosts.py", "undo_hosts"),
 }
 
 # Scripts that run without a connection: in-memory hosts, or a guard that fires

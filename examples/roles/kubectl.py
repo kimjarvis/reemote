@@ -48,23 +48,50 @@ To adopt a version outside the table, add a pin to the inventory mapping::
 
 which is exactly what the role's own test suite does offline against the
 simulated driver (``tests/roles/test_kubectl.py``).
+
+Undoing the demo
+----------------
+
+The program does not leave a kubectl on the hosts: like the apache example's
+restore pass, ``main`` ends with an undo pass in a ``finally``, so a failed or
+interrupted run tears the demo down too. The pass is a plain ``run`` over the
+same inventory -- the role installs no package, so the undo is the removal
+direction of its own three requests: ``files.link(present=False)`` on the bare
+``kubectl`` name, then ``files.file(present=False)`` on each version-suffixed
+binary the demo's releases land (``<install_dir>/kubectl-<ver>``). The
+install directory itself stays: ``/usr/local/bin`` ships with the host, and the
+role only ever ensured it existed. Each request carries the same escalation the
+install used -- the family's default become tool, ``doas`` on Alpine -- and
+every one is fact-gated, so an already-clean host or a re-run plans nothing.
 """
 
 import asyncio
 import json
+import sys
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import KubectlVars, kubectl
+from reemote.roles.kubectl import (
+    DEFAULT_BECOME_METHODS,
+    TARGET_FAMILIES,
+    privilege_kwargs,
+)
 
 # A second Ubuntu host so the fan-out is visible in the report tree.
 INVENTORY: list[dict[str, Any]] = [
@@ -116,20 +143,80 @@ INVENTORY: list[dict[str, Any]] = [
 ]
 
 
+# The binaries the demo installs, in the ``kubectl-<ver>`` shape the role's
+# ``get_url`` task writes: every version the inventory sample names, plus the
+# model default, which the sample's first host also pins. The bare ``kubectl``
+# symlink always points at one of them.
+_DEFAULTS = KubectlVars()
+DEMO_VERSIONS = tuple(
+    dict.fromkeys(
+        [
+            _DEFAULTS.ver,
+            *(
+                entry["roles"]["kubectl"]["ver"]
+                for entry in INVENTORY
+                if entry.get("roles", {}).get("kubectl", {}).get("ver")
+            ),
+        ]
+    )
+)
+LINK_PATH = f"{_DEFAULTS.install_dir}/kubectl"
+BINARY_PATHS = tuple(
+    f"{_DEFAULTS.install_dir}/kubectl-{version}" for version in DEMO_VERSIONS
+)
+
+
+def undo_kubectl(host: Host) -> Generator[OperationRequest]:
+    """Hand everything the role installed back: the link, then the binaries.
+
+    The link goes first so nothing briefly names an absent target, and the
+    escalation is the family's own default tool -- the same ``privilege_kwargs``
+    the role's three requests carry. The guard reads only ``host.family`` --
+    static inventory data -- and every request is fact-gated: a host the demo
+    never touched plans nothing.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    privilege = privilege_kwargs(DEFAULT_BECOME_METHODS.get(host.family, "sudo"))
+    yield op(
+        files.link,
+        name=f"Remove {LINK_PATH}",
+        path=LINK_PATH,
+        present=False,
+        **privilege,
+    )
+    for path in BINARY_PATHS:
+        yield op(files.file, name=f"Remove {path}", path=path, present=False, **privilege)
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no target-family entries, nothing to hand back ==")
+        return
+    await run(entries, undo_kubectl)
+    print("\n== Undo pass: pinned binaries and the kubectl link removed ==")
+
+
 def load_inventory(path: str = "inventory.json") -> list[dict[str, Any]]:
     """Read the inventory JSON dumped by ``reemote hosts show``."""
     return json.loads(Path(path).read_text())
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict[str, Any]] | None = None
+    demo_ok = False
     try:
-        inventory = load_inventory()
+        loaded = load_inventory()
+        problems = validate_inventory(loaded)
     except (OSError, json.JSONDecodeError) as exc:
         print(f"ERROR: cannot load inventory: {exc}")
         raise SystemExit(1) from exc
-
-    try:
-        problems = validate_inventory(inventory)
     except InventoryError as exc:
         print(f"ERROR: invalid inventory: {exc}")
         raise SystemExit(1) from exc
@@ -137,11 +224,12 @@ async def main() -> None:
         print(f"WARNING: {problem}")
 
     try:
-        vars_set = resolve_vars(KubectlVars, "kubectl", inventory)
+        vars_set = resolve_vars(KubectlVars, "kubectl", loaded)
     except (ValueError, TypeError) as exc:
         print(f"ERROR: invalid kubectl variables: {exc}")
         raise SystemExit(1) from exc
 
+    inventory = loaded
     deploy = kubectl(vars_set)  # a plain factory: called, not awaited
 
     try:
@@ -163,9 +251,24 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("=== kubectl pass 2 (idempotence) ===")
         print(report.tree())
+        demo_ok = True
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         print(f"ERROR: deployment failed: {exc}")
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded binary on an otherwise clean run must fail the program, a
+        # teardown hiccup on a failed run must not mask it.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

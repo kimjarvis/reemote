@@ -93,26 +93,106 @@ and describes the knob as the package "to install via apt/yum ... if you need to
 install a unique/special package for PostgreSQL support". Nothing else about the
 stream changes -- which is also why the name is a role variable and not a
 constant.
+
+Undoing the demo
+----------------
+
+The program does not leave the extension behind: like the apache example's
+restore pass, ``main`` ends with an undo pass in a ``finally``, so a failed or
+interrupted run tears the demo down too. The pass hands the one package back --
+``apt.packages(present=False, purge=True)`` on Ubuntu, ``dnf.packages(present=False)``
+on RedHat -- and needs no barrier to name it: the resolver's only use of the
+``LinuxDistribution`` read is the FPM daemon name, and the undo touches no
+service. That is deliberate. The role's handlers restart ``apache2``/``httpd``
+because installing an extension into a running PHP needs a restart to load it;
+removal needs no such favour, and starting a webserver the demo did not start
+would leave the host in a state it was not in before. The request is
+fact-gated, so an already-clean host plans nothing.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import PhpPgsqlVars, php_pgsql
+from reemote.roles.php_pgsql import (
+    DEBIAN_PACKAGE,
+    REDHAT_PACKAGE,
+    TARGET_FAMILIES,
+)
+
+# The variables the undo runs on: the model as the demo resolved it -- no
+# call-site overrides, and no ``package`` in any inventory mapping, so the
+# family's frozen name is what the role installed.
+_UNDO_VARS = PhpPgsqlVars()
+
+
+def undo_php_pgsql(host: Host) -> Generator[OperationRequest]:
+    """Hand the extension package back on the family that got it.
+
+    The package name is static on both branches (the Debian half is the
+    versioned literal ``php8.3-pgsql``), so the removal is a plain request
+    stream -- no fact, no checkpoint, and one wave.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    package = _UNDO_VARS.package or (
+        REDHAT_PACKAGE if host.family == "RedHat" else DEBIAN_PACKAGE
+    )
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Remove PHP PostgreSQL dependencies (Debian).",
+            packages=(package,),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove PHP PostgreSQL dependencies (RedHat).",
+            packages=(package,),
+            present=False,
+            sudo=True,
+        )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_php_pgsql)
+    print("\n== Undo pass: the php-pgsql package removed ==")
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -141,6 +221,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -170,6 +251,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded extension package on an otherwise clean run must fail the
+        # program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

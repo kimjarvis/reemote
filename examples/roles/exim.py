@@ -117,26 +117,109 @@ a host you want pristine needs
 ``sudo rm /etc/exim4/update-exim4.conf.conf`` before purging. The RedHat hosts take
 the same steps under ``dnf`` with the single ``exim`` package and
 ``/etc/exim/exim.conf``.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the mail server back too. Two
+requests per host and no barrier: the package the family's profile names, then
+the configuration file the demo's ``lineinfile`` edits landed in.
+
+The package and file names come from the role's frozen ``FAMILIES`` table --
+``exim4`` with ``/etc/exim4/update-exim4.conf.conf`` on Ubuntu, ``exim`` with
+``/etc/exim/exim.conf`` on RedHat -- so the pass reads the same two rows the
+configure plan does. Both files are package payload: apt's purge deletes its
+conffile outright, and rpm leaves a *modified* file behind when the package is
+erased, which is why the removal is issued after the package rather than being
+trusted to it.
+
+Spooled mail is not chased. The demo only set ``dc_eximconfig_configtype`` and
+the local-delivery mode; whatever the mailer had queued, or had already
+delivered into ``/var/mail``, belongs to the host, and on Ubuntu the
+``exim4-base`` spool is shared with any other mailer the image ships.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import EximVars, exim
+from reemote.roles.exim import FAMILIES
+
+
+def undo_exim(host: Host) -> Generator[OperationRequest]:
+    """Hand the family's exim package and edited config back.
+
+    The profile lookup is a table read, not a ``fact``, so the pass is one
+    wave. Each request is fact-gated: a host the demo never landed on
+    plans nothing.
+    """
+    if host.family not in FAMILIES:
+        return
+    profile = FAMILIES[host.family]
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Remove exim4.",
+            packages=(profile.package,),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove exim.",
+            packages=(profile.package,),
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        files.file,
+        name="Remove the edited exim configuration.",
+        path=profile.config_file,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_exim)
+    print("\n== Undo pass: the exim package and its edited configuration removed ==")
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -167,6 +250,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -195,6 +279,20 @@ async def main() -> None:
         # non-zero so the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded mail transport on an otherwise clean run must fail the
+        # program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

@@ -83,23 +83,61 @@ guard is its body's opening ``if``, so such a host returns before its first
 ``yield`` and appears in no wave. The role's RedHat branch (the ``nodejs`` yum
 module and the NodeSource rpm) is out of scope, so the CentOS hosts in the sample
 inventory are skipped rather than served by a second path.
+
+Undoing the demo
+----------------
+
+The program does not leave Node.js on the host: like the apache example's restore
+pass, ``main`` ends with an undo pass in a ``finally``, so a failed or
+interrupted run tears the demo down too. The pass is a plain ``run`` over the
+Ubuntu entries, and it rebuilds the role's own plan -- the same
+:func:`~reemote.roles.nodejs.nodejs_plan` the body calls, over the model with
+this demo's overrides applied and the two ``npm_config_*`` knobs read from the
+host's raw ``extra`` exactly as the role reads them -- so it removes what was
+installed rather than what the defaults happen to name. Order matters: the
+global npm packages go first, while ``npm`` itself is still on the box (by
+name, not by the ``=<version>`` install spec, which is the present-direction
+spelling), then the profile script and the prefix directory, then the
+version-pinned ``nodejs`` package with ``purge=True``, and the NodeSource
+repository last -- one ``apt.sources_file`` with ``present=False``, which takes
+the ``nodesource_<version>.sources`` file *and* the keyring the URL
+``signed_by`` installed. The three repository dependencies
+(``apt-transport-https``, ``python3-debian``, ``gnupg2``) stay: distro-owned
+tools, like the containerd example's undo leaves its dependency pair. Every
+request is fact-gated, so an already-clean host plans nothing and non-Ubuntu
+hosts receive nothing at all.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    files,
+    npm,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import NodejsVars, nodejs
+from reemote.roles.nodejs import (
+    NODESOURCE_KEY_URL,
+    NPM_PROFILE,
+    nodejs_plan,
+    resolve_npm_config,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # ``version`` selects the NodeSource major release (interpolated into the
@@ -118,8 +156,90 @@ NODEJS_OVERRIDES = {
     ],
 }
 
+# The variables the undo runs on: the model with this demo's call-site overrides
+# folded in, so the plan it rebuilds names the same repository, pin and global
+# package list the role was handed.
+_UNDO_VARS = NodejsVars(**NODEJS_OVERRIDES)
+
+
+def undo_nodejs(host: Host) -> Generator[OperationRequest]:
+    """Hand everything the role installed back, in removal order.
+
+    The plan is rebuilt from static host data only -- ``host.family`` and
+    ``host.extra``, which is exactly what the role's body reads -- so the undo
+    needs no fact barrier, and it skips the npm-user resolver entirely: that
+    value only steers the prefix directory's *ownership*, which the removal does
+    not read. Every request is fact-gated: a host the demo never touched plans
+    nothing.
+    """
+    if host.family != "Ubuntu":
+        return
+    prefix, unsafe_perm = resolve_npm_config(host.extra)
+    plan = nodejs_plan(_UNDO_VARS, _UNDO_VARS.install_npm_user, prefix, unsafe_perm)
+    # The global packages first: the removal needs the ``npm`` the role
+    # installed, and it takes plain names -- the ``=<version>`` pin is the
+    # install-direction spelling.
+    installed = tuple(package.name for package in _UNDO_VARS.npm_global_packages)
+    if installed:
+        yield op(
+            npm.packages,
+            name="Remove the demo's npm global packages",
+            packages=installed,
+            present=False,
+            global_=True,
+            prefix=plan.npm_config_prefix,
+            unsafe_perm=plan.npm_config_unsafe_perm,
+            sudo=True,
+        )
+    yield op(
+        files.file,
+        name=f"Remove {NPM_PROFILE}",
+        path=NPM_PROFILE,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.directory,
+        name=f"Remove {plan.npm_config_prefix}",
+        path=plan.npm_config_prefix,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        apt.packages,
+        name="Remove Node.js and npm",
+        packages=("nodejs",),
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+    yield op(
+        apt.sources_file,
+        name=f"Remove the {plan.sources_filename} repository",
+        filename=plan.sources_filename,
+        signed_by=NODESOURCE_KEY_URL,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the family the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        return
+    await run(entries, undo_nodejs)
+    print("\n== Undo pass: npm packages, prefix, nodejs and NodeSource removed ==")
+
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -152,6 +272,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -180,6 +301,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded Node.js install on an otherwise clean run must fail the
+        # program, a teardown hiccup on a failed run must not mask it.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

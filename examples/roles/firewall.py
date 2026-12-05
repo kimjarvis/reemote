@@ -80,23 +80,67 @@ before its first ``yield`` and appears in no wave. On a RedHat host every task
 is the same request except the package one, which ``dnf.packages`` carries in
 place of ``apt.packages`` -- exactly what Ansible's generic ``package:`` module
 resolved to there.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the host back too. The role's
+own switches cannot do it: ``state: "stopped"`` and ``enabled: False`` are the
+most an inverse run can ask, and they leave both the unit and the script
+installed. The pass is explicit, in the order that keeps the unit removable.
+
+The service goes first -- ``running=False`` before ``enabled=False`` in the same
+request -- because a unit that is still active owns the ruleset the script
+installed, and because disabling it is what stops ``/etc/firewall.bash`` running
+again at the next boot. Then the unit file, then the script, then
+``systemd.daemon_reload`` so the manager forgets a unit whose file is gone.
+
+The loaded ruleset is left exactly as the demo left it, and that is the one real
+limit of this pass. The pre-deployment rules are unknowable -- the role itself
+flushed them on its first run, which is why its ``flush_rules_and_chains``
+default exists -- and reemote has no snapshot to write back. Issuing
+``iptables -F`` would not restore the earlier state either: the demo's script
+sets the chains' policies to ``DROP``, so clearing the rules without replacing
+those policies with a default accept would lock out the very SSH session running
+the undo. What survives is the ruleset, not the software: on the next boot
+nothing re-applies it, and the distribution's own firewall takes over again.
+
+``iptables`` itself stays. It is the one package the role's generic
+``package:`` task names, it is preinstalled on some of the target families, and
+the host's own firewall service needs it, so removing it would be the kind of
+shared-toolchain teardown this corpus declines everywhere else.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import FirewallVars, firewall
+from reemote.roles.firewall import (
+    FIREWALL_SCRIPT,
+    FIREWALL_UNIT,
+    SERVICE_NAME,
+    TARGET_FAMILIES,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # They use the model's bare field names (``allowed_tcp_ports``,
@@ -111,7 +155,61 @@ FIREWALL_OVERRIDES = {
 }
 
 
+def undo_firewall(host: Host) -> Generator[OperationRequest]:
+    """Stop the unit, remove both files, reload the manager.
+
+    No barrier: the two paths and the unit name are the role's frozen
+    constants, and every request is fact-gated by its own operation, so
+    a host the demo only previewed plans nothing.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    yield op(
+        systemd.service,
+        name="Stop and disable the firewall service.",
+        service=SERVICE_NAME,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name="Remove the firewall unit file.",
+        path=FIREWALL_UNIT,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name="Remove the firewall script.",
+        path=FIREWALL_SCRIPT,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        systemd.daemon_reload,
+        name="Reload systemd after removing the firewall unit.",
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_firewall)
+    print("\n== Undo pass: the firewall unit stopped, its file and its script removed ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -142,6 +240,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -168,6 +267,19 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded unit file re-applies a demo firewall at the next boot.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

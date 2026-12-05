@@ -87,26 +87,98 @@ an empty ``smb.conf`` plus an enabled ``smbd`` is a listening service, so run it
 on a host where that is intended. Where the unit must not be touched, set the
 mapping's ``daemon`` to the unit you actually manage, the same as an operator
 passing ``-e samba_daemon=nmb``.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the demo back too. The role is
+two stages, and neither creates anything of its own: the family's frozen package
+list, then the started and enabled unit. The undo is that package list,
+reversed -- purge on apt, plain removal on dnf.
+
+``/etc/samba/smb.conf``, the shares directory and the ``smb``/``nmb`` units are
+all package payload, so removing the packages retires them, and dpkg's prerm
+with the rpm scriptlet stop and disable the daemon -- which is why the pass
+issues no ``systemd.service`` request of its own, the same reading the memcached
+example makes. The names come from :func:`~reemote.roles.samba.samba_packages`,
+not from a copy, so Ubuntu's two and RedHat's four stay the role's.
+
+Share *data* is deliberately left alone. ``/srv`` and what the operator exported
+from it were never this role's to create or destroy; the demo only started the
+server.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import SambaVars, samba
+from reemote.roles.samba import TARGET_FAMILIES, samba_packages
+
+
+def undo_samba(host: Host) -> Generator[OperationRequest]:
+    """Hand the family's Samba packages back.
+
+    Two static tuples and no barrier: :func:`samba_packages` answers from the
+    role's own frozen per-family table, exactly as the apply did.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Remove the Samba packages.",
+            packages=samba_packages("Ubuntu"),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove the Samba packages.",
+            packages=samba_packages("RedHat"),
+            present=False,
+            sudo=True,
+        )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_samba)
+    print("\n== Undo pass: the Samba packages removed ==")
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -134,6 +206,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -161,6 +234,20 @@ async def main() -> None:
         # non-zero so the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded Samba server on an otherwise clean run must fail the
+        # program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

@@ -99,22 +99,68 @@ the repository is already configured (its README points at
 shipped :func:`~reemote.roles.repo_epel.repo_epel` role ahead of ``security`` on
 RedHat hosts, so the demo run installs the repository itself (the
 ``elasticsearch_curator`` example's pattern).
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the host back too. The role's
+two gates -- ``fail2ban_enabled`` and ``autoupdate_enabled`` -- only skip work, so
+an inverse run could not remove anything: the pass is explicit, and it works
+through the artifacts the role *created*.
+
+The two services are stopped and disabled first, so nothing is left running
+against a configuration being deleted: Fail2Ban on both families, and the
+autoupdate timer where the family has one (``dnf-automatic.timer`` on RedHat; the
+Debian path has no service task, which is why the name is taken from the frozen
+``FAMILIES`` profile rather than assumed). Then the packages --
+``apt.packages(present=False, purge=True)`` on Ubuntu, since the two files in
+``/etc/apt/apt.conf.d`` are conffiles the purge is supposed to take, plain
+``dnf.packages`` on RedHat -- then the composed ``repo_epel`` prerequisite the
+example ran ahead of the role, and last the four files, a purge being exactly what
+leaves an EL host's ``jail.local`` behind as an orphan.
+
+What the pass does not do is undo the edits to files the distribution owns.
+``sshd_config`` and ``/etc/sudoers`` were changed line by line by
+``files.transform``, and ``/etc/dnf/automatic.conf`` on RedHat the same way: the
+role records nothing about the directive it replaced, because it was converging a
+file it expects to manage from then on. Restoring those would mean inventing a
+previous state, and the hardening it leaves in place is the strictly safer
+direction to err -- a host the demo only previewed is untouched either way. The
+same reasoning holds for ``dnf-automatic-install.timer``, which the role stops and
+disables: whether it was enabled before the demo is a question about the
+operator's host, and the answer was never recorded.
+
+Two more keeps, both shared with the rest of this corpus. The mode companions the
+role converged (``0644`` on ``sshd_config``, ``0440`` on ``sudoers``) are the
+distribution's own defaults, so there is nothing to hand back. And the demo's
+``restart ssh`` and ``reload fail2ban`` handlers changed no state a teardown could
+name: the ssh daemon is left running exactly as the pass found it.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
     Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
     scoped,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import (
@@ -122,6 +168,16 @@ from reemote.roles import (
     SecurityVars,
     repo_epel,
     security,
+)
+from reemote.roles.repo_epel import EPEL_KEY_IDS
+from reemote.roles.security import (
+    APT_CONF_DIR,
+    FAIL2BAN_LOCAL_PATH,
+    FAIL2BAN_PACKAGE,
+    FAMILIES,
+    JAIL_LOCAL_PATH,
+    PERIODIC_FILE,
+    UNATTENDED_FILE,
 )
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
@@ -146,7 +202,107 @@ def is_redhat(host: Host) -> bool:
     return host.family == "RedHat"
 
 
+# The variables the undo runs on: the demo's overrides re-validated
+# by the model, so an ``autoupdate_package`` override is honored here
+# rather than quietly reverted to the family table's default.
+_UNDO_VARS = SecurityVars(**SECURITY_OVERRIDES)
+
+
+def undo_security(host: Host) -> Generator[OperationRequest]:
+    """Stop the services, purge the packages and EPEL, drop the files.
+
+    Static lookups and one loop over the four paths -- no fact, no
+    checkpoint, one wave. Every request is fact-gated, so a host whose
+    fail2ban predates the demo keeps it.
+    """
+    if host.family not in FAMILIES:
+        return
+    profile = FAMILIES[host.family]
+    yield op(
+        systemd.service,
+        name="Stop and disable Fail2Ban.",
+        service=FAIL2BAN_PACKAGE,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    if profile.autoupdate_service:
+        yield op(
+            systemd.service,
+            name=f"Stop and disable {profile.autoupdate_service}.",
+            service=profile.autoupdate_service,
+            running=False,
+            enabled=False,
+            sudo=True,
+        )
+    packages = (
+        FAIL2BAN_PACKAGE,
+        _UNDO_VARS.autoupdate_package or profile.autoupdate_package,
+    )
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Remove Fail2Ban and the autoupdate utility.",
+            packages=packages,
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove Fail2Ban and the autoupdate utility.",
+            packages=packages,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.packages,
+            name="Remove the EPEL release package.",
+            packages=("epel-release",),
+            present=False,
+            sudo=True,
+        )
+        for key_id in EPEL_KEY_IDS.values():
+            yield op(
+                dnf.key,
+                name=f"Remove the EPEL GPG key ({key_id}).",
+                keyid=key_id,
+                present=False,
+                sudo=True,
+            )
+    for path in (
+        JAIL_LOCAL_PATH,
+        FAIL2BAN_LOCAL_PATH,
+        f"{APT_CONF_DIR}/{PERIODIC_FILE}",
+        f"{APT_CONF_DIR}/{UNATTENDED_FILE}",
+    ):
+        yield op(
+            files.file,
+            name=f"Remove {path}.",
+            path=path,
+            present=False,
+            sudo=True,
+        )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_security)
+    print("\n== Undo pass: Fail2Ban, the autoupdate utility and EPEL removed ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -189,6 +345,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -215,6 +372,20 @@ async def main() -> None:
         # edit before the file is touched.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded fail2ban keeps banning against a jail file this pass
+        # deleted.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

@@ -88,23 +88,62 @@ list (EL, Fedora and Ubuntu) minus the Alpine branch it never had. Hosts
 outside those families emit nothing at all -- the role's family guard is its
 body's opening ``if``, so such a host returns before its
 first ``yield`` and appears in no wave.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the accounts back too. The
+first pass is the role itself run again: the creations emptied, and every
+account the demo made named in ``deleted`` -- the variable upstream's
+``users_deleted`` list is, and the role's own removal tasks are what turn it into
+``userdel``.
+
+``remove: True`` is the whole teardown for the account's files. The demo's
+generated key pair, the ``.profile`` block written between the REEMOTE markers
+and the ``authorized_keys`` file the key task appended all live under the home,
+and ``userdel -r`` takes the home; ``create_per_user_group`` is on, so the
+plan's ``deleted_groups`` removes the login group in the same pass. The block
+needs no inverse transform precisely because it never left the home -- unlike a
+``/etc/profile.d`` file, there is no shared shell configuration to un-edit.
+
+One artifact survives the role, which is why the second pass exists: a group
+named by ``groups_to_create`` is created by this role and never deleted by it,
+whatever happens to its members. The demo's ``developers`` group is its own,
+pinned to gid 10000, so ``server.group(present=False)`` retires it -- fact-gated,
+so a host where the group predates the demo is left as it was found. A site that
+shares that gid with a real group loses it, the same honest limit the swap
+example documents for its ``absent`` state.
+
+The demo's second deletion entry, ``reemote-gone``, is carried over unchanged. It
+names an account the demo never created, so on the undo host it is the no-op it
+was on the first run -- and it keeps the rerun an honest picture of what the
+role was asked to delete.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    op,
     resolve_vars,
+    run,
     run_waves,
+    server,
     validate_inventory,
 )
 from reemote.roles import UsersVars, users
+from reemote.roles.users import TARGET_FAMILIES
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # A namespaced demo account exercises the whole task list -- a pinned
@@ -135,7 +174,68 @@ USERS_OVERRIDES = {
 }
 
 
+# Every account the undo hands back: the ones the demo's
+# ``users`` list creates, with their homes, plus the deletion entry the
+# demo already carried -- removing an absent account is a no-op.
+_UNDO_DELETED = tuple(
+    {"username": spec["username"], "remove": True}
+    for spec in USERS_OVERRIDES["users"]
+) + tuple(USERS_OVERRIDES["deleted"])
+# The group ``groups_to_create`` made: the role has no removal for it,
+# so this pass names it.
+_UNDO_GROUP = USERS_OVERRIDES["groups_to_create"][0]["name"]
+
+
+def undo_users(host: Host) -> Generator[OperationRequest]:
+    """Remove the group the role created and never deletes.
+
+    One fact-gated request: ``server.group`` reads ``/etc/group``
+    first, so a host whose group predates the demo plans nothing.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    yield op(
+        server.group,
+        name="Remove the demo group.",
+        group=_UNDO_GROUP,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the role's own deletion pass, then the group it leaves behind."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    # The role-run-again shape: the same factory over the same inventory with
+    # the creations emptied and every demo account named in ``deleted``. The
+    # role's own tasks do the rest -- ``userdel -r`` for the account, its home
+    # and its ``.profile`` block, and the per-user group with it.
+    removing = resolve_vars(
+        UsersVars,
+        "users",
+        inventory,
+        overrides={
+            **USERS_OVERRIDES,
+            "users": (),
+            "groups_to_create": (),
+            "deleted": _UNDO_DELETED,
+        },
+    )
+    await run_waves(entries, users(removing))
+    await run(entries, undo_users)
+    print("\n== Undo pass: the demo account, its home and its group removed ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -164,6 +264,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON.
         # Python's own message already names the file and the reason, so
@@ -191,6 +292,20 @@ async def main() -> None:
         # stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded demo account on an otherwise clean run must fail the
+        # program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

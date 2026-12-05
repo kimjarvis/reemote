@@ -105,11 +105,15 @@ An image identifier creates a throwaway container for each host. On close, Reemo
 
 ## Supported operating systems
 
-Reemote targets the `Ubuntu`, `RedHat`, and `Alpine` families — these are the only values the inventory `family` key accepts. Ubuntu 24.04 LTS, RHEL 9 and derivatives, and Alpine 3.24 or newer are expected to work. Testing is verified against these cloud images:
+Examples are verified on these cloud images:
 
-- `Alpine`: `alpine-3.24.3-x86_64-cloudinit-r0.qcow2`
-- `Ubuntu`: `noble-server-cloudimg-amd64.img`
-- `RedHat`: `CentOS-Stream-GenericCloud-9-latest.x86_64.qcow2`
+- `Alpine 3.24.3`: `alpine-3.24.3-x86_64-cloudinit-r0.qcow2`
+- `Alpine 3.22.8`: `alpine-3.22.8-x86_64-bios-cloudinit-r0.qcow2`
+- `Ubuntu 26.04 LTS`: `ubuntu-26.04-server-cloudimg-amd64.img`
+- `Ubuntu 24.04 LTS`: `noble-server-cloudimg-amd64.img`
+- `Ubuntu 22.04 LTS`: `jammy-server-cloudimg-amd64.img`
+- `Alma Linux 10`: `AlmaLinux-10-GenericCloud-latest.x86_64_v2.qcow2`
+- `CentOS Stream 9`: `CentOS-Stream-GenericCloud-9-latest.x86_64.qcow2`
 
 ## License & Intellectual Property
 

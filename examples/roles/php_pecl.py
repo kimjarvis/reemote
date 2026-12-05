@@ -83,11 +83,32 @@ provides ``php-pear`` itself. A build
 that fails prints no ``install ok:``/``already installed`` marker, and the role
 raises ``CommandError`` naming the command and the exit status -- which is the
 correctly noisy version of upstream's silent ``failed_when``.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run tears the demo down too. The pass
+un-builds what the build installed and then un-installs what the install added:
+one ``pecl uninstall`` action per configured extension -- reusing the role's own
+:func:`~reemote.roles.php_pecl.pecl_install_command` on a model whose
+``install_command`` reads ``"pecl uninstall"``, so the ``yes ''`` answer-feed and
+the quoting are the same shell line the install ran -- then the
+``php-pear`` package the role's ``install_pecl`` branch brought in, then this
+script's own molecule-style build prerequisites (``build-essential``/``php-dev``,
+``gcc``/``make``/``php-devel``) with ``purge=True``.
+
+The uninstall action is the pass's first item because nothing may be purged
+before it runs: ``pecl`` is the executable ``php-pear`` owns, so removing the
+package first would leave the built extension, its ``.so`` and its ini behind
+with no tool to take them back. That is also why the offline drain stops at the
+action barrier -- see the harness's ``DRIVER_ONLY_ENTRYPOINTS`` note.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
@@ -97,6 +118,9 @@ from reemote import (
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    Shell,
+    StageItem,
+    act,
     apt,
     dnf,
     op,
@@ -106,6 +130,11 @@ from reemote import (
     validate_inventory,
 )
 from reemote.roles import PhpPeclVars, php_pecl
+from reemote.roles.php_pecl import (
+    PECL_PACKAGE,
+    TARGET_FAMILIES,
+    pecl_install_command,
+)
 
 #: The role's defaults leave it inert (``install_pecl`` off, no extensions), so
 #: the example overrides the two fields that make it do something -- the exact
@@ -143,7 +172,68 @@ def build_prereqs(host: Host):
         yield op(apt.packages, packages=packages, sudo=True)
 
 
+# The variables the undo runs on: the demo's two overrides, with the
+# install verb swapped for the uninstall one, so the role's own command
+# builder renders the same ``yes '' | pecl ...`` shell line it installed
+# with.
+_UNDO_VARS = PhpPeclVars(
+    **{**PHP_PECL_OVERRIDES, "install_command": "pecl uninstall"}
+)
+
+
+def undo_php_pecl(host: Host) -> Generator[StageItem, Any]:
+    """Uninstall each built extension, then hand the packages back.
+
+    The actions come first while ``pecl`` still exists, and the family guard is
+    the role's own -- an off-target host contributed nothing to the demo
+    and receives nothing here.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    for extension in _UNDO_VARS.extensions:
+        yield act(
+            Shell,
+            command=pecl_install_command(_UNDO_VARS, extension),
+            name=f"Uninstall PECL libaries ({extension})",
+            sudo=True,
+        )
+    build_packages = BUILD_PACKAGES.get(host.family, ())
+    if host.family == "RedHat":
+        yield op(
+            dnf.packages,
+            name="Remove pecl and the build prerequisites.",
+            packages=(_UNDO_VARS.package or PECL_PACKAGE, *build_packages),
+            present=False,
+            sudo=True,
+        )
+    else:
+        yield op(
+            apt.packages,
+            name="Remove pecl and the build prerequisites.",
+            packages=(_UNDO_VARS.package or PECL_PACKAGE, *build_packages),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run_waves(entries, undo_php_pecl)
+    print("\n== Undo pass: the built extension, php-pear and the build packages removed ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -178,6 +268,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -204,6 +295,20 @@ async def main() -> None:
         # non-zero so the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded compiled extension on an otherwise clean run must fail the
+        # program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

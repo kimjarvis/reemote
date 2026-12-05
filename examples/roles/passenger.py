@@ -100,23 +100,63 @@ prepared on the host.
 Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's family
 guard is its body's opening ``if``, so such a host returns before its first
 ``yield`` and appears in no wave.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run tears the demo down too. The pass
+undoes the role's writes in the reverse of the order it made them: the passenger
+vhost symlink and its file, the ``modules-enabled`` symlink, then the vendor
+repository -- the codename-derived ``deb`` line the role laid with ``apt.repo``,
+removed through the role's own :func:`~reemote.roles.passenger.distribution_codename`
+on the same ``LinuxDistribution`` read -- then the keyring under
+``/etc/apt/trusted.gpg.d``, and finally the vendor package.
+
+Two things are deliberately left installed. ``nginx`` is an archive package the
+host may have had before the demo, and taking a serving webserver down is the
+worse error; only ``libnginx-mod-http-passenger``, which exists solely as the
+vendor's payload, is certain to have come from this run. And the packaged
+default site the role deletes is not rewritten by hand: purging the passenger
+module leaves the ``nginx`` package's own conffile state to dpkg's judgement,
+which is where a ``/etc/nginx/sites-enabled/default`` should come back from if it
+comes back at all. Every request is fact-gated, so an already-clean host plans
+nothing.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    StageItem,
+    apt,
+    fact,
+    files,
+    op,
     resolve_vars,
     run_waves,
+    server,
     validate_inventory,
 )
 from reemote.roles import PassengerVars, passenger
+from reemote.roles.passenger import (
+    APT_FILENAME,
+    KEYRING_PATH,
+    MODULE_LOAD_DEST,
+    REPO_URL,
+    VHOST_AVAILABLE,
+    VHOST_ENABLED,
+    distribution_codename,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # The two path-ish entries point the rendered vhost at a real application and a
@@ -132,7 +172,91 @@ PASSENGER_OVERRIDES = {
 }
 
 
+# The package the vendor repository exists for. ``nginx`` itself is
+# deliberately kept -- see the undo's second paragraph.
+PASSENGER_PACKAGE = "libnginx-mod-http-passenger"
+
+# The variables the undo runs on: the model with this demo's call-site
+# overrides folded in, so the paths it names are the paths the vhost was
+# rendered at.
+_UNDO_VARS = PassengerVars(**PASSENGER_OVERRIDES)
+
+
+def undo_passenger(host: Host) -> Generator[StageItem, Any]:
+    """Take the vhost, the module link, the repo, the key and the package back.
+
+    The three static paths lead the stream, so a drain sees requests before the
+codename barrier the repository removal needs; the link removals touch the
+symlink only, never the ``sites-available``/``modules-available`` originals.
+    """
+    if host.family != "Ubuntu":
+        return
+    yield op(
+        files.link,
+        name="Disable the passenger virtual host.",
+        path=VHOST_ENABLED,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name="Remove the passenger virtual host.",
+        path=VHOST_AVAILABLE,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.link,
+        name="Disable the passenger nginx module.",
+        path=MODULE_LOAD_DEST,
+        present=False,
+        sudo=True,
+    )
+    codename = distribution_codename(
+        (yield fact(server.LinuxDistribution)), host.name
+    )
+    yield op(
+        apt.repo,
+        name="Remove the Phusion apt repo.",
+        src=f"deb {REPO_URL} {codename} main",
+        filename=APT_FILENAME,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name="Remove the Passenger apt keyring.",
+        path=KEYRING_PATH,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        apt.packages,
+        name="Remove the Passenger nginx module.",
+        packages=(PASSENGER_PACKAGE,),
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the Ubuntu hosts the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        return
+    await run_waves(entries, undo_passenger)
+    print("\n== Undo pass: vhost, module link, repository, keyring and package removed ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -167,6 +291,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -195,6 +320,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded vendor repository or vhost on an otherwise clean run must
+        # fail the program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

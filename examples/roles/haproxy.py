@@ -114,23 +114,53 @@ package's own files stay unless ``dnf remove`` is run -- and never had the
 
     ssh <user>@<redhat-host> 'sudo systemctl disable --now haproxy'
     ssh <user>@<redhat-host> 'sudo dnf remove -y haproxy'
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the load balancer back too.
+Two requests, no barrier: the ``haproxy`` package on the family's own manager,
+then the rendered ``haproxy.cfg``.
+
+The demo's whole configuration surface is that one file plus the Debian
+``ENABLED=1`` line in ``/etc/default/haproxy``, and both are package payload --
+``haproxy_config`` on EL, a conffile on apt -- so the package removal is nearly
+the inverse on its own. ``CONFIG_FILE`` is still named explicitly because rpm
+does not delete a file the demo modified: without it, an AlmaLinux host keeps
+an orphaned ``/etc/haproxy/haproxy.cfg`` holding the demo's backend addresses.
+
+The runtime socket under ``/var/lib/haproxy`` is the package's own state
+directory and goes with it, and the unit is packaged too -- hence no
+``systemd.service`` and no ``daemon_reload`` here, unlike the roles that write a
+unit file of their own.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import HaproxyVars, haproxy
+from reemote.roles.haproxy import CONFIG_FILE, FAMILIES, PACKAGE
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # They use the model's bare field names (``frontend_port``, ``backend_servers``)
@@ -149,7 +179,57 @@ HAPROXY_OVERRIDES = {
 }
 
 
+def undo_haproxy(host: Host) -> Generator[OperationRequest]:
+    """Remove the haproxy package, then the config it left.
+
+    Names and paths are the role's frozen constants -- the config file is
+    the same on both families -- so the pass is one wave.
+    """
+    if host.family not in FAMILIES:
+        return
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Remove HAProxy.",
+            packages=(PACKAGE,),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove HAProxy.",
+            packages=(PACKAGE,),
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        files.file,
+        name="Remove the rendered HAProxy configuration.",
+        path=CONFIG_FILE,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_haproxy)
+    print("\n== Undo pass: haproxy and its rendered configuration removed ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -183,6 +263,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -214,6 +295,20 @@ async def main() -> None:
         # stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded load balancer on an otherwise clean run must fail the
+        # program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

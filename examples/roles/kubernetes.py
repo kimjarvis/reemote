@@ -129,31 +129,89 @@ Hosts whose family is neither ``"Ubuntu"`` nor ``"RedHat"`` emit nothing at all
 -- the role's family guard is its body's opening ``if``, so such a host returns
 before its first ``yield`` and appears in no wave; with this repo's own
 ``inventory.json``, the ``alpine`` entry is the one skipped host.
+
+Undoing the demo
+----------------
+
+The program tears the cluster back down: like the apache example's restore
+pass, ``main`` ends with an undo pass in a ``finally``, so a failed or
+interrupted run hands the machine back too. The pass leads with one guarded
+elevated action -- ``kubeadm reset --force`` where ``admin.conf`` says the
+host was ever initialized, the same gate the role's init task reads, so an
+untouched host runs nothing -- then a plain ``run`` of the removal direction
+of the operations both roles used: ``systemd.service`` down-and-disables
+``kubelet`` and the composed containerd prerequisite's ``containerd``; the
+repositories go back (Ubuntu two URL-signed ``apt.sources_file`` requests
+with ``present=False``, each of which also deletes its repo-named keyring,
+RedHat the ``kubernetes`` ``dnf.repo`` plus its imported key, the containerd
+role's *file*-installed ``docker-ce.repo`` and its key); the packages --
+``kubelet``, ``kubectl``, ``kubeadm``, ``kubernetes-cni`` and
+``containerd.io`` -- are removed with the family's own manager
+(``purge=True`` on apt); and the ``files``/``sysctl`` requests name what no
+package owns -- the apt pin, the ``br_netfilter`` persistence file, the two
+bridge sysctls' persisted lines (their runtime values are transient kernel
+state), and the ``/root/.kube``, ``/etc/kubernetes`` and ``/etc/containerd``
+trees. The swap-off prerequisite is *not* undone: a host that ran the kubelet
+stays swapless until its operator says otherwise, and an unconditional
+``server.fstab`` restore would invent a line on a host that never had one.
+The stock dependencies (``python3-debian``, procps, ``container-selinux``)
+stay, like the fluentd example's undo leaves its dependency pair. Every
+request is fact-gated, so an already-clean host or a re-run plans nothing;
+Alpine hosts receive no requests at all.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
     Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
     Shell,
     SwapEnabled,
     act,
+    apt,
+    dnf,
     fact,
+    files,
+    gather_action,
     op,
     resolve_vars,
+    run,
     run_waves,
     scoped,
     server,
+    sysctl,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import ContainerdVars, KubernetesVars, containerd, kubernetes
+from reemote.roles.containerd import (
+    APT_FILENAME,
+    CONFIG_DIR,
+    DEFAULT_PACKAGE,
+    DOCKER_KEY_ID,
+    REPO_BASE,
+    SERVICE,
+    YUM_REPOFILE,
+)
+from reemote.roles.kubernetes import (
+    ADMIN_CONF,
+    APT_PREFERENCES_PATH,
+    BRIDGE_SYSCTL_KEYS,
+    K8S_KEY_ID,
+    MODULES_LOAD_PATH,
+    REPO_NAME,
+    ROOT_KUBE_DIR,
+    debian_repository_url,
+)
 
 #: The swap file the demo fleet's RedHat hosts mount (their ``/etc/fstab`` entry
 #: is keyed by this device). ``server.fstab`` with ``present=False`` no-ops on a
@@ -192,11 +250,219 @@ KUBERNETES_OVERRIDES = {
     "config_kubeadm_apiversion": "v1beta3",
 }
 
+# The two families the composed roles act on; the undo pass filters on the
+# same inventory key their family guards read.
+FAMILIES = ("Ubuntu", "RedHat")
+
+# The packages the undo removes: the role's default ``packages`` loop, derived
+# from the model so the undo tracks it, plus the composed containerd
+# prerequisite's own package. The example overrides neither list.
+KUBE_PACKAGES = tuple(package.name for package in KubernetesVars().packages)
+
+# The repository identifiers the removal requests name, derived exactly as the
+# roles derive them from the pinned version. Neither URL is *fetched* on the
+# removal path -- ``present=False`` only needs the URL form so the operation
+# also deletes the repo-named keyring beside it -- so the containerd one names
+# the canonical ``ubuntu`` segment even where the install read ``debian``.
+K8S_REPO_URL = debian_repository_url(
+    KubernetesVars(version=KUBERNETES_OVERRIDES["version"])
+)
+K8S_SIGNED_BY = f"{K8S_REPO_URL}/Release.key"
+DOCKER_SIGNED_BY = f"{REPO_BASE}/ubuntu/gpg"
+
+# What the roles wrote outside any package: the apt pin, the module
+# persistence file and the two config trees are role constants; the kubeadm
+# config file's parent -- ``/etc/kubernetes`` -- is the config dir default's.
+KUBE_CONFIG_DIR = str(Path(KubernetesVars().kubeadm_kubelet_config_file_path).parent)
+
+# The reset neither role has an operation-inverse for, guarded on the same
+# ``admin.conf`` existence the role's init task gates on: a host that never
+# initialized (or was already reset) runs nothing and exits 0.
+KUBEADM_RESET_COMMAND = f"sh -c 'if [ -f {ADMIN_CONF} ]; then kubeadm reset --force; fi'"
+
+
+def undo_kubernetes(host: Host) -> Generator[OperationRequest]:
+    """Hand everything both roles installed back, in removal order.
+
+    Both units down first (the kubelet's static pods and containerd stop
+    before their binaries go), the repositories next so no later
+    transaction re-reads a dead channel, then the packages, then the files
+    and persisted sysctls no package owns. The branches read only
+    ``host.family`` -- static inventory data -- so the deploy is as
+    deterministic as the roles' own bodies, and every request is
+    fact-gated: a host the demo never touched plans nothing.
+    """
+    if host.family not in FAMILIES:
+        return
+    yield op(
+        systemd.service,
+        name="Stop and disable kubelet",
+        service="kubelet",
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    yield op(
+        systemd.service,
+        name="Stop and disable containerd",
+        service=SERVICE,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    packages = (*KUBE_PACKAGES, DEFAULT_PACKAGE)
+    if host.family == "Ubuntu":
+        # present=False on a URL-signed sources_file removes the .sources
+        # file and the keyrings the URL form installed beside it.
+        yield op(
+            apt.sources_file,
+            name="Remove the pkgs.k8s.io repository",
+            filename=REPO_NAME,
+            signed_by=K8S_SIGNED_BY,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            apt.sources_file,
+            name="Remove the Docker CE repository",
+            filename=APT_FILENAME,
+            signed_by=DOCKER_SIGNED_BY,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            files.file,
+            name=f"Remove {APT_PREFERENCES_PATH}",
+            path=APT_PREFERENCES_PATH,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            apt.packages,
+            name="Remove the Kubernetes and containerd packages",
+            packages=packages,
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.repo,
+            name="Remove the pkgs.k8s.io repository",
+            src=REPO_NAME,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.key,
+            name="Remove the Kubernetes GPG key",
+            keyid=K8S_KEY_ID,
+            present=False,
+            sudo=True,
+        )
+        # The containerd role installs its repo with files.install of the
+        # fetched docker-ce.repo text, not a dnf.repo section: the undo is
+        # the file, plus the key its dnf.key request imported.
+        yield op(
+            files.file,
+            name=f"Remove {YUM_REPOFILE}",
+            path=YUM_REPOFILE,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.key,
+            name="Remove the Docker GPG key",
+            keyid=DOCKER_KEY_ID,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.packages,
+            name="Remove the Kubernetes and containerd packages",
+            packages=packages,
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        files.file,
+        name=f"Remove {MODULES_LOAD_PATH}",
+        path=MODULES_LOAD_PATH,
+        present=False,
+        sudo=True,
+    )
+    for key in BRIDGE_SYSCTL_KEYS:
+        # present=False drops the key's persisted lines; the runtime value is
+        # transient kernel state the reset already made irrelevant.
+        yield op(
+            sysctl.setting,
+            name=f"Remove persisted sysctl {key}",
+            key=key,
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        files.directory,
+        name=f"Remove {ROOT_KUBE_DIR}",
+        path=ROOT_KUBE_DIR,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.directory,
+        name=f"Remove {KUBE_CONFIG_DIR}",
+        path=KUBE_CONFIG_DIR,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.directory,
+        name=f"Remove {CONFIG_DIR}",
+        path=CONFIG_DIR,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Reset the initialized control planes, then run the undo deploy."""
+    entries = [entry for entry in inventory if entry.get("family") in FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    # The reset rides its own action pass before any package goes: kubeadm
+    # still has to exist to run it, and its guarded ``if`` makes it a no-op
+    # on a host the apply pass never initialized.
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        results = await gather_action(
+            hosts, Shell, command=KUBEADM_RESET_COMMAND, sudo=True
+        )
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    for name, result in results.items():
+        if result["exit_status"] != 0:
+            raise CommandError(
+                name, KUBEADM_RESET_COMMAND, result["exit_status"], result["stderr"]
+            )
+    await run(entries, undo_kubernetes)
+    print(
+        "\n== Undo pass: cluster reset, packages, repositories, keys and "
+        "config trees removed =="
+    )
+
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo
+    # finally below: while it is still ``None`` no host was contacted, so there
+    # is nothing to hand back. ``demo_ok`` distinguishes the two ways the
+    # program can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
+        entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(entries)
+        inventory = entries
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
@@ -260,6 +526,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -287,6 +554,22 @@ async def main() -> None:
         # non-zero so the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C -- and an interrupted pass is exactly when the
+        # host is parked mid-install with dead vendor channels and a
+        # half-initialized control plane. Broad ``Exception`` catching,
+        # ``demo_ok``-gated re-raise: same contract as the apache example's
+        # restore finally -- a stranded cluster on an otherwise clean run must
+        # fail the program, a teardown hiccup on a failed run must not mask it.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"\nERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

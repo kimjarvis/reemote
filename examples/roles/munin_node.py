@@ -102,20 +102,54 @@ your actual master instead of a /16-equivalent regexp. The shipped
 ``inventory.json`` is live-demo data: its ``ubuntu`` entry is a real Ubuntu host and
 ``web1``/``web2`` declare the ``"RedHat"`` family, so running this program against
 it installs and starts munin-node on those machines.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the node back too. The demo is
+two roles -- the EPEL prerequisite on RedHat hosts, then munin-node -- so the
+pass is the same pair, reversed: the node's own files, the package, then the
+repository that carried it.
+
+Three kinds of file outlive the package and are named for that reason. The
+plugin links under ``/etc/munin/plugins`` are symlinks this role made (a
+package removal would leave them dangling), the fetched plugin lives in
+``/usr/share/munin/plugins`` beside the packaged ones, and
+``/etc/munin/plugin-conf.d/zzz-ansible.conf`` is the role's own file, not a
+conffile. ``munin-node.conf`` is packaged configuration -- but it is
+*modified* by the demo's render, and rpm leaves a modified file orphaned on
+erase, so it is named on both families and the apt half is a no-op.
+
+Every path is derived from ``MuninNodeVars(**MUNIN_NODE_OVERRIDES)``, the same
+model the demo resolved: the links come from ``plugins``, the fetched file from
+``install_plugins``, and the trailing slashes those two fields carry are the
+role's, not a guess. The EPEL teardown sweeps the pinned key-id table rather
+than re-reading the host's major version, exactly as the ``repo_epel`` example
+does -- each ``dnf.key`` reads the rpm keyring first, so ids this host never
+imported plan nothing.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
     Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
     scoped,
     validate_inventory,
@@ -126,6 +160,13 @@ from reemote.roles import (
     munin_node,
     repo_epel,
 )
+from reemote.roles.munin_node import (
+    CONF_PATH,
+    PLUGIN_CONF_PATH,
+    SERVICE,
+    TARGET_FAMILIES,
+)
+from reemote.roles.repo_epel import EPEL_KEY_IDS
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # They use the model's bare field names (``plugins``, ``config``) -- the same
@@ -165,7 +206,105 @@ def is_redhat(host: Host) -> bool:
     return host.family == "RedHat"
 
 
+# The variables the undo runs on. ``resolve_vars`` validated each plugin
+# item into a frozen model, and the model does the same again here, so the
+# links and files the pass removes are the ones the demo created.
+_UNDO_VARS = MuninNodeVars(**MUNIN_NODE_OVERRIDES)
+
+
+def undo_munin_node(host: Host) -> Generator[OperationRequest]:
+    """Remove the plugins, the configuration, the package, EPEL.
+
+    Static lookups and one loop per plugin list -- no fact, no checkpoint,
+    one wave. ``files.link(present=False)`` takes only the symlink, which is
+    what the packaged source plugin needs to keep existing.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    for plugin in _UNDO_VARS.plugins:
+        yield op(
+            files.link,
+            name=f"Remove the {plugin.name} plugin link.",
+            path=f"{_UNDO_VARS.plugin_dest_path}{plugin.name}",
+            present=False,
+            sudo=True,
+        )
+    for item in _UNDO_VARS.install_plugins:
+        source = item.remote_src or item.src
+        if source is None:
+            continue
+        yield op(
+            files.file,
+            name="Remove the installed plugin.",
+            path=f"{_UNDO_VARS.plugin_src_path}{source.rsplit('/', 1)[-1]}",
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        files.file,
+        name="Remove the plugin configuration.",
+        path=PLUGIN_CONF_PATH,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name="Remove the munin-node configuration.",
+        path=CONF_PATH,
+        present=False,
+        sudo=True,
+    )
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Remove munin-node.",
+            packages=(SERVICE,),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove munin-node.",
+            packages=(SERVICE,),
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.packages,
+            name="Remove the EPEL release package.",
+            packages=("epel-release",),
+            present=False,
+            sudo=True,
+        )
+        for key_id in EPEL_KEY_IDS.values():
+            yield op(
+                dnf.key,
+                name=f"Remove the EPEL GPG key ({key_id}).",
+                keyid=key_id,
+                present=False,
+                sudo=True,
+            )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_munin_node)
+    print("\n== Undo pass: munin-node, its plugins and the EPEL prerequisite removed ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -208,6 +347,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -238,6 +378,20 @@ async def main() -> None:
         # -- and exit non-zero so the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded monitoring agent on an otherwise clean run must fail the
+        # program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

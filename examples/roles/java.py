@@ -78,23 +78,53 @@ which upstream has no path for) returns before its first ``yield`` and appears
 in no wave. A host whose gathered distribution does not match its declared
 family, or whose release the role ships no vars file for, raises at the
 barrier -- before any request is built, so nothing is half-installed.
+
+Undoing the demo
+----------------
+
+The program does not leave a JDK on the hosts: like the apache example's restore
+pass, ``main`` ends with an undo pass in a ``finally``, so a failed or
+interrupted run tears the demo down too. Which OpenJDK release to hand back is
+exactly what the role's ``include_vars`` dispatch decides from the gathered
+release, so the undo pass reads the same fact through the same barrier -- it is
+a second ``run_waves`` stream, not a plain ``run`` -- and asks
+:func:`~reemote.roles.java.java_plan` (over the model defaults, which is what
+this demo's ``packages`` field is left unset to mean) for the package tuple to
+remove. The profile file the template task wrote goes first, as a
+``files.file(present=False)`` removal that needs no dispatch at all; the
+packages follow with the family's own manager (``purge=True`` on apt). The man
+directory is deliberately left in place: ``/usr/share/man/man1`` is a stock
+system path the role only ensured existed, and deleting a man directory is not
+part of handing a JDK back. Every request is fact-gated, so an already-clean
+host plans nothing, and an unsupported family receives no requests at all.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    StageItem,
+    apt,
+    dnf,
+    fact,
+    files,
+    op,
     resolve_vars,
     run_waves,
+    server,
     validate_inventory,
 )
 from reemote.roles import JavaVars, java
+from reemote.roles.java import JAVA_HOME_PROFILE, TARGET_FAMILIES, java_plan
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # ``home`` turns on the JAVA_HOME profile write (the template task the role
@@ -108,8 +138,68 @@ JAVA_OVERRIDES = {
     "home": "/usr/lib/jvm/java-21-openjdk-amd64",
 }
 
+# The undo reuses the role's own dispatch, so it needs the variables the
+# dispatch runs on: ``packages`` unset, i.e. the ``vars/<OS>-<major>.yml``
+# selection the demo installs, and ``home`` irrelevant for the removal.
+_UNDO_VARS = JavaVars()
+
+
+def undo_java(host: Host) -> Generator[StageItem, Any]:
+    """Hand everything the role installed back: the profile, then the JDK.
+
+    The profile removal is family-agnostic, so it is yielded before the
+    barrier; the ``LinuxDistribution`` read that follows is the role's own
+    dispatch source, which is what names the packages to remove. An
+    unsupported host raises here exactly as the role's body does -- and the
+    undo pass reports it without masking the demo's own error.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    yield op(
+        files.file,
+        name=f"Remove {JAVA_HOME_PROFILE}",
+        path=JAVA_HOME_PROFILE,
+        present=False,
+        sudo=True,
+    )
+    info = yield fact(server.LinuxDistribution)
+    plan = java_plan(_UNDO_VARS, info, host.family)
+    if host.family == "RedHat":
+        yield op(
+            dnf.packages,
+            name="Remove the installed OpenJDK",
+            packages=plan.packages,
+            present=False,
+            sudo=True,
+        )
+    else:
+        yield op(
+            apt.packages,
+            name="Remove the installed OpenJDK",
+            packages=plan.packages,
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo wave over the families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run_waves(entries, undo_java)
+    print("\n== Undo pass: JAVA_HOME profile and the dispatched OpenJDK removed ==")
+
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -140,6 +230,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -168,6 +259,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded JDK on an otherwise clean run must fail the program, a
+        # teardown hiccup on a failed run must not mask it.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

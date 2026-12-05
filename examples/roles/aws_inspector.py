@@ -70,26 +70,105 @@ region, and demo hosts are not EC2 instances. The example therefore defaults
 missing inventory values to ``role_test_mode=True`` while preserving an
 explicit ``False``. The offline test suite covers both modes; the default live
 run is a download/checkpoint/convergence preview, not an agent registration.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the agent back too. The pass is
+this role's documented manual recipe written as requests: the unit down and
+disabled first, then the three files the demo put in place -- the vendor init
+script, the proxy fragment and the spooled installer.
+
+``awsagent`` is the case where the service request is load-bearing rather than
+redundant. Nothing here came from a package: the vendor ``install`` script wrote
+``/etc/init.d/awsagent`` and registered it, so no package removal will ever take
+that unit away, and this directory's packaged daemons (memcached, redis) issue
+no such request precisely because their scriptlets do the stopping. The request
+is fact-gated all the same, so the default demo path -- ``role_test_mode``, where
+the installer and service waves never open -- sends nothing.
+
+The agent's own tree is deliberately not chased. The role names no path for it
+and ships no uninstall task, so guessing one would have the teardown delete
+software it never claimed to install; the three paths above are the whole file
+surface the demo touched through reemote.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import AwsInspectorVars, aws_inspector
+from reemote.roles.aws_inspector import ENV_PATH, INIT_SCRIPT, SERVICE, TARGET_FAMILIES
+
+# The variables the undo runs on. ``installer_dest`` is the one path of
+# this pass that an operator can move; the init script, its env fragment and
+# the unit name are the vendor's own and stay module constants.
+_UNDO_VARS = AwsInspectorVars()
+
+
+def undo_aws_inspector(host: Host) -> Generator[OperationRequest]:
+    """Take the unit down, then the three files it came from.
+
+    One ``systemd.service`` request and one loop over three static paths, so
+    the pass is a single wave. Each is fact-gated: a host the demo only
+    previewed plans nothing here.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    yield op(
+        systemd.service,
+        name="Stop and disable the AWS Inspector agent.",
+        service=SERVICE,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    for path in (INIT_SCRIPT, ENV_PATH, _UNDO_VARS.installer_dest):
+        yield op(
+            files.file,
+            name=f"Remove {path}.",
+            path=path,
+            present=False,
+            sudo=True,
+        )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_aws_inspector)
+    print("\n== Undo pass: the awsagent unit stopped and its files removed ==")
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -121,6 +200,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -149,6 +229,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded monitoring agent on an otherwise clean run must fail the
+        # program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

@@ -81,26 +81,130 @@ entry is in the table.
 Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
 the role's family guard is its body's opening ``if``, so such a host returns
 before its first ``yield`` and appears in no wave.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the host back too. Two
+requests, no barrier: the renewal cron entry, then the package.
+
+The order is the one that matters. The entry is the only change that outlives
+the binary it calls, so ``crontab.crontab`` runs first -- and it is keyed by the
+role's own ``certbot_auto_renew`` name, not by the command line, which is why
+the pass can name the entry without crossing the ``LinuxDistribution`` barrier
+that decides the package name. On an Ubuntu release old enough to be called
+``letsencrypt`` the removal still converges: the marker comment, not the
+command, is the entry's identity.
+
+The package is the role's default, ``certbot`` -- an overridden
+``certbot_package`` would have to be named here too, and a 16.04 host would
+report ``letsencrypt``. Both requests are fact-gated, so a host the demo only
+previewed, or one whose ``certbot_auto_renew`` was off, plans nothing.
+
+Nothing else survives this run. The demo leaves ``certbot_create_if_missing``
+off, so no certificate was issued and neither the two renewal-hook files nor the
+webroot directory was ever written; had they been, ``/etc/letsencrypt`` would
+still be the wrong thing to delete from a teardown, since it holds the account
+and every other certificate on the box.
+
+Two RedHat keeps, both deliberate. ``dnf-plugins-core`` is the general dnf
+extension every repository-touching example in this corpus asks for, and the
+``crb`` enable the role performs with it is a switch no teardown can safely
+flip back -- the repository was either there because the operator wanted it or
+because another role put it there.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    crontab,
+    dnf,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import CertbotVars, certbot
+from reemote.roles.certbot import (
+    CRON_NAME,
+    DEFAULT_PACKAGE,
+    cron_privilege,
+    renew_command,
+)
+
+# The variables the undo runs on. The demo handed ``resolve_vars`` no
+# ``overrides``, so the schedule, the options and the privilege this
+# pass uses are the ones the deploy applied.
+_UNDO_VARS = CertbotVars()
+
+
+def undo_certbot(host: Host) -> Generator[OperationRequest]:
+    """Drop the renewal entry, then the package it called.
+
+    Both requests read the host -- the crontab table and the package
+    database -- but neither needs a barrier: the reads belong to the
+    operations, and the values they compare against are model fields.
+    """
+    if host.family not in ("Ubuntu", "RedHat"):
+        return
+    yield op(
+        crontab.crontab,
+        name="Remove the Certbot renewal entry.",
+        command=renew_command(DEFAULT_PACKAGE, _UNDO_VARS.auto_renew_options),
+        cron_name=CRON_NAME,
+        present=False,
+        sudo=cron_privilege(_UNDO_VARS, host),
+    )
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Remove Certbot.",
+            packages=(DEFAULT_PACKAGE,),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove Certbot.",
+            packages=(DEFAULT_PACKAGE,),
+            present=False,
+            sudo=True,
+        )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in ("Ubuntu", "RedHat")]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_certbot)
+    print("\n== Undo pass: the renewal cron entry and the Certbot package removed ==")
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -133,6 +237,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -164,6 +269,19 @@ async def main() -> None:
         # and exit non-zero so the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded renewal job on an otherwise clean run must fail the program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

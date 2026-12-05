@@ -123,39 +123,57 @@ Sharing the demo host
 ---------------------
 
 The ``ubuntu`` demo host has Fluentd's forward input listening on TCP ``24224``
-once ``td-agent`` starts; nothing else on the host uses that port, so a live run
-leaves the service running and enabled. After a real run ``td-agent`` is
-installed, ``/etc/td-agent/td-agent.conf`` holds the rendered file, and the
-plugin gems live under td-agent's bundled ``fluent-gem``. To undo a real run::
-
-    ssh <user>@<ubuntu-host> 'sudo systemctl disable --now td-agent'
-    ssh <user>@<ubuntu-host> 'sudo apt-get purge --auto-remove -y td-agent'
-    ssh <user>@<ubuntu-host> 'sudo rm -f /etc/apt/sources.list.d/td-agent.sources /etc/apt/keyrings/td-agent.asc /etc/td-agent/td-agent.conf'
-
-The RedHat hosts take the same steps under ``dnf``, minus the purge -- the
-package's own files stay unless ``dnf remove`` is run -- and the key lives in the
-rpm keyring rather than a keyring file::
-
-    ssh <user>@<redhat-host> 'sudo systemctl disable --now td-agent'
-    ssh <user>@<redhat-host> 'sudo dnf remove -y td-agent'
-    ssh <user>@<redhat-host> 'sudo rm -f /etc/yum.repos.d/treasuredata.repo /etc/td-agent/td-agent.conf'
+once ``td-agent`` starts. The program does not leave it there: like the apache
+example's restore pass, ``main`` ends with an undo pass in a ``finally``, so a
+failed or interrupted run tears the demo down too. The pass is a plain ``run``
+over the same inventory, not the role -- the role converges toward
+``package_state="present"``, so handing the machine back needs the removal
+direction of the very operations the role used:
+``systemd.service`` down-and-disables ``td-agent``; the family's repository
+artifact goes back (Ubuntu one ``apt.sources_file`` with ``present=False``,
+which takes the ``td-agent.sources`` file *and* the ``td-agent.asc`` keyring
+its URL ``signed_by`` installed, RedHat ``dnf.repo`` plus
+``dnf.key(keyid=TD_KEY_ID)``); the package is removed with the family's own
+manager (``purge=True`` on apt, so the config dir's package payload goes too);
+and one ``files.file`` request names ``CONFIG_PATH`` for the case the
+package-side removal leaves it behind. Every request is fact-gated, so an
+unsupported family, an already-clean host or a re-run plans nothing -- Alpine
+hosts simply receive no requests. The bundled plugin gems live under
+``/opt/td-agent`` and leave with the package.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import FluentdVars, fluentd
+from reemote.roles.fluentd import (
+    APT_REPO_NAME,
+    CONFIG_PATH,
+    KEY_URL,
+    TD_KEY_ID,
+    YUM_SECTION,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # They use the model's bare field names (``plugins``) -- the same names the
@@ -178,11 +196,103 @@ FLUENTD_OVERRIDES = {
     ],
 }
 
+# The two families the role acts on; the undo pass filters on the same
+# inventory key the role's own family guard reads.
+FAMILIES = ("Ubuntu", "RedHat")
+
+
+def undo_fluentd(host: Host) -> Generator[OperationRequest]:
+    """Hand everything the role installed back, in removal order.
+
+    Service down before the package goes (the unit file must exist for
+    ``systemctl disable --now``), the family's repository artifacts next so no
+    later transaction re-reads a dead channel, then the package itself and a
+    belt-and-braces ``files.file`` for the rendered config. The branches read
+    only ``host.family`` -- static inventory data -- so the deploy is as
+    deterministic as the role's own body, and every request is fact-gated:
+    a host the demo never touched plans nothing.
+    """
+    if host.family not in FAMILIES:
+        return
+    yield op(
+        systemd.service,
+        name="Stop and disable td-agent",
+        service="td-agent",
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    if host.family == "Ubuntu":
+        # present=False on a URL-signed sources_file removes the .sources
+        # file and the keyring the URL installed beside it.
+        yield op(
+            apt.sources_file,
+            name="Remove the td-agent repository",
+            filename=APT_REPO_NAME,
+            signed_by=KEY_URL,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            apt.packages,
+            name="Remove td-agent",
+            packages=("td-agent",),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.repo,
+            name="Remove the td-agent repository",
+            src=YUM_SECTION,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.key,
+            name="Remove the td-agent GPG key",
+            keyid=TD_KEY_ID,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.packages,
+            name="Remove td-agent",
+            packages=("td-agent",),
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        files.file,
+        name=f"Remove {CONFIG_PATH}",
+        path=CONFIG_PATH,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_fluentd)
+    print("\n== Undo pass: td-agent, repository, key and config removed ==")
+
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo
+    # finally below: while it is still ``None`` no host was contacted, so there
+    # is nothing to hand back. ``demo_ok`` distinguishes the two ways the
+    # program can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
+        entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(entries)
+        inventory = entries
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
@@ -215,6 +325,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -246,6 +357,22 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C -- and an interrupted pass is exactly when the
+        # host is parked mid-install with a dead treasuredata channel that
+        # poisons every later dnf transaction. Broad ``Exception`` catching,
+        # ``demo_ok``-gated re-raise: same contract as the apache example's
+        # restore finally -- a stranded install on an otherwise clean run must
+        # fail the program, a teardown hiccup on a failed run must not mask it.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"\nERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

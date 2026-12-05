@@ -83,23 +83,53 @@ appears in no wave. On RedHat the setup pair runs through ``dnf.key`` and
 ``dnf.repo`` behind a leading ``control(files.fetch_url)`` key fetch, so a dry
 pass there parks at that barrier instead of the checkpoint, and the stream is
 three waves rather than two.
+
+The undo pass
+-------------
+
+Like the apache example's restore finally, ``main`` ends by handing the machine
+back -- a plain ``run`` of the removal directions: ``systemd.service``
+down-and-disables ``kibana``; the family's artifacts go (Ubuntu the shared
+``/etc/apt/trusted.gpg.d/elasticsearch.asc`` key download and the ``deb`` line
+from ``/etc/apt/sources.list.d/kibana-7.x.list``, RedHat the
+``kibana-7.x`` repo file -- issue #107's residue of that name -- plus
+``dnf.key(keyid=ELASTIC_KEY_ID)``); the package comes out (``purge=True`` on
+apt); and ``files.directory`` clears ``/etc/kibana``, since an RPM keeps
+modified configs as ``.rpmsave`` siblings after remove. Fact-gated throughout,
+so an untouched host or a teardown re-run plans nothing.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import KibanaVars, kibana
+from reemote.roles.kibana import (
+    ELASTIC_KEY_ID,
+    KEY_PATH,
+    REPO_URL_BASE,
+    SERVICE,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # Binding to the loopback instead of ``0.0.0.0`` keeps the demonstration's Kibana
@@ -112,11 +142,106 @@ KIBANA_OVERRIDES = {
     "server_host": "127.0.0.1",
 }
 
+# The role's default channel and package -- what the demo installs against;
+# ``KIBANA_OVERRIDES`` moves neither, so the undo names them directly. The
+# repo drop-in is the plan's ``kibana-<version>`` name on both families.
+VERSION = "7.x"
+PACKAGE = "kibana"
+REPO_NAME = f"kibana-{VERSION}"
+CONF_DIRECTORY = "/etc/kibana"
+FAMILIES = ("Ubuntu", "RedHat")
+
+
+def undo_kibana(host: Host) -> Generator[OperationRequest]:
+    """Stop the unit, drop key/repository, remove the package and its config.
+
+    Same shape as the elasticsearch example's undo; every branch reads only
+    ``host.family`` (static inventory data) and every request is fact-gated.
+    """
+    if host.family not in FAMILIES:
+        return
+    yield op(
+        systemd.service,
+        name="Stop and disable kibana",
+        service=SERVICE,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    if host.family == "Ubuntu":
+        yield op(
+            files.file,
+            name=f"Remove {KEY_PATH}",
+            path=KEY_PATH,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            apt.repo,
+            name="Remove the Kibana repository",
+            src=f"deb {REPO_URL_BASE}/{VERSION}/apt stable main",
+            filename=REPO_NAME,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            apt.packages,
+            name="Remove kibana",
+            packages=(PACKAGE,),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.repo,
+            name="Remove the Kibana repository",
+            src=REPO_NAME,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.key,
+            name="Remove the Elasticsearch GPG key",
+            keyid=ELASTIC_KEY_ID,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.packages,
+            name="Remove kibana",
+            packages=(PACKAGE,),
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        files.directory,
+        name=f"Remove {CONF_DIRECTORY}",
+        path=CONF_DIRECTORY,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_kibana)
+    print("\n== Undo pass: kibana removed, repo/key/config handed back ==")
+
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo
+    # finally below; ``demo_ok`` makes a failed teardown honest -- apache.py.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
+        entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(entries)
+        inventory = entries
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
@@ -146,6 +271,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -172,6 +298,16 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass: runs whether the demo converged, raised or was cut
+        # short. Same contract as the apache example's restore finally.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"\nERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

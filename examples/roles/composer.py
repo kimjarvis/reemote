@@ -75,26 +75,135 @@ exists (so no require action re-runs).
 Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's family
 guard is its body's opening ``if``, so such a host returns before its first
 ``yield`` and appears in no wave.
+
+Undoing the demo
+----------------
+
+The role ships no removal variables -- ``global_packages`` empty would skip the
+require loop, not reverse it -- so the undo takes the second route: it undoes the
+actions. Like the apache example's restore pass, ``main`` ends with that pass in a
+``finally``, so a failed or interrupted run tears the demo down too. The four
+paths the role wrote are named by the role's own constants and helpers: the
+``/etc/profile.d`` entry, the phar at ``composer_path``, and the two ``/tmp``
+staging files (the installer download and the phar the role's ``mv`` equivalent
+already consumes -- re-issuing its removal costs nothing and covers a run that
+stopped between the action and the copy). The composer home itself cannot be
+named statically: ``~/.composer`` is tilde-expanded against the gathered
+``server.Home`` of ``home_owner``, so the undo reads the same fact the role does
+and then removes the whole directory with ``files.directory(present=False)``
+(``rm -rf``) -- the directory the role created, holding ``composer.json``, the
+``vendor`` tree the ``global require`` action downloaded and ``auth.json``. Every
+request is fact-gated, so a host the demo never touched plans nothing.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    StageItem,
+    fact,
+    files,
+    op,
     resolve_vars,
     run_waves,
+    server,
     validate_inventory,
 )
 from reemote.roles import ComposerVars, composer
+from reemote.roles.composer import (
+    INSTALLER_PATH,
+    PHAR_PATH,
+    PROFILE_PATH,
+    resolve_home,
+    resolve_settings,
+)
+
+# The one call-site override the demo passes: a global package, so both the
+# require half and the ``$PATH`` entry are exercised. The library default for
+# ``global_packages`` is the role's own empty list.
+COMPOSER_OVERRIDES = {"global_packages": (("phpunit/phpunit", "@stable"),)}
+
+# The variables the undo runs on: the model with this demo's call-site override
+# folded in, so ``resolve_settings`` hands it the same phar path, home and
+# package list the deploy resolved.
+_UNDO_VARS = ComposerVars(**COMPOSER_OVERRIDES)
+
+
+def undo_composer(host: Host) -> Generator[StageItem, Any]:
+    """Remove every artifact the role left: phar, staging files, home, profile.
+
+    The four fixed paths lead the stream -- they need no gathered state -- and
+    the composer home follows the ``server.Home`` barrier, because the role
+    expands ``~/.composer`` against the owner's home on the target. A host
+    outside the family returns before its first ``yield``, exactly as the role
+    does.
+    """
+    if host.family != "Ubuntu":
+        return
+    settings = resolve_settings(_UNDO_VARS, host)
+    yield op(
+        files.file,
+        name="Remove the composer $PATH entry.",
+        path=PROFILE_PATH,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name="Remove the composer phar.",
+        path=settings.composer_path,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name="Remove the staged composer installer.",
+        path=INSTALLER_PATH,
+        present=False,
+    )
+    yield op(
+        files.file,
+        name="Remove the staged composer.phar.",
+        path=PHAR_PATH,
+        present=False,
+        sudo=True,
+    )
+    home_base = yield fact(server.Home, user=settings.home_owner)
+    yield op(
+        files.directory,
+        name="Remove the composer home.",
+        path=resolve_home(settings.home_path, home_base),
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the family the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        return
+    await run_waves(entries, undo_composer)
+    print("\n== Undo pass: phar, staging files, composer home and profile removed ==")
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -111,7 +220,7 @@ async def main() -> None:
             ComposerVars,
             "composer",
             inventory,
-            overrides={"global_packages": (("phpunit/phpunit", "@stable"),)},
+            overrides=COMPOSER_OVERRIDES,
         )
         # The role's whole task list: one per-host generator, barriers and all.
         # A plain (non-async) factory, so it is called, not awaited.
@@ -131,6 +240,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -162,6 +272,20 @@ async def main() -> None:
         # stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between two
+        # waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded phar on an otherwise clean run must fail the program, a
+        # teardown hiccup on a failed run must not mask it.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

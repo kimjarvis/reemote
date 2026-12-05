@@ -98,26 +98,108 @@ cleaning on Debian/Ubuntu; on EL the removal leaves the edited files behind and
 an uninstalled ``/etc/ups`` keeps its pre-role content only if it was copied
 aside first. Because the demo host ships no NUT at all, installing and purging
 the package is the whole restore.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the UPS client back too. Three
+requests and no barrier: the ``nut-client`` package, then the two files the
+demo's ``lineinfile`` tasks edited.
+
+The package name is the role's own :data:`~reemote.roles.nut_client.PACKAGE`,
+identical on both families, but the *paths* are per-family -- which is why the
+pass looks them up with :func:`~reemote.roles.nut_client.edit_paths` on the
+family's ``config_path``: ``/etc/nut/upsmon.conf`` and ``/etc/nut/nut.conf`` on
+Ubuntu, ``/etc/ups/upsmon.conf`` and ``/etc/ups/nut.conf`` on RedHat. Reading
+them from the table instead of hard-coding one pair is what keeps an EL host's
+edited ``MODE=netclient`` line from surviving the teardown.
+
+The ``upsmon`` unit goes with the package -- the ``nut-monitor`` service file is
+rpm payload, ``nut-client``'s Debian counterpart is systemd payload -- so no
+``systemd.service`` request is issued, and the credentials in ``upsmon.conf``
+disappear with the file that holds them, on both families.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import NutClientVars, nut_client
+from reemote.roles.nut_client import FAMILIES, PACKAGE, edit_paths
+
+
+def undo_nut_client(host: Host) -> Generator[OperationRequest]:
+    """Remove the client package, then the two files it left.
+
+    The edit paths come from the family's profile, so the pass needs no
+    ``LinuxDistribution`` barrier -- ``host.family`` is inventory data.
+    """
+    if host.family not in FAMILIES:
+        return
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Remove the NUT client.",
+            packages=(PACKAGE,),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove the NUT client.",
+            packages=(PACKAGE,),
+            present=False,
+            sudo=True,
+        )
+    for path in edit_paths(FAMILIES[host.family].config_path):
+        yield op(
+            files.file,
+            name="Remove the edited NUT configuration.",
+            path=path,
+            present=False,
+            sudo=True,
+        )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_nut_client)
+    print("\n== Undo pass: nut-client and its edited configuration removed ==")
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -147,6 +229,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -174,6 +257,19 @@ async def main() -> None:
         # non-zero so the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded UPS client on an otherwise clean run must fail the program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

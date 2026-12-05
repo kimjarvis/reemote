@@ -76,23 +76,67 @@ bodies are fetched again to make the comparison.
 A host whose ``family`` is outside the three target families emits nothing at
 all -- the family guard is the body's opening ``if``, so such a host returns
 before its first ``yield`` and appears in no wave.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the accounts back too. The
+first pass is the role itself run again: the ``users`` list emptied and every
+account the demo created moved into ``absent``, which is the variable upstream's
+``github_users_absent`` was and the role's own removal task is what turns it into
+``userdel``. With no accounts left to write keys for, the ``control`` barrier that
+fetches the ``.keys`` bodies is never reached, so the rerun is one wave of
+removals.
+
+The rerun cannot be the whole teardown, which is why the second pass exists. Task
+3 passes no ``remove``, so ``userdel`` leaves the home -- and with it the
+``.ssh`` directory and the ``authorized_keys`` file the demo wrote -- and the
+login group the account created stays too. The explicit pass takes both, in that
+order: the account is gone by then, so its group can be removed, and the home
+goes as a directory rather than as a side effect.
+
+Both of the demo's names are carried, ``kimjarvis`` and ``reemote-gone``. The
+second is an account the demo never created, so on the undo host it is the no-op
+it was on the first run, and keeping it makes the rerun an honest picture of what
+the role was asked to delete.
+
+The escalation tool is the role's, not a ``sudo=True`` assumption:
+``privilege_kwargs`` over ``become_method`` or the family default, which is
+``doas`` on the Alpine entry -- where a hard-coded sudo would exit 127. Each
+request is fact-gated, so a host where the account predates the demo is left as
+it was found: ``server.group`` reads ``/etc/group`` first, and a home the demo did
+not create is a directory this pass has no business removing.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
+    server,
     validate_inventory,
 )
 from reemote.roles import GithubUsersVars, github_users
+from reemote.roles.github_users import (
+    DEFAULT_BECOME_METHODS,
+    TARGET_FAMILIES,
+    privilege_kwargs,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # ``kimjarvis`` is the repository owner's GitHub login, and GitHub serves that
@@ -109,7 +153,75 @@ GITHUB_USERS_OVERRIDES = {
 }
 
 
+# The variables the undo runs on -- the demo's own overrides,
+# re-validated by the model, for the escalation tool alone.
+_UNDO_VARS = GithubUsersVars(**GITHUB_USERS_OVERRIDES)
+# Every account the undo hands back: the ones the demo's ``users`` list
+# created, plus the ``absent`` entry it already carried.
+_UNDO_ABSENT = tuple(GITHUB_USERS_OVERRIDES["users"]) + tuple(
+    GITHUB_USERS_OVERRIDES["absent"]
+)
+
+
+def undo_github_users(host: Host) -> Generator[OperationRequest]:
+    """Remove the home and the login group the role leaves behind.
+
+    Runs after the role's own ``userdel`` pass: the account is gone by then,
+    so its login group can be removed and its home goes as a directory
+    rather than as a side effect.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    privilege = privilege_kwargs(
+        _UNDO_VARS.become_method or DEFAULT_BECOME_METHODS[host.family]
+    )
+    for name in _UNDO_ABSENT:
+        yield op(
+            files.directory,
+            name=f"Remove the {name} home directory.",
+            path=f"/home/{name}",
+            present=False,
+            **privilege,
+        )
+        yield op(
+            server.group,
+            name=f"Remove the {name} login group.",
+            group=name,
+            present=False,
+            **privilege,
+        )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the role's own removal pass, then the home and group it leaves."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print(
+            "\n== Undo pass: no Ubuntu/RedHat/Alpine entries, nothing to hand back =="
+        )
+        return
+    # The role-run-again shape: the same factory over the same inventory with
+    # ``users`` emptied and every demo account named in ``absent``. Task 3 is
+    # the role's own ``userdel``; the key-fetch barrier is skipped because no
+    # account is left to write keys for.
+    removing = resolve_vars(
+        GithubUsersVars,
+        "github_users",
+        inventory,
+        overrides={**GITHUB_USERS_OVERRIDES, "users": (), "absent": _UNDO_ABSENT},
+    )
+    await run_waves(entries, github_users(removing))
+    await run(entries, undo_github_users)
+    print("\n== Undo pass: the accounts, their homes and their groups removed ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -140,6 +252,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON -- or a
         # ``.keys`` URL was unreachable: the barrier raises OSError out of the
@@ -166,6 +279,20 @@ async def main() -> None:
         # Print that message -- no traceback -- and exit non-zero.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded demo account keeps an authorized key that anyone with that
+        # GitHub login could use.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

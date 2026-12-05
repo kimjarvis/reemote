@@ -85,23 +85,50 @@ guard is its body's opening ``if``, so such a host returns before its first
 ``yield`` and appears in no wave. Upstream retired its RedHat support and never
 claimed Alpine, so those hosts in the sample inventory are skipped rather than
 served by a second path.
+
+Undoing the demo
+----------------
+
+The program does not leave Packer on the hosts: like the apache example's
+restore pass, ``main`` ends with an undo pass in a ``finally``, so a failed or
+interrupted run tears the demo down too. The pass is a plain ``run`` over the
+same inventory, and it inverts both of the role's tasks: two ``files.file``
+removals for what the extraction wrote into ``bin_path`` -- the ``packer``
+binary its ``creates`` gate names, plus the ``LICENSE.txt`` a modern release
+carries beside it (deviation D5 extracts the whole archive) -- and one
+``apt.packages(present=False, purge=True)`` for the ``unzip`` prerequisite.
+Unlike the containerd example's undo, that package does go back: it is the only
+install the role performs, not a dependency the repository setup pulled in.
+The release zip needs no removal -- ``files.unarchive`` spools a URL ``src`` to
+``/tmp`` and deletes that spool itself. Every request is fact-gated, so an
+already-clean host or a re-run plans nothing, and non-Ubuntu hosts receive
+nothing at all.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import PackerVars, packer
+from reemote.roles.packer import TARGET_FAMILIES, UNZIP_PACKAGE, binary_path
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # ``version`` replaces the role's upstream-faithful 2017 default with a release
@@ -113,8 +140,62 @@ PACKER_OVERRIDES = {
     "version": "1.16.3",
 }
 
+# What the extraction writes, derived from the role's own helpers: the binary
+# its ``creates`` gate names and the licence file the same archive carries.
+_DEFAULTS = PackerVars()
+PACKER_BINARY = binary_path(_DEFAULTS.bin_path)
+PACKER_LICENSE = f"{_DEFAULTS.bin_path}/LICENSE.txt"
+
+
+def undo_packer(host: Host) -> Generator[OperationRequest]:
+    """Hand everything the role installed back: binary, licence, ``unzip``.
+
+    The guard reads only ``host.family`` -- static inventory data -- and every
+    request is fact-gated: a host the demo never touched plans nothing.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    yield op(
+        files.file,
+        name=f"Remove {PACKER_BINARY}",
+        path=PACKER_BINARY,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name=f"Remove {PACKER_LICENSE}",
+        path=PACKER_LICENSE,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        apt.packages,
+        name=f"Remove {UNZIP_PACKAGE}",
+        packages=(UNZIP_PACKAGE,),
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        return
+    await run(entries, undo_packer)
+    print("\n== Undo pass: release files and the unzip prerequisite removed ==")
+
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -152,6 +233,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (second apply, expect no change) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -178,6 +260,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded release binary on an otherwise clean run must fail the
+        # program, a teardown hiccup on a failed run must not mask it.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

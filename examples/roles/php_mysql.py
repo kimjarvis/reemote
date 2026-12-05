@@ -68,26 +68,103 @@ apache2 sits failed), restart the webserver first or point the mapping's
 ``webserver_daemon`` at the unit that actually serves, the same as an operator
 setting ``php_webserver_daemon``; ``enable_webserver: false`` keeps the
 extension install from touching any webserver at all.
+
+Undoing the demo
+----------------
+
+The program does not leave the extension behind: like the apache example's
+restore pass, ``main`` ends with an undo pass in a ``finally``, so a failed or
+interrupted run tears the demo down too. The pass hands the one package back --
+``apt.packages(present=False, purge=True)`` on Ubuntu, ``dnf.packages(present=False)``
+on RedHat -- through the role's own :func:`~reemote.roles.php_mysql.resolve_mysql`,
+because this family is the one extension whose Debian name is *not* a constant:
+``php<version>-mysql`` interpolates the php role's resolved version, so the undo
+reads the same ``LinuxDistribution`` fact the role does and takes whatever answer
+it gets. No service is touched: the role's handlers restart
+``apache2``/``httpd`` because an extension added to a running PHP needs a restart
+to load it, while removal needs no such favour -- and starting a webserver the
+demo did not start would leave the host in a state it was not in before. Every
+request is fact-gated, so an already-clean host plans nothing.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    StageItem,
+    apt,
+    dnf,
+    fact,
+    op,
     resolve_vars,
     run_waves,
+    server,
     validate_inventory,
 )
 from reemote.roles import PhpMySqlVars, php_mysql
+from reemote.roles.php_mysql import TARGET_FAMILIES, resolve_mysql
+
+# The variables the undo runs on: the model as the demo resolved it -- no
+# call-site overrides, and no ``package`` in any inventory mapping, so the
+# version-interpolated name is what the role installed.
+_UNDO_VARS = PhpMySqlVars()
+
+
+def undo_php_mysql(host: Host) -> Generator[StageItem, Any]:
+    """Hand the extension package back on the family that got it.
+
+    The distribution read comes first because the Ubuntu package name cannot
+    be named without it -- the same reason the role leads with the barrier.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    distribution = yield fact(server.LinuxDistribution)
+    packages = resolve_mysql(_UNDO_VARS, host.family, distribution).packages
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Remove PHP MySQL dependencies (Debian).",
+            packages=packages,
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove PHP MySQL dependencies (RedHat).",
+            packages=packages,
+            present=False,
+            sudo=True,
+        )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run_waves(entries, undo_php_mysql)
+    print("\n== Undo pass: the php-mysql package removed ==")
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -116,6 +193,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -143,6 +221,20 @@ async def main() -> None:
         # the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded extension package on an otherwise clean run must fail the
+        # program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

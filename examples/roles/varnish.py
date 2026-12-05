@@ -112,22 +112,55 @@ Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
 the role's family guard is its body's opening ``if``, so such a host (there is
 no Alpine ``vars``/``setup`` file upstream) returns before its first
 ``yield`` and appears in no wave.
+
+Undoing the demo
+----------------
+
+The program does not leave Varnish on the hosts: like the apache example's
+restore pass, ``main`` ends with an undo pass in a ``finally``, so a failed or
+interrupted run tears the demo down too. The pass is a plain ``run`` over the
+same inventory, not the role -- the role only converges toward the present
+direction, so handing the machine back needs the removal direction of the very
+operations it used: ``systemd.service`` down-and-disables ``varnish``; the
+vendor repository goes back (Ubuntu one ``apt.sources_file`` with
+``present=False``, which takes the ``varnishcache_varnish76`` sources file
+*and* the keyring its URL ``signed_by`` installed, RedHat one ``dnf.repo``
+whose section is the same file stem); the ``varnish`` package is removed with
+the family's own manager (``purge=True`` on apt, so the conffiles go too);
+and three ``files`` requests name what no package owns -- the rendered unit
+override under ``/etc/systemd/system``, the family's sysvinit fragment, and
+the whole ``/etc/varnish`` config tree (params, VCL and secret inside it).
+A final ``systemd.daemon_reload`` drops the override the daemon still has
+loaded. The distribution-side dependency pairs (``apt-transport-https`` /
+``gnupg2``, ``yum-utils``) and the composed EPEL repository stay: stock tools
+the host may well have had before the demo, like the fluentd example's undo
+leaves its dependency pair. Every request is fact-gated, so an unsupported
+family, an already-clean host or a re-run plans nothing.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
     Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
     scoped,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import (
@@ -135,6 +168,12 @@ from reemote.roles import (
     VarnishVars,
     repo_epel,
     varnish,
+)
+from reemote.roles.varnish import (
+    PACKAGECLOUD_BASE_URL,
+    SYSVINIT_PATHS,
+    UNIT_PATH,
+    packagecloud_repo,
 )
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
@@ -153,6 +192,126 @@ VARNISH_OVERRIDES = {
     "vhosts": {"www.example.com": {"backend": "app"}},
 }
 
+# The two families the role acts on; the undo pass filters on the same
+# inventory key the role's own family guard reads.
+FAMILIES = ("Ubuntu", "RedHat")
+
+# The vendor repository artifacts, derived exactly as the role derives them
+# from the overridden version: ``packagecloud_repo`` names the repository
+# (``7.6`` -> ``varnish76``), the sources-file stem prefixes it with
+# ``varnishcache_``, and the gpg URL sits under the repository on
+# packagecloud. Undoing the ``apt.sources_file`` and ``dnf.repo`` requests
+# needs the same two identifiers the install requests used.
+REPO_NAME = packagecloud_repo(VARNISH_OVERRIDES["version"])
+SOURCES_FILENAME = f"varnishcache_{REPO_NAME}"
+GPG_KEY_URL = f"{PACKAGECLOUD_BASE_URL}/{REPO_NAME}/gpgkey"
+
+# ``VarnishVars.config_path``'s default: the tree the role renders
+# ``varnish.params``, ``default.vcl`` and ``secret`` into.
+CONFIG_PATH = "/etc/varnish"
+
+
+def undo_varnish(host: Host) -> Generator[OperationRequest]:
+    """Hand everything the role installed back, in removal order.
+
+    Service down before anything on disk goes (the unit must exist for
+    ``systemctl disable --now``), the vendor repository next so no later
+    transaction re-reads a dead channel, then the package and the files no
+    package owns, and a final ``daemon_reload`` once the rendered unit
+    override is gone. The branches read only ``host.family`` -- static
+    inventory data -- so the deploy is as deterministic as the role's own
+    body, and every request is fact-gated: a host the demo never touched
+    plans nothing.
+    """
+    if host.family not in FAMILIES:
+        return
+    yield op(
+        systemd.service,
+        name="Stop and disable varnish",
+        service="varnish",
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    if host.family == "Ubuntu":
+        # present=False on a URL-signed sources_file removes the .sources
+        # file and the keyring the URL installed beside it.
+        yield op(
+            apt.sources_file,
+            name="Remove the packagecloud Varnish repository",
+            filename=SOURCES_FILENAME,
+            signed_by=GPG_KEY_URL,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            apt.packages,
+            name="Remove varnish",
+            packages=("varnish",),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        # The RedHat repo task ran with gpgcheck off and never imported the
+        # key, so removing the .repo file is the whole undo.
+        yield op(
+            dnf.repo,
+            name="Remove the packagecloud Varnish repository",
+            src=SOURCES_FILENAME,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.packages,
+            name="Remove varnish",
+            packages=("varnish",),
+            present=False,
+            sudo=True,
+        )
+    # The rendered files the package manager never owns: the unit override,
+    # the family's sysvinit fragment (its name is the one constant both
+    # families share, the directory is not) and the whole config tree.
+    yield op(
+        files.file,
+        name=f"Remove {UNIT_PATH}",
+        path=UNIT_PATH,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name=f"Remove {SYSVINIT_PATHS[host.family]}",
+        path=SYSVINIT_PATHS[host.family],
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.directory,
+        name=f"Remove {CONFIG_PATH}",
+        path=CONFIG_PATH,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        systemd.daemon_reload,
+        name="Reload systemd after removing the unit override",
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_varnish)
+    print(
+        "\n== Undo pass: varnish, repository, unit override, fragment and "
+        "config tree removed =="
+    )
+
 
 def is_redhat(host: Host) -> bool:
     """Whether the host belongs to the ``"RedHat"`` family.
@@ -165,9 +324,16 @@ def is_redhat(host: Host) -> bool:
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo
+    # finally below: while it is still ``None`` no host was contacted, so there
+    # is nothing to hand back. ``demo_ok`` distinguishes the two ways the
+    # program can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
+        entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(entries)
+        inventory = entries
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
@@ -208,6 +374,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -231,11 +398,29 @@ async def main() -> None:
         raise SystemExit(1) from exc
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library already reports every host-level failure as a typed error
-        # whose message names the host and the failing command. Print that
+        # whose message names the host and the failing command -- a refused
+        # ``apt install varnish``, a failed packagecloud fetch, or a
+        # template render or systemctl call that could not run. Print that
         # message -- no traceback -- and exit non-zero so the failure stays
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C -- and an interrupted pass is exactly when the
+        # host is parked mid-install with a dead packagecloud channel that
+        # poisons every later apt transaction. Broad ``Exception`` catching,
+        # ``demo_ok``-gated re-raise: same contract as the apache example's
+        # restore finally -- a stranded install on an otherwise clean run must
+        # fail the program, a teardown hiccup on a failed run must not mask it.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"\nERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

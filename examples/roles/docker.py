@@ -88,23 +88,69 @@ the managed ``.repo`` file skips the key and repo downloads entirely.
 Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
 the role's family guard is its body's opening ``if``, so such a host returns
 before its first ``yield`` and appears in no wave.
+
+Undoing the demo
+----------------
+
+The program does not leave Docker on the hosts: like the apache example's
+restore pass, ``main`` ends with an undo pass in a ``finally``, so a failed or
+interrupted run tears the demo down too. The pass is a guarded action plus a
+plain ``run`` over the same inventory, not the role -- the role converges
+toward the present direction, so handing the machine back needs the removal
+direction of the very operations it used. First one elevated, existence-gated
+shell action drops each demo user from the ``docker`` group while the group
+still exists (``server.user`` has no append-inverse: its ``groups`` without
+``append`` would *replace* the user's whole membership set, not subtract).
+Then the deploy: ``systemd.service`` down-and-disables ``docker``; the
+repository goes back (Ubuntu one ``apt.sources_file`` with ``present=False``,
+which takes the ``docker.sources`` file *and* the ``docker.asc`` keyring its
+URL ``signed_by`` installed, RedHat the ``files.download``-installed
+``docker-ce.repo`` as a plain file plus ``dnf.key(keyid=DOCKER_KEY_ID)`` --
+the role lays that repo down as a file, not a ``dnf.repo`` section); the
+whole derived package set -- the edition quartet, ``containerd.io``,
+``docker-buildx-plugin`` and ``docker-compose-plugin`` -- is removed with the
+family's own manager (``purge=True`` on apt); and two ``files`` requests name
+what no package owns, ``/etc/docker/daemon.json`` and the ``/etc/docker``
+directory itself. No drop-in undo is needed: the example never sets
+``service_start_command``, so the role wrote no ``ExecStart`` override. The
+stock dependency pair (``ca-certificates``, ``python3-debian``) stays, like
+the fluentd example's undo leaves its dependency pair. Every request is
+fact-gated, so an already-clean host or a re-run plans nothing.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    Shell,
+    apt,
+    dnf,
+    files,
+    gather_action,
+    op,
     resolve_vars,
+    run,
     run_waves,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import DockerVars, docker
+from reemote.roles.docker import (
+    DAEMON_JSON_PATH,
+    DOCKER_CONF_DIR,
+    DOCKER_KEY_ID,
+    derive_packages,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # ``users`` turns on the getent gate and the membership wave for the inventory's
@@ -121,11 +167,154 @@ DOCKER_OVERRIDES = {
     },
 }
 
+# The two families the role acts on; the undo pass filters on the same
+# inventory key the role's own family guard reads.
+FAMILIES = ("Ubuntu", "RedHat")
+
+# The undo's footprint, read off the model defaults the example leaves in
+# place: the edition-derived package set plus the compose plugin the role
+# installs by default, the sources-file name and signing URL exactly as
+# :func:`~reemote.roles.docker.docker_plan` derives the Ubuntu pair, and the
+# RedHat ``.repo`` path from the same edition. The overrides win over the
+# inventory, so the demo users are known statically too.
+_DEFAULTS = DockerVars()
+DOCKER_PACKAGES = (*derive_packages(_DEFAULTS.edition), _DEFAULTS.compose_package)
+DOCKER_SOURCES_NAME = _DEFAULTS.apt_filename
+DOCKER_SIGNED_BY = f"{_DEFAULTS.repo_url}/ubuntu/gpg"
+YUM_REPOFILE = f"/etc/yum.repos.d/docker-{_DEFAULTS.edition}.repo"
+DEMO_USERS = DOCKER_OVERRIDES["users"]
+
+# The append-inverse ``server.user`` does not offer: subtract only the docker
+# membership, guarded on the group's existence (it is package-owned, so an
+# already-purged host runs nothing), and ``|| true`` absorbs gpasswd's "not a
+# member" exit for a host the demo never reached.
+_GROUP_UNDO_STEPS = "; ".join(
+    f"gpasswd -d {user} docker || true" for user in DEMO_USERS
+)
+DOCKER_GROUP_UNDO_COMMAND = (
+    f"sh -c 'if getent group docker >/dev/null 2>&1; then {_GROUP_UNDO_STEPS}; fi'"
+)
+
+
+def undo_docker(host: Host) -> Generator[OperationRequest]:
+    """Hand everything the role installed back, in removal order.
+
+    Service down before the packages go (the unit file must exist for
+    ``systemctl disable --now``), the repository next so no later
+    transaction re-reads a dead channel, then the package set, then the
+    daemon configuration no package owns. The branches read only
+    ``host.family`` -- static inventory data -- so the deploy is as
+    deterministic as the role's own body, and every request is fact-gated:
+    a host the demo never touched plans nothing.
+    """
+    if host.family not in FAMILIES:
+        return
+    yield op(
+        systemd.service,
+        name="Stop and disable docker",
+        service="docker",
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    if host.family == "Ubuntu":
+        # present=False on a URL-signed sources_file removes the .sources
+        # file and the keyring the URL installed beside it.
+        yield op(
+            apt.sources_file,
+            name="Remove the Docker CE repository",
+            filename=DOCKER_SOURCES_NAME,
+            signed_by=DOCKER_SIGNED_BY,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            apt.packages,
+            name="Remove the Docker packages",
+            packages=DOCKER_PACKAGES,
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        # The role's RedHat repo is a files.download of docker-ce.repo, not a
+        # dnf.repo section, and its key rides a dnf.key import: a file removal
+        # and a key removal are the exact inverses.
+        yield op(
+            files.file,
+            name=f"Remove {YUM_REPOFILE}",
+            path=YUM_REPOFILE,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.key,
+            name="Remove the Docker GPG key",
+            keyid=DOCKER_KEY_ID,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.packages,
+            name="Remove the Docker packages",
+            packages=DOCKER_PACKAGES,
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        files.file,
+        name=f"Remove {DAEMON_JSON_PATH}",
+        path=DAEMON_JSON_PATH,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.directory,
+        name=f"Remove {DOCKER_CONF_DIR}",
+        path=DOCKER_CONF_DIR,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Drop the group memberships, then run the undo deploy over both families."""
+    entries = [entry for entry in inventory if entry.get("family") in FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    # The membership action runs while the package-created group still exists;
+    # its guarded ``if`` makes it a no-op on a host that never had one.
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        results = await gather_action(
+            hosts, Shell, command=DOCKER_GROUP_UNDO_COMMAND, sudo=True
+        )
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    for name, result in results.items():
+        if result["exit_status"] != 0:
+            raise CommandError(
+                name,
+                DOCKER_GROUP_UNDO_COMMAND,
+                result["exit_status"],
+                result["stderr"],
+            )
+    await run(entries, undo_docker)
+    print("\n== Undo pass: docker, repository, key, memberships and config removed ==")
+
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo
+    # finally below: while it is still ``None`` no host was contacted, so there
+    # is nothing to hand back. ``demo_ok`` distinguishes the two ways the
+    # program can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
+        entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(entries)
+        inventory = entries
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
@@ -153,6 +342,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -182,6 +372,23 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C -- and an interrupted pass is exactly when the
+        # host is parked mid-install with a dead download.docker.com channel
+        # that poisons every later apt transaction. Broad ``Exception``
+        # catching, ``demo_ok``-gated re-raise: same contract as the apache
+        # example's restore finally -- a stranded install on an otherwise
+        # clean run must fail the program, a teardown hiccup on a failed run
+        # must not mask it.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"\nERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

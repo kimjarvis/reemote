@@ -124,12 +124,47 @@ Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
 the role's family guard is its body's opening ``if``, so such a host (the
 Ansible role has no Alpine branch) returns before its first ``yield`` and
 appears in no wave.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands Curator back too. The role has
+no removal variable at all -- ``state`` appears only inside each ``cron_jobs``
+entry -- so the pass is explicit, and its order is the one thing worth
+explaining.
+
+Everything that needs no host read comes first, which is also the order that
+keeps the host consistent at every point of the pass. The cron entry leads:
+``crontab.crontab`` keys it by its ``cron_name`` marker, so the entry can be
+named without knowing where its config files live, and removing it before the
+binary means no schedule is ever left calling a deleted ``/usr/local/bin/curator``.
+Then the two pip distributions -- ``elasticsearch-curator`` and the ``argparse``
+dependency the role installed next to it -- through the same executable the
+install used, derived from ``pip_package`` exactly as the role derives it.
+Finally, on RedHat, the composed ``repo_epel`` prerequisite: the release package
+and the GPG keys, the same pair the ``munin_node`` example hands back.
+
+The configuration files come last because they cannot come earlier: the default
+``config_directory`` is ``~/.curator``, and the ``~`` belongs to the account
+``sudo`` elevates to, which is a host read. So the ``server.Home`` barrier sits
+after the requests above, and the pass closes with the two files and the
+directory that held them -- the role's ``resolve_directory`` does the expansion,
+so an absolute ``config_directory`` override is honored instead of assumed away.
+
+Two keeps, both deliberate. ``python3-pip`` and the Ubuntu 20.04
+``python3-wheel`` are the shared toolchain every other pip example in this corpus
+installs and none of them removes. And the pass never touches a host's pip
+metadata beyond the two distributions it names: Curator's own dependency tree is
+what pip's uninstall resolves, not something the demo recorded.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
@@ -137,9 +172,17 @@ from reemote import (
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    StageItem,
+    crontab,
+    dnf,
+    fact,
+    files,
+    op,
+    pip,
     resolve_vars,
     run_waves,
     scoped,
+    server,
     validate_inventory,
 )
 from reemote.roles import (
@@ -148,6 +191,17 @@ from reemote.roles import (
     elasticsearch_curator,
     repo_epel,
 )
+from reemote.roles.elasticsearch_curator import (
+    ACTION_FILE,
+    ARGPARSE_PACKAGE,
+    CURATOR_FILE,
+    CURATOR_PACKAGE,
+    TARGET_FAMILIES,
+    derive_executable,
+    elevated_user,
+    resolve_directory,
+)
+from reemote.roles.repo_epel import EPEL_KEY_IDS
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # Two endpoints make the rendered ``hosts:`` line the template's own flow-style
@@ -171,7 +225,93 @@ def is_redhat(host: Host) -> bool:
     return host.family == "RedHat"
 
 
+# The variables the undo runs on: the demo's overrides re-validated
+# by the model, so the cron schedule, the config directory and the pip
+# executable this pass names are the ones the deploy applied.
+_UNDO_VARS = ElasticsearchCuratorVars(**CURATOR_OVERRIDES)
+
+
+def undo_elasticsearch_curator(host: Host) -> Generator[StageItem, Any]:
+    """Drop the cron entry, the two distributions, then the files.
+
+    One barrier, deliberately late: only the two files and their
+    directory need the elevated home, so every request that can be
+    planned without a host read runs ahead of it and converges in the
+    first wave.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    for job in _UNDO_VARS.cron_jobs:
+        yield op(
+            crontab.crontab,
+            name=f"Remove the Curator cron entry ({job.name}).",
+            command=job.job,
+            cron_name=job.name,
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        pip.packages,
+        name="Remove Curator and its argparse dependency.",
+        packages=(CURATOR_PACKAGE, ARGPARSE_PACKAGE),
+        pip=_UNDO_VARS.pip_executable or derive_executable(_UNDO_VARS.pip_package),
+        present=False,
+        sudo=True,
+    )
+    if host.family == "RedHat":
+        yield op(
+            dnf.packages,
+            name="Remove the EPEL release package.",
+            packages=("epel-release",),
+            present=False,
+            sudo=True,
+        )
+        for key_id in EPEL_KEY_IDS.values():
+            yield op(
+                dnf.key,
+                name=f"Remove the EPEL GPG key ({key_id}).",
+                keyid=key_id,
+                present=False,
+                sudo=True,
+            )
+    # ``~/.curator`` is the elevated account's home, which is a host read --
+    # the same barrier the role's own configure wave waits for.
+    home = yield fact(server.Home, user=elevated_user(host))
+    directory = resolve_directory(_UNDO_VARS.config_directory, home)
+    for file_name in (CURATOR_FILE, ACTION_FILE):
+        yield op(
+            files.file,
+            name=f"Remove {file_name}.",
+            path=f"{directory}/{file_name}",
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        files.directory,
+        name="Remove the Curator configuration directory.",
+        path=directory,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run_waves(entries, undo_elasticsearch_curator)
+    print("\n== Undo pass: Curator, its files, its cron entry and EPEL removed ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -221,6 +361,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -249,6 +390,20 @@ async def main() -> None:
         # non-zero so the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded Curator install leaves a cron entry calling a binary this
+        # pass deleted.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

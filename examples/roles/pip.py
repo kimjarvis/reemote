@@ -86,27 +86,58 @@ guard is its body's opening ``if``, so such a host returns before its first role
 ``when=is_ubuntu`` guard skips. The role's RedHat branch (the EPEL dependency,
 ``python3-pip`` from a different repository) is out of scope, so the CentOS hosts
 in the sample inventory are skipped rather than served by a second path.
+
+Undoing the demo
+----------------
+
+The program does not leave pip, its packages or the virtualenv behind: like the
+apache example's restore pass, ``main`` ends with an undo pass in a ``finally``,
+so a failed or interrupted run tears the demo down too. The pass is a plain
+``run`` over the Ubuntu entries that walks the same ``install_packages`` list the
+overrides handed the role and inverts it: one
+``pip.packages(present=False)`` per item -- by bare name, since ``==<version>``
+is the install-direction spelling, and through the same ``pip=`` target the
+install used, so the virtualenv's own ``bin/pip`` runs its own removal -- then one
+``files.directory(present=False)`` per virtualenv the role created, and finally
+the two apt packages (the role's ``python3-pip`` and the example's
+``python-is-python3`` prerequisite) with ``purge=True``. The PEP 668
+``EXTERNALLY-MANAGED`` marker is deliberately not restored: the role deletes a
+distro-owned file, and putting it back would mean reinstalling the interpreter
+package itself -- out of scope for handing a demo back. The plan needs no
+barrier, because only the marker path interpolates the interpreter version.
+Every request is fact-gated, so an already-clean host plans nothing and
+non-Ubuntu hosts receive nothing at all.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
     Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    files,
     op,
     resolve_vars,
+    run,
     run_waves,
     scoped,
     validate_inventory,
 )
+
+# The pip module is aliased because ``pip`` already names the role below -- the
+# same collision the role's own source resolves with ``pip_mod``.
+from reemote import pip as pip_ops
 from reemote.modules import apt
 from reemote.roles import PipVars, pip
+from reemote.roles.pip import derive_executable, pip_executable_for
 
 # The ``python`` on PATH that ``pip.venv`` calls ``python -m venv`` with.
 # Ubuntu's ``python3`` package ships no bare alias; this metapackage adds one.
@@ -126,6 +157,66 @@ PIP_OVERRIDES = {
     ],
 }
 
+# The variables the undo runs on: the model with this demo's call-site overrides
+# folded in, so it removes exactly the items the role was handed. ``executable``
+# and ``package`` keep their defaults, which is what the deploy resolves too.
+_UNDO_VARS = PipVars(**PIP_OVERRIDES)
+
+
+def undo_pip(host: Host) -> Generator[OperationRequest]:
+    """Hand everything the role installed back: packages, venv, apt pair.
+
+    The pip removals come first, while ``pip`` itself is still installed, and
+    each rides the same ``pip=`` target the install used. The branches read
+    only ``host.family`` -- static inventory data -- and every request is
+    fact-gated: a host the demo never touched plans nothing.
+    """
+    if host.family != "Ubuntu":
+        return
+    executable = _UNDO_VARS.executable or derive_executable(_UNDO_VARS.package)
+    for item in _UNDO_VARS.install_packages:
+        if item.state == "absent":
+            # The role removed that one; there is nothing to hand back.
+            continue
+        yield op(
+            pip_ops.packages,
+            name=f"Remove pip package {item.name}",
+            packages=(item.name,),
+            pip=pip_executable_for(item, executable),
+            present=False,
+            sudo=True,
+        )
+    for venv in tuple(
+        dict.fromkeys(
+            item.virtualenv for item in _UNDO_VARS.install_packages if item.virtualenv
+        )
+    ):
+        yield op(
+            files.directory,
+            name=f"Remove virtualenv {venv}",
+            path=venv,
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        apt.packages,
+        name="Remove pip and the python alias prerequisite",
+        packages=(_UNDO_VARS.package, PYTHON_ALIAS_PACKAGE),
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the family the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        return
+    await run(entries, undo_pip)
+    print("\n== Undo pass: pip packages, virtualenv and apt packages removed ==")
+
 
 def is_ubuntu(host: Host) -> bool:
     """Whether the host belongs to the ``"Ubuntu"`` family.
@@ -138,6 +229,12 @@ def is_ubuntu(host: Host) -> bool:
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -179,6 +276,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -206,6 +304,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded virtualenv on an otherwise clean run must fail the program, a
+        # teardown hiccup on a failed run must not mask it.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

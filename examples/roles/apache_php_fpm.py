@@ -79,26 +79,92 @@ The role leaves the two proxy symlinks in ``mods-enabled``; removing them again
 (``sudo rm /etc/apache2/mods-enabled/proxy.load
 /etc/apache2/mods-enabled/proxy_fcgi.load``) and restarting apache2 returns the
 host to its pre-run state.
+
+Undoing the demo
+----------------
+
+The cleanup this section used to hand to the operator is now the program's own:
+like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally`` that removes the two symlinks the role created in ``mods-enabled``
+(``proxy.load`` and ``proxy_fcgi.load``), the same ``rm`` the recipe above
+recommended. The paths come from the model's ``server_root`` and the role's own
+:data:`~reemote.roles.apache_php_fpm.PROXY_MODULES`, so the pass needs no barrier
+and runs as one wave of two fact-gated requests -- an apache tree without them
+plans nothing.
+
+What the pass deliberately does *not* do is restart ``apache2``. The role's
+handler restarts the unit because the play assumed a running webserver, but
+whether apache2 should be up at all is host context the demo does not own -- the
+shipped demo host runs nginx and keeps apache2 stopped, and a restart request
+would start it. Load state the operator did not ask to change is left alone.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import ApachePhpFpmVars, apache_php_fpm
+from reemote.roles.apache_php_fpm import PROXY_MODULES
+
+# The variables the undo runs on: the model as the demo resolved it -- no
+# call-site overrides, and no ``apache_php_fpm`` mapping in the inventory,
+# so ``server_root`` is the role's own ``/etc/apache2``.
+_UNDO_VARS = ApachePhpFpmVars()
+
+
+def undo_apache_php_fpm(host: Host) -> Generator[OperationRequest]:
+    """Take the two ``mods-enabled`` symlinks back out.
+
+    ``files.link(present=False)`` removes the link only, never its target,
+    so ``mods-available`` keeps the packaged ``.load`` files the next enable
+    would point at.
+    """
+    if host.family != "Ubuntu":
+        return
+    for mod in PROXY_MODULES:
+        yield op(
+            files.link,
+            name=f"Disable Apache module {mod}",
+            path=f"{_UNDO_VARS.server_root}/mods-enabled/{mod}",
+            present=False,
+            sudo=True,
+        )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the Ubuntu hosts the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        return
+    await run(entries, undo_apache_php_fpm)
+    print("\n== Undo pass: the two proxy module symlinks removed ==")
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -128,6 +194,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -154,6 +221,20 @@ async def main() -> None:
         # non-zero so the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded mods-enabled symlink on an otherwise clean run must fail the
+        # program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

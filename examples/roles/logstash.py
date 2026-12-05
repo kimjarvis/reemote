@@ -99,23 +99,58 @@ Hosts whose family is neither ``"Ubuntu"`` nor ``"RedHat"`` emit nothing at all
 has no Alpine branch, so such a host returns before its first ``yield`` and
 appears in no wave; with this repo's own ``inventory.json``, the ``alpine``
 entry is the one skipped host.
+
+The undo pass
+-------------
+
+Like the apache example's restore finally, ``main`` ends by handing the machine
+back -- a plain ``run`` of the removal directions: ``systemd.service``
+down-and-disables ``logstash``; the family's artifacts go (Ubuntu the
+``/etc/apt/trusted.gpg.d/logstash.asc`` key download and the ``deb`` line out
+of ``sources.list``, RedHat the ``logstash-7.x`` repo file -- issue #107's
+residue of that name -- plus ``dnf.key(keyid=ELASTIC_KEY_ID)``); the package
+comes out; the ``logstash`` account goes with a ``server.user`` removal
+(``present=False``); and ``files.directory`` clears ``/etc/logstash``, the
+rendered ``conf.d`` files included, since an RPM keeps modified configs as
+``.rpmsave`` siblings after remove. The ``logstash-plugin`` gems live under the
+package's ``/usr/share/logstash`` and leave with it. Fact-gated throughout, so
+an untouched host or a re-run plans nothing.
 """
 
 import asyncio
 import json
 import sys
-from pathlib import Path
+from collections.abc import Generator
+from pathlib import Path, PurePosixPath
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
+    server,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import LogstashVars, logstash
+from reemote.roles.logstash import (
+    CONF_DIR,
+    ELASTIC_KEY_ID,
+    KEY_PATH,
+    REPO_URL_BASE,
+    SERVICE,
+    USER_NAME,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # A non-default beats port and a two-node output list make both rendered config
@@ -129,11 +164,113 @@ LOGSTASH_OVERRIDES = {
     "elasticsearch_hosts": ("http://localhost:9200", "http://es2.example:9200"),
 }
 
+# The role's default channel and package -- what the demo installs against;
+# ``LOGSTASH_OVERRIDES`` moves neither. The config tree the renders land in is
+# the package's own ``conf.d`` parent, named for removal after the dnf side
+# would otherwise leave ``.rpmsave`` litter.
+VERSION = "7.x"
+PACKAGE = "logstash"
+CONF_DIRECTORY = str(PurePosixPath(CONF_DIR).parent)
+FAMILIES = ("Ubuntu", "RedHat")
+
+
+def undo_logstash(host: Host) -> Generator[OperationRequest]:
+    """Stop the unit, drop key/repository, remove package, user and config.
+
+    Same shape as the elasticsearch example's undo, with the one extra the
+    logstash role has: the ``logstash`` account. Every branch reads only
+    ``host.family`` (static inventory data) and every request is fact-gated.
+    """
+    if host.family not in FAMILIES:
+        return
+    yield op(
+        systemd.service,
+        name="Stop and disable logstash",
+        service=SERVICE,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    if host.family == "Ubuntu":
+        yield op(
+            files.file,
+            name=f"Remove {KEY_PATH}",
+            path=KEY_PATH,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            apt.repo,
+            name="Remove the Elastic repository",
+            src=f"deb {REPO_URL_BASE}/{VERSION}/apt stable main",
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            apt.packages,
+            name="Remove logstash",
+            packages=(PACKAGE,),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.repo,
+            name="Remove the Logstash repository",
+            src=f"logstash-{VERSION}",
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.key,
+            name="Remove the Elasticsearch GPG key",
+            keyid=ELASTIC_KEY_ID,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.packages,
+            name="Remove logstash",
+            packages=(PACKAGE,),
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        server.user,
+        name=f"Remove the {USER_NAME} account",
+        user=USER_NAME,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.directory,
+        name=f"Remove {CONF_DIRECTORY}",
+        path=CONF_DIRECTORY,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_logstash)
+    print("\n== Undo pass: logstash removed, repo/key/user/config handed back ==")
+
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo
+    # finally below; ``demo_ok`` makes a failed teardown honest -- apache.py.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
+        entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(entries)
+        inventory = entries
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
@@ -167,6 +304,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -195,6 +333,16 @@ async def main() -> None:
         # stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass: runs whether the demo converged, raised or was cut
+        # short. Same contract as the apache example's restore finally.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"\nERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

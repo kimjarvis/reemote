@@ -82,26 +82,141 @@ the role's family guard is its body's opening ``if``, so such a host returns
 before its first ``yield`` and appears in no wave. There is nothing else to
 branch on: the upstream role carries no per-family variables, no setup include
 and no package task, so both families get the identical six requests.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the schedule back too. Four
+requests, no barrier: the named cron entry goes first, then the script, the
+excludes file, and the directory that held them.
+
+The cron entry leads because it is the only change that outlives the files it
+calls: remove ``backup.sh`` first and an untouched host keeps a nightly job
+pointing at a script that is gone. ``crontab.crontab`` keys the entry by its
+``cron_name=`` marker -- the same ``backup_cron_job_name`` the role wrote -- and
+is fact-gated, so a table with no such entry plans nothing.
+
+Why the pass is hand-written rather than a rerun: ``backup_cron_job_state:
+"absent"`` is the role's own removal switch, but the role's ``ensure`` tasks run
+ahead of the cron task and are not gated on it, so the rerun would re-create the
+directory and both files while deleting the job. Everything the demo wrote is
+therefore named here instead.
+
+The three paths are the role's own resolution, not a guess: ``backup_user``
+falls back to the inventory login user (deviation D2) and ``backup_path`` to
+``/home/<user>/backups`` (D9), so the pass asks the same two questions in the
+same order and returns without touching the host when neither can be answered.
+The final request is a directory removal because ``rm -rf`` would take the two
+files with it; naming them first is what makes the pass correct for a site that
+pointed ``backup_path`` at a directory that already existed.
+
+``/etc/ssh/ssh_known_hosts`` is left alone deliberately. The role's ``trust``
+task writes into it only when both ``backup_remote_host_name`` and
+``backup_remote_host_key`` are set, which the demo does not do, so this run adds
+no line to a file every root login on the box shares.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    crontab,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import BackupVars, backup
+from reemote.roles.backup import (
+    CRON_NAME,
+    EXCLUDE_FILE,
+    SCRIPT_FILE,
+    TARGET_FAMILIES,
+    cron_privilege,
+    login_user,
+)
+
+# The variables the undo runs on. The demo handed ``resolve_vars`` no
+# ``overrides``, so this is the model on the defaults the deploy used.
+_UNDO_VARS = BackupVars()
+
+
+def undo_backup(host: Host) -> Generator[OperationRequest]:
+    """Drop the cron entry, then the three paths the role wrote.
+
+    The only reads are the two the plan is built from -- the
+    inventory entry's login user and the model's defaults -- so the
+    pass is one wave. Each request is fact-gated: a host that never
+    ran the demo plans nothing here.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    login = login_user(host)
+    user = _UNDO_VARS.user or login
+    if not user:
+        return
+    path = _UNDO_VARS.path or f"/home/{user}/backups"
+    yield op(
+        crontab.crontab,
+        name="Remove the backup cron entry.",
+        command=f"{path}/{SCRIPT_FILE}",
+        cron_name=CRON_NAME,
+        present=False,
+        sudo=cron_privilege(user, login),
+    )
+    yield op(
+        files.file,
+        name="Remove the backup script.",
+        path=f"{path}/{SCRIPT_FILE}",
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name="Remove the backup exclude file.",
+        path=f"{path}/{EXCLUDE_FILE}",
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.directory,
+        name="Remove the backup directory.",
+        path=path,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_backup)
+    print("\n== Undo pass: the backup job, its two files and its directory removed ==")
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -133,6 +248,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -162,6 +278,20 @@ async def main() -> None:
         # the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded nightly backup on an otherwise clean run must fail the
+        # program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

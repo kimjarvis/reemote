@@ -81,26 +81,43 @@ inventory are therefore skipped.
 Sharing the demo host with ``apache``
 -------------------------------------
 
-The ``ubuntu`` demo host also runs the Apache example. This role leaves nginx
-listening on ``80`` and enabled, which collides with Apache's default port; the
-Apache example moves to ``8080`` to avoid it. To stop and disable nginx again
-after a real run::
-
-    ssh <user>@<ubuntu-host> 'sudo systemctl disable --now nginx'
+The ``ubuntu`` demo host also runs the Apache example. This program does not
+leave nginx listening on ``80`` to collide with it: like the apache example's
+restore pass, ``main`` ends with an undo pass in a ``finally``, so even a
+failed or interrupted run hands the machine back. The pass is a plain ``run``
+of the removal directions: ``systemd.service`` down-and-disables ``nginx``
+while the unit still exists, one ``files.file`` deletes the rendered
+``example.com.conf`` vhost the demo added, and ``apt.packages`` with
+``present=False, purge=True`` removes the package -- which takes the
+overwritten ``nginx.conf``, the ``sites-available``/``sites-enabled`` trees and
+the default-vhost state with it, since all of it is package payload on
+Ubuntu. Every request is fact-gated, so a host the demo never touched (any
+non-Ubuntu entry -- the role itself is Ubuntu-only) plans nothing. The
+Apache example keeps its own ``8080`` detour because the two role examples can
+run in either order and on other hosts.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import NginxVars, nginx
@@ -122,11 +139,75 @@ NGINX_OVERRIDES = {
     ),
 }
 
+# The vhost file the demo's ``example.com`` server_name renders to under
+# ``/etc/nginx/sites-enabled`` (the role's ``vhost_filename`` rule: first name
+# + ``.conf``). Named here so the undo pass can delete exactly what the demo
+# added, even after the role variables move on.
+DEMO_VHOST_PATH = "/etc/nginx/sites-enabled/example.com.conf"
+
+# The one family the role serves; the undo pass filters on the same inventory
+# key the role's family guard reads.
+FAMILIES = ("Ubuntu",)
+
+
+def undo_nginx(host: Host) -> Generator[OperationRequest]:
+    """Stop the unit, delete the demo vhost, purge the package.
+
+    Unit first (the ``nginx`` binary must exist to drain cleanly and the unit
+    file to disable), vhost second (it is not package payload under the demo's
+    ``sites-enabled`` layout... but naming it keeps the report honest either
+    way), package last -- the purge returns ``nginx.conf`` and the packaged
+    default site by taking the whole payload. Fact-gated throughout, so a host
+    the demo never landed on sends nothing.
+    """
+    if host.family not in FAMILIES:
+        return
+    yield op(
+        systemd.service,
+        name="Stop and disable nginx",
+        service="nginx",
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name=f"Remove {DEMO_VHOST_PATH}",
+        path=DEMO_VHOST_PATH,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        apt.packages,
+        name="Remove nginx",
+        packages=("nginx",),
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        return
+    await run(entries, undo_nginx)
+    print("\n== Undo pass: nginx stopped, demo vhost removed, package purged ==")
+
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo
+    # finally below: while it is still ``None`` no host was contacted, so there
+    # is nothing to hand back. ``demo_ok`` distinguishes the two ways the
+    # program can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
+        entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(entries)
+        inventory = entries
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
@@ -154,6 +235,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -181,6 +263,19 @@ async def main() -> None:
         # stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass: runs whether the demo converged, raised one of the
+        # errors above or was cut short between waves by Ctrl-C -- an
+        # interrupted pass is exactly when nginx is parked on ``80`` with the
+        # demo vhost live. Same contract as the apache example's restore
+        # finally: broad ``Exception`` catching, ``demo_ok``-gated re-raise.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"\nERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

@@ -77,23 +77,57 @@ the role's family guard is its body's opening ``if``, so such a host returns
 before its first ``yield`` and appears in no wave. On RedHat the stream has one
 request fewer: the apt cache refresh stays Debian-only, exactly as upstream's
 ``when:`` gates it, and the package install goes through ``dnf``.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run tears the demo down too. The pass hands
+back the two things the role put on the host: the ``memcached`` package --
+``apt.packages(present=False, purge=True)`` on Ubuntu, where the purge is also what
+takes the packaged conffile -- and the rendered configuration at the family's
+:data:`~reemote.roles.memcached.CONFIG_FILES` path, which the RedHat half's ``dnf``
+removal would otherwise leave behind at ``/etc/sysconfig/memcached``. Neither name
+needs the read the deploy's plan freezes: the package is the :data:`SERVICE`
+constant and the destination is a per-family table entry, so the pass is one wave
+of two fact-gated requests and an already-clean host plans nothing.
+
+What the pass leaves is what the daemon owns rather than the role: the
+``memcached`` user, ``/var/log/memcached.log`` and the statistics under
+``/var/run``. The unit goes with the package -- dpkg's prerm and the rpm
+scriptlet both stop and disable it -- so the pass issues no ``systemd.service``
+request of its own, the same reading the ``nodejs`` example makes.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import MemcachedVars, memcached
+from reemote.roles.memcached import (
+    CONFIG_FILES,
+    SERVICE,
+    TARGET_FAMILIES,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # ``memory_limit`` makes the rendered config differ from the packaged default,
@@ -106,7 +140,58 @@ MEMCACHED_OVERRIDES = {
 }
 
 
+def undo_memcached(host: Host) -> Generator[OperationRequest]:
+    """Hand the package and its configuration file back.
+
+    Both targets are static per family, so the stream carries no barrier --
+    unlike the deploy, whose only read is the ``checkpoint`` the handler
+    gate waits on.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Remove Memcached.",
+            packages=(SERVICE,),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove Memcached.",
+            packages=(SERVICE,),
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        files.file,
+        name="Remove the Memcached configuration.",
+        path=CONFIG_FILES[host.family],
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_memcached)
+    print("\n== Undo pass: the memcached package and its configuration removed ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -140,6 +225,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -166,6 +252,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded daemon package and config file on an otherwise clean run
+        # must fail the program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

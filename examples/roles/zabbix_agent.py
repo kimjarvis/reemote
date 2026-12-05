@@ -106,24 +106,45 @@ RedHat one stage disappears outright: with
 ``repo: "other"`` the role never reaches its own ``.repo`` writes, so
 ``Do a yum clean`` is not issued at all (D15) and the example's ``dnf.repo`` request
 stands in for that whole wave.
+
+The undo pass
+-------------
+
+Like the apache example's restore finally, ``main`` ends by handing the host
+back -- a plain ``run`` of the removal directions for everything this script
+and the role together placed: ``systemd.service`` down-and-disables
+``zabbix-agent``; a guarded elevated ``semanage permissive -d`` drops the SELinux
+exemption the role re-applies every pass; the three packages come out
+(``purge=True`` on apt); the artifacts go (Ubuntu the ``ZABBIX_APT_FILENAME``
+drop-in line and the global-trust keyring, RedHat the ``[zabbix]`` repo file --
+issue #107's ``zabbix`` residue); and ``files.directory`` clears ``/etc/zabbix``
+of the rendered ``zabbix_agentd.conf`` an RPM would otherwise leave as a
+``.rpmsave``. Fact-gated throughout, so an untouched host plans nothing.
 """
 
 import asyncio
 import io
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
     Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    Shell,
+    gather_action,
     op,
     resolve_vars,
+    run,
     run_waves,
     scoped,
+    systemd,
     validate_inventory,
 )
 from reemote.modules import apt, dnf, files
@@ -191,6 +212,112 @@ def is_redhat(host: Host) -> bool:
     return host.family == "RedHat"
 
 
+#: The unit the role starts and enables, the config tree it renders into, and
+#: the permissive domain the SELinux stage re-adds every pass.
+ZABBIX_SERVICE = "zabbix-agent"
+ZABBIX_CONF_DIR = "/etc/zabbix"
+ZABBIX_PERMISSIVE_DOMAIN = "zabbix_agent_t"
+
+#: The SELinux exemption lives outside every operation's reach -- the role
+#: runs ``semanage permissive -a`` as its own act -- so the undo rides one
+#: guarded elevated action: remove the domain only where it is actually
+#: listed, exit 0 on a host the example never served.
+ZABBIX_PERMISSIVE_UNDO_COMMAND = (
+    "sh -c 'if semanage permissive -l 2>/dev/null | grep -qx "
+    f"{ZABBIX_PERMISSIVE_DOMAIN}; "
+    f"then semanage permissive -d {ZABBIX_PERMISSIVE_DOMAIN}; fi'"
+)
+
+
+def undo_zabbix_agent(host: Host) -> Generator[OperationRequest]:
+    """Stop the agent, drop the vendor artifacts, remove packages and config.
+
+    Service first while the unit file exists, then the family's repository
+    and key artifacts, then the package trio, then the rendered config tree.
+    Branches read only ``host.family`` -- static inventory data -- and every
+    request is fact-gated: a host the demo never touched sends nothing.
+    """
+    if host.family not in ("Ubuntu", "RedHat"):
+        return
+    yield op(
+        systemd.service,
+        name="Stop and disable zabbix-agent",
+        service=ZABBIX_SERVICE,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    if host.family == "Ubuntu":
+        yield op(
+            apt.repo,
+            name="Remove the Zabbix Ubuntu repository",
+            src=ZABBIX_APT_LINE,
+            filename=ZABBIX_APT_FILENAME,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            files.file,
+            name=f"Remove {ZABBIX_KEYRING}",
+            path=ZABBIX_KEYRING,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            apt.packages,
+            name="Remove the Zabbix packages",
+            packages=ZABBIX_PACKAGES,
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.repo,
+            name="Remove the Zabbix RHEL repository",
+            src=ZABBIX_REPO_ID,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.packages,
+            name="Remove the Zabbix packages",
+            packages=ZABBIX_PACKAGES,
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        files.directory,
+        name=f"Remove {ZABBIX_CONF_DIR}",
+        path=ZABBIX_CONF_DIR,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy (plus the RedHat semanage action) over both families."""
+    entries = [entry for entry in inventory if entry.get("family") in ("Ubuntu", "RedHat")]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_zabbix_agent)
+    redhat = [Host.from_inventory(entry) for entry in inventory if entry.get("family") == "RedHat"]
+    if redhat:
+        try:
+            results = await gather_action(
+                redhat, Shell, command=ZABBIX_PERMISSIVE_UNDO_COMMAND, sudo=True
+            )
+        finally:
+            await asyncio.gather(*(host.aclose() for host in redhat))
+        for name, result in results.items():
+            if result["exit_status"] != 0:
+                raise CommandError(
+                    name, ZABBIX_PERMISSIVE_UNDO_COMMAND, result["exit_status"], result["stderr"]
+                )
+    print("\n== Undo pass: zabbix-agent removed, repo/key/config handed back ==")
+
+
 def _key_stream(key_text: str) -> io.BytesIO:
     """The fetched armored key as the stream ``apt.key`` reads.
 
@@ -202,9 +329,14 @@ def _key_stream(key_text: str) -> io.BytesIO:
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo
+    # finally below; ``demo_ok`` makes a failed teardown honest -- apache.py.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
+        entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(entries)
+        inventory = entries
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
@@ -274,6 +406,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
@@ -291,6 +424,16 @@ async def main() -> None:
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass: runs whether the demo converged, raised or was cut
+        # short. Same contract as the apache example's restore finally.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"\nERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

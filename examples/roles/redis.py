@@ -81,23 +81,58 @@ reports no change. The elevated rerun, on both families, is pinned offline by
 Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
 the role's family guard is its body's opening ``if``, so such a host returns
 before its first ``yield`` and appears in no wave.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run tears the demo down too. The pass gives
+back the package the role installed under the family's
+:data:`~reemote.roles.redis.PACKAGE_DEFAULTS` name (``redis-server`` on Ubuntu,
+``redis`` on RedHat) and then the configuration the role rendered over the packaged
+one, :data:`~reemote.roles.redis.CONF_PATH`. On Ubuntu the purge would take
+``/etc/redis/redis.conf`` on its own; the explicit removal is there for the RedHat
+half, where ``dnf`` leaves a ``%config`` file behind. Both names come from frozen
+family tables, so -- as with ``memcached`` -- the pass needs no
+``LinuxDistribution`` read and runs as one wave of fact-gated requests.
+
+Three things are deliberately kept. ``/etc/redis`` and the ``redis`` user and group
+are the packaging's own, which the role only re-modes; the RDB dump and
+``/var/log/redis`` are data the daemon wrote, not the role; and the ``enablerepo``
+of a RedHat host scopes that one transaction and persists nothing -- the repository
+itself belongs to ``repo_epel``/``repo_remi``. The unit is stopped and disabled by
+the package removal, so no ``systemd.service`` request is issued here.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import RedisVars, redis
+from reemote.roles.redis import (
+    CONF_PATH,
+    PACKAGE_DEFAULTS,
+    TARGET_FAMILIES,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # ``port`` and the empty ``save`` make the rendered config differ from the
@@ -111,7 +146,58 @@ REDIS_OVERRIDES = {
 }
 
 
+def undo_redis(host: Host) -> Generator[OperationRequest]:
+    """Hand the package and the rendered config back.
+
+    The family table entry is the whole answer for the package name, so the
+    stream carries no barrier and the pass is one wave.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    package = PACKAGE_DEFAULTS[host.family]
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Remove Redis.",
+            packages=(package,),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove Redis.",
+            packages=(package,),
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        files.file,
+        name="Remove the Redis configuration.",
+        path=CONF_PATH,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_redis)
+    print("\n== Undo pass: the redis package and its configuration removed ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -143,6 +229,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -169,6 +256,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded daemon package and config file on an otherwise clean run
+        # must fail the program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

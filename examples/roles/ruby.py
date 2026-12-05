@@ -86,23 +86,57 @@ two ``dnf.packages`` requests plus the ``dnf.group`` install of
 ``Development Tools`` -- the ``'@development tools'`` entry of upstream's
 ``vars/RedHat.yml``, which a package list cannot carry -- on RedHat. Everything
 after the barrier, and the profile script before it, is shared.
+
+Undoing the demo
+----------------
+
+Nothing is left behind: like the apache example's restore pass, ``main`` ends with
+an undo pass in a ``finally``, so a failed or interrupted run tears the demo
+down too. The pass runs over the two families the role served and inverts its
+stream item by item -- the ``/etc/profile.d`` script, Bundler and each
+``install_gems`` entry by bare name (``<pkg>=<version>`` is the install-direction
+spelling), the ``Development Tools`` group on the dnf half, then the dispatched
+package list and its rubygems provider with ``purge=True`` on apt. The profile
+removal leads the
+stream because the gem removals cannot: each ``gem.packages`` request reads the
+``GemPackages`` fact while it is planned, so -- exactly as in the role itself --
+the loop sits behind a ``fact(FileExists, GEM_BIN)`` barrier, and the undo needs
+the same one to avoid probing for ``gem`` on a host that never had it. The
+barrier's answer only steers which requests follow, and every one of them is
+fact-gated, so an already-clean host plans nothing.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    StageItem,
+    apt,
+    dnf,
+    fact,
+    files,
+    gem,
+    op,
     resolve_vars,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import RubyVars, ruby
+from reemote.roles.ruby import (
+    FAMILIES,
+    GEM_BIN,
+    RUBYGEMS_PROFILE_PATH,
+    development_group_for,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # ``install_gems`` turns on the gem loop so the demonstration covers the full
@@ -118,8 +152,109 @@ RUBY_OVERRIDES = {
     ],
 }
 
+# The variables the undo runs on: the model with this demo's call-site overrides
+# folded in, so it removes exactly what the role was handed. ``packages``,
+# ``rubygems_package`` and ``development_group`` stay ``None``, which is how the
+# deploy resolves them too -- both passes read the same :data:`FAMILIES` answer.
+_UNDO_VARS = RubyVars(**RUBY_OVERRIDES)
+
+
+def undo_ruby(host: Host) -> Generator[StageItem, Any]:
+    """Hand everything the role installed back: profile, gems, group, packages.
+
+    The guard and the barrier are the role's own -- an off-target family emits
+    nothing, and the gem removals are planned only once ``gem`` provably exists,
+    because each one reads the ``GemPackages`` fact while being planned. When the
+    answer is no the packages are still handed back: the demo may have stopped
+    after wave 0, and a removal of something absent is fact-gated to no line.
+    """
+    if host.family not in FAMILIES:
+        return
+    profile = FAMILIES[host.family]
+    yield op(
+        files.file,
+        name="Remove the RubyGems PATH profile",
+        path=RUBYGEMS_PROFILE_PATH,
+        present=False,
+        sudo=True,
+    )
+    gem_bin = yield fact(files.FileExists, GEM_BIN)
+    if gem_bin:
+        if _UNDO_VARS.install_bundler:
+            yield op(
+                gem.packages,
+                name="Remove Bundler.",
+                packages=("bundler",),
+                user_install=False,
+                present=False,
+                sudo=True,
+            )
+        for item in _UNDO_VARS.install_gems:
+            yield op(
+                gem.packages,
+                name=f"Remove gem {item.name}.",
+                packages=(item.name,),
+                user_install=item.user_install,
+                present=False,
+                sudo=not item.user_install,
+            )
+    group = development_group_for(_UNDO_VARS, profile)
+    if group:
+        yield op(
+            dnf.group,
+            name=f"Remove the {group} package group.",
+            group=group,
+            present=False,
+            sudo=True,
+        )
+    packages = (
+        _UNDO_VARS.packages if _UNDO_VARS.packages is not None else profile.packages
+    )
+    rubygems_package = (
+        _UNDO_VARS.rubygems_package
+        if _UNDO_VARS.rubygems_package is not None
+        else profile.rubygems_package
+    )
+    removal = (*packages, rubygems_package)
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Remove ruby, rubygems and the build dependencies.",
+            packages=removal,
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove ruby, rubygems and the build dependencies.",
+            packages=removal,
+            present=False,
+            sudo=True,
+        )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run_waves(entries, undo_ruby)
+    print(
+        "\n== Undo pass: profile script, gems, group and the ruby packages "
+        "removed =="
+    )
+
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -153,6 +288,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -179,6 +315,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between two
+        # waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded ruby install on an otherwise clean run must fail the program,
+        # a teardown hiccup on a failed run must not mask it.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

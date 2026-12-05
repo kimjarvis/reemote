@@ -81,23 +81,53 @@ compiled ``/usr/sbin/daemonize`` (plus the source tree under ``/root``) on the
 host, which no other role reads. To undo a real run::
 
     ssh <user>@<ubuntu-host> 'sudo rm -f /usr/sbin/daemonize && sudo rm -rf /root/daemonize-release-*'
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the utility back too. Two
+requests, both read out of the role's own plan: the installed binary under
+``<install_path>/sbin`` -- where ``make install`` puts it for the prefix the
+build was given -- and the source tree the ``files.unarchive`` request unpacked
+into the workspace, objects and all. The tarball needs no removal:
+``files.unarchive`` spools it and cleans the spool up behind itself.
+
+``build-essential`` is deliberately left installed. The role asks for it as a
+declarative prerequisite rather than as the demo's payload, and the same sweep
+that runs this example runs ``passenger``, ``php_xdebug`` and ``ruby``, each of
+which builds something. Purging a compiler collection here would have a
+teardown uninstall software it only ever asserted was present, and would make
+every later build in the directory start from an empty ``/usr/include``.
+
+Nothing else survives: the build wrote no configuration, created no user and no
+unit, and the source tree is the only thing under the workspace this role
+touched.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import DaemonizeVars, daemonize
+from reemote.roles.daemonize import resolve_daemonize
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # They use the model's bare field names (``version``) -- the same names the
@@ -107,7 +137,56 @@ from reemote.roles import DaemonizeVars, daemonize
 DAEMONIZE_OVERRIDES: dict[str, str] = {}
 
 
+# The plan the undo reads its two paths from -- the same
+# :func:`resolve_daemonize` the deploy calls, so a moved
+# ``daemonize_workspace`` or ``daemonize_install_path`` moves this pass with
+# it. Static input only, so no barrier is needed to answer it.
+_UNDO_PLAN = resolve_daemonize(DaemonizeVars(**DAEMONIZE_OVERRIDES))
+
+
+def undo_daemonize(host: Host) -> Generator[OperationRequest]:
+    """Remove the binary, then the tree that built it.
+
+    Both paths are plan fields, so the pass is one wave and never reads the
+    host -- unlike the deploy, whose ``server.Which`` probe decides whether
+    the build runs at all.
+    """
+    if host.family != "Ubuntu":
+        return
+    yield op(
+        files.file,
+        name="Remove the installed daemonize binary.",
+        path=f"{_UNDO_PLAN.install_path}/sbin/daemonize",
+        present=False,
+        force=True,
+        sudo=True,
+    )
+    yield op(
+        files.directory,
+        name="Remove the daemonize build tree.",
+        path=_UNDO_PLAN.src_dir,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the Ubuntu hosts the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        return
+    await run(entries, undo_daemonize)
+    print("\n== Undo pass: the daemonize binary and its build tree removed ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -138,6 +217,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -164,6 +244,19 @@ async def main() -> None:
         # no traceback -- and exit non-zero so the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded build tree on an otherwise clean run must fail the program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

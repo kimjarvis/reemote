@@ -81,23 +81,63 @@ and the install converges on the rpm database through the
 Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
 the role's family guard is its body's opening ``if``, so such a host returns
 before its first ``yield`` and appears in no wave.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run tears the demo down too. The pass walks
+the role's writes back in the reverse of the order it made them: the Erlang version
+pin under ``/etc/apt/preferences.d``, then -- behind the same
+``LinuxDistribution`` read the role opens with, through the role's own
+:func:`~reemote.roles.rabbitmq.rabbitmq_plan` -- the two packages, the two deb822
+repositories, and on RedHat the staged release RPM and the imported GPG key. The
+repository removals pass the plan's own URL ``signed_by`` values, which is what
+takes ``/etc/apt/keyrings/erlang.asc`` and ``rabbitmq.asc`` with the ``.sources``
+files they were written for.
+
+The pin file leads the stream because it is the one artifact nameable without any
+read: the drain sees a request before the barrier, and a RedHat host never had the
+file, so ``files.file`` is a no-op there.
+
+Two halves of the demo are deliberately left alone. ``/usr/share/man/man1`` is the
+packaging's own directory, which the Debian arm only re-creates when a chroot-like
+host has lost it -- removing it would take other packages' man pages with it. And
+the service needs no request of its own: ``rabbitmq-server``'s postrm stops and
+disables it, exactly as the ``nodejs`` example reasons.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    StageItem,
+    apt,
+    dnf,
+    fact,
+    files,
+    op,
     resolve_vars,
     run_waves,
+    server,
     validate_inventory,
 )
 from reemote.roles import RabbitmqVars, rabbitmq
+from reemote.roles.rabbitmq import (
+    PIN_PATH,
+    RABBITMQ_KEY_ID,
+    TARGET_FAMILIES,
+    rabbitmq_plan,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # The version pins the modern-Erlang branch of the upstream template, so the
@@ -109,8 +149,102 @@ RABBITMQ_OVERRIDES = {
     "version": "3.13.7",
 }
 
+# What the role installs, by bare name: its apt task spells the
+# RabbitMQ package as ``plan.apt_spec`` (``rabbitmq-server=<v>-1``), but a
+# removal wants the name -- the version pin is not needed to take it out.
+ERLANG_PACKAGE = "erlang"
+RABBITMQ_PACKAGE = "rabbitmq-server"
+
+# The variables the undo runs on: this demo's version pin, so the plan it
+# resolves names the same staged RPM the deploy downloaded.
+_UNDO_VARS = RabbitmqVars(**RABBITMQ_OVERRIDES)
+
+
+def undo_rabbitmq(host: Host) -> Generator[StageItem, Any]:
+    """Take the pin, the packages, the repos, the RPM and the key back.
+
+    The static pin removal leads, then the distribution barrier feeds
+    ``rabbitmq_plan`` -- the same call the body makes, so the undo names the
+    artifacts the deploy actually wrote rather than guessing them here.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    yield op(
+        files.file,
+        name="Remove the Erlang version pin.",
+        path=PIN_PATH,
+        present=False,
+        sudo=True,
+    )
+    plan = rabbitmq_plan(
+        _UNDO_VARS, (yield fact(server.LinuxDistribution)), host.family
+    )
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Remove RabbitMQ and Erlang.",
+            packages=(RABBITMQ_PACKAGE, ERLANG_PACKAGE),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+        yield op(
+            apt.sources_file,
+            name="Remove the RabbitMQ repository.",
+            filename="rabbitmq",
+            signed_by=plan.rabbitmq_keyring_url,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            apt.sources_file,
+            name="Remove the Erlang repository.",
+            filename="erlang",
+            signed_by=plan.erlang_keyring_url,
+            present=False,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove RabbitMQ and Erlang.",
+            packages=(plan.rpm_package, ERLANG_PACKAGE),
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            files.file,
+            name="Remove the staged RabbitMQ RPM.",
+            path=plan.rpm_path,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.key,
+            name="Remove the RabbitMQ signing key.",
+            keyid=RABBITMQ_KEY_ID,
+            present=False,
+            sudo=True,
+        )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run_waves(entries, undo_rabbitmq)
+    print("\n== Undo pass: packages, repos, keyring, pin and RPM removed ==")
+
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -145,6 +279,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -174,6 +309,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded vendor repository or broker package on an otherwise clean
+        # run must fail the program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

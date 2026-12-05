@@ -58,26 +58,102 @@ in the rpm keyring, the ``[epel]`` enabled line matches and the mode matches.
 Hosts outside the ``"RedHat"`` family emit nothing at all -- the role's family
 guard is its body's opening ``if``, so such a host returns before its first
 ``yield`` and appears in no wave.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run tears the demo down too. The pass is
+two kinds of request and no barrier: the release package the staged RPM laid --
+``dnf.packages(present=False)``, which takes ``/etc/yum.repos.d``'s repository
+files with it, because the RPM owns them -- and the GPG key the role imported.
+The role removes its own ``/tmp`` spool as its last task, so nothing staged has
+to be cleaned here, and the ``enabled`` flag the configure stage tunes is a line
+inside a file that is about to disappear.
+
+The key removals sweep :data:`~reemote.roles.repo_epel.EPEL_KEY_IDS` rather than re-deriving
+the host's major version: every ``dnf.key(present=False)`` reads the rpm keyring
+first, so the ids this host never imported plan nothing and the pass needs no
+``LinuxDistribution`` barrier of its own.
+
+What is deliberately left installed is anything the operator installed *from* the
+repository. The demo's own transaction was the release package; chasing reverse
+dependencies would have the teardown uninstall software it never put there.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    dnf,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import EpelVars, repo_epel
+from reemote.roles.repo_epel import EPEL_KEY_IDS
+
+# The package the staged release RPM lays. Removing it is what takes the
+# repository files back -- ``dnf.rpm`` installed it as a package, so it is
+# owned by the rpm database and disappears with it.
+RELEASE_PACKAGE = "epel-release"
+
+
+def undo_repo_epel(host: Host) -> Generator[OperationRequest]:
+    """Uninstall the release package, forget the keys it imported.
+
+    Five static requests: one package, one per pinned key id. No fact, no
+    checkpoint, one wave -- and every one of them is fact-gated, so a host
+    that never ran the demo plans nothing.
+    """
+    if host.family != "RedHat":
+        return
+    yield op(
+        dnf.packages,
+        name="Remove the EPEL release package.",
+        packages=(RELEASE_PACKAGE,),
+        present=False,
+        sudo=True,
+    )
+    for key_id in EPEL_KEY_IDS.values():
+        yield op(
+            dnf.key,
+            name=f"Remove the EPEL GPG key ({key_id}).",
+            keyid=key_id,
+            present=False,
+            sudo=True,
+        )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the RedHat hosts the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") == "RedHat"]
+    if not entries:
+        print("\n== Undo pass: no RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_repo_epel)
+    print("\n== Undo pass: epel-release and its GPG keys removed ==")
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -105,6 +181,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -133,6 +210,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded third-party repository on an otherwise clean run must fail
+        # the program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

@@ -92,23 +92,64 @@ change.
 Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
 the role's family guard is its body's opening ``if``, so such a host returns
 before its first ``yield`` and appears in no wave.
+
+Undoing the demo
+----------------
+
+The program does not leave containerd on the hosts: like the apache example's
+restore pass, ``main`` ends with an undo pass in a ``finally``, so a failed or
+interrupted run tears the demo down too. The pass is a plain ``run`` over the
+same inventory, not the role -- the role converges toward the present
+direction, so handing the machine back needs the removal direction of the very
+operations it used: ``systemd.service`` down-and-disables ``containerd``; the
+Docker CE repository goes back (Ubuntu one ``apt.sources_file`` with
+``present=False``, which takes the ``docker.sources`` file *and* the
+``docker.asc`` keyring its URL ``signed_by`` installed, RedHat the
+``files.install``-laid ``docker-ce.repo`` as a plain file plus
+``dnf.key(keyid=DOCKER_KEY_ID)`` -- the role writes that repo as a file, not a
+``dnf.repo`` section); the ``containerd.io`` package is removed with the
+family's own manager (``purge=True`` on apt); and one ``files.directory``
+names ``/etc/containerd``, whose ``config.toml`` the role wrote. The stock
+dependency pair (``python3-debian``, and the RedHat ``container-selinux``)
+stays: distro-owned tools the host may well have had before, like the fluentd
+example's undo leaves its dependency pair. Every request is fact-gated, so an
+unsupported family, an already-clean host or a re-run plans nothing.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import ContainerdVars, containerd
+from reemote.roles.containerd import (
+    APT_FILENAME,
+    CONFIG_DIR,
+    DEFAULT_PACKAGE,
+    DOCKER_KEY_ID,
+    REPO_BASE,
+    SERVICE,
+    YUM_REPOFILE,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # Opening the cgroup gate turns on the control-side edit of the probe output and
@@ -120,11 +161,111 @@ CONTAINERD_OVERRIDES = {
     "config_cgroup_driver_systemd": True,
 }
 
+# The two families the role acts on; the undo pass filters on the same
+# inventory key the role's own family guard reads.
+FAMILIES = ("Ubuntu", "RedHat")
+
+# The signing URL is the role's own Ubuntu derivation with the canonical
+# ``ubuntu`` segment: the removal path never fetches it, only its URL form
+# matters, because that is what makes the repo-named keyring managed too.
+DOCKER_SIGNED_BY = f"{REPO_BASE}/ubuntu/gpg"
+
+
+def undo_containerd(host: Host) -> Generator[OperationRequest]:
+    """Hand everything the role installed back, in removal order.
+
+    Unit down before the package goes (the unit file must exist for
+    ``systemctl disable --now``), the repository next so no later
+    transaction re-reads a dead channel, then the package and the config
+    directory. The branches read only ``host.family`` -- static inventory
+    data -- so the deploy is as deterministic as the role's own body, and
+    every request is fact-gated: a host the demo never touched plans
+    nothing.
+    """
+    if host.family not in FAMILIES:
+        return
+    yield op(
+        systemd.service,
+        name="Stop and disable containerd",
+        service=SERVICE,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    if host.family == "Ubuntu":
+        # present=False on a URL-signed sources_file removes the .sources
+        # file and the keyring the URL installed beside it.
+        yield op(
+            apt.sources_file,
+            name="Remove the Docker CE repository",
+            filename=APT_FILENAME,
+            signed_by=DOCKER_SIGNED_BY,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            apt.packages,
+            name="Remove containerd.io",
+            packages=(DEFAULT_PACKAGE,),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        # The role lays the RedHat repo down with files.install of the
+        # fetched text, not a dnf.repo section: the undo is the file, plus
+        # the key its dnf.key request imported.
+        yield op(
+            files.file,
+            name=f"Remove {YUM_REPOFILE}",
+            path=YUM_REPOFILE,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.key,
+            name="Remove the Docker GPG key",
+            keyid=DOCKER_KEY_ID,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.packages,
+            name="Remove containerd.io",
+            packages=(DEFAULT_PACKAGE,),
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        files.directory,
+        name=f"Remove {CONFIG_DIR}",
+        path=CONFIG_DIR,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_containerd)
+    print("\n== Undo pass: containerd, repository, key and config removed ==")
+
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo
+    # finally below: while it is still ``None`` no host was contacted, so there
+    # is nothing to hand back. ``demo_ok`` distinguishes the two ways the
+    # program can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
+        entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(entries)
+        inventory = entries
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
@@ -155,6 +296,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -185,6 +327,22 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C -- and an interrupted pass is exactly when the
+        # host is parked mid-install with a dead download.docker.com channel
+        # that poisons every later apt transaction. Broad ``Exception`` catching,
+        # ``demo_ok``-gated re-raise: same contract as the apache example's
+        # restore finally -- a stranded install on an otherwise clean run must
+        # fail the program, a teardown hiccup on a failed run must not mask it.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"\nERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

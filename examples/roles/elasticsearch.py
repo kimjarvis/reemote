@@ -94,23 +94,58 @@ Hosts whose family is neither ``"Ubuntu"`` nor ``"RedHat"`` emit nothing at all
 -- the role's family guard is its body's opening ``if``, so such a host returns
 before its first ``yield`` and appears in no wave; with this repo's own
 ``inventory.json``, the ``alpine`` entry is the one skipped host.
+
+The undo pass
+-------------
+
+Like the apache example's restore finally, ``main`` ends by handing the node
+back: a plain ``run`` (not the role -- the role only converges toward
+``package_state="present"``) of the removal directions, in order --
+``systemd.service`` down-and-disables ``elasticsearch``, the family's key and
+repository artifacts go (Ubuntu the ``/etc/apt/trusted.gpg.d/elasticsearch.asc``
+download and the exact ``deb`` line out of ``sources.list``, RedHat
+``dnf.key(keyid=ELASTIC_KEY_ID)`` and the ``elasticsearch-7.x`` repo file --
+issue #107's ``elasticsearch-7.x`` residue is that file), the package comes out
+(``purge=True`` on apt), and one ``files.directory`` clears ``/etc/elasticsearch``
+because an RPM leaves modified configs behind as ``.rpmsave`` siblings. Every
+request is fact-gated, so a host the demo never touched -- or a re-run after
+teardown -- plans nothing. The pass runs from a ``finally``, so a failed or
+interrupted apply still tears the demo down; the version strings assume the
+role's default ``7.x`` channel, exactly what ``ELASTICSEARCH_OVERRIDES``
+does not move.
 """
 
 import asyncio
 import json
 import sys
-from pathlib import Path
+from collections.abc import Generator
+from pathlib import Path, PurePosixPath
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import ElasticsearchVars, elasticsearch
+from reemote.roles.elasticsearch import (
+    ELASTIC_KEY_ID,
+    KEY_PATH,
+    REPO_URL_BASE,
+    SERVICE,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # Binding to the loopback instead of ``localhost`` keeps the demonstration's
@@ -125,11 +160,107 @@ ELASTICSEARCH_OVERRIDES = {
     "heap_size_min": "2g",
 }
 
+# The role's default channel and package -- what the demo installs against.
+# The overrides above move neither, so the undo names them directly; an
+# inventory that did move ``version`` simply meets fact-gated no-ops here.
+VERSION = "7.x"
+PACKAGE = "elasticsearch"
+CONF_DIRECTORY = str(PurePosixPath("/etc/elasticsearch/elasticsearch.yml").parent)
+FAMILIES = ("Ubuntu", "RedHat")
+
+
+def undo_elasticsearch(host: Host) -> Generator[OperationRequest]:
+    """Stop the node, drop key/repository, remove the package and its config.
+
+    Same shape as the fluentd example's undo: service first, family artifacts,
+    package, config tree. The branches read only ``host.family`` -- static
+    inventory data -- and every request is fact-gated.
+    """
+    if host.family not in FAMILIES:
+        return
+    yield op(
+        systemd.service,
+        name="Stop and disable elasticsearch",
+        service=SERVICE,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    if host.family == "Ubuntu":
+        yield op(
+            files.file,
+            name=f"Remove {KEY_PATH}",
+            path=KEY_PATH,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            apt.repo,
+            name="Remove the Elasticsearch repository",
+            src=f"deb {REPO_URL_BASE}/{VERSION}/apt stable main",
+            present=False,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.repo,
+            name="Remove the Elasticsearch repository",
+            src=f"elasticsearch-{VERSION}",
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.key,
+            name="Remove the Elasticsearch GPG key",
+            keyid=ELASTIC_KEY_ID,
+            present=False,
+            sudo=True,
+        )
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Remove elasticsearch",
+            packages=(PACKAGE,),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove elasticsearch",
+            packages=(PACKAGE,),
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        files.directory,
+        name=f"Remove {CONF_DIRECTORY}",
+        path=CONF_DIRECTORY,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_elasticsearch)
+    print("\n== Undo pass: elasticsearch removed, repo/key/config handed back ==")
+
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo
+    # finally below; ``demo_ok`` makes a failed teardown honest -- apache.py.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
+        entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(entries)
+        inventory = entries
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
@@ -162,6 +293,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -188,6 +320,18 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass: runs whether the demo converged, raised or was cut
+        # short -- an interrupted install is exactly when the elastic repo
+        # file is live and poisoning later dnf transactions. Same contract as
+        # the apache example's restore finally.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"\nERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

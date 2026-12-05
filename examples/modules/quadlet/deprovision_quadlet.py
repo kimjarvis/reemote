@@ -1,0 +1,141 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Deprovision the rootless Quadlet user after the quadlet examples.
+
+This is a *usage* example, not part of the library. It is the teardown twin of
+``provision_quadlet.py``, reversing its two actions on every host::
+
+    sudo loginctl disable-linger admin   # the linger enable
+    sudo userdel -r admin                # the account and its /home/admin
+
+``provision_quadlet`` creates the ``admin`` principal with ``server.user``
+(``create_home=True``, so ``/home/admin`` came with it) and turns lingering on
+with one elevated ``loginctl`` action; nothing else -- no package, no unit
+file, no repository. The teardown is the same pair flipped: the linger flag
+first (``loginctl disable-linger`` is idempotent on an already-lingering-less
+user, and it must run while the account still exists for systemd to find its
+row), then one ``server.user`` request with ``present=False`` and
+``remove_home=True``, which is fact-gated on the same ``Users`` fact the
+creator read -- a host without the account sends nothing. Removing the user
+also retires its ``systemd --user`` manager's runtime tree (``/run/user/<uid>``
+dies with the last session) and, with it, anything the rootless examples left
+under ``~/.config/containers/systemd``: the home flag takes the whole
+``/home/admin`` directory, Quadlet units included.
+
+Unlike the sibling helpers there is no family table to key: provisioning ran
+over the whole inventory because every family ships ``useradd``/``loginctl``,
+and the teardown does the same.
+
+The module is runnable on its own::
+
+    uv run python examples/modules/quadlet/deprovision_quadlet.py
+"""
+
+import asyncio
+import json
+import sys
+from collections.abc import Generator
+from pathlib import Path
+from typing import Any
+
+from reemote import (
+    CommandError,
+    Host,
+    HostConnectionError,
+    InventoryError,
+    OperationRequest,
+    PrivilegeError,
+    Shell,
+    gather_action,
+    op,
+    run,
+    server,
+    validate_inventory,
+)
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_quadlet import QUADLET_USER
+
+# The mirror of the provisioner's LINGER_COMMAND with loginctl's verb flipped,
+# wrapped in an ``id`` guard so a host where the account was never created (or
+# is already gone) answers exit 0 having changed nothing -- loginctl on a
+# unknown user would raise. Disabling a lingering-less user is a no-op.
+LINGER_DISABLE_COMMAND = (
+    f"sh -c 'if id {QUADLET_USER} >/dev/null 2>&1; then "
+    f"loginctl disable-linger {QUADLET_USER}; fi'"
+)
+
+
+def remove_admin_user(host: Host) -> Generator[OperationRequest]:
+    """Delete the ``admin`` account with its home (fact-gated on ``Users``)."""
+    yield op(
+        server.user,
+        name="Remove the quadlet admin user",
+        user=QUADLET_USER,
+        present=False,
+        remove_home=True,
+        sudo=True,
+    )
+
+
+async def deprovision_quadlet(inventory: list[dict[str, Any]]) -> None:
+    """Disable the admin linger, then remove the account and home.
+
+    The mirror of ``provision_quadlet`` in reverse order: the action that
+    names the user runs while the user still exists. Same error contract:
+    ``HostConnectionError`` / ``PrivilegeError`` for transport and escalation
+    failures, ``CommandError`` naming the host for a failing loginctl or
+    userdel.
+    """
+    if not inventory:
+        return
+
+    hosts = [Host.from_inventory(entry) for entry in inventory]
+    try:
+        results = await gather_action(
+            hosts, Shell, command=LINGER_DISABLE_COMMAND, sudo=True
+        )
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    for name, result in results.items():
+        if result["exit_status"] != 0:
+            raise CommandError(
+                name, f"sudo {LINGER_DISABLE_COMMAND}", result["exit_status"], result["stderr"]
+            )
+
+    await run(inventory, remove_admin_user)
+
+
+async def main() -> None:
+    try:
+        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except InventoryError as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+
+    print("== Inventory loaded from inventory.json ==")
+    print(", ".join(entry["host"] for entry in inventory))
+
+    if not inventory:
+        print("\n== No host in the inventory; nothing to deprovision ==")
+        return
+
+    print(f"== Deprovisioning the '{QUADLET_USER}' quadlet user (deprovision_quadlet.py) ==")
+    try:
+        await deprovision_quadlet(inventory)
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+
+    print(f"== '{QUADLET_USER}' removed (host back to its pre-provision state) ==")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

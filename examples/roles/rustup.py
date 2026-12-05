@@ -75,26 +75,130 @@ appears in no wave. Both families run the same requests through ``dnf`` or
 the AppStream compiler set because no EL repository ships a ``rustup`` RPM, and
 it therefore emits no toolchain request -- its ``default_version`` is not
 consulted, and a RedHat host pins its compiler through ``packages`` instead.
+
+Undoing the demo
+----------------
+
+The program does not leave a Rust toolchain on the hosts: like the apache
+example's restore pass, ``main`` ends with an undo pass in a ``finally``, so a
+failed or interrupted run tears the demo down too. The pass is a plain ``run``
+over the same inventory that inverts the role's four requests in the reverse
+order, and the two removals that need a tool still on the box go first: the
+crates leave through ``cargo.packages(present=False)`` and the default toolchain
+through ``rustup.toolchains(present=False)`` -- the same operations the role
+used, now reading the other direction -- before the ``rustup``/compiler packages
+are handed back with the family's own manager (``purge=True`` on apt). The build
+requirements (``curl``, ``gcc``, ``make``, and ``acl`` on Ubuntu) stay: they are
+stock distro tools, the containerd example's dependency precedent. Nothing needs
+removing under ``~/.rustup`` or ``~/.cargo`` -- the role never elevates those
+requests, and the crate/toolchain removals above are what clean them out.
+Every request is fact-gated, so an already-clean host or a re-run plans nothing,
+and unsupported families receive nothing at all.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    cargo,
+    dnf,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
+
+# The role module is aliased because ``rustup`` already names the role below --
+# the same collision the role's own source resolves with ``rustup_mod``.
+from reemote import rustup as rustup_ops
 from reemote.roles import RustupVars, rustup
+from reemote.roles.rustup import TARGET_FAMILIES
+
+# The variables the undo runs on: the model defaults, which is what this demo
+# hands the role -- it passes no call-site overrides, so the crates, the
+# toolchain alias and both package tables are the shipped ones.
+_UNDO_VARS = RustupVars()
+
+
+def undo_rustup(host: Host) -> Generator[OperationRequest]:
+    """Hand everything the role installed back, in removal order.
+
+    The crates and the toolchain go while ``cargo``/``rustup`` are still
+    installed -- they are the removals those binaries perform -- then the
+    packages themselves. The branches read only ``host.family`` -- static
+    inventory data -- and every request is fact-gated: a host the demo never
+    touched plans nothing.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    if _UNDO_VARS.cargo_crates:
+        yield op(
+            cargo.packages,
+            name="Remove the demo's cargo crates",
+            packages=_UNDO_VARS.cargo_crates,
+            present=False,
+        )
+    # D7 again: only Ubuntu selects a toolchain alias, so only Ubuntu has one
+    # to hand back.
+    if host.family == "Ubuntu":
+        yield op(
+            rustup_ops.toolchains,
+            name=f"Remove the {_UNDO_VARS.default_version} toolchain",
+            toolchains=(_UNDO_VARS.default_version,),
+            present=False,
+        )
+    packages = _UNDO_VARS.packages_for(host.family)
+    if packages:
+        # The same family dispatch the role writes, with the apt half carrying
+        # ``purge`` -- the removal direction dnf has no equivalent of.
+        if host.family == "RedHat":
+            yield op(
+                dnf.packages,
+                name="Remove the Rust packages",
+                packages=packages,
+                present=False,
+                sudo=True,
+            )
+        else:
+            yield op(
+                apt.packages,
+                name="Remove the Rust packages",
+                packages=packages,
+                present=False,
+                purge=True,
+                sudo=True,
+            )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_rustup)
+    print("\n== Undo pass: crates, toolchain and Rust packages removed ==")
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -125,6 +229,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -152,6 +257,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded toolchain on an otherwise clean run must fail the program, a
+        # teardown hiccup on a failed run must not mask it.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

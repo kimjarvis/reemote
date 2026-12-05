@@ -101,27 +101,75 @@ families there is nothing to dispatch: upstream's ``vars/Debian.yml`` and
 ``vars/RedHat.yml`` are byte-identical and every task is family-neutral, so an
 Ubuntu and a RedHat host in the same inventory emit the same requests in the
 same order and converge on the same second pass.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the host back too. The role
+ships no uninstall switch -- upstream's task list only ever converges toward
+running -- so the pass is explicit, and its order is the one that keeps every
+step legal: the service down, its unit gone, the manager reloaded, the
+distribution out of site-packages, then the files.
+
+``/etc/systemd/system/supervisord.service`` is the reason a service request is
+load-bearing here. Supervisor came from pip, so no package removal will stop or
+un-register it, and the unit the role rendered is not dpkg or rpm payload: it has
+to be deleted, followed by ``systemd.daemon_reload``, or PID 1 keeps a live unit
+whose ``ExecStart`` binary has just been uninstalled.
+
+The two ``/usr/local/bin`` entries are the console scripts the same install
+created. ``pip uninstall`` normally sweeps them, and the two requests are no-ops
+when it has; naming them covers the case the role's own comment about
+``supervisor_bin_path`` exists for -- a script left behind by an earlier,
+differently-installed Supervisor that the pip removal cannot see.
+
+``/etc/supervisor`` goes as a directory, which takes the main config and the
+``conf.d`` drop-in for the demo's ``demo`` program with it; ``/var/log/supervisor``
+is the log directory the role ensured. Both are removed rather than emptied,
+because both were created.
+
+What stays is the Python side. The demo's prerequisite -- the pip role on
+Ubuntu, ``python3-pip`` on RedHat -- is the interpreter toolchain every other
+pip, gem and cargo example in this corpus needs, and removing an interpreter's
+package manager is a far worse residue than an unused one. So does
+``supervisor.sock`` under ``/var/run``, which the running daemon owns and the
+stop above takes with it.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
     Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    files,
     op,
     resolve_vars,
+    run,
     run_waves,
     scoped,
     validate_inventory,
 )
 from reemote.modules import dnf
+from reemote.modules import pip as pip_ops
+from reemote.modules import systemd as sd
 from reemote.roles import PipVars, SupervisorVars, pip, supervisor
+from reemote.roles.supervisor import (
+    BIN_PATH,
+    CTL_BIN_PATH,
+    SERVICE,
+    TARGET_FAMILIES,
+    UNIT_PATH,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # The managed ``demo`` program makes the first apply demonstrably write
@@ -161,7 +209,93 @@ def is_redhat(host: Host) -> bool:
     return host.family == "RedHat"
 
 
+# The distribution the role's pip request installs. The bare name is
+# what an uninstall needs -- ``pip.packages(present=False)`` strips any
+# ``==<version>`` pin before it builds the command.
+_DISTRIBUTION = "supervisor"
+# The variables the undo runs on: the demo's own overrides, so a moved
+# ``supervisor_config_path`` or ``supervisor_pip`` moves this pass with
+# it.
+_UNDO_VARS = SupervisorVars(**SUPERVISOR_OVERRIDES)
+
+
+def undo_supervisor(host: Host) -> Generator[OperationRequest]:
+    """Retire the unit, the distribution, the files.
+
+    Every value is a role constant or a model field, so the pass needs
+    no barrier -- the deploy's only one is the handler checkpoint.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    yield op(
+        sd.service,
+        name="Stop and disable Supervisor.",
+        service=SERVICE,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name="Remove the Supervisor unit file.",
+        path=UNIT_PATH,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        sd.daemon_reload,
+        name="Reload systemd after removing the unit.",
+        sudo=True,
+    )
+    yield op(
+        pip_ops.packages,
+        name="Remove the Supervisor package.",
+        packages=(_DISTRIBUTION,),
+        pip=_UNDO_VARS.pip,
+        present=False,
+        sudo=True,
+    )
+    for path in (BIN_PATH, CTL_BIN_PATH):
+        yield op(
+            files.file,
+            name=f"Remove {path}.",
+            path=path,
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        files.directory,
+        name="Remove the Supervisor configuration.",
+        path=_UNDO_VARS.config_path,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.directory,
+        name="Remove the Supervisor log directory.",
+        path=_UNDO_VARS.log_dir,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_supervisor)
+    print("\n== Undo pass: supervisord, its unit, its config and its logs removed ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -212,6 +346,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -240,6 +375,20 @@ async def main() -> None:
         # non-zero so the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded process supervisor on an otherwise clean run must fail the
+        # program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

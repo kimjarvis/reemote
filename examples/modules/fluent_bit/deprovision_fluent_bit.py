@@ -1,0 +1,136 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Deprovision Fluent Bit after the fluent_bit directory's examples.
+
+This is a *usage* example, not part of the library. The directory's examples
+install the ``fluent-bit`` package (apt, dnf or apk -- issue #107's
+``fluent-bit`` residue came from the dnf host), start and enable its service,
+overwrite the package-owned ``/etc/fluent-bit/fluent-bit.conf`` through
+``fluent_bit.configure``, and ``fluent_bit_pipeline_include.py`` writes
+``/etc/fluent-bit/conf.d/inputs-auth.conf``. Reversal is shell-equivalent to::
+
+    sudo systemctl stop fluent-bit && sudo systemctl disable fluent-bit   # or rc-service
+    sudo rm -f /etc/fluent-bit/conf.d/inputs-auth.conf
+    sudo apt-get purge -y fluent-bit   # Ubuntu
+    sudo dnf -y remove fluent-bit      # RedHat
+    sudo apk del fluent-bit            # Alpine
+
+One branch-free deploy runs the three barriers in order, every request
+fact-gated so a host where the examples never landed -- or a teardown re-run
+-- sends no command. First ``fluent_bit.service`` down-and-disables the unit
+while its file still exists (the operation picks ``systemctl`` or
+``rc-service`` from the host's init system, so all three families are safe).
+Then one ``files.file`` with ``present=False`` deletes the pipeline include,
+which is example payload, not package payload. Last ``fluent_bit.install``
+with ``present=False`` removes the package through the host's own manager --
+the package owns ``/etc/fluent-bit/fluent-bit.conf`` and ``parsers.conf``
+beside it, so the overwritten main config goes with it and needs no separate
+request. Like the examples themselves, every request runs ``sudo=True``.
+
+The module is runnable on its own::
+
+    uv run python examples/modules/fluent_bit/deprovision_fluent_bit.py
+"""
+
+import asyncio
+import json
+import sys
+from collections.abc import Generator
+from pathlib import Path
+from typing import Any
+
+from reemote import (
+    CommandError,
+    Host,
+    HostConnectionError,
+    InventoryError,
+    OperationRequest,
+    PrivilegeError,
+    files,
+    fluent_bit,
+    op,
+    run,
+    validate_inventory,
+)
+
+# The include fragment fluent_bit_pipeline_include.py installs, repeated here
+# as a teardown input (the example keeps the path inline, with no module
+# constant to share).
+FLUENT_INCLUDE_PATH = "/etc/fluent-bit/conf.d/inputs-auth.conf"
+
+
+def teardown_fluent_bit(host: Host) -> Generator[OperationRequest]:
+    """Stop the service, delete the include fragment, remove the package.
+
+    The order matters: the unit must be down before its package disappears,
+    and the fragment is named while the directory that holds it still does.
+    """
+    yield op(
+        fluent_bit.service,
+        name="Stop and disable Fluent Bit",
+        service="fluent-bit",
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name=f"Remove {FLUENT_INCLUDE_PATH}",
+        path=FLUENT_INCLUDE_PATH,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        fluent_bit.install,
+        name="Remove Fluent Bit",
+        present=False,
+        sudo=True,
+    )
+
+
+async def deprovision_fluent_bit(inventory: list[dict[str, Any]]) -> None:
+    """Run the teardown over every inventory family.
+
+    Same error contract as the directory's examples: typed
+    ``HostConnectionError`` / ``PrivilegeError`` / ``CommandError``; no family
+    table because every family runs the examples this reverses.
+    """
+    if not inventory:
+        return
+    await run(inventory, teardown_fluent_bit)
+
+
+async def main() -> None:
+    try:
+        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except InventoryError as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+
+    print("== Inventory loaded from inventory.json ==")
+    print(", ".join(entry["host"] for entry in inventory))
+
+    if not inventory:
+        print("\n== No host in the inventory; nothing to deprovision ==")
+        return
+
+    print(
+        "== Deprovisioning the fluent_bit directory's residue "
+        "(deprovision_fluent_bit.py) =="
+    )
+    try:
+        await deprovision_fluent_bit(inventory)
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+
+    print("== fluent-bit removed (host back to its pre-sweep state) ==")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

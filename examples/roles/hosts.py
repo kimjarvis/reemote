@@ -70,26 +70,120 @@ in the inventory's ``hosts`` mapping to pick another. The reemote ``doas`` is
 passwordless (``doas -n``), so the Alpine host must grant the login user a
 ``permit nopass`` rule in ``/etc/doas.conf``; the spool transfer itself stays
 unprivileged on every host.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the host back too. One request:
+``/etc/hostname`` written back with the name the kernel is still answering to.
+
+That read is the whole trick, and it is available precisely because the role is a
+file manager. Its four requests are two ``files.install`` calls and their mode
+companions; not one of them calls ``hostname`` or ``hostnamectl``. So
+``server.Hostname`` -- ``uname -n`` -- still reports what the file held before the
+demo ran, and writing it back with the role's own mode, owner and escalation tool
+reproduces a stock ``/etc/hostname``. The pass returns without acting when the
+read comes back empty, since an empty file is a broken one.
+
+``/etc/hosts`` is not restored, and no pass could restore it. The role replaces the
+whole body -- that is what the template task did upstream, and what
+``files.install`` does here -- and nothing in the inventory records what was there
+first. What the demo leaves behind is at least a complete, resolvable file: the
+loopback entry, the host's own address under both its spellings, and the fixed
+IPv6 block, so name resolution survives. A site whose ``/etc/hosts`` carried extra
+entries has to restore them from its own copy, which is the general rule for this
+example: run it on a host you own.
+
+Two artifacts the pass deliberately does not chase. The file modes and ownership
+are the ones the role converged (``0644``, ``root`` with the model's
+``file_group``), and a stock host already agrees with that, so re-setting them
+would be a no-op dressed as a repair. And the running kernel name is untouched by
+the role, so there is nothing to hand back there either: a host that boots from
+this pass's ``/etc/hostname`` gets the name it had before the demo.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    StageItem,
+    fact,
+    files,
+    op,
     resolve_vars,
     run_waves,
+    server,
     validate_inventory,
 )
 from reemote.roles import HostsVars, hosts
+from reemote.roles.hosts import (
+    DEFAULT_BECOME_METHODS,
+    FILE_MODE,
+    HOSTNAME_PATH,
+    TARGET_FAMILIES,
+    privilege_kwargs,
+)
+
+# The variables the undo runs on. The demo handed ``resolve_vars``
+# no ``overrides``, so the group and the escalation tool this pass asks
+# for are the model's defaults -- the ones the deploy applied.
+_UNDO_VARS = HostsVars()
+
+
+def undo_hosts(host: Host) -> Generator[StageItem, Any]:
+    """Write the running hostname back into ``/etc/hostname``.
+
+    One barrier then one request: the name has to be read before it can
+    be restored, so the pass is two waves deep and leads with the read.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    # ``uname -n``: the name the kernel answers to, which the role never
+    # changed -- so it is still the content the file had before the demo.
+    current = yield fact(server.Hostname)
+    if not current:
+        return
+    yield op(
+        files.install,
+        name="Hand /etc/hostname back to the running hostname.",
+        content=f"{current}\n",
+        dest=HOSTNAME_PATH,
+        mode=FILE_MODE,
+        user="root",
+        group=_UNDO_VARS.file_group,
+        **privilege_kwargs(
+            _UNDO_VARS.become_method or DEFAULT_BECOME_METHODS[host.family]
+        ),
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the three families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat/Alpine entries, nothing to hand back ==")
+        return
+    await run_waves(entries, undo_hosts)
+    print("\n== Undo pass: /etc/hostname restored to the running name ==")
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -117,6 +211,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -145,6 +240,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded /etc/hostname only surfaces at the next boot, when the
+        # resolver reads it.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

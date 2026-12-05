@@ -81,23 +81,53 @@ ports) with no volumes configured, which affects no other role. To stop and
 disable it again after a real run::
 
     ssh <user>@<ubuntu-host> 'sudo systemctl disable --now glusterd'
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the store back too. Two
+requests, no barrier: the two packages in ``GLUSTERFS_PACKAGES`` purged, then
+the PPA the setup stage added -- ``apt.ppa(present=False)`` with the same
+``ppa:gluster/glusterfs-<version>`` source, which is what takes the
+``sources.list.d`` entry (and its Launchpad key) back out.
+
+The source string is rebuilt from ``GlusterfsVars(**GLUSTERFS_OVERRIDES)`` --
+``ppa_version`` is the demo's own ``"11"`` -- so the pass reads a variable
+rather than asking the host, and the family guard is the same ``"Ubuntu"`` test
+the role's body opens with.
+
+``dirmngr`` and ``software-properties-common`` stay installed. They are the
+mechanism ``apt.ppa`` itself drives, every other vendor-repository example in
+this corpus asks for them too, and they would have to be removed *after* the PPA
+anyway: with no ``apt-add-repository`` on the host there is nothing left to take
+the entry out. No volume, peer or brick is created by this role, so the purge
+leaves no data behind -- and ``/var/lib/glusterd`` is package payload.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import GlusterfsVars, glusterfs
+from reemote.roles.glusterfs import GLUSTERFS_PACKAGES
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # They use the model's bare field names (``ppa_version``) -- the same names the
@@ -109,7 +139,54 @@ GLUSTERFS_OVERRIDES = {
 }
 
 
+# The variables the undo runs on: the demo's own overrides, so the PPA
+# source handed back is the source the setup stage added.
+_UNDO_VARS = GlusterfsVars(**GLUSTERFS_OVERRIDES)
+
+
+def undo_glusterfs(host: Host) -> Generator[OperationRequest]:
+    """Purge the two packages, then drop the PPA they came from.
+
+    The order is the install's reversed: the software first, the
+    repository last. Both requests are fact-gated.
+    """
+    if host.family != "Ubuntu":
+        return
+    yield op(
+        apt.packages,
+        name="Remove GlusterFS.",
+        packages=GLUSTERFS_PACKAGES,
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+    yield op(
+        apt.ppa,
+        name="Remove the GlusterFS PPA.",
+        src=f"ppa:gluster/glusterfs-{_UNDO_VARS.ppa_version}",
+        present=False,
+        update_cache=True,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the Ubuntu hosts the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        return
+    await run(entries, undo_glusterfs)
+    print("\n== Undo pass: GlusterFS purged and its PPA removed ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -140,6 +217,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -166,6 +244,20 @@ async def main() -> None:
         # traceback -- and exit non-zero so the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded vendor repository on an otherwise clean run must fail the
+        # program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

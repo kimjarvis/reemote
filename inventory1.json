@@ -1,36 +1,13 @@
 [
   {
-    "host": "alpine",
-    "family": "Alpine",
-    "connection": {
-      "address": "192.168.0.210",
-      "username": "alpine",
-      "known_hosts": null,
-      "key_path": "~/.ssh/id_ed25519"
-    },
-    "tags": ["alpine_host","apk_package_manager"]
-  },
-  {
-    "host": "web1",
+    "host": "centos9",
     "family": "RedHat",
     "connection": {
       "address": "192.168.0.101",
       "username": "supervisor",
       "known_hosts": null,
       "key_path": "~/.ssh/id_ed25519"
-    },
-    "tags": ["ubuntu_host", "web","apt_package_manager"]
-  },
-  {
-    "host": "web2",
-    "family": "RedHat",
-    "connection": {
-      "address": "192.168.0.224",
-      "username": "supervisor",
-      "known_hosts": null,
-      "key_path": "~/.ssh/id_ed25519"
-    },
-    "tags": ["ubuntu_host", "web","apt_package_manager"]
+    }
   },
   {
     "host": "alma10",
@@ -43,14 +20,53 @@
     }
   },
   {
-    "host": "ubuntu",
+    "host": "alpine322",
+    "family": "Alpine",
+    "connection": {
+      "address": "192.168.0.153",
+      "username": "alpine",
+      "known_hosts": null,
+      "key_path": "~/.ssh/id_ed25519"
+    }
+  },
+  {
+    "host": "alpine324",
+    "family": "Alpine",
+    "connection": {
+      "address": "192.168.0.210",
+      "username": "alpine",
+      "known_hosts": null,
+      "key_path": "~/.ssh/id_ed25519"
+    }
+  },
+  {
+    "host": "ubuntu22",
+    "family": "Ubuntu",
+    "connection": {
+      "address": "192.168.0.181",
+      "username": "supervisor",
+      "known_hosts": null,
+      "key_path": "~/.ssh/id_ed25519"
+    }
+  },
+  {
+    "host": "ubuntu24",
     "family": "Ubuntu",
     "connection": {
       "address": "192.168.0.251",
       "username": "supervisor",
       "known_hosts": null,
       "key_path": "~/.ssh/id_ed25519"
-    },
-    "tags": ["ubuntu_host", "apt_package_manager"]
+    }
+  },
+    {
+    "host": "ubuntu26",
+    "family": "Ubuntu",
+    "connection": {
+      "address": "192.168.0.152",
+      "username": "supervisor",
+      "known_hosts": null,
+      "key_path": "~/.ssh/id_ed25519"
+    }
   }
 ]

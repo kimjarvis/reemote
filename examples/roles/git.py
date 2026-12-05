@@ -76,23 +76,53 @@ Alpine path (no apk task, no ``vars/Alpine.yml``, no Alpine platform in
 (RedHat-family) hosts are served by the ``dnf.packages`` request, whose
 additive ``enable_repos`` carries the optional ``enablerepo`` knob (deviation
 D3).
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the packages back too. The
+role's whole transaction is one package request -- the family's own manager
+installing ``git_packages`` -- so the undo is that request reversed:
+``apt.packages(present=False, purge=True)`` on Ubuntu,
+``dnf.packages(present=False)`` on RedHat.
+
+The names are read out of ``GitVars(**GIT_OVERRIDES)`` rather than written a
+second time, so the demo's ``git-svn`` is handed back with the role default
+``git`` and the two lists cannot drift apart. Nothing else needs restoring: with
+``git_install_from_source`` left false the role writes no file, clones no
+repository and builds nothing, so the package removal is the exact inverse of
+the apply.
+
+``git`` is a tool other examples reach for, and the sweep walks this directory
+alphabetically: ``backup`` and ``dotfiles``, the two that shell out to it, are
+both applied before this program removes it.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import GitVars, git
+from reemote.roles.git import TARGET_FAMILIES
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # ``packages`` widens the role's default bare ``git`` install with ``git-svn``,
@@ -105,7 +135,56 @@ GIT_OVERRIDES = {
 }
 
 
+# The variables the undo runs on: the demo's own overrides, so the list
+# handed back is the list handed in. Pydantic freezes ``packages`` to a
+# tuple, which is what a request argument has to be.
+_UNDO_VARS = GitVars(**GIT_OVERRIDES)
+
+
+def undo_git(host: Host) -> Generator[OperationRequest]:
+    """Hand the packages the role installed back.
+
+    One request per host and no barrier -- the package list is already
+    frozen in the variables the demo resolved.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Remove the git packages.",
+            packages=_UNDO_VARS.packages,
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove the git packages.",
+            packages=_UNDO_VARS.packages,
+            present=False,
+            sudo=True,
+        )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_git)
+    print("\n== Undo pass: the git packages removed ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -134,6 +213,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -160,6 +240,19 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally --
+        # stranded packages on an otherwise clean run must fail the program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

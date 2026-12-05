@@ -87,23 +87,53 @@ changes nothing, and with nothing changed at its checkpoint the gated
 Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's family
 guard is its body's opening ``if``, so such a host returns before its first
 ``yield`` and appears in no wave.
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run tears the demo down too. The role adds
+exactly one thing to the host -- the ondrej/php apt repository, laid as a
+``.sources`` file plus the keyring downloaded to ``/etc/apt/keyrings`` -- and the
+pass takes it back with one ``apt.sources_file(present=False)``: the URL
+``signed_by`` form is what removes both files, so the pass names the role's own
+``SURY_KEY_URL`` and the repository filename the plan derives. The filename
+carries the release codename, which is why the pass opens with the same
+``LinuxDistribution`` barrier the role does.
+
+Two halves of the demo are deliberately not mirrored. ``DEPENDENCY_PACKAGES``
+(``apt-transport-https``, ``ca-certificates``, ``python3-debian``) are stock
+distro packages the host may well have had anyway, so leaving them installed is
+the honest reading of "same state" -- the same call the ``nodejs`` example
+makes. And the purge is irreversible: the role removes *other* PHP versions, and
+no teardown can know which ones were there. The repository goes, the purge
+stays.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    StageItem,
+    apt,
+    fact,
+    op,
     resolve_vars,
     run_waves,
+    server,
     validate_inventory,
 )
 from reemote.roles import PhpVersionsVars, php_versions
+from reemote.roles.php_versions import SURY_KEY_URL, resolve_plan
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # Pinning ``version`` decides which ``-common`` packages the purge removes and
@@ -114,7 +144,50 @@ from reemote.roles import PhpVersionsVars, php_versions
 PHP_VERSIONS_OVERRIDES = {"version": "8.3"}
 
 
+# The variables the undo runs on: the model with this demo's call-site
+# override folded in, so the plan it resolves names the same repository
+# file the deploy created.
+_UNDO_VARS = PhpVersionsVars(**PHP_VERSIONS_OVERRIDES)
+
+
+def undo_php_versions(host: Host) -> Generator[StageItem, Any]:
+    """Remove the Sury repository and its keyring.
+
+    One request, behind the role's own distribution read: ``repo_filename``
+    is ``ondrej-php-<codename>``, so the file cannot be named without the
+    barrier's answer.
+    """
+    if host.family != "Ubuntu":
+        return
+    plan = resolve_plan(_UNDO_VARS, (yield fact(server.LinuxDistribution)))
+    yield op(
+        apt.sources_file,
+        name="Remove Ondrej's PHP repo.",
+        filename=plan.repo_filename,
+        signed_by=SURY_KEY_URL,
+        present=False,
+        update_cache=True,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the Ubuntu hosts the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        return
+    await run_waves(entries, undo_php_versions)
+    print("\n== Undo pass: the Sury repository and keyring removed ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -147,6 +220,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -174,6 +248,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded third-party repository on an otherwise clean run must fail
+        # the program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

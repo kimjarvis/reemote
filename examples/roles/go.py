@@ -100,23 +100,47 @@ family-neutral (upstream ships no ``vars/<OS>.yml`` and never reads
 ``ansible_os_family``), so the two target families get byte-identical streams;
 Alpine is in the sample inventory and is skipped, exactly as upstream's
 ``meta/main.yml`` never claimed it.
+
+Undoing the demo
+----------------
+
+The program does not leave Go on the hosts: like the apache example's restore
+pass, ``main`` ends with an undo pass in a ``finally``, so a failed or
+interrupted run tears the demo down too. The pass is a plain ``run`` over the
+same inventory -- there is no package to remove, so the undo is three ``files``
+requests and the role's own removal verb is the inverse: ``files.directory``
+with ``present=False`` on ``/usr/local/go`` -- the extracted tree, the same
+directory removal the role itself performs before a version bump -- and two
+``files.file`` removals for the staged tarball under ``download_dest`` (which
+the role deliberately leaves behind, deviation D4) and the
+``/etc/profile.d/go-path.sh`` line. ``/usr/local/src`` itself stays: it ships
+with the host. Every request is fact-gated, so an already-clean host or a
+re-run plans nothing, and unsupported families receive no requests.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
     validate_inventory,
 )
 from reemote.roles import GoVars, go
+from reemote.roles.go import GO_ROOT, PROFILE_PATH, go_tarball
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # ``version`` and ``checksum`` move as one unit: the digest Google publishes for
@@ -130,11 +154,71 @@ GO_OVERRIDES = {
     "checksum": "7226736c2339719cda28fbf3a54d71aa63bcefe376e98cef00034268dab24840",
 }
 
+# The two families the role acts on; the undo pass filters on the same
+# inventory key the role's own family guard reads.
+FAMILIES = ("Ubuntu", "RedHat")
+
+# The staged tarball's path, derived exactly as the role derives it: the
+# ``go_tarball`` formula over the overridden version and the untouched
+# platform/arch defaults, under the default ``download_dest``.
+_DEFAULTS = GoVars()
+STAGED_TARBALL = f"{_DEFAULTS.download_dest}/{go_tarball(GO_OVERRIDES['version'], _DEFAULTS.platform, _DEFAULTS.arch)}"
+
+
+def undo_go(host: Host) -> Generator[OperationRequest]:
+    """Hand everything the role installed back: tree, tarball, profile.
+
+    The branches read only ``host.family`` -- static inventory data -- and
+    every request is fact-gated: a host the demo never touched plans
+    nothing.
+    """
+    if host.family not in FAMILIES:
+        return
+    # The same directory removal the role itself uses before a version bump.
+    yield op(
+        files.directory,
+        name=f"Remove {GO_ROOT}",
+        path=GO_ROOT,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name=f"Remove staged tarball {STAGED_TARBALL}",
+        path=STAGED_TARBALL,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name=f"Remove {PROFILE_PATH}",
+        path=PROFILE_PATH,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_go)
+    print("\n== Undo pass: toolchain tree, staged tarball and profile removed ==")
+
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo
+    # finally below: while it is still ``None`` no host was contacted, so there
+    # is nothing to hand back. ``demo_ok`` distinguishes the two ways the
+    # program can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
+        entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(entries)
+        inventory = entries
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
@@ -168,6 +252,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (second apply, expect no change) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -194,6 +279,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded toolchain on an otherwise clean run must fail the program,
+        # a teardown hiccup on a failed run must not mask it.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"\nERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

@@ -85,26 +85,143 @@ file this role installs, which a purge of the packages would leave behind::
 
     ssh <user>@<redhat-host> 'sudo systemctl disable --now clamd@scan clamd-freshclam'
     ssh <user>@<redhat-host> 'sudo rm /lib/systemd/system/clamd-freshclam.service && sudo systemctl daemon-reload'
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass, ``main`` ends with an undo pass in a
+``finally``, so a failed or interrupted run hands the scanner back too. The
+order is deliberate: the unit this role wrote by hand goes first, the packages
+second, the edited configuration last.
+
+``/lib/systemd/system/clamd-freshclam.service`` is not package payload -- the
+RedHat branch renders it itself -- so it has to be stopped, deleted and followed
+by ``systemd.daemon_reload``. Without those three requests an EL host keeps a
+live ``clamd-freshclam`` unit pointing at a binary that has just been erased. On
+Ubuntu the freshclam unit ships in ``clamav-freshclam`` and leaves with it, which
+is why the three unit requests sit behind a family test instead of being issued
+everywhere.
+
+Both configuration files are edited in place by the role's transform tasks:
+``/etc/clamav/clamd.conf`` and ``freshclam.conf`` on apt, ``/etc/clamd.d/scan.conf``
+and ``/etc/freshclam.conf`` on EL. A purge deletes apt's conffiles, so the two
+removals exist for the rpm half, where a modified file survives its erase as an
+orphan; naming them for both families costs an Ubuntu host nothing.
+
+The signature database under ``/var/lib/clamav`` stays. It is the package's own
+state directory, the demo's ``freshclam`` run only refreshed definitions inside
+it, and on apt the purge takes the directory with the package.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import ClamavVars, clamav
+from reemote.roles.clamav import FAMILIES, FRESHCLAM_UNIT_PATH
+
+
+def undo_clamav(host: Host) -> Generator[OperationRequest]:
+    """Retire the hand-written unit, the packages, the config.
+
+    Everything comes from the role's frozen ``FAMILIES`` table, so the
+    pass is one wave and carries no barrier -- the deploy's own reads are
+    the freshclam ``act`` and the handler checkpoint.
+    """
+    if host.family not in FAMILIES:
+        return
+    profile = FAMILIES[host.family]
+    if host.family == "RedHat":
+        yield op(
+            systemd.service,
+            name="Stop and disable the Freshclam unit.",
+            service=profile.freshclam_daemon,
+            running=False,
+            enabled=False,
+            sudo=True,
+        )
+        yield op(
+            files.file,
+            name="Remove the Freshclam unit file.",
+            path=FRESHCLAM_UNIT_PATH,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            systemd.daemon_reload,
+            name="Reload systemd after removing the unit.",
+            sudo=True,
+        )
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Remove ClamAV.",
+            packages=profile.packages,
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove ClamAV.",
+            packages=profile.packages,
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        files.file,
+        name="Remove the edited clamd configuration.",
+        path=profile.clamd_conf,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name="Remove the edited freshclam configuration.",
+        path=profile.freshclam_conf,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the two families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_clamav)
+    print("\n== Undo pass: the scanner, its unit file and its edited configuration removed ==")
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -135,6 +252,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -162,6 +280,19 @@ async def main() -> None:
         # the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded scanner on an otherwise clean run must fail the program.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":
