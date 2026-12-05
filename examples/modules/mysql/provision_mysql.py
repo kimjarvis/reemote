@@ -32,9 +32,13 @@ distro's major version (``host.family`` alone cannot tell the two apart).
 Either EL name installs the same ``mysqld`` unit, and Debian/Ubuntu splits the
 two names -- ``mysql-server`` is the daemon and ``mysql-client`` owns the
 ``mysql`` binary -- so the apt half asks for both.
-Either way a fresh install initializes the data directory on first start and
-authenticates ``root@localhost`` through ``auth_socket`` -- exactly the
-no-password socket login every mysql example rides.
+Either way a fresh install initializes the data directory on first start, and
+every mysql example's ``sudo=True`` request connects as the OS ``root`` through
+the unix socket without a password. The Enterprise Linux 10 RPM authenticates
+``root@localhost`` with ``caching_sha2_password`` and does not register the
+``auth_socket`` plugin, so the fixture account below -- which authenticates
+through ``auth_socket`` -- is only creatable once that plugin is installed;
+:func:`ensure_mysql_fixture` installs it first.
 
 The Ubuntu half provisions through the distro deb: the demo host's MySQL snap is
 gone (no ``mysql``/``mysqldump`` on its PATH, no ``mysql`` entry in ``snap list``,
@@ -49,9 +53,12 @@ never asked to run a ``mysql`` command and needs no server installed;
 ``provision_mysql`` filters the inventory by ``family`` and contacts no host of a
 family it does not know.
 
-After the server is up, :func:`ensure_mysql_fixture` installs the small demo
-schema the namespace shares -- the ``shop`` database, its ``orders`` table, the
-``shop_app`` account and the ``shop_readonly`` role. Those objects are what
+After the server is up, :func:`ensure_mysql_fixture` loads the ``auth_socket``
+plugin (the EL10 RPM ships it unregistered, so the account below -- and every
+example that follows -- fails ``ERROR 1524: Plugin 'auth_socket' is not loaded``
+until it is installed) and then installs the small demo schema the namespace
+shares -- the ``shop`` database, its ``orders`` table, the ``shop_app`` account
+and the ``shop_readonly`` role. Those objects are what
 ``mysql_index.py``, ``mysql_optimize.py``, ``mysql_privileges.py``,
 ``mysql_role.py`` and ``mysql_load.py`` act on, and each of them sorts *before*
 the ``mysql_database.py`` / ``mysql_table.py`` / ``mysql_user.py`` scripts that
@@ -191,9 +198,12 @@ def install_mysql_dnf_el10(host: Host) -> Generator[OperationRequest]:
     unit is brought up. Only the package name differs -- Enterprise Linux 10
     renamed the AppStream server RPM from ``mysql-server`` to the versioned
     ``mysql8.4-server`` -- while the RPM still owns the ``mysqld`` daemon and
-    the ``mysql`` client and initialises ``root@localhost`` through
-    ``auth_socket``, so :func:`ensure_mysql_fixture` and every example ride
-    the same login as on EL9. Selected per distro major in
+    the ``mysql`` client. Two EL10 differences are handled by
+    :func:`ensure_mysql_fixture` rather than this install step:
+    ``root@localhost`` defaults to ``caching_sha2_password`` (the examples
+    connect as the OS ``root`` over the socket either way), and the
+    ``auth_socket`` plugin ships unregistered, so the fixture installs it
+    before creating its ``auth_socket`` account. Selected per distro major in
     :func:`provision_mysql`.
     """
     yield op(
@@ -234,20 +244,47 @@ FIXTURE_COLUMNS = (
 FIXTURE_USER = "shop_app"
 FIXTURE_ROLE = "shop_readonly"
 
+# The authentication plugin the ``shop_app`` fixture account rides. Enterprise
+# Linux 10's ``mysql8.4-server`` ships ``auth_socket`` as a library under the
+# server's plugin directory but neither loads it at start nor lists it in
+# ``mysql.plugin``, so ``CREATE USER ... IDENTIFIED WITH auth_socket`` fails with
+# ``ERROR 1524: Plugin 'auth_socket' is not loaded`` until it is installed. The
+# soname is the basename only -- MySQL resolves it against the server's
+# ``plugin_dir``. Module-level constants so the request kwargs stay hashable and
+# identical in the prepare and apply phases.
+AUTH_SOCKET_PLUGIN = "auth_socket"
+AUTH_SOCKET_SONAME = "auth_socket.so"
+
 
 def ensure_mysql_fixture(host: Host) -> Generator[OperationRequest]:
-    """Create the ``shop`` database, its ``orders`` table and its two accounts.
+    """Load the ``auth_socket`` plugin, then create the schema and accounts.
 
-    A branch-free deploy of four requests, in the order the server needs them:
-    the database before the table inside it, and the ``shop_app`` account before
-    ``mysql.role`` grants that account a membership (MySQL 8 refuses
-    ``GRANT ... TO`` for a nonexistent user with ``ERROR 1410``). Every request
-    is idempotent on its own fact -- ``mysql.database`` on ``MysqlDatabases``,
-    ``mysql.table`` on ``MysqlTables``, ``mysql.user`` on ``MysqlUsers``,
-    ``mysql.role`` on the role/membership reads -- so a host that already carries
-    the schema sends nothing. Each rides ``sudo=True`` under root's socket
+    A branch-free deploy of five requests, in the order the server needs them:
+    the ``auth_socket`` plugin before the ``shop_app`` account that authenticates
+    through it, the database before the table inside it, and the ``shop_app``
+    account before ``mysql.role`` grants that account a membership (MySQL 8
+    refuses ``GRANT ... TO`` for a nonexistent user with ``ERROR 1410``). The
+    plugin load is the EL10 gap: ``mysql8.4-server`` ships ``auth_socket`` as a
+    library it has not loaded or registered, so without it the ``shop_app``
+    request -- and every mysql example -- dies on ``ERROR 1524: Plugin
+    'auth_socket' is not loaded``; ``mysql.plugin`` runs ``INSTALL PLUGIN
+    auth_socket SONAME 'auth_socket.so'`` (persisted in ``mysql.plugin`` across
+    restarts) to clear the whole namespace. Every request is idempotent on its
+    own fact -- ``mysql.plugin`` on ``MysqlPlugins``, ``mysql.database`` on
+    ``MysqlDatabases``, ``mysql.table`` on ``MysqlTables``, ``mysql.user`` on
+    ``MysqlUsers``, ``mysql.role`` on the role/membership reads -- so a host that
+    already carries the plugin and schema (the Ubuntu deb loads ``auth_socket``
+    by default) sends nothing. Each rides ``sudo=True`` under root's socket
     authentication, exactly as the examples that use the schema do.
     """
+    yield op(
+        mysql.plugin,
+        name="Load the auth_socket plugin",
+        plugin=AUTH_SOCKET_PLUGIN,
+        soname=AUTH_SOCKET_SONAME,
+        sudo=True,
+        when=is_mysql_host,
+    )
     yield op(
         mysql.database,
         name="Ensure the shop database",
