@@ -19,7 +19,7 @@ examples run on, because a host with no server cannot answer either.
 Provisioning is the reemote equivalent of these shell commands::
 
     sudo apt-get install -y postgresql postgresql-contrib    # Ubuntu
-    sudo dnf module enable -y postgresql:16                  # RedHat
+    sudo dnf module enable -y postgresql:16                  # RedHat, EL9 only
     sudo dnf -y install postgresql-server postgresql-contrib # RedHat
     sudo postgresql-setup --initdb                           # RedHat
     sudo systemctl enable --now postgresql                   # Ubuntu and RedHat
@@ -36,17 +36,30 @@ Enterprise Linux calls it ``postgresql-server`` and the RPM creates the
 ``postgres`` account. ``postgresql-contrib`` is asked for on both, because the
 extension example installs a module out of that package.
 
-On Enterprise Linux the server version is chosen, not taken. The flat AppStream
-build is PostgreSQL 13, which predates the ``WITH (connect = false)`` sub-option
-of ``CREATE SUBSCRIPTION`` that ``postgresql_subscription.py`` pre-provisions
-with -- the subscription example would fail server-side there. The
-``postgresql`` *module* carries newer streams, so ``install_postgresql_dnf``
-first yields a ``dnf.module`` request for ``postgresql:16`` (idempotent on the
+On Enterprise Linux the server version is chosen, not taken -- but only where
+the host still lets it be. The Enterprise Linux 9 flat AppStream build is
+PostgreSQL 13, which predates the ``WITH (connect = false)`` sub-option of
+``CREATE SUBSCRIPTION`` that ``postgresql_subscription.py`` pre-provisions with
+-- the subscription example would fail server-side there. The ``postgresql``
+*module* carries newer streams, so on EL9 ``install_postgresql_dnf`` first
+yields a ``dnf.module`` request for ``postgresql:16`` (idempotent on the
 enabled-modules fact: a host with the stream already on plans no change), then
-installs from it. Sixteen is the stream both demo hosts resolve, and it is new
-enough for every statement the namespace renders. Ubuntu needs no such choice:
-its ``postgresql`` default dependency already points at a version (16 on the
-demo host) that supports the whole namespace.
+installs from it; sixteen is the stream the EL9 demo hosts resolve and it is
+new enough for every statement the namespace renders. Enterprise Linux 10 has
+retired modularity -- DNF5 lists no modules at all, so that same
+``dnf module enable postgresql:16`` fails with ``missing groups or modules``
+and its flat AppStream build (16 there, not 13) is already new enough. The
+helper therefore does not assume the module exists: ``provision_postgresql``
+probes each RedHat host control-side (``dnf -y module list postgresql``,
+elevated and read-only, exactly as the standalone ``dnf_module`` example now
+does) before the install and records the stream each really offers in
+:data:`PG_STREAMS`. ``install_postgresql_dnf`` gates the ``dnf.module`` request
+on that table (``when=has_postgresql_module``), so an EL9 host enables its
+stream first while an EL10 host skips the module and ``dnf.packages`` installs
+the plain ``postgresql-server`` from the base repository -- the service step
+below brings it up either way. Ubuntu needs no such choice: its ``postgresql``
+default dependency already points at a version (16 on the demo host) that
+supports the whole namespace.
 
 Cluster initialization has no operation counterpart -- reemote's ``postgresql``
 namespace manages catalog objects, not the storage cluster -- so it rides a
@@ -135,16 +148,34 @@ UBUNTU_PG_PACKAGES = ("postgresql", "postgresql-contrib")
 
 # The Enterprise Linux pair for the same step. The server RPM is named
 # ``postgresql-server`` there (``postgresql`` is only the client), and contrib is
-# its own package on both families.
+# its own package on both families. The same pair is installed on EL10, where it
+# resolves from the flat AppStream build rather than a module stream.
 REDHAT_PG_PACKAGES = ("postgresql-server", "postgresql-contrib")
 
-# The module stream to install from on Enterprise Linux. The flat AppStream
-# build is PostgreSQL 13, which has neither the ``connect`` nor the ``enabled``
-# sub-option of ``CREATE SUBSCRIPTION`` that the subscription example uses; the
-# ``postgresql`` module carries 16, and ``dnf.module`` is idempotent on the
-# enabled-modules fact.
+# The ``postgresql`` module stream to install from on Enterprise Linux 9. The
+# EL9 flat AppStream build is PostgreSQL 13, which has neither the ``connect``
+# nor the ``enabled`` sub-option of ``CREATE SUBSCRIPTION`` that the
+# subscription example uses; the module carries 16, and ``dnf.module`` is
+# idempotent on the enabled-modules fact. Enterprise Linux 10 has no modules at
+# all, so this stream is only offered to hosts the probe below finds it on.
 REDHAT_PG_MODULE = "postgresql"
 REDHAT_PG_STREAM = "16"
+
+#: Control-side listing probed once per RedHat host ahead of the install, and
+#: non-interactively (``-y``, elevated -- an unprivileged listing can stall on a
+#: repo's vendor GPG-import prompt). An EL10 host without modular metadata exits
+#: non-zero with an empty table, which parses as no streams. The same probe the
+#: standalone ``dnf_module`` example uses.
+MODULE_LIST_COMMAND = f"dnf -y module list {REDHAT_PG_MODULE}"
+
+#: The probe's outcome, frozen by :func:`provision_postgresql` before either
+#: deploy phase: RedHat host name -> the ``(module, stream)`` pair the host
+#: really offers. Empty at import (the offline harness builds the documented
+#: default request), and stable across prepare and apply, so the determinism
+#: guard never sees a mutating argument. A host absent here has no module
+#: (EL10), so its ``dnf.module`` request is skipped and the base package is
+#: installed instead.
+PG_STREAMS: dict[str, tuple[str, str]] = {}
 
 # The unit the examples' ``psql`` connections need running: Debian's
 # ``postgresql.service`` wrapper (it starts every registered cluster) and
@@ -194,6 +225,59 @@ def is_supported(host: Host) -> bool:
     return is_ubuntu(host) or is_redhat(host)
 
 
+def has_postgresql_module(host: Host) -> bool:
+    """``when`` guard: a RedHat host the probe found a ``postgresql`` module on.
+
+    Reads only stable data -- ``host.family`` from the static inventory entry
+    (dnf, and the enabled-modules fact behind the request, only exist in the
+    ``"RedHat"`` family) and the pre-deployment :data:`PG_STREAMS` table -- never
+    a mutable fact, and stays a module-level function, so the prepare and apply
+    phases reach the same skip decision. A non-RedHat host fails the family half;
+    an EL10 host, whose module listing came back empty, fails the table half and
+    has its ``dnf.module`` request skipped before it is materialized, so only the
+    plain ``dnf.packages`` install runs for it.
+    """
+    return host.family == "RedHat" and host.name in PG_STREAMS
+
+
+def available_streams(stdout: str) -> tuple[str, ...]:
+    """The unique stream names in a ``dnf module list postgresql`` table.
+
+    A data row starts with the module name in its first column and the stream in
+    its second; the table header, the metadata-expiration line, the trailing hint
+    and an EL10 ``No matching Modules to list`` notice all fail the first-token
+    test, and a host with no module metadata yields no rows.
+    """
+    found: set[str] = set()
+    for line in stdout.splitlines():
+        tokens = line.split()
+        if (
+            len(tokens) >= 2
+            and tokens[0] == REDHAT_PG_MODULE
+            and tokens[1] != REDHAT_PG_MODULE
+        ):
+            found.add(tokens[1])
+    return tuple(sorted(found))
+
+
+def _stream_version(stream: str) -> tuple[int, str]:
+    """Sort key placing numeric streams in version order, the rest below."""
+    return (int(stream), "") if stream.isdigit() else (-1, stream)
+
+
+def pick_stream(streams: tuple[str, ...]) -> str | None:
+    """The stream to enable: the documented ``16`` if offered, else the newest.
+
+    ``None`` when the host offers no stream at all -- the caller's signal to leave
+    the host out of :data:`PG_STREAMS`, and so out of the ``dnf.module`` request.
+    """
+    if not streams:
+        return None
+    if REDHAT_PG_STREAM in streams:
+        return REDHAT_PG_STREAM
+    return max(streams, key=_stream_version)
+
+
 def install_postgresql_apt(host: Host) -> Generator[OperationRequest]:
     """Install the PostgreSQL server and contrib modules with ``apt.packages``.
 
@@ -216,28 +300,32 @@ def install_postgresql_apt(host: Host) -> Generator[OperationRequest]:
 
 
 def install_postgresql_dnf(host: Host) -> Generator[OperationRequest]:
-    """Enable the ``postgresql`` module stream, then install the server, with dnf.
+    """Enable the host's ``postgresql`` module stream (EL9), then install the server.
 
-    The RedHat half of the same step. The ``dnf.module`` request turns the
-    ``postgresql:16`` stream on -- idempotent on the enabled-modules fact, so a
-    host already on it plans no change -- because the default AppStream build is
-    too old for the subscription example's ``CREATE SUBSCRIPTION ... WITH
-    (connect = false)``. ``dnf.packages`` is then idempotent on the installed-
-    packages fact for the ``postgresql-server``/``postgresql-contrib`` pair the
-    stream resolves. Both transactions write the root-owned rpm database, hence
-    ``sudo=True`` on each request.
+    The RedHat half of the same step. The ``dnf.module`` request turns the probed
+    stream on -- idempotent on the enabled-modules fact, so a host already on it
+    plans no change -- because the EL9 AppStream build is too old for the
+    subscription example's ``CREATE SUBSCRIPTION ... WITH (connect = false)``. It
+    is gated on ``when=has_postgresql_module``: a host the probe found no stream
+    on (Enterprise Linux 10, whose DNF5 has retired modularity) skips this request
+    entirely and takes the base package instead. ``dnf.packages`` is idempotent on
+    the installed-packages fact for the ``postgresql-server``/``postgresql-contrib``
+    pair -- from the enabled stream on EL9, from the flat AppStream build on EL10.
+    Both transactions write the root-owned rpm database, hence ``sudo=True`` on
+    each request.
 
     The RPM ships an empty ``/var/lib/pgsql`` and creates no cluster: the
     initialization the Ubuntu postinst did is the ``Shell`` step
     :func:`provision_postgresql` runs between this deploy and the service.
     """
+    module, stream = PG_STREAMS.get(host.name, (REDHAT_PG_MODULE, REDHAT_PG_STREAM))
     yield op(
         dnf.module,
-        name=f"Enable the {REDHAT_PG_MODULE}:{REDHAT_PG_STREAM} module",
-        module=REDHAT_PG_MODULE,
-        stream=REDHAT_PG_STREAM,
+        name=f"Enable the {module}:{stream} module",
+        module=module,
+        stream=stream,
         sudo=True,
-        when=is_redhat,
+        when=has_postgresql_module,
     )
     yield op(
         dnf.packages,
@@ -306,13 +394,43 @@ async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
             )
 
 
+async def _probe_postgresql_modules(entries: list[dict[str, Any]]) -> None:
+    """Freeze :data:`PG_STREAMS` for these RedHat hosts ahead of the install.
+
+    One read-only, elevated ``dnf -y module list postgresql`` per host through
+    ``gather_action``, awaited before either deploy phase so the table the
+    ``when=has_postgresql_module`` guard reads stays stable across prepare and
+    apply. A host that offers a ``postgresql`` stream (EL9) is recorded with the
+    stream to enable -- the documented ``16`` if it carries it, else the newest it
+    does; a host that offers none (EL10, modularity retired) is left out, so its
+    module request is skipped and the plain base package is installed. The
+    listing's exit status is deliberately not checked: an EL10 host exits
+    non-zero with an empty table, which simply parses as no streams. As in
+    :func:`_run_shell`, fresh ``Host`` objects are built here and
+    ``gather_action`` closes the connections it opened.
+    """
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    results = await gather_action(
+        hosts, Shell, command=MODULE_LIST_COMMAND, sudo=True
+    )
+    for entry in entries:
+        result = results.get(entry["host"])
+        stream = pick_stream(available_streams(result["stdout"] if result else ""))
+        if stream is not None:
+            PG_STREAMS[entry["host"]] = (REDHAT_PG_MODULE, stream)
+
+
 async def provision_postgresql(inventory: list[dict[str, Any]]) -> None:
     """Install, initialize and start PostgreSQL on the Ubuntu and RedHat hosts.
 
     The shared prerequisite every postgresql example awaits before its own
-    logic. One ``run`` per family for the install, driven by that family's
-    deploy from :data:`PROVISIONERS`; the family's initialization step from
-    :data:`INITDB_COMMANDS`, if it has one, after that barrier; then the shared
+    logic. On Enterprise Linux it first probes each RedHat host's module streams
+    (control-side, read-only) and freezes them into :data:`PG_STREAMS`, so the
+    install enables the ``postgresql`` module only on a host that offers one
+    (EL9) and installs the plain base package where modularity is gone (EL10).
+    Then one ``run`` per family for the install, driven by that family's deploy
+    from :data:`PROVISIONERS`; the family's initialization step from
+    :data:`INITDB_COMMANDS`, if it has one, after that barrier; and the shared
     service deploy across the same hosts. The inventory is grouped by
     ``family`` first, so no host is contacted by a package manager it does not
     have, and an entry of an unknown family -- the Alpine host -- is left alone
@@ -335,8 +453,14 @@ async def provision_postgresql(inventory: list[dict[str, Any]]) -> None:
         entries = [entry for entry in inventory if entry.get("family") == family]
         if not entries:
             continue
-        # 1. The family's packages (and, on Enterprise Linux, the module stream
-        #    they resolve from).
+        # 0. On Enterprise Linux, find out which hosts really carry a
+        #    ``postgresql`` module before deciding to enable one: EL9 does,
+        #    EL10's DNF5 has retired modularity. The table the guard reads is
+        #    frozen here, before either deploy phase, so both agree on it.
+        if family == "RedHat":
+            await _probe_postgresql_modules(entries)
+        # 1. The family's packages (and, on EL9, the module stream they resolve
+        #    from).
         await run(entries, deploy)
         # 2. The cluster initialization no operation covers, once the RPM that
         #    owns postgresql-setup is on the host. Ubuntu skips this -- its
