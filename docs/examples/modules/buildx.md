@@ -1,85 +1,97 @@
 # Module examples: buildx
 
-Scripts under `examples/modules/buildx/` cover the four facts and four operations
-of the [`buildx`](../../modules/buildx.md) module. Fact examples read the shared
-`inventory.json`, gather over real SSH connections, close every host in `finally`,
-and print results in inventory order. Operation examples build a branch-free
-`deploy` generator, print a dry-run plan, then apply it and print the log.
+Scripts under `examples/modules/buildx/` show the container-image build workflow
+the [`buildx`](../../modules/buildx.md) module drives with Docker Buildx, but run
+through reemote's [`podman`](../../modules/podman.md) module instead. Enterprise
+Linux (the AlmaLinux 10 host in the shared `inventory.json`) ships no `docker` or
+`buildx` package, so the Docker Buildx CLI the examples used to invoke was absent
+and every fact read exited 127 with `CommandNotFoundError`. Podman is the EL-native
+runtime, so the examples now install it and build images with it.
 
-These examples do not install Docker or Buildx. Target only hosts where both are
-installed and usable by the inventory user. The builder, prune and use examples
-expect a `multiarch` builder; the build example expects its context under
-`/srv/reemote-build`. Elevated examples use `sudo=True`; remove that flag for
-rootless Docker. The pytest suite never runs these scripts against the network.
+Each script reads `inventory.json` from the current working directory, validates it
+and filters to the `Ubuntu` and `RedHat` families this suite supports; with no host
+of either family it prints a notice and exits 0 rather than failing. Every example
+awaits the shared `provision_podman` helper first, which installs the `podman`
+package idempotently per family (`apt.packages` on Ubuntu, `dnf.packages` on
+RedHat, both elevated with `sudo`). Fact examples then gather over the real
+transport, close every connection in `finally`, and print the raw JSON result in
+inventory order; operation examples build a branch-free `deploy` generator, print a
+dry-run plan, then apply it and print the log. Rootful Podman uses `sudo=True`; omit
+it for rootless Podman. The pytest suite never runs these scripts against the
+network.
 
-## Buildx availability
+## System information
 
-[`BuildxAvailable`][reemote.modules.buildx.buildx.BuildxAvailable] reports whether
-the Docker CLI can run the Buildx plugin.
+`PodmanSystemInfo` returns `podman system info --format=json` unchanged -- the
+Podman stand-in for the old Buildx availability probe.
 
 ::: buildx_available
     options:
       members: []
 
-## Builders
+## Images
 
-[`BuildxBuilders`][reemote.modules.buildx.buildx.BuildxBuilders] returns builder
-metadata keyed by name, including aggregate node status and platforms.
+`PodmanImages` returns every local image, taking the place of listing the builders
+Docker Buildx would have created.
 
 ::: buildx_builders
     options:
       members: []
 
-## Active builder
+## Containers
 
-[`BuildxActiveBuilder`][reemote.modules.buildx.buildx.BuildxActiveBuilder] returns
-the selected builder name, or `None` when none is selected.
+`PodmanPs` returns every container, including stopped ones, where the old example
+read the currently active Buildx builder.
 
 ::: buildx_active_builder
     options:
       members: []
 
-## Cache disk usage
+## Volumes
 
-[`BuildxDiskUsage`][reemote.modules.buildx.buildx.BuildxDiskUsage] returns Buildx's
-cache totals with their original unit strings.
+`PodmanVolumes` returns every named volume, the storage view that replaced Buildx's
+cache disk usage.
 
 ::: buildx_disk_usage
     options:
       members: []
 
-## Builder lifecycle
+## Pulling the base image
 
-[`buildx.builder`][reemote.modules.buildx.buildx.builder] creates, recreates,
-bootstraps and selects a builder only when its state differs from the request.
+[`podman.image`][reemote.modules.podman.podman.image] pulls a pinned base image.
+Because Podman is daemonless there is no Buildx builder to create, so this is the
+step that actually feeds a build.
 
 ::: buildx_builder
     options:
       members: []
 
-## Builder selection
+## Image builds
 
-[`buildx.use`][reemote.modules.buildx.buildx.use] runs `docker buildx use` only
-when another builder is active.
+[`podman.build`][reemote.modules.podman.podman.build] builds a context and tags the
+result; supplying tags makes it idempotent unless `force=True`. The example
+provisions its own `/tmp/reemote-build` context (`files.directory` plus an
+unprivileged `files.put` of a `Containerfile`) before building.
+
+::: buildx_build
+    options:
+      members: []
+
+## Running the image
+
+[`podman.container`][reemote.modules.podman.podman.container] creates and starts the
+named container from the built image, standing in for the old `buildx.use` selection.
 
 ::: buildx_use
     options:
       members: []
 
-## Cache pruning
+## Pruning
 
-[`buildx.prune`][reemote.modules.buildx.buildx.prune] always runs a non-interactive
-prune, with optional builder, filter and retained-storage controls.
+[`podman.prune`][reemote.modules.podman.podman.prune] is stateless and runs a
+non-interactive `podman system prune -f` on every deployment, reclaiming what the
+Buildx cache prune used to.
 
 ::: buildx_prune
-    options:
-      members: []
-
-## Image builds
-
-[`buildx.build`][reemote.modules.buildx.buildx] builds with `docker buildx build`
-and skips a tagged build only when every requested local tag already exists.
-
-::: buildx_build
     options:
       members: []
