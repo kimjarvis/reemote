@@ -537,7 +537,7 @@ two-phase fetch.
 
 The reemote take on a relatable the baseline scenario — a simple web-server
 health-check / log-rotation deploy — in one flat generator: `dnf.packages`
-installs `htop` (elevated with `sudo=True`), `files.put` pushes an
+installs `tree` (elevated with `sudo=True`), `files.put` pushes an
 in-memory motd stream to `/tmp/remote_motd` (unprivileged scp), and
 `files.get` pulls `/etc/os-release` back into a per-host `io.BytesIO` sink
 whose content the script prints. Where the baseline original uses local paths
