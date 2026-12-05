@@ -193,7 +193,7 @@ async def test_simulated_unreadable_file_uses_elevated_read_and_preserves_conten
     original = b"# keep\nvm.swappiness = 10\n"
     host = SimulatedHost(
         name="node",
-        connection={"username": "kjarvis"},
+        connection={"username": "admin"},
         remote_files={PATH: original},
         file_stats={PATH: {"user": "root", "group": "root", "mode": 600}},
     )

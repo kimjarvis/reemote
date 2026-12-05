@@ -30,7 +30,7 @@ two-phase execution model:
    ``json.dumps(..., indent=2)``.
 
 ``User`` mirrors the baseline's ``server.User``: it runs ``echo $USER`` and
-returns the current user's name (e.g. ``kjarvis``) -- the account the SSH
+returns the current user's name (e.g. ``admin``) -- the account the SSH
 session logged in as, straight from the shell environment. The name is
 returned as the raw string; empty output (a failed command, or an unset
 ``USER``) reads as ``""``.

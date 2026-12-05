@@ -620,10 +620,10 @@ async def test_authorized_keys_seam_returns_a_copy():
 
 async def test_authorized_keys_gather_fact_forwards_the_user():
     hosts = [
-        SimulatedHost(name="web1", authorized_keys={"kjarvis": [KEY1]}),
-        SimulatedHost(name="web2", authorized_keys={"kjarvis": [KEY2]}),
+        SimulatedHost(name="web1", authorized_keys={"admin": [KEY1]}),
+        SimulatedHost(name="web2", authorized_keys={"admin": [KEY2]}),
     ]
-    assert await gather_fact(hosts, AuthorizedKeys, "kjarvis") == {
+    assert await gather_fact(hosts, AuthorizedKeys, "admin") == {
         "web1": [KEY1],
         "web2": [KEY2],
     }
@@ -758,8 +758,8 @@ async def test_env_parses_echo_path():
 
 
 async def test_env_reads_any_named_variable():
-    host = CannedShellHost("/home/kjarvis\n")
-    assert await Env.process(host, "HOME") == "/home/kjarvis"
+    host = CannedShellHost("/home/admin\n")
+    assert await Env.process(host, "HOME") == "/home/admin"
     assert host.shells == ["echo $HOME"]
 
 
@@ -906,8 +906,8 @@ async def test_groups_is_empty_on_empty_output():
 
 
 async def test_groups_reads_the_simulated_seam():
-    host = SimulatedHost(name="h", os_groups=["wheel", "kjarvis"])
-    assert await Groups.process(host) == ["wheel", "kjarvis"]
+    host = SimulatedHost(name="h", os_groups=["wheel", "admin"])
+    assert await Groups.process(host) == ["wheel", "admin"]
     # The seam defaults to []: a simulated machine with no groups listed.
     assert await Groups.process(SimulatedHost(name="h")) == []
 
@@ -915,18 +915,18 @@ async def test_groups_reads_the_simulated_seam():
 async def test_groups_seam_returns_a_copy():
     host = SimulatedHost(name="h", os_groups=["wheel"])
     groups = await Groups.process(host)
-    groups.append("kjarvis")
+    groups.append("admin")
     assert host.os_groups == ["wheel"]
 
 
 async def test_groups_gather_fact_across_hosts():
     hosts = [
-        SimulatedHost(name="web1", os_groups=["wheel", "kjarvis"]),
-        SimulatedHost(name="web2", os_groups=["kjarvis"]),
+        SimulatedHost(name="web1", os_groups=["wheel", "admin"]),
+        SimulatedHost(name="web2", os_groups=["admin"]),
     ]
     assert await gather_fact(hosts, Groups) == {
-        "web1": ["wheel", "kjarvis"],
-        "web2": ["kjarvis"],
+        "web1": ["wheel", "admin"],
+        "web2": ["admin"],
     }
 
 
@@ -1150,9 +1150,9 @@ async def test_home_rejects_unsafe_tilde_usernames():
 
 async def test_home_reads_the_simulated_seam():
     host = SimulatedHost(
-        name="h", home_directories={"": "/home/kjarvis", "root": "/root"}
+        name="h", home_directories={"": "/home/admin", "root": "/root"}
     )
-    assert await Home.process(host) == "/home/kjarvis"
+    assert await Home.process(host) == "/home/admin"
     assert await Home.process(host, "root") == "/root"
     # An unknown user reads as None, like an unexpanded tilde.
     assert await Home.process(host, "bob") is None
@@ -1160,12 +1160,12 @@ async def test_home_reads_the_simulated_seam():
 
 async def test_home_gather_fact_forwards_the_user():
     hosts = [
-        SimulatedHost(name="web1", home_directories={"kjarvis": "/home/kjarvis"}),
-        SimulatedHost(name="web2", home_directories={"kjarvis": "/Users/kjarvis"}),
+        SimulatedHost(name="web1", home_directories={"admin": "/home/admin"}),
+        SimulatedHost(name="web2", home_directories={"admin": "/Users/admin"}),
     ]
-    assert await gather_fact(hosts, Home, "kjarvis") == {
-        "web1": "/home/kjarvis",
-        "web2": "/Users/kjarvis",
+    assert await gather_fact(hosts, Home, "admin") == {
+        "web1": "/home/admin",
+        "web2": "/Users/admin",
     }
 
 
@@ -3356,14 +3356,14 @@ async def test_user_parses_echo_user():
     # The baseline ships no fixture for server.User; a plain username is echoed
     # verbatim and returned as the raw string (the baseline's FactBase default
     # joins the single output line).
-    host = CannedShellHost("kjarvis\n")
-    assert await User.process(host) == "kjarvis"
+    host = CannedShellHost("admin\n")
+    assert await User.process(host) == "admin"
     assert host.shells == ["echo $USER"]
 
 
 def test_user_parse_takes_the_first_non_blank_line():
     assert User.parse(["root"]) == "root"
-    assert User.parse(["", "  kjarvis  ", "ignored"]) == "kjarvis"
+    assert User.parse(["", "  admin  ", "ignored"]) == "admin"
     assert User.parse([]) == ""
 
 

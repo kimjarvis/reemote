@@ -30,7 +30,7 @@ two-phase execution model:
    ``json.dumps(..., indent=2)``.
 
 ``AuthorizedKeys`` mirrors the baseline's ``server.AuthorizedKeys``: it cats
-``~kjarvis/.ssh/authorized_keys`` (the username is passed to ``gather_fact``
+``~admin/.ssh/authorized_keys`` (the username is passed to ``gather_fact``
 as a fact argument, forwarded to ``process`` verbatim) and returns the full
 key strings in file order, skipping blank lines and ``#`` comments. A
 missing file reads as an empty list. The home directory is resolved by the
@@ -79,10 +79,10 @@ async def main() -> None:
         # Gather the fact across every inventory host concurrently: gather_fact
         # fans AuthorizedKeys.process out with asyncio.gather and returns a
         # host-name-keyed mapping, so both SSH round-trips overlap instead of
-        # running one host at a time. The "kjarvis" argument is forwarded to
-        # process, which cats ~kjarvis/.ssh/authorized_keys and parses the key
+        # running one host at a time. The "admin" argument is forwarded to
+        # process, which cats ~admin/.ssh/authorized_keys and parses the key
         # lines into a list of full key strings.
-        authorized_keys = await gather_fact(hosts, AuthorizedKeys, "kjarvis")
+        authorized_keys = await gather_fact(hosts, AuthorizedKeys, "admin")
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

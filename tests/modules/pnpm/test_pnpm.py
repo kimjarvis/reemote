@@ -1029,7 +1029,7 @@ INVENTORY = [
         "family": "Ubuntu",
         "connection": {
             "host": "127.0.0.1",
-            "user": "kjarvis",
+            "user": "admin",
             "key_filename": "id_ed25519",
         },
     }

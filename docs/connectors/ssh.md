@@ -12,7 +12,7 @@ inventory = [
         "family": "Ubuntu",
         "connection": {
             "address": "192.168.0.240",
-            "username": "kjarvis",
+            "username": "admin",
             "key_path": "~/.ssh/id_ed25519",
         },
     },
@@ -101,7 +101,7 @@ add to or override the curated options, for example:
     "family": "Ubuntu",
     "connection": {
         "address": "192.168.0.240",
-        "username": "kjarvis",
+        "username": "admin",
         "proxy_command": "ssh -W %h:%p bastion",
         "known_hosts": None,
         "asyncssh_connect_kwargs": {"family": 0, "local_addr": ("10.0.0.5", 0)},
