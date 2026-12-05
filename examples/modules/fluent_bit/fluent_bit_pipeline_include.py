@@ -19,7 +19,9 @@ Run it with::
 
 import asyncio
 import io
+import json
 from collections.abc import Generator
+from pathlib import Path
 
 from reemote import (
     CommandError,
@@ -35,29 +37,6 @@ from reemote import (
     run,
     validate_inventory,
 )
-
-INVENTORY = [
-    {
-        "host": "web1",
-        "family": "Ubuntu",
-        "connection": {
-            "address": "192.168.0.101",
-            "username": "kjarvis",
-            "known_hosts": None,
-            "key_path": "~/.ssh/id_ed25519",
-        },
-    },
-    {
-        "host": "web2",
-        "family": "Ubuntu",
-        "connection": {
-            "address": "192.168.0.102",
-            "username": "kjarvis",
-            "known_hosts": None,
-            "key_path": "~/.ssh/id_ed25519",
-        },
-    },
-]
 
 PIPELINE_INCLUDE = io.StringIO(
     """[INPUT]
@@ -83,16 +62,20 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
 async def main() -> None:
     try:
-        validate_inventory(INVENTORY)
-        plans, report, _hosts = await run(INVENTORY, deploy, dry=True)
+        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        plans, report, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (dry run) ==")
         print(format_plan(plans))
         assert report is None
 
-        plans, report, _hosts = await run(INVENTORY, deploy)
+        plans, report, _hosts = await run(inventory, deploy)
         print("\n== Apply log ==")
         assert report is not None
         print(format_log(report))
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"Could not read inventory.json: {exc}")
+        raise SystemExit(1) from exc
     except InventoryError as exc:
         print(f"Invalid inventory: {exc}")
         raise SystemExit(1) from exc

@@ -8,8 +8,9 @@
 ``input:tail`` and ``output:stdout`` so plugins with the same short name remain
 distinguishable. An absent binary returns an empty list.
 
-This example validates its inline inventory, gathers the fact concurrently and
-prints each host's list as JSON. Every connection is closed in ``finally``.
+This example reads and validates ``inventory.json``, gathers the fact
+concurrently and prints each host's list as JSON. Every connection is closed in
+``finally``.
 
 Run it with::
 
@@ -18,6 +19,7 @@ Run it with::
 
 import asyncio
 import json
+from pathlib import Path
 
 from reemote import (
     CommandError,
@@ -29,36 +31,17 @@ from reemote import (
     validate_inventory,
 )
 
-INVENTORY = [
-    {
-        "host": "web1",
-        "family": "Ubuntu",
-        "connection": {
-            "address": "192.168.0.101",
-            "username": "kjarvis",
-            "known_hosts": None,
-            "key_path": "~/.ssh/id_ed25519",
-        },
-    },
-    {
-        "host": "web2",
-        "family": "Ubuntu",
-        "connection": {
-            "address": "192.168.0.102",
-            "username": "kjarvis",
-            "known_hosts": None,
-            "key_path": "~/.ssh/id_ed25519",
-        },
-    },
-]
-
 
 async def main() -> None:
     hosts: list[Host] = []
     try:
-        validate_inventory(INVENTORY)
-        hosts = [Host.from_inventory(entry) for entry in INVENTORY]
+        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        hosts = [Host.from_inventory(entry) for entry in inventory]
         plugins = await gather_fact(hosts, FluentBitPlugins)
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"Could not read inventory.json: {exc}")
+        raise SystemExit(1) from exc
     except InventoryError as exc:
         print(f"Invalid inventory: {exc}")
         raise SystemExit(1) from exc

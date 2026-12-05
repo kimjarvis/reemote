@@ -3,9 +3,9 @@
 
 """Example: gather the ``fluent_bit.FluentBitVersion`` fact on real hosts.
 
-This read-only example validates an inline inventory, materializes one ``Host``
-per entry, gathers ``FluentBitVersion`` concurrently and prints each host's
-version as JSON. The fact tries ``fluent-bit`` on PATH and then the upstream
+This read-only example reads and validates ``inventory.json``, materializes one
+``Host`` per entry, gathers ``FluentBitVersion`` concurrently and prints each
+host's version as JSON. The fact tries ``fluent-bit`` on PATH and then the upstream
 tarball binary at ``/opt/fluent-bit/bin/fluent-bit``; an absent installation
 returns ``None`` rather than failing the gather.
 
@@ -19,6 +19,7 @@ Run it with::
 
 import asyncio
 import json
+from pathlib import Path
 
 from reemote import (
     CommandError,
@@ -30,36 +31,17 @@ from reemote import (
     validate_inventory,
 )
 
-INVENTORY = [
-    {
-        "host": "web1",
-        "family": "Ubuntu",
-        "connection": {
-            "address": "192.168.0.101",
-            "username": "kjarvis",
-            "known_hosts": None,
-            "key_path": "~/.ssh/id_ed25519",
-        },
-    },
-    {
-        "host": "web2",
-        "family": "Ubuntu",
-        "connection": {
-            "address": "192.168.0.102",
-            "username": "kjarvis",
-            "known_hosts": None,
-            "key_path": "~/.ssh/id_ed25519",
-        },
-    },
-]
-
 
 async def main() -> None:
     hosts: list[Host] = []
     try:
-        validate_inventory(INVENTORY)
-        hosts = [Host.from_inventory(entry) for entry in INVENTORY]
+        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        hosts = [Host.from_inventory(entry) for entry in inventory]
         versions = await gather_fact(hosts, FluentBitVersion)
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"Could not read inventory.json: {exc}")
+        raise SystemExit(1) from exc
     except InventoryError as exc:
         print(f"Invalid inventory: {exc}")
         raise SystemExit(1) from exc
