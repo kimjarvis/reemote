@@ -42,10 +42,12 @@ documented on the [`postgresql` module page](../../modules/postgresql.md).
 each one provisions it instead of assuming it: before its own logic it awaits
 `provision_postgresql` from the sibling `provision_postgresql.py`, which
 installs the server (the `postgresql` and `postgresql-contrib` debs on Ubuntu,
-the `postgresql-server` and `postgresql-contrib` RPMs of the `postgresql:16`
-module on RedHat), initializes an Enterprise Linux cluster that has no data
-directory with `postgresql-setup --initdb`, and brings the `postgresql` unit
-up — running and enabled. Every step is idempotent, so a converged host plans
+the `postgresql-server` and `postgresql-contrib` RPMs on RedHat — taken from
+the `postgresql` module stream on EL9, which the helper probes for first, and
+from the plain base package on EL10, where DNF5 has retired modularity),
+initializes an Enterprise Linux cluster that has no data directory with
+`postgresql-setup --initdb`, and brings the `postgresql` unit up — running and
+enabled. Every step is idempotent, so a converged host plans
 no change and sends nothing, and no other family is contacted: the
 `"Alpine"` host is left uninstalled and, at request level, skipped.
 

@@ -244,8 +244,10 @@ apply-phase no-op.
 Every script in that directory also provisions the server it talks to:
 before its own logic it awaits `provision_postgresql` from the sibling
 `provision_postgresql.py`, which installs the server (the `postgresql` deb
-on Ubuntu, the `postgresql-server` RPM of the `postgresql:16` module on
-RedHat), runs `postgresql-setup --initdb` where the Enterprise Linux
+on Ubuntu, the `postgresql-server` RPM on RedHat — from the `postgresql`
+module stream on EL9, which the helper probes for, and the plain base
+package on EL10, where DNF5 has retired modularity), runs
+`postgresql-setup --initdb` where the Enterprise Linux
 cluster has no data directory, and brings the `postgresql` unit up —
 running and enabled. Hosts in the `"Alpine"` family are never contacted by
 it and are skipped by each request's `is_postgresql_host` guard; on the

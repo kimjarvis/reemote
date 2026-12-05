@@ -47,7 +47,7 @@ async and driven by ``asyncio.run``.
 **Host prerequisite.** This example needs a running PostgreSQL server, and the script
 provisions one: before its own logic it awaits ``provision_postgresql`` from the sibling
 ``provision_postgresql.py``, which installs the server (the ``postgresql`` deb on
-Ubuntu, the ``postgresql-server`` RPM of the ``postgresql:16`` module on RedHat),
+Ubuntu, the ``postgresql-server`` RPM on RedHat -- from the ``postgresql`` module on EL9, the base package on EL10),
 initializes the Enterprise Linux cluster with ``postgresql-setup --initdb`` where it has
 none, and brings ``postgresql.service`` up on both families. Every step is idempotent,
 so a converged host plans no change and sends nothing. Both installs create the
