@@ -107,8 +107,10 @@ run as `pnpm --global ...` or `sh -c 'cd <directory> && pnpm ...'`, preserving
 pyinfra's command order and ensuring corepack sees the project's
 `packageManager` pin. The project shell wrapper is a deliberate rendering
 deviation: sudo/doas execute their argument directly, so wrapping keeps both
-the directory change and pnpm inside the elevated shell. Global writes normally
-require `sudo=True`; project writes follow directory ownership.
+the directory change and pnpm inside the elevated shell. Global writes stay
+unprivileged — pnpm refuses an elevated `--global` install
+(`ERR_PNPM_SUDO_NOT_SUPPORTED`) because its global tree lives in the invoking
+user's home directory — while project writes follow directory ownership.
 
 `pnpm.install` reads `PnpmModulesUpToDate` and yields
 `sh -c 'cd <directory> && pnpm install'` only when the installed and current

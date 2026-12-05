@@ -4,9 +4,10 @@
 """Install a pnpm project's declared dependencies with ``pnpm.install``.
 
 The example reads ``inventory.json``, provisions Node.js/npm/pnpm on Ubuntu and
-RedHat, prints a dry-run plan, and applies the install over real SSH. Set
-``PROJECT_DIRECTORY`` to an existing pnpm project containing ``package.json`` and
-``pnpm-lock.yaml`` on each target host.
+RedHat, prints a dry-run plan, and applies the install over real SSH. The shared
+provisioner stages ``PROJECT_DIRECTORY`` and its ``package.json``, so the project
+is there even on a host that was never given one; ``pnpm-lock.yaml`` is what this
+install writes.
 
 ``pnpm.install`` reads ``PnpmModulesUpToDate``, which compares the project's
 lockfile with ``node_modules/.pnpm/lock.yaml``. When they match, the operation
@@ -55,9 +56,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_pnpm import provision_pnpm
-
-PROJECT_DIRECTORY = "/opt/demo-pnpm-app"
+from provision_pnpm import PROJECT_DIRECTORY, provision_pnpm
 
 
 def is_ubuntu_or_redhat(host: Host) -> bool:

@@ -4,9 +4,11 @@
 """Gather ``pnpm.PnpmOutdated`` for one project on the demo hosts.
 
 The example reads ``inventory.json``, provisions Node.js/npm/pnpm on Ubuntu and
-RedHat, and prints each eligible host's pending package updates as JSON. Set
-``PROJECT_DIRECTORY`` to an existing pnpm project containing ``package.json`` and
-``pnpm-lock.yaml`` on the target hosts.
+RedHat, and prints each eligible host's pending package updates as JSON. The
+shared provisioner stages ``PROJECT_DIRECTORY`` with a manifest pinning an
+outdated dependency, which is the pending change this fact reports; pnpm answers
+from the manifest, so neither a ``pnpm-lock.yaml`` nor ``node_modules`` has to
+exist yet.
 
 Every entry reports the installed ``current`` version, the newest version allowed
 by the manifest's range (``wanted``), the newest published version (``latest``),
@@ -43,9 +45,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_pnpm import provision_pnpm
-
-PROJECT_DIRECTORY = "/opt/demo-pnpm-app"
+from provision_pnpm import PROJECT_DIRECTORY, provision_pnpm
 
 
 def is_ubuntu_or_redhat(host: Host) -> bool:

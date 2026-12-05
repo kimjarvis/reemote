@@ -7,9 +7,20 @@ warning and error-reporting contract.
 
 The shared `provision_pnpm.py` helper is not rendered here. It installs Node.js
 and npm with the npm example's provisioner, then installs pnpm globally through
-`npm.packages`. Both steps are idempotent and elevated. The examples filter the
-inventory to the Ubuntu and RedHat families before gathering; Alpine is skipped
-because the npm prerequisite has no Alpine provisioner.
+`npm.packages`, and completes the three things those installs leave open: an `exec`
+wrapper at `/usr/sbin/pnpm`, written only where sudo cannot already see npm's
+global bin directory (Enterprise Linux puts it in `/usr/local/bin`, outside its
+`secure_path` of `/sbin:/bin:/usr/sbin:/usr/bin`, so every elevated `pnpm` would
+else exit 127), a `global-bin-dir` setting pointing at a `PATH` directory the
+login user can write to, since `pnpm --global add` otherwise refuses to run
+(`ERR_PNPM_GLOBAL_BIN_DIR_NOT_IN_PATH`), and the `/opt/demo-pnpm-app` project the
+project-scoped examples act on — its directory and a `package.json` pinning one
+outdated dependency and declaring a `build` script. The install and the staging are
+idempotent and elevated; the two bring-ups are actions that change nothing on a
+converged host, and the second one runs unprivileged because its setting belongs to
+the login user. The examples filter the inventory to the Ubuntu and RedHat families
+before gathering; Alpine is skipped because the npm prerequisite has no Alpine
+provisioner.
 
 ## Reading globally installed packages
 
@@ -29,10 +40,11 @@ Pass a project `directory` to inspect that tree instead of the global one.
 
 `PnpmModulesUpToDate` compares the project's `pnpm-lock.yaml` with
 `node_modules/.pnpm/lock.yaml`. It answers true only when those files are
-byte-identical; missing files or a different lockfile answer false. Set the
-example's `PROJECT_DIRECTORY` to an existing pnpm project on the target hosts.
-The default path is a placeholder, so the example reports false until it is
-changed. This fact needs only POSIX `cmp`, not a pnpm executable.
+byte-identical; missing files or a different lockfile answer false. The helper
+stages the project at the example's `PROJECT_DIRECTORY`, so a freshly provisioned
+host answers false and the answer turns true once the install example has written
+the installed lockfile copy. This fact needs only POSIX `cmp`, not a pnpm
+executable.
 
 ::: pnpm_modules_up_to_date
     options:
@@ -44,9 +56,10 @@ changed. This fact needs only POSIX `cmp`, not a pnpm executable.
 `pnpm outdated --format json` in one project and reports each package's `current`,
 `wanted` and `latest` versions, dependency group, and deprecation status. pnpm's
 exit 1 means updates exist, not that the fact failed. Deprecation-only rows remain
-visible even when their current and latest versions match. Set `PROJECT_DIRECTORY`
-to the project to inspect; the example reads as root and can omit `sudo=True` for a
-user-owned project.
+visible even when their current and latest versions match. The helper installs the
+manifest whose pending update this reports, so `PROJECT_DIRECTORY` always names a
+project; the example reads as root and can omit `sudo=True` for a user-owned
+project.
 
 ::: pnpm_outdated
     options:
@@ -69,7 +82,9 @@ returning an empty version.
 versions, then removes them again in a self-restoring cycle. The example uses
 reemote's `typescript=5.4.5` pin, translated to pnpm's `typescript@5.4.5`, plus
 an unpinned package. Each request repeats so the apply log shows the second
-request converging against fresh fact state. Global writes are elevated.
+request converging against fresh fact state. No request is elevated: pnpm refuses
+a global write through sudo (`ERR_PNPM_SUDO_NOT_SUPPORTED`) and keeps its global
+tree in the invoking user's home directory.
 
 ::: pnpm_packages_op
     options:
@@ -78,10 +93,11 @@ request converging against fresh fact state. Global writes are elevated.
 ## Installing project dependencies
 
 [`pnpm.install`][reemote.modules.pnpm.pnpm.install] compares the project's current
-and installed lockfiles, then runs `pnpm install` only when they differ. Set
-`PROJECT_DIRECTORY` to a disposable pnpm project on the target hosts. The example
-passes all three install options and repeats the operation to demonstrate
-apply-phase idempotence.
+and installed lockfiles, then runs `pnpm install` only when they differ. The
+helper creates `PROJECT_DIRECTORY` and its manifest, so there is a project to work
+on and the lockfile is what this install writes; it stays a disposable demo
+project. The example passes all three install options and repeats the operation to
+demonstrate apply-phase idempotence.
 
 ::: pnpm_install
     options:
@@ -93,8 +109,9 @@ apply-phase idempotence.
 `sh -c 'cd <directory> && pnpm update --latest'` when `PnpmOutdated` contains a real
 version change. Empty and deprecation-only results are no-ops. This operation can
 cross major versions and rewrites both `package.json` ranges and `pnpm-lock.yaml`,
-so use a disposable project. The example repeats the update to demonstrate that
-the second apply step converges against fresh fact state.
+so it works on the disposable staged project — the next provisioning pass puts
+the pinned manifest back. The example repeats the update to demonstrate that the
+second apply step converges against fresh fact state.
 
 ::: pnpm_update
     options:
@@ -103,9 +120,9 @@ the second apply step converges against fresh fact state.
 ## Running a package script
 
 [`pnpm.run`][reemote.modules.pnpm.pnpm.run] always runs the selected package.json
-script. The example forwards two arguments and uses `if_present=True`; set
-`PROJECT_DIRECTORY` and `SCRIPT` to match the target project. This operation is
-intentionally non-idempotent.
+script. The example forwards two arguments and uses `if_present=True`; the staged
+project at `PROJECT_DIRECTORY` declares the `build` script named by `SCRIPT`. This
+operation is intentionally non-idempotent.
 
 ::: pnpm_run
     options:

@@ -8,10 +8,11 @@ The fact compares ``pnpm-lock.yaml`` with the copy pnpm installed at
 ``node_modules/.pnpm/lock.yaml``. A true answer means the installed packages came
 from the current lockfile; it does not prove package.json agrees with it.
 
-Set ``PROJECT_DIRECTORY`` to an existing pnpm project on the target hosts before
-running. The default path is only a placeholder, and a missing project answers
-false. The example provisions the pnpm client for consistency with the other
-pnpm examples, although this particular fact only needs the POSIX ``cmp`` tool.
+The shared provisioner stages ``PROJECT_DIRECTORY`` and its manifest, so a fresh
+host answers false -- nothing has been installed yet -- and the answer turns true
+once the install example has written the lockfile copy. The example provisions the
+pnpm client for consistency with the other pnpm examples, although this particular
+fact only needs the POSIX ``cmp`` tool.
 
 Run it with::
 
@@ -37,9 +38,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_pnpm import provision_pnpm
-
-PROJECT_DIRECTORY = "/srv/pnpm-demo"
+from provision_pnpm import PROJECT_DIRECTORY, provision_pnpm
 
 
 def is_ubuntu_or_redhat(host: Host) -> bool:
