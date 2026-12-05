@@ -189,18 +189,27 @@ sub-directory. Pick a page from the navigation, or start from this table:
     Podman: target only hosts where it is installed and usable by the inventory
     user (quadlets need Podman 5.6.0 or newer). The operation examples apply for
     real after the dry plan, so review the plan before running them), the
-    `incus` examples likewise carry no family guard and do not provision Incus:
-    target only hosts where the inventory user can run `incus` and access the
-    daemon. Their operation examples create or update pools, networks, profiles
-    and instances for real after the dry plan, so review the plan before running
-    them, and the
+    `incus` examples carry no family guard at all (their shared
+    `provision_incus.py` installs the `incus` daemon and the `incus-client` CLI
+    for each family — the deb, the Copr `neelc/incus` RPM Enterprise Linux needs
+    because no EL repository and no EPEL carries one, or the apk pair with
+    `incus-openrc` — starts the family's own unit in a second deploy, seeds a
+    daemon the probe finds unseeded with `incus admin init --minimal`, and
+    appends the login user to `incus-admin`, so all three families run and no slot
+    logs a skipped line. Their operation examples create or update pools, networks,
+    profiles and instances for real after the dry plan, so review the plan before
+    running them), and the
     `logrotate` examples also carry no family guard and do not provision
     logrotate or create application log files; target only hosts where those
     prerequisites already exist and review the plan before forcing rotation, the
-    `lxc` examples also carry no family guard and do not provision classic LXC:
-    target only hosts where the liblxc tools are installed and configured, and
-    review the plan before running them because container operations apply for
-    real after the dry pass, the
+    [`lxc` examples](examples/modules/lxc.md) on `is_lxc_host` (Ubuntu and
+    RedHat: their shared `provision_lxc.py` installs the liblxc tools — the
+    `lxc`/`lxc-templates` deb, or the EPEL RPM pair plus the `dnsmasq` that serves
+    the bridge's DHCP — brings up the `lxcbr0` bridge the default container
+    config names, and creates and starts the `web-01` the scripts operate on, so
+    the `alpine` host is skipped: its demo kernel ships no `bridge` module for a
+    container to start into. Container operations apply for real after the dry
+    pass, so review the plan before running them), the
     `docker_compose_v2` examples also carry no family guard and do not provision
     Docker or Compose: target only hosts where Compose is installed and the
     project files already exist. The operation examples apply for real after the

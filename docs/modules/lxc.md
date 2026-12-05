@@ -78,6 +78,12 @@ container, not the host-side reemote privilege meta-parameter.
 The scripts under [`examples/modules/lxc/`](../examples/modules/lxc.md) gather
 every fact and exercise every operation through the public API. They read the
 shared `inventory.json`; operation scripts print a dry-run plan before applying.
-Target only hosts where classic LXC is installed and usable.
+Classic LXC is not installed out of the box, so each script first awaits
+`provision_lxc` from the sibling `provision_lxc.py`: it installs the liblxc
+tools, brings up the `lxcbr0` bridge the default container config names, and
+creates and starts the `web-01` the scripts operate on, on the `"Ubuntu"` and
+`"RedHat"` families. Hosts in the `"Alpine"` family are skipped by each script's
+`is_lxc_host` guard, because that demo kernel ships no `bridge` module for a
+container to start into.
 
 --->

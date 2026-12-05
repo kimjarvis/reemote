@@ -2,9 +2,16 @@
 
 Scripts under `examples/modules/incus/` demonstrate the four read-only facts and
 four mutating operations of the [`incus`](../../modules/incus.md) module. They
-connect to real hosts and do not install or initialize Incus: point
-`inventory.json` only at machines where the inventory user can run `incus` and
-access the daemon. No family guard filters the inventory. See the
+connect to real hosts and provision Incus first: each script awaits
+`provision_incus` from the sibling `provision_incus.py`, which installs the
+`incus` daemon and the `incus-client` CLI for the family — the deb, the Copr
+`neelc/incus` RPM Enterprise Linux needs because no EL repository and no EPEL
+carries one, or the apk pair with `incus-openrc` — starts the family's own unit
+in a second deploy, runs `incus admin init --minimal` only where the probe finds
+an unseeded daemon, and appends the login user to `incus-admin` so the facts can
+reach the admin socket. All three demo families are covered, so no family guard
+filters the inventory and every host is contacted. The helper also runs on its
+own with `uv run python examples/modules/incus/provision_incus.py`. See the
 [Examples overview](../../examples.md) for the shared connection warning and
 error-reporting contract.
 

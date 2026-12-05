@@ -1,0 +1,483 @@
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Provision Incus on the demo hosts before the incus examples run.
+
+This is a *usage* example, not part of the library. It is the shared
+prerequisite step for every script under ``examples/modules/incus/``: Incus is
+*not* installed out of the box -- the AlmaLinux 10 demo host answers
+``incus: command not found`` -- and the ``incus`` module deliberately reports a
+missing client as ``CommandNotFoundError`` rather than inventing an empty
+instance list, so each example awaits ``provision_incus`` from this module
+before it reads or mutates any Incus state.
+
+Provisioning is the reemote equivalent of these shell commands::
+
+    sudo apt-get install -y incus incus-client          # Ubuntu
+    sudo dnf -y install epel-release                    # RedHat only
+    printf '[neelc_incus]\\n...' > /etc/yum.repos.d/neelc_incus.repo
+    sudo dnf -y install incus incus-client              # RedHat only
+    sudo systemctl enable --now incus                   # Ubuntu and RedHat
+    sudo apk add incus incus-client incus-openrc        # Alpine only
+    sudo rc-update add incusd default; rc-service incusd start
+    incus storage list --format json                    # both: initialized?
+    sudo incus admin init --minimal                     # only when not
+    sudo usermod -aG incus-admin <login user>           # every family
+
+Every family ships the same two package names -- the daemon (``incus``) and the
+CLI (``incus-client``) -- so one :data:`INCUS_PACKAGES` tuple drives ``apt``,
+``dnf`` and ``apk``. Ubuntu's archive carries both from 24.04 (Noble's
+``universe`` publishes 6.0), Alpine's ``community`` repository publishes 7.0,
+and Enterprise Linux is the one family that needs a repository first: no
+``incus`` RPM exists in the EL base repositories *or* in EPEL, so the RedHat
+half installs EPEL (for the shared dependencies), then writes the ``neelc/incus``
+Copr repository file that the Incus project documents for EL9/EL10, and only
+then installs. ``dnf.repo`` constructs that file from its arguments and leaves
+key import to dnf itself, which fetches ``pubkey.gpg`` during the transaction
+that first needs it. Each request is idempotent on its own fact -- the installs
+on the installed-packages fact, the repo file on ``DnfRepoFile``, the service on
+the unit facts -- so a converged host plans no change and a re-run sends nothing.
+
+The service step rides a *second* deploy rather than joining the install one,
+for the reason every provisioning helper here learns: a deploy gathers its facts
+before any of its commands run, so planning ``incus.service`` inside the install
+deploy would read a unit the package has not written yet. The two init systems
+are named by family -- ``systemd.service`` for Ubuntu and RedHat, ``openrc.service``
+for Alpine, whose ``incus-openrc`` package supplies ``/etc/init.d/incusd`` --
+which is why the starter table is keyed by family just like the installer one.
+
+``incus admin init --minimal`` and the group grant have no operation
+counterpart (reemote's ``incus`` module manages pools, networks, profiles and
+instances, not the daemon's own initialization or the account database), so both
+ride a ``Shell`` *action* through ``gather_action`` after the deploy barriers --
+an action cannot run inside a deploy. The init is probe-gated exactly as the
+article's bootstrap script gates it: ``incus storage list --format json`` either
+fails (no daemon to talk to) or answers ``[]`` (a daemon with no pool), and only
+those hosts are sent ``incus admin init --minimal``; an initialized daemon is
+never re-seeded, because a second preseed is a real reconfiguration there. The
+grant is ``usermod -aG incus-admin <login user>`` with the user named from the
+inventory entry rather than ``$SUDO_USER``, so the same step works under sudo on
+Ubuntu/RedHat and under passwordless doas on Alpine -- and ``-aG`` appends, which
+makes it a no-op where the group is already there. That membership is what the
+read-only fact gathers need: the admin socket is ``root:incus-admin`` and
+group-readable, and every reemote run opens a fresh SSH session, which picks the
+new group up.
+
+The steps are scoped to the three families in :data:`INCUS_FAMILIES`, and
+:data:`PROVISIONERS` is the only route to a connection: an inventory entry whose
+``family`` has no table entry is never materialized, never contacted and never
+sent an ``incus`` command. Because all three are covered, an example may deploy
+to every host of a demo inventory without a ``when`` guard of its own.
+
+The module is importable (``from provision_incus import provision_incus``) and
+also runnable on its own to provision the hosts without running an example::
+
+    uv run python examples/modules/incus/provision_incus.py
+
+The basename is deliberately ``provision_incus.py`` rather than ``install.py``
+or ``provision.py``: the flatpak and server example directories already own those
+module names, and the offline example harness imports every example in one
+process, where a reused basename would resolve ``from ... import`` against the
+wrong directory's cached helper.
+"""
+
+import asyncio
+import json
+import shlex
+import sys
+from collections.abc import Callable, Generator
+from pathlib import Path
+from typing import Any
+
+from reemote import (
+    CommandError,
+    Host,
+    HostConnectionError,
+    InventoryError,
+    OperationRequest,
+    PrivilegeError,
+    Shell,
+    apk,
+    apt,
+    dnf,
+    gather_action,
+    op,
+    openrc,
+    run,
+    systemd,
+    validate_inventory,
+)
+
+# The families Incus reaches on the demo inventory: the archive/repository
+# packages named above exist in all three. Any other family is left alone.
+INCUS_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
+
+# The daemon and the client, spelled identically in the Ubuntu archive, the
+# Copr repository Enterprise Linux uses and Alpine's community repository.
+# Module-level tuples keep the request kwargs hashable and identical in the
+# prepare and apply phases.
+INCUS_PACKAGES = ("incus", "incus-client")
+
+# Alpine additionally needs the package that ships ``/etc/init.d/incusd``;
+# without it there is no service for the starter deploy to bring up.
+ALPINE_PACKAGES = ("incus", "incus-client", "incus-openrc")
+
+# The EPEL release package, installed on Enterprise Linux before the Copr
+# repository because the Incus RPMs depend on packages only EPEL carries.
+EPEL_PACKAGES = ("epel-release",)
+
+# The Copr Incus maintains for Enterprise Linux. ``dnf.repo`` writes the file
+# and the ``[section]`` id from ``src``, so ``$releasever``/``$basearch`` stay
+# dnf's own expansions -- the same spelling the vendor's repo file uses, and the
+# reason an EL9 and an EL10 host share one constant.
+COPR_REPO_ID = "neelc_incus"
+COPR_REPO_BASEURL = (
+    "https://download.copr.fedorainfracloud.org"
+    "/results/neelc/incus/rhel+epel-$releasever-$basearch/"
+)
+COPR_REPO_GPGKEY = (
+    "https://download.copr.fedorainfracloud.org/results/neelc/incus/pubkey.gpg"
+)
+
+# The unit the RPM/deb packages install. Starting it is what the examples need:
+# the CLI is useless until the daemon answers on its socket.
+SERVICE_NAME = "incus"
+OPENRC_SERVICE_NAME = "incusd"
+
+# The group whose members may drive the daemon over the admin socket.
+ADMIN_GROUP = "incus-admin"
+
+# The two shell steps. The probe is read-only and decides whether the init runs;
+# ``--minimal`` seeds the defaults (a ``local``/``default`` dir pool and an
+# ``incusbr0`` bridge) that every example below then reconciles against.
+INIT_PROBE_COMMAND = "incus storage list --format json"
+INIT_COMMAND = "incus admin init --minimal"
+
+
+def is_ubuntu(host: Host) -> bool:
+    """``when`` guard half: the host belongs to the ``"Ubuntu"`` OS family.
+
+    Reads only static inventory data (``host.family``, set by the ``"family"``
+    key of the inventory entry), never a mutable fact, and stays a stable
+    module-level function -- the two rules every ``when`` predicate follows so
+    both deploy phases reach the same eligibility decision.
+    """
+    return host.family == "Ubuntu"
+
+
+def is_redhat(host: Host) -> bool:
+    """``when`` guard half: the host belongs to the ``"RedHat"`` OS family.
+
+    The same static read of ``host.family``. Enterprise Linux is the family that
+    needs the Copr repository, because no EL repository carries an ``incus``
+    RPM of its own.
+    """
+    return host.family == "RedHat"
+
+
+def is_alpine(host: Host) -> bool:
+    """``when`` guard half: the host belongs to the ``"Alpine"`` OS family.
+
+    The same static read of ``host.family``. Alpine is the family that elevates
+    with doas rather than sudo and runs OpenRC rather than systemd.
+    """
+    return host.family == "Alpine"
+
+
+def is_systemd_host(host: Host) -> bool:
+    """``when`` guard: the host runs the ``incus`` systemd unit.
+
+    Composes the two single-family guards whose packages ship
+    ``/usr/lib/systemd/system/incus.service``, so it stays a stable
+    module-level function reading only static inventory data. It is the guard on
+    :func:`start_incus_systemd`; the Alpine counterpart is
+    :func:`start_incus_openrc`.
+    """
+    return is_ubuntu(host) or is_redhat(host)
+
+
+def is_supported(host: Host) -> bool:
+    """``when`` guard: the host runs a family :data:`INCUS_FAMILIES` covers.
+
+    Composes the three single-family guards, so it still reads only static
+    inventory data inside a stable module-level function. It matches
+    :data:`PROVISIONERS` exactly: a host this predicate rejects is never
+    provisioned, so it must not be asked to run ``incus`` either.
+    """
+    return is_ubuntu(host) or is_redhat(host) or is_alpine(host)
+
+
+def install_incus_apt(host: Host) -> Generator[OperationRequest]:
+    """Install the Incus daemon and client from the Ubuntu archive.
+
+    A branch-free deploy yielding one request, so the sequence is identical in
+    the prepare and apply phases. ``apt.packages`` is idempotent on the
+    ``AptPackages`` fact: a host that already carries both debs plans no change.
+    The transaction writes the root-owned dpkg database, hence ``sudo=True``.
+    """
+    yield op(
+        apt.packages,
+        name="Install Incus",
+        packages=INCUS_PACKAGES,
+        sudo=True,
+        when=is_ubuntu,
+    )
+
+
+def install_incus_dnf(host: Host) -> Generator[OperationRequest]:
+    """Enable EPEL and the Incus Copr, then install both RPMs.
+
+    The RedHat half. Three requests in dependency order, all idempotent and all
+    elevated: ``epel-release`` enables the repository the RPMs' dependencies
+    come from, ``dnf.repo`` constructs
+    ``/etc/yum.repos.d/neelc_incus.repo`` (rewritten only when ``DnfRepoFile``
+    says the text differs), and ``dnf.packages`` then resolves ``incus`` and
+    ``incus-client`` through it. The order matters inside the apply phase, where
+    each step re-reads its facts after the previous one's commands ran: the
+    install sees the repository file the step before it wrote.
+    """
+    yield op(
+        dnf.packages,
+        name="Install EPEL repository",
+        packages=EPEL_PACKAGES,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        dnf.repo,
+        name="Add the Incus Copr repository",
+        src=COPR_REPO_ID,
+        baseurl=COPR_REPO_BASEURL,
+        description="Incus for Enterprise Linux",
+        gpgkey=COPR_REPO_GPGKEY,
+        gpgcheck=True,
+        repo_gpgcheck=False,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        dnf.packages,
+        name="Install Incus",
+        packages=INCUS_PACKAGES,
+        sudo=True,
+        when=is_redhat,
+    )
+
+
+def install_incus_apk(host: Host) -> Generator[OperationRequest]:
+    """Install the daemon, the client and the OpenRC scripts with ``apk``.
+
+    The Alpine half, and the only family that elevates with ``doas`` -- the demo
+    host ships no ``sudo`` binary at all. ``incus-openrc`` joins the tuple
+    because it, not the daemon package, owns ``/etc/init.d/incusd``.
+    ``apk.packages`` is idempotent on the installed-packages fact.
+    """
+    yield op(
+        apk.packages,
+        name="Install Incus",
+        packages=ALPINE_PACKAGES,
+        doas=True,
+        when=is_alpine,
+    )
+
+
+def start_incus_systemd(host: Host) -> Generator[OperationRequest]:
+    """Enable and start the ``incus`` unit -- the systemd families' step.
+
+    The second pass for Ubuntu and RedHat. ``systemd.service`` reads the unit
+    state before it acts, so a host whose package already enabled and started
+    the daemon (the Ubuntu default) yields no command at all, and the request
+    only fills the gap where a fresh RPM left the unit disabled.
+    """
+    yield op(
+        systemd.service,
+        name="Start the Incus service",
+        service=SERVICE_NAME,
+        running=True,
+        enabled=True,
+        sudo=True,
+        when=is_systemd_host,
+    )
+
+
+def start_incus_openrc(host: Host) -> Generator[OperationRequest]:
+    """Enable and start ``incusd`` -- the Alpine step, in OpenRC's grammar.
+
+    ``openrc.service`` reads ``OpenrcStatus`` for the ``default`` runlevel, so a
+    service the previous run already started plans no change, and elevates with
+    ``doas`` like every other Alpine request in this module.
+    """
+    yield op(
+        openrc.service,
+        name="Start the Incus service",
+        service=OPENRC_SERVICE_NAME,
+        running=True,
+        enabled=True,
+        doas=True,
+        when=is_alpine,
+    )
+
+
+# Each supported inventory family's install deploy and service deploy, plus the
+# escalator its shell steps use. A family with no entry here is left alone
+# entirely, which is what keeps an unsupported host from ever being connected.
+PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+    "Ubuntu": install_incus_apt,
+    "RedHat": install_incus_dnf,
+    "Alpine": install_incus_apk,
+}
+
+STARTERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+    "Ubuntu": start_incus_systemd,
+    "RedHat": start_incus_systemd,
+    "Alpine": start_incus_openrc,
+}
+
+ESCALATORS: dict[str, dict[str, bool]] = {
+    "Ubuntu": {"sudo": True},
+    "RedHat": {"sudo": True},
+    "Alpine": {"doas": True},
+}
+
+
+def _login_user(entry: dict[str, Any]) -> str:
+    """The SSH user an inventory entry connects as -- the one to grant."""
+    return str(entry["connection"]["username"])
+
+
+async def _run_shell(
+    entries: list[dict[str, Any]], command: str, escalate: dict[str, bool]
+) -> None:
+    """Fan one elevated shell command out over ``entries`` and check it.
+
+    Both shell steps share this shape. ``gather_action`` re-connects (each
+    deploy closed its hosts) and closes them again when it finishes, so fresh
+    ``Host`` objects are built here. An action's exit status is data, so a
+    non-zero result is raised as a ``CommandError`` naming the host and the
+    command; an unreachable host or a rejected credential still raises
+    ``HostConnectionError`` / ``PrivilegeError`` from the fan-out itself.
+    """
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    results = await gather_action(hosts, Shell, command=command, **escalate)
+    for name, result in results.items():
+        if result["exit_status"] != 0:
+            raise CommandError(name, command, result["exit_status"], result["stderr"])
+
+
+async def _init_daemon(entries: list[dict[str, Any]], family: str) -> None:
+    """Run ``incus admin init --minimal`` on the hosts that lack a pool.
+
+    The probe is the gate, exactly as in ``examples/articles/incus``: a host
+    whose daemon already lists a storage pool is skipped, so provisioning never
+    re-seeds a configured daemon. The probe's own failure -- no daemon, no
+    socket, no permission -- is what "not initialized" means here, and the fix
+    is the same elevated ``--minimal`` preseed a first-time operator runs.
+    """
+    escalate = ESCALATORS[family]
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    probes = await gather_action(hosts, Shell, command=INIT_PROBE_COMMAND, **escalate)
+    uninitialized = [
+        entry
+        for entry in entries
+        if (result := probes[entry["host"]])["exit_status"] != 0
+        or result["stdout"].strip() in ("", "[]")
+    ]
+    if uninitialized:
+        await _run_shell(uninitialized, INIT_COMMAND, escalate)
+
+
+async def _grant_group(entries: list[dict[str, Any]], family: str) -> None:
+    """Append the ``incus-admin`` group to each host's SSH login user.
+
+    Grouped by login user so one ``usermod`` serves every host sharing it. The
+    user comes from the inventory rather than ``$SUDO_USER`` because the same
+    step runs under sudo on two families and doas on the third, and only the
+    inventory name is correct in both; ``-aG`` appends, so re-running is a no-op.
+    """
+    escalate = ESCALATORS[family]
+    by_user: dict[str, list[dict[str, Any]]] = {}
+    for entry in entries:
+        by_user.setdefault(_login_user(entry), []).append(entry)
+    for username, owned in by_user.items():
+        command = f"usermod -aG {ADMIN_GROUP} {shlex.quote(username)}"
+        await _run_shell(owned, command, escalate)
+
+
+async def provision_incus(inventory: list[dict[str, Any]]) -> None:
+    """Install, start and initialize Incus on every supported inventory host.
+
+    The shared prerequisite every incus example awaits before its own gather or
+    deploy. Scoped to :data:`INCUS_FAMILIES`: the inventory is split by family
+    before anything is contacted, so a host of another family is never
+    materialized. Per supported family the barriers, in order, are:
+
+    1. the install deploy (``apt``/``dnf``/``apk``; the RedHat one carries the
+       EPEL and Copr repository steps), driven to completion by ``run``;
+    2. the service deploy (:data:`STARTERS`), a separate ``run`` because a
+       deploy's facts are read before any of its commands execute;
+    3. the probe-gated ``incus admin init --minimal`` shell step;
+    4. the ``usermod -aG incus-admin`` grant the examples' unprivileged fact
+       reads need for socket access.
+
+    Returns nothing and prints nothing -- it is a pure helper; the caller (an
+    example's ``main`` or this module's) owns the output. With no supported host
+    in the inventory this is a no-op. A non-zero shell exit or a failed
+    transaction raises ``CommandError`` naming the host; an unreachable host or
+    a rejected credential raises ``HostConnectionError`` / ``PrivilegeError``.
+    """
+    for family, deploy in PROVISIONERS.items():
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if not entries:
+            continue
+        await run(entries, deploy)
+        await run(entries, STARTERS[family])
+        await _init_daemon(entries, family)
+        await _grant_group(entries, family)
+
+
+async def main() -> None:
+    try:
+        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+    except (OSError, json.JSONDecodeError) as exc:
+        # The inventory file is missing, unreadable or not valid JSON.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    except InventoryError as exc:
+        # The file parsed, but an entry violates the inventory schema.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+
+    print("== Inventory loaded from inventory.json ==")
+    print(", ".join(entry["host"] for entry in inventory))
+
+    provisioned = False
+    for family in PROVISIONERS:
+        hosts = [
+            entry["host"] for entry in inventory if entry.get("family") == family
+        ]
+        if not hosts:
+            continue
+        provisioned = True
+        print(f"== Provisioning Incus on the {family} hosts: {', '.join(hosts)} ==")
+    if not provisioned:
+        print(
+            "\n== No host in the 'Ubuntu', 'RedHat' or 'Alpine' family;"
+            " nothing to provision =="
+        )
+        return
+
+    try:
+        await provision_incus(inventory)
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        # The library reports every host-level failure as a typed error whose
+        # message names the host and the failing command. Print that message
+        # -- no traceback -- and exit non-zero so the failure stays visible.
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+
+    print("== Incus ready (the daemon is up, initialized and socket-accessible) ==")
+
+
+if __name__ == "__main__":
+    asyncio.run(main())

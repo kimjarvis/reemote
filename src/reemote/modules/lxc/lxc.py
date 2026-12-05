@@ -336,11 +336,21 @@ class LxcConfigPath:
 def _config_file_command(container_name: str, lxc_path: str) -> str:
     _validate_container_name(container_name)
     base = lxc_path or "/var/lib/lxc"
-    dest = str(PurePosixPath(base) / container_name / "config")
-    return (
-        f"test -e {shlex.quote(dest)} && "
-        f"{{ printf '#reemote-lxc-config\\n'; cat -- {shlex.quote(dest)}; }}"
+    dest = shlex.quote(str(PurePosixPath(base) / container_name / "config"))
+    # The read-back is carried by an explicit ``sh -c`` composite (the
+    # FileContents idiom). ``sudo`` and ``doas`` exec their command directly
+    # rather than through a shell, so a bare ``test -e ... && { ...; }`` would
+    # elevate only the leading ``test`` and run the ``cat`` -- the entire point
+    # of reading a ``0770`` root-owned container directory -- as the login user.
+    # The trailing ``|| true`` keeps the compound exit-zero, so the elevated
+    # tier reports a missing config as absence instead of raising
+    # ``CommandError``, and the ``printf`` format is double-quoted to keep the
+    # wrapped composite free of nested single-quote escaping.
+    inner = (
+        f'test -e {dest} && {{ printf "#reemote-lxc-config\\n"; '
+        f'cat -- {dest}; }} || true'
     )
+    return f"sh -c {shlex.quote(inner)}"
 
 
 class LxcConfig:
@@ -403,8 +413,12 @@ class LxcConfigFile:
     **Commands:**
 
     ```bash
-    test -e <lxc_path>/<container_name>/config && { printf '#reemote-lxc-config\n'; cat -- <lxc_path>/<container_name>/config; }
+    sh -c 'test -e <lxc_path>/<container_name>/config && { printf "#reemote-lxc-config\n"; cat -- <lxc_path>/<container_name>/config; } || true'
     ```
+
+    The whole read sits inside one ``sh -c`` so an elevated read runs its ``cat``
+    as the run-as user, and ends in ``|| true`` so a config that is not there
+    reads as ``None`` rather than as a failed command.
 
     **Returns:**
 

@@ -7,11 +7,17 @@ of the [`lxc`](../../modules/lxc.md) module. Fact examples read the shared
 branch-free `deploy` generator, print a dry-run plan, then apply it and print
 the log.
 
-These examples carry no family guard and do not provision LXC: target only hosts
-where classic LXC is installed, configured and usable. Elevated requests use
-`sudo=True`; replace that with the appropriate inventory privilege when using
-`su` or `doas`. The pytest suite imports the scripts but never runs them against
-the network.
+Classic LXC is not installed out of the box, so every script here awaits
+`provision_lxc` from the sibling `provision_lxc.py` before it reads or writes
+anything: the helper installs the liblxc tools, brings up the `lxcbr0` bridge the
+default container config names, and creates and starts the `web-01` the examples
+work on. It knows the `"Ubuntu"` and `"RedHat"` families only, so each script
+carries the matching `is_lxc_host` guard and the `alpine` host is skipped — that
+demo kernel ships no `bridge` module for a container to start into. Elevated
+requests use `sudo=True`; replace that with the appropriate inventory privilege
+when using `su` or `doas`. The helper is also runnable on its own with
+`uv run python examples/modules/lxc/provision_lxc.py`. The pytest suite imports
+the scripts but never runs them against the network.
 
 ## Container listing
 
@@ -23,7 +29,7 @@ the network.
 
 ## Container information
 
-`LxcContainerInfo` returns normalized `lxc-info` output for `web1`, or `None`
+`LxcContainerInfo` returns normalized `lxc-info` output for `web-01`, or `None`
 when the container is absent.
 
 ::: lxc_lxc_container_info
@@ -48,7 +54,7 @@ when the container is absent.
 
 ## Effective container configuration
 
-`LxcConfig` returns the effective `lxc.*` options for `web1`.
+`LxcConfig` returns the effective `lxc.*` options for `web-01`.
 
 ::: lxc_lxc_config
     options:
@@ -65,7 +71,7 @@ from an empty one. The example resolves each host's configured LXC path first.
 
 ## Snapshot listing
 
-`LxcSnapshots` lists snapshots of `web1`.
+`LxcSnapshots` lists snapshots of `web-01`.
 
 ::: lxc_lxc_snapshots
     options:
@@ -74,8 +80,8 @@ from an empty one. The example resolves each host's configured LXC path first.
 ## Container lifecycle and configuration
 
 [`lxc.container`][reemote.modules.lxc.lxc.container] creates `web-01`, applies
-`lxc.env.1=A=B`, and starts it. The script yields the request twice so the
-second is an apply-phase no-op.
+`lxc.environment=REEMOTE_DEMO=A`, and starts it. The script yields the request
+twice so the second is an apply-phase no-op.
 
 ::: lxc_container
     options:
@@ -113,7 +119,9 @@ command inside the existing running `web-01` container.
 
 [`lxc.snapshot`][reemote.modules.lxc.lxc.snapshot] creates an automatically
 named snapshot. Creation is stateless; deletion with an explicit name is the
-idempotent direction.
+idempotent direction. The deploy stops `web-01` first, because a
+directory-backed container has no copy-on-write storage to point a snapshot at:
+`lxc-snapshot` makes a copy-clone and refuses a running original.
 
 ::: lxc_snapshot
     options:

@@ -4,9 +4,16 @@
 """Example: ensure an Incus profile and its devices on real SSH hosts.
 
 The inventory is loaded from ``inventory.json`` in the current working directory
-and validated before any host is connected. This example does not install or
-initialize Incus: target only hosts where the inventory user has permission to
-manage Incus. No family guard filters the inventory.
+and validated before any host is connected. This example
+provisions Incus itself first: ``main`` awaits
+``provision_incus`` from the sibling ``provision_incus.py``, which installs the
+daemon and the client (``incus`` and ``incus-client``), enables and starts the
+service, seeds the daemon with the probe-gated ``incus admin init --minimal``
+and adds the login user to ``incus-admin``, so the daemon is reachable and the
+inventory user may drive it. Incus ships in the Ubuntu and Alpine repositories
+and, for Enterprise Linux (where neither the base repositories nor EPEL carry an
+``incus`` RPM), in the Copr the Incus project documents, and every step is
+idempotent: a host that already carries an initialized Incus plans no change.
 
 ``incus.ensure_profile`` reads ``IncusProfiles``. A missing profile is created
 before its config and devices are applied. An existing profile reconciles only
@@ -48,6 +55,14 @@ from reemote import (
     validate_inventory,
 )
 
+# The Incus provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_incus`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_incus import provision_incus
+
 PROFILE_NAME = "reemote-example"
 CONFIG = (("limits.cpu", "2"),)
 DEVICES = (("eth0", (("type", "nic"), ("network", "incusbr0"))),)
@@ -77,6 +92,12 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+
+        # Incus is not installed out of the box on any demo family, so the
+        # example provisions it itself before touching any Incus state (see
+        # provision_incus.py).
+        print("== Provisioning Incus (provision_incus.py) ==")
+        await provision_incus(inventory)
         plans, _, _ = await run(inventory, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))

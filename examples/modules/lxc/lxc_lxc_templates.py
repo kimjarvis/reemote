@@ -8,9 +8,17 @@ and validated before any host is materialized. ``LxcTemplates`` lists the local
 creation templates under ``/usr/share/lxc/templates`` and returns their sorted
 names. A missing directory reads as an empty list.
 
-No family guard filters the inventory: target only hosts where classic LXC is
-installed. Every connection is closed with ``aclose`` in a ``finally`` block,
-and results are printed in inventory order.
+Classic LXC is not installed out of the box, so this example provisions it
+itself before gathering: ``main`` awaits ``provision_lxc`` from the sibling
+``provision_lxc.py``, which installs the tools and the template packages
+whose ``/usr/share/lxc/templates`` directory is listed here. The gather runs
+unprivileged: the template directory is world-readable.
+The gather is guarded by ``is_lxc_host``: the Alpine demo host fails the
+guard -- its kernel carries no ``bridge`` module, so classic LXC has no
+network there -- and is named on a
+``== Skipped (when guard is_lxc_host): ... ==`` line and never connected.
+Every connection is closed with ``aclose`` in a ``finally`` block, and
+results are printed in inventory order.
 
 Run it with::
 
@@ -32,13 +40,51 @@ from reemote import (
     validate_inventory,
 )
 
+# The classic LXC provisioning helper sits beside this script; add its
+# directory to sys.path so ``import provision_lxc`` resolves whether the
+# example is run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_lxc import provision_lxc
+
+
+def is_lxc_host(host: Host) -> bool:
+    """``when`` guard: the host is in the ``"Ubuntu"`` or ``"RedHat"`` family.
+
+    Reads only static inventory data (``host.family``, set by the ``"family"``
+    key of the inventory entry), never a mutable fact, and stays a stable
+    module-level function -- the two rules every ``when`` predicate follows so
+    both deploy phases reach the same eligibility decision. The lxc module
+    drives the liblxc tools, which ``provision_lxc.py`` installs on both
+    systemd families; the ``"Alpine"`` family is skipped on purpose, because
+    its demo kernel carries no ``bridge`` module for the containers' network.
+    """
+    return host.family in ("Ubuntu", "RedHat")
+
 
 async def main() -> None:
     hosts: list[Host] = []
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        hosts = [Host.from_inventory(entry) for entry in inventory]
+
+        # Classic LXC is not installed out of the box on either provisioning
+        # family, so the example provisions it -- and the web-01 container this
+        # fact reads -- before gathering (see provision_lxc.py).
+        print("== Provisioning classic LXC (provision_lxc.py) ==")
+        await provision_lxc(inventory)
+
+        # Materialize every inventory entry up front, then guard the gather
+        # below: a skipped host never reaches the fan-out at all, exactly as a
+        # skipped request is never materialized by the driver.
+        all_hosts = [Host.from_inventory(entry) for entry in inventory]
+        hosts = [host for host in all_hosts if is_lxc_host(host)]
+        skipped = [host.name for host in all_hosts if host not in hosts]
+        if skipped:
+            print(
+                "\n== Skipped (when guard is_lxc_host): " + ", ".join(skipped) + " =="
+            )
         results = await gather_fact(hosts, LxcTemplates)
     except (OSError, json.JSONDecodeError, InventoryError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)

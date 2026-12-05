@@ -160,6 +160,26 @@ async def test_config_file_marker_distinguishes_absent_from_empty_and_keeps_newl
     assert await LxcConfigFile.process(host, "web", "/srv/lxc") == "lxc.x = y\n"
 
 
+async def test_config_file_read_wraps_the_compound_so_sudo_elevates_the_cat():
+    # ``sudo`` and ``doas`` exec their command directly rather than through a
+    # shell, so a bare ``test -e ... && { ...; }`` elevates only the leading
+    # ``test`` and runs the ``cat`` -- the entire point of reading a ``0770``
+    # root-owned container directory -- as the login user. The fact therefore
+    # ships one ``sh -c`` composite, ending in ``|| true`` so a missing config
+    # still reads as absence on the elevated tier.
+    shell = LxcConfigFile.command("web", "/srv lxc")
+    assert shell.startswith("sh -c ")
+    inner = shlex.split(shell)[2]
+    assert inner.startswith("test -e '/srv lxc/web/config' && {")
+    assert inner.endswith("|| true")
+    assert inner.count("/srv lxc/web/config") == 2
+    marker = "#reemote-lxc-config\n"
+    host = CannedShellHost({shell: marker + "lxc.x = y\n"})
+    result = await LxcConfigFile.process(host, "web", "/srv lxc", sudo=True)
+    assert result == "lxc.x = y\n"
+    assert host.privileged_shells == [(shell, True, False, False)]
+
+
 def test_snapshots_parser_skips_headers_and_blank_lines():
     assert LxcSnapshots.parse(["SNAP NAME\n", "snap0\n", "snap1\n", "\n"]) == ["snap0", "snap1"]
 

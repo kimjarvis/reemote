@@ -5,11 +5,19 @@
 
 The inventory is read from ``inventory.json`` in the current working directory
 and validated before any host is materialized. The example lists snapshots of a
-container named ``web1`` with ``lxc-snapshot -n web1 -L`` and prints their names.
+container named ``web-01`` with ``lxc-snapshot -n web-01 -L`` and prints their names.
 
-No family guard filters the inventory: target only hosts where classic LXC is
-installed and the inventory user can elevate. Every connection is closed with
-``aclose`` in a ``finally`` block.
+Classic LXC is not installed out of the box, so this example provisions it
+itself before gathering: ``main`` awaits ``provision_lxc`` from the sibling
+``provision_lxc.py``, which installs the tools, brings up the ``lxcbr0``
+bridge the default container config names, and creates and starts the
+``web-01`` whose snapshots are listed. The gather rides under
+``sudo=True``, because the snapshot directory is root-owned.
+The gather is guarded by ``is_lxc_host``: the Alpine demo host fails the
+guard -- its kernel carries no ``bridge`` module, so classic LXC has no
+network there -- and is named on a
+``== Skipped (when guard is_lxc_host): ... ==`` line and never connected.
+Every connection is closed with ``aclose`` in a ``finally`` block.
 
 Run it with::
 
@@ -32,14 +40,52 @@ from reemote import (
     validate_inventory,
 )
 
+# The classic LXC provisioning helper sits beside this script; add its
+# directory to sys.path so ``import provision_lxc`` resolves whether the
+# example is run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_lxc import provision_lxc
+
+
+def is_lxc_host(host: Host) -> bool:
+    """``when`` guard: the host is in the ``"Ubuntu"`` or ``"RedHat"`` family.
+
+    Reads only static inventory data (``host.family``, set by the ``"family"``
+    key of the inventory entry), never a mutable fact, and stays a stable
+    module-level function -- the two rules every ``when`` predicate follows so
+    both deploy phases reach the same eligibility decision. The lxc module
+    drives the liblxc tools, which ``provision_lxc.py`` installs on both
+    systemd families; the ``"Alpine"`` family is skipped on purpose, because
+    its demo kernel carries no ``bridge`` module for the containers' network.
+    """
+    return host.family in ("Ubuntu", "RedHat")
+
 
 async def main() -> None:
     hosts: list[Host] = []
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        hosts = [Host.from_inventory(entry) for entry in inventory]
-        results = await gather_fact(hosts, LxcSnapshots, "web1", sudo=True)
+
+        # Classic LXC is not installed out of the box on either provisioning
+        # family, so the example provisions it -- and the web-01 container this
+        # fact reads -- before gathering (see provision_lxc.py).
+        print("== Provisioning classic LXC (provision_lxc.py) ==")
+        await provision_lxc(inventory)
+
+        # Materialize every inventory entry up front, then guard the gather
+        # below: a skipped host never reaches the fan-out at all, exactly as a
+        # skipped request is never materialized by the driver.
+        all_hosts = [Host.from_inventory(entry) for entry in inventory]
+        hosts = [host for host in all_hosts if is_lxc_host(host)]
+        skipped = [host.name for host in all_hosts if host not in hosts]
+        if skipped:
+            print(
+                "\n== Skipped (when guard is_lxc_host): " + ", ".join(skipped) + " =="
+            )
+        results = await gather_fact(hosts, LxcSnapshots, "web-01", sudo=True)
     except (OSError, json.JSONDecodeError, InventoryError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
@@ -49,7 +95,7 @@ async def main() -> None:
     finally:
         await asyncio.gather(*(host.aclose() for host in hosts))
     for host in hosts:
-        print(f"== {host.name}: lxc.LxcSnapshots(web1) ==")
+        print(f"== {host.name}: lxc.LxcSnapshots(web-01) ==")
         print(json.dumps(results[host.name], indent=2))
 
 

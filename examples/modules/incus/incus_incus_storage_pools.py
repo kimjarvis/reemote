@@ -4,9 +4,17 @@
 """Example: gather the ``incus.IncusStoragePools`` fact from a real inventory.
 
 The inventory is loaded from ``inventory.json`` in the current working directory
-and validated before any host is connected. This example does not install or
-initialize Incus: point it only at hosts where the login user can run ``incus``
-and access the daemon. No family guard filters the inventory.
+and validated before any host is connected. This example
+provisions Incus itself first: ``main`` awaits
+``provision_incus`` from the sibling ``provision_incus.py``, which installs the
+daemon and the client (``incus`` and ``incus-client``), enables and starts the
+service, seeds the daemon with the probe-gated ``incus admin init --minimal``
+and adds the login user to ``incus-admin`` -- the group the admin socket is
+group-readable by, which is what lets this gather run unprivileged. Incus ships
+in the Ubuntu and Alpine repositories and, for Enterprise Linux (where neither
+the base repositories nor EPEL carry an ``incus`` RPM), in the Copr the Incus
+project documents, and every step is idempotent: a host that already carries an
+initialized Incus plans no change and sends nothing.
 
 ``IncusStoragePools`` runs ``incus storage list --format json`` and returns a
 mapping from pool name to the raw Incus record, including driver, status, state,
@@ -38,12 +46,26 @@ from reemote import (
     validate_inventory,
 )
 
+# The Incus provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_incus`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_incus import provision_incus
+
 
 async def main() -> None:
     hosts: list[Host] = []
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+
+        # Incus is not installed out of the box on any demo family, so the
+        # example provisions it itself before touching any Incus state (see
+        # provision_incus.py).
+        print("== Provisioning Incus (provision_incus.py) ==")
+        await provision_incus(inventory)
         hosts = [Host.from_inventory(entry) for entry in inventory]
         pools = await gather_fact(hosts, IncusStoragePools)
     except (OSError, json.JSONDecodeError, InventoryError) as exc:
