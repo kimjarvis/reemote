@@ -49,8 +49,16 @@ each family's own install — the `lsb-release` deb through `apt.packages`, EPEL
 literally-named `lsb_release` RPM through `dnf.packages`, and
 `lsb-release-minimal` plus `musl-locales` and `curl` through `apk.packages` on
 Alpine — so `lsb_release -ca` and `locale -a` exist everywhere before the gather
-fans out. Every install is idempotent, a converged host plans nothing, and the
-read never hits the missing-command path.
+fans out. The RedHat install is two requests, not one: a bare Enterprise Linux
+host ships no EPEL, so `epel-release` is installed before the RPM the
+repository owns — the ordering the `ufw` examples use for their EPEL-only
+firewall and the `repo_epel` role uses in its first wave, since a single `dnf`
+transaction cannot see the repository file a package of the same transaction
+writes. The name needs no per-major dispatch: EL10 has no `redhat-lsb-core` to
+fall back on (`dnf install redhat-lsb-core` reports `No match for argument`
+there and `dnf repoquery 'redhat-lsb*'` answers nothing), so `lsb_release` is
+the package on EL9 and EL10 alike. Every install is idempotent, a converged host
+plans nothing, and the read never hits the missing-command path.
 
 No script in this namespace carries a family guard: no `when=` keyword on a
 request, no host-list filter before a `gather_fact` fan-out, and no

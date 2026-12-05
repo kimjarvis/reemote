@@ -20,7 +20,9 @@ two-phase execution model:
    ``when`` guard filters the list. ``main`` first awaits
    ``provision_server_tools`` from the sibling ``provision_server.py``, which
    installs the family's own owner of ``/usr/bin/lsb_release`` (``lsb-release``
-   with ``apt.packages``, EPEL's ``lsb_release`` with ``dnf.packages`` and
+   with ``apt.packages``, EPEL's ``lsb_release`` -- preceded by the
+   ``epel-release`` request that enables that repository on a bare Enterprise
+   Linux host, on both EL9 and EL10 -- with ``dnf.packages``, and
    ``lsb-release-minimal`` with ``apk.packages`` on Alpine, whose base image
    carries neither that nor a ``locale`` binary). The gather then runs on every
    inventory entry: ``gather_fact`` takes no ``when`` parameter of its own, and

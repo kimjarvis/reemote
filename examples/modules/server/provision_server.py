@@ -26,6 +26,7 @@ Each step is a real operation, so provisioning is the reemote equivalent of one
 shell command per family::
 
     sudo apt-get install -y lsb-release locales curl      # Ubuntu
+    sudo dnf -y install epel-release                       # RedHat
     sudo dnf -y install lsb_release glibc-langpack-fr     # RedHat
     doas apk add lsb-release-minimal musl-locales curl    # Alpine
 
@@ -45,8 +46,17 @@ the driver runs passwordless ``doas -n``.
 
 Package names are the other family-specific fact. ``lsb-release`` (Debian) and
 ``lsb-release-minimal`` (Alpine) both put ``/usr/bin/lsb_release`` on the PATH,
-while Enterprise Linux has no ``redhat-lsb-core`` in the demo hosts' repos and
-EPEL's package is literally named ``lsb_release``. ``locale -a`` comes from
+while Enterprise Linux has no ``redhat-lsb-core`` to ask for -- the name is
+absent from the EL9 and the EL10 repositories alike (a live ``dnf install
+redhat-lsb-core`` reports ``No match for argument`` on AlmaLinux 10, and ``dnf
+repoquery 'redhat-lsb*'`` answers nothing there) -- and EPEL's own package is
+literally named ``lsb_release`` on both majors, ``lsb_release-3.2-2.el9`` on the
+EL9 host and ``lsb_release-3.3-5.el10_0`` on the EL10 one. The Enterprise Linux
+gap is therefore the repository, not the spelling: a bare EL host ships no EPEL,
+so ``install_tools_dnf`` yields a ``dnf.packages`` request for ``epel-release``
+before the one for the tools -- the two-step the ``ufw`` examples use for their
+EPEL-only firewall, and what the ``repo_epel`` role does in its first wave.
+``locale -a`` comes from
 ``locales`` on Debian, from glibc itself on Enterprise Linux (where the *French*
 data needs ``glibc-langpack-fr``) and from ``musl-locales`` on Alpine, which is
 the apk owning ``/usr/bin/locale``. The same split explains ``/etc/locale.gen``:
@@ -100,8 +110,17 @@ UBUNTU_SERVER_PACKAGES = ("lsb-release", "locales", "curl")
 # The Enterprise Linux RPMs: EPEL's ``lsb_release`` ships the command the
 # ``LsbRelease`` fact runs, ``glibc-langpack-fr`` is what puts ``fr_FR.UTF-8``
 # in ``locale -a`` (glibc itself provides the command), and ``curl`` is already
-# in the base image but is named so the step is complete on a bare host.
+# in the base image but is named so the step is complete on a bare host. The
+# names are the same on EL9 and EL10; what differs is that neither ships EPEL
+# enabled, hence the ``EPEL_PACKAGES`` request that precedes this one.
 REDHAT_SERVER_PACKAGES = ("lsb_release", "glibc-langpack-fr", "curl")
+
+# The repository-release package that puts EPEL's ``lsb_release`` in reach, on
+# both Enterprise Linux majors. In its own request ahead of the tools because one
+# ``dnf`` transaction cannot see the repository file a package of the same
+# transaction installs. A module-level tuple, so the request kwargs stay hashable
+# and identical in the prepare and apply phases.
+EPEL_PACKAGES = ("epel-release",)
 
 # The Alpine apks: BusyBox carries no ``locale`` applet and no ``lsb_release``,
 # so ``musl-locales`` and ``lsb-release-minimal`` are real work on the base
@@ -144,13 +163,29 @@ def install_tools_apt(host: Host) -> Generator[OperationRequest]:
 
 
 def install_tools_dnf(host: Host) -> Generator[OperationRequest]:
-    """Install the Enterprise Linux tool packages with ``dnf.packages``.
+    """Enable EPEL, then install the Enterprise Linux tool packages.
 
-    ``lsb_release`` comes from EPEL here (the demo hosts enable it) and
-    ``glibc-langpack-fr`` from BaseOS; ``dnf.packages`` is idempotent on the
-    installed-packages fact, so a host provisioned by an earlier run plans no
-    transaction. The RPM database is root-owned, so ``sudo=True``.
+    ``lsb_release`` comes from EPEL, which a bare EL9 or EL10 host does not
+    enable out of the box, so the deploy yields a ``dnf.packages`` request for
+    ``epel-release`` first and only then one for the tools; the separate requests
+    let the second ``dnf`` run read the repository file the first installed.
+    ``glibc-langpack-fr`` comes from BaseOS/AppStream and ``curl`` is in the base
+    image. ``dnf.packages`` is idempotent on the installed-packages fact, so a
+    host provisioned by an earlier run plans no transaction -- the release package
+    aside, since the AlmaLinux 10 demo host installed it as
+    ``epel-release-almalinux-altarch`` and that step replans, only for ``dnf`` to
+    answer ``already installed / Nothing to do`` and exit 0. The bare name is still
+    the right ask on EL10: the demo host's own ``dnf`` history transaction 14 ran
+    ``install -y epel-release`` and installed the three packages of that release
+    RPM, which is what put ``lsb_release`` in reach there. The RPM database is
+    root-owned, so ``sudo=True``.
     """
+    yield op(
+        dnf.packages,
+        name="Install EPEL repository",
+        packages=EPEL_PACKAGES,
+        sudo=True,
+    )
     yield op(
         dnf.packages,
         name="Install lsb_release, glibc-langpack-fr and curl",
