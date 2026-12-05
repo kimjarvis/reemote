@@ -472,7 +472,8 @@ class PamU2fInstallCommand(Command):
             "if command -v apt-get >/dev/null 2>&1; then "
             "DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "
             "libpam-u2f pamu2fcfg; "
-            "elif command -v dnf >/dev/null 2>&1; then dnf install -y pam-u2f; "
+            "elif command -v dnf >/dev/null 2>&1; then "
+            "dnf install -y epel-release && dnf install -y pam-u2f; "
             "elif command -v apk >/dev/null 2>&1; then apk add --no-cache pam-u2f; "
             "else echo 'pam_u2f: no supported package manager' >&2; exit 1; fi"
         )
@@ -562,8 +563,12 @@ async def install_pam_u2f(
 
     # pyinfra has no pam_u2f operation; this implements the supplied proposal.
     # Debian/Ubuntu split pamu2fcfg from libpam-u2f, while dnf/apk ship one
-    # pam-u2f package. Runtime manager selection keeps the request deterministic
-    # across hosts and needs no sibling package-manager imports.
+    # pam-u2f package. On Enterprise Linux pam-u2f lives only in EPEL, which a
+    # bare EL9/EL10 host does not enable, so the dnf branch installs
+    # epel-release first and only then the package (two separate dnf runs, so
+    # the second reads the repository file the first laid down). Runtime manager
+    # selection keeps the request deterministic across hosts and needs no
+    # sibling package-manager imports.
     if not await ctx.facts.get(PamU2fInstalled):
         ctx.changed = True
         ctx.reason = "pam_u2f module is not installed"

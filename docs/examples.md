@@ -119,6 +119,15 @@ sub-directory. Pick a page from the navigation, or start from this table:
     through `dnf.packages` — and adds the `flathub` remote on both, while the
     snap helper installs and enables the EPEL `snapd` RPM on the RedHat hosts
     because Ubuntu ships snapd, so the `alpine` host is skipped), the
+    [`crowdsec` examples](examples/modules/crowdsec.md) on `is_ubuntu_or_redhat`
+    too (no distribution in the demo inventory carries a `crowdsec` package, so
+    their shared helper adds the vendor's packagecloud repository — the deb
+    through `apt.sources_file`, whose URL `signed_by` installs the armored key as
+    the keyring the file references, and the RPM through `dnf.repo`, whose
+    baseurl is the `rpm_any` tree because CrowdSec publishes no EL10 directory —
+    installs the engine, then enables and starts the unit in a second deploy,
+    and knows no Alpine entry, where CrowdSec ships only in `testing`, so the
+    `alpine` host is skipped), the
     `pip` examples carry no family guard at all (their
     provisioning helper installs the family's own `ensurepip` wheel package —
     `python3-venv`, `python3-pip-wheel` or `python3` — and creates the example
@@ -230,10 +239,6 @@ sub-directory. Pick a page from the navigation, or start from this table:
     Buildx: target only hosts where both are installed and usable by the inventory
     user. The operation examples apply for real after the dry plan, so review the
     plan before running them), and the
-    `crowdsec` examples also carry no family guard and do not provision CrowdSec:
-    target only hosts where `cscli` and the Local API are available. The operation
-    examples apply for real after the dry plan, so review the plan before running
-    them), and the
     `fluent_bit` examples also carry no family guard and use inline inventories:
     target only hosts where Fluent Bit is installed, its repositories provide the
     package for the install example, and its service definition exists for the

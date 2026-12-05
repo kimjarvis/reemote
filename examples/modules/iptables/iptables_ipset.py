@@ -14,7 +14,7 @@ two-phase execution model end to end over a **real SSH transport**
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects. Every request is elevated (``sudo`` -- both target families ship
-   it) and carries the ``is_iptables_host`` ``when`` guard: ipset
+   it) and carries the ``supports_ipsets`` ``when`` guard: ipset
    mutations need CAP_NET_ADMIN, so the commands ride under root.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
@@ -33,6 +33,18 @@ Creating a set changes no packet flow until a rule references it, and
 the members here are documentation addresses (RFC 5737 TEST-NET-2/3),
 so this example is safe to run against a live host.
 
+Why the probe and skip: an IP set is the one thing here a kernel can simply
+not have. The Enterprise Linux 10 demo kernel installs no ipset module, so
+every ``ipset`` call on it -- the ``IpSets`` read this operation checks
+idempotence against above all -- answers ``Kernel error received: Invalid
+argument`` and exits 1. That is a property of the running kernel, not of the
+distribution name, so ``main`` probes it control-side first -- one read-only,
+elevated ``gather_action`` + ``Shell`` running ``ipset list -n``, the
+``dnf_module`` stream probe's shape -- and freezes the hosts that answered as
+the table the ``when`` guard below reads. A host whose kernel refused the
+probe is skipped instead of failing, so the same script proves set
+idempotence where sets exist and exits 0 everywhere.
+
 The deploy yields the same request twice: in the prepare phase (where
 nothing is sent) both plan as changes, but in the apply phase the second
 request's fresh per-step fact cache sees the created set and both
@@ -45,13 +57,13 @@ installs the two packages through the family's own manager (``apt``/``dnf``)
 under ``sudo``, idempotently, before the deploy runs. The ipset fact is
 exit-masked, so the prepare phase reads it cleanly either way.
 
-Every request carries the same ``when`` guard, ``is_iptables_host``: the
-deploy runs on the Ubuntu and RedHat hosts, while the Alpine host has no
-netfilter and reports a ``[skipped: when guard is_iptables_host]`` line
-per request instead -- its plan and log rows stay in lockstep with the
-elevated ``sudo`` the Ubuntu and RedHat hosts use. The inventory is read
-from ``inventory.json`` in the current working directory; edit it there to
-target your machines.
+Every request carries the same ``when`` guard, ``supports_ipsets``: the
+deploy runs on the hosts the probe listed sets on, while the Alpine host (no
+netfilter, never contacted) and a host whose kernel refused the probe each
+report a ``[skipped: when guard supports_ipsets]`` line per request instead
+-- their plan and log rows stay in lockstep with the elevated ``sudo`` the
+eligible hosts use. The inventory is read from ``inventory.json`` in the
+current working directory; edit it there to target your machines.
 
 Run it with::
 
@@ -71,8 +83,10 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    Shell,
     format_log,
     format_plan,
+    gather_action,
     iptables,
     op,
     run,
@@ -87,18 +101,32 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from provision_iptables import provision_iptables
 
+#: The capability probe: list the set names only. Read-only, so nothing has to
+#: be cleaned up afterwards, and it still has to run as root -- an unprivileged
+#: ``ipset list`` is refused by every host here, supported or not, and would
+#: report a working kernel as a broken one.
+IPSET_PROBE_COMMAND = "ipset list -n"
 
-def is_iptables_host(host: Host) -> bool:
-    """``when`` guard: the host is in the ``"Ubuntu"`` or ``"RedHat"`` family.
+#: Hosts the probe found able to list (and so to create and fill) IP sets,
+#: frozen by ``main`` before either deploy phase. Empty at import (the offline
+#: harness builds the documented requests and the guard skips every one of
+#: them), and stable across prepare and apply, so the determinism check never
+#: sees a mutating argument.
+IPSET_HOSTS: set[str] = set()
 
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision. The iptables
-    module drives the netfilter ``iptables``/``ipset`` clients; the
-    ``"Alpine"`` family has no netfilter and is skipped on purpose.
+
+def supports_ipsets(host: Host) -> bool:
+    """``when`` guard: a host whose kernel served the probe's ``ipset`` listing.
+
+    Reads only stable data -- the pre-deployment probe table -- never a
+    mutable fact, and stays a module-level function, so the prepare and apply
+    phases reach the same skip decision. ``main`` adds a host to the table only
+    when the elevated listing exited 0, which covers the family question too:
+    an Alpine host is never contacted by the probe (no netfilter, no ``ipset``)
+    and so is never a key here, and is skipped by this guard like any other
+    unsupported host.
     """
-    return host.family in ("Ubuntu", "RedHat")
+    return host.name in IPSET_HOSTS
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -108,8 +136,9 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     apply phases (a branch on a mutable fact would raise DeterminismError).
 
     ipset create/add need CAP_NET_ADMIN, so every request is flagged
-    ``sudo=True`` and carries ``when=is_iptables_host`` -- Alpine's kernel
-    has no netfilter for the commands to talk to.
+    ``sudo=True`` and carries ``when=supports_ipsets`` -- Alpine's kernel has
+    no netfilter at all, and an Enterprise Linux 10 one no ipset module for
+    the commands to talk to.
     """
     yield op(
         iptables.ipset,
@@ -118,7 +147,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         set_type="hash:ip",
         entries=("192.0.2.10", "198.51.100.23"),
         sudo=True,
-        when=is_iptables_host,
+        when=supports_ipsets,
     )
     yield op(
         iptables.ipset,
@@ -127,7 +156,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         set_type="hash:ip",
         entries=("192.0.2.10", "198.51.100.23"),
         sudo=True,
-        when=is_iptables_host,
+        when=supports_ipsets,
     )
 
 
@@ -144,6 +173,32 @@ async def main() -> None:
         # contacts no Alpine host; see provision_iptables.py).
         print("\n== Provisioning iptables (provision_iptables.py) ==")
         await provision_iptables(inventory)
+
+        # Control-side probe: list the sets on every netfilter host, so the
+        # deploy below runs only where the kernel answers ``ipset`` at all.
+        # Alpine hosts are never contacted here, only skipped by the deploy
+        # guard. ``gather_action`` closes the connections it opened; ``run``
+        # below re-connects its own hosts. The listing needs root -- an
+        # unprivileged one fails on a supported host too -- hence ``sudo``.
+        probe_entries = [
+            entry for entry in inventory if entry["family"] in ("Ubuntu", "RedHat")
+        ]
+        if probe_entries:
+            print("\n== ipset probe (ipset list -n) ==")
+            probe_hosts = [Host.from_inventory(entry) for entry in probe_entries]
+            probe = await gather_action(
+                probe_hosts, Shell, command=IPSET_PROBE_COMMAND, sudo=True
+            )
+            for entry in probe_entries:
+                result = probe.get(entry["host"])
+                if result is None or result["exit_status"]:
+                    print(
+                        f"{entry['host']}: the kernel refuses ipset -- skipping "
+                        "this host"
+                    )
+                    continue
+                IPSET_HOSTS.add(entry["host"])
+                print(f"{entry['host']}: ipset sets listable")
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command

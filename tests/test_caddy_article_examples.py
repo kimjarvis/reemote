@@ -72,6 +72,16 @@ def host() -> SimulatedHost:
         name="ubuntu",
         family="Ubuntu",
         extra={"site_domain": "www.example.com"},
+        # caddy.packages dispatches on the LinuxDistribution fact (a Debian
+        # family here selects apt); the inventory ``family`` field alone does
+        # not drive that read, so the simulated host must carry a distro.
+        linux_distribution={
+            "name": "Ubuntu",
+            "family": "Debian",
+            "major": 24,
+            "minor": 4,
+            "release_meta": {},
+        },
     )
 
 

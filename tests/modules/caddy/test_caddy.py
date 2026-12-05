@@ -26,8 +26,10 @@ from reemote.modules.caddy.caddy import (
     CaddyConfigValidateCommand,
     CaddyPackageCommand,
     CaddyServiceCommand,
+    CaddyUpdateCommand,
     _spool_path,
 )
+from reemote.modules.dnf.dnf import DnfPackageUpgrade
 from tests.simulated_host import SimulatedHost
 
 
@@ -52,6 +54,17 @@ async def materialize(host, operation, **options):
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [command async for command in operation(ctx, **options)]
     return ctx, commands
+
+
+def distro(family: str, name: str | None = None) -> dict:
+    """A ``LinuxDistribution`` seam dict; caddy.packages dispatches on family."""
+    return {
+        "name": name or family,
+        "family": family,
+        "major": 1,
+        "minor": 0,
+        "release_meta": {},
+    }
 
 
 def deploy_caddy(host):
@@ -117,7 +130,7 @@ async def test_service_facts_share_systemd_seams():
 
 
 async def test_packages_install_upgrade_and_remove():
-    host = SimulatedHost(name="h")
+    host = SimulatedHost(name="h", linux_distribution=distro("Debian"))
     ctx, commands = await materialize(host, caddy.packages, update=True)
     assert ctx.changed
     assert [type(cmd).__name__ for cmd in commands] == [
@@ -145,6 +158,58 @@ async def test_packages_quoting_and_command_shell():
     command = CaddyPackageCommand()
     assert command.shell() == "DEBIAN_FRONTEND=noninteractive apt-get -y install caddy"
     assert command_shell(command, sudo=True) == "sudo " + command.shell()
+    assert CaddyPackageCommand(manager="dnf").shell() == "dnf -y install caddy"
+    assert (
+        CaddyPackageCommand(manager="dnf", present=False).shell()
+        == "dnf -y remove caddy"
+    )
+    assert CaddyUpdateCommand(manager="dnf").shell() == "dnf -y makecache"
+    assert CaddyUpdateCommand().shell() == "apt-get update"
+
+
+async def test_packages_dispatches_to_dnf_on_redhat():
+    host = SimulatedHost(name="h", linux_distribution=distro("RedHat"))
+    ctx, commands = await materialize(host, caddy.packages, update=True)
+    assert ctx.changed and "dnf indexes will be refreshed" in ctx.reason
+    assert [type(cmd).__name__ for cmd in commands] == [
+        "CaddyUpdateCommand", "CaddyPackageCommand"
+    ]
+    assert commands[0] == CaddyUpdateCommand(manager="dnf")
+    assert commands[1] == CaddyPackageCommand(manager="dnf")
+    for command in commands:
+        await send_command(host, command)
+    assert "caddy" in host.packages
+    assert host.apt_packages == {}  # the dnf path never touches apt state
+    ctx, commands = await materialize(host, caddy.packages)
+    assert not ctx.changed and commands == []
+    ctx, commands = await materialize(host, caddy.packages, present=False)
+    assert commands == [CaddyPackageCommand(manager="dnf", present=False)]
+    await send_command(host, commands[0])
+    assert "caddy" not in host.packages
+
+
+async def test_packages_latest_uses_dnf_upgradable():
+    host = SimulatedHost(
+        name="h",
+        linux_distribution=distro("RedHat"),
+        packages={"caddy": ["2.9"]},
+        dnf_upgradable=[
+            DnfPackageUpgrade(name="caddy", installed="2.9", candidate="2.10")
+        ],
+    )
+    ctx, commands = await materialize(host, caddy.packages, latest=True)
+    assert ctx.changed and commands == [CaddyPackageCommand(manager="dnf")]
+    await send_command(host, commands[0])
+    assert host.dnf_upgradable == []
+    assert host.packages["caddy"] == ["2.10"]
+    ctx, commands = await materialize(host, caddy.packages, latest=True)
+    assert not ctx.changed and commands == []
+
+
+async def test_packages_rejects_unsupported_family():
+    host = SimulatedHost(name="h", linux_distribution=distro("Alpine"))
+    with pytest.raises(ValueError, match="unsupported distribution"):
+        await materialize(host, caddy.packages)
 
 
 async def test_config_stages_validates_installs_and_reloads():
@@ -381,7 +446,7 @@ async def test_service_reconciles_state_and_non_idempotent_actions():
 
 
 async def test_run_prepare_and_apply_converges():
-    host = SimulatedHost(name="h")
+    host = SimulatedHost(name="h", linux_distribution=distro("Debian"))
     runtimes, plans = await run_prepare([host], deploy_caddy)
     assert len(plans["h"]) == 3
     report = await run_apply(runtimes, plans=plans)

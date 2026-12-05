@@ -1,14 +1,45 @@
 # Module examples: crowdsec
 
 Scripts under `examples/modules/crowdsec/` cover the seven facts and seven
-operations of the [`crowdsec`](../../modules/crowdsec.md) module. The inventory
+operations of the [`crowdsec`](../../modules/crowdsec.md) module. See the
+[Examples overview](../../examples.md) for the shared "connects for real"
+warning and the error-reporting contract every script follows. The inventory
 example gathers facts over real SSH and closes every host. Operation examples
 build branch-free deploys, print a dry-run plan, then apply and print the log.
 
-These examples do not install CrowdSec or configure its repository. Target only
-hosts where `cscli` and the Local API are available, and review the plan before
-running: decision, bouncer, machine and collection operations mutate real state.
-Replace the machine example's demonstration password before use.
+The provisioning helper (`provision_crowdsec.py`) is not rendered here — it is
+the shared prerequisite step the scripts below await, not a per-fact or
+per-operation demonstration: no family in the demo inventory ships a `crowdsec`
+package — Enterprise Linux answers `Error: No matching Packages to list` for it
+— and the module deliberately drops the baseline's `requires_command` gating, so
+a bare `cscli` read on such a host fails with `CommandNotFoundError` instead of
+answering an empty inventory. The helper dispatches per family from the
+inventory's `family` key: the vendor's packagecloud repository through
+`apt.sources_file` — whose `https` URL `signed_by` installs the ASCII-armored key
+as the keyring the written file references — and `apt.packages` on Ubuntu, the
+same repository through `dnf.repo` and `dnf.packages` on the RedHat hosts, where
+the `gpgkey=` URL is imported by dnf during the transaction and the baseurl is
+packagecloud's `rpm_any` tree because CrowdSec publishes no EL10 directory. A
+second deploy enables and starts the `crowdsec` unit through `systemd.service`,
+which is what the Local API calls and `acquis_config`'s reload need; it rides
+separately because a deploy's facts are gathered before any of its commands run.
+Every request is idempotent and elevated, so a converged host plans no change.
+The start step is the one an occupied port can stop: the Local API binds
+`127.0.0.1:8080`, which is where the [`caddy` article examples](../../articles/caddy.md)
+leave their demonstration backend running on the shared Ubuntu host, so that
+deploy has to be taken down before CrowdSec comes up there.
+
+`Alpine` has no entry in that table: CrowdSec publishes no Alpine package and the
+distro carries one only in its `testing` repository, so the examples guard instead
+of installing a non-default repo. Every operation request carries
+`when=is_ubuntu_or_redhat`, and the inventory example — `gather_fact` takes no
+`when` parameter — filters its host list with the same predicate, so an Alpine
+host is never contacted and its steps render
+`[skipped: when guard is_ubuntu_or_redhat]`.
+
+Review the plan before running: decision, bouncer, machine and collection
+operations mutate real state. Replace the machine example's demonstration
+password before use.
 
 ## Inventory
 

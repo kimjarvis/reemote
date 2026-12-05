@@ -12,20 +12,22 @@ examples send would fail before doing anything (a bare ``snap`` command exits
 127, and the facts' ``2>/dev/null || true`` guard would answer ``None``/``[]``
 instead). This module makes the RedHat half of the shared inventory runnable.
 
-Provisioning is the reemote equivalent of three shell commands::
+Provisioning is the reemote equivalent of four shell commands::
 
+    sudo dnf -y install epel-release               # RedHat
     sudo dnf -y install snapd                        # RedHat
     sudo systemctl enable --now snapd snapd.socket   # RedHat
     sudo ln -s /var/lib/snapd/snap /snap             # RedHat
 
-The first is a real operation: the deploy yields a ``dnf.packages`` request
-(``packages=SNAPD_PACKAGES``, ``sudo=True``), driven by ``run`` over the default
-``Host.from_inventory`` factory, so it installs over the real SSH transport and
-is idempotent on the installed-packages fact -- a host that already has snapd
+The first two are real operations: the deploy yields a ``dnf.packages`` request
+for ``epel-release`` and then one for ``snapd`` (each ``packages`` set to the
+names above, ``sudo=True``), driven by ``run`` over the default
+``Host.from_inventory`` factory, so they install over the real SSH transport and
+are idempotent on the installed-packages fact -- a host that already has snapd
 plans no change and sends nothing. The ``snapd`` RPM lives in EPEL, not in the
-Enterprise Linux base repositories, so ``epel-release`` is a host prerequisite
-the way the ``lxd`` and ``ufw`` examples treat theirs, and the demo RedHat hosts
-already carry it.
+Enterprise Linux base repositories, and a bare EL9/EL10 host ships neither, so
+the helper enables the repository itself (the same two-step the ``ufw`` examples
+use) rather than assuming ``epel-release`` is already present.
 
 The other two commands are what that RPM leaves to the operator, so they ride a
 single elevated ``Shell`` *action* through :data:`SNAP_SETUP_COMMAND`:
@@ -86,6 +88,11 @@ from reemote import (
     validate_inventory,
 )
 
+# The EPEL repository-release package, enabled on Enterprise Linux before
+# ``snapd`` so the client resolves there on a bare EL9/EL10 host. A module-level
+# tuple, so the request kwargs stay hashable and identical across deploy phases.
+EPEL_PACKAGES = ("epel-release",)
+
 # The EPEL package that puts the ``snap`` client the whole module drives on the
 # PATH. A module-level tuple, so the request kwargs stay hashable and identical
 # in the prepare and apply phases.
@@ -104,15 +111,25 @@ SNAP_SETUP_COMMAND = (
 
 
 def install_snapd_dnf(host: Host) -> Generator[OperationRequest]:
-    """Install the snap client with ``dnf.packages`` -- the RedHat step.
+    """Enable EPEL and install the snap client with ``dnf.packages``.
 
-    A branch-free deploy yielding one request, so the sequence is identical in
-    the prepare and apply phases. ``dnf.packages`` is idempotent on the
-    installed-packages fact: a host that already has snapd plans no change.
-    The transaction writes the root-owned rpm database, hence ``sudo=True``, and
-    the elevated read of the metadata is what a host carrying third-party
+    A branch-free deploy yielding two requests in order, so the sequence is
+    identical in the prepare and apply phases. The ``snapd`` RPM lives in EPEL,
+    which a bare EL9/EL10 host does not enable out of the box, so the deploy
+    installs ``epel-release`` first and only then ``snapd``, which the now-
+    enabled repository supplies; the separate requests let the second ``dnf``
+    run read the repository file the first installed. Each is idempotent on the
+    installed-packages fact: a host already carrying both plans no change. The
+    transaction writes the root-owned rpm database, hence ``sudo=True``, and the
+    elevated read of the metadata is what a host carrying third-party
     repositories needs.
     """
+    yield op(
+        dnf.packages,
+        name="Install EPEL repository",
+        packages=EPEL_PACKAGES,
+        sudo=True,
+    )
     yield op(
         dnf.packages,
         name="Install snapd",

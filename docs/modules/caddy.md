@@ -1,13 +1,16 @@
 # Caddy module
 
-The `caddy` namespace manages Caddy on Debian/Ubuntu systemd hosts. It provides
-read-only facts for the installed version, Caddyfile contents and validation,
-and service state, plus fact-gated package, configuration and service operations.
+The `caddy` namespace manages Caddy on Debian/Ubuntu and RedHat systemd hosts.
+It provides read-only facts for the installed version, Caddyfile contents and
+validation, and service state, plus fact-gated package, configuration and
+service operations.
 
-Configure Caddy's official Cloudsmith signing key and APT repository with
-[`apt.key`](apt.md) and [`apt.repo`](apt.md) before `caddy.packages` when the
-distribution package is too old. The package operation manages only the `caddy`
-package; `update=True` is intentionally non-idempotent.
+`caddy.packages` dispatches on the distribution family: apt on Debian/Ubuntu,
+dnf on RedHat. Configure Caddy's official signing key and repository with
+[`apt.key`](apt.md)/[`apt.repo`](apt.md) or [`dnf.key`](dnf.md)/[`dnf.repo`](dnf.md)
+before `caddy.packages` when the distribution package is too old. The package
+operation manages only the `caddy` package; `update=True` is intentionally
+non-idempotent.
 
 `caddy.config` compares both content and metadata. It transfers the requested
 text to a deterministic `/tmp` spool, validates those exact staged bytes, then

@@ -126,7 +126,7 @@ For a public name such as `www.example.com`, Caddy attempts automatic HTTPS by d
 
 ## Inventory for the Caddy hosts
 
-The [Caddy module](../modules/caddy.md) currently manages Debian/Ubuntu packages and systemd services. Save an SSH inventory for an Ubuntu host as `inventory.json`:
+The [Caddy module](../modules/caddy.md) manages Debian/Ubuntu (apt) and RedHat (dnf) packages and systemd services. Save an SSH inventory for an Ubuntu host as `inventory.json`:
 
 ```json
 [
@@ -192,7 +192,7 @@ def deploy(host):
     )
 ```
 
-[`caddy.packages`](../modules/caddy.md) is a focused package operation for the Debian/Ubuntu `caddy` package. It reads apt's installed-package fact and emits an install only when the package is absent. `update=True` refreshes apt indexes first; that refresh is intentionally stateless, so it reports a change on every run even after the package itself has converged.
+[`caddy.packages`](../modules/caddy.md) is a focused package operation for the `caddy` package. It dispatches on the distribution family — apt on Debian/Ubuntu, dnf on RedHat — and reads that manager's installed-package fact, emitting an install only when the package is absent. `update=True` refreshes the package indexes first (`apt-get update` on Debian/Ubuntu, `dnf makecache` on RedHat); that refresh is intentionally stateless, so it reports a change on every run even after the package itself has converged.
 
 Run the real-host example after reviewing its preview:
 

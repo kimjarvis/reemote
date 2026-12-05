@@ -122,8 +122,11 @@ UBUNTU_VIRTUALENV_PACKAGES = ("python3-virtualenv",)
 # The Enterprise Linux name -- the same spelling, carried by EPEL. Its build
 # requires ``python3-wheel-wheel``, which lives in the ``crb`` repo that EL
 # configures but leaves disabled, so the request enables that repo additively.
+# EPEL itself is not defined on a bare EL9/EL10 host, so a leading
+# ``epel-release`` install supplies the repository before the tool is asked for.
 REDHAT_VIRTUALENV_PACKAGES = ("python3-virtualenv",)
 REDHAT_VIRTUALENV_REPOS = ("crb",)
+REDHAT_EPEL_PACKAGES = ("epel-release",)
 
 # The Alpine apk that owns ``/usr/bin/virtualenv`` -- the ``py3-`` name the
 # distro gives Python 3 site packages, not the deb/RPM spelling.
@@ -133,17 +136,20 @@ ALPINE_VIRTUALENV_PACKAGES = ("py3-virtualenv",)
 def install_virtualenv(host: Host) -> Generator[OperationRequest]:
     """Install the ``virtualenv`` tool with the family's own package manager.
 
-    One request per host, chosen from the host's static ``family`` --
-    ``apt.packages`` (``python3-virtualenv``, ``sudo=True``) on Ubuntu,
-    ``dnf.packages`` (the EPEL ``python3-virtualenv``, ``sudo=True``, with the
-    ``crb`` repo enabled additively through ``enable_repos``) on RedHat, and
-    ``apk.packages`` (``py3-virtualenv`` under ``doas=True``, since that host
-    ships no ``sudo``) on Alpine. Reading
-    ``host.family`` is inventory data, never a mutable fact, so the branch yields
-    the same request in both deploy phases and the determinism guard holds. Each
-    manager is idempotent on its own installed-packages fact, so a host that
-    already has the tool plans no change. Installing writes system state, hence
-    the escalation flag on every branch.
+    One request per host (two on RedHat), chosen from the host's static
+    ``family`` -- ``apt.packages`` (``python3-virtualenv``, ``sudo=True``) on
+    Ubuntu, and ``apk.packages`` (``py3-virtualenv`` under ``doas=True``, since
+    that host ships no ``sudo``) on Alpine. On RedHat the tool is the EPEL
+    ``python3-virtualenv`` RPM, so the deploy first yields a ``dnf.packages``
+    request for ``epel-release`` (EPEL is undefined on a bare EL9/EL10 host) and
+    only then the tool itself, with the ``crb`` repo enabled additively through
+    ``enable_repos`` for its ``python3-wheel-wheel`` build dependency; the
+    separate requests let the second ``dnf`` run read the repository file the
+    first installed. Reading ``host.family`` is inventory data, never a mutable
+    fact, so the branch yields the same requests in both deploy phases and the
+    determinism guard holds. Each manager is idempotent on its own
+    installed-packages fact, so a host that already has the tool plans no change.
+    Installing writes system state, hence the escalation flag on every branch.
     """
     if host.family == "Alpine":
         yield op(
@@ -160,6 +166,12 @@ def install_virtualenv(host: Host) -> Generator[OperationRequest]:
             sudo=True,
         )
     else:
+        yield op(
+            dnf.packages,
+            name="Install EPEL repository",
+            packages=REDHAT_EPEL_PACKAGES,
+            sudo=True,
+        )
         yield op(
             dnf.packages,
             name="Install python3-virtualenv",

@@ -223,6 +223,12 @@ def test_rule_mode_and_package_descriptors():
     assert "apt-get install" in PamU2fInstallCommand().shell()
     assert "libpam-u2f pamu2fcfg" in PamU2fInstallCommand().shell()
     assert "dnf install -y pam-u2f" in PamU2fInstallCommand().shell()
+    # Enterprise Linux ships pam-u2f only in EPEL, which a bare host does not
+    # enable, so the dnf branch installs epel-release in a first run and the
+    # package in a second that reads the repository the first laid down.
+    assert "dnf install -y epel-release && dnf install -y pam-u2f" in (
+        PamU2fInstallCommand().shell()
+    )
     assert "apk add --no-cache pam-u2f" in PamU2fInstallCommand().shell()
     upload = PamU2fFileUploadCommand(MAPPINGS, "/tmp/spool", "mappings")
     assert upload.content not in str(upload)

@@ -5,9 +5,10 @@
 #
 # ``CaddyVersion``, ``CaddyConfig``, ``CaddyConfigValidation``,
 # ``CaddyServiceState`` and ``CaddyServiceEnabled`` answer the read-only
-# questions needed before changing Caddy. Package installation remains apt's
-# job at the repository level; ``caddy.packages`` is the narrowly-scoped,
-# fact-gated operation for the ``caddy`` package itself. ``caddy.config``
+# questions needed before changing Caddy. Repository setup remains the
+# distribution package manager's job; ``caddy.packages`` is the narrowly-scoped,
+# fact-gated operation for the ``caddy`` package itself, dispatching to apt on
+# Debian/Ubuntu and dnf on RedHat. ``caddy.config``
 # manages the Caddyfile through spool-and-install and validates the exact
 # staged bytes before they replace the live file. ``caddy.validate`` is the
 # explicit read-only check, and ``caddy.service`` reconciles the systemd unit.
@@ -24,7 +25,9 @@ from ...commands import Command, TransferCommand
 from ...core import OpContext
 from ...hosts import CommandNotFoundError, Host
 from ..apt.apt import AptPackages, AptUpgradable
+from ..dnf.dnf import DnfPackages, DnfUpgradable
 from ..files.files import File, FileContents
+from ..server.server import LinuxDistribution
 from ..systemd.systemd import SystemdServiceEnabled, SystemdServiceState, unit_name
 
 
@@ -306,22 +309,33 @@ def _mode_number(mode: str) -> int:
     return int(digits)
 
 
+# The distribution family that selects Caddy's package manager. Caddy ships an
+# apt package for Debian/Ubuntu and a dnf package for RedHat; any other family
+# (e.g. Alpine) has no distribution package this operation manages.
+_FAMILY_MANAGERS = {"debian": "apt", "redhat": "dnf"}
+
+
 @dataclass(frozen=True)
 class CaddyUpdateCommand(Command):
-    """Refresh apt package indexes before installing Caddy."""
+    """Refresh the distribution's package indexes before installing Caddy."""
+
+    manager: str = "apt"
 
     def shell(self) -> str:
-        return "apt-get update"
+        return "apt-get update" if self.manager == "apt" else "dnf -y makecache"
 
 
 @dataclass(frozen=True)
 class CaddyPackageCommand(Command):
-    """Install or remove the Caddy Debian package."""
+    """Install or remove the distribution's ``caddy`` package (apt or dnf)."""
 
+    manager: str = "apt"
     present: bool = True
 
     def shell(self) -> str:
         action = "install" if self.present else "remove"
+        if self.manager == "dnf":
+            return f"dnf -y {action} caddy"
         return f"DEBIAN_FRONTEND=noninteractive apt-get -y {action} caddy"
 
 
@@ -439,25 +453,29 @@ async def packages(
     update: bool = False,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
-    """Install, upgrade or remove the Caddy Debian package.
+    """Install, upgrade or remove the Caddy package (apt or dnf).
+
+    The host's distribution family selects the manager: apt on Debian/Ubuntu,
+    dnf on RedHat. Any other family raises ``ValueError``.
 
     Args:
         ctx (OpContext): Execution context for the operation.
         present (bool, optional): Whether the ``caddy`` package should be
             installed. Defaults to True.
-        latest (bool, optional): Upgrade an installed Caddy package when apt
-            reports a newer candidate. Defaults to False.
-        update (bool, optional): Refresh apt indexes before the package
+        latest (bool, optional): Upgrade an installed Caddy package when the
+            package manager reports a newer candidate. Defaults to False.
+        update (bool, optional): Refresh the package indexes before the package
             command. Defaults to False.
         **kwargs: Additional keyword arguments.
 
     Yields:
-        Command: Generated apt update/install/remove commands.
+        Command: Generated update/install/remove commands for the family's
+            package manager.
 
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandNotFoundError, HostConnectionError, ValueError
     ```
 
     Examples:
@@ -471,37 +489,50 @@ async def packages(
         Examples can be found in ``examples/modules/caddy/caddy_packages.py``.
     """
 
-    # A Caddy-specific convenience over apt's package model. Presence is keyed
-    # on AptPackages rather than the executable so removing the package still
-    # removes a custom binary left at /usr/local/bin/caddy. ``latest`` is
-    # fact-gated by AptUpgradable and therefore converges to a no-op.
+    # A Caddy-specific convenience over the distribution's package model. The
+    # LinuxDistribution family picks apt or dnf; presence is keyed on that
+    # manager's installed-package fact rather than the executable so removing
+    # the package still removes a custom binary left at /usr/local/bin/caddy.
+    # ``latest`` is fact-gated by the manager's upgradable fact (AptUpgradable
+    # or DnfUpgradable) and therefore converges to a no-op.
     del kwargs
     reasons: list[str] = []
     changed = False
+    distro = await ctx.facts.get(LinuxDistribution)
+    family = (distro.get("family") or "").lower()
+    manager = _FAMILY_MANAGERS.get(family)
+    if manager is None:
+        raise ValueError(
+            "unsupported distribution for caddy.packages: "
+            f"{distro.get('name') or distro.get('family')}"
+        )
+
     if update:
         changed = True
-        reasons.append("apt indexes will be refreshed")
-        yield CaddyUpdateCommand()
+        reasons.append(f"{manager} indexes will be refreshed")
+        yield CaddyUpdateCommand(manager=manager)
 
+    packages_fact = DnfPackages if manager == "dnf" else AptPackages
     installed = any(
-        entry["name"] == "caddy" for entry in await ctx.facts.get(AptPackages)
+        entry["name"] == "caddy" for entry in await ctx.facts.get(packages_fact)
     )
     if not present:
         if installed:
             changed = True
             reasons.append("caddy package installed, will remove")
-            yield CaddyPackageCommand(present=False)
+            yield CaddyPackageCommand(manager=manager, present=False)
         else:
             reasons.append("caddy package already absent")
     elif not installed:
         changed = True
         reasons.append("caddy package absent, will install")
-        yield CaddyPackageCommand()
+        yield CaddyPackageCommand(manager=manager)
     elif latest:
+        upgradable_fact = DnfUpgradable if manager == "dnf" else AptUpgradable
         upgrade = next(
             (
                 entry
-                for entry in await ctx.facts.get(AptUpgradable)
+                for entry in await ctx.facts.get(upgradable_fact)
                 if entry["name"] == "caddy"
             ),
             None,
@@ -511,7 +542,7 @@ async def packages(
             reasons.append(
                 f"caddy {upgrade['installed']} -> {upgrade['candidate']}"
             )
-            yield CaddyPackageCommand()
+            yield CaddyPackageCommand(manager=manager)
         else:
             reasons.append("caddy package already at the latest candidate")
     else:

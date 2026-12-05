@@ -3760,8 +3760,21 @@ class SimulatedHost(Host):
                 self.remount_filesystem(path, options)
             case MountCommand(path=path, device=device, fs_type=fs_type, options=options):
                 self.mount_filesystem(path, device, fs_type, options)
-            case CaddyUpdateCommand():
+            case CaddyUpdateCommand(manager="apt"):
                 self.apt_update_stamp = datetime.now(UTC).replace(tzinfo=None)
+            case CaddyUpdateCommand():
+                pass  # dnf makecache refreshes metadata; no version state moves
+            case CaddyPackageCommand(present=present, manager="dnf"):
+                if present:
+                    # install_packages owns the pending-upgrade view: an
+                    # unpinned name with a DnfUpgradable row records that
+                    # candidate and retires it, so a latest=True deploy
+                    # converges on the second read (the apt seam precedent).
+                    self.install_packages(("caddy",))
+                    self.caddy_version = "v2.10.2"
+                else:
+                    self.remove_packages(("caddy",))
+                    self.caddy_version = ""
             case CaddyPackageCommand(present=present):
                 if present:
                     self.install_apt_packages(("caddy",))

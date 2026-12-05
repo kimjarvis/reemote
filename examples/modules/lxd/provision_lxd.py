@@ -14,6 +14,7 @@ Provisioning is the reemote equivalent of these shell commands::
 
     sudo snap install lxd --channel=6/stable       # Ubuntu and RedHat
     sudo lxd init --auto                           # Ubuntu and RedHat
+    sudo dnf -y install epel-release               # RedHat only
     sudo dnf -y install snapd                      # RedHat only
     sudo systemctl enable --now snapd snapd.socket # RedHat only
     sudo ln -s /var/lib/snapd/snap /snap           # RedHat only
@@ -31,12 +32,15 @@ mutating the shared hosts' tracking channel on every example run. The rendered
 command is reemote's ``snap install lxd --channel=6/stable``.
 
 RedHat needs three steps Ubuntu does not, because EPEL is the only source of
-LXD there: no ``lxd`` RPM exists in the CentOS Stream 9 repositories (Canonical
-withdrew the package from EL9), so the snap store itself has to be set up
-first. ``install_snapd`` yields a ``dnf.packages`` request for ``snapd``, which
-resolves in EPEL (``epel-release`` is a host prerequisite the way ``ufw``
-examples treat theirs); the deploy is guarded ``when=is_redhat`` and idempotent
-on the installed-packages fact. Then ``SNAP_SETUP_COMMAND`` rides a ``Shell``
+LXD there: no ``lxd`` RPM exists in the Enterprise Linux base repositories
+(Canonical withdrew the package from EL), so the snap store itself has to be
+set up first, and ``snapd`` lives in EPEL rather than the base set. A bare
+EL9/EL10 host therefore has neither the repository nor the client, so
+``install_snapd`` first yields a ``dnf.packages`` request for ``epel-release``
+(the same two-step the ``ufw`` examples use) and only then one for ``snapd``,
+which resolves once EPEL is enabled; the deploy is guarded ``when=is_redhat``
+and both requests are idempotent on the installed-packages fact. Then
+``SNAP_SETUP_COMMAND`` rides a ``Shell``
 action and does the three things the ``snapd`` RPM leaves to the operator, each
 guarded so a re-run is a no-op: it enables and starts ``snapd.service``/
 ``snapd.socket`` (both ship disabled), links ``/snap`` to ``/var/lib/snapd/snap``,
@@ -122,6 +126,11 @@ LXD_PACKAGES = ("lxd",)
 # track, so provisioning plans no change there. The latest/stable default
 # would plan a snap refresh --channel= switch on them.
 LXD_CHANNEL = "6/stable"
+
+# The EPEL repository-release package, enabled on Enterprise Linux before
+# ``snapd`` so the store client resolves there on a bare EL9/EL10 host. A
+# module-level tuple for the same hashability reason.
+EPEL_PACKAGES = ("epel-release",)
 
 # The EPEL package that provides the snap store client, and therefore LXD, on
 # Enterprise Linux. A module-level tuple for the same hashability reason.
@@ -217,14 +226,26 @@ def install_lxd(host: Host) -> Generator[OperationRequest]:
 
 
 def install_snapd(host: Host) -> Generator[OperationRequest]:
-    """Install the snap store client with ``dnf.packages`` -- the RedHat step.
+    """Enable EPEL and install the snap store client -- the RedHat step.
 
     The prerequisite ``lxd`` has no other source on Enterprise Linux: the
-    ``lxd`` name resolves in no CentOS Stream 9 repository, EPEL included,
-    while ``snapd`` resolves in EPEL. ``dnf.packages`` is idempotent on the
-    installed-packages fact, so a host with snapd plans no change, and the
-    transaction writes the root-owned rpm database, hence ``sudo=True``.
+    ``lxd`` name resolves in no Enterprise Linux repository, EPEL included,
+    while ``snapd`` resolves in EPEL. A bare EL9/EL10 host ships neither the
+    repository nor the client, so this yields two ``dnf.packages`` requests in
+    order -- ``epel-release`` first to enable the repository, then ``snapd``,
+    which the now-enabled EPEL supplies. Each is branch-free and idempotent on
+    the installed-packages fact, so a host that already carries both plans no
+    change, and each transaction writes the root-owned rpm database, hence
+    ``sudo=True``. The separate requests matter: the second ``dnf`` run reads
+    the repository file the first installed.
     """
+    yield op(
+        dnf.packages,
+        name="Install EPEL repository",
+        packages=EPEL_PACKAGES,
+        sudo=True,
+        when=is_redhat,
+    )
     yield op(
         dnf.packages,
         name="Install snapd",

@@ -12,21 +12,26 @@ before doing anything (a bare ``mysql`` command exits 127, and the ``sudo``
 socket connections have no server to accept them). This module makes both
 halves of the shared inventory that the mysql examples run on runnable.
 
-Provisioning is the reemote equivalent of four shell commands::
+Provisioning is the reemote equivalent of five shell commands::
 
     sudo apt-get install -y mysql-server mysql-client  # Ubuntu
     sudo systemctl enable --now mysql                  # Ubuntu
-    sudo dnf -y install mysql-server                   # RedHat
+    sudo dnf -y install mysql-server                   # RedHat, EL9
+    sudo dnf -y install mysql8.4-server                # RedHat, EL10
     sudo systemctl enable --now mysqld                 # RedHat
 
 Every step is a real operation: each family's deploy yields its package
 manager's ``*.packages`` request (``packages`` set to the names above,
 elevated, idempotent on that manager's installed-packages fact) and then a
 ``systemd.service`` request bringing that family's unit up and on at boot
-(idempotent on the systemd facts). Enterprise Linux ships the server as
-``mysql-server`` in AppStream and the RPM pulls the ``mysql`` client with it;
-Debian/Ubuntu splits the two names -- ``mysql-server`` is the daemon and
-``mysql-client`` owns the ``mysql`` binary -- so the apt half asks for both.
+(idempotent on the systemd facts). Enterprise Linux ships the server in
+AppStream and the RPM pulls the ``mysql`` client with it, but the package was
+renamed across the major boundary -- ``mysql-server`` on EL9 and earlier,
+``mysql8.4-server`` on EL10 -- so the RedHat half is dispatched on the
+distro's major version (``host.family`` alone cannot tell the two apart).
+Either EL name installs the same ``mysqld`` unit, and Debian/Ubuntu splits the
+two names -- ``mysql-server`` is the daemon and ``mysql-client`` owns the
+``mysql`` binary -- so the apt half asks for both.
 Either way a fresh install initializes the data directory on first start and
 authenticates ``root@localhost`` through ``auth_socket`` -- exactly the
 no-password socket login every mysql example rides.
@@ -85,9 +90,11 @@ from reemote import (
     PrivilegeError,
     apt,
     dnf,
+    gather_fact,
     mysql,
     op,
     run,
+    server,
     systemd,
     validate_inventory,
 )
@@ -105,7 +112,15 @@ UBUNTU_MYSQL_UNIT = "mysql"
 # The Enterprise Linux RPM that owns both the ``mysqld`` server and the
 # ``mysql`` client the module's commands run. A module-level tuple, so the
 # request kwargs stay hashable and identical in the prepare and apply phases.
+# This is the EL9-and-earlier name.
 REDHAT_MYSQL_PACKAGES = ("mysql-server",)
+
+# The same server under its Enterprise Linux 10 name: EL10 dropped
+# ``mysql-server`` and ships the versioned ``mysql8.4-server`` in AppStream,
+# which installs the identical ``mysqld`` unit and client. Chosen per distro
+# major in :func:`provision_mysql`. A module-level tuple for the same
+# hashability reason as the name above.
+REDHAT_MYSQL_PACKAGES_EL10 = ("mysql8.4-server",)
 
 # The unit name the mysql-server RPM installs on Enterprise Linux (the
 # Debian-family unit is ``mysql``, and that family provisions itself too).
@@ -156,6 +171,35 @@ def install_mysql_dnf(host: Host) -> Generator[OperationRequest]:
         dnf.packages,
         name="Install mysql-server",
         packages=REDHAT_MYSQL_PACKAGES,
+        sudo=True,
+    )
+    yield op(
+        systemd.service,
+        name="Ensure mysqld running and enabled",
+        service=REDHAT_MYSQL_UNIT,
+        running=True,
+        enabled=True,
+        sudo=True,
+    )
+
+
+def install_mysql_dnf_el10(host: Host) -> Generator[OperationRequest]:
+    """Install the MySQL server under its Enterprise Linux 10 name, then start it.
+
+    The EL10 twin of :func:`install_mysql_dnf`: two branch-free requests, so
+    the prepare and apply sequences are identical, and the same ``mysqld``
+    unit is brought up. Only the package name differs -- Enterprise Linux 10
+    renamed the AppStream server RPM from ``mysql-server`` to the versioned
+    ``mysql8.4-server`` -- while the RPM still owns the ``mysqld`` daemon and
+    the ``mysql`` client and initialises ``root@localhost`` through
+    ``auth_socket``, so :func:`ensure_mysql_fixture` and every example ride
+    the same login as on EL9. Selected per distro major in
+    :func:`provision_mysql`.
+    """
+    yield op(
+        dnf.packages,
+        name="Install mysql8.4-server",
+        packages=REDHAT_MYSQL_PACKAGES_EL10,
         sudo=True,
     )
     yield op(
@@ -252,15 +296,48 @@ PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
 }
 
 
+async def _split_redhat_by_major(
+    entries: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split RedHat inventory entries into ``(el10, el9)`` by distro major.
+
+    ``host.family`` is static inventory data and reads the same ``"RedHat"`` on
+    EL9 and EL10, so the server package rename is only visible through a fact.
+    ``server.LinuxDistribution`` is gathered once across the entries -- the
+    hosts are built and closed here, since ``provision_mysql`` runs its own
+    ``run`` passes against the inventory afterwards -- and every entry whose
+    ``major`` parses to ten or higher lands in the first list. A host whose
+    major is missing or unparseable falls into the EL9 list, keeping the
+    historically correct ``mysql-server`` name.
+    """
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        distros = await gather_fact(hosts, server.LinuxDistribution)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    el10: list[dict[str, Any]] = []
+    el9: list[dict[str, Any]] = []
+    for entry in entries:
+        major = (distros.get(entry["host"]) or {}).get("major")
+        try:
+            is_el10 = major is not None and int(major) >= 10
+        except (TypeError, ValueError):
+            is_el10 = False
+        (el10 if is_el10 else el9).append(entry)
+    return el10, el9
+
+
 async def provision_mysql(inventory: list[dict[str, Any]]) -> None:
     """Install, start and seed MySQL on every Ubuntu and RedHat host of the inventory.
 
     The shared prerequisite every mysql example awaits before its own logic.
-    One ``run`` per family, driven by that family's deploy from
-    :data:`PROVISIONERS`: the inventory is grouped by ``family`` first, so no
-    host is contacted by a provisioning step it does not need -- Alpine
-    entries are left alone entirely. One further ``run`` over the hosts that
-    were just provisioned applies :func:`ensure_mysql_fixture`, the demo schema
+    The inventory is grouped by ``family`` first, so no host is contacted by a
+    provisioning step it does not need -- Alpine entries are left alone
+    entirely. Ubuntu runs its one ``run`` from :data:`PROVISIONERS`; RedHat is
+    split by distro major through :func:`_split_redhat_by_major` and gets one
+    ``run`` per group, so EL9 hosts install ``mysql-server`` and EL10 hosts the
+    renamed ``mysql8.4-server``. One further ``run`` over the hosts that were
+    just provisioned applies :func:`ensure_mysql_fixture`, the demo schema
     several examples read but none of the earlier-sorting scripts creates.
     Returns nothing and prints nothing -- it is a pure helper; the caller (an
     example's ``main`` or this module's) owns the output.
@@ -277,6 +354,17 @@ async def provision_mysql(inventory: list[dict[str, Any]]) -> None:
     for family, deploy in PROVISIONERS.items():
         entries = [entry for entry in inventory if entry.get("family") == family]
         if not entries:
+            continue
+        if family == "RedHat":
+            # EL10 renamed the server package (mysql-server -> mysql8.4-server);
+            # pick the deploy per distro major, which the family cannot express.
+            el10, el9 = await _split_redhat_by_major(entries)
+            if el9:
+                await run(el9, install_mysql_dnf)
+                provisioned.extend(el9)
+            if el10:
+                await run(el10, install_mysql_dnf_el10)
+                provisioned.extend(el10)
             continue
         await run(entries, deploy)
         provisioned.extend(entries)
