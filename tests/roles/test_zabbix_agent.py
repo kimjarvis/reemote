@@ -199,7 +199,7 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "family": "Ubuntu",
             "connection": {
                 "address": "192.0.2.10",
-                "username": "kjarvis",
+                "username": "admin",
                 "key_path": "~/.ssh/id_ed25519",
             },
             "group": "ubuntu",

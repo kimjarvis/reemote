@@ -39,7 +39,7 @@ INVENTORY = [
         "family": "Ubuntu",
         "connection": {
             "address": "192.168.0.111",
-            "username": "kjarvis",
+            "username": "admin",
             "known_hosts": None,
             "key_path": "~/.ssh/id_ed25519",
         },

@@ -1287,7 +1287,7 @@ def test_connect_options_forwards_asyncssh_named_options():
         name="web1",
         connection={
             "address": "10.0.0.1",
-            "user": "kjarvis",
+            "user": "admin",
             "port": 2222,
             "key_path": "~/keys/id_ed25519",
             "proxy_command": "ssh -W %h:%p bastion",
@@ -1298,7 +1298,7 @@ def test_connect_options_forwards_asyncssh_named_options():
     )
     address, kwargs = host._connect_options()
     assert address == "10.0.0.1"
-    assert kwargs["username"] == "kjarvis"
+    assert kwargs["username"] == "admin"
     assert kwargs["port"] == 2222
     assert kwargs["proxy_command"] == "ssh -W %h:%p bastion"
     assert kwargs["keepalive_interval"] == 30

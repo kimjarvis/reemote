@@ -38,7 +38,7 @@ INVENTORY = [
         "family": "Ubuntu",
         "connection": {
             "address": "192.168.0.111",
-            "username": "kjarvis",
+            "username": "admin",
             "known_hosts": None,
             "key_path": "~/.ssh/id_ed25519",
         },
@@ -51,10 +51,10 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     yield op(
         quadlet.directory,
         name="Prepare the user quadlet directory",
-        path="/home/kjarvis/.config/containers/systemd",
+        path="/home/admin/.config/containers/systemd",
         mode="0755",
-        owner="kjarvis",
-        group="kjarvis",
+        owner="admin",
+        group="admin",
     )
 
 

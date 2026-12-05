@@ -63,7 +63,7 @@ INVENTORY = [
         "family": "Ubuntu",
         "connection": {
             "host": "192.168.0.10",
-            "user": "kjarvis",
+            "user": "admin",
             "key_filename": "id_ed25519",
         },
     },
@@ -72,7 +72,7 @@ INVENTORY = [
         "family": "RedHat",
         "connection": {
             "host": "192.168.0.11",
-            "user": "kjarvis",
+            "user": "admin",
             "key_filename": "id_ed25519",
         },
     },

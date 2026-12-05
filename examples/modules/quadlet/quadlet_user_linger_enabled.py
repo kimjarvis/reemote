@@ -35,7 +35,7 @@ from reemote import (
 )
 
 # The user whose linger state to check (the inventory login user, typically).
-LINGER_USER = "kjarvis"
+LINGER_USER = "admin"
 
 
 async def main() -> None:

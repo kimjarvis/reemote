@@ -18,8 +18,8 @@ import json
 from reemote import ComposeProjects, Host, gather_fact
 
 INVENTORY = [
-    {"host": "web1", "family": "Ubuntu", "connection": {"address": "192.168.0.101", "username": "kjarvis", "known_hosts": None, "key_path": "~/.ssh/id_ed25519"}},
-    {"host": "web2", "family": "Ubuntu", "connection": {"address": "192.168.0.102", "username": "kjarvis", "known_hosts": None, "key_path": "~/.ssh/id_ed25519"}},
+    {"host": "web1", "family": "Ubuntu", "connection": {"address": "192.168.0.101", "username": "admin", "known_hosts": None, "key_path": "~/.ssh/id_ed25519"}},
+    {"host": "web2", "family": "Ubuntu", "connection": {"address": "192.168.0.102", "username": "admin", "known_hosts": None, "key_path": "~/.ssh/id_ed25519"}},
 ]
 
 

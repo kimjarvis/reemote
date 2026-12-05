@@ -30,7 +30,7 @@ two-phase execution model:
 
 ``Groups`` mirrors the baseline's ``server.Groups``: it cats ``/etc/group`` and
 returns the first ``:``-separated field of every colon-bearing line -- the
-group names in file order (e.g. ``["root", "wheel", "kjarvis"]``), so a
+group names in file order (e.g. ``["root", "wheel", "admin"]``), so a
 deploy can check for a group's presence before managing its membership.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.

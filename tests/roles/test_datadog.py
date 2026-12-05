@@ -102,7 +102,7 @@ def make_inventory(custom_check_source: Path) -> list[dict[str, Any]]:
             "family": "Ubuntu",
             "connection": {
                 "address": "192.0.2.10",
-                "username": "kjarvis",
+                "username": "admin",
                 "key_path": "~/.ssh/id_ed25519",
             },
             "group": "ubuntu",
@@ -201,9 +201,9 @@ def seed(host: SimulatedHost) -> None:
         path: {"user": "root", "group": "root", "mode": 644, "size": len(data)}
         for path, data in host.remote_files.items()
     }
-    host.os_groups = ["kjarvis", "sudo", "dd-agent"]
+    host.os_groups = ["admin", "sudo", "dd-agent"]
     host.os_users = {
-        "kjarvis": user_row("kjarvis", "kjarvis", ["sudo"], 1000),
+        "admin": user_row("admin", "admin", ["sudo"], 1000),
         "dd-agent": user_row("dd-agent", "dd-agent", [], 999),
     }
     host.systemd_unit_files = {
@@ -352,8 +352,8 @@ async def test_first_pass_installs_and_configures_the_agent(rig, canned_fetch):
     assert DISK_CONF in host.existing_files
 
     # The login user is never added to the agent group.
-    assert "dd-agent" not in host.os_users["kjarvis"]["groups"]
-    assert host.os_users["kjarvis"]["groups"] == ["sudo"]
+    assert "dd-agent" not in host.os_users["admin"]["groups"]
+    assert host.os_users["admin"]["groups"] == ["sudo"]
 
     # The agent is running and enabled.
     assert host.services["datadog-agent.service"] == "active"

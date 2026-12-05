@@ -113,7 +113,7 @@ async def main() -> None:
     skipped = [host.name for host in all_hosts if not is_redhat(host)]
     print(f"== Skipped (family guard is_redhat): {', '.join(skipped)} ==")
     try:
-        # Unprivileged: id reports the login user (kjarvis).
+        # Unprivileged: id reports the login user (admin).
         plain = await gather_action(hosts, Shell, command="id")
 
         # Elevated: sudo=True asks for elevation; the inventory's sudo_user

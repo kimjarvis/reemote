@@ -93,7 +93,7 @@ options above, for example:
     "family": "Ubuntu",
     "connection": {
         "address": "192.168.0.240",
-        "username": "kjarvis",
+        "username": "admin",
         "proxy_command": "ssh -W %h:%p bastion",
         "known_hosts": None,
         "asyncssh_connect_kwargs": {"family": 0, "local_addr": ("10.0.0.5", 0)},
@@ -152,7 +152,7 @@ reads off the materialized [`Host`][reemote.hosts.Host] to branch per host:
     "family": "Ubuntu",
     "connection": {
         "address": "192.168.0.240",
-        "username": "kjarvis",
+        "username": "admin",
         "key_path": "/home/kim/.ssh/id_ed25519",
     },
     "group": "webservers",
@@ -186,7 +186,7 @@ so role variables never land in `Host.extra` and no key prefix is needed:
 {
     "host": "web1",
     "family": "Ubuntu",
-    "connection": {"address": "192.168.0.240", "username": "kjarvis"},
+    "connection": {"address": "192.168.0.240", "username": "admin"},
     "roles": {"apache": {"listen_port": 8080}, "docker": {"edition": "ce"}},
 }
 ```
@@ -227,7 +227,7 @@ Six keys are recognised:
 {
     "host": "web1",
     "family": "Ubuntu",
-    "connection": {"address": "192.168.0.240", "username": "kjarvis"},
+    "connection": {"address": "192.168.0.240", "username": "admin"},
     "privilege": {"sudo_user": "deploy", "sudo_password": "s3cr3t"},
 }
 ```
