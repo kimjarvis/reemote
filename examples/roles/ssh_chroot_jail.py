@@ -95,23 +95,60 @@ the role's family guard is its body's opening ``if``, so such a host returns
 before its first ``yield`` and appears in no wave. The Alpine entry of the
 shipped inventory is therefore skipped, which is also how the role's missing
 ``vars/Alpine.yml`` branch would have failed upstream.
+
+Undoing the demo
+----------------
+
+The jail is one ``sshd_config`` block, two files, one tree and one group, and
+the undo pass takes each back from a ``finally``. The block goes first, through
+``files.transform`` with the inverse of the role's own fenced-region writer: a
+config carrying no complete marked region comes back byte-identical, so the
+request reports no change on a host the demo never wrote. The tmpfiles drop-in
+follows, and it is load-bearing -- leave it and ``systemd-tmpfiles`` re-creates
+the jail's device nodes at the next boot, under a tree the pass is about to
+delete. Then the ``l2chroot`` script, the whole ``/var/jail`` tree (bins, the
+libraries the handler copied and the jail homes alike), the jailed accounts --
+``JAIL_OVERRIDES`` leaves ``users`` empty, so none on this host -- and the group.
+
+Two things stay. ``sshd`` is not restarted: the block stops applying as soon as
+the config is rewritten, the group it matched is gone with it, and restarting the
+service this program is connected through is the one action an undo pass has no
+business taking. The prerequisite packages the role installs for its binary list
+(`:data:`~reemote.roles.ssh_chroot_jail.FAMILY_PROFILES``) stay too, on the
+``apache_php_fpm`` reasoning that a demo does not unmake a shared host's
+tooling.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
+    server,
     validate_inventory,
 )
 from reemote.roles import SshChrootJailVars, ssh_chroot_jail
+from reemote.roles.ssh_chroot_jail import (
+    BLOCK_BEGIN,
+    BLOCK_END,
+    FAMILY_PROFILES,
+    SSH_CONFIG_PATH,
+    TARGET_FAMILIES,
+)
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # They use the model's bare field names (``jail_path``, ``group_name``,
@@ -126,7 +163,109 @@ JAIL_OVERRIDES = {
 }
 
 
+def strip_sshd_block(current: str | None) -> str:
+    """Drop the role's fenced block from ``sshd_config`` and nothing else.
+
+    The inverse of :func:`~reemote.roles.ssh_chroot_jail.sshd_block_transform`:
+    the lines from ``BLOCK_BEGIN`` through ``BLOCK_END`` come out, every other
+    line keeps its content and order, and a file with no complete marked region
+    is returned byte-identical -- the same fixpoint rule, so the write is skipped
+    on a host the demo never changed.
+    """
+    text = current or ""
+    lines = text.splitlines()
+    if BLOCK_BEGIN not in lines:
+        return text
+    start = lines.index(BLOCK_BEGIN)
+    if BLOCK_END not in lines[start + 1 :]:
+        return text
+    stop = lines.index(BLOCK_END, start + 1)
+    kept = lines[:start] + lines[stop + 1 :]
+    return "\n".join(kept) + "\n" if kept else ""
+
+
+# The variables the undo runs on: the model under the demo's own call-site
+# overrides. The jail path, the group name and the account list are therefore
+# exactly the ones the role acted on -- the overrides are a module constant, so
+# no inventory read is needed to recover them.
+_UNDO_VARS = SshChrootJailVars(**JAIL_OVERRIDES)
+
+
+def undo_ssh_chroot_jail(host: Host) -> Generator[OperationRequest]:
+    """Remove the jail's config block, its two files, its tree and its group.
+
+    One wave, no barrier: ``files.transform`` does its own read of
+    ``sshd_config`` -- that is what makes the inverse safe, since the transform
+    only ever deletes the region the role fenced -- and every other request is
+    fact-gated. ``FAMILY_PROFILES`` supplies the config mode because the role
+    states it on the write and an install that preserves it must too.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    yield op(
+        files.transform,
+        name="Hand sshd_config back",
+        path=SSH_CONFIG_PATH,
+        transform=strip_sshd_block,
+        mode=FAMILY_PROFILES[host.family].sshd_config_mode,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name=f"Remove {_UNDO_VARS.tmpfiles_conf_path}",
+        path=_UNDO_VARS.tmpfiles_conf_path,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name=f"Remove {_UNDO_VARS.l2chroot_path}",
+        path=_UNDO_VARS.l2chroot_path,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.directory,
+        name=f"Remove {_UNDO_VARS.jail_path}",
+        path=_UNDO_VARS.jail_path,
+        present=False,
+        sudo=True,
+    )
+    for account in _UNDO_VARS.users:
+        yield op(
+            server.user,
+            name=f"Remove the jailed account {account.name}",
+            user=account.name,
+            present=False,
+            remove_home=True,
+            sudo=True,
+        )
+    yield op(
+        server.group,
+        name=f"Remove the {_UNDO_VARS.group_name} group",
+        group=_UNDO_VARS.group_name,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the Ubuntu/RedHat hosts the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_ssh_chroot_jail)
+    print("\n== Undo pass: the jail, its sshd block and its group removed ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -160,6 +299,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -186,6 +326,20 @@ async def main() -> None:
         # Ansible ``command:`` task did.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded ``Match`` block points the next sshd reload at a chroot
+        # whose tree the pass deleted.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

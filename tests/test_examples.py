@@ -163,6 +163,18 @@ DRIVER_ONLY_ENTRYPOINTS = {
     # it yields are covered by the static hashability scan above, and the whole
     # stream by the role test under ``tests/roles/``.
     ("examples/roles/php_mysql.py", "undo_php_mysql"),
+    # The php_xdebug undo mirrors its dependency's opening barrier: every ini it
+    # un-writes is named for the PHP version the ``include_vars`` table selects
+    # for the gathered distribution, so the pass reads ``LinuxDistribution``
+    # before it has anything to yield. Its op literals are covered by the static
+    # hashability scan above, and the stream by the role test under
+    # ``tests/roles/``.
+    ("examples/roles/php_xdebug.py", "undo_php_xdebug"),
+    # The php undo needs the same read for the same reason: the package list,
+    # the conf paths and the FPM unit name all interpolate the PHP version the
+    # ``include_vars`` table selects for the gathered release, so a
+    # break-at-barrier drain reaches none of its requests.
+    ("examples/roles/php.py", "undo_php"),
     # The php_pecl undo leads with the ``pecl uninstall`` actions, because
     # ``pecl`` is the executable the purged ``php-pear`` package owns -- an
     # action barrier is a barrier, so the drain stops before any request.
@@ -207,6 +219,12 @@ DRIVER_ONLY_ENTRYPOINTS = {
     # covered by the static hashability scan above, and the install the pass
     # mirrors by the role test under ``tests/roles/``.
     ("examples/roles/hosts.py", "undo_hosts"),
+    # The dotfiles undo expands the role's ``~`` defaults exactly as the role
+    # does, through its own :func:`dotfiles_plan`, so both paths it removes only
+    # exist after the ``server.Home`` read answers -- the barrier the role body
+    # leads with. Its op literals are covered by the static hashability scan
+    # above, and the stream by the role test under ``tests/roles/``.
+    ("examples/roles/dotfiles.py", "undo_dotfiles"),
 }
 
 # Scripts that run without a connection: in-memory hosts, or a guard that fires

@@ -92,26 +92,140 @@ each host's own ``vars/<distribution>-<major>.yml`` row decides its package set 
 directory layout. Hosts outside the two families -- the ``alpine`` entry -- emit
 nothing at all: the role's family guard is its body's opening ``if``, so such a host
 returns before its first ``yield`` and appears in no wave of either pass.
+
+Undoing the demo
+----------------
+
+Like the elasticsearch example's undo finally, ``main`` ends by handing the
+server back -- a plain ``run`` (not the role, which only converges toward
+``service_state="started"``) of the removal directions in order: the unit
+down-and-disabled, ``/etc/profile.d/postgres.sh`` removed, and the family's own
+package set out (``purge=True`` on apt, plain removal on dnf, where an RPM
+leaves no package-managed config to purge). Both psycopg2 spellings are named on
+Ubuntu because the ``vars/Ubuntu-<major>.yml`` rows disagree about which one that
+release ships, and a package the host never had is a fact-gated no-op.
+
+What the pass deliberately leaves is the cluster. ``initdb`` built a live
+database, and the elasticsearch example's refusal to delete
+``/var/lib/elasticsearch`` is the rule here: ``/var/lib/pgsql/data`` on RedHat
+and ``/var/lib/postgresql/<major>/main`` on Ubuntu stay, and so do pass B's
+server-side roles, databases and privileges, which are an operator's data
+rather than the demo's scaffolding. With the shipped ``inventory.json`` -- no
+``postgresql`` mapping on any entry -- the model defaults leave all three
+catalog lists empty anyway.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import PostgresqlVars, postgresql, postgresql_data
+from reemote.roles.postgresql import TARGET_FAMILIES
+
+# The demo runs the model defaults: no call-site overrides, and no
+# ``postgresql`` mapping in the shipped inventory. So the family's own ``vars``
+# row is exactly what the pass has to take back. ``daemon`` is ``postgresql`` in
+# every row of both tables; the Ubuntu rows disagree on the psycopg2 spelling,
+# so both names are listed and a package the host lacks plans nothing.
+DAEMON = "postgresql"
+PROFILE = "/etc/profile.d/postgres.sh"
+UBUNTU_PACKAGES = (
+    "postgresql",
+    "postgresql-contrib",
+    "libpq-dev",
+    "python-psycopg2",
+    "python3-psycopg2",
+)
+REDHAT_PACKAGES = (
+    "postgresql",
+    "postgresql-server",
+    "postgresql-contrib",
+    "python3-psycopg2",
+)
+
+
+def undo_postgresql(host: Host) -> Generator[OperationRequest]:
+    """Stop the server, hand back its profile and its packages.
+
+    Family-dispatched exactly like the role's own ``setup``, and reading nothing
+    but ``host.family`` -- static inventory data -- so the pass needs no barrier
+    and runs as one wave. Every request is fact-gated, which is what makes the
+    cluster directories, the ``initdb`` product, disappear from the plan without
+    being named: they are simply not in it.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    yield op(
+        systemd.service,
+        name="Stop and disable postgresql",
+        service=DAEMON,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name=f"Remove {PROFILE}",
+        path=PROFILE,
+        present=False,
+        sudo=True,
+    )
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Remove the PostgreSQL packages",
+            packages=UBUNTU_PACKAGES,
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove the PostgreSQL packages",
+            packages=REDHAT_PACKAGES,
+            present=False,
+            sudo=True,
+        )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the Ubuntu/RedHat hosts the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_postgresql)
+    print("\n== Undo pass: postgresql stopped, its profile and packages handed back ==")
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -175,6 +289,7 @@ async def main() -> None:
         report, _hosts = await run_waves(pg_inventory, deploy_b)
         print("\n== Pass B wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -205,6 +320,20 @@ async def main() -> None:
         # the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded server package leaves the unit enabled and the next run's
+        # ``initdb`` gate facing a half-initialized cluster.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

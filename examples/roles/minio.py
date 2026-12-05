@@ -103,24 +103,66 @@ The ``mc`` shells still re-run: their results are data, not state (D9).
 Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's family
 guard is its body's opening ``if``, so such a host returns before its first
 ``yield`` and appears in no wave.
+
+Undoing the demo
+----------------
+
+The role installs no package -- it unpacks a release bundle into the
+``install_dir`` under ``basedir`` and configures a service account around it --
+so the undo pass runs that list backwards from a ``finally``, as plain ``run``
+directions: both units down and off boot (``minio`` and the one bucket-sync unit
+the demo's single ``sync`` item renders), then the files it wrote -- the unit,
+``/etc/default/minio``, the two ``/tmp`` spools -- then ``systemd.daemon_reload``
+so the removed units stop being listed, then the five directories
+:data:`~reemote.roles.minio.resolve_dirs` derives, then the account with its home.
+
+The whole ``/data/minio`` tree goes with it -- the five directories
+:data:`~reemote.roles.minio.resolve_dirs` derives and then their ``basedir``
+parent -- which is the one place this pass departs from the elasticsearch rule
+about data directories: here the role created every directory in the tree from
+nothing, and the demo's single bucket holds no
+objects, whereas an elasticsearch node's ``/var/lib`` belongs to a package and
+may hold an operator's indexes. The ``mc`` alias, policy and user the
+``objects`` and ``accounts`` waves created live in that tree and in
+``~minio/.mc``, so removing the tree and the home takes all three with it; no
+``mc`` command is re-run in the reverse direction, which would only work while
+the server is still up.
 """
 
 import asyncio
 import json
 import os
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
+    server,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import MinioVars, minio
+from reemote.roles.minio import (
+    BUNDLED_POLICY_FILE,
+    ENV_PATH,
+    PACKAGE_SPOOL,
+    POLICY_SPOOL_DIR,
+    SERVICE,
+    UNIT_PATH,
+    resolve_dirs,
+)
 
 #: The release bundle the upstream Ansible role ships in its ``files/`` -- the
 #: ``minio`` and ``mc`` binaries at one top level, which is the shape
@@ -167,7 +209,135 @@ if LOCAL_PACKAGE:
     MINIO_OVERRIDES["package_path"] = LOCAL_PACKAGE
 
 
+# The variables the undo runs on: the model under the demo's own call-site
+# overrides, which move the package source, ``cluster_mode`` and the
+# bucket/user/sync lists but none of the directories. ``resolve_dirs`` is a pure
+# derivation and renders no template, so the five paths the role created are
+# named here without a fact -- or without the ``reemote[templates]`` extra the
+# role's own renders need.
+_UNDO_VARS = MinioVars(**MINIO_OVERRIDES)
+UNDO_DIRS = resolve_dirs(_UNDO_VARS) + (_UNDO_VARS.basedir,)
+
+# The bucket-sync unit ``MINIO_OVERRIDES`` renders: the role names it
+# ``minio_<from>_<local>_to_<to>_<remote>.service``, so one ``sync`` item with
+# one bucket mapping is one unit, and one literal here.
+SYNC_UNITS = ("minio_sh_bucket01_to_wx_bucket02.service",)
+
+
+def undo_minio(host: Host) -> Generator[OperationRequest]:
+    """Take the whole MinIO install back out, in reverse order.
+
+    Services first, then the files they run from, then ``daemon_reload``, then
+    the tree, then the account: the mirror daemon has to stop before its unit
+    file goes, the unpacked binaries stay until nothing is started from them, and
+    the user goes last because ``server.user`` cannot remove an account whose
+    group is still referenced. Only ``host.family`` is read, so the pass is one
+    barrier-free wave, and every request is fact-gated.
+    """
+    if host.family != "Ubuntu":
+        return
+    yield op(
+        systemd.service,
+        name="Stop and disable minio",
+        service=SERVICE,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    for unit in SYNC_UNITS:
+        yield op(
+            systemd.service,
+            name=f"Stop and disable {unit}",
+            service=unit,
+            running=False,
+            enabled=False,
+            sudo=True,
+        )
+    yield op(
+        files.file,
+        name=f"Remove {UNIT_PATH}",
+        path=UNIT_PATH,
+        present=False,
+        sudo=True,
+    )
+    for unit in SYNC_UNITS:
+        yield op(
+            files.file,
+            name=f"Remove /etc/systemd/system/{unit}",
+            path=f"/etc/systemd/system/{unit}",
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        files.file,
+        name=f"Remove {ENV_PATH}",
+        path=ENV_PATH,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name="Remove the spooled policy file",
+        path=f"{POLICY_SPOOL_DIR}/{BUNDLED_POLICY_FILE}",
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name=f"Remove {PACKAGE_SPOOL}",
+        path=PACKAGE_SPOOL,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        systemd.daemon_reload,
+        name="Reload systemd after the minio units go",
+        sudo=True,
+    )
+    for directory in UNDO_DIRS:
+        yield op(
+            files.directory,
+            name=f"Remove {directory}",
+            path=directory,
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        server.user,
+        name="Remove the minio service user",
+        user=_UNDO_VARS.sys_user,
+        present=False,
+        remove_home=True,
+        sudo=True,
+    )
+    yield op(
+        server.group,
+        name="Remove the minio service group",
+        group=_UNDO_VARS.sys_group,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the Ubuntu hosts the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        return
+    await run(entries, undo_minio)
+    print(
+        "\n== Undo pass: minio stopped, its files, tree and service account removed =="
+    )
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -200,6 +370,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -227,6 +398,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded ``Restart=always`` unit keeps respawning a server whose
+        # binaries the pass has deleted.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

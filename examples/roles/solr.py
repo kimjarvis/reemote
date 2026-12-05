@@ -130,38 +130,57 @@ before its first ``yield`` and appears in no wave; with this repo's own
 role's ``meta/main.yml`` ships no Alpine support either, so that silence is the
 migration's family parity, not a scope cut.
 
-Sharing the demo host
----------------------
+Undoing the demo
+----------------
 
-The ``ubuntu`` demo host also runs the other role examples. Besides the JDK
-package the composed prerequisite installs, this role leaves a
-``solr`` user, ``/opt/solr``, ``/var/solr``, ``/etc/default/solr.in.sh`` and a
-running ``solr.service`` behind, which no other role reads. On the RedHat hosts
-the example also leaves ``init_t`` in ``semanage permissive -l``'s customized
-list. To undo a real run::
+This role leaves more behind than most: a ``solr`` account, the tree the
+upstream ``install_solr_service.sh`` script builds, the tarball it was given and
+its extraction in the workspace, the ``/etc/default`` file the role templates,
+and -- on the RedHat hosts -- the ``init_t`` permissive domain this example adds
+before the role runs. ``main`` ends by taking all of it back from a ``finally``:
+service down and off boot, the config, init script and tarball, the SELinux
+exemption, the ``/opt`` symlink and the trees, ``daemon_reload`` now that the SysV
+script is gone, then the account.
 
-    ssh <user>@<ubuntu-host> 'sudo systemctl disable --now solr; sudo rm -rf /opt/solr /var/solr /etc/default/solr.in.sh /root/solr-*; sudo userdel -r solr; sudo groupdel solr'
+Every path comes from :func:`~reemote.roles.solr.solr_plan` run on the same
+variables ``main`` resolves -- pure, no fact, no control read -- so the pass
+names what the role created rather than guessing at it. Three artifacts stay.
+The JDK package the composed :func:`~reemote.roles.java` role installed is the
+dependency's, and the ``apache_php_fpm`` precedent is that a demo does not
+unmake what it only depended on. ``lsof``, ``acl``, ``sudo`` and ``curl`` are
+packages the role only *ensures*, several of them hosts of their own on a normal
+system, and removing ``sudo`` would be an outage.
+``policycoreutils-python-utils`` stays because the exemption's own removal is
+``semanage``, which that package owns.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
     Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    files,
     op,
     resolve_vars,
+    run,
     run_waves,
     scoped,
+    server,
+    systemd,
     validate_inventory,
 )
 from reemote.modules import dnf, selinux
 from reemote.roles import JavaVars, SolrVars, java, solr
+from reemote.roles.solr import TARGET_FAMILIES, solr_plan
 
 #: The EL8/EL9 package that ships ``/usr/sbin/semanage``, which the exemption
 #: below needs. EL6/EL7 called it ``policycoreutils-python``.
@@ -196,7 +215,121 @@ SOLR_OVERRIDES: dict[str, object] = {
 }
 
 
+# The plan the demo ran: the model defaults under the call-site overrides, which
+# move only the two heap sizes. ``solr_plan`` gathers no fact and reads no
+# controller file, so the pass derives exactly the paths the role used.
+_UNDO_VARS = SolrVars(**SOLR_OVERRIDES)
+_UNDO_PLAN = solr_plan(_UNDO_VARS)
+
+#: ``install_solr_service.sh``'s SysV script, which is what the ``solr.service``
+#: unit systemd generates for it runs. Neither name is a role variable.
+INIT_SCRIPT = f"/etc/init.d/{_UNDO_PLAN.service_name}"
+
+# The trees the run built: the versioned install under ``install_dir``, the
+# ``var`` home the script made, and the workspace extraction.
+SOLR_TREES = (
+    f"{_UNDO_PLAN.install_dir}/solr-{_UNDO_VARS.version}",
+    _UNDO_PLAN.home,
+    _UNDO_PLAN.src_dir,
+)
+
+# The plain files: the template's destination, the SysV script, and the tarball
+# the ``Download Solr`` task left in the workspace -- ``files.unarchive`` removes
+# only its own spool, not what ``files.download`` deliberately parked there.
+SOLR_FILES = (_UNDO_PLAN.config_file, INIT_SCRIPT, _UNDO_PLAN.tgz_path)
+
+
+def undo_solr(host: Host) -> Generator[OperationRequest]:
+    """Take the whole Solr install back out, in reverse order.
+
+    Service, files, the RedHat exemption, the symlink, the trees, the reload,
+    then the account. ``files.link`` with ``force=True`` is the one tool that
+    accepts the symlink the script leaves at ``install_path`` -- ``files.directory``
+    would call it "not a directory" -- and every request is fact-gated, so a host
+    the demo never reached plans nothing. Only ``host.family`` is read, so the
+    pass is one barrier-free wave.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    yield op(
+        systemd.service,
+        name="Stop and disable solr",
+        service=_UNDO_PLAN.service_name,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    for path in SOLR_FILES:
+        yield op(
+            files.file,
+            name=f"Remove {path}",
+            path=path,
+            present=False,
+            sudo=True,
+        )
+    if host.family == "RedHat":
+        yield op(
+            selinux.permissive_domain,
+            name="Drop the init_t permissive domain",
+            domain=SYSV_DOMAIN,
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        files.link,
+        name=f"Remove the {_UNDO_PLAN.install_path} link",
+        path=_UNDO_PLAN.install_path,
+        present=False,
+        force=True,
+        sudo=True,
+    )
+    for path in SOLR_TREES:
+        yield op(
+            files.directory,
+            name=f"Remove {path}",
+            path=path,
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        systemd.daemon_reload,
+        name="Reload systemd after the SysV script goes",
+        sudo=True,
+    )
+    yield op(
+        server.user,
+        name="Remove the solr service user",
+        user=_UNDO_PLAN.user,
+        present=False,
+        remove_home=True,
+        sudo=True,
+    )
+    yield op(
+        server.group,
+        name="Remove the solr group",
+        group=_UNDO_PLAN.group,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the Ubuntu/RedHat hosts the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_solr)
+    print("\n== Undo pass: solr stopped, its files, trees and account removed ==")
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -256,6 +389,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -284,6 +418,20 @@ async def main() -> None:
         # failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded solr keeps a JVM on port 8983 -- and, on RedHat, a
+        # permissive ``init_t`` the pass exists to close.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

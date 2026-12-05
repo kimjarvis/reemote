@@ -62,26 +62,142 @@ the three version-derived conf paths, and ``apache2`` as the webserver the
 handler restarts. Hosts outside the ``"Ubuntu"`` family emit nothing at all --
 the role's family guard is its body's opening ``if``, so such a host returns
 before its first ``yield`` and appears in no wave.
+
+Undoing the demo
+----------------
+
+Every path the role writes interpolates the PHP version its ``include_vars``
+table selects for the gathered release, so the undo pass opens with the same
+``LinuxDistribution`` barrier its own body does and derives everything after it
+from :func:`~reemote.roles.php.resolve_php`: the FPM unit down and off boot, the
+managed ``php.ini`` per conf path, the APCu and OpCache inis per extension conf
+path, the pool file when FPM is configured, and finally one
+``apt.packages(present=False, purge=True)`` over the resolved package list. Purge
+is the point -- it is what takes the rest of ``/etc/php/<version>`` with the
+packages, and the closest available equivalent of the pre-run state.
+
+Three things the pass does not touch. ``apache2`` is neither stopped nor
+disabled: the role's handler only ever *restarts* it, and the ``apache_php_fpm``
+precedent is that a demo does not decide whether a dependency's daemon belongs
+in the boot sequence. ``php-fpm`` is, because installing its package enabled and
+started the unit and no later step of this demo would have undone that. The
+``pool.d`` directory stays -- the role created it only when its ``FileExists``
+read found nothing, and the pass cannot recover that answer one run later -- and
+the apt-cache refresh leaves no artifact behind.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    StageItem,
+    apt,
+    fact,
+    files,
+    op,
     resolve_vars,
     run_waves,
+    server,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import PhpVars, php
+from reemote.roles.php import resolve_php
+
+# The variables the undo runs on: the model as the example resolved it -- no
+# call-site overrides, and no ``php`` mapping in the shipped inventory, so the
+# managed ``php.ini``, the APCu and the OpCache inis are all written and FPM is
+# configured but not started. ``resolve_php`` below turns these into the version
+# the host's release selects, which is what the pass has to name.
+_UNDO_VARS = PhpVars()
+
+
+def undo_php(host: Host) -> Generator[StageItem, Any]:
+    """Take PHP's config and packages back on the one family the role serves.
+
+    The barrier comes first for the role's own reason -- the package list, the
+    conf paths and both daemon names interpolate the resolved version -- and
+    every request after it is a fact-gated removal. ``force=True`` appears on the
+    two extension inis because those are packaged symlinks on Ubuntu, exactly the
+    reading the role's own cleanup task needed it for.
+    """
+    if host.family != "Ubuntu":
+        return
+    distribution = yield fact(server.LinuxDistribution)
+    rv = resolve_php(_UNDO_VARS, distribution)
+    yield op(
+        systemd.service,
+        name="Stop and disable the FPM unit the package started",
+        service=rv.fpm_daemon,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    if _UNDO_VARS.use_managed_ini:
+        for conf in rv.conf_paths:
+            yield op(
+                files.file,
+                name=f"Remove {conf}/php.ini",
+                path=f"{conf}/php.ini",
+                present=False,
+                sudo=True,
+            )
+    for filename in (rv.apc_filename, rv.opcache_filename):
+        for ext in rv.ext_paths:
+            yield op(
+                files.file,
+                name=f"Remove the {filename} config in {ext}",
+                path=f"{ext}/{filename}",
+                present=False,
+                force=True,
+                sudo=True,
+            )
+    if _UNDO_VARS.enable_php_fpm:
+        yield op(
+            files.file,
+            name=f"Remove {rv.pool_conf_path}",
+            path=rv.pool_conf_path,
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        apt.packages,
+        name="Remove the PHP packages",
+        packages=rv.packages,
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the Ubuntu hosts the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        return
+    await run_waves(entries, undo_php)
+    print(
+        "\n== Undo pass: php-fpm stopped, its configs removed and its packages purged =="
+    )
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -110,6 +226,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -136,6 +253,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded ``php*-fpm`` keeps listening on ``127.0.0.1:9000`` against
+        # an ``/etc/php`` tree the pass has emptied.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

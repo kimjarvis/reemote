@@ -68,26 +68,123 @@ borrowing them would restart the webserver for php's reasons rather than Xdebug'
 Hosts outside the ``"Ubuntu"`` family emit nothing at all: php's family guard
 returns a ``PhpOutputs`` with no version, and the role returns on that before its
 first own request.
+
+Undoing the demo
+----------------
+
+Like the elasticsearch and php_mysql undo passes, ``main`` ends by handing the
+host back -- but only what *this* role made. The stream leads with the same
+``LinuxDistribution`` barrier its dependency does, because every ini it has to
+un-write is named for the resolved PHP version
+(``/etc/php/<version>/<sapi>/conf.d/20-xdebug.ini``); the pass reaches those
+paths through :func:`~reemote.roles.php.resolve_php`, so it cannot drift from the
+role it undoes. Then the built module in the extension directory, then the
+source tree the ``unarchive`` extracted under the workspace.
+
+Three things stay, on purpose. ``build-essential`` is this role's own install but
+a compiler collection the host needs for anything else arrives through it too,
+and the ``apache_php_fpm`` precedent is that a demo does not unmake what it
+merely depended on; the ``php`` role's packages, pools and config files are the
+dependency's, not this role's; and neither ``apache2`` nor ``php-fpm`` is
+restarted, so the loaded module stays in memory until the operator next restarts
+the unit. That is the same refusal ``apache_php_fpm``'s pass makes, and for the
+same reason: whether those daemons should be running is host context this demo
+does not own.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    StageItem,
+    fact,
+    files,
+    op,
     resolve_vars,
     run_waves,
+    server,
     validate_inventory,
 )
 from reemote.roles import PhpVars, PhpXdebugVars, php_xdebug
+from reemote.roles.php import resolve_php
+from reemote.roles.php_xdebug import DEBIAN_CONFIG_FILENAME, DEBIAN_MODULE_PATH
+
+# The variables the undo runs on: the models as the demo resolved them -- no
+# call-site overrides, and no ``php_xdebug`` mapping in the shipped inventory, so
+# the role's Debian fallbacks are the paths it wrote. The ini destinations, by
+# contrast, interpolate the *dependency's* resolved version and so arrive below,
+# after the distribution read.
+_UNDO_VARS = PhpXdebugVars()
+_UNDO_PHP_VARS = PhpVars()
+_MODULE_PATH = _UNDO_VARS.module_path or DEBIAN_MODULE_PATH
+_INSTALLED_SO = f"{_MODULE_PATH}/xdebug-{_UNDO_VARS.version}.so"
+_SRC_DIR = f"{_UNDO_VARS.workspace}/xdebug-{_UNDO_VARS.version}"
+
+
+def undo_php_xdebug(host: Host) -> Generator[StageItem, Any]:
+    """Unload the extension, delete the build, leave php's own state alone.
+
+    The barrier comes first for the reason the role leads with it: the ini
+    destinations interpolate the version the ``include_vars`` table selects, so
+    there is nothing to name until ``LinuxDistribution`` answers. Everything
+    after it is a plain fact-gated removal -- ``force=True`` on the ini because
+    a stock host's CLI ``conf.d`` entry is a symlink, the way the role's own CLI
+    disable task found it.
+    """
+    if host.family != "Ubuntu":
+        return
+    distribution = yield fact(server.LinuxDistribution)
+    for ext in resolve_php(_UNDO_PHP_VARS, distribution).ext_paths:
+        yield op(
+            files.file,
+            name=f"Remove the Xdebug ini from {ext}",
+            path=f"{ext}/{DEBIAN_CONFIG_FILENAME}",
+            present=False,
+            force=True,
+            sudo=True,
+        )
+    yield op(
+        files.file,
+        name=f"Remove {_INSTALLED_SO}",
+        path=_INSTALLED_SO,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.directory,
+        name=f"Remove {_SRC_DIR}",
+        path=_SRC_DIR,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the Ubuntu hosts the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        return
+    await run_waves(entries, undo_php_xdebug)
+    print("\n== Undo pass: the Xdebug module unwritten and its build tree removed ==")
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -118,6 +215,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's own
         # message already names the file and the reason, so print just that -- no
@@ -143,6 +241,20 @@ async def main() -> None:
         # Print that message, no traceback, and exit non-zero.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded ``20-xdebug.ini`` fails every PHP process that cannot find
+        # the module it names.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

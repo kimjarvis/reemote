@@ -92,26 +92,97 @@ exports configured) the service is running and enabled.
 Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's family
 guard is its body's opening ``if``, so such a host returns before its first
 ``yield`` and appears in no wave.
+
+Undoing the demo
+----------------
+
+The role serves one family and its undo pass follows suit: the unit
+down-and-disabled, then one ``apt.packages(present=False, purge=True)`` over the
+role's own :data:`~reemote.roles.nfs.NFS_PACKAGES`. Purge is the point -- it is
+what takes ``/etc/exports`` and the ``/etc/default/nfs-*`` scaffolding back with
+the two packages, so the file the role templated does not outlive them, and the
+``nfs-*`` units go with it.
+
+Two things the pass does not do. It does not un-write individual export lines:
+with the defaults this demo runs -- no ``nfs`` mapping in the shipped inventory,
+so an empty ``exports`` -- the render *is* the distro's stock ``/etc/exports``
+header byte-for-byte, and there is nothing of the demo's in it to find. And it
+leaves any export directory standing: a directory an operator's inventory
+pointed the role at may hold files the demo does not own, and the kernel's
+export table goes with the daemon anyway.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    op,
     resolve_vars,
+    run,
     run_waves,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import NfsVars, nfs
+from reemote.roles.nfs import NFS_PACKAGES, NFS_SERVER_DAEMON
+
+
+def undo_nfs(host: Host) -> Generator[OperationRequest]:
+    """Hand the NFS server back on the one family the role serves.
+
+    Service first, packages second, both named from the role's own constants.
+    ``host.family`` is static inventory data, so the pass is one barrier-free
+    wave, and every request is fact-gated: the Alpine entry of the shipped
+    inventory and a host that never had the packages both plan nothing at all.
+    """
+    if host.family != "Ubuntu":
+        return
+    yield op(
+        systemd.service,
+        name="Stop and disable nfs-kernel-server",
+        service=NFS_SERVER_DAEMON,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    yield op(
+        apt.packages,
+        name="Remove the NFS packages",
+        packages=NFS_PACKAGES,
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the Ubuntu hosts the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        return
+    await run(entries, undo_nfs)
+    print("\n== Undo pass: nfs-kernel-server stopped and the NFS packages purged ==")
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -143,6 +214,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -169,6 +241,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # stranded nfs-kernel-server keeps its units enabled and
+        # ``/etc/exports`` being read at every boot.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

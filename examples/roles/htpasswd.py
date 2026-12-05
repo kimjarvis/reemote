@@ -204,11 +204,11 @@ def undo_htpasswd(host: Host) -> Generator[StageItem, Any]:
         current = yield fact(files.FileContents, path=path)
         if current is None:
             continue
-        kept = [
+        kept = tuple(
             line
             for line in current.splitlines()
             if line.split(":", 1)[0] not in names
-        ]
+        )
         if not kept:
             yield op(
                 files.file,
@@ -231,7 +231,7 @@ def undo_htpasswd(host: Host) -> Generator[StageItem, Any]:
 
 
 async def undo_demo(inventory: list[dict[str, Any]]) -> None:
-    """Run the undo deploy over the the two families the demo has credentials for the role actually served."""
+    """Run the undo deploy over the two families the demo has credentials for."""
     entries = [entry for entry in inventory if entry.get("family") in DEMO_CREDENTIALS]
     if not entries:
         print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")

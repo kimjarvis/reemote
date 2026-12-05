@@ -86,39 +86,51 @@ nothing at all -- the role's family guard is its body's opening ``if``, so such
 a host (the Ansible role has no OS dispatch to branch on) returns before its
 first ``yield`` and appears in no wave.
 
-Sharing the demo host
----------------------
+Undoing the demo
+----------------
 
-The role edits the *login user's own dotfiles* on the demo host, and the link
-operation is ``force=True``: a regular file standing where a symlink belongs is
-replaced. Check ``ls -la ~`` first (and back up any real ``~/.vimrc``/
-``~/.gitignore`` you care about) before running this against a machine you use.
-After a real run the checkout lives in ``~/Documents/dotfiles`` and the names in
-``files`` are symlinks into it. To undo a real run::
+The role writes nothing outside the login user's home -- no package, no unit, no
+system file, nothing elevated -- so the undo pass is those two artifacts in
+reverse order from a ``finally``: one ``files.link(present=False)`` per name the
+checkout was linked from, then the destination tree itself. Both are named
+through :func:`~reemote.roles.dotfiles.dotfiles_plan`, the role's own pure
+resolver, called after the same ``fact(server.Home)`` barrier the role leads
+with, so the pass cannot drift from the paths the links were created at.
 
-    ssh <user>@<host> 'rm -f ~/.zshrc ~/.gitignore ~/.inputrc ~/.vimrc'
-    ssh <user>@<host> 'rm -rf ~/Documents/dotfiles'
-
-Only remove links (``-f`` drops a symlink but would also delete a real file --
-restore any backup over it afterwards). The role changes nothing else: no
-package, no service, no system file, nothing elevated.
+Two details the pass keeps. Neither request elevates: the clone and the links
+live in the login user's own home, exactly like the Ansible play's
+``become: false``, and a ``sudo`` here would write root-owned state the role
+never made. And the link removal deliberately omits ``force=True`` -- a symlink
+the demo created is unlinked, while a *real* file standing at one of those names
+(an operator's own ``~/.vimrc``, restored after the run) makes the request name
+it instead of deleting it, which is the advice the hand-written recipe this pass
+replaces used to give as ``rm -f``.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    StageItem,
+    fact,
+    files,
+    op,
     resolve_vars,
     run_waves,
+    server,
     validate_inventory,
 )
 from reemote.roles import DotfilesVars, dotfiles
+from reemote.roles.dotfiles import TARGET_FAMILIES, dotfiles_plan
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # They use the model's bare field names (``files``) -- the same names the
@@ -133,7 +145,61 @@ DOTFILES_OVERRIDES = {
 }
 
 
+# The variables the undo runs on: the model under the demo's own call-site
+# overrides, so ``files`` is exactly the two names the links were made for and
+# ``repo_local_destination`` the directory the clone landed in.
+_UNDO_VARS = DotfilesVars(**DOTFILES_OVERRIDES)
+
+
+def undo_dotfiles(host: Host) -> Generator[StageItem, Any]:
+    """Unlink the dotfiles, then remove the checkout those links pointed into.
+
+    The role's single barrier is the role's own: the clone destination and every
+    link path are built from the resolved home, so nothing can be named before
+    ``server.Home`` answers. A host outside the target families -- and a host
+    whose home cannot be resolved, the same skip the role makes -- yields no
+    request at all.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    home = yield fact(server.Home)
+    if not home:
+        return
+    plan = dotfiles_plan(_UNDO_VARS, home)
+    for link_path, _target in plan.links:
+        yield op(
+            files.link,
+            name=f"Remove the link at {link_path}",
+            path=link_path,
+            present=False,
+        )
+    yield op(
+        files.directory,
+        name=f"Remove {plan.dest}",
+        path=plan.dest,
+        present=False,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the Ubuntu/RedHat hosts the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run_waves(entries, undo_dotfiles)
+    print(
+        "\n== Undo pass: the dotfile links and their checkout removed from the login home =="
+    )
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -166,6 +232,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -195,6 +262,20 @@ async def main() -> None:
         # failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between
+        # two waves by Ctrl-C. Broad ``Exception`` catching, ``demo_ok``-gated
+        # re-raise: same contract as the apache example's restore finally -- a
+        # checkout left in the login home is the next run's ``git pull``, not
+        # the fresh clone the dry preview describes.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":
