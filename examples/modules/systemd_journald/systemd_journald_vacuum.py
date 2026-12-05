@@ -10,9 +10,9 @@ but unlike the size limit they are stateless because the module exposes no archi
 inventory fact.
 
 Vacuuming deletes eligible archived journal files and requires root, so the request
-is flagged ``sudo=True``. Replace the inline inventory with your own systemd hosts
-before running and review the dry-run plan first. The offline pytest suite never
-connects to these addresses.
+is flagged ``sudo=True``. The inventory is read from ``inventory.json`` in the
+current working directory and validated; review the dry-run plan first. The
+offline pytest suite never connects.
 
 Run it with::
 
@@ -20,8 +20,10 @@ Run it with::
 """
 
 import asyncio
+import json
 import sys
 from collections.abc import Generator
+from pathlib import Path
 
 from reemote import (
     CommandError,
@@ -37,29 +39,6 @@ from reemote import (
     systemd_journald,
     validate_inventory,
 )
-
-INVENTORY = [
-    {
-        "host": "web1",
-        "family": "RedHat",
-        "connection": {
-            "address": "192.168.0.101",
-            "username": "kjarvis",
-            "known_hosts": None,
-            "key_path": "~/.ssh/id_ed25519",
-        },
-    },
-    {
-        "host": "web2",
-        "family": "RedHat",
-        "connection": {
-            "address": "192.168.0.224",
-            "username": "kjarvis",
-            "known_hosts": None,
-            "key_path": "~/.ssh/id_ed25519",
-        },
-    },
-]
 
 
 def is_systemd(host: Host) -> bool:
@@ -80,15 +59,19 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
 async def main() -> None:
     try:
-        validate_inventory(INVENTORY)
-        plans, _, _ = await run(INVENTORY, deploy, dry=True)
+        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        plans, _, _ = await run(inventory, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
-        _, report, _ = await run(INVENTORY, deploy)
+        _, report, _ = await run(inventory, deploy)
         print("\n== Run log (apply phase) ==")
         assert report is not None
         print(format_log(report))
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"Could not read inventory.json: {exc}")
+        raise SystemExit(1) from exc
     except InventoryError as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc

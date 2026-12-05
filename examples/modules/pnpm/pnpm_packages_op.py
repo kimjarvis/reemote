@@ -55,27 +55,6 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from provision_pnpm import provision_pnpm
 
-INVENTORY = [
-    {
-        "host": "web1",
-        "family": "Ubuntu",
-        "connection": {
-            "host": "192.168.0.10",
-            "user": "kjarvis",
-            "key_filename": "id_ed25519",
-        },
-    },
-    {
-        "host": "web2",
-        "family": "RedHat",
-        "connection": {
-            "host": "192.168.0.11",
-            "user": "kjarvis",
-            "key_filename": "id_ed25519",
-        },
-    },
-]
-
 PACKAGES = ("typescript=5.4.5", "cowsay")
 
 

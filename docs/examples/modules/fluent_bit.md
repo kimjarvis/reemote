@@ -6,8 +6,9 @@ examples gather over real SSH connections, close every host in `finally`, and
 print results in inventory order. Operation examples build a branch-free
 `deploy` generator, print a dry-run plan, then apply it and print the log.
 
-The examples use inline inventories and carry no family guard. Edit the inventory
-to target your own machines. Package installation requires repositories that
+Every example reads the shared `inventory.json` in the current working directory and
+validates it before any host is materialized, and carries no family guard -- it runs
+against whatever hosts the inventory names. Package installation requires repositories that
 provide `fluent-bit`; configuration and service examples require Fluent Bit and
 its service definition to exist already. Elevated operation requests use
 `sudo=True`. The pytest suite never runs these scripts against the network.

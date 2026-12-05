@@ -2,18 +2,20 @@
 
 Scripts under `examples/modules/systemd_journald/` demonstrate the four facts and
 five operations of the
-[`systemd_journald`](../../modules/systemd_journald.md) module. Each script carries
-an inline inventory of real systemd hosts and connects for real when run directly;
-the offline pytest suite imports the scripts and builds their requests but never
-opens those connections. Replace the example addresses, username and key path
-before running, and review every dry-run plan before applying.
+[`systemd_journald`](../../modules/systemd_journald.md) module. Each script reads the
+shared `inventory.json` in the current working directory, validates it before any
+host is materialized, and connects for real when run directly; the operation
+examples carry a `when=is_systemd` guard so non-systemd (Alpine) hosts skip the
+request cleanly. The offline pytest suite imports the scripts and builds their
+requests but never opens those connections. Review every dry-run plan before
+applying.
 
 The read-only `systemd_journald_facts.py` gathers the effective configuration,
 disk usage, storage mode and verification status and prints them as JSON.
 
 ## Gathering facts
 
-The fact example materializes the inline inventory, gathers all four facts, and
+The fact example materializes the hosts from `inventory.json`, gathers all four facts, and
 closes every host connection in a `finally` block.
 
 ::: systemd_journald_facts

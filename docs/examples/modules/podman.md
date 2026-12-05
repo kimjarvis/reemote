@@ -1,10 +1,12 @@
 # Module examples: podman
 
 Scripts under `examples/modules/podman/` cover the nine facts and eight operations of the
-[`podman`](../../modules/podman.md) module. Fact examples read the shared `inventory.json`,
-gather over the real transport, close every connection in `finally`, and print
-the raw JSON result in inventory order. Operation examples build a branch-free
-`deploy` generator, print a dry-run plan, then apply it and print the log.
+[`podman`](../../modules/podman.md) module. Every example reads the shared
+`inventory.json` in the current working directory and validates it before any host
+is materialized. Fact examples gather over the real transport, close every
+connection in `finally`, and print the raw JSON result in inventory order.
+Operation examples build a branch-free `deploy` generator, print a dry-run plan,
+then apply it and print the log.
 
 These examples carry no family guard: target only hosts where Podman is
 installed and usable by the inventory user. Rootful operation examples use

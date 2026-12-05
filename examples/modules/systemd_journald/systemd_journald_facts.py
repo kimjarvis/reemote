@@ -3,14 +3,15 @@
 
 """Gather the four ``systemd_journald`` facts on real systemd hosts.
 
-The script materializes the inline inventory with ``Host.from_inventory``, gathers
+The script reads ``inventory.json`` in the current working directory and builds
+one ``Host`` per entry, gathers
 ``JournaldConfig``, ``JournaldDiskUsage``, ``JournaldStorageMode`` and
 ``JournaldVerifyStatus`` concurrently for each host, and prints the results as JSON.
 The facts are read-only and need no elevation.
 
-Replace the example addresses, username and key path with your own inventory before
-running. The offline pytest suite imports this script but never opens its SSH
-connections.
+Every host in the inventory is targeted, so point ``inventory.json`` at your own
+systemd hosts before running. The offline pytest suite imports this script but
+never opens its SSH connections.
 
 Run it with::
 
@@ -20,6 +21,7 @@ Run it with::
 import asyncio
 import json
 import sys
+from pathlib import Path
 
 from reemote import (
     CommandError,
@@ -34,29 +36,6 @@ from reemote import (
     validate_inventory,
 )
 
-INVENTORY = [
-    {
-        "host": "web1",
-        "family": "RedHat",
-        "connection": {
-            "address": "192.168.0.101",
-            "username": "kjarvis",
-            "known_hosts": None,
-            "key_path": "~/.ssh/id_ed25519",
-        },
-    },
-    {
-        "host": "web2",
-        "family": "RedHat",
-        "connection": {
-            "address": "192.168.0.224",
-            "username": "kjarvis",
-            "known_hosts": None,
-            "key_path": "~/.ssh/id_ed25519",
-        },
-    },
-]
-
 FACTS = (
     JournaldConfig,
     JournaldDiskUsage,
@@ -68,9 +47,13 @@ FACTS = (
 async def main() -> None:
     hosts: list[Host] = []
     try:
-        validate_inventory(INVENTORY)
-        hosts = [Host.from_inventory(entry) for entry in INVENTORY]
+        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+        hosts = [Host.from_inventory(entry) for entry in inventory]
         results = {fact.__name__: await gather_fact(hosts, fact) for fact in FACTS}
+    except (OSError, json.JSONDecodeError) as exc:
+        print(f"Could not read inventory.json: {exc}")
+        raise SystemExit(1) from exc
     except InventoryError as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc

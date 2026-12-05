@@ -7,14 +7,14 @@ This is a *usage* example, not part of the library. It is the prerequisite
 step for ``server_mount.py``: ``server.mount`` manages mounted filesystems,
 not the storage behind them -- the mount target directory must already exist
 and the device must be present -- and the demo hosts ship neither ``/data``
-nor ``/scratch`` nor a spare ``/dev/sdb1`` (only ``/dev/sda``). So the mount
+nor ``/scratch`` nor a spare data disk (only ``/dev/sda``). So the mount
 example awaits ``provision_mounts`` from this module before it reads or
 mutates any mount state, and runs even on a host with no spare disk.
 
 Provisioning is the reemote equivalent of two shell steps::
 
     sudo mkdir -p /data /scratch
-    sudo sh -c 'truncate -s 64M /var/lib/reemote-data.img && ...losetup/mkfs... && ln -sfn /dev/loopN /dev/sdb1'
+    sudo sh -c 'set -e; truncate -s 512M /var/lib/reemote-data.img && ...losetup/blkid/mkfs... && ln -sfn /dev/loopN /dev/reemote-data'
 
 The first is a real operation: ``create_mount_points`` yields one
 ``files.directory`` request per mount point, driven by ``run`` over the
@@ -28,15 +28,34 @@ manages mounts, not loop devices or filesystems -- so it rides a ``Shell``
 inside a deploy (prepare must never send, and the generator is re-invoked
 per phase), so ``provision_mounts`` awaits the directory deploy to
 completion first and only then fans the loop-device setup out. The compound
-command is idempotent: the backing image is created and ``mkfs.ext4`` run
-only when the image does not exist yet; an existing image is re-attached
+command is idempotent, and it runs under ``set -e`` because the trailing
+``ln`` would otherwise report success over any failing step before it: the
+image is truncated to ``IMAGE_SIZE`` (created when absent, grown when an
+earlier run left a smaller one), the loop device already attached to it is
+found through ``losetup -j`` so a second run reuses it instead of leaking
+another, and the filesystem is written *only when the device does not already
+carry the requested type* -- a brand-new image, an unformatted leftover and a
+wrong-type leftover are each repaired, while a matching image is re-attached
 without reformatting (loop attachments do not survive a reboot, the image
-does), and the ``/dev/sdb1`` symlink is refreshed to whichever loop device
-carries the image. The whole command rides an explicit ``sh -c`` because
+does). The symlink to the device name the mount example requests is created
+last, so the name only ever appears once the image behind it is really
+mountable. The whole command rides an explicit ``sh -c`` because
 sudo execs its command directly rather than through a shell. The action's
 exit status is data, so a non-zero result is raised as a ``CommandError``
 naming the host, while an unreachable host or a rejected elevation
 still raises ``HostConnectionError`` / ``PrivilegeError``.
+
+Two of the choices above exist because a host's disks cannot be assumed.
+``DEVICE_LINK`` is the example's own name in ``/dev`` and not a plausible
+partition such as ``/dev/sdb1``: nothing tells the example that a real second
+disk sits unused on the machine it runs on, and ``ln -sfn`` would replace that
+device node with a symlink. And ``IMAGE_SIZE`` is 512 MiB rather than the
+64 MiB that used to suffice, because Enterprise Linux 10 ships xfsprogs 6.16,
+which refuses to format anything below 300 MiB (``Filesystem must be larger
+than 300MB.``) -- on such a host the small image stayed raw, the masked
+``mkfs`` failure went unseen, and ``server.mount`` ended in
+``mount: /data: wrong fs type, bad option, bad superblock``. ext4 takes the
+same 512 MiB without complaint, so every family provisions one way.
 
 Both steps run on every family, and nothing carries a ``when`` guard: a
 ``[skipped: when guard ...]`` slot on one host would leave that host without
@@ -85,12 +104,16 @@ from reemote import (
 # hashable and identical in the prepare and apply phases.
 MOUNT_POINTS = ("/data", "/scratch")
 
-# The loop-backed stand-in for the spare disk the demo hosts lack: a 64M
+# The loop-backed stand-in for the spare disk the demo hosts lack: a 512M
 # image attached to a free loop device, formatted with the family's own
 # filesystem, and exposed under the device name the mount example requests.
+# The name belongs to the example (``/dev/reemote-data``) instead of
+# imitating a real partition, so running the example can never hide a host's
+# own second disk; the size clears EL 10's xfsprogs floor of 300 MiB below
+# which ``mkfs.xfs`` refuses to write a filesystem at all.
 BACKING_IMAGE = "/var/lib/reemote-data.img"
-DEVICE_LINK = "/dev/sdb1"
-IMAGE_SIZE = "64M"
+DEVICE_LINK = "/dev/reemote-data"
+IMAGE_SIZE = "512M"
 
 # The filesystem per inventory family, chosen from what the running demo
 # kernel actually supports: the RedHat kernels carry no ext4 module (it is
@@ -105,20 +128,26 @@ DEFAULT_FILESYSTEM = "ext4"
 # device that already carries an old signature.
 MKFS_COMMANDS = {"ext4": "mkfs.ext4 -q -F", "xfs": "mkfs.xfs -q -f"}
 
-# The idempotent loop-device setup. The image is created and formatted only
-# when absent; an existing image is re-attached without reformatting (a
-# reboot detaches loop devices but keeps the image), and the symlink is
-# refreshed to whichever loop device carries the image. ``losetup -j`` lists
-# the attachments of the backing file, so the second run finds the first
-# run's device instead of leaking another one.
+# The idempotent loop-device setup, under ``set -e`` so no step can fail
+# behind the trailing ``ln`` and still report a provisioned host. The image is
+# truncated to the requested size (sparse, so this creates it when absent and
+# grows an older smaller one). ``losetup -j`` lists the attachments of the
+# backing file, so the second run finds the first run's device instead of
+# leaking another one, and ``losetup -c`` re-reads a reused device's capacity
+# after the image grows. The format runs only when ``blkid`` reports a type
+# other than the requested one -- ``blkid`` ships in the same util-linux
+# package as ``losetup``, so wherever the loop step works this probe does too
+# -- which repairs an unformatted or wrong-type leftover while leaving a
+# healthy image (and its data) alone across a reboot.
 def _loop_setup(fs_type: str) -> str:
     mkfs = MKFS_COMMANDS[fs_type]
     return (
-        f"if [ ! -e {BACKING_IMAGE} ]; then "
-        f"truncate -s {IMAGE_SIZE} {BACKING_IMAGE} && "
-        f'L=$(losetup -f --show {BACKING_IMAGE}) && {mkfs} "$L"; fi; '
+        "set -e; "
+        f"truncate -s {IMAGE_SIZE} {BACKING_IMAGE}; "
         f"L=$(losetup -j {BACKING_IMAGE} | cut -d: -f1); "
         f'if [ -z "$L" ]; then L=$(losetup -f --show {BACKING_IMAGE}); fi; '
+        f'if [ "$(blkid -o value -s TYPE "$L")" != {fs_type} ]; then '
+        f'losetup -c "$L"; {mkfs} "$L"; fi; '
         f'ln -sfn "$L" {DEVICE_LINK}'
     )
 
@@ -270,7 +299,7 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== Mount points created and /dev/sdb1 provisioned ==")
+    print("== Mount points created and /dev/reemote-data provisioned ==")
 
 
 if __name__ == "__main__":
