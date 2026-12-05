@@ -2,13 +2,19 @@
 
 Scripts under `examples/modules/zfs/` demonstrate the five read-only facts and
 four mutating operations of the [`zfs`](../../modules/zfs.md) module. They connect
-to real hosts: install ZFS and load its kernel module first, and edit
-`inventory.json` to target only hosts with an existing pool. Each fact script
-validates the inventory before connecting, gathers across it without a family
-guard, closes every connection in `finally`, and prints each host's result as
-JSON. The operation scripts print a dry-run plan followed by a real apply log;
-their apply phase creates, updates or destroys datasets, snapshots or volumes,
-so review the plan before running them.
+to real hosts. **Host prerequisite:** each script provisions OpenZFS itself before
+its own logic — it awaits `provision_zfs` from the sibling `provision_zfs.py`,
+which installs the tools (the `zfs` RPM from the zfsonlinux `zfs-kmod` repository
+on RedHat, `zfsutils-linux` on Ubuntu), loads the `zfs` kernel module and creates
+a loopback-backed `tank` pool where none exists, every step idempotent so a
+converged host sends nothing. Each script also guards on `is_supported`, admitting
+only the Ubuntu and RedHat families the helper provisions; the Alpine host, whose
+demo kernel ships no ZFS module, is skipped and never connected. Each fact script
+validates the inventory, provisions, gathers across the guarded hosts, closes every
+connection in `finally`, and prints each host's result as JSON. The operation
+scripts print a dry-run plan followed by a real apply log; their apply phase
+creates, updates or destroys datasets, snapshots or volumes, so review the plan
+before running them.
 
 ## Managing datasets
 
@@ -55,7 +61,9 @@ resizing an existing volume.
 
 [`zfs.snapshot`][reemote.modules.zfs.zfs.snapshot] creates a missing snapshot
 with `zfs snap`, updates differing properties and removes it with
-`present=False`. Set `recursive=True` to snapshot child datasets.
+`present=False`. Set `recursive=True` to snapshot child datasets. The example
+ensures its source dataset before snapshotting it, so it is self-contained on a
+freshly provisioned pool.
 
 ::: zfs_snapshot
     options:

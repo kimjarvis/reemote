@@ -225,19 +225,33 @@ iptables -A INPUT -p udp --sport 123 -j ACCEPT
 {{ rule }}
 {% endfor %}
 
-# Allow established connections:
-iptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT
+# Allow established connections. Prefer the modern ``-m conntrack`` match and
+# fall back to the legacy ``-m state`` alias, because some kernels ship only one
+# of them. Record whether a stateful accept actually loaded: a stateless kernel
+# (e.g. certain EL10 altarch builds carry no ``xt_conntrack``/``xt_state`` at
+# all) would otherwise have the default DROP below discard the replies to every
+# *outbound* connection too, silently locking the host out of DNS/HTTP.
+HAVE_STATE=0
+if iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null \
+   || iptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT 2>/dev/null; then
+  HAVE_STATE=1
+fi
 
 # Log EVERYTHING (ONLY for Debug).
 # iptables -A INPUT -j LOG
 
 {% if firewall_log_dropped_packets %}
 # Log other incoming requests (all of which are dropped) at 15/minute max.
-iptables -A INPUT -m limit --limit 15/minute -j LOG --log-level 7 --log-prefix "Dropped by firewall: "
+if [ "$HAVE_STATE" = 1 ]; then
+  iptables -A INPUT -m limit --limit 15/minute -j LOG --log-level 7 --log-prefix "Dropped by firewall: "
+fi
 {% endif %}
 
-# Drop all other traffic.
-iptables -A INPUT -j DROP
+# Drop all other traffic -- only when established/related traffic could be
+# allowed, so a kernel with no state match fails open instead of locking out.
+if [ "$HAVE_STATE" = 1 ]; then
+  iptables -A INPUT -j DROP
+fi
 
 {% if firewall_enable_ipv6 %}
 # Configure IPv6 if ip6tables is present.
@@ -278,19 +292,28 @@ if [ -x "$(which ip6tables 2>/dev/null)" ]; then
   {{ rule }}
 {% endfor %}
 
-  # Allow established connections:
-  ip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT
+  # Allow established connections (see the IPv4 block above for why the match
+  # is tried both ways and the drop is guarded on it loading).
+  HAVE_STATE6=0
+  if ip6tables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT 2>/dev/null \
+     || ip6tables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT 2>/dev/null; then
+    HAVE_STATE6=1
+  fi
 
   # Log EVERYTHING (ONLY for Debug).
   # ip6tables -A INPUT -j LOG
 
 {% if firewall_log_dropped_packets %}
   # Log other incoming requests (all of which are dropped) at 15/minute max.
-  ip6tables -A INPUT -m limit --limit 15/minute -j LOG --log-level 7 --log-prefix "Dropped by firewall: "
+  if [ "$HAVE_STATE6" = 1 ]; then
+    ip6tables -A INPUT -m limit --limit 15/minute -j LOG --log-level 7 --log-prefix "Dropped by firewall: "
+  fi
 {% endif %}
 
-  # Drop all other traffic.
-  ip6tables -A INPUT -j DROP
+  # Drop all other traffic -- guarded so a stateless kernel fails open.
+  if [ "$HAVE_STATE6" = 1 ]; then
+    ip6tables -A INPUT -j DROP
+  fi
 
 fi
 {% endif %}

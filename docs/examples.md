@@ -176,9 +176,12 @@ sub-directory. Pick a page from the navigation, or start from this table:
     and upstream's own static installer on Enterprise Linux, which carries no
     rustup RPM in any repository, so the deploy and the gather run on all three
     families),
-    the `ruff` examples carry no family guard and do not provision Ruff: the
-    version and path facts report absence, while lint and format examples require
-    Ruff and the selected source paths to exist on every target,
+    the `ruff` examples carry no family guard at all (their provisioning helper
+    installs uv on every host exactly as the `uv` examples do, then Ruff through
+    `uv tool install`, so the version and path facts and the lint, format and fix
+    operations run against a real binary instead of exiting 127; the selected
+    source paths must still exist, and `ruff_config.py` needs neither tool — it
+    writes only a TOML file through `files.install`),
     the `uv` examples carry no family guard at
     all (their provisioning helper installs uv on every host: Astral's
     `astral-uv` snap under `sudo` on Ubuntu and Enterprise Linux — neither the
@@ -197,12 +200,14 @@ sub-directory. Pick a page from the navigation, or start from this table:
     reloads only the hosts whose fragment it changed, so the `alpine` host is
     skipped; the operation examples apply real runtime bans and reloads after the
     dry plan, so review the plan before running them),
-    the `zfs` examples carry no family guard at all (their inventory must point
-    only at hosts where ZFS is installed, its kernel module is loaded and a pool
-    already exists; the examples do not provision any of these, and a missing
-    `zfs`/`zpool` raises `CommandNotFoundError`. The operation examples apply for
-    real after the dry plan and mutate datasets, snapshots or volumes, so review
-    the plan before running them),
+    the [`zfs` examples](examples/modules/zfs.md) on `is_supported` (Ubuntu and
+    RedHat: their shared `provision_zfs.py` installs OpenZFS — the `zfs` RPM from
+    the zfsonlinux `zfs-kmod` repository Enterprise Linux needs because no EL
+    repo or EPEL carries one, or the `zfsutils-linux` deb — loads the `zfs` kernel
+    module, and creates the loopback-backed `tank` pool the scripts address, so the
+    `alpine` host is skipped: its demo kernel ships no ZFS module. The operation
+    examples apply for real after the dry plan and mutate datasets, snapshots or
+    volumes, so review the plan before running them),
     the `podman` examples also carry no family guard and do not provision
     Podman: target only hosts where it is installed and usable by the inventory
     user (quadlets need Podman 5.6.0 or newer). The operation examples apply for

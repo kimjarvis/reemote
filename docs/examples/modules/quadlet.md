@@ -13,8 +13,16 @@ Quadlet generator are installed and usable by the inventory user. The file- and
 daemon-writing operations need root for the rootful directory
 (`/etc/containers/systemd`), so those requests are flagged `sudo=True`; pass
 `user_mode=True` (and a `~/.config/containers/systemd` path) for rootless units.
-Quadlet needs Podman 5.6.0 or newer. The pytest suite never runs them against
-the network.
+Quadlet needs Podman 5.6.0 or newer. **Host prerequisite:** the two scripts that
+operate on a named rootless principal — `quadlet_directory.py` (writes
+`/home/admin/.config/containers/systemd`) and `quadlet_user_linger_enabled.py`
+(asks `loginctl show-user admin`) — first await `provision_quadlet` from the
+sibling `provision_quadlet.py`, which creates the `admin` user with its home and
+enables its linger, so the directory has a parent and owner and the linger query
+addresses a real account; the directory example then attaches
+`privilege={"sudo_user": "admin"}` and flags its request `sudo=True`, so the driver
+runs the `mkdir`/`chown` as `sudo -u admin` into that user's home. The
+pytest suite never runs them against the network.
 
 ## Generator support
 
@@ -55,7 +63,9 @@ dry-run diagnostics.
 ## Rootless lingering
 
 `UserLingerEnabled` checks whether a user's systemd `--user` manager survives
-logout, so a rootless Quadlet service keeps running.
+logout, so a rootless Quadlet service keeps running. The script provisions the
+`admin` account and turns its linger on through `provision_quadlet` first, so the
+check addresses a real user.
 
 ::: quadlet_user_linger_enabled
     options:
@@ -76,7 +86,10 @@ converges to a no-op.
 
 [`quadlet.directory`][reemote.modules.quadlet.quadlet.directory] ensures the
 Quadlet source directory exists with the requested mode and ownership, and
-removes it with `present=False`.
+removes it with `present=False`. The example writes `admin`'s rootless
+`~/.config/containers/systemd`, so it awaits `provision_quadlet` to create that
+user and home first and runs the deploy elevated as `sudo -u admin` (the request
+carries `sudo=True` alongside the `sudo_user` privilege section).
 
 ::: quadlet_directory
     options:

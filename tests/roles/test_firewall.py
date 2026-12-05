@@ -747,6 +747,31 @@ def test_render_is_a_fixpoint_and_matches_the_bundled_template_shape():
     assert "-p udp -m udp --dport" not in once
 
 
+def test_established_accept_is_resilient_and_the_drop_is_guarded():
+    """EL10 kernels without xt_conntrack must not be locked out (issue #107).
+
+    The role's default-deny is only correct when established/related replies can
+    be accepted; on a kernel missing the state match the ``-j DROP`` would also
+    discard outbound replies and cut the host off from DNS/HTTP. The render now
+    tries ``-m conntrack`` then ``-m state`` and installs the drop (and its log
+    companion) only inside a guard on one of them having loaded.
+    """
+    full = render_firewall_script(FirewallVars())
+    # The modern match is preferred, with the legacy alias as the fallback.
+    assert (
+        "iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT"
+        in full
+    )
+    assert (
+        "iptables -A INPUT -m state --state ESTABLISHED,RELATED -j ACCEPT" in full
+    )
+    # The default drop is no longer emitted unconditionally: it sits behind the
+    # HAVE_STATE guard (and the IPv6 one behind HAVE_STATE6).
+    assert 'if [ "$HAVE_STATE" = 1 ]; then\n  iptables -A INPUT -j DROP' in full
+    assert 'if [ "$HAVE_STATE6" = 1 ]; then\n    ip6tables -A INPUT -j DROP' in full
+    assert "\niptables -A INPUT -j DROP\n" not in full
+
+
 def test_unit_file_is_the_role_template_verbatim():
     assert UNIT_FILE.startswith("[Unit]\nDescription=Firewall\n")
     assert "ExecStart=/etc/firewall.bash" in UNIT_FILE

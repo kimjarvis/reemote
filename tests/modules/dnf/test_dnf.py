@@ -4407,6 +4407,59 @@ async def test_dnf_repo_module_hotfixes_renders_both_spellings_and_none_omits():
     assert not ctx3.changed
 
 
+async def test_dnf_repo_skip_if_unavailable_renders_both_and_none_omits():
+    """skip_if_unavailable=True/False write ``skip_if_unavailable=1``/``=0`` (the
+    line that keeps a broken third-party repo from failing the whole dnf
+    transaction, issue #107); None omits it, so the content stays the older
+    file (a no-op against it)."""
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    (upload_on, _install) = [
+        c
+        async for c in dnf.repo(
+            ctx, src="DockerCE", baseurl=DOCKER_BASEURL, skip_if_unavailable=True
+        )
+    ]
+    assert upload_on.content == DOCKER_REPO_CONTENT + "skip_if_unavailable=1\n"
+
+    host2 = SimulatedHost(name="h2")
+    ctx2 = OpContext(host=host2, facts=FactCache(host2, phase="prepare"))
+    (upload_off, _install2) = [
+        c
+        async for c in dnf.repo(
+            ctx2, src="DockerCE", baseurl=DOCKER_BASEURL, skip_if_unavailable=False
+        )
+    ]
+    assert upload_off.content == DOCKER_REPO_CONTENT + "skip_if_unavailable=0\n"
+
+    # Appends after module_hotfixes/priority, so an all-options request keeps a
+    # deterministic order and a request setting none of them stays the baseline.
+    host3 = SimulatedHost(name="h3")
+    ctx3 = OpContext(host=host3, facts=FactCache(host3, phase="prepare"))
+    (upload_combo, _install3) = [
+        c
+        async for c in dnf.repo(
+            ctx3,
+            src="DockerCE",
+            baseurl=DOCKER_BASEURL,
+            priority=99,
+            skip_if_unavailable=True,
+        )
+    ]
+    assert upload_combo.content == (
+        DOCKER_REPO_CONTENT + "priority=99\nskip_if_unavailable=1\n"
+    )
+
+    host4 = SimulatedHost(
+        name="h4", remote_files={DOCKER_REPO_PATH: DOCKER_REPO_CONTENT.encode()}
+    )
+    ctx4 = OpContext(host=host4, facts=FactCache(host4, phase="prepare"))
+    assert [
+        c async for c in dnf.repo(ctx4, src="DockerCE", baseurl=DOCKER_BASEURL)
+    ] == []
+    assert not ctx4.changed
+
+
 async def test_dnf_repo_priority_renders_ints_and_digit_strings():
     """priority is coerced to its digit string, so the int 99 and the str
     "99" write the same line — a host carrying one converges on the other."""

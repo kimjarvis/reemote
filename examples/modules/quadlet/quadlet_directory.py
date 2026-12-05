@@ -5,9 +5,21 @@
 
 ``quadlet.directory`` creates the generator source directory when absent and
 re-applies only the mode/ownership that differs, so a repeat deploy converges.
-For a rootless Quadlet the tree lives under the user's ``~/.config`` and is
-owned by that user, so no escalation is needed here; pass ``sudo=True`` for a
-rootful ``/etc/containers/systemd`` directory.
+For a rootless Quadlet the tree lives under the user's ``~/.config`` and is owned
+by that user; because the inventory logs in as a *different* user, the request
+carries ``sudo=True`` and the ``sudo_user="admin"`` privilege section runs it as
+``sudo -u admin``.
+
+**Host prerequisite.** This example manages the ``admin`` rootless user's own
+tree, and the script prepares that principal first: before its deploy it awaits
+``provision_quadlet`` from the sibling ``provision_quadlet.py``, which creates the
+``admin`` user with its home and enables its lingering (both idempotent) -- the
+home is the parent the directory needs, since a request run *as* ``admin`` cannot
+create ``/home/admin`` itself. The shared inventory logs in as another user, so
+``main`` attaches ``privilege = {"sudo_user": "admin"}`` to every entry and the
+request is flagged ``sudo=True``, so the driver runs the whole ``mkdir``/``chmod``
+/``chown`` as ``sudo -u admin`` -- writing into ``admin``'s own ``/home/admin`` and
+leaving the directory owned by that user.
 
 Run it with::
 
@@ -16,6 +28,7 @@ Run it with::
 
 import asyncio
 import json
+import sys
 from collections.abc import Generator
 from pathlib import Path
 
@@ -34,16 +47,32 @@ from reemote import (
     validate_inventory,
 )
 
+# The Quadlet provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_quadlet`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_quadlet import QUADLET_USER, provision_quadlet
+
+# The privilege section this example attaches to every inventory entry (the
+# shared inventory.json carries none): ``sudo_user`` is the run-AS target the
+# driver applies to the request's ``sudo=True`` elevation, so the directory
+# command runs as ``sudo -u admin`` -- the same idiom the postgresql examples use
+# for ``postgres``.
+PRIVILEGE = {"sudo_user": QUADLET_USER}
+
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Prepare the login user's Quadlet tree, owned by that user."""
+    """Prepare ``admin``'s Quadlet tree, run as ``sudo -u admin``."""
     yield op(
         quadlet.directory,
         name="Prepare the user quadlet directory",
-        path="/home/admin/.config/containers/systemd",
+        path=f"/home/{QUADLET_USER}/.config/containers/systemd",
         mode="0755",
-        owner="admin",
-        group="admin",
+        owner=QUADLET_USER,
+        group=QUADLET_USER,
+        sudo=True,
     )
 
 
@@ -51,6 +80,15 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+        # Create the admin user, its home and its lingering before the deploy, so
+        # the directory has a real, admin-owned parent to write into (see
+        # provision_quadlet.py). Root's job, hence before the privilege attach.
+        print(f"== Provisioning the '{QUADLET_USER}' quadlet user (provision_quadlet.py) ==")
+        await provision_quadlet(inventory)
+        # Run the deploy as admin so the unprivileged request writes into that
+        # user's own /home/admin tree.
+        for entry in inventory:
+            entry["privilege"] = dict(PRIVILEGE)
         plans, report, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (dry run) ==")
         print(format_plan(plans))

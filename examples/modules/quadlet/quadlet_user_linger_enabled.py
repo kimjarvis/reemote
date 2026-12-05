@@ -14,6 +14,12 @@ writing units to a rootless path. The user name is passed as the fact's
 The inventory is read from ``inventory.json`` in the current working directory;
 connections are closed with ``aclose`` once gathered.
 
+**Host prerequisite.** ``loginctl show-user admin`` on a host with no ``admin``
+account exits non-zero, so the script first awaits ``provision_quadlet`` from the
+sibling ``provision_quadlet.py`` -- which creates the ``admin`` user and enables
+its lingering -- before gathering. The check itself is unprivileged (any user may
+query linger state over ``loginctl``), so no privilege section is attached here.
+
 Run it with::
 
     uv run python examples/modules/quadlet/quadlet_user_linger_enabled.py
@@ -29,13 +35,23 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
+    PrivilegeError,
     UserLingerEnabled,
     gather_fact,
     validate_inventory,
 )
 
-# The user whose linger state to check (the inventory login user, typically).
-LINGER_USER = "admin"
+# The Quadlet provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_quadlet`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_quadlet import QUADLET_USER, provision_quadlet
+
+# The user whose linger state to check (the rootless-Quadlet principal
+# provision_quadlet.py creates).
+LINGER_USER = QUADLET_USER
 
 
 async def main() -> None:
@@ -46,6 +62,11 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
+        # Create the admin user and enable its lingering first, so the linger
+        # query below addresses a real account (see provision_quadlet.py).
+        print(f"== Provisioning the '{LINGER_USER}' quadlet user (provision_quadlet.py) ==")
+        await provision_quadlet(inventory)
+
         hosts = [Host.from_inventory(entry) for entry in inventory]
         linger = await gather_fact(hosts, UserLingerEnabled, LINGER_USER)
     except (OSError, json.JSONDecodeError) as exc:
@@ -54,7 +75,7 @@ async def main() -> None:
     except InventoryError as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    except (CommandError, HostConnectionError) as exc:
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:

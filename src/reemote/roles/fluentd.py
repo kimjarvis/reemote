@@ -535,6 +535,12 @@ def configure(plan: FluentdPlan, version: int) -> Deploy:
                 description=YUM_DESCRIPTION,
                 gpgcheck=True,
                 gpgkey=KEY_URL,
+                # Treasure Data publishes no tree for every $releasever/
+                # $basearch combination (e.g. the EL10 altarch build), and a
+                # repo whose metadata cannot download makes dnf fail the whole
+                # transaction -- poisoning every later unrelated install on the
+                # host. skip_if_unavailable confines the breakage to this repo.
+                skip_if_unavailable=True,
                 sudo=True,
             )
         else:

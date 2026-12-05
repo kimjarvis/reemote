@@ -6,8 +6,11 @@
 The script reads and validates ``inventory.json`` and runs a two-phase deploy
 containing ``ruff.check``. The operation gathers diagnostics and raises
 ``OperationError`` during preparation when any remain; a clean tree yields no
-commands and reports ``ruff check passed``. Ruff and the selected source paths
-must already exist on each target.
+commands and reports ``ruff check passed``. The selected source paths must already
+exist on each target, and the demo hosts ship no Ruff, so the script first awaits
+``provision_ruff`` from the sibling ``provision_ruff.py`` -- which makes ``uv``
+available and installs Ruff through it -- before deploying, so ``ruff check`` runs
+against a real binary instead of exiting 127.
 
 Adjust ``PATHS`` for your application.
 
@@ -29,6 +32,7 @@ from reemote import (
     InventoryError,
     OperationError,
     OperationRequest,
+    PrivilegeError,
     format_log,
     format_plan,
     op,
@@ -36,6 +40,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The Ruff provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_ruff`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_ruff import provision_ruff
 
 PATHS = ("src",)
 
@@ -49,6 +61,10 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+        # Install uv and Ruff on every host first, so ``ruff check`` runs against a
+        # real binary instead of exiting 127 (see provision_ruff.py).
+        print("\n== Provisioning ruff (provision_ruff.py) ==")
+        await provision_ruff(inventory)
         plans, _, _ = await run(inventory, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
@@ -63,7 +79,7 @@ async def main() -> None:
     except InventoryError as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    except (CommandError, HostConnectionError, OperationError) as exc:
+    except (CommandError, HostConnectionError, OperationError, PrivilegeError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 

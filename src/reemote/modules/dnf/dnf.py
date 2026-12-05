@@ -2489,6 +2489,7 @@ async def repo(
     repo_gpgcheck: bool | None = None,
     module_hotfixes: bool | None = None,
     priority: int | str | None = None,
+    skip_if_unavailable: bool | None = None,
     proxy: str | None = None,
     proxy_username: str | None = None,
     proxy_password: str | None = None,
@@ -2533,6 +2534,13 @@ async def repo(
             repository priority read by ``dnf-plugin-priorities``; must be a
             non-negative integer (a ``str`` is accepted only when it is all
             ASCII digits). Defaults to None (the line is omitted).
+        skip_if_unavailable (bool | None, optional): The
+            ``skip_if_unavailable=`` value -- when on, dnf skips this repo
+            instead of failing the whole transaction if its metadata cannot be
+            downloaded. This is what keeps a third-party repo (whose tree may
+            not publish the host's ``$releasever``/``$basearch``) from
+            breaking every unrelated install. Defaults to None (the line is
+            omitted, leaving dnf's own default of off).
         proxy (str | None, optional): The ``proxy=`` value -- a proxy URL, or
             ``_none_`` to disable a proxy inherited from ``dnf.conf``.
             Defaults to None (the line is omitted).
@@ -2629,7 +2637,10 @@ async def repo(
     # packagecloud pair ``module_hotfixes``/``priority`` are a
     # reemote extension (a baseline ``dnf.repo`` has none of them),
     # mirroring the ansible-datadog and varnish roles' ``yum_repository``
-    # fields. Each is
+    # fields. ``skip_if_unavailable`` (issue #107) is the same kind of
+    # extension: a third-party repo whose ``$releasever``/``$basearch`` tree
+    # does not exist makes dnf fail the *whole* transaction, poisoning every
+    # later unrelated install, so the line lets the repo be skipped instead. Each is
     # omitted from the file when None, so a request that sets none of them
     # constructs exactly the baseline content and stays a no-op against
     # a file an older release wrote. They append in a fixed order after
@@ -2705,6 +2716,8 @@ async def repo(
         lines.append(f"module_hotfixes={1 if module_hotfixes else 0}")
     if prio is not None:
         lines.append(f"priority={prio}")
+    if skip_if_unavailable is not None:
+        lines.append(f"skip_if_unavailable={1 if skip_if_unavailable else 0}")
     lines.append("")  # trailing newline, matching the constructed file
     content = "\n".join(lines)
     mode = "0600" if proxy_password is not None else "0644"

@@ -48,9 +48,10 @@ Smallstep CLI.
 
 `step_ca_ensure_user.py` requests the dedicated account twice to demonstrate
 apply-phase idempotence. `step_ca_install_binaries.py` downloads separate CLI
-and CA archives and verifies both digests. Supply the `REEMOTE_STEP_*`
-environment variables documented in that script; its default zero digests fail
-closed rather than installing unverified binaries.
+and CA archives and verifies both digests. Its defaults pin the Linux amd64
+v0.28.2 assets to their published SHA-256 digests so the install verifies and
+runs as-is; override the `REEMOTE_STEP_*` environment variables documented in
+that script for another architecture or release.
 
 ::: step_ca_ensure_user
     options:

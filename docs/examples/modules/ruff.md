@@ -6,11 +6,17 @@ Scripts under `examples/modules/ruff/` — one per fact or operation of the
 warning and error-reporting contract.
 
 The examples read the project-root `inventory.json`, validate it, and use the
-public `Host`, `gather_fact`, `op`, and `run` APIs. The lint and format examples
-assume Ruff is already installed on every target and that the selected source
-paths exist. Run `ruff_installed.py` first, or install Ruff with your normal
-package workflow, and adjust the example paths for the application being
-managed.
+public `Host`, `gather_fact`, `op`, and `run` APIs. **Host prerequisite:** the
+demo hosts ship no Ruff in apt, dnf or apk, so eight of the nine scripts await
+`provision_ruff` from the sibling `provision_ruff.py` before their own logic — it
+installs uv on every family the way the [`uv` examples](uv.md) do (the `astral-uv`
+snap on Ubuntu and RedHat, the `uv` apk on Alpine), then installs Ruff through
+`uv tool install`, so the version and path facts and the lint, format and fix
+operations run against a real binary instead of exiting 127. The scripts carry no
+family guard, because uv and Ruff install on all three families. Only
+`ruff_config.py` skips provisioning — it writes a TOML file through
+`files.install` and invokes neither tool. The selected source paths must still
+exist on each target; adjust the example paths for the application being managed.
 
 ## Reading the Ruff version
 

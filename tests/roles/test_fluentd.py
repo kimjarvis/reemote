@@ -139,6 +139,9 @@ EXPECTED_REPO_TEXT = (
     "enabled=1\n"
     "gpgcheck=1\n"
     f"gpgkey={KEY_URL}\n"
+    # skip_if_unavailable so a tree TreasureData does not publish for this
+    # $releasever/$basearch cannot fail every later unrelated dnf transaction.
+    "skip_if_unavailable=1\n"
 )
 
 #: The role's config template rendered with every default, computed through the

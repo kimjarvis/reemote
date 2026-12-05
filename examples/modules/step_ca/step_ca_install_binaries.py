@@ -6,9 +6,10 @@
 Set ``REEMOTE_STEP_VERSION``, ``REEMOTE_STEP_CLI_URL``,
 ``REEMOTE_STEP_CLI_SHA256``, ``REEMOTE_STEP_CA_URL`` and
 ``REEMOTE_STEP_CA_SHA256`` to release assets for the target architecture.
-Defaults use Linux amd64 v0.28.2 and deliberately invalid zero digests: the apply
-fails checksum verification until real digests are supplied. The CLI and CA
-archives are separate upstream release assets.
+Defaults pin the Linux amd64 v0.28.2 assets to their published SHA-256 digests, so
+the apply verifies and installs as-is; override the version (and its digests) for
+another architecture or release. The CLI and CA archives are separate upstream
+release assets.
 
 The inventory is read from ``inventory.json``. A dry run precedes the apply, and
 ``step_ca.install_binaries`` needs elevated privileges.
@@ -50,8 +51,14 @@ CA_URL = os.environ.get(
     "REEMOTE_STEP_CA_URL",
     "https://github.com/smallstep/certificates/releases/download/v{version}/step-ca_linux_{version}_amd64.tar.gz",
 )
-CLI_SHA256 = os.environ.get("REEMOTE_STEP_CLI_SHA256", "0" * 64)
-CA_SHA256 = os.environ.get("REEMOTE_STEP_CA_SHA256", "0" * 64)
+CLI_SHA256 = os.environ.get(
+    "REEMOTE_STEP_CLI_SHA256",
+    "2908f3c7d90181eec430070b231da5c0861e37537bf8e2388d031d3bd6c7b8c6",
+)
+CA_SHA256 = os.environ.get(
+    "REEMOTE_STEP_CA_SHA256",
+    "228541a964f8122d3c90d225f1e443fee29bc674d80d1e3a7642e3844e9512d2",
+)
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:

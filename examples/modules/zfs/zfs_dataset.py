@@ -4,8 +4,17 @@
 """Example: ensure a ZFS dataset and its properties on real SSH hosts.
 
 The inventory is loaded from ``inventory.json`` in the current working directory
-and validated before any host is connected. Point it only at machines with a
-working ZFS pool and the ``zfs`` command; this example does not provision ZFS.
+and validated before any host is connected.
+
+**Host prerequisite.** This example needs OpenZFS and a pool, and the script
+provisions both: before its own logic it awaits ``provision_zfs`` from the
+sibling ``provision_zfs.py``, which installs the tools (the ``zfs`` RPM from the
+zfsonlinux ``zfs-kmod`` repository on RedHat, ``zfsutils-linux`` on Ubuntu),
+loads the ``zfs`` module and creates a loopback-backed ``tank`` pool where none
+exists. Every step is idempotent, so a converged host plans no change and sends
+nothing. Each request carries ``when=is_supported`` -- the guard admits only the
+Ubuntu and RedHat families the helper provisions and skips the Alpine host,
+whose demo kernel ships no ZFS module.
 
 ``zfs.dataset`` reads ``ZfsDatasets``, creates a missing dataset with ``zfs
 create``, updates only differing properties with ``zfs set``, and removes an
@@ -48,8 +57,28 @@ from reemote import (
     zfs,
 )
 
+# The ZFS provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_zfs`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_zfs import provision_zfs
+
 DATASET = "tank/reemote-example"
 PROPERTIES = (("compression", "lz4"), ("canmount", "on"))
+
+
+def is_supported(host: Host) -> bool:
+    """``when`` guard: the host belongs to the ``"Ubuntu"`` or ``"RedHat"`` family.
+
+    Reads only static inventory data (``host.family``), never a mutable fact, and
+    stays a stable module-level function -- the two rules every ``when``
+    predicate follows so both deploy phases reach the same skip decision. These
+    are the families ``provision_zfs`` installs OpenZFS on; on the Alpine host
+    the demo kernel ships no ZFS module, so the driver skips the request.
+    """
+    return host.family in ("Ubuntu", "RedHat")
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -61,6 +90,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         recursive=True,
         properties=PROPERTIES,
         sudo=True,
+        when=is_supported,
     )
 
 
@@ -68,6 +98,11 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+        # Install OpenZFS, load its module and bring up a ``tank`` pool before
+        # the deploy, so the dataset has somewhere to live even on a host that
+        # never had ZFS (see provision_zfs.py).
+        print("== Provisioning zfs (provision_zfs.py) ==")
+        await provision_zfs(inventory)
         plans, _, _ = await run(inventory, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
