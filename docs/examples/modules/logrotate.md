@@ -35,7 +35,10 @@ gather.
 
 `logrotate_rule.py` requests the same typed rule twice, demonstrating that the
 first apply spools, validates and installs it while the second is a no-op. The
-staged validation checks the exact bytes before the elevated install.
+staged validation checks the exact bytes before the elevated install: it runs
+`logrotate -d` on a root-owned copy of the spool, because an elevated
+`logrotate` refuses to validate a login-user-owned config file — recent
+versions ignore such files wholesale and exit non-zero.
 
 ::: logrotate_rule
     options:

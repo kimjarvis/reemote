@@ -29,7 +29,11 @@ predicate (`host.family in ("Ubuntu", "RedHat")`) to the materialized host
 list before the `gather_fact` fan-out — `gather_fact` takes no `when`
 parameter of its own, so filtering the list is the direct equivalent of
 the driver skipping a guarded request — and names the hosts it left out on
-a `== Skipped (when guard is_iptables_host): ... ==` line. The iptables
+a `== Skipped (when guard is_iptables_host): ... ==` line.
+`iptables_ip_sets.py` guards one step further: it probes the hosts the family
+predicate kept (one elevated, read-only `ipset list -n`) and filters the
+gather with `supports_ipsets`, so its skip line names the Alpine host *and*
+any host whose kernel refuses `ipset`. The iptables
 module drives netfilter and the `Alpine` family ships none, so no Alpine
 host is connected, probed or printed by any of them. Because the
 `iptables`/`ipset` binaries are not installed on every supported host, each
@@ -55,8 +59,16 @@ modules — the Alpine demo host, booted into a netfilter-less `-virt` kernel
 `IptablesPersistence` and the `-L` listing) fail with `Failed to initialize
 nft: Protocol not supported`, so the suite declines that family instead of
 probing it, while the Ubuntu and RedHat demo kernels do ship netfilter.
-Name your own netfilter-capable machines in `inventory.json` in your
-working directory before executing.
+The Enterprise Linux 10 demo kernel ships netfilter but installs no `xt_*`
+match module — they arrive with `kernel-modules-extra`, present there only
+for its other kernel — so its `iptables` (nf_tables backend) translates what
+it can express natively and fails with exit 4 on every match that needs the
+compat path: rules EL 9 accepted. The scripts below answer that in one of two
+ways: they either restrict themselves to a rule shape every version accepts
+(a protocol/port/source match, `limit`, which needs no module) or they probe
+the host control-side and skip an unsupported one cleanly. Name your own
+netfilter-capable machines in `inventory.json` in your working directory
+before executing.
 
 The nine operation scripts below no longer open with an inline
 `dnf.packages` install: like the fact scripts they await the sibling
@@ -127,11 +139,19 @@ order-independent comparison, so no raw `extras` string is needed and
 idempotence works unchanged. The states inside `ctstate` are compared as a
 set too, because conntrack reprints them in its own order
 (`ESTABLISHED,RELATED` reads back as `RELATED,ESTABLISHED`) while the
-rendered command keeps the caller's. The script accepts established/related
-SSH traffic with a `comment` marker (the reliable idempotency/auditing flag)
-twice — the second a guaranteed no-op in apply. Tuple arguments keep every
-request hashable. Adding an ACCEPT rule only widens what is allowed, so the
-script is safe to run live. Every request is `sudo`-elevated and carries
+rendered command keeps the caller's. The script accepts a rate-limited
+SSH stream — `-m limit --limit 5/min --limit-burst 10` — twice, the
+second a guaranteed no-op in apply. `limit` is the matcher the demo
+rule uses because the Enterprise Linux 10 demo kernel installs no `xt_*`
+match module at all (they arrive with `kernel-modules-extra`, present there
+only for its other kernel): its iptables rejects `ctstate`, `comment` and
+multiport rules — the exact rules EL 9 accepted — with exit 4, while
+`-m limit` needs no module and translates to a native nft limit expression
+that lands on every target release. The limit passes as `5/min`, the
+abbreviated form `iptables-save` echoes on both, because the round trip
+compares literally. Tuple arguments keep every request hashable. Adding an
+ACCEPT rule only widens what is allowed, so the script is safe to run
+live. Every request is `sudo`-elevated and carries
 `when=is_iptables_host`.
 
 ::: iptables_rule
@@ -153,9 +173,20 @@ prints — and the rule converges instead of re-appending on every deploy
 and ping need (`echo-request`, `echo-reply`, `router-solicitation`,
 `router-advertisement`, `neighbour-solicitation`,
 `neighbour-advertisement`), each request yielded twice — the second a
-guaranteed no-op in apply. Adding ACCEPT rules only widens what is
-allowed, so the script is safe to run live. Every request is
-`sudo`-elevated and carries `when=is_iptables_host`.
+guaranteed no-op in apply. This matcher class has no version-common rule
+to fall back to: the Enterprise Linux 10 demo kernel installs no `xt_icmp`
+module and rejects `--icmp-type`/`--icmpv6-type` matches with exit 4, while
+a bare `-p icmp` rule neither demonstrates the round trip nor converges
+(`iptables-save` omits the `-m` token its definition carries). Whether the
+module is there is a property of the running kernel, not of the
+distribution name, so `main` probes it rather than assume it: one elevated,
+self-cleaning `gather_action` + `Shell` — the `dnf_module` stream probe's
+shape — appends the two typed rules to scratch chains and deletes both
+again, and only the hosts whose append succeeded are admitted. Adding ACCEPT
+rules only widens what is allowed, so the script is safe to run live. Every
+request is `sudo`-elevated and carries `when=supports_icmp_matchers`: a host
+the probe declined — like the Alpine host, which has no netfilter — renders
+every step as a clean skip and exits 0.
 
 ::: iptables_rule_icmp
     options:
@@ -171,6 +202,10 @@ user chains survive a flush; only rules go. The script composes the full
 lifecycle on a dedicated `REEMOTE_DEMO` chain: create it, seed one inert
 rule (an RFC 5737 documentation-net source), flush the chain, then flush it
 again — the second flush's fresh per-step fact cache sees the empty chain.
+The seed deliberately carries no `comment`/`ctstate` matcher: those two ask
+the kernel for `xt_comment`/`xt_conntrack`, which the Enterprise Linux 10
+demo kernel does not install, so a seeded rule has to stay inside the shape
+every target version accepts.
 **Compile-checked by the test suite, not executed against the shared demo
 hosts**: even a chain-scoped flush is a firewall mutation an operator
 should opt into. Every request is `sudo`-elevated and carries
@@ -259,8 +294,15 @@ rather than silently recreating the set. Membership is additive;
 destroys the set. The script ensures a `hash:ip` blacklist with two RFC 5737
 documentation members twice — the second a guaranteed no-op in apply.
 Creating a set changes no packet flow until a rule references it, so the
-script is safe to run live. Every request is `sudo`-elevated and carries
-`when=is_iptables_host`.
+script is safe to run live. An IP set is the one thing here a kernel can
+simply not have: the Enterprise Linux 10 demo kernel installs no ipset
+module, so every `ipset` call there — including the `IpSets` read above —
+exits 1 with `Kernel error received: Invalid argument`. `main` therefore
+probes each Ubuntu and RedHat host with one read-only elevated
+`gather_action` + `Shell` running `ipset list -n` and keeps the ones that
+answered. Every request is `sudo`-elevated and carries
+`when=supports_ipsets`, so a host whose kernel refused the probe — like the
+Alpine host, which is never contacted at all — skips every step and exits 0.
 
 ::: iptables_ipset
     options:

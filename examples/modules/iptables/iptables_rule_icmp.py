@@ -14,7 +14,7 @@ two-phase execution model end to end over a **real SSH transport**
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest``
    objects. Every request is elevated (``sudo`` -- both target families ship
-   it) and carries the ``is_iptables_host`` ``when`` guard: iptables
+   it) and carries the ``supports_icmp_matchers`` ``when`` guard: iptables
    mutations need CAP_NET_ADMIN, so the commands ride under root.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
@@ -30,6 +30,20 @@ up rather than guessed, so ``-p ipv6-icmp`` records ``-m icmp6`` -- the
 rule definition read back from the fact compares equal and the operation
 converges instead of re-appending on every deploy.
 
+Why the probe and skip: this matcher class has no version-common rule to
+fall back to. Enterprise Linux 10 kernels carry no ``xt_icmp`` module and
+their iptables (nf_tables backend) rejects ``--icmp-type`` /
+``--icmpv6-type`` matches with exit 4 -- the exact rules EL 9 accepted --
+while a bare ``-p icmp``/``-p ipv6-icmp`` rule demonstrates nothing here
+(and never converges, because ``iptables-save`` omits the ``-m`` token an
+options-free protocol rule's definition carries). So ``main`` first reads
+each RedHat host's ``/etc/os-release`` control-side -- one read-only
+``gather_action`` + ``Shell``, like the ``dnf_module`` stream probe -- and
+only deploys the ICMP rules on hosts whose distribution major is below 10
+(plus every Ubuntu host). An EL10-style host is skipped cleanly by the
+``supports_icmp_matchers`` guard, so the same script proves the matcher
+round trip on EL 9 and exits 0 on EL10 with every step rendered as a skip.
+
 The script allows IPv4 ping and the IPv6 echo plus SLAAC types, each
 request yielded twice: in the prepare phase (where nothing is sent) both
 plan as changes, but in the apply phase the second request's fresh
@@ -44,11 +58,12 @@ installs the packages through the family's own manager (``apt``/``dnf``)
 under ``sudo``, idempotently before the deploy runs. The iptables facts are
 exit-masked, so the prepare phase reads them cleanly either way.
 
-Every request carries the same ``when`` guard, ``is_iptables_host``: the
-deploy runs on the Ubuntu and RedHat hosts, while the Alpine host has no
-netfilter and reports a ``[skipped: when guard is_iptables_host]`` line
-per request instead -- its plan and log rows stay in lockstep with the
-elevated ``sudo`` the Ubuntu and RedHat hosts use. The inventory is read
+Every request carries the same ``when`` guard, ``supports_icmp_matchers``:
+the deploy runs on the Ubuntu and pre-EL10 RedHat hosts, while the Alpine
+host has no netfilter and an Enterprise Linux 10 host has no ICMP match
+module; both report a ``[skipped: when guard supports_icmp_matchers]``
+line per request instead -- their plan and log rows stay in lockstep with
+the elevated ``sudo`` the eligible hosts use. The inventory is read
 from ``inventory.json`` in the current working directory; edit it there to
 target your machines.
 
@@ -70,8 +85,10 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    Shell,
     format_log,
     format_plan,
+    gather_action,
     iptables,
     op,
     run,
@@ -97,18 +114,51 @@ ICMPV6_SLAAC_TYPES = (
     "neighbour-advertisement",
 )
 
+#: World-readable distro identification, probed once per RedHat host ahead
+#: of the deploy (unprivileged, like the ``LinuxDistribution`` reading of
+#: ``/etc/os-release`` the EL-major discrimination convention uses).
+OS_RELEASE_COMMAND = "cat /etc/os-release"
 
-def is_iptables_host(host: Host) -> bool:
-    """``when`` guard: the host is in the ``"Ubuntu"`` or ``"RedHat"`` family.
+#: The distribution major version whose kernel dropped the ``xt_icmp``
+#: match module (Enterprise Linux 10; AlmaLinux/RHEL 10 report 10).
+ICMP_MIN_UNSUPPORTED_MAJOR = 10
 
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision. The iptables
-    module drives the netfilter ``iptables``/``ipset`` clients; the
-    ``"Alpine"`` family has no netfilter and is skipped on purpose.
+#: Hosts the ICMP matchers were verified to serve, frozen by ``main``
+#: before either deploy phase. Empty at import (the offline harness builds
+#: the documented requests and the guard skips every one of them), and
+#: stable across prepare and apply, so the determinism check never sees a
+#: mutating argument.
+ICMP_HOSTS: set[str] = set()
+
+
+def os_release_major(stdout: str) -> int | None:
+    """The ``VERSION_ID`` major number from ``/etc/os-release`` text.
+
+    ``None`` when the file carries no numeric ``VERSION_ID`` -- the caller's
+    signal to treat the host as unsupported rather than guess.
     """
-    return host.family in ("Ubuntu", "RedHat")
+    for line in stdout.splitlines():
+        key, _, value = line.partition("=")
+        if key == "VERSION_ID":
+            version = value.strip().strip('"')
+            head = version.split(".", 1)[0]
+            return int(head) if head.isdigit() else None
+    return None
+
+
+def supports_icmp_matchers(host: Host) -> bool:
+    """``when`` guard: a host whose netfilter serves typed ICMP matches.
+
+    Reads only stable data -- ``host.family`` from the static inventory
+    entry and the pre-deployment probe table -- never a mutable fact, and
+    stays a module-level function, so the prepare and apply phases reach
+    the same skip decision. Ubuntu hosts join the table unconditionally
+    (their iptables ships the match modules); a RedHat host joins only if
+    the probe read a major version below
+    ``ICMP_MIN_UNSUPPORTED_MAJOR``; Alpine has no netfilter and is never
+    probed nor added.
+    """
+    return host.name in ICMP_HOSTS
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -118,8 +168,9 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     apply phases (a branch on a mutable fact would raise DeterminismError).
 
     iptables -A needs CAP_NET_ADMIN, so every request is flagged
-    ``sudo=True`` and carries ``when=is_iptables_host`` -- Alpine's kernel
-    has no netfilter for the commands to talk to.
+    ``sudo=True`` and carries ``when=supports_icmp_matchers`` -- Alpine's
+    kernel has no netfilter and an EL10 kernel no ``xt_icmp`` module for
+    the commands to talk to.
     """
     # IPv4 ping: -p icmp --icmp-type echo-request, normalized to 8.
     for _ in range(2):
@@ -131,7 +182,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
             protocol="icmp",
             icmp_type="echo-request",
             sudo=True,
-            when=is_iptables_host,
+            when=supports_icmp_matchers,
         )
     # IPv6: the echo plus neighbour-discovery/router types SLAAC needs.
     # -p ipv6-icmp loads the icmp6 match module, recorded so each rule
@@ -147,7 +198,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
                 protocol="ipv6-icmp",
                 icmpv6_type=icmpv6_type,
                 sudo=True,
-                when=is_iptables_host,
+                when=supports_icmp_matchers,
             )
 
 
@@ -164,6 +215,38 @@ async def main() -> None:
         # contacts no Alpine host; see provision_iptables.py).
         print("\n== Provisioning iptables (provision_iptables.py) ==")
         await provision_iptables(inventory)
+
+        # Control-side probe: Ubuntu hosts serve typed ICMP matches
+        # outright; a RedHat host joins only if /etc/os-release reports a
+        # major version whose kernel still ships xt_icmp. Alpine hosts are
+        # never contacted here, only skipped by the deploy guard.
+        # ``gather_action`` closes the connections it opened; ``run`` below
+        # re-connects its own hosts.
+        probe_entries = [
+            entry
+            for entry in inventory
+            if entry["family"] in ("Ubuntu", "RedHat")
+        ]
+        print("\n== ICMP matcher probe (/etc/os-release) ==")
+        redhat_entries = [entry for entry in probe_entries if entry["family"] == "RedHat"]
+        for entry in probe_entries:
+            if entry["family"] == "Ubuntu":
+                ICMP_HOSTS.add(entry["host"])
+                print(f"{entry['host']}: Ubuntu, typed ICMP matches supported")
+        if redhat_entries:
+            probe_hosts = [Host.from_inventory(entry) for entry in redhat_entries]
+            probe = await gather_action(probe_hosts, Shell, command=OS_RELEASE_COMMAND)
+            for entry in redhat_entries:
+                result = probe.get(entry["host"])
+                major = os_release_major(result["stdout"] if result else "")
+                if major is None or major >= ICMP_MIN_UNSUPPORTED_MAJOR:
+                    print(
+                        f"{entry['host']}: distribution major {major} has no "
+                        "xt_icmp match module -- skipping this host"
+                    )
+                    continue
+                ICMP_HOSTS.add(entry["host"])
+                print(f"{entry['host']}: distribution major {major}, supported")
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command

@@ -471,12 +471,33 @@ class LogrotateUploadCommand(TransferCommand):
 
 @dataclass(frozen=True)
 class LogrotateValidateCommand(Command):
-    """Run ``logrotate -d`` against a staged or installed configuration."""
+    """Run ``logrotate -d`` against a staged or installed configuration.
+
+    With ``copy_check`` the file is first copied to a sibling ``.check`` path
+    and validated there. The driver elevates every shell descriptor of a
+    ``sudo``/``doas`` request, and logrotate refuses (with a non-zero exit
+    from 3.21 onward, silently ignoring the file before that) to read a
+    configuration owned by a non-root user; the spooled upload file is
+    login-user-owned, so an elevated pre-install validation of the spool
+    directly fails on newer logrotate. The copy is created by the running
+    user -- root under elevation, so it passes the ownership check, while an
+    unelevated request skips the check altogether -- and is removed whatever
+    the validator reports.
+    """
 
     config_file: str
+    copy_check: bool = False
 
     def shell(self) -> str:
-        return f"logrotate -d {shlex.quote(self.config_file)}"
+        config = shlex.quote(self.config_file)
+        if not self.copy_check:
+            return f"logrotate -d {config}"
+        check = shlex.quote(f"{self.config_file}.check")
+        inner = (
+            f"cp {config} {check} && chmod 600 {check} && "
+            f"logrotate -d {check}; rc=$?; rm -f {check}; exit $rc"
+        )
+        return f"sh -c {shlex.quote(inner)}"
 
 
 @dataclass(frozen=True)
@@ -601,7 +622,8 @@ async def rule(
     # requires hashable arguments. Writes under /etc need root (``sudo=True``);
     # the transfer remains unprivileged in a login-user-owned 0700 spool
     # directory, and validation runs on the exact spooled bytes before the
-    # elevated install.
+    # elevated install (through a root-owned check copy, so it also passes
+    # on logrotate versions that exit non-zero on user-owned files).
     _validate_path(config_file, "config_file")
     if present:
         if not paths:
@@ -661,7 +683,10 @@ async def rule(
     ctx.reason = f"install logrotate rule at {config_file}"
     yield LogrotateUploadCommand(content, spool)
     if validate:
-        yield LogrotateValidateCommand(spool)
+        # Validate through a copied check file: the request is usually
+        # elevated, and an elevated ``logrotate -d`` rejects the
+        # login-user-owned spool bytes wholesale on current versions.
+        yield LogrotateValidateCommand(spool, copy_check=True)
     yield LogrotateInstallCommand(spool, config_file)
 
 

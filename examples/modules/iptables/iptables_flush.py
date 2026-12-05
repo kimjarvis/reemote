@@ -31,7 +31,11 @@ empty chain and reports no rules to flush.
 **This example is compile-checked by the test suite, not executed
 against the shared demo hosts**: even a chain-scoped flush is a firewall
 mutation an operator should opt into. The documentation-net source
-(``192.0.2.0/24``, RFC 5737) keeps the seeded rule inert.
+(``192.0.2.0/24``, RFC 5737) keeps the seeded rule inert, and the seed
+carries no ``comment``/``ctstate`` matcher: those two ask the kernel for an
+``xt_comment``/``xt_conntrack`` module, which the Enterprise Linux 10 demo
+kernel does not install, so the seed is the one rule shape every target
+version accepts.
 
 The ``iptables``/``ipset`` binaries are not present on every target host --
 the Ubuntu host lacks ``ipset`` -- so ``main`` first awaits
@@ -119,7 +123,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         chain="REEMOTE_DEMO",
         jump="DROP",
         source="192.0.2.0/24",
-        comment="reemote-demo",
         sudo=True,
         when=is_iptables_host,
     )
