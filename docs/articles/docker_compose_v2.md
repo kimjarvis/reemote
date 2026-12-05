@@ -159,6 +159,9 @@ Every mutating script previews by default. `--apply` prints a preview and then s
 async def execute(deploy, *, apply_changes=False, inventory=None):
     targets = INVENTORY if inventory is None else inventory
     print("Hosts:", ", ".join(entry["host"] for entry in targets))
+    if not targets:
+        print("No Ubuntu hosts in the inventory; nothing to do.")
+        return None
     plans, report, _ = await run(targets, deploy, dry=True)
     print(format_plan(plans))
     assert report is None

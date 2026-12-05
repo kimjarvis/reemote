@@ -226,7 +226,10 @@ def test_every_article_script_matches_its_runnable_file(examples):
         )
         article = without_module_docstring(documented[name])
         assert ast.dump(actual) == ast.dump(article), name
-        assert examples[name].INVENTORY
+        # Every script acts on the article's one shared selection, whichever
+        # roster the reader has brought; whether it is empty is not this
+        # test's business.
+        assert examples[name].INVENTORY is examples["rust_article_common"].INVENTORY
 
 
 def test_inventory_index_order_navigation_and_real_host_selection(examples):
@@ -251,7 +254,6 @@ def test_inventory_index_order_navigation_and_real_host_selection(examples):
         for entry in inventory
         if entry["family"] in ("Ubuntu", "RedHat")
     ]
-    assert {entry["family"] for entry in expected} == {"Ubuntu", "RedHat"}
     for module in examples.values():
         assert module.INVENTORY == expected
         assert all(
@@ -271,9 +273,11 @@ def test_inventory_index_order_navigation_and_real_host_selection(examples):
     assert all(
         "known_hosts" not in entry["connection"] for entry in article_inventory
     )
-    assert [entry["host"] for entry in article_inventory] == [
-        entry["host"] for entry in expected
-    ]
+    # The article documents the families the examples route; the live roster
+    # may hold a subset of those hosts, or none of them.
+    assert {entry["family"] for entry in article_inventory} >= {
+        entry["family"] for entry in expected
+    }
     nav = (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
     assert re.search(r"^\s+- Rust: articles/rust\.md$", nav, re.MULTILINE)
 
@@ -348,8 +352,18 @@ async def test_hello_writes_only_tmp_files_and_converges(examples, ubuntu):
 
 
 def test_install_rust_role_uses_packages_barrier_toolchain_and_crates(
-    examples, ubuntu, redhat
+    examples, ubuntu, redhat, monkeypatch
 ):
+    # build_deploy() resolves the role variables over the inventory the example
+    # reads, so the test supplies the two families it drives.
+    monkeypatch.setattr(
+        examples["install_rust"],
+        "INVENTORY",
+        [
+            {"host": "ubuntu", "family": "Ubuntu", "connection": {}},
+            {"host": "web1", "family": "RedHat", "connection": {}},
+        ],
+    )
     ubuntu_requests = role_requests(examples["install_rust"].build_deploy(), ubuntu)
     assert [request.name for request in ubuntu_requests] == [
         "Install Rust build requirements",
@@ -381,7 +395,7 @@ def test_install_rust_role_uses_packages_barrier_toolchain_and_crates(
     assert redhat_requests[-1].kwargs["packages"] == ("ripgrep",)
 
 
-async def test_install_rust_role_converges_on_both_families(examples):
+async def test_install_rust_role_converges_on_both_families(examples, monkeypatch):
     hosts = {}
     for host in (
         SimulatedHost(name="ubuntu", family="Ubuntu"),
@@ -398,6 +412,7 @@ async def test_install_rust_role_converges_on_both_families(examples):
         {"host": host.name, "family": host.family, "connection": {}}
         for host in hosts.values()
     ]
+    monkeypatch.setattr(examples["install_rust"], "INVENTORY", inventory)
     deploy = examples["install_rust"].build_deploy()
 
     def factory(entry):
@@ -507,6 +522,11 @@ async def test_run_program_executes_after_staging(examples, ubuntu, monkeypatch)
     assert not ubuntu.ran_shells
 
 
+# A stand-in roster, so the runner mechanics are proved whatever the reader
+# happens to have in inventory.json -- including nothing at all.
+STAND_IN_INVENTORY = [{"host": "rust1", "family": "Ubuntu", "connection": {}}]
+
+
 async def test_shared_runner_previews_before_explicit_apply(examples, monkeypatch):
     common = examples["rust_article_common"]
     calls = []
@@ -519,6 +539,7 @@ async def test_shared_runner_previews_before_explicit_apply(examples, monkeypatc
     monkeypatch.setattr(common, "run", fake_run)
     monkeypatch.setattr(common, "format_plan", lambda _plans: "plan")
     monkeypatch.setattr(common, "format_log", lambda _report: "log")
+    monkeypatch.setattr(common, "INVENTORY", STAND_IN_INVENTORY)
 
     def deploy(_host):
         yield from ()
@@ -540,6 +561,7 @@ async def test_wave_runner_previews_before_explicit_apply(examples, monkeypatch)
         return report, []
 
     monkeypatch.setattr(common, "run_waves", fake_run_waves)
+    monkeypatch.setattr(common, "INVENTORY", STAND_IN_INVENTORY)
 
     def factory():
         return lambda _host: iter(())

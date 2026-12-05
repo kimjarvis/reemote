@@ -43,12 +43,20 @@ def examples():
         sys.path.remove(str(EXAMPLE_DIR))
 
 
+def repository_alpine_inventory() -> list[dict]:
+    """The Alpine entries in the repository inventory -- possibly none."""
+    inventory = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
+    return [entry for entry in inventory if entry["family"] == "Alpine"]
+
+
+# A stand-in entry lets the offline request tests run when the inventory holds
+# no Alpine host; which hosts an example selects stays governed by the file.
+STAND_IN = [{"host": "alpine", "family": "Alpine", "connection": {}}]
+
+
 @pytest.fixture(scope="module")
 def alpine_inventory():
-    inventory = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
-    alpine = [entry for entry in inventory if entry["family"] == "Alpine"]
-    assert alpine, "the repository inventory must contain an Alpine host"
-    return alpine
+    return repository_alpine_inventory() or STAND_IN
 
 
 @pytest.fixture(scope="module")
@@ -70,11 +78,10 @@ def request_names(requests: list[OperationRequest]) -> set[str]:
     return {request.name for request in requests}
 
 
-def test_every_example_selects_only_the_repository_alpine_hosts(
-    examples, alpine_inventory
-):
+def test_every_example_selects_only_the_repository_alpine_hosts(examples):
+    alpine = repository_alpine_inventory()
     for name, module in examples.items():
-        assert module.INVENTORY == alpine_inventory, name
+        assert module.INVENTORY == alpine, name
 
 
 def test_privileged_examples_mark_every_request_for_doas(examples, host):
@@ -121,6 +128,7 @@ async def test_execute_previews_first_and_applies_only_after_opt_in(
     examples, monkeypatch
 ):
     common = examples["alpine_article_common"]
+    monkeypatch.setattr(common, "INVENTORY", STAND_IN)
     calls = []
     report = object()
 

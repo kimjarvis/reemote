@@ -205,15 +205,15 @@ def test_script_launches_directly_with_help(name):
     assert "usage:" in result.stdout
 
 
-def test_inventory_rejects_empty_selection_and_containers(
+def test_inventory_allows_empty_selection_and_rejects_containers(
     examples, tmp_path, monkeypatch
 ):
     common = examples["fail2ban_article_common"]
     path = tmp_path / "inventory.json"
     monkeypatch.setattr(common, "INVENTORY_PATH", path)
+    # An inventory with no Ubuntu host is a valid no-op, not an error.
     path.write_text("[]")
-    with pytest.raises(InventoryError):
-        common.load_inventory()
+    assert common.load_inventory() == []
     path.write_text(
         json.dumps(
             [

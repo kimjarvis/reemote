@@ -284,7 +284,9 @@ sub-directory. Pick a page from the navigation, or start from this table:
     example also opens no connection, though it uses the default factory and a
     real-looking inventory: the in-deploy guard fires during prepare, before
     any fact is gathered, so it runs offline and treats the
-    `ActionInDeployError` as the expected outcome.
+    `ActionInDeployError` as the expected outcome. An inventory with no host at
+    all falls back to one throwaway entry, because the guard aborts before the
+    host is ever reached.
 
     The [`docker_files`](examples/demonstrations/connectors.md) connector
     demonstration also needs no SSH host, but it is *not* in-memory: it

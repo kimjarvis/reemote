@@ -25,8 +25,7 @@ def load_inventory():
     inventory = json.loads(INVENTORY_PATH.read_text(encoding="utf-8"))
     validate_inventory(inventory)
     selected = [entry for entry in inventory if entry["family"] == "Ubuntu"]
-    if not selected:
-        raise InventoryError(f"no Ubuntu hosts found in {INVENTORY_PATH}")
+    # An inventory with no Ubuntu host is a valid no-op.
     if any(entry["connection"].get("connector", "ssh") != "ssh" for entry in selected):
         raise InventoryError("these examples require persistent Ubuntu SSH hosts")
     return selected
@@ -46,6 +45,9 @@ def argument_parser(description):
 
 
 async def execute(deploy, *, apply_changes=False):
+    if not INVENTORY:
+        print("No Ubuntu hosts in the inventory; nothing to do.")
+        return None
     plans, report, _ = await run(INVENTORY, deploy, dry=True)
     print(format_plan(plans))
     assert report is None

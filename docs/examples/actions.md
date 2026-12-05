@@ -88,7 +88,8 @@ guard fires while the generator is drained, before any `when` skip is
 considered.
 This script needs **no real host** — the guard fires during prepare, before any
 fact is gathered or connection opened — so it runs offline and treats the error
-as the expected outcome.
+as the expected outcome. With no host in the inventory at all it falls back to
+one throwaway entry, which the guard reaches before the transport does.
 
 The three reasons the guard gives are properties of `run()`'s two-phase model,
 not of the deploy model: on the `run_waves` barrier path a body is pulled once,

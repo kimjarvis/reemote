@@ -40,6 +40,8 @@ without touching the demo hosts at all.
 
 import ast
 import importlib.util
+import inspect
+import json
 import pathlib
 import subprocess
 import sys
@@ -464,14 +466,15 @@ def smoke_host(module):
 
     ``Host.from_inventory`` only validates and stores the entry: the asyncssh
     connection is opened lazily on the first command, and building a request
-    sends none.
+    sends none. An inventory that holds nothing for the example still gets a
+    family-bearing stand-in, so a family dispatch inside the example resolves.
     """
     inventory = getattr(module, "INVENTORY", None)
     if isinstance(inventory, (list, tuple)) and inventory:
         entry = inventory[0]
         if isinstance(entry, dict):
             return Host.from_inventory(entry)
-    return Host(name="web1")
+    return Host(name="web1", family="Ubuntu")
 
 
 def seed_spool_transforms(module, host: Host) -> None:
@@ -719,3 +722,138 @@ def test_offline_example_runs_end_to_end(script: str):
     assert completed.stdout, f"{script} produced no output"
     # A guarded failure is printed; an uncaught one dumps a traceback.
     assert "Traceback" not in completed.stdout + completed.stderr
+
+
+# --- the empty-inventory contract -------------------------------------------
+
+ARTICLE_COMMONS = sorted((EXAMPLES_ROOT / "articles").glob("*/*_article_common.py"))
+
+# Readers bring their own fleet: a fresh checkout may hold no host at all, and
+# someone who runs only Ubuntu has no Alpine server. Every shape below is a
+# complete, valid inventory of the kind a real reader could hand over.
+INVENTORY_SHAPES: dict[str, list[dict]] = {
+    "empty": [],
+    "ubuntu-only": [{"host": "u1", "family": "Ubuntu", "connection": {}}],
+    "redhat-only": [{"host": "r1", "family": "RedHat", "connection": {}}],
+    "alpine-only": [{"host": "a1", "family": "Alpine", "connection": {}}],
+    # One article selects a tagged fleet rather than a family, so the roster
+    # that lets it work has to carry that role data.
+    "crowdsec-fleet": [
+        {
+            "host": "security-hub",
+            "family": "Ubuntu",
+            "tags": ["crowdsec"],
+            "connection": {},
+            "crowdsec_role": "hub",
+            "wg_address": "10.77.0.1/32",
+            "wg_endpoint": "203.0.113.10:51820",
+        },
+        {
+            "host": "security-spoke",
+            "family": "Ubuntu",
+            "tags": ["crowdsec"],
+            "connection": {},
+            "crowdsec_role": "spoke",
+            "wg_address": "10.77.0.2/32",
+        },
+    ],
+}
+
+
+def article_loader(module):
+    """The inventory loader an article module defines, however it is named."""
+    for name, value in vars(module).items():
+        if (
+            name.endswith("inventory")
+            and callable(value)
+            and getattr(value, "__module__", "") == module.__name__
+        ):
+            return value
+    return None
+
+
+def article_runners(module):
+    """The public preview/apply entrypoints a module hands its scripts."""
+    runners = []
+    for name, value in vars(module).items():
+        if not name.startswith("execute") or not callable(value):
+            continue
+        if "apply_changes" in inspect.signature(value).parameters:
+            runners.append(value)
+    return runners
+
+
+@pytest.mark.parametrize("path", ARTICLE_COMMONS, ids=relative)
+def test_loading_any_inventory_selects_instead_of_failing(
+    path: pathlib.Path, monkeypatch, tmp_path
+):
+    """No roster shape may turn an absent family into an error.
+
+    Loading happens at import, so a loader that raised for a family the reader
+    does not run would take every example -- and every pytest that imports it --
+    down with it. A loader still has to select, so a filter that matched nothing
+    on any roster is caught here too; a malformed fleet a reader *does* run
+    stays an error, which is what the article's own suite pins.
+    """
+    module = import_example(path)
+    loader = article_loader(module)
+    if loader is None:
+        pytest.skip(f"{relative(path)} loads no inventory")
+    takes_path = any(
+        parameter.kind is parameter.POSITIONAL_OR_KEYWORD
+        for parameter in inspect.signature(loader).parameters.values()
+    )
+
+    def load(shape: str):
+        file = tmp_path / f"{shape}.json"
+        file.write_text(json.dumps(INVENTORY_SHAPES[shape]))
+        if takes_path:
+            return loader(file)
+        monkeypatch.setattr(module, "INVENTORY_PATH", file)
+        return loader()
+
+    selected_families: set[str] = set()
+    for shape in sorted(INVENTORY_SHAPES):
+        selected = load(shape)
+        assert isinstance(selected, list), f"{relative(path)}: {shape}"
+        roster = {entry["host"] for entry in INVENTORY_SHAPES[shape]}
+        assert {entry["host"] for entry in selected} <= roster, shape
+        selected_families |= {entry["family"] for entry in selected}
+
+    assert selected_families, f"{relative(path)} selects no family at all"
+
+
+@pytest.mark.parametrize("path", ARTICLE_COMMONS, ids=relative)
+async def test_the_runner_without_a_host_previews_and_applies_nothing(
+    path: pathlib.Path, monkeypatch
+):
+    """An empty selection ends the run cleanly instead of crashing on it.
+
+    These calls reach the real ``run``/``run_waves``, which contact nothing when
+    the inventory is empty, so the proof stays offline while still exercising
+    the path an apply run takes. A runner reports ``None`` when it did nothing:
+    a report here would claim a preview or an apply that never had a host.
+    """
+    module = import_example(path)
+    runners = article_runners(module)
+    if not runners:
+        pytest.skip(f"{relative(path)} defines no guarded runner")
+
+    def deploy(_host):
+        yield from ()
+
+    monkeypatch.setattr(module, "INVENTORY", [], raising=False)
+    loader = article_loader(module)
+    if loader is not None:
+        monkeypatch.setattr(module, loader.__name__, lambda *_args: [], raising=False)
+
+    for runner in runners:
+        # Each article hands its runner the inventory its own way.
+        first = next(iter(inspect.signature(runner).parameters))
+        if first == "inventory":
+            report = await runner([], deploy, apply_changes=True)
+        elif first == "deploy_factory":
+            report = await runner(lambda *_args: deploy, apply_changes=True)
+        else:
+            report = await runner(deploy, apply_changes=True)
+        assert report is None, f"{relative(path)}: {runner.__name__} ran without a host"

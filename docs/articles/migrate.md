@@ -187,6 +187,7 @@ Each script imports the same small runner. Keeping it in one place makes the mig
 
 ```python
 # migrate_article_common.py
+
 import argparse
 import json
 import sys
@@ -218,8 +219,7 @@ def _load_ubuntu_inventory() -> list[dict]:
     inventory = json.loads(INVENTORY_PATH.read_text(encoding="utf-8"))
     validate_inventory(inventory)
     ubuntu = [entry for entry in inventory if entry["family"] == "Ubuntu"]
-    if not ubuntu:
-        raise InventoryError(f"no Ubuntu hosts found in {INVENTORY_PATH}")
+    # An inventory with no Ubuntu host is a valid no-op.
     return ubuntu
 
 
@@ -241,6 +241,9 @@ async def execute(deploy: Deploy, *, apply_changes: bool) -> ApplyReport | None:
         inventory = _load_ubuntu_inventory()
         print("== Ubuntu inventory ==")
         print(", ".join(entry["host"] for entry in inventory))
+        if not inventory:
+            print("\nNo Ubuntu hosts in the inventory; nothing to do.")
+            return None
         plans, report, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (read-only) ==")
         print(format_plan(plans))
@@ -287,6 +290,9 @@ async def _execute_waves(
         deploy = deploy_factory(inventory)
         print("== Ubuntu inventory ==")
         print(", ".join(entry["host"] for entry in inventory))
+        if not inventory:
+            print("\nNo Ubuntu hosts in the inventory; nothing to do.")
+            return None
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== One-wave preview (read-only) ==")
         print(report.tree())

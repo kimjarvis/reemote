@@ -24,8 +24,7 @@ def load_inventory(path):
     inventory = json.loads(path.read_text(encoding="utf-8"))
     validate_inventory(inventory)
     selected = [entry for entry in inventory if entry["family"] == "RedHat"]
-    if not selected:
-        raise ValueError("the article requires at least one RedHat SSH host")
+    # An inventory with no RedHat host is a valid no-op.
     if any(
         entry["connection"].get("connector", "ssh") != "ssh" for entry in selected
     ):
@@ -38,6 +37,9 @@ def is_redhat(host):
 
 
 async def execute(inventory, deploy, *, apply_changes):
+    if not inventory:
+        print("No RedHat hosts in the inventory; nothing to do.")
+        return None
     plans, report, _ = await run(inventory, deploy, dry=True)
     print("== Preview ==")
     print(format_plan(plans))

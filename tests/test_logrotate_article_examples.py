@@ -57,6 +57,10 @@ APP_DROPIN_TEXT = """\
 """
 
 
+# A stand-in roster, so the runner mechanics are proved whatever inventory
+# the reader happens to have brought.
+STAND_IN_INVENTORY = [{"host": "ubuntu", "family": "Ubuntu", "connection": {}}]
+
 @pytest.fixture(scope="module")
 def examples():
     """Import the real sibling scripts without reusing another article's modules."""
@@ -238,7 +242,7 @@ def test_article_inventory_validates_and_selects_real_ubuntu_hosts(examples):
 
     repository = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
     ubuntu = [entry for entry in repository if entry["family"] == "Ubuntu"]
-    assert ubuntu
+    # An inventory with no Ubuntu host is valid: the examples do nothing.
     for name, module in examples.items():
         assert module.INVENTORY == ubuntu, name
 
@@ -424,6 +428,7 @@ async def test_inspect_gathers_three_structured_facts_and_closes_hosts(
     examples, monkeypatch, capsys
 ):
     inspect = examples["inspect_logrotate"]
+    monkeypatch.setattr(inspect, "INVENTORY", STAND_IN_INVENTORY)
     inspected = SimulatedHost(
         name="ubuntu",
         family="Ubuntu",
@@ -512,6 +517,7 @@ async def test_remove_rules_deletes_only_managed_files_and_converges(examples, h
 
 async def test_common_execute_previews_before_explicit_apply(examples, monkeypatch):
     common = examples["logrotate_article_common"]
+    monkeypatch.setattr(common, "INVENTORY", STAND_IN_INVENTORY)
     calls = []
     report = object()
 

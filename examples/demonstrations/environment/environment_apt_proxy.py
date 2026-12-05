@@ -170,6 +170,13 @@ async def main() -> None:
     print("== Inventory loaded from inventory.json ==")
     print(", ".join(f"{entry['host']} ({entry['family']})" for entry in inventory))
 
+    # The deploy is guarded to Ubuntu, so an inventory without an Ubuntu host
+    # skips every request: report that and stop, rather than assert against a
+    # log that never held those commands.
+    if not [entry for entry in inventory if entry["family"] == "Ubuntu"]:
+        print("\nNo Ubuntu hosts in the inventory; nothing to do.")
+        return
+
     def simulated_factory(entry: dict) -> SimulatedHost:
         """``host_factory`` building the in-memory stand-in for each host.
 

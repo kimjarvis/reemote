@@ -36,8 +36,7 @@ def _load_alpine_inventory() -> list[dict]:
     inventory = json.loads(INVENTORY_PATH.read_text(encoding="utf-8"))
     validate_inventory(inventory)
     alpine = [entry for entry in inventory if entry["family"] == "Alpine"]
-    if not alpine:
-        raise InventoryError(f"no Alpine hosts found in {INVENTORY_PATH}")
+    # An inventory with no Alpine host is a valid no-op.
     return alpine
 
 
@@ -61,6 +60,9 @@ async def execute(deploy: Deploy, *, apply_changes: bool) -> ApplyReport | None:
         print("== Alpine inventory ==")
         print(", ".join(entry["host"] for entry in INVENTORY))
 
+        if not INVENTORY:
+            print("\nNo Alpine hosts in the inventory; nothing to do.")
+            return None
         plans, report, _hosts = await run(INVENTORY, deploy, dry=True)
         print("\n== Plan (prepare phase, read-only) ==")
         print(format_plan(plans))

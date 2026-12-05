@@ -42,10 +42,11 @@ gathered or any connection opened, so it runs offline. The inventory is still re
 ``validate_inventory``, and the ``is_redhat`` family guard is composed onto the deploy
 with ``sub_deploy(..., when=is_redhat)`` like every other example -- but the in-deploy
 guard fires while the generator is drained, before any ``when`` skip is even considered,
-so the demonstration is unchanged. ``main`` treats the ``ActionInDeployError`` as the
-EXPECTED outcome (the demonstration succeeded) and exits zero. The correct pattern --
-calling ``gather_action`` before, between or after deploys -- is shown in
-``deploy_action_deploy.py``.
+so the demonstration is unchanged. An empty inventory falls back to one throwaway entry,
+because the guard aborts before the host is ever reached. ``main`` treats the
+``ActionInDeployError`` as the EXPECTED outcome (the demonstration succeeded) and exits
+zero. The correct pattern -- calling ``gather_action`` before, between or after deploys
+-- is shown in ``deploy_action_deploy.py``.
 
 Run it with::
 
@@ -102,6 +103,11 @@ def illegal_deploy(host: Host) -> Generator[OperationRequest]:
 illegal_deploy = sub_deploy(illegal_deploy, when=is_redhat)
 
 
+# The guard needs one host to drain a deploy against, and it never reaches that
+# host, so a reader with no server in the inventory still gets the demonstration.
+STAND_IN_INVENTORY = [{"host": "guard-demo", "family": "RedHat", "connection": {}}]
+
+
 async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
@@ -114,6 +120,9 @@ async def main() -> None:
         # The file parsed, but an entry violates the inventory schema.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+
+    if not inventory:
+        inventory = STAND_IN_INVENTORY
 
     try:
         # dry=True stops after prepare -- but the guard fires during prepare

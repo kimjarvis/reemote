@@ -295,9 +295,9 @@ def test_inventory_selection_uses_ubuntu_family(examples, inventory, tmp_path):
     assert common.load_inventory(path) == inventory
     assert common.is_ubuntu(Host(name="h", family="Ubuntu"))
     assert not common.is_ubuntu(Host(name="h", family="RedHat"))
+    # An inventory with no Ubuntu host is a valid no-op, not an error.
     path.write_text(json.dumps([other]))
-    with pytest.raises(ValueError, match="Ubuntu SSH"):
-        common.load_inventory(path)
+    assert common.load_inventory(path) == []
     inventory[0]["connection"] = {
         "connector": "docker",
         "identifier": "ubuntu:24.04",

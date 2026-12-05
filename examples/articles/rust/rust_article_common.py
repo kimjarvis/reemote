@@ -49,8 +49,7 @@ def _load_rust_inventory() -> list[dict]:
     inventory = json.loads(INVENTORY_PATH.read_text(encoding="utf-8"))
     validate_inventory(inventory)
     rust = [entry for entry in inventory if entry["family"] in ("Ubuntu", "RedHat")]
-    if not rust:
-        raise InventoryError(f"no Ubuntu or RedHat hosts found in {INVENTORY_PATH}")
+    # An inventory with no Ubuntu or RedHat host is a valid no-op.
     return [_with_host_key_verification(entry) for entry in rust]
 
 
@@ -73,6 +72,9 @@ async def execute(deploy: Deploy, *, apply_changes: bool) -> ApplyReport | None:
     try:
         print("== Rust inventory ==")
         print(", ".join(entry["host"] for entry in INVENTORY))
+        if not INVENTORY:
+            print("\nNo Ubuntu or RedHat hosts in the inventory; nothing to do.")
+            return None
         plans, report, _hosts = await run(INVENTORY, deploy, dry=True)
         print("\n== Plan (read-only) ==")
         print(format_plan(plans))
@@ -101,6 +103,9 @@ async def execute_waves(
         deploy = deploy_factory()
         print("== Rust inventory ==")
         print(", ".join(entry["host"] for entry in INVENTORY))
+        if not INVENTORY:
+            print("\nNo Ubuntu or RedHat hosts in the inventory; nothing to do.")
+            return None
         report, _hosts = await run_waves(INVENTORY, deploy, dry=True)
         print("\n== One-wave preview (read-only) ==")
         print(report.tree())

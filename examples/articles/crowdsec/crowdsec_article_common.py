@@ -48,6 +48,9 @@ def load_inventory(path):
     inventory = json.loads(path.read_text(encoding="utf-8"))
     validate_inventory(inventory)
     selected = [entry for entry in inventory if "crowdsec" in entry.get("tags", [])]
+    if not selected:
+        # A reader who tags no host runs no CrowdSec example: nothing to select.
+        return selected
     if len(selected) < 2:
         raise ValueError("tag one hub and at least one spoke with crowdsec")
     addresses = set()
@@ -113,6 +116,9 @@ def require_success(result, label):
 
 
 async def execute(inventory, deploy, *, apply_changes):
+    if not inventory:
+        print("No CrowdSec fleet hosts in the inventory; nothing to do.")
+        return None
     preview, _ = await run_waves(inventory, deploy, dry=True)
     print(preview.tree())
     print(

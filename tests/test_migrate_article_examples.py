@@ -51,6 +51,10 @@ EXAMPLE_NAMES = (
 )
 SCRIPT_NAMES = EXAMPLE_NAMES[1:]
 
+# A stand-in roster, so the runner mechanics are proved whatever inventory the
+# reader happens to have brought.
+STAND_IN_INVENTORY = [{"host": "ubuntu", "family": "Ubuntu", "connection": {}}]
+
 
 @pytest.fixture(scope="module")
 def examples():
@@ -193,7 +197,7 @@ def test_inventory_index_order_and_navigation(examples):
 
     inventory = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
     ubuntu = [entry for entry in inventory if entry["family"] == "Ubuntu"]
-    assert ubuntu
+    # An inventory with no Ubuntu host is valid: the examples do nothing.
     assert examples["migrate_article_common"]._load_ubuntu_inventory() == ubuntu
     assert not hasattr(examples["migrate_article_common"], "INVENTORY")
 
@@ -259,6 +263,11 @@ def test_apply_flag_is_explicit_opt_in(examples, monkeypatch):
 )
 async def test_runner_previews_before_opt_in(examples, monkeypatch, runner, uses_factory):
     common = examples["migrate_article_common"]
+    # The runners load the inventory themselves, so the test feeds the
+    # stand-in through the loader rather than a module attribute.
+    monkeypatch.setattr(
+        common, "_load_ubuntu_inventory", lambda: STAND_IN_INVENTORY
+    )
     calls = []
     report = SimpleNamespace(tree=lambda: "tree")
 

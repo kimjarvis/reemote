@@ -267,9 +267,9 @@ def test_inventory_selection_uses_redhat_family(examples, inventory, tmp_path):
     assert common.load_inventory(path) == inventory
     assert common.is_redhat(Host(name="h", family="RedHat"))
     assert not common.is_redhat(Host(name="h", family="Ubuntu"))
+    # An inventory with no RedHat host is a valid no-op, not an error.
     path.write_text(json.dumps([other]))
-    with pytest.raises(ValueError, match="RedHat SSH"):
-        common.load_inventory(path)
+    assert common.load_inventory(path) == []
     inventory[0]["connection"] = {
         "connector": "docker",
         "identifier": "rockylinux:9",

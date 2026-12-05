@@ -60,7 +60,6 @@ EL10_PROBE_ANSWER = "lsb_release\n\n"
 REDHAT_ENTRY = {
     "host": "web1",
     "family": "RedHat",
-    "group": "centos",
     "connection": {"key_path": "~/.ssh/id_ed25519"},
 }
 
