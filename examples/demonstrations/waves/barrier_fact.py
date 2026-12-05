@@ -25,7 +25,7 @@ nothing after it is previewable — a ``dry=True`` run stops at the first
 barrier (§6.3). "Fresher but unpreviewable" versus "stale but previewable"
 is the real choice between this file and ``two_deploy_split.py``.
 
-Like ``composed_group_tag_roles.py`` this runs **entirely in memory**: the
+Like ``composed_family_tag_roles.py`` this runs **entirely in memory**: the
 test framework's ``SimulatedHost`` is injected through ``run_waves``'s
 ``host_factory``, so it needs no SSH connection. ``SimulatedHost`` is
 test-framework scaffolding (it lives in ``tests/``, never in the library), so

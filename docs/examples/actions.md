@@ -67,7 +67,7 @@ exception. The `is_redhat` guard filters the host list before each fan-out.
 re-establishes SSH connections after a reboot, so the next deploy starts only
 once every selected host is reachable. The `is_redhat` guard filters the host
 list before the fan-out, and the wait then selects with the fan-out's own
-`group="centos"`/`tags` keywords, shows the `timeout`/`retry` parameters, and
+`tags` keyword, shows the `timeout`/`retry` parameters, and
 demonstrates the fatal
 `ConnectionTimeoutError` against a
 deliberately unreachable TEST-NET address. The full **deploy → reboot → wait →

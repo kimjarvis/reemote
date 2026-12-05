@@ -210,7 +210,6 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "centos",
         "roles": {
             "epel": {
             },
@@ -223,7 +222,6 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "host": "ubuntu",
             "family": "Ubuntu",
             "connection": {"address": "192.0.2.11", "username": "admin"},
-            "group": "ubuntu",
         },
     ]
 

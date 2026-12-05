@@ -139,7 +139,7 @@ Save this as `fluent-bit-inventory.json`, replacing the private addresses, usern
 
 Keep SSH host-key verification enabled. Obtain each host's fingerprint through a trusted console or administrator, compare it during the first SSH connection, and populate `~/.ssh/known_hosts` before automation. Do not disable verification to bypass a mismatch. Confirm that `sudo -n true` succeeds for the deployment account.
 
-The [SSH connector](../connectors/ssh.md) handles transport; `family`, not an inventory group, selects eligible hosts. All scripts load the inventory only when invoked, select its `RedHat` entries and reject container connections. Use a dedicated inventory to avoid selecting unrelated servers. Omitting `--inventory` uses the repository's root `inventory.json`.
+The [SSH connector](../connectors/ssh.md) handles transport; `family` selects eligible hosts. All scripts load the inventory only when invoked, select its `RedHat` entries and reject container connections. Use a dedicated inventory to avoid selecting unrelated servers. Omitting `--inventory` uses the repository's root `inventory.json`.
 
 ## Runnable example index
 

@@ -207,7 +207,6 @@ def test_ssh_inventory_example_validates_without_connecting():
     host = Host.from_inventory(inventory[0])
     assert host.name == "alpine-edge01"
     assert host.family == "Alpine"
-    assert host.group == "edge"
     assert host.tags == ["alpine", "production"]
 
     address, options = host._connect_options()

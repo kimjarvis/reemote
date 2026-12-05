@@ -1168,51 +1168,64 @@ def test_host_from_inventory_maps_known_and_extra_keys():
     assert host.extra == {"groups": ["web"]}
 
 
-def test_host_from_inventory_maps_group_and_tags():
+def test_from_inventory_rejects_the_removed_group_key():
+    """The inventory ``group`` field is gone; a stale entry fails validation
+    rather than silently landing in ``extra``."""
+    entry = {
+        "host": "web1",
+        "family": "RedHat",
+        "connection": {},
+        "group": "webservers",
+    }
+    with pytest.raises(InventoryError, match="group"):
+        Host.from_inventory(entry)
+    with pytest.raises(InventoryError, match="group"):
+        validate_inventory([entry])
+
+
+def test_host_from_inventory_maps_tags():
     host = Host.from_inventory(
         {
             "host": "web1",
             "family": "RedHat",
             "connection": {},
-            "group": "webservers",
             "tags": ["ubuntu_host", "web"],
         }
     )
-    assert host.group == "webservers"
     assert host.tags == ["ubuntu_host", "web"]
 
 
-def test_host_group_and_tags_default_when_absent():
+def test_host_tags_default_when_absent():
     host = Host.from_inventory({"host": "web1", "family": "RedHat", "connection": {}})
-    assert host.group is None
     assert host.tags == []
 
 
 def test_from_inventory_rejects_non_string_tags():
     with pytest.raises(InventoryError):
-        Host.from_inventory({"host": "web1", "family": "RedHat", "connection": {}, "tags": [1, 2]})
+        Host.from_inventory(
+            {"host": "web1", "family": "RedHat", "connection": {}, "tags": [1, 2]}
+        )
 
 
-def test_deploy_branches_on_group_and_tags():
+def test_deploy_branches_on_family_and_tags():
     """A deploy generator can select work from the host's static classifiers."""
     host = Host.from_inventory(
         {
             "host": "web1",
             "family": "RedHat",
             "connection": {},
-            "group": "webservers",
-            "tags": ["ubuntu_host", "web"],
+            "tags": ["webserver", "web"],
         }
     )
 
     def deploy(h: Host):
-        if h.group == "webservers":
-            yield op(dnf.packages, name="group role", packages=("nginx",))
-        if "ubuntu_host" in h.tags:
+        if h.family == "RedHat":
+            yield op(dnf.packages, name="family role", packages=("nginx",))
+        if "webserver" in h.tags:
             yield op(dnf.packages, name="tag role", packages=("vim",))
 
     names = [request.name for request in deploy(host)]
-    assert names == ["group role", "tag role"]
+    assert names == ["family role", "tag role"]
 
 
 async def test_inventory_host_reaches_the_real_transport_boundary():

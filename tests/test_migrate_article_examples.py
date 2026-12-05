@@ -71,7 +71,7 @@ def examples():
 
 @pytest.fixture
 def host() -> SimulatedHost:
-    return SimulatedHost(name="ubuntu", family="Ubuntu", group="ubuntu")
+    return SimulatedHost(name="ubuntu", family="Ubuntu")
 
 
 def section(text: str, heading: str) -> str:

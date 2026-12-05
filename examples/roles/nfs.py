@@ -58,7 +58,6 @@ reemote's ``host_vars`` mechanism::
         "connection": {"address": "192.168.0.181",
                        "username": "supervisor",
                        "key_path": "~/.ssh/id_ed25519"},
-        "group": "ubuntu",
         "roles": {
           "nfs": {
             "exports": ["/srv/nfs 192.0.2.0/24(rw,sync,no_subtree_check)"]

@@ -94,7 +94,6 @@ def make_inventory(**overrides) -> list[dict]:
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "ubuntu",
         "tags": ["ubuntu_host", "apt_package_manager"],
         "roles": {
             "ntp": {
@@ -109,7 +108,6 @@ def make_inventory(**overrides) -> list[dict]:
             "host": "web1",
             "family": "RedHat",
             "connection": {"address": "192.0.2.11", "username": "admin"},
-            "group": "centos",
         },
     ]
 

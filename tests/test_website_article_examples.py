@@ -70,7 +70,6 @@ def host() -> SimulatedHost:
     return SimulatedHost(
         name="web1",
         family="Ubuntu",
-        group="web",
         extra={"site_domain": "www.example.com", "certbot_email": "ops@example.com"},
     )
 
@@ -165,7 +164,6 @@ def test_article_inventory_validates_and_preserves_website_metadata():
     host = Host.from_inventory(inventory[0])
     assert host.name == "web1"
     assert host.family == "Ubuntu"
-    assert host.group == "web"
     assert host.extra["site_domain"] == "www.example.com"
     assert host.extra["certbot_email"] == "ops@example.com"
     assert '"site_kind": "app"' in text

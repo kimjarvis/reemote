@@ -158,27 +158,25 @@ Actions bypass `op()` and the plan layer's hashing, so a plain `dict` is legal
 here — no [`UnhashableArgumentError`][reemote.core.UnhashableArgumentError]
 concern.
 
-## Selecting hosts: group and tags
+## Selecting hosts: tags
 
-[`gather_action`][reemote.actions.gather_action] accepts `group` and `tags`
-keywords that select which hosts run, from the inventory's static classifiers
-(the same `host.group` / `host.tags` a deploy branches on):
+[`gather_action`][reemote.actions.gather_action] accepts a `tags` keyword that
+selects which hosts run, from the inventory's static classifiers (the same
+`host.tags` a deploy branches on):
 
-- `group="webservers"` keeps hosts whose `host.group` equals it;
 - `tags=("web", "ubuntu")` keeps hosts carrying **every** listed tag;
-- the two combine (AND), and `None` (the default) means no filter on that
-  dimension.
+- `None` (the default) means no filter.
 
 An empty selection is legal: nothing runs and an empty mapping comes back.
-The filters apply to every action kind — `Shell`, `Script` and
-`WaitForConnection` alike — and are consumed by the fan-out, never forwarded
+The filter applies to every action kind — `Shell`, `Script` and
+`WaitForConnection` alike — and is consumed by the fan-out, never forwarded
 to `process`.
 
 ```python
 # Wait only for the ubuntu webservers to come back after their reboot.
 await gather_action(
     hosts, WaitForConnection, timeout=300, retry=5,
-    group="webservers", tags=("ubuntu",),
+    tags=("webservers", "ubuntu"),
 )
 ```
 

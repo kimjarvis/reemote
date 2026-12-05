@@ -293,8 +293,8 @@ def test_inventory_selection_uses_ubuntu_family(examples, inventory, tmp_path):
     other = {"host": "not-selected", "family": "RedHat", "connection": {}}
     path.write_text(json.dumps([*inventory, other]))
     assert common.load_inventory(path) == inventory
-    assert common.is_ubuntu(Host(name="h", family="Ubuntu", group="anything"))
-    assert not common.is_ubuntu(Host(name="h", family="RedHat", group="ubuntu"))
+    assert common.is_ubuntu(Host(name="h", family="Ubuntu"))
+    assert not common.is_ubuntu(Host(name="h", family="RedHat"))
     path.write_text(json.dumps([other]))
     with pytest.raises(ValueError, match="Ubuntu SSH"):
         common.load_inventory(path)

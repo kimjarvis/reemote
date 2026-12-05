@@ -59,7 +59,6 @@ def make_inventory(**overrides) -> list[dict]:
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "ubuntu",
         "tags": ["ubuntu_host", "apt_package_manager"],
         "roles": {
             "git": {
@@ -77,14 +76,12 @@ def make_inventory(**overrides) -> list[dict]:
                 "address": "192.0.2.11",
                 "username": "admin",
             },
-            "group": "centos",
             "roles": {"git": {"packages": ["git", "git-svn"]}},
         },
         {
             "host": "db1",
             "family": "Alpine",
             "connection": {"address": "192.0.2.12", "username": "root"},
-            "group": "alpine",
         },
     ]
 

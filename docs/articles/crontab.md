@@ -139,7 +139,6 @@ The examples use the repository's real Ubuntu SSH host. Save an equivalent inven
       "username": "supervisor",
       "key_path": "~/.ssh/id_ed25519"
     },
-    "group": "ubuntu",
     "tags": ["ubuntu_host", "apt_package_manager"]
   }
 ]

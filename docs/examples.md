@@ -255,7 +255,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
     framework's `SimulatedHost` via `run`'s `host_factory`.
 
     The one exception is
-    [`composed_group_tag_roles`](examples/demonstrations/composition.md#group-and-tag-roles-from-inventory-data),
+    [`composed_family_tag_roles`](examples/demonstrations/composition.md#family-and-tag-roles-from-inventory-data),
     which does the same injection — it runs entirely in memory against
     `SimulatedHost`, so it opens no connection and needs no real hosts. The
     [`environment_apt_proxy`](examples/demonstrations/environment.md#installing-a-package-through-a-proxy)

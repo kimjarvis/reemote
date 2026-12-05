@@ -1,28 +1,28 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: per-host roles selected by ``host.name``, ``host.family``/``host.group`` and ``host.tags``.
+"""Example: per-host roles selected by ``host.name``, ``host.family`` and ``host.tags``.
 
 This is a *usage* example, not part of the library. It builds on
 ``composed_per_host_roles.py`` -- one deploy whose request sequence differs
 per host -- and shows the same idea driven by the inventory's static
 classifiers: a single ``deploy`` generator that branches on ``host.name``,
-``host.family``/``host.group`` and ``host.tags`` to select which roles each machine gets.
+``host.family`` and ``host.tags`` to select which roles each machine gets.
 
 The inventory is read from the ``inventory.json`` in the current working directory
 (validated up front with ``validate_inventory``), the same file the other composition
 examples use. Its four hosts carry the classifiers the deploy branches on: ``web1`` and
-``web2`` are in the ``"RedHat"`` family, ``ubuntu`` is in the ``"ubuntu"`` group, and
-``alpine`` is in the ``"alpine"`` group and carries the ``apk_package_manager`` tag.
-Each branch selects the package manager that matches its family or group -- ``dnf`` for
-the RedHat web role, ``apt`` for the Ubuntu database role, ``apk`` for the tag-selected
-Alpine tooling -- so the example also crosses module boundaries.
+``web2`` are in the ``"RedHat"`` family, ``ubuntu`` carries the ``ubuntu_host`` tag, and
+``alpine`` carries the ``apk_package_manager`` tag.
+Each branch selects the package manager that matches its family or tag -- ``dnf`` for
+the RedHat web role, ``apt`` for the tag-selected Ubuntu database role, ``apk`` for the
+tag-selected Alpine tooling -- so the example also crosses module boundaries.
 
 The rule that makes this safe is the one ``composed_per_host_roles.py``
 states: never branch on a *mutable* fact inside a deploy body (the prepare and
 apply phases would flatten differently and ``run_apply`` would raise
 ``DeterminismError``), but branching on **static** inventory data is fine.
-``host.name``, ``host.family``, ``host.group`` and ``host.tags`` all come from the inventory
+``host.name``, ``host.family`` and ``host.tags`` all come from the inventory
 entry and read identically in both phases, so ``deploy(host)`` produces the
 same per-host sequence every time the driver re-invokes it -- even though the
 sequences differ in length across hosts (a finished host simply idles at the
@@ -45,7 +45,7 @@ the project root is added to ``sys.path`` to import it.
 
 Run it with::
 
-    uv run python examples/demonstrations/composition/composed_group_tag_roles.py
+    uv run python examples/demonstrations/composition/composed_family_tag_roles.py
 """
 
 import asyncio
@@ -69,7 +69,7 @@ from reemote import (
     validate_inventory,
 )
 
-# examples/demonstrations/composition/composed_group_tag_roles.py -> the
+# examples/demonstrations/composition/composed_family_tag_roles.py -> the
 # project root, so ``tests`` is importable (running a script by path puts
 # its own folder, not the root, on sys.path).
 PROJECT_ROOT = Path(__file__).resolve().parents[3]
@@ -105,7 +105,7 @@ def simulated_factory(entry: dict) -> SimulatedHost:
     Injected into ``run`` in place of the default ``Host.from_inventory``, so
     the whole example executes against the in-memory stand-in and never opens
     an SSH connection. ``SimulatedHost.from_inventory`` maps the same
-    ``group``/``tags`` keys a real ``Host`` does; the seeding only adds the
+    ``tags`` keys a real ``Host`` does; the seeding only adds the
     simulated package/link state the facts read.
     """
     host = SimulatedHost.from_inventory(entry)
@@ -132,7 +132,7 @@ def role_apk_tools(host: Host) -> Generator[OperationRequest]:
 
 
 def role_database(host: Host) -> Generator[OperationRequest]:
-    """The database role, applied to every host in the ``ubuntu`` group."""
+    """The database role, applied to every host tagged ``ubuntu_host``."""
     yield op(
         apt.packages,
         name="Install postgresql",
@@ -151,15 +151,15 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
     Three independent branch kinds, all reading data that is identical in the
     prepare and apply phases: ``host.family`` (via ``is_redhat``) selects the
-    RedHat web role and ``host.group`` the ubuntu database role, ``host.tags`` opts a host into
-    the apk tooling role, and ``host.name`` pins the backup role to web1.
+    RedHat web role, ``host.tags`` opts a host into the ubuntu database role
+    and the apk tooling role, and ``host.name`` pins the backup role to web1.
     Because the branches are static, each host's request sequence is stable
     across phases and lockstep pairing holds even though the sequences differ
     in length.
     """
     if is_redhat(host):
         yield from role_web(host)
-    if host.group == "ubuntu":
+    if "ubuntu_host" in host.tags:
         yield from role_database(host)
     if "apk_package_manager" in host.tags:
         yield from role_apk_tools(host)
@@ -203,17 +203,15 @@ async def main() -> None:
     print("\n== Final simulated state ==")
     for host in hosts:
         assert isinstance(host, SimulatedHost)
-        # Each group's packages live in its own manager's seam: dnf in
+        # Each family's packages live in its own manager's seam: dnf in
         # ``packages``, apt in ``apt_packages``, apk in ``apk_packages``.
         if is_redhat(host):
             installed = sorted(host.packages)
-        elif host.group == "ubuntu":
+        elif "ubuntu_host" in host.tags:
             installed = sorted(host.apt_packages)
         else:
             installed = sorted(host.apk_packages)
-        print(
-            f"{host.name}: group={host.group!r} tags={host.tags} packages={installed}"
-        )
+        print(f"{host.name}: tags={host.tags} packages={installed}")
 
 
 if __name__ == "__main__":

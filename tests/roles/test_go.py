@@ -153,7 +153,6 @@ def entry(name: str, family: str, address: str, **role_vars: Any) -> dict[str, A
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": family.lower(),
         "roles": {"go": variables},
     }
 

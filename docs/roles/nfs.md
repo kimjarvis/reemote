@@ -159,7 +159,6 @@ variables. To demonstrate the export path, add the key to the inventory entry's
   "family": "Ubuntu",
   "connection": {"address": "192.168.0.181", "username": "supervisor",
                  "key_path": "~/.ssh/id_ed25519"},
-  "group": "ubuntu",
   "roles": {"nfs": {"exports": ["/srv/nfs 192.0.2.0/24(rw,sync,no_subtree_check)"]}}
 }
 ```

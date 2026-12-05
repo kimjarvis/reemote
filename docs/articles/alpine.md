@@ -135,7 +135,6 @@ The Docker inventory is useful for development, but production Alpine machines n
       "username": "admin",
       "key_path": "~/.ssh/id_ed25519"
     },
-    "group": "edge",
     "tags": ["alpine", "production"]
   }
 ]

@@ -8,7 +8,7 @@ the constructors documented in [Stages](../../stages.md)) plus typed variables
 [`format_waves`][reemote.drivers.format_waves] tree and a narrower `dry` — the
 material the [guide](../../guide.md#roles-are-resumable-deploys) introduces but
 a 400-line role teaches badly. Each file runs **entirely in memory**: like
-[`composed_group_tag_roles`](composition.md), it injects the test framework's
+[`composed_family_tag_roles`](composition.md), it injects the test framework's
 `SimulatedHost` through `run_waves`'s `host_factory`, so no SSH connection is
 opened and the shared `inventory.json` is never read — every script carries its
 own inline `family`-bearing inventory and asserts its own outcome, printing the

@@ -242,7 +242,6 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
                 "username": "supervisor",
                 "key_path": "~/.ssh/id_ed25519",
             },
-            "group": "centos",
             "roles": {"postgresql": dict(overrides)},
         },
         {
@@ -253,14 +252,12 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
                 "username": "admin",
                 "key_path": "~/.ssh/id_ed25519",
             },
-            "group": "ubuntu",
             "roles": {"postgresql": dict(overrides)},
         },
         {
             "host": "alpine",
             "family": "Alpine",
             "connection": {"address": "192.0.2.12", "username": "admin"},
-            "group": "alpine",
         },
     ]
 

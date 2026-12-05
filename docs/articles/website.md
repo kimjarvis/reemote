@@ -121,7 +121,6 @@ The canonical example proves the execution model without touching a server. The 
       "username": "supervisor",
       "key_path": "~/.ssh/id_ed25519"
     },
-    "group": "web",
     "tags": ["website"],
     "site_domain": "www.example.com",
     "certbot_email": "ops@example.com"

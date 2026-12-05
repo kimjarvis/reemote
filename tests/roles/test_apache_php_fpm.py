@@ -73,7 +73,6 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "ubuntu",
         "roles": {"apache_php_fpm": {}},
     }
     entry["roles"]["apache_php_fpm"].update(overrides)
@@ -83,7 +82,6 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "host": "web1",
             "family": "RedHat",
             "connection": {"address": "192.0.2.11", "username": "admin"},
-            "group": "centos",
         },
     ]
 

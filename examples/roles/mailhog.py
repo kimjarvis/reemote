@@ -69,7 +69,6 @@ INVENTORY: list[dict[str, Any]] = [
             "username": "admin",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "workstations",
         "tags": ["dev"],
         # The role's variables: the upstream defaults, spelled out. Leaving
         # any key out keeps the model default; ``install_dir`` also lands in
@@ -94,7 +93,6 @@ INVENTORY: list[dict[str, Any]] = [
             "username": "admin",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "servers",
         "tags": ["staging"],
         "roles": {"mailhog": {}},
     },
@@ -109,7 +107,6 @@ INVENTORY: list[dict[str, Any]] = [
             "username": "admin",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "legacy",
     },
 ]
 

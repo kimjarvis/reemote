@@ -148,7 +148,6 @@ def make_inventory(
                 "username": "supervisor",
                 "key_path": "~/.ssh/id_ed25519",
             },
-            "group": "ubuntu",
             "tags": ["ubuntu_host", "apt_package_manager"],
             "roles": {"elasticsearch_curator": dict(overrides)},
         },
@@ -156,7 +155,6 @@ def make_inventory(
             "host": "rocky",
             "family": "RedHat",
             "connection": {"address": "192.0.2.11", "username": "admin"},
-            "group": "centos",
             "tags": ["rocky_host", "dnf_package_manager"],
             "roles": {"elasticsearch_curator": dict(overrides)},
         },
@@ -164,7 +162,6 @@ def make_inventory(
             "host": "db1",
             "family": "Alpine",
             "connection": {"address": "192.0.2.12", "username": "root"},
-            "group": "alpine",
         },
     ]
     return [entry for entry in entries if entry["host"] not in drop]

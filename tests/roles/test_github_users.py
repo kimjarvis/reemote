@@ -169,7 +169,6 @@ def make_inventory(
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "ubuntu",
         "tags": ["ubuntu_host", "apt_package_manager"],
         "roles": {
             role: {
@@ -200,7 +199,6 @@ def make_family_inventory(
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "family",
         "roles": {"github_users": dict(overrides)},
     }
     return [entry]

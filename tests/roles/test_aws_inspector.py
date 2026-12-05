@@ -143,7 +143,6 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "username": "admin",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "ubuntu",
         "roles": {
             "aws_inspector": {
             },
@@ -156,13 +155,11 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "host": "web1",
             "family": "RedHat",
             "connection": {"address": "192.0.2.10", "username": "supervisor"},
-            "group": "centos",
         },
         {
             "host": "alpine",
             "family": "Alpine",
             "connection": {"address": "192.0.2.12", "username": "alpine"},
-            "group": "alpine",
         },
     ]
 

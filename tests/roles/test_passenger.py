@@ -372,7 +372,6 @@ def make_inventory(distro: dict[str, Any] | None = None, **overrides: Any) -> li
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "ubuntu",
         "tags": ["ubuntu_host", "apt_package_manager"],
         "roles": {"passenger": {}},
     }
@@ -385,7 +384,6 @@ def make_inventory(distro: dict[str, Any] | None = None, **overrides: Any) -> li
             "host": "web1",
             "family": "RedHat",
             "connection": {"address": "192.0.2.11", "username": "admin"},
-            "group": "centos",
         },
     ]
 
@@ -848,7 +846,6 @@ async def test_off_target_family_emits_nothing(canned_fetch, family):
         "host": "other",
         "family": family,
         "connection": {"address": "192.0.2.20", "username": "admin"},
-        "group": "others",
         "roles": {"passenger": {}},
     }
     inventory = [entry]

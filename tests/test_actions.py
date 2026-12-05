@@ -674,27 +674,24 @@ async def test_wait_in_deploy_raises_immediately():
     assert "WaitForConnection" in str(excinfo.value)
 
 
-# --- group/tags host selection ---------------------------------------------------
+# --- tags host selection -------------------------------------------------------
 
 
 def classified_hosts() -> list[ActionHost]:
     web1 = ActionHost("web1")
-    web1.group = "webservers"
     web1.tags = ["web", "ubuntu"]
     web2 = ActionHost("web2")
-    web2.group = "webservers"
     web2.tags = ["web"]
     db1 = ActionHost("db1")
-    db1.group = "databases"
     db1.tags = ["db", "ubuntu"]
     return [web1, web2, db1]
 
 
-async def test_group_filter_selects_only_matching_hosts():
+async def test_tags_filter_selects_only_hosts_carrying_the_tag():
     hosts = classified_hosts()
 
     results = await gather_action(
-        hosts, WaitForConnection, timeout=1, retry=0.01, group="webservers"
+        hosts, WaitForConnection, timeout=1, retry=0.01, tags=("web",)
     )
 
     assert list(results) == ["web1", "web2"]
@@ -713,7 +710,7 @@ async def test_tags_filter_requires_every_listed_tag():
     assert hosts[2].connects == 0
 
 
-async def test_group_and_tags_combine():
+async def test_one_tag_selects_every_host_carrying_it():
     hosts = classified_hosts()
 
     results = await gather_action(
@@ -721,18 +718,18 @@ async def test_group_and_tags_combine():
         WaitForConnection,
         timeout=1,
         retry=0.01,
-        group="webservers",
         tags=("ubuntu",),
     )
 
-    assert list(results) == ["web1"]
+    assert list(results) == ["web1", "db1"]
+    assert hosts[1].connects == 0
 
 
 async def test_empty_selection_runs_nothing():
     hosts = classified_hosts()
 
     results = await gather_action(
-        hosts, WaitForConnection, timeout=1, retry=0.01, group="nosuchgroup"
+        hosts, WaitForConnection, timeout=1, retry=0.01, tags=("nosuchtag",)
     )
 
     assert results == {}
@@ -742,7 +739,7 @@ async def test_empty_selection_runs_nothing():
 async def test_filters_apply_to_shell_too():
     hosts = classified_hosts()
 
-    results = await gather_action(hosts, Shell, command="id", group="databases")
+    results = await gather_action(hosts, Shell, command="id", tags=("db",))
 
     assert list(results) == ["db1"]
     assert hosts[0].shells == []
@@ -751,12 +748,12 @@ async def test_filters_apply_to_shell_too():
 
 
 async def test_filters_are_not_forwarded_to_process():
-    """group/tags are consumed by the fan-out: Shell.process never sees them."""
+    """tags are consumed by the fan-out: Shell.process never sees them."""
     host = ActionHost("web1")
-    host.group = "webservers"
+    host.tags = ["webservers"]
 
     results = await gather_action(
-        [host], Shell, command="id", group="webservers", tags=()
+        [host], Shell, command="id", tags=()
     )
 
     assert results["web1"]["exit_status"] == 0

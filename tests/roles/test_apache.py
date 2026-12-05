@@ -145,7 +145,6 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "ubuntu",
         "roles": {
             "apache": {
                 "listen_port": 8080,
@@ -173,7 +172,6 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "host": "web1",
             "family": "Alpine",
             "connection": {"address": "192.0.2.11", "username": "admin"},
-            "group": "alpine",
         },
     ]
 
@@ -899,7 +897,6 @@ def make_redhat_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "rhel",
         "roles": {
             "apache": {
                 "listen_port": 8080,

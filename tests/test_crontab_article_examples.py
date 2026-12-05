@@ -62,7 +62,7 @@ def examples():
 
 @pytest.fixture
 def host() -> SimulatedHost:
-    return SimulatedHost(name="ubuntu", family="Ubuntu", group="ubuntu")
+    return SimulatedHost(name="ubuntu", family="Ubuntu")
 
 
 def drain(factory, host: Host, **kwargs) -> list[OperationRequest]:
@@ -218,7 +218,6 @@ def test_article_inventory_validates_and_selects_real_ubuntu_hosts(examples):
     host = Host.from_inventory(inventory[0])
     assert host.name == "ubuntu"
     assert host.family == "Ubuntu"
-    assert host.group == "ubuntu"
 
     repository = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
     ubuntu = [entry for entry in repository if entry["family"] == "Ubuntu"]

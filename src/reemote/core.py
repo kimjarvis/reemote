@@ -22,7 +22,7 @@ if TYPE_CHECKING:
     from .stages import StageItem
 
 # A ``when`` guard predicate: reads the host (static inventory data -- name,
-# group, tags, ...) and answers "is this host eligible for the request?".
+# family, tags, ...) and answers "is this host eligible for the request?".
 WhenPredicate = Callable[[Host], bool]
 
 
@@ -237,7 +237,7 @@ class OperationRequest:
     same schedule and lockstep pairing is untouched. Unlike ``sudo``/``su``
     (configuration values a wrapper fills in), guards compose by conjunction:
     a ``sub_deploy`` guard and an inner guard must *both* pass. Predicates
-    must read only static inventory data (``host.name``, ``host.group``,
+    must read only static inventory data (``host.name``, ``host.family``,
     ``host.tags``, ...) -- never mutable facts -- so both phases reach the
     same skip decision, and they must be stable function objects (module- or
     composition-level definitions, like ``func`` itself): an inline

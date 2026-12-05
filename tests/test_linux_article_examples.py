@@ -85,7 +85,7 @@ def examples():
 
 @pytest.fixture
 def host() -> SimulatedHost:
-    return SimulatedHost(name="ubuntu", family="Ubuntu", group="ubuntu")
+    return SimulatedHost(name="ubuntu", family="Ubuntu")
 
 
 def drain(factory, host: Host, **kwargs) -> list[OperationRequest]:
@@ -201,7 +201,6 @@ def test_configuration_fences_parse_and_inventory_validates():
     host = Host.from_inventory(inventory[0])
     assert host.family == "Ubuntu"
     assert host.name == "ubuntu"
-    assert host.group == "ubuntu"
 
     secrets = json.loads(JSON_FENCE.findall(text)[1])
     assert set(secrets) == {"smtp_user", "smtp_password"}
@@ -438,30 +437,33 @@ async def test_facts_gather_typed_values_and_close_hosts(
     assert "reboot required: yes" in output
 
 
-def test_inventory_data_preserves_tuples_and_group_precedence(examples):
+def test_inventory_data_preserves_tuples_and_tag_precedence(examples):
     module = examples["inventory_data"]
-    for inventory in (module.INVENTORY, module.GROUP_INVENTORY, module.WEBSERVERS):
+    for inventory in (module.INVENTORY, module.TAG_INVENTORY, module.WEBSERVERS):
         validate_inventory(inventory)
         for entry in inventory:
             assert entry["family"] == "Ubuntu"
             assert entry["connection"]["address"] == entry["host"]
 
     assert module.INVENTORY[1]["packages"] == ("tmux",)
-    assert module.GROUP_INVENTORY[0]["packages"] == ("tmux", "vim")
-    assert module.GROUP_INVENTORY[1]["packages"] == ("tmux",)
-    assert module.GROUP_INVENTORY[-1]["packages"] == ("git",)
+    assert module.TAG_INVENTORY[0]["packages"] == ("tmux", "vim")
+    assert module.TAG_INVENTORY[1]["packages"] == ("tmux",)
+    assert module.TAG_INVENTORY[-1]["packages"] == ("git",)
     assert module.WEBSERVERS[0]["welcome_message"] == "Hello world!"
 
 
 def test_deploy_guards_and_host_package_requests_are_hashable(examples):
     module = examples["deploy"]
     host = SimulatedHost(
-        name="server", family="Ubuntu", group="servers", extra={"packages": ("tmux",)}
+        name="server",
+        family="Ubuntu",
+        tags=["servers"],
+        extra={"packages": ("tmux",)},
     )
     assert module.is_server(host)
     guarded = drain(module.server_packages, host)[0]
     assert guarded.when == (module.is_server,)
-    assert not module.is_server(SimulatedHost(name="pc", family="Ubuntu", group="pc"))
+    assert not module.is_server(SimulatedHost(name="pc", family="Ubuntu"))
     request = drain(module.host_packages, host)[0]
     assert request.kwargs["packages"] == ("tmux",)
     assert request.func is apt.packages

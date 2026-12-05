@@ -4,7 +4,7 @@ Hosts and their SSH information are specified as a simple *inventory*: a list
 of dictionaries, each describing one host. Every entry must carry at least a
 `host` (its name), a `family` (its OS family, one of `RedHat`, `Ubuntu` or
 `Alpine`) and a `connection` (the SSH connection data); `privilege`,
-`group`, `tags` and `roles` are optional and any extra keys are preserved. The
+`tags` and `roles` are optional and any extra keys are preserved. The
 inventory is the parameter the library functions accept;
 [`Host.from_inventory`][reemote.hosts.Host.from_inventory]
 materializes each entry into a [`Host`][reemote.hosts.Host] whose
@@ -13,7 +13,7 @@ materializes each entry into a [`Host`][reemote.hosts.Host] whose
 
 The inventory is validated with pydantic before any host is materialized.
 Each entry is checked against the [`InventoryEntry`][reemote.hosts.InventoryEntry]
-schema — `host`, `family` and `connection` are required, `privilege`, `group`,
+schema — `host`, `family` and `connection` are required, `privilege`,
 `tags` and `roles` optional, and unrecognised keys are allowed (they land in
 `Host.extra`).
 [`validate_inventory`][reemote.hosts.validate_inventory] checks a whole
@@ -132,19 +132,18 @@ to the default `Host.from_inventory` factory; a subclass factory (such as
 the test framework's `SimulatedHost.from_inventory`) always builds its own
 class.
 
-## Family, groups and tags
+## Family and tags
 
-`family` and the two optional classifiers are static values a deploy script
-reads off the materialized [`Host`][reemote.hosts.Host] to branch per host:
+`family` and `tags` are static values a deploy script reads off the
+materialized [`Host`][reemote.hosts.Host] to branch per host:
 
 - `family` — the OS family the host belongs to, one of `RedHat`, `Ubuntu` or
   `Alpine`, exposed as `host.family`. It is required by the schema, so a script
   can pick the module a family uses (`apt`, `dnf`, `apk`) before gathering a
   single fact.
-- `group` — a single string naming the group the host belongs to, exposed as
-  `host.group` (`None` when unset).
 - `tags` — an unordered list of strings, exposed as `host.tags` (empty when
-  unset).
+  unset). Any number of labels fits one host, so a tag covers what a single
+  grouping string used to.
 
 ```python
 {
@@ -155,13 +154,12 @@ reads off the materialized [`Host`][reemote.hosts.Host] to branch per host:
         "username": "kjarvis",
         "key_path": "/home/kim/.ssh/id_ed25519",
     },
-    "group": "webservers",
     "tags": ["ubuntu_host", "web"],
 }
 ```
 
-All three come from the inventory, so a deploy generator can select work by
-host name, family, group or tag:
+Both come from the inventory, so a deploy generator can select work by
+host name, family or tag:
 
 ```python
 def deploy(host):
@@ -169,11 +167,15 @@ def deploy(host):
         yield from role_web(host)
     if host.family == "Ubuntu":
         yield from role_apt_install_nginx(host)
-    if host.group == "webservers":
-        yield from role_web(host)
     if "ubuntu_host" in host.tags:
         yield from role_apt_install_nginx(host)
 ```
+
+The one classifier the inventory format used to carry — `group` — is no longer
+supported. An entry that still has it raises
+[`InventoryError`][reemote.hosts.InventoryError] naming the key rather than
+silently landing in `Host.extra`, so a stale inventory fails with the reason
+instead of branching on an attribute that no longer exists.
 
 ## Role variables: `roles`
 

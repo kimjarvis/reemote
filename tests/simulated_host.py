@@ -1203,8 +1203,9 @@ class SimulatedHost(Host):
     # into sorted ``DnfGroup`` entries, and ``dnf.group`` mutates them:
     # ``install_dnf_group`` moves a name out of ``available_groups`` into
     # ``installed_groups``, ``remove_dnf_group``/``mark_remove_dnf_group`` move it
-    # back, so a repeat request reads as already converged. Named distinctly from
-    # ``Host.group`` (the inventory classifier) so the two are never confused.
+    # back, so a repeat request reads as already converged. Named with the
+    # plural ``_groups`` suffix so the dnf package-group stores stay clear of
+    # the host-side inventory classifiers.
     installed_groups: set[str] = field(default_factory=set)
     available_groups: set[str] = field(default_factory=set)
     # Which packages a group brings in (group name -> package names), the seam
@@ -2333,8 +2334,9 @@ class SimulatedHost(Host):
     # answer). A read-only seam; the read copies the list.
     grep_files: dict[tuple[str, str], list[str]] = field(default_factory=dict)
     # Group names present on the system (the first ``/etc/group`` field of
-    # each row, in file order), backing ``Groups``. Named distinctly from
-    # ``Host.group`` (the inventory classifier) so the two are never confused.
+    # each row, in file order), backing ``Groups``. Named with the ``os_``
+    # prefix (like ``os_hostname``) so the ``/etc/group`` names stay clear of
+    # the inventory's host classifiers.
     # ``server.group`` mutates it: ``add_group`` appends a new name (file
     # order preserved) and ``remove_group`` drops it, so a repeat operation
     # is a no-op once the fresh per-step fact cache sees the change.

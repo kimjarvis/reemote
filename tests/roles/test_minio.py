@@ -200,14 +200,12 @@ def make_inventory(package_path: str, **overrides: Any) -> list[dict[str, Any]]:
                 "username": "supervisor",
                 "key_path": "~/.ssh/id_ed25519",
             },
-            "group": "ubuntu",
             "roles": {"minio": minio_entry_vars(package_path, "192.0.2.10", **overrides)},
         },
         {
             "host": "node2",
             "family": "Ubuntu",
             "connection": {"address": "192.0.2.20", "username": "supervisor"},
-            "group": "ubuntu",
             "roles": {
                 "minio": minio_entry_vars(
                     package_path, "192.0.2.20", primary=False, **overrides
@@ -218,7 +216,6 @@ def make_inventory(package_path: str, **overrides: Any) -> list[dict[str, Any]]:
             "host": "web1",
             "family": "RedHat",
             "connection": {"address": "192.0.2.11", "username": "admin"},
-            "group": "centos",
         },
     ]
 

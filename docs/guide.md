@@ -59,7 +59,7 @@ Each entry documents its arguments, what it returns, the exceptions it raises, a
 
 Four words carry almost the whole model. Learn them once and the rest of the guide is detail.
 
-- **Inventory** — a list of dictionaries naming the servers and how to reach them. This is what you hand to the runner. A minimal entry needs a `host` label, a `family` (the OS family: `RedHat`, `Ubuntu` or `Alpine`) and a `connection` mapping; groups, tags and privilege settings are optional and covered later in [Hosts and the inventory](#hosts-and-the-inventory).
+- **Inventory** — a list of dictionaries naming the servers and how to reach them. This is what you hand to the runner. A minimal entry needs a `host` label, a `family` (the OS family: `RedHat`, `Ubuntu` or `Alpine`) and a `connection` mapping; tags and privilege settings are optional and covered later in [Hosts and the inventory](#hosts-and-the-inventory).
 - **Fact** — a read of some server state: a hostname, the set of installed packages, a file's current text. In Python a fact is a class with an async `process` classmethod, and the class is what gets passed around. Facts are gathered over the connection and are cached during a run. You usually do not call them yourself; operations read the facts they need.
 - **Operation** — a request to converge the server toward a described state: "ensure these packages are installed", "make this file contain this text", "ensure this service is running". An operation reads facts, decides whether anything must change, and produces the commands to make the change. In Python an operation is an async generator *function* that the driver calls; what your deploy carries is the `OperationRequest` value that `op()` builds for it. Operations are **idempotent** wherever that is meaningful: running one twice leaves the same state and reports *no change* the second time.
 - **Action** — something that runs *immediately*, when you call it, and hands back its result: nothing plans it, no fact decides whether it runs, and it is never replayed. Actions are the escape hatch for one-off commands reemote has no operation for, and for connectivity itself. Structurally an action is the same kind of object as a fact — a class with an async `process` classmethod — and it need not change anything either, so what defines one is the immediate execution and the returned outcome, not mutation. They come last in this guide because they are defined by contrast with the deploy model — see [Actions](#actions).
@@ -220,7 +220,7 @@ An IO argument is compared by *identity*, so the stream is opened once and captu
 
 ## Configure a small web server
 
-Here is a realistic deploy that combines packages, a file and a service, with the privileges each needs. It targets Debian/Ubuntu hosts and is guarded by a `when` predicate so it is skipped on hosts that are not in the `debian` group.
+Here is a realistic deploy that combines packages, a file and a service, with the privileges each needs. It targets Debian/Ubuntu hosts and is guarded by a `when` predicate so it is skipped on hosts that do not carry the `debian` tag.
 
 ```python
 import asyncio
@@ -232,9 +232,9 @@ from reemote import Host, OperationRequest, apt, files, format_log, format_plan,
 
 
 def is_debian(host: Host) -> bool:
-    # A `when` guard reads only static inventory data (here host.group), never
+    # A `when` guard reads only static inventory data (here host.tags), never
     # a mutable fact, so the prepare and apply passes reach the same decision.
-    return host.group == "debian"
+    return "debian" in host.tags
 
 
 PAGE = """<!doctype html>
@@ -284,7 +284,7 @@ async def main() -> None:
 asyncio.run(main())
 ```
 
-The corresponding inventory entry adds the `group` the guard reads and the privilege data the `sudo=True` requests need:
+The corresponding inventory entry adds the `tags` the guard reads and the privilege data the `sudo=True` requests need:
 
 ```json
 [
@@ -292,7 +292,7 @@ The corresponding inventory entry adds the `group` the guard reads and the privi
     "host": "web1",
     "family": "Ubuntu",
     "connection": {"address": "192.0.2.20", "username": "deploy", "key_path": "~/.ssh/id_ed25519"},
-    "group": "debian",
+    "tags": ["debian"],
     "privilege": {"sudo_user": "root"}
   }
 ]
@@ -307,7 +307,7 @@ The corresponding inventory entry adds the `group` the guard reads and the privi
     to the `privilege` mapping (it rides an askpass helper and never appears in
     the log — see [Hosts and the inventory](#hosts-and-the-inventory)).
 
-Three steps run in order on every `debian` host: install nginx (only if a package is missing), write the landing page (only if its content differs), and ensure the service is running and enabled (only if it is not already). On a host where everything is already in place, all three report *no change* and nothing is sent. On a host outside the `debian` group, all three are *skipped* — the guard keeps its slot in the sequence but reads no facts and sends no commands. That skip/run distinction, and why the guard must read only static data, is the subject of [Determinism](#determinism).
+Three steps run in order on every `debian` host: install nginx (only if a package is missing), write the landing page (only if its content differs), and ensure the service is running and enabled (only if it is not already). On a host where everything is already in place, all three report *no change* and nothing is sent. On a host that does not carry the `debian` tag, all three are *skipped* — the guard keeps its slot in the sequence but reads no facts and sends no commands. That skip/run distinction, and why the guard must read only static data, is the subject of [Determinism](#determinism).
 
 The rest of the guide takes each piece of this example apart: what an inventory can hold, how a deploy is written and composed, how the two phases stay in agreement, and how facts, operations and actions actually work.
 
@@ -350,7 +350,7 @@ There is no transaction and no rollback. Apply runs each step to completion; if 
 
 ### Hosts and the inventory
 
-The inventory is a list of dictionaries. Each entry must carry a `host` (its logical label), a `family` (its OS family, one of `RedHat`, `Ubuntu` or `Alpine`) and a `connection` (how to reach it); `group`, `tags` and `privilege` are optional, and any extra keys are preserved on the materialised `Host`. reemote validates the whole inventory with pydantic before it builds a single host, so a malformed entry raises `InventoryError` immediately rather than failing later over the network.
+The inventory is a list of dictionaries. Each entry must carry a `host` (its logical label), a `family` (its OS family, one of `RedHat`, `Ubuntu` or `Alpine`) and a `connection` (how to reach it); `tags` and `privilege` are optional, and any extra keys are preserved on the materialised `Host`. reemote validates the whole inventory with pydantic before it builds a single host, so a malformed entry raises `InventoryError` immediately rather than failing later over the network.
 
 ```json
 [
@@ -358,7 +358,6 @@ The inventory is a list of dictionaries. Each entry must carry a `host` (its log
     "host": "web1",
     "family": "Ubuntu",
     "connection": {"address": "192.0.2.20", "username": "deploy", "key_path": "~/.ssh/id_ed25519"},
-    "group": "webservers",
     "tags": ["ubuntu", "edge"],
     "privilege": {"sudo_user": "root", "sudo_password": "s3cr3t"}
   }
@@ -367,7 +366,7 @@ The inventory is a list of dictionaries. Each entry must carry a `host` (its log
 
 - **`host`** is the label used in plans and logs. It is *not* the address — a host may be reached through a jump host or a container identifier. Labels should be unique; the plan and report are keyed by them.
 - **`connection`** holds the SSH options. `address` (or `host`/`hostname`) is required for SSH; `username`/`user`, `key_path`, `port`, `known_hosts`, `proxy_command`, `tunnel` and the rest are forwarded to asyncssh. `key_path` is a shorthand for `client_keys`, and path-valued options have `~` expanded. A `"connector": "docker"` key switches the transport to a local Docker/Podman container.
-- **`group`** is a single string; **`tags`** is a list. Both are *static* classifiers a deploy reads off the host to branch. A `when` guard may consult them, plus the host's `family` and `name` — any static inventory data. It may not read a mutable fact.
+- **`tags`** is a list of labels, and it is *static* classifier data a deploy reads off the host to branch. Any number of tags fits one host, so a tag covers what a single grouping string used to. A `when` guard may consult them, plus the host's `family` and `name` — any static inventory data. It may not read a mutable fact.
 - **`privilege`** holds elevation data: `sudo_user`/`sudo_password`, `su_user`/`su_password`, `doas_user`, and an optional `method`. These come from the inventory, never from a deploy — an operation asks to elevate with `sudo=True`, but it cannot choose the run-as user or supply a password.
 
 A `sudo_password` is delivered through an askpass helper and never appears in the log or the plan. There is deliberately no `doas_password`: `doas` has no askpass mechanism, so reemote always runs `doas -n` and the host must grant a `permit nopass` rule.
@@ -396,7 +395,7 @@ A few rules keep requests well-behaved:
 
 The privilege flags are **tri-state**: `True`/`ON` means elevate, `False`/`OFF` means explicitly *unprivileged*, and `Privilege.UNSET` (the default) means "no preference". Sub-deploys use this to fill in defaults without overriding an operation's explicit choice — see [Composing deploys](#composing-deploys).
 
-A `when` guard is a predicate `host -> bool` (or a tuple of them, combined with AND). When a guard is false, the request keeps its slot in the sequence but is *skipped*: no facts are read, no commands are sent. Guards may only read static inventory data (`host.name`, `host.family`, `host.group`, `host.tags`, `host.extra`) — reading a fact inside a guard would break determinism.
+A `when` guard is a predicate `host -> bool` (or a tuple of them, combined with AND). When a guard is false, the request keeps its slot in the sequence but is *skipped*: no facts are read, no commands are sent. Guards may only read static inventory data (`host.name`, `host.family`, `host.tags`, `host.extra`) — reading a fact inside a guard would break determinism.
 
 `env` is the environment of the command the operation runs on the target — the counterpart of Ansible's task-level `environment:`, and the same keyword the [`Shell`][reemote.actions.Shell] and [`Script`][reemote.actions.Script] actions take. Pass a mapping or a sequence of `(key, value)` pairs; the request stores it as a sorted tuple of pairs, so a plain `dict` argument stays hashable and the rendered text does not depend on insertion order. Both the name and the value must be `str`, or construction raises `TypeError`. The driver renders it as an `env K=V …` prefix placed **innermost**, inside the `doas`/`sudo`/`su` wrappers, because `sudo` resets the caller's environment — outside the escalation the variables would never reach the command:
 
@@ -443,7 +442,7 @@ edge_web = sub_deploy(
     web,
     name_prefix="edge",
     sudo=True,  # fills UNSET privilege on inner ops; explicit values win
-    when=lambda host: host.group == "edge",
+    when=lambda host: "edge" in host.tags,
 )
 ```
 
@@ -662,7 +661,7 @@ hostnames = await gather_fact(hosts, server.Hostname)
 # {"web1": "web1.example.com", "web2": "web2.example.com"}
 ```
 
-`gather_fact` returns a `{host_label: value}` mapping and does **not** close the hosts. It aggregates `CommandNotFoundError` across hosts; other exceptions propagate. Filter the host list yourself to select a subset — `gather_fact` passes its extra keyword arguments to the fact, not to a group/tag selector.
+`gather_fact` returns a `{host_label: value}` mapping and does **not** close the hosts. It aggregates `CommandNotFoundError` across hosts; other exceptions propagate. Filter the host list yourself to select a subset — `gather_fact` passes its extra keyword arguments to the fact, not to a tag selector.
 
 !!! warning "Not every fact failure raises"
 
@@ -734,7 +733,7 @@ results = await gather_action(hosts, Shell, command="df -h /")
 # {"web1": Result(exit_status=0, stdout="...", stderr=""), ...}
 ```
 
-`gather_action` is a *synchronous* function that returns a coroutine (`gather_fact`, by contrast, is a coroutine itself), so the in-deploy guard fires at the call site even before you await it. It selects hosts by `group`/`tags` (combined with AND), runs concurrently, and closes the selected hosts when it finishes.
+`gather_action` is a *synchronous* function that returns a coroutine (`gather_fact`, by contrast, is a coroutine itself), so the in-deploy guard fires at the call site even before you await it. It selects hosts by `tags`, runs concurrently, and closes the selected hosts when it finishes.
 
 Three actions ship with the library:
 

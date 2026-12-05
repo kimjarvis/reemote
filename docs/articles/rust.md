@@ -130,7 +130,6 @@ The examples use the real Ubuntu and RedHat hosts in the repository inventory. T
       "username": "supervisor",
       "key_path": "~/.ssh/id_ed25519"
     },
-    "group": "centos",
     "tags": ["web"]
   },
   {
@@ -141,7 +140,6 @@ The examples use the real Ubuntu and RedHat hosts in the repository inventory. T
       "username": "supervisor",
       "key_path": "~/.ssh/id_ed25519"
     },
-    "group": "centos",
     "tags": ["web"]
   },
   {
@@ -152,7 +150,6 @@ The examples use the real Ubuntu and RedHat hosts in the repository inventory. T
       "username": "supervisor",
       "key_path": "~/.ssh/id_ed25519"
     },
-    "group": "ubuntu",
     "tags": ["ubuntu_host", "apt_package_manager"]
   }
 ]

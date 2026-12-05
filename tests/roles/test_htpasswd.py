@@ -130,7 +130,6 @@ def make_inventory(credentials: list[dict[str, Any]] | None = None, **extra: Any
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "web",
         "roles": {"htpasswd": mapping},
     }
     return [
@@ -139,7 +138,6 @@ def make_inventory(credentials: list[dict[str, Any]] | None = None, **extra: Any
             "host": OFF_TARGET,
             "family": "Alpine",
             "connection": {"address": "192.0.2.10", "username": "supervisor"},
-            "group": "alpine",
         },
     ]
 
@@ -653,7 +651,6 @@ def make_redhat_inventory(
                 "username": "supervisor",
                 "key_path": "~/.ssh/id_ed25519",
             },
-            "group": "rhel",
             "roles": {"htpasswd": mapping},
         }
     ]

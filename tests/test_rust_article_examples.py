@@ -80,12 +80,12 @@ def examples():
 
 @pytest.fixture
 def ubuntu() -> SimulatedHost:
-    return SimulatedHost(name="ubuntu", family="Ubuntu", group="ubuntu")
+    return SimulatedHost(name="ubuntu", family="Ubuntu")
 
 
 @pytest.fixture
 def redhat() -> SimulatedHost:
-    return SimulatedHost(name="web1", family="RedHat", group="centos")
+    return SimulatedHost(name="web1", family="RedHat")
 
 
 def section(text: str, heading: str) -> str:

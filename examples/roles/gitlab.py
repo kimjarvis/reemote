@@ -50,7 +50,6 @@ the inventory entry's ``roles`` mapping -- reemote's ``host_vars`` mechanism::
         "connection": {"address": "192.168.0.181",
                        "username": "supervisor",
                        "key_path": "~/.ssh/id_ed25519"},
-        "group": "ubuntu",
         "roles": {
           "gitlab": {
             "domain": "gitlab.example.com",

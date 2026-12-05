@@ -140,7 +140,6 @@ The [Caddy module](../modules/caddy.md) currently manages Debian/Ubuntu packages
       "username": "supervisor",
       "key_path": "~/.ssh/id_ed25519"
     },
-    "group": "web",
     "tags": ["caddy"]
   }
 ]

@@ -37,8 +37,8 @@
 # ``gather_fact``) returning a ``{host.name: value}`` mapping -- a ``Result``
 # per host for ``Shell``, ``None`` for ``WaitForConnection`` (the key's presence
 # is the success signal) -- gathered concurrently with ``asyncio.gather`` in
-# input order. The fan-out also selects hosts: its ``group``/``tags`` keywords
-# filter the inventory's static classifiers before anything runs, so an action
+# input order. The fan-out also selects hosts: its ``tags`` keyword
+# filters the inventory's static classifiers before anything runs, so an action
 # can target a subset of the inventory exactly as a deploy branches on them.
 #
 # ``Result`` is a tiny library-owned ``TypedDict`` -- ``exit_status``, ``stdout``,
@@ -545,28 +545,22 @@ class WaitForConnection:
 
 
 def _select_hosts(
-    hosts: Iterable[Host], group: str | None, tags: Iterable[str] | None
+    hosts: Iterable[Host], tags: Iterable[str] | None
 ) -> list[Host]:
-    """Filter hosts by the inventory's static ``group``/``tags`` classifiers.
+    """Filter hosts by the inventory's static ``tags`` classifier.
 
-    ``group`` selects hosts whose ``host.group`` equals it; ``tags`` selects
-    hosts carrying EVERY listed tag. Both filters combine (AND), and ``None``
-    means "no filter on this dimension". An empty selection is legal: the
-    fan-out then runs nothing and returns an empty mapping.
+    ``tags`` selects hosts carrying EVERY listed tag; ``None`` means "no filter".
+    An empty selection is legal: the fan-out then runs nothing and returns an
+    empty mapping.
     """
     required = frozenset(tags) if tags is not None else frozenset()
-    return [
-        host
-        for host in hosts
-        if (group is None or host.group == group) and required.issubset(host.tags)
-    ]
+    return [host for host in hosts if required.issubset(host.tags)]
 
 
 def gather_action(
     hosts: Iterable[Host],
     action_cls: type,
     *args: Any,
-    group: str | None = None,
     tags: Iterable[str] | None = None,
     **kwargs: Any,
 ) -> Coroutine[Any, Any, dict[str, Any]]:
@@ -584,12 +578,10 @@ def gather_action(
     The gather join is the barrier: every host's action has completed before
     the caller's next deploy or fact read begins.
 
-    ``group`` and ``tags`` select which hosts run, from the inventory's static
-    classifiers: ``group`` keeps hosts whose ``host.group`` equals it, ``tags``
-    keeps hosts carrying EVERY listed tag, and the two combine (AND). ``None``
-    (the default) means no filter on that dimension; an empty selection runs
-    nothing and returns an empty mapping. The filters are consumed here, never
-    forwarded to ``process``.
+    ``tags`` selects which hosts run, from the inventory's static classifier:
+    it keeps hosts carrying EVERY listed tag. ``None`` (the default) means no
+    filter; an empty selection runs nothing and returns an empty mapping. The
+    filter is consumed here, never forwarded to ``process``.
 
     This function is deliberately SYNCHRONOUS and returns the coroutine to
     await: the in-deploy check runs at call time, so calling it inside a deploy
@@ -611,7 +603,7 @@ def gather_action(
             "mutating hosts during prepare. Call gather_action before, between "
             "or after deploys instead."
         )
-    return _gather_action(hosts, action_cls, *args, group=group, tags=tags, **kwargs)
+    return _gather_action(hosts, action_cls, *args, tags=tags, **kwargs)
 
 
 def _aggregate_action_errors(results: Iterable[Any]) -> None:
@@ -653,12 +645,11 @@ async def _gather_action(
     hosts: Iterable[Host],
     action_cls: type,
     *args: Any,
-    group: str | None = None,
     tags: Iterable[str] | None = None,
     **kwargs: Any,
 ) -> dict[str, Any]:
     """The concurrent fan-out ``gather_action`` hands back for awaiting."""
-    host_list = _select_hosts(hosts, group, tags)
+    host_list = _select_hosts(hosts, tags)
     try:
         results = await asyncio.gather(
             *(action_cls.process(host, *args, **kwargs) for host in host_list),

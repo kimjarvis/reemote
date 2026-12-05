@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Preview and apply package deploys using static group and per-host data."""
+"""Preview and apply package deploys using static tags and per-host data."""
 
 import asyncio
 import sys
@@ -20,11 +20,11 @@ __all__ = ["INVENTORY", "deploy", "host_packages", "is_server", "main", "server_
 
 def is_server(host: Host) -> bool:
     """A stable static predicate, safe in both execution phases."""
-    return host.group == "servers"
+    return "servers" in host.tags
 
 
 def server_packages(host: Host) -> Generator[OperationRequest]:
-    """Install packages only on hosts in the servers group."""
+    """Install packages only on hosts tagged ``servers``."""
     yield op(
         apt.packages,
         name="Install tmux and vim",

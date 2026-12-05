@@ -8,16 +8,14 @@ This is a *usage* example, not part of the library. It demonstrates
 (re-)established, driven through ``gather_action`` exactly like ``Shell``:
 
 1. Load the target hosts from ``inventory.json`` in the current working directory
-   (validated with ``validate_inventory``), carrying ``group`` and ``tags``
-   classifiers, and materialize each entry with ``Host.from_inventory``. The
+   (validated with ``validate_inventory``), carrying the ``tags`` classifier, and
+   materialize each entry with ``Host.from_inventory``. The
    ``is_redhat`` family guard (``host.family == "RedHat"``) filters the host list
    before the fan-out -- an action has no ``when`` meta-parameter.
 2. ``gather_action(hosts, WaitForConnection, timeout=..., retry=...,
-   group=..., tags=...)`` waits for every SELECTED host concurrently:
-   ``group`` keeps hosts whose ``host.group`` matches, ``tags`` keeps hosts
-   carrying every listed tag -- the fan-out's own selection keywords, here
-   narrowing the already family-filtered list to the ``"centos"`` group with
-   the ``web`` tag. Each host is
+   tags=...)`` waits for every SELECTED host concurrently: ``tags`` keeps hosts
+   carrying every listed tag -- the fan-out's own selection keyword, here
+   narrowing the already family-filtered list to the ``web`` tag. Each host is
    polled -- a full SSH connect, retried every ``retry`` seconds -- until it
    succeeds or its ``timeout`` (seconds) is exhausted.
 3. The awaited call is the barrier: it returns only once every selected host
@@ -75,8 +73,8 @@ from reemote import (
 )
 
 # The shared inventory in the current working directory -- the same inventory.json the
-# library's other examples read. Its group/tags classifiers are what the
-# wait's `group=`/`tags=` keywords select on.
+# library's other examples read. Its tags classifier is what the wait's
+# `tags=` keyword selects on.
 # A TEST-NET-1 address (RFC 5737): guaranteed unroutable, so the wait below
 # demonstrates the timeout path without touching any real machine. A synthetic
 # fixture, deliberately not read from an inventory file.
@@ -89,15 +87,14 @@ DEAD_INVENTORY = [
 ]
 
 
-
 def is_redhat(host: Host) -> bool:
     """Family guard: the host belongs to the ``"RedHat"`` OS family.
 
     Reads only the host's static ``family`` field. Actions have no ``when``
     meta-parameter, so the guard is applied by filtering the host list before
-    the ``gather_action`` fan-out; the fan-out's own ``group=``/``tags=``
-    keywords then demonstrate further native selection on the inventory's
-    other static classifiers.
+    the ``gather_action`` fan-out; the fan-out's own ``tags=`` keyword then
+    demonstrates further native selection on the inventory's other static
+    classifier.
     """
     return host.family == "RedHat"
 
@@ -132,7 +129,6 @@ async def main() -> None:
             WaitForConnection,
             timeout=60,
             retry=5,
-            group="centos",
             tags=("web",),
         )
     except (HostConnectionError, ConnectionTimeoutError) as exc:

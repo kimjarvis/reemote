@@ -71,7 +71,6 @@ def host() -> SimulatedHost:
     return SimulatedHost(
         name="ubuntu",
         family="Ubuntu",
-        group="web",
         extra={"site_domain": "www.example.com"},
     )
 
@@ -208,7 +207,6 @@ def test_article_inventory_validates_and_caddyfile_fences_are_present():
     host = Host.from_inventory(inventory[0])
     assert host.name == "ubuntu"
     assert host.family == "Ubuntu"
-    assert host.group == "web"
 
     text_fences = TEXT_FENCE.findall(text)
     assert any(

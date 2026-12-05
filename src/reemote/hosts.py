@@ -10,7 +10,6 @@ simple *inventory*: a list of dictionaries, each describing one host, e.g.::
         {"host": "web1",
          "family": "Ubuntu",
          "connection": {"key_path": "~/.ssh/id_ed25519"},
-         "group": "webservers",
          "tags": ["ubuntu_host", "web"]},
         {"host": "web2",
          "family": "RedHat",
@@ -26,12 +25,14 @@ Every entry is validated with pydantic before it is materialized: the
 inventory must be a list of dictionaries and each entry must carry at least
 a ``host`` (its name), a ``family`` (the OS family, one of ``"RedHat"``,
 ``"Ubuntu"`` or ``"Alpine"``) and a ``connection`` (the SSH connection data),
-while ``privilege``, ``group`` and ``tags`` are optional and any other keys are
+while ``privilege`` and ``tags`` are optional and any other keys are
 preserved. ``family`` (the OS family, so a deploy script can pick the right
-package manager without gathering facts), ``group`` (a single label) and
-``tags`` (an unordered list of string labels) are static classifiers a deploy
-script reads off the host to branch per host (``host.family``, ``host.group``,
-``host.tags``).
+package manager without gathering facts) and ``tags`` (an unordered list of
+string labels) are static classifiers a deploy script reads off the host to
+branch per host (``host.family``, ``host.tags``). The one key the format once
+carried and has dropped -- ``group`` -- is refused outright rather than kept as
+an extra, so a stale inventory fails with the reason instead of branching on an
+attribute that no longer exists.
 ``Host.from_inventory`` validates a single entry; ``validate_inventory``
 validates a whole inventory up front (``drivers.run`` calls it before
 materializing any host). Both raise ``InventoryError`` on bad input.
@@ -70,7 +71,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Any, Literal
 
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter, ValidationError
+from pydantic import (
+    BaseModel,
+    ConfigDict,
+    Field,
+    TypeAdapter,
+    ValidationError,
+    model_validator,
+)
 
 # asyncssh.connect options forwarded verbatim from an inventory ``connection``
 # mapping when present. The names match asyncssh's own kwargs exactly -- the
@@ -657,6 +665,18 @@ class PrivilegeUnavailableError(RuntimeError):
         )
 
 
+# Inventory keys reemote used to support and has removed, mapped to the reason
+# carried in the refusal. ``group`` is gone: a host's static classifiers are its
+# ``family`` (the OS family) and its ``tags`` (any number of labels), and the
+# host no longer exposes a ``group`` attribute.
+_REMOVED_ENTRY_KEYS: dict[str, str] = {
+    "group": (
+        "the inventory 'group' field is no longer supported: classify hosts "
+        "with 'family' and 'tags' instead"
+    ),
+}
+
+
 class InventoryEntry(BaseModel):
     """Pydantic schema for one inventory entry.
 
@@ -664,13 +684,12 @@ class InventoryEntry(BaseModel):
     family -- one of ``"RedHat"``, ``"Ubuntu"`` or ``"Alpine"``) and
     ``connection`` (the SSH connection data -- possibly an empty mapping for a
     host only ever driven through the test framework's ``SimulatedHost``);
-    ``privilege``, ``group``, ``tags`` and ``roles`` are optional. ``family`` is
+    ``privilege``, ``tags`` and ``roles`` are optional. ``family`` is
     the declared distribution family a deploy script branches on to choose the
     package manager and service manager before gathering any facts;
-    ``group`` is a single label naming the group the host belongs to; ``tags``
-    is an unordered list of string labels. All three are static,
+    ``tags`` is an unordered list of string labels. Both are static,
     inventory-supplied values a deploy script can branch on
-    (``host.family``, ``host.group``, ``host.tags``). ``roles`` maps a role
+    (``host.family``, ``host.tags``). ``roles`` maps a role
     name to that role's variables, written with the model's bare (unprefixed)
     field names -- the channel ``resolve_vars`` binds from (see
     ``reemote.rolevars``). Any other keys are allowed and preserved:
@@ -679,6 +698,8 @@ class InventoryEntry(BaseModel):
     format stays extensible without schema changes. Because ``roles`` is a
     claimed field it never lands in ``model_extra``; a malformed mapping (not
     role name -> mapping) fails schema validation as ``InventoryError``.
+    The ``group`` key the format used to carry is no longer supported and is
+    refused outright (see ``_REMOVED_ENTRY_KEYS``) rather than kept as an extra.
     """
 
     model_config = ConfigDict(extra="allow")
@@ -687,9 +708,25 @@ class InventoryEntry(BaseModel):
     family: Literal["RedHat", "Ubuntu", "Alpine"]
     connection: dict[str, Any]
     privilege: dict[str, Any] = Field(default_factory=dict)
-    group: str | None = None
     tags: list[str] = Field(default_factory=list)
     roles: dict[str, dict[str, Any]] = Field(default_factory=dict)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _reject_removed_keys(cls, data: Any) -> Any:
+        """Reject an entry carrying a key reemote has dropped.
+
+        Runs before field validation, so the offending entry is reported with
+        the reason the key went away instead of landing in ``extra`` and
+        quietly leaving ``family``/``tags`` as the only classifiers a deploy can
+        read. The pydantic ``ValidationError`` is wrapped as ``InventoryError``
+        by ``_validate_entry`` and ``validate_inventory``.
+        """
+        if isinstance(data, dict):
+            for key, reason in _REMOVED_ENTRY_KEYS.items():
+                if key in data:
+                    raise ValueError(f"{key!r} is not an inventory key: {reason}")
+        return data
 
 
 # Reusable adapter: validating the whole inventory in one call is clearer and
@@ -759,9 +796,8 @@ class Host:
     (``PRIVILEGE_METHODS``). With no ``method`` the tool is probed for instead
     -- sudo, then doas, then su -- once per host per run, so a target shipping
     no sudo still converges.
-    ``family`` (one of ``"RedHat"``, ``"Ubuntu"`` or ``"Alpine"``), ``group``
-    (an optional single label)
-    and ``tags`` (an optional unordered list of string labels) are static,
+    ``family`` (one of ``"RedHat"``, ``"Ubuntu"`` or ``"Alpine"``) and ``tags``
+    (an optional unordered list of string labels) are static,
     inventory-supplied classifiers a deploy script reads to branch per host --
     e.g. ``if host.family == "Alpine":`` or ``if "web" in host.tags:``.
     ``family`` is required by the inventory schema, so it is only ``None`` for a
@@ -798,7 +834,6 @@ class Host:
     family: str | None = None
     connection: dict = field(default_factory=dict)
     privilege: dict = field(default_factory=dict)
-    group: str | None = None
     tags: list[str] = field(default_factory=list)
     roles: dict = field(default_factory=dict)
     extra: dict = field(default_factory=dict)
@@ -809,8 +844,9 @@ class Host:
 
         The entry is validated with pydantic (``InventoryEntry``) first, so
         it must carry at least ``host``, ``family`` and ``connection``;
-        ``privilege``, ``group``, ``tags`` and ``roles`` are optional and every
-        other key lands in ``extra``. Raises ``InventoryError`` on invalid input.
+        ``privilege``, ``tags`` and ``roles`` are optional and every
+        other key lands in ``extra``. Raises ``InventoryError`` on invalid input,
+        including an entry carrying the removed ``group`` key.
 
         The ``connection.connector`` key selects the transport: the default
         ``"ssh"`` builds this class, while ``"docker"`` builds a
@@ -840,7 +876,6 @@ class Host:
             family=validated.family,
             connection=dict(validated.connection),
             privilege=dict(validated.privilege),
-            group=validated.group,
             tags=list(validated.tags),
             roles=dict(validated.roles),
             extra=dict(validated.model_extra or {}),

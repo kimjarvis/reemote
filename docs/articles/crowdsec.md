@@ -117,7 +117,7 @@ Save this inventory as `crowdsec-inventory.json` in your checkout. Replace the d
   {
     "host": "security-hub",
     "family": "Ubuntu",
-    "group": "crowdsec",
+    "tags": ["crowdsec"],
     "connection": {
       "connector": "ssh",
       "address": "203.0.113.10",
@@ -131,7 +131,7 @@ Save this inventory as `crowdsec-inventory.json` in your checkout. Replace the d
   {
     "host": "security-spoke",
     "family": "Ubuntu",
-    "group": "crowdsec",
+    "tags": ["crowdsec"],
     "connection": {
       "connector": "ssh",
       "address": "203.0.113.20",
@@ -144,7 +144,7 @@ Save this inventory as `crowdsec-inventory.json` in your checkout. Replace the d
 ]
 ```
 
-The scripts load inventory only in `main()`, select `group=crowdsec`, and reject non-Ubuntu or non-SSH entries in that group. They require exactly one hub and at least one spoke. Custom fields such as `crowdsec_role` belong at the top level of each inventory entry; Reemote exposes them through `host.extra`. The scripts do not alter the repository's inventory. Without `--inventory`, they read the repository's `inventory.json`; the explicit path below prevents accidental targeting. See [hosts](../hosts.md) and the [SSH connector](../connectors/ssh.md) for inventory and host-key verification.
+The scripts load inventory only in `main()`, select the entries tagged `crowdsec`, and reject non-Ubuntu or non-SSH entries in that fleet. They require exactly one hub and at least one spoke. Custom fields such as `crowdsec_role` belong at the top level of each inventory entry; Reemote exposes them through `host.extra`. The scripts do not alter the repository's inventory. Without `--inventory`, they read the repository's `inventory.json`; the explicit path below prevents accidental targeting. See [hosts](../hosts.md) and the [SSH connector](../connectors/ssh.md) for inventory and host-key verification.
 
 Before applying, configure your existing host firewall and cloud security groups:
 

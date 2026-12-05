@@ -130,7 +130,7 @@ Save this as `inventory.json`, replacing the address, username and key path with
 
 This is the lab inventory from the repository root, and it is what every example below loads by default. The `"known_hosts": null` entry disables host-key checking and exists only because the lab hosts were provisioned ad hoc. On a real network, obtain the host's fingerprint through a trusted console, populate `~/.ssh/known_hosts` and delete the `known_hosts` key instead; never disable verification to bypass a mismatch. Add further Incus servers with the same shape and they are managed in lockstep.
 
-The [SSH connector](../connectors/ssh.md) handles transport; `family`, not an inventory group, selects eligible hosts. All scripts load the inventory only when invoked, select its `Ubuntu` entries and reject container connections. Omitting `--inventory` uses the repository's root `inventory.json`.
+The [SSH connector](../connectors/ssh.md) handles transport; `family` selects eligible hosts. All scripts load the inventory only when invoked, select its `Ubuntu` entries and reject container connections. Omitting `--inventory` uses the repository's root `inventory.json`.
 
 ## Runnable example index
 

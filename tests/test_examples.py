@@ -162,7 +162,7 @@ DRIVER_ONLY_ENTRYPOINTS = {
 # ``run_waves``'s ``host_factory``, so their whole barrier path is exercised in
 # memory (§19).
 OFFLINE_EXAMPLES = (
-    "examples/demonstrations/composition/composed_group_tag_roles.py",
+    "examples/demonstrations/composition/composed_family_tag_roles.py",
     "examples/demonstrations/environment/environment_apt_proxy.py",
     "examples/actions/action_in_deploy_guard.py",
     "examples/demonstrations/waves/barrier_fact.py",
@@ -699,7 +699,7 @@ def test_example_helper_imports_resolve_from_the_script_alone():
 def test_offline_example_runs_end_to_end(script: str):
     """Network-free examples run for real, so their whole path is covered.
 
-    ``composed_group_tag_roles`` and ``environment_apt_proxy`` inject the test
+    ``composed_family_tag_roles`` and ``environment_apt_proxy`` inject the test
     framework's ``SimulatedHost`` via ``run``'s ``host_factory`` and
     ``action_in_deploy_guard`` aborts during prepare before any transport
     opens, so none touches the demo inventory.

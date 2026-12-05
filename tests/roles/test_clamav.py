@@ -192,7 +192,6 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "ubuntu",
         "roles": {
             "clamav": {
             },
@@ -205,7 +204,6 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "host": "web1",
             "family": "Alpine",
             "connection": {"address": "192.0.2.11", "username": "admin"},
-            "group": "alpine",
         },
     ]
 
@@ -222,7 +220,6 @@ def make_rocky_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "host": "rocky",
             "family": "RedHat",
             "connection": {"address": "192.0.2.11", "username": "admin"},
-            "group": "centos",
             "roles": {"clamav": dict(overrides)},
         },
     ]

@@ -170,12 +170,12 @@ Ansible's `host_vars/<name>.yml` (and its sibling `group_vars/`) let an
 inventory carry arbitrary per-host data — a `java_home`, a package list, a
 config knob — that a role consumes with `{{ java_home }}`. reemote has **no
 separate vars tree**: the inventory entry *is* the vars file. Any key beyond
-the five the schema recognises (`host`, `connection`, `privilege`, `group`,
-`tags`) is preserved verbatim on the materialised
+the six the schema recognises (`host`, `family`, `connection`, `privilege`,
+`tags`, `roles`) is preserved verbatim on the materialised
 [`Host`][reemote.hosts.Host] as `host.extra`, because
 [`InventoryEntry`][reemote.hosts.InventoryEntry] is declared with
 `extra="allow"`. A deploy reads those keys the same way it reads `host.name`,
-`host.group` or `host.tags` — as static inventory data a `when` guard may
+`host.family` or `host.tags` — as static inventory data a `when` guard may
 also consult.
 
 ### The mapping
@@ -184,13 +184,13 @@ also consult.
 | --- | --- |
 | `host_vars/web1.yml: java_home: /opt/java` | a `java_home` key on the inventory entry — reaches the deploy as `host.extra["java_home"]` |
 | `{{ java_home }}` in a task or template | `host.extra["java_home"]` (or `host.extra.get("java_home", DEFAULT)`) inside the deploy generator |
-| `group_vars/webservers.yml` | no first-class analogue; a module-level `dict` keyed by `host.group` (or a `when=…` guard reading `host.extra`) fills the role |
+| `group_vars/webservers.yml` | no first-class analogue; a module-level `dict` keyed by a shared tag (`host.tags`), or a `when=…` guard reading `host.extra`, fills the role |
 | role `defaults/main.yml` | module-level Python constants the deploy falls back to when `host.extra` is silent |
 
 ### The process
 
 1. **Put the variable on the inventory entry.** Any key that is not one of
-   the five the [`InventoryEntry`][reemote.hosts.InventoryEntry] schema
+   the six the [`InventoryEntry`][reemote.hosts.InventoryEntry] schema
    claims is preserved by `extra="allow"` and folded into `Host.extra` by
    [`Host.from_inventory`][reemote.hosts.Host.from_inventory] — no schema
    change, no `vars:` sub-mapping needed.
@@ -233,7 +233,6 @@ java_packages:
 #   "host": "web1",
 #   "family": "RedHat",
 #   "connection": {"address": "192.0.2.20", "username": "deploy"},
-#   "group": "webservers",
 #   "java_home": "/opt/java-21",
 #   "java_packages": ["java-21-openjdk", "java-21-openjdk-devel"]
 # }
@@ -264,10 +263,10 @@ def java_role(host):
   [`UnhashableArgumentError`][reemote.core.UnhashableArgumentError] when the
   value is a `list`. Wrap the read in `tuple(...)`.
 - **`group_vars` has no first-class analogue.** The inventory entry is
-  per-host, so shared defaults live in Python (a module-level dict keyed by
-  `host.group`, a `sub_deploy(...)` guard, or plain constants the deploy
-  falls back to). The static classifier `host.group` is what the deploy
-  branches on to select them.
+  per-host, so shared defaults live in Python (a module-level dict keyed by a
+  tag in `host.tags`, a `sub_deploy(...)` guard, or plain constants the deploy
+  falls back to). The static classifiers `host.family` and `host.tags` are what
+  the deploy branches on to select them.
 - **`host.extra` is safe inside a `when` guard.** It is static inventory
   data — it never changes between the prepare and apply passes — so the
   determinism guard is happy. Reading a fact inside a guard is not.
@@ -434,7 +433,7 @@ identical gather → snapshot → factory sequence.
   connections of the hosts you hand it and does **not** close them;
   [`run`][reemote.drivers.run] builds its own hosts from the inventory and
   closes those. Close the gather's hosts yourself once the snapshot is taken.
-- **A `when` guard cannot read the fact.** `host.group` and `host.tags` are
+- **A `when` guard cannot read the fact.** `host.family` and `host.tags` are
   static inventory data a guard may consult; `LinuxDistribution` is not. If
   the OS is already known statically — carried on the inventory entry — you do
   not need to gather at all: that is the
@@ -1404,7 +1403,7 @@ config that depend on the built binary.
 | `file: {src, dest, state: link}` symlink the binary | [`files.link(path=..., target=...)`][reemote.modules.files.files.link] — inside a deploy |
 | `copy:`/`template:` a config or unit file | [`files.install(content=..., dest=...)`][reemote.modules.files.files.install] — inside a deploy (pre-render a template control-side, see the [Jinja2 migration](#migrating-jinja2-templates)) |
 | `copy: {src: <built binary>, dest, remote_src: true, mode}` install the artifact | [`files.copy(src=..., dest=..., mode=..., overwrite=True)`][reemote.modules.files.files.copy] — inside the **post-build** deploy; `dest` auto-detects (existing directory → copy inside, else rename), sha1-gated so a converged install no-ops |
-| `when: build_from_source` (opt-in, default off) | a Python `if`/`when=` guard on static inventory data (`host.extra`, `host.group`, `host.tags`) — the *guard* reads only static data on both paths, since a `when` predicate is a plain `host -> bool`; under `run_waves` the build step is additionally gated on a `fact(FileExists)` [barrier](stages.md) in the body (see the `creates:` row below) |
+| `when: build_from_source` (opt-in, default off) | a Python `if`/`when=` guard on static inventory data (`host.extra`, `host.family`, `host.tags`) — the *guard* reads only static data on both paths, since a `when` predicate is a plain `host -> bool`; under `run_waves` the build step is additionally gated on a `fact(FileExists)` [barrier](stages.md) in the body (see the `creates:` row below) |
 | `creates: /usr/local/bin/foo` (skip if already built) | barrier-free: gather the built state *between* `run()` deploys — a fact, or a `Shell` probe whose [`Result`][reemote.actions.Result] you freeze — and gate the build action on it; under `run_waves`: `built = yield fact(FileExists, path=...)` in the body gates the following `act(Shell)` step in the same stream |
 | `register: build` + `failed_when` | read `result["exit_status"]`/`result["stdout"]` from the frozen `Result` dict; an action interprets nothing, so *you* decide what a non-zero build exit means |
 
@@ -1429,7 +1428,7 @@ config that depend on the built binary.
    [`gather_action(hosts, Shell, command="./configure … && make && make install", sudo=True)`](guide.md#actions)
    runs the compile concurrently on the selected hosts and is a barrier: every
    host's build has finished before the next deploy starts. Filter the host list
-   yourself (or pass `group=`/`tags=`) so only the opt-in hosts build. For a
+   yourself (or pass `tags=`) so only the opt-in hosts build. For a
    long sequence, stage a build script with `files.put`/`files.install` in deploy
    1 and run it with [`Script`][reemote.actions.Script] instead of a chained
    `Shell` command.
@@ -1557,8 +1556,8 @@ hand.
   not `aclose` them afterward; each call re-connects. `run` builds and closes its
   own fresh hosts too, so the three phases do not share connections.
 - **Filter to the opt-in hosts before the fan-out.** `gather_action` has no
-  `when` of its own; select the host list yourself, or pass `group=`/`tags=`
-  (combined with AND) from the same static classifiers the deploy guards on.
+  `when` of its own; select the host list yourself, or pass `tags=` (a host must
+  carry every listed tag) from the same static classifiers the deploy guards on.
 - **Keep the declarative halves in the deploys.** The clone, the symlink and the
   config write are idempotent operations and belong in a deploy — only the
   open-ended compile is an action. Resist the temptation to drag the whole role

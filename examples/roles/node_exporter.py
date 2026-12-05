@@ -110,7 +110,6 @@ INVENTORY: list[dict[str, Any]] = [
             "username": "admin",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "servers",
         "tags": ["monitoring"],
         # The role's variables, exactly as a play's ``roles:`` entry would
         # carry them. ``resolve_vars`` binds these ``node_exporter``-prefixed
@@ -134,7 +133,6 @@ INVENTORY: list[dict[str, Any]] = [
             "username": "admin",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "servers",
         "tags": ["monitoring"],
         "roles": {"node_exporter": {"version": "1.8.2", "uid": 940, "gid": 940}},
     },
@@ -149,7 +147,6 @@ INVENTORY: list[dict[str, Any]] = [
             "username": "admin",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "legacy",
     },
 ]
 

@@ -100,7 +100,6 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "ubuntu",
         "roles": {
             "pip": {
                 "install_packages": INSTALL_PACKAGES,
@@ -114,7 +113,6 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "host": "centos",
             "family": "RedHat",
             "connection": {"address": "192.0.2.12", "username": "admin"},
-            "group": "centos",
         },
     ]
 

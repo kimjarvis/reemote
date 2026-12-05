@@ -96,7 +96,6 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "ubuntu",
         "roles": {"php_pecl": {"install_pecl": True, "extensions": ["redis", "apcu"]}},
     }
     entry["roles"]["php_pecl"].update(overrides)
@@ -106,7 +105,6 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "host": "web1",
             "family": "Alpine",
             "connection": {"address": "192.0.2.11", "username": "admin"},
-            "group": "alpine",
         },
     ]
 
@@ -437,7 +435,6 @@ def make_redhat_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "rhel",
         "roles": {"php_pecl": {"install_pecl": True, "extensions": ["redis"]}},
     }
     entry["roles"]["php_pecl"].update(overrides)

@@ -110,7 +110,7 @@ An image identifier creates a throwaway container for each host. On close, Reemo
 
 ## Creating an Inventory File
 
-For a real fleet, a separate `inventory.py` makes the targets and their metadata easier to reuse. The file is ordinary Python, so groups can be lists that are combined into the final inventory. The repository examples use the Ubuntu entries in `inventory.json` instead, keeping the article's scripts directly runnable against real hosts:
+For a real fleet, a separate `inventory.py` makes the targets and their metadata easier to reuse. The file is ordinary Python, so a tag's hosts can be kept in a list that is combined into the final inventory. The repository examples use the Ubuntu entries in `inventory.json` instead, keeping the article's scripts directly runnable against real hosts:
 
 ```json
 [
@@ -124,7 +124,6 @@ For a real fleet, a separate `inventory.py` makes the targets and their metadata
       "known_hosts": null,
       "key_path": "~/.ssh/id_ed25519"
     },
-    "group": "ubuntu",
     "tags": ["ubuntu_host", "apt_package_manager"]
   }
 ]
@@ -132,7 +131,7 @@ For a real fleet, a separate `inventory.py` makes the targets and their metadata
 
 Replace the documentation address, user and key path with your own. `family` is required and lets the deploy choose `apt` rather than `dnf` or `apk`. `connector` may be omitted for SSH because SSH is the default, but spelling it out makes the distinction clear. Verify the host key and populate `~/.ssh/known_hosts` rather than disabling host-key checking on a production inventory.
 
-Every entry supplies `host`, `family`, and `connection`; current Reemote requires all three. The `group` and `tags` fields are optional classifiers that deployment code can inspect. Additional keys are preserved in `host.extra`, which provides a simple place for host-specific data. The connecting user needs passwordless sudo for the elevated examples, or sudo credentials supplied through the inventory's `privilege` mapping.
+Every entry supplies `host`, `family`, and `connection`; current Reemote requires all three. The `tags` field is an optional classifier that deployment code can inspect. Additional keys are preserved in `host.extra`, which provides a simple place for host-specific data. The connecting user needs passwordless sudo for the elevated examples, or sudo credentials supplied through the inventory's `privilege` mapping.
 
 ## Runnable examples for the inventory Ubuntu host
 
@@ -152,8 +151,8 @@ Replace the cloned repository's `inventory.json` with your inventory, or edit it
 | [`reboot.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/reboot.py) | Reboot, connection wait and boot-ID polling |
 | [`packages.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/packages.py) | Idempotent and family-aware package installation |
 | [`facts.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/facts.py) | Typed facts and the reboot-required marker |
-| [`inventory_data.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/inventory_data.py) | Host data, group defaults and web-server metadata |
-| [`deploy.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/deploy.py) | Dry-run/apply deploy, group guards and host packages |
+| [`inventory_data.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/inventory_data.py) | Host data, tag defaults and web-server metadata |
+| [`deploy.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/deploy.py) | Dry-run/apply deploy, tag guards and host packages |
 | [`caddy.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/caddy.py) | Control-side rendering and a change-driven restart |
 | [`conditional.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/conditional.py) | Frozen fact and change-outcome conditions |
 | [`app_secrets.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/app_secrets.py) | Control-side SOPS decryption |
@@ -270,7 +269,7 @@ Treat that marker as an operating-system-specific convention, not as a portable 
 
 A single package list is rarely ideal for every machine. Reemote preserves additional inventory keys in `host.extra`, so the inventory can carry a package list for each host and the deploy can remain generic.
 
-[`inventory_data.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/inventory_data.py) defines `host_with_packages`, `SERVERS`, `WORKSTATIONS`, and `INVENTORY`. Each entry carries its package tuple alongside the usual connection and group fields. The deploy then reads that tuple instead of embedding it in the operation:
+[`inventory_data.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/inventory_data.py) defines `host_with_packages`, `SERVERS`, `WORKSTATIONS`, and `INVENTORY`. Each entry carries its package tuple alongside the usual connection and tag fields. The deploy then reads that tuple instead of embedding it in the operation:
 
 ```python
 def host_packages(host):
@@ -282,11 +281,11 @@ def host_packages(host):
 
 The inventory remains data, while the deploy remains reusable. Because the package tuple is fixed before the run starts, both execution phases see the same value.
 
-## Using Group Data
+## Using Tag Data
 
-Host data is flexible, but repeating the same package list for every member of a group defeats the purpose of grouping. `inventory_data.py` also defines `GROUP_PACKAGES` and `host_with_group_default`, plus `GROUP_INVENTORY` as a complete example.
+Host data is flexible, but repeating the same package list for every host carrying a tag defeats the purpose of tagging. `inventory_data.py` also defines `TAG_PACKAGES` and `host_with_tag_default`, plus `TAG_INVENTORY` as a complete example.
 
-The precedence rule is explicit: a host-level `packages` argument wins; otherwise the group default applies. The same pattern works for welcome messages, service ports, or any other static configuration value.
+The precedence rule is explicit: a host-level `packages` argument wins; otherwise the tag default applies. The same pattern works for welcome messages, service ports, or any other static configuration value.
 
 This is ordinary Python rather than a special inheritance language. You can compute defaults, validate them, or load them from another source, and the final inventory still consists of plain dictionaries.
 
@@ -303,7 +302,7 @@ The dry run reads the current state for real and plans the work without applying
 
 Use tuples rather than lists for operation arguments such as `packages`. Requests must be hashable and comparable by value so that Reemote can verify that both phases describe the same work.
 
-To restrict a deployment to one group, pass only that group's list to `run`, or attach a `when` predicate to each request. `deploy.py` also provides `is_server` and `server_packages`, which attach the stable module-level predicate `when=is_server`.
+To restrict a deployment to one tag, pass only that tag's list to `run`, or attach a `when` predicate to each request. `deploy.py` also provides `is_server` and `server_packages`, which attach the stable module-level predicate `when=is_server`.
 
 The `when` guard keeps the request in every host's schedule but skips it on ineligible hosts. That uniform schedule lets Reemote compare hosts in lockstep without losing determinism.
 
@@ -449,7 +448,7 @@ The first run reports missing packages as changes; the second reports no change.
 
 Reemote brings configuration management back to a small set of Python ideas: a list of hosts, generator functions that describe desired state, facts that observe the present state, and an execution model that compares the two. Its immediate actions cover ad-hoc commands, while its state operations make package, file, and service changes idempotent.
 
-The Docker connector is useful for experiments and tests, SSH is the normal path to real machines, and the same inventory and deploy code can move between them. Python remains available for the parts that a configuration language often makes awkward: group defaults, control-side rendering, external secrets, and custom deployment logic.
+The Docker connector is useful for experiments and tests, SSH is the normal path to real machines, and the same inventory and deploy code can move between them. Python remains available for the parts that a configuration language often makes awkward: tag defaults, control-side rendering, external secrets, and custom deployment logic.
 
 The documentation covers the complete module vocabulary and the two-phase execution rules. For a fleet that already speaks Python, those are enough building blocks to keep the desired state readable, reviewable, and reproducible.
 

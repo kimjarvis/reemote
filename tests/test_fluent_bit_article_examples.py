@@ -265,8 +265,8 @@ def test_inventory_selection_uses_redhat_family(examples, inventory, tmp_path):
     other = {"host": "not-selected", "family": "Ubuntu", "connection": {}}
     path.write_text(json.dumps([*inventory, other]))
     assert common.load_inventory(path) == inventory
-    assert common.is_redhat(Host(name="h", family="RedHat", group="anything"))
-    assert not common.is_redhat(Host(name="h", family="Ubuntu", group="redhat"))
+    assert common.is_redhat(Host(name="h", family="RedHat"))
+    assert not common.is_redhat(Host(name="h", family="Ubuntu"))
     path.write_text(json.dumps([other]))
     with pytest.raises(ValueError, match="RedHat SSH"):
         common.load_inventory(path)

@@ -203,7 +203,6 @@ def make_inventory(**overrides) -> list[dict]:
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "ubuntu",
         "tags": ["ubuntu_host", "apt_package_manager"],
         "roles": {"fluentd": {}},
     }
@@ -214,7 +213,6 @@ def make_inventory(**overrides) -> list[dict]:
             "host": "web1",
             "family": "Alpine",
             "connection": {"address": "192.0.2.11", "username": "admin"},
-            "group": "alpine",
         },
     ]
 
@@ -234,7 +232,6 @@ def make_redhat_inventory(**overrides) -> list[dict]:
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "centos",
         "roles": {"fluentd": {}},
     }
     entry["roles"]["fluentd"].update(overrides)

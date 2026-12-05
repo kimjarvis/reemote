@@ -943,7 +943,7 @@ async def run(
     stays out of the library. The ``examples/`` scripts use the default
     factory and connect for real, so they mutate the hosts they target; the
     two exceptions are
-    ``examples/demonstrations/composition/composed_group_tag_roles.py``, which
+    ``examples/demonstrations/composition/composed_family_tag_roles.py``, which
     injects a simulated factory, and
     ``examples/actions/action_in_deploy_guard.py``, whose guard fires during
     prepare, before any transport is opened.

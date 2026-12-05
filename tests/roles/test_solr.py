@@ -163,7 +163,6 @@ def make_inventory(family: str = "Ubuntu", **roles: dict[str, Any]) -> list[dict
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": HOSTS[family],
         "roles": {"solr": {}},
     }
     for role, variables in roles.items():
@@ -879,7 +878,6 @@ async def test_off_family_alpine_host_is_never_touched(canned_fetch):
             "host": "alpine",
             "family": "Alpine",
             "connection": {"address": "192.0.2.20", "username": "root"},
-            "group": "alpine",
         }
     ]
     hosts = make_hosts(inventory)
@@ -901,7 +899,6 @@ def test_guard_precedes_the_vars_lookup():
             "host": "alpine",
             "family": "Alpine",
             "connection": {"address": "192.0.2.20", "username": "root"},
-            "group": "alpine",
         }
     ]
     vars_set = resolve_vars(SolrVars, "solr", alpine_inventory)

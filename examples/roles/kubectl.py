@@ -76,7 +76,6 @@ INVENTORY: list[dict[str, Any]] = [
             "username": "admin",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "workstations",
         "tags": ["dev"],
         # The role's variables, exactly as a play's ``roles:`` entry would
         # carry them. ``resolve_vars`` binds these ``kubectl_``-prefixed keys
@@ -100,7 +99,6 @@ INVENTORY: list[dict[str, Any]] = [
             "username": "admin",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "servers",
         "tags": ["ci"],
         "roles": {"kubectl": {"ver": "v1.36.6"}},
     },
@@ -114,7 +112,6 @@ INVENTORY: list[dict[str, Any]] = [
             "username": "admin",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "legacy",
     },
 ]
 

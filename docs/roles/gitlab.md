@@ -237,7 +237,6 @@ anything, add keys to the inventory entry's `gitlab` role mapping — reemote's
   "family": "Ubuntu",
   "connection": {"address": "192.168.0.181", "username": "supervisor",
                  "key_path": "~/.ssh/id_ed25519"},
-  "group": "ubuntu",
   "roles": {"gitlab": {"domain": "gitlab.example.com", "version": "17.5.1-ce.0"}}
 }
 ```

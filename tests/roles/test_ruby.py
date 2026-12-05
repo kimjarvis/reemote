@@ -138,7 +138,6 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
                 "username": "supervisor",
                 "key_path": "~/.ssh/id_ed25519",
             },
-            "group": "ubuntu",
             "roles": {"ruby": mapping},
         },
         {
@@ -149,7 +148,6 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
                 "username": "supervisor",
                 "key_path": "~/.ssh/id_ed25519",
             },
-            "group": "centos",
             "roles": {"ruby": mapping},
         },
         {
@@ -160,7 +158,6 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
                 "username": "supervisor",
                 "key_path": "~/.ssh/id_ed25519",
             },
-            "group": "alpine",
             "roles": {"ruby": mapping},
         },
     ]

@@ -9,7 +9,7 @@ introduces them. Both helpers sequence **request streams only**: `compose` and
 a mid-run read composes with `yield from` under
 [`run_waves`][reemote.drivers.run_waves] instead — the
 [wave demonstrations](waves.md). Alongside the pure-composition scenarios sit
-a role-selection scenario keyed on the inventory's `group`/`tags`, a
+a role-selection scenario keyed on the inventory's `family`/`tags`, a
 `when`-guard scenario that keeps one shared schedule across hosts, and three
 two-deploy scenarios. Those three move a mutable read — a fact snapshot or the
 apply report — into the gap between two complete `run()` prepare/apply cycles:
@@ -21,8 +21,8 @@ project-root `inventory.json` (validated up front) and guard their `dnf` work
 to the RedHat family with a stable `is_redhat` predicate, so the Alpine and
 Ubuntu hosts are skipped without their facts being read; every one follows the
 same dry-run-then-apply flow, and
-`composed_group_tag_roles` runs in memory against `SimulatedHost` instead of
-over SSH, selecting `dnf`/`apt`/`apk` roles per group. See the
+`composed_family_tag_roles` runs in memory against `SimulatedHost` instead of
+over SSH, selecting `dnf`/`apt`/`apk` roles per family and tag. See the
 [Examples overview](../../examples.md) for the shared "connects for real"
 warning and the error-reporting contract every script follows.
 
@@ -62,9 +62,9 @@ warning and the error-reporting contract every script follows.
     options:
       members: []
 
-## Group and tag roles from inventory data
+## Family and tag roles from inventory data
 
-::: composed_group_tag_roles
+::: composed_family_tag_roles
     options:
       members: []
 

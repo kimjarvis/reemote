@@ -47,9 +47,9 @@ def parser(description, *, mutating=True):
 def load_inventory(path):
     inventory = json.loads(path.read_text(encoding="utf-8"))
     validate_inventory(inventory)
-    selected = [entry for entry in inventory if entry.get("group") == "crowdsec"]
+    selected = [entry for entry in inventory if "crowdsec" in entry.get("tags", [])]
     if len(selected) < 2:
-        raise ValueError("select one hub and at least one spoke with group=crowdsec")
+        raise ValueError("tag one hub and at least one spoke with crowdsec")
     addresses = set()
     names = set()
     for entry in selected:
@@ -96,7 +96,7 @@ def lapi_url(hub):
 
 
 def eligible(host):
-    return host.family == "Ubuntu" and host.group == "crowdsec"
+    return host.family == "Ubuntu" and "crowdsec" in host.tags
 
 
 def shell_command(inner):

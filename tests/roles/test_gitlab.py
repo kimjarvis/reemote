@@ -133,7 +133,6 @@ def make_inventory(
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "ubuntu",
         "tags": ["ubuntu_host", "apt_package_manager"],
         "roles": {
             "gitlab": {
@@ -147,7 +146,6 @@ def make_inventory(
             "host": "web1",
             "family": "RedHat",
             "connection": {"address": "192.0.2.11", "username": "admin"},
-            "group": "centos",
             "tags": ["redhat_host", "dnf_package_manager"],
             "roles": {"gitlab": dict(redhat_overrides or {})},
         },
@@ -155,7 +153,6 @@ def make_inventory(
             "host": "db1",
             "family": "Alpine",
             "connection": {"address": "192.0.2.12", "username": "admin"},
-            "group": "alpine",
         },
     ]
 

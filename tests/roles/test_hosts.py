@@ -132,7 +132,6 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "webservers",
         "roles": {"hosts": dict(overrides)},
     }
     return [entry]
@@ -155,7 +154,6 @@ def make_family_inventory(
             "username": "supervisor",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "family",
         "roles": {"hosts": dict(overrides)},
     }
     return [entry]

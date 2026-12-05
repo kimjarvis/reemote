@@ -43,7 +43,7 @@ set.
 **Taking down the interface carrying the SSH session drops the connection.**
 Never point ``up=False`` at the host's default-route interface over SSH -- use an
 out-of-band console, or gate the request with a ``when`` predicate on
-``host.group`` so only the intended spare NICs are targeted. Both actions need
+``host.tags`` so only the intended spare NICs are targeted. Both actions need
 root (``networkctl`` asks the bus for a privileged write), hence ``sudo=True``,
 and ``when=is_systemd`` skips the OpenRC host instead of failing on a missing
 ``networkctl``.

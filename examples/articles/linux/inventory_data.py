@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Inventory helpers demonstrating host data, group defaults and web-server data."""
+"""Inventory helpers demonstrating host data, tag defaults and web-server data."""
 
 SSH = {
     "username": "your-user",
@@ -9,34 +9,33 @@ SSH = {
 }
 
 
-def host(name, group, **extra):
+def host(name, tag, **extra):
     """Build one Ubuntu inventory entry with optional host-level packages."""
     return {
         "host": name,
         "family": "Ubuntu",
         "connection": dict(SSH, address=name),
-        "group": group,
-        "tags": [group],
+        "tags": [tag],
         **extra,
     }
 
 
-def host_with_packages(name, group, packages):
+def host_with_packages(name, tag, packages):
     """Attach an immutable per-host package tuple to an inventory entry."""
-    return host(name, group, packages=tuple(packages))
+    return host(name, tag, packages=tuple(packages))
 
 
-GROUP_PACKAGES = {
+TAG_PACKAGES = {
     "servers": ("tmux", "vim"),
     "workstations": ("git", "tmux", "vim"),
 }
 
 
-def host_with_group_default(name, group, packages=None, **extra):
-    """Let a host-level package tuple override the group's default tuple."""
+def host_with_tag_default(name, tag, packages=None, **extra):
+    """Let a host-level package tuple override the tag's default tuple."""
     data = dict(extra)
-    data["packages"] = tuple(packages) if packages is not None else GROUP_PACKAGES[group]
-    return host(name, group, **data)
+    data["packages"] = tuple(packages) if packages is not None else TAG_PACKAGES[tag]
+    return host(name, tag, **data)
 
 
 SERVERS = [
@@ -52,18 +51,18 @@ WORKSTATIONS = [
 
 INVENTORY = SERVERS + WORKSTATIONS
 
-GROUP_SERVERS = [
-    host_with_group_default("podpile.home", "servers"),
-    host_with_group_default("microos.home", "servers", packages=("tmux",)),
-    host_with_group_default("code.example.com", "servers"),
+TAG_SERVERS = [
+    host_with_tag_default("podpile.home", "servers"),
+    host_with_tag_default("microos.home", "servers", packages=("tmux",)),
+    host_with_tag_default("code.example.com", "servers"),
 ]
 
-GROUP_WORKSTATIONS = [
-    host_with_group_default("nov.home", "workstations"),
-    host_with_group_default("tux.home", "workstations", packages=("git",)),
+TAG_WORKSTATIONS = [
+    host_with_tag_default("nov.home", "workstations"),
+    host_with_tag_default("tux.home", "workstations", packages=("git",)),
 ]
 
-GROUP_INVENTORY = GROUP_SERVERS + GROUP_WORKSTATIONS
+TAG_INVENTORY = TAG_SERVERS + TAG_WORKSTATIONS
 
 WEBSERVERS = [
     host(

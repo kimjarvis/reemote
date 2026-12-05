@@ -533,7 +533,7 @@ async def test_bouncer_and_decision_lifecycle(examples, fleet):
 
 
 def test_off_family_factories_emit_no_stages(examples, inventory):
-    host = Host(name="foreign", family="RedHat", group="crowdsec")
+    host = Host(name="foreign", family="RedHat")
     common = examples["crowdsec_article_common"]
     hub = common.hub_entry(inventory)
     deploys = [

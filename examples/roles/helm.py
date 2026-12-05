@@ -68,7 +68,6 @@ INVENTORY: list[dict[str, Any]] = [
             "username": "admin",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "workstations",
         "tags": ["dev"],
         # The role's variables, exactly as a play's ``roles:`` entry would
         # carry them. ``resolve_vars`` binds these ``helm``-keyed fields to the
@@ -93,7 +92,6 @@ INVENTORY: list[dict[str, Any]] = [
             "username": "admin",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "servers",
         "tags": ["ci"],
         "roles": {"helm": {"version": "v3.22.1"}},
     },
@@ -108,7 +106,6 @@ INVENTORY: list[dict[str, Any]] = [
             "username": "admin",
             "key_path": "~/.ssh/id_ed25519",
         },
-        "group": "legacy",
     },
 ]
 
