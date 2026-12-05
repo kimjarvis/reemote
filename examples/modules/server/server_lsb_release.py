@@ -20,9 +20,12 @@ two-phase execution model:
    ``when`` guard filters the list. ``main`` first awaits
    ``provision_server_tools`` from the sibling ``provision_server.py``, which
    installs the family's own owner of ``/usr/bin/lsb_release`` (``lsb-release``
-   with ``apt.packages``, EPEL's ``lsb_release`` with ``dnf.packages`` and
-   ``lsb-release-minimal`` with ``apk.packages`` on Alpine, whose base image
-   carries neither that nor a ``locale`` binary). The gather then runs on every
+   with ``apt.packages``, ``lsb-release-minimal`` with ``apk.packages`` on
+   Alpine, whose base image carries neither that nor a ``locale`` binary, and on
+   Enterprise Linux the EPEL RPM -- enabled by an ``epel-release`` request and
+   named by a repository probe rather than assumed, because the two Enterprise
+   Linux majors do not agree on the spelling and neither ships the package in its
+   own repositories). The gather then runs on every
    inventory entry: ``gather_fact`` takes no ``when`` parameter of its own, and
    with every host eligible there is nothing to skip, so hosts in the
    ``\"Alpine\"``, ``\"Ubuntu\"`` and ``\"RedHat\"`` families all answer the
@@ -90,6 +93,30 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+        print("== Inventory loaded from inventory.json ==")
+        print(", ".join(entry["host"] for entry in inventory))
+
+        # Put ``lsb_release`` on every host before the gather, so the example runs
+        # even on an image that never shipped it (see provision_server.py). Each
+        # family gets its own package through its own package manager, and the
+        # install is idempotent: the Ubuntu host already has the deb and plans
+        # nothing, so only the hosts missing the binary do real work. Provisioning
+        # is inside the same ``try`` as the gather below because the Enterprise
+        # Linux half of it contacts the hosts too -- an unreachable host or a
+        # refused escalation has to land on the typed error report, not a
+        # traceback.
+        print("\n== Provisioning server tools (provision_server.py) ==")
+        await provision_server_tools(inventory)
+
+        # Materialize every inventory entry: the read needs no family guard, so no
+        # host is filtered out of the fan-out below and none is skipped.
+        hosts = [Host.from_inventory(entry) for entry in inventory]
+        # Gather the fact across every inventory host concurrently: gather_fact
+        # fans LsbRelease.process out with asyncio.gather and returns a
+        # host-name-keyed mapping, so both SSH round-trips overlap instead of
+        # running one host at a time. process runs ``lsb_release -ca`` and
+        # returns the release info with normalized keys.
+        releases = await gather_fact(hosts, LsbRelease)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -102,32 +129,11 @@ async def main() -> None:
         # whole report -- and it fails before any host is materialized.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    print("== Inventory loaded from inventory.json ==")
-    print(", ".join(entry["host"] for entry in inventory))
-
-    # Put ``lsb_release`` on every host before the gather, so the example runs
-    # even on an image that never shipped it (see provision_server.py). Each
-    # family gets its own package through its own package manager, and the
-    # install is idempotent: the Ubuntu host already has the deb and plans
-    # nothing, so only the hosts missing the binary do real work.
-    print("\n== Provisioning server tools (provision_server.py) ==")
-    await provision_server_tools(inventory)
-
-    # Materialize every inventory entry: the read needs no family guard, so no
-    # host is filtered out of the fan-out below and none is skipped.
-    hosts = [Host.from_inventory(entry) for entry in inventory]
-    try:
-        # Gather the fact across every inventory host concurrently: gather_fact
-        # fans LsbRelease.process out with asyncio.gather and returns a
-        # host-name-keyed mapping, so both SSH round-trips overlap instead of
-        # running one host at a time. process runs ``lsb_release -ca`` and
-        # returns the release info with normalized keys.
-        releases = await gather_fact(hosts, LsbRelease)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
-        # The library reports an unreachable host, a failed fact command or a
-        # command that is not installed (CommandNotFoundError, a CommandError
-        # subclass) as a typed error whose message already names the host.
-        # Print that message -- no traceback -- and exit non-zero so the
+        # The library reports an unreachable host, a failed fact or provisioning
+        # command, or a command that is not installed (CommandNotFoundError, a
+        # CommandError subclass) as a typed error whose message already names the
+        # host. Print that message -- no traceback -- and exit non-zero so the
         # failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc

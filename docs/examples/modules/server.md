@@ -45,12 +45,29 @@ prerequisite: the Alpine base image carries neither `lsb_release` nor a
 `locale` binary, and the RedHat hosts ship no `lsb_release` and no French
 locale data, so both await `provision_server_tools` from the sibling
 `provision_server.py`. That helper groups the inventory by `family` and runs
-each family's own install — the `lsb-release` deb through `apt.packages`, EPEL's
-literally-named `lsb_release` RPM through `dnf.packages`, and
+each family's own install — the `lsb-release` deb through `apt.packages`,
 `lsb-release-minimal` plus `musl-locales` and `curl` through `apk.packages` on
-Alpine — so `lsb_release -ca` and `locale -a` exist everywhere before the gather
-fans out. Every install is idempotent, a converged host plans nothing, and the
-read never hits the missing-command path.
+Alpine, and on Enterprise Linux two `dnf.packages` requests with a read-only
+probe between them. The lsb RPM is an EPEL one there, and a bare EL host enables
+no `epel` repository out of the box, so `epel-release` installs as its own
+request ahead of the tools — the ordering the `ufw` examples use for their
+EPEL-only firewall and the `repo_epel` role uses in its first wave, since one
+dnf transaction cannot see the repository file that transaction installs. That
+release name needs no per-major spelling either: it resolves from the
+distribution's own extras repository on both majors
+(`extras-common` on CentOS Stream 9, and on AlmaLinux 10 a virtual provide of
+`epel-release-almalinux-altarch` that `dnf.packages` matches through its provides
+lookup, issue #76). The tool request then names whichever spelling of the
+lsb package the host's now-enabled repositories really offer: the candidates are
+asked of the host with `dnf repoquery` instead of the major version being
+pinned, because EL9 and EL10 both carry the EPEL RPM as literally
+`lsb_release` while the older Fedora name was `redhat-lsb-core` — a name that
+exists in neither demo host's repositories (`dnf install redhat-lsb-core` reports
+`No match for argument` on the Enterprise Linux 10 one). So
+`lsb_release -ca` and `locale -a` exist everywhere before the gather
+fans out. Every install is idempotent, a converged host plans nothing (an
+enabled EPEL and an installed tool both re-plan empty), and the read never hits
+the missing-command path.
 
 No script in this namespace carries a family guard: no `when=` keyword on a
 request, no host-list filter before a `gather_fact` fan-out, and no

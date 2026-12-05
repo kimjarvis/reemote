@@ -26,6 +26,7 @@ Each step is a real operation, so provisioning is the reemote equivalent of one
 shell command per family::
 
     sudo apt-get install -y lsb-release locales curl      # Ubuntu
+    sudo dnf -y install epel-release                       # RedHat
     sudo dnf -y install lsb_release glibc-langpack-fr     # RedHat
     doas apk add lsb-release-minimal musl-locales curl    # Alpine
 
@@ -43,10 +44,32 @@ root-owned package database that ``sudo`` reaches, while the Alpine host has no
 found`` before reaching ``apk`` -- so its requests are flagged ``doas=True`` and
 the driver runs passwordless ``doas -n``.
 
-Package names are the other family-specific fact. ``lsb-release`` (Debian) and
-``lsb-release-minimal`` (Alpine) both put ``/usr/bin/lsb_release`` on the PATH,
-while Enterprise Linux has no ``redhat-lsb-core`` in the demo hosts' repos and
-EPEL's package is literally named ``lsb_release``. ``locale -a`` comes from
+Package names and repositories are the other family-specific facts.
+``lsb-release`` (Debian) and ``lsb-release-minimal`` (Alpine) both put
+``/usr/bin/lsb_release`` on the PATH. Enterprise Linux ships no such package in
+its own repositories on *either* major: the RPM is an EPEL one, and a bare EL
+host enables no EPEL out of the box, so the RedHat sequence runs ``epel-release``
+as its own request ahead of the tools -- the same two-step the ``ufw`` examples
+use for their EPEL-only firewall and the ``repo_epel`` role uses in its first
+wave -- because a single transaction cannot see the repository file that
+transaction installs. That release package needs no guessing either: it resolves
+from the distribution's own extras repository on both majors (verified live as
+``epel-release`` in CentOS Stream 9's ``extras-common``, and as a virtual provide
+of ``epel-release-almalinux-altarch`` in AlmaLinux 10's ``extras``). The *name*
+of the lsb RPM is then asked of the host instead of assumed.
+``LSB_PROBE_COMMAND`` lists the two spellings the lsb core has ever carried and
+the helper keeps the first its now-enabled repositories offer. Both demo
+Enterprise Linux hosts answer ``lsb_release`` -- literally, on EL9 (CentOS Stream
+9: ``lsb_release-3.2-2.el9``) and on EL10 (AlmaLinux 10.3:
+``lsb_release-3.3-5.el10_0``) -- and neither repo set carries ``redhat-lsb-core``,
+the older Fedora name: a live ``dnf install redhat-lsb-core`` on the Enterprise
+Linux 10 demo host reports ``No match for argument``. Probing rather than
+pinning the major version is what keeps the step working if a future EL revision
+(or a differently-spelled repository) renames it back; an inconclusive probe
+falls back to the EPEL name so the failure lands in dnf's own report instead of a
+silently skipped tool.
+
+``locale -a`` comes from
 ``locales`` on Debian, from glibc itself on Enterprise Linux (where the *French*
 data needs ``glibc-langpack-fr``) and from ``musl-locales`` on Alpine, which is
 the apk owning ``/usr/bin/locale``. The same split explains ``/etc/locale.gen``:
@@ -82,10 +105,12 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    Shell,
     apk,
     apt,
     dnf,
     files,
+    gather_action,
     op,
     run,
     validate_inventory,
@@ -97,11 +122,55 @@ from reemote import (
 # stay hashable and identical in the prepare and apply phases.
 UBUNTU_SERVER_PACKAGES = ("lsb-release", "locales", "curl")
 
-# The Enterprise Linux RPMs: EPEL's ``lsb_release`` ships the command the
-# ``LsbRelease`` fact runs, ``glibc-langpack-fr`` is what puts ``fr_FR.UTF-8``
-# in ``locale -a`` (glibc itself provides the command), and ``curl`` is already
-# in the base image but is named so the step is complete on a bare host.
-REDHAT_SERVER_PACKAGES = ("lsb_release", "glibc-langpack-fr", "curl")
+# The Enterprise Linux tool packages other than the lsb RPM:
+# ``glibc-langpack-fr`` is what puts ``fr_FR.UTF-8`` in ``locale -a`` (glibc
+# itself provides the command) and comes from BaseOS/AppStream, and ``curl`` is
+# already in the base image but is named so the step is complete on a bare host.
+REDHAT_TOOL_TAIL = ("glibc-langpack-fr", "curl")
+
+# The names an Enterprise Linux repository has used for the RPM owning
+# ``/usr/bin/lsb_release``, in the order the probe prefers them. EPEL spells it
+# ``lsb_release`` on EL9 *and* EL10 (verified live on both demo hosts);
+# ``redhat-lsb-core`` is the older Fedora name, kept as a candidate so a host
+# whose repository carries only that spelling still gets the command.
+LSB_PACKAGE_CANDIDATES = ("lsb_release", "redhat-lsb-core")
+
+# The spelling used for a host the probe could not answer for -- the EPEL name,
+# so an unanswerable probe leaves the report in dnf's own output rather than in a
+# silently skipped prerequisite.
+LSB_DEFAULT_PACKAGE = "lsb_release"
+
+# The RedHat tool packages on that default spelling: the lsb RPM first, then the
+# two base-repository ones.
+REDHAT_SERVER_PACKAGES = (LSB_DEFAULT_PACKAGE, *REDHAT_TOOL_TAIL)
+
+# Asks the host which of the two candidate names its enabled repositories
+# offer, one name per line (``--queryformat`` avoids parsing the NEVRA the
+# default output prints). Read-only. A name the repositories do not carry simply
+# prints nothing, so the command exits 0 whether or not either half exists.
+LSB_PROBE_COMMAND = (
+    "dnf -q repoquery " + " ".join(LSB_PACKAGE_CANDIDATES) + " --queryformat '%{name}\\n'"
+)
+
+# The probe's outcome, keyed by inventory name and filled by
+# :func:`probe_redhat_lsb_packages` between the EPEL install and the tool
+# install. It is frozen before either deploy phase, which is what makes the
+# per-host name legal for the determinism guard -- the deploy reads a stable
+# table, never live state, so prepare and apply plan the identical request.
+LSB_PACKAGE_BY_HOST: dict[str, str] = {}
+
+# The EPEL repository-release package. Both Enterprise Linux majors ship the lsb
+# RPM only from EPEL, and a bare host has no ``epel`` repository until this is
+# installed, so it is its own ``dnf.packages`` request ahead of the tool request.
+# The name itself resolves from the distribution's own extras repository on both
+# majors -- CentOS Stream 9's ``extras-common`` carries it under its own name,
+# AlmaLinux 10's ``extras`` as a virtual provide of
+# ``epel-release-almalinux-altarch``, which ``dnf.packages`` matches through
+# ``RpmProvides`` (issue #76), so the step converges there too. The bare name is
+# the right ask on Enterprise Linux 10 as well: that demo host's own ``dnf``
+# history transaction 14 ran ``install -y epel-release``, and the three packages
+# of that release RPM are what put ``lsb_release`` in reach there.
+EPEL_PACKAGES = ("epel-release",)
 
 # The Alpine apks: BusyBox carries no ``locale`` applet and no ``lsb_release``,
 # so ``musl-locales`` and ``lsb-release-minimal`` are real work on the base
@@ -143,20 +212,107 @@ def install_tools_apt(host: Host) -> Generator[OperationRequest]:
     )
 
 
-def install_tools_dnf(host: Host) -> Generator[OperationRequest]:
-    """Install the Enterprise Linux tool packages with ``dnf.packages``.
+def install_epel_dnf(host: Host) -> Generator[OperationRequest]:
+    """Enable the EPEL repository that carries the lsb RPM.
 
-    ``lsb_release`` comes from EPEL here (the demo hosts enable it) and
-    ``glibc-langpack-fr`` from BaseOS; ``dnf.packages`` is idempotent on the
-    installed-packages fact, so a host provisioned by an earlier run plans no
-    transaction. The RPM database is root-owned, so ``sudo=True``.
+    Its own deploy, run ahead of the tool install, because one dnf transaction
+    cannot resolve against the repository file that same transaction installs.
+    Branch-free and idempotent: ``dnf.packages`` is idempotent on the installed
+    packages fact -- and on AlmaLinux 10 the request name ``epel-release`` is a
+    virtual provide of ``epel-release-almalinux-altarch``, which the operation
+    matches through ``RpmProvides`` (issue #76) -- so a host that already has EPEL
+    plans no transaction. Both the rpm database and ``/etc/yum.repos.d`` are
+    root-owned, hence ``sudo=True``.
     """
     yield op(
         dnf.packages,
-        name="Install lsb_release, glibc-langpack-fr and curl",
-        packages=REDHAT_SERVER_PACKAGES,
+        name="Install EPEL repository",
+        packages=EPEL_PACKAGES,
         sudo=True,
     )
+
+
+def redhat_server_packages(host: Host) -> tuple[str, ...]:
+    """The host's RedHat tool tuple, with its probed lsb provider first.
+
+    Reads the frozen :data:`LSB_PACKAGE_BY_HOST` table -- filled once by
+    :func:`probe_redhat_lsb_packages` before either deploy phase -- so the two
+    phases of one run plan the identical request; a host the probe did not answer
+    for keeps :data:`LSB_DEFAULT_PACKAGE`.
+    """
+    return (LSB_PACKAGE_BY_HOST.get(host.name, LSB_DEFAULT_PACKAGE), *REDHAT_TOOL_TAIL)
+
+
+def pick_lsb_package(stdout: str) -> str | None:
+    """The first candidate name the probe's answer offers, or ``None``.
+
+    Pure over the command's stdout, which is what makes the choice testable
+    without a host: blank lines (dnf5 pads its answer) and names outside
+    :data:`LSB_PACKAGE_CANDIDATES` are ignored, and candidate order is the
+    preference, so an EL host offering both spellings gets the EPEL one.
+    """
+    offered = {line.strip() for line in stdout.splitlines() if line.strip()}
+    return next((name for name in LSB_PACKAGE_CANDIDATES if name in offered), None)
+
+
+def install_tools_dnf(host: Host) -> Generator[OperationRequest]:
+    """Install the Enterprise Linux tool packages with ``dnf.packages``.
+
+    The lsb name is the host's probed one (:func:`redhat_server_packages`), so the
+    request names the package the host's now-enabled EPEL really offers;
+    ``glibc-langpack-fr`` comes from BaseOS/AppStream and ``curl`` is in the base
+    image. ``dnf.packages`` is idempotent on the installed-packages fact, so a host
+    provisioned by an earlier run plans no transaction. The RPM database is
+    root-owned, so ``sudo=True``.
+    """
+    packages = redhat_server_packages(host)
+    yield op(
+        dnf.packages,
+        name=f"Install {packages[0]}, glibc-langpack-fr and curl",
+        packages=packages,
+        sudo=True,
+    )
+
+
+async def probe_redhat_lsb_packages(entries: list[dict[str, Any]]) -> dict[str, str]:
+    """Ask each RedHat host which lsb package name its repositories offer.
+
+    One read-only ``dnf repoquery`` per host, fanned out by ``gather_action`` --
+    which re-connects (each deploy closed its hosts) and closes them again when it
+    finishes, so fresh ``Host`` objects are built here and none leaks. The probe
+    runs *after* the EPEL install because its answer must reflect the repository
+    that install added, and it is elevated: an unprivileged dnf can stall on a
+    GPG-import prompt for a repository whose vendor key is not yet imported.
+
+    An action's exit status is data, not an error to raise: a host whose probe
+    fails or names neither candidate is left out of the returned table and so
+    falls back to :data:`LSB_DEFAULT_PACKAGE`, which keeps the report in dnf's own
+    output instead of quietly skipping the tool the examples read.
+    """
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    results = await gather_action(hosts, Shell, command=LSB_PROBE_COMMAND, sudo=True)
+    picked: dict[str, str] = {}
+    for name, result in results.items():
+        if result["exit_status"] != 0:
+            continue
+        package = pick_lsb_package(result["stdout"])
+        if package is not None:
+            picked[name] = package
+    return picked
+
+
+async def provision_redhat_tools(entries: list[dict[str, Any]]) -> None:
+    """Enable EPEL, probe the lsb name, then install the tool packages.
+
+    Three awaited steps: the probe needs the repository the first step installs,
+    and the tool install needs the name the probe answered -- an action cannot run
+    inside a deploy, since prepare must never send. The table is frozen before
+    either ``run``, so each deploy's prepare and apply phases plan identically.
+    Same error contract as the public helpers below.
+    """
+    await run(entries, install_epel_dnf)
+    LSB_PACKAGE_BY_HOST.update(await probe_redhat_lsb_packages(entries))
+    await run(entries, install_tools_dnf)
 
 
 def install_tools_apk(host: Host) -> Generator[OperationRequest]:
@@ -263,13 +419,20 @@ def install_web_apk(host: Host) -> Generator[OperationRequest]:
     )
 
 
-# Each inventory family's tool-provisioning deploy: its package manager, the
-# packages that own the commands the facts run and its escalator.
+# The inventory families whose tools need one branch-free deploy: its package
+# manager, the packages that own the commands the facts run and its escalator.
+# RedHat is deliberately absent -- that family's tools are a three-step sequence
+# (repository, probe, install), so it runs through
+# :func:`provision_redhat_tools` instead of this one-deploy table.
 TOOL_PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
     "Ubuntu": install_tools_apt,
-    "RedHat": install_tools_dnf,
     "Alpine": install_tools_apk,
 }
+
+# Every family the tools step reports on, in report order: the two one-deploy
+# families above plus RedHat, whose sequence lives in
+# :func:`provision_redhat_tools`.
+TOOL_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 
 # The families that own no ``/etc/locale.gen`` and therefore need the seed. The
 # Ubuntu entry is deliberately absent: ``locales`` installs the distro's full
@@ -309,14 +472,20 @@ async def provision_server_tools(inventory: list[dict[str, Any]]) -> None:
     """Install ``lsb_release``, the locale tooling and ``curl`` on every host.
 
     The shared prerequisite the two fact examples and ``server_op_locale.py``
-    await before their own logic. Returns nothing and prints nothing -- it is a
-    pure helper; the caller (an example's ``main`` or this module's) owns the
-    output. An unreachable host or a rejected escalation raises
-    ``HostConnectionError`` / ``PrivilegeError``; a failed install raises
-    ``CommandError`` naming the host and the package command. With no host of a
-    family in the inventory that family's step is skipped.
+    await before their own logic. The Ubuntu and Alpine deploys run through
+    :data:`TOOL_PROVISIONERS`; the RedHat entries go to
+    :func:`provision_redhat_tools`, which has to interleave an action between its
+    two deploys. Returns nothing and prints nothing -- it is a pure helper; the
+    caller (an example's ``main`` or this module's) owns the output. An
+    unreachable host or a rejected escalation raises ``HostConnectionError`` /
+    ``PrivilegeError``; a failed install raises ``CommandError`` naming the host
+    and the package command. With no host of a family in the inventory that
+    family's step is skipped.
     """
     await _provision(inventory, TOOL_PROVISIONERS)
+    redhat = [entry for entry in inventory if entry.get("family") == "RedHat"]
+    if redhat:
+        await provision_redhat_tools(redhat)
 
 
 async def provision_locale_gen(inventory: list[dict[str, Any]]) -> None:
@@ -362,12 +531,12 @@ async def main() -> None:
     print("== Inventory loaded from inventory.json ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    for label, provisioners in (
-        ("server tools", TOOL_PROVISIONERS),
-        ("locale.gen seed", LOCALE_GEN_PROVISIONERS),
-        ("web server", WEB_PROVISIONERS),
+    for label, families, step in (
+        ("server tools", TOOL_FAMILIES, provision_server_tools),
+        ("locale.gen seed", tuple(LOCALE_GEN_PROVISIONERS), provision_locale_gen),
+        ("web server", tuple(WEB_PROVISIONERS), provision_web_server),
     ):
-        for family in provisioners:
+        for family in families:
             hosts = _hosts_of(inventory, family)
             if not hosts:
                 continue
@@ -376,7 +545,7 @@ async def main() -> None:
                 f"{', '.join(hosts)} =="
             )
         try:
-            await _provision(inventory, provisioners)
+            await step(inventory)
         except (CommandError, HostConnectionError, PrivilegeError) as exc:
             # The library reports every host-level failure as a typed error
             # whose message names the host and the failing command. Print that
