@@ -2,8 +2,12 @@
 
 Scripts under `examples/modules/docker_compose_v2/` cover the four facts and four
 operations of the [`docker_compose_v2`](../../modules/docker_compose_v2.md) module.
-Fact examples gather over real SSH connections, close every host in `finally`,
-and print results in inventory order. Operation examples build a branch-free
+Every example reads the shared `inventory.json` in the current working directory
+and validates it before any host is materialized, then filters it to the
+`Ubuntu` (Docker) hosts this suite supports; with no matching host the example
+prints a notice and exits 0 rather than failing. Fact examples gather over real
+SSH connections, close every host in `finally`, and print results in inventory
+order. Operation examples build a branch-free
 `deploy` generator, print a dry-run plan, then apply it and print the log.
 
 These examples do not install or provision Docker Compose. Target only hosts
