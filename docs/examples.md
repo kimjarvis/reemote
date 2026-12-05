@@ -174,11 +174,16 @@ sub-directory. Pick a page from the navigation, or start from this table:
     permitting only that escalator; the module deliberately
     drops pyinfra's `requires_command` gating, so a host without uv exits 127
     and raises `CommandNotFoundError` rather than answering an empty listing),
-    the `fail2ban` examples carry no family guard and do not provision
-    fail2ban: target only hosts where it is installed, the `sshd` jail is
-    configured and the service is running; a missing `fail2ban-client` raises
-    `CommandNotFoundError`. The operation examples apply real runtime bans and
-    reloads after the dry plan, so review the plan before running them),
+    the [`fail2ban` examples](examples/modules/fail2ban.md) guard on
+    `is_ubuntu_or_redhat` (their shared helper installs the family's own fail2ban
+    package — the `fail2ban` deb through `apt.packages`, and on RedHat the
+    `fail2ban` and `fail2ban-firewalld` pair through `dnf.packages`, since EPEL is
+    already enabled there while fail2ban's default banaction needs an `iptables`
+    binary Enterprise Linux no longer ships — writes a `jail.d` fragment enabling
+    the `sshd` jail, starts and enables the unit in a deploy of its own, and
+    reloads only the hosts whose fragment it changed, so the `alpine` host is
+    skipped; the operation examples apply real runtime bans and reloads after the
+    dry plan, so review the plan before running them),
     the `zfs` examples carry no family guard at all (their inventory must point
     only at hosts where ZFS is installed, its kernel module is loaded and a pool
     already exists; the examples do not provision any of these, and a missing

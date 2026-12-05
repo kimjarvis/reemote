@@ -54,8 +54,12 @@ belongs in configuration managed by `files`.
 
 The scripts under [`examples/modules/fail2ban/`](../examples/modules/fail2ban.md)
 cover all three facts and three operations. They read and validate the
-project-root `inventory.json`, connect for real, and assume fail2ban is installed,
-the `sshd` jail is configured, and its service is running. The offline pytest
-suite never connects to those hosts.
+project-root `inventory.json`, connect for real, and await a sibling
+`provision_fail2ban.py` before anything shells out to `fail2ban-client`: that
+helper installs fail2ban with the family's package manager, writes a `jail.d`
+fragment enabling the `sshd` jail, and starts and enables the service -- exactly
+the package, `files` and `systemd.service` operations this module leaves to the
+user. Only the `Ubuntu` and `RedHat` hosts are driven; an Alpine entry is
+skipped. The offline pytest suite never connects to those hosts.
 
 -->
