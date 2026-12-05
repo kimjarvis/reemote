@@ -7,7 +7,7 @@ This is a *usage* example, not part of the library. It is the reemote take on
 a relatable the baseline scenario -- a simple web-server health-check / log-rotation
 deploy -- in one flat generator that crosses module boundaries:
 
-1. ``dnf.packages`` installs a lightweight, harmless tool (``htop``) so the
+1. ``dnf.packages`` installs a lightweight, harmless tool (``tree``) so the
    operator can inspect the host; installing a system package needs root, so
    the request is flagged ``sudo=True``.
 2. ``files.put`` pushes a message-of-the-day to ``/tmp/remote_motd``,
@@ -44,9 +44,9 @@ command, and transfers content over scp for real.
 the library is CLI-free and *raises*, so ``main`` catches its typed errors
 (``HostConnectionError``, ``PrivilegeError``, ``CommandError``) and prints the
 message -- which already names the host and the failing command -- on stderr
-before exiting non-zero. Installing ``htop`` against a host without
-EPEL enabled therefore reports ``command failed on web1 (exit 1): sudo dnf
-install -y htop`` plus dnf's own ``Error: Unable to find a match: htop``, never
+before exiting non-zero. Installing ``tree`` against a host whose base
+repos lack it therefore reports ``command failed on web1 (exit 1): sudo dnf
+install -y tree`` plus dnf's own ``Error: Unable to find a match: tree``, never
 a Python traceback.
 
 Every request carries ``when=is_redhat``, the declarative eligibility guard: the
@@ -122,7 +122,7 @@ def is_redhat(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Install htop, push the motd, and pull the remote OS release info.
+    """Install tree, push the motd, and pull the remote OS release info.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
@@ -132,8 +132,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     """
     yield op(
         dnf.packages,
-        name="Install htop via dnf",
-        packages=("htop",),
+        name="Install tree via dnf",
+        packages=("tree",),
         sudo=True,
         when=is_redhat,
     )
