@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: ensure an SSH rule with typed match extensions on real Ubuntu and RedHat hosts.
+"""Example: ensure a rate-limited SSH rule with typed match extensions on real Ubuntu and RedHat hosts.
 
 This is a *usage* example, not part of the library. It drives reemote's
 two-phase execution model end to end over a **real SSH transport**
@@ -19,18 +19,28 @@ two-phase execution model end to end over a **real SSH transport**
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 ``iptables.rule`` mirrors the baseline's operation and extends it with
-first-class match extensions (the typed-matcher decision): ``ctstate``
-renders ``-m conntrack --ctstate``, ``destination_ports``/``source_ports``
-render multiport matches, ``limit``/``limit_burst`` rate limiting,
-``match_set`` an ipset match, and ``comment`` the comment match -- the
-reliable idempotency and auditing marker. No raw ``extras`` string is
-needed for any of them: each is folded into the same sorted-pair
-comparison the baseline's port shortcuts use, so the rule definition read back
-from ``iptables-save`` compares order-independently and the operation
-stays idempotent. Tuple arguments (not lists) keep every request hashable.
+first-class match extensions (the typed-matcher decision): ``limit``/
+``limit_burst`` rate limiting renders ``-m limit``, ``ctstate`` renders
+``-m conntrack --ctstate``, ``destination_ports``/``source_ports`` render
+multiport matches, ``match_set`` an ipset match, and ``comment`` the
+comment match. No raw ``extras`` string is needed for any of them: each
+is folded into the same sorted-pair comparison the baseline's port
+shortcuts use, so the rule definition read back from ``iptables-save``
+compares order-independently and the operation stays idempotent. Tuple
+arguments (not lists) keep every request hashable.
 
-The rule here accepts established/related SSH traffic and carries a
-comment, so a second identical request finds it verbatim. Adding an
+Why the ``limit`` matcher here: the Enterprise Linux 10 demo host's running
+kernel ships no ``xt_*`` match module at all -- they arrive in
+``kernel-modules-extra``, installed there only for its other kernel -- so
+that release's iptables (nf_tables backend) has no compat matcher to load
+and rejects ``-m conntrack``, ``-m comment`` and ``-m multiport`` rules with
+exit 4, the exact rules EL 9 accepted. ``-m limit`` needs no module: it
+translates to a native nft limit expression, so the demonstrated rule lands
+on every target version whatever its kernel owns; pass ``limit="5/min"`` in
+the abbreviated form because that is what ``iptables-save`` echoes on both,
+and the round trip compares literally.
+
+The rule here accepts a rate-limited stream of SSH traffic. Adding an
 ACCEPT rule only widens what is allowed -- it never drops the deploy's
 own SSH session -- so this example is safe to run against a live host.
 
@@ -103,7 +113,7 @@ def is_iptables_host(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Ensure the established-SSH ACCEPT rule twice.
+    """Ensure the rate-limited SSH ACCEPT rule twice.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
@@ -114,25 +124,25 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     """
     yield op(
         iptables.rule,
-        name="Allow established and related SSH traffic",
+        name="Allow rate-limited SSH traffic",
         chain="INPUT",
         jump="ACCEPT",
         protocol="tcp",
         destination_port=22,
-        ctstate=("ESTABLISHED", "RELATED"),
-        comment="allow-established-ssh",
+        limit="5/min",
+        limit_burst=10,
         sudo=True,
         when=is_iptables_host,
     )
     yield op(
         iptables.rule,
-        name="Allow established and related SSH traffic (again)",
+        name="Allow rate-limited SSH traffic (again)",
         chain="INPUT",
         jump="ACCEPT",
         protocol="tcp",
         destination_port=22,
-        ctstate=("ESTABLISHED", "RELATED"),
-        comment="allow-established-ssh",
+        limit="5/min",
+        limit_burst=10,
         sudo=True,
         when=is_iptables_host,
     )

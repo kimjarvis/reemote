@@ -3,6 +3,7 @@
 
 """Offline fact, operation, descriptor and simulated-transport tests for logrotate."""
 
+import shlex
 from collections.abc import Generator
 
 import pytest
@@ -268,6 +269,21 @@ def test_descriptor_shell_rendering_and_elevation():
     assert command_shell(install, sudo=True).startswith("sudo sh -c ")
 
 
+def test_spool_validation_runs_from_a_root_owned_copy():
+    # Elevated logrotate >= 3.21 exits non-zero on a login-user-owned config,
+    # so the spool is validated through a sibling copy (root's cp lands a
+    # root-owned file) that is removed whatever the validator reports.
+    check = f"{SPOOL_PATH}.check"
+    command = LogrotateValidateCommand(SPOOL_PATH, copy_check=True)
+    prefix, _flag, inner = shlex.split(command.shell())
+    assert prefix == "sh"
+    assert inner == (
+        f"cp {SPOOL_PATH} {check} && chmod 600 {check} && "
+        f"logrotate -d {check}; rc=$?; rm -f {check}; exit $rc"
+    )
+    assert LogrotateValidateCommand(SPOOL_PATH).shell() == f"logrotate -d {SPOOL_PATH}"
+
+
 # --- Rules -------------------------------------------------------------------
 
 
@@ -289,6 +305,7 @@ async def test_rule_renders_spools_validates_and_installs():
         LogrotateValidateCommand,
         LogrotateInstallCommand,
     ]
+    assert commands[1].copy_check is True
     content = commands[0].content
     assert content.startswith("'/var/log/myapp/*.log' {\n")
     assert "    rotate 7\n" in content
