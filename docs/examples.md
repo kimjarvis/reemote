@@ -128,8 +128,12 @@ sub-directory. Pick a page from the navigation, or start from this table:
     `apt.packages` on Ubuntu, the `nodejs`/`npm` RPM pair through `dnf.packages`
     on `web1` and `web2` — and knows no Alpine entry,
     so the `alpine` host is skipped), the `pnpm` examples use the same guard
-    (their shared helper first provisions Node.js and npm, then installs pnpm
-    globally through `npm.packages`, so the `alpine` host is skipped), the
+    (their shared helper first provisions Node.js and npm, installs pnpm
+    globally through `npm.packages`, drops an `/usr/sbin/pnpm` wrapper on the
+    hosts whose sudo `secure_path` cannot see npm's global bin directory, points
+    pnpm's global bin directory at a `PATH` entry the login user owns, and stages
+    the `/opt/demo-pnpm-app` project its `package.json` describes, so the
+    `alpine` host is skipped), the
     [`mysql` examples](examples/modules/mysql.md) on `is_mysql_host` (Ubuntu and
     RedHat: their provisioning helper installs the distro `mysql-server`
     package and brings the daemon up — `mysql` on Ubuntu, `mysqld` on RedHat —

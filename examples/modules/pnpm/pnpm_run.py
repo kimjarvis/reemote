@@ -4,9 +4,9 @@
 """Run a pnpm project's package.json script with ``pnpm.run``.
 
 The example reads ``inventory.json``, provisions Node.js/npm/pnpm on Ubuntu and
-RedHat, prints a dry-run plan, and applies one script over real SSH. Set
-``PROJECT_DIRECTORY`` to an existing project and ``SCRIPT`` to one of its
-``package.json`` scripts.
+RedHat, prints a dry-run plan, and applies one script over real SSH. The shared
+provisioner stages ``PROJECT_DIRECTORY`` and its ``package.json``, and ``SCRIPT``
+is the ``build`` script that manifest declares.
 
 ``pnpm.run`` is deliberately non-idempotent: it always yields
 ``sh -c 'cd <directory> && pnpm run <script> <args>'``. The shell wrapper ensures
@@ -48,7 +48,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_pnpm import provision_pnpm
+from provision_pnpm import PROJECT_DIRECTORY, provision_pnpm
 
 INVENTORY = [
     {
@@ -71,7 +71,6 @@ INVENTORY = [
     },
 ]
 
-PROJECT_DIRECTORY = "/opt/demo-pnpm-app"
 SCRIPT = "build"
 
 

@@ -4,9 +4,9 @@
 """Update every outdated direct dependency in a pnpm project.
 
 The example reads ``inventory.json``, provisions Node.js/npm/pnpm on Ubuntu and
-RedHat, prints a dry-run plan, and applies the update over real SSH. Set
-``PROJECT_DIRECTORY`` to a disposable pnpm project containing ``package.json``
-and ``pnpm-lock.yaml`` on each target host.
+RedHat, prints a dry-run plan, and applies the update over real SSH. The shared
+provisioner stages ``PROJECT_DIRECTORY`` with a manifest pinning an outdated
+dependency, which is what gives this update a real pending change to converge on.
 
 ``pnpm.update`` reads ``PnpmOutdated`` and runs
 ``sh -c 'cd <directory> && pnpm update --latest'`` only when at least one
@@ -51,7 +51,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_pnpm import provision_pnpm
+from provision_pnpm import PROJECT_DIRECTORY, provision_pnpm
 
 INVENTORY = [
     {
@@ -73,8 +73,6 @@ INVENTORY = [
         },
     },
 ]
-
-PROJECT_DIRECTORY = "/opt/demo-pnpm-app"
 
 
 def is_ubuntu_or_redhat(host: Host) -> bool:

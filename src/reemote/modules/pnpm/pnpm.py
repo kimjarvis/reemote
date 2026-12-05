@@ -678,8 +678,11 @@ async def packages(
     # ``@latest`` becomes an unpinned name. Only exact versions are compared;
     # ranges and dist-tags are reapplied on every run, as in pyinfra. Removal
     # compares the pin but sends bare names because pnpm rejects versioned
-    # remove arguments. Global writes normally need ``sudo=True`` on the
-    # request; project writes inherit the directory's ownership. Project
+    # remove arguments. Global writes stay unprivileged: pnpm refuses an elevated
+    # ``--global`` install (``ERR_PNPM_SUDO_NOT_SUPPORTED``) because its global
+    # tree lives in the invoking user's home directory, while a ``sudo=True`` read
+    # of the global tree is still valid and addresses root's own. Project writes
+    # inherit the directory's ownership. Project
     # descriptors self-wrap their ``cd && pnpm`` payload in ``sh -c`` (a
     # deliberate rendering deviation from pyinfra) so sudo/doas elevate both
     # steps. ``**kwargs`` absorbs pyinfra's global arguments (``op()`` strips

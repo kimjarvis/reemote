@@ -19,10 +19,12 @@ state, while apply recreates its fact cache per lockstep step. The second instal
 and second removal therefore report no change. Removing the packages again leaves
 the shared demo hosts as they were found, unless a package was already installed.
 
-Every request uses ``sudo=True`` because the global pnpm tree is root-owned. The
-connecting user's run-as identity comes from the inventory privilege settings,
-not the operation. Alpine is skipped because the shared npm provisioner has no
-Alpine implementation.
+No request is elevated, because pnpm itself refuses an elevated global write
+(``ERR_PNPM_SUDO_NOT_SUPPORTED``): its global tree lives in the invoking user's
+home directory and needs no root, so ``sudo=True`` would abort the transaction
+while the unprivileged ``PnpmPackages`` read addresses exactly the tree the write
+touches. Alpine is skipped because the shared npm provisioner has no Alpine
+implementation.
 
 Run it with::
 
@@ -90,14 +92,12 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         pnpm.packages,
         name="Install pnpm packages",
         packages=PACKAGES,
-        sudo=True,
         when=is_ubuntu_or_redhat,
     )
     yield op(
         pnpm.packages,
         name="Repeat install (no-op)",
         packages=PACKAGES,
-        sudo=True,
         when=is_ubuntu_or_redhat,
     )
     yield op(
@@ -105,7 +105,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Remove pnpm packages",
         packages=PACKAGES,
         present=False,
-        sudo=True,
         when=is_ubuntu_or_redhat,
     )
     yield op(
@@ -113,7 +112,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Repeat removal (no-op)",
         packages=PACKAGES,
         present=False,
-        sudo=True,
         when=is_ubuntu_or_redhat,
     )
 
