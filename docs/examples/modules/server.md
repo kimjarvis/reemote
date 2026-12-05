@@ -192,7 +192,8 @@ same path an unknown module or a module still in use on removal takes).
 
 ## Mounting and unmounting filesystems
 
-`server.mount` in action: the deploy mounts `/data` from `/dev/sdb1` with the
+`server.mount` in action: the deploy mounts `/data` from the example's own
+stand-in device `/dev/reemote-data`, with the
 family's own filesystem type and the `rw` and `noatime` options, then ensures
 `/scratch` is unmounted, both elevated with the family's own tool because
 `mount`/`umount` need root. The
@@ -213,16 +214,26 @@ mount target
 directory and a present device, so the script provisions its own
 prerequisites before deploying: `main` first awaits `provision_mounts` from
 the sibling `provision.py`, which creates `/data` and `/scratch` with
-`files.directory` and attaches a 64M loop-backed image as `/dev/sdb1`, formatted
-with the same per-family type (the demo hosts have no spare disk, only
-`/dev/sda`). That type is the other static choice — `filesystem_for` answers
+`files.directory` and attaches a 512M loop-backed image under that same
+device name, formatted with the same per-family type (the demo hosts have no
+spare disk, only
+`/dev/sda`, and a host's own second disk cannot be assumed free, so the name
+is the example's own rather than a partition spelling like `/dev/sdb1` and the
+size clears EL 10's xfsprogs floor of 300 MiB below which `mkfs.xfs` refuses
+to write a filesystem). The setup runs under `set -e` and links the device
+last, because a trailing `ln` otherwise reports success over a failed
+`mkfs` and leaves the deploy to hit a raw image with
+`mount: wrong fs type, bad option, bad superblock`; it formats only where
+`blkid` says the loop device does not already carry the requested type, so an
+unformatted or wrong-type leftover is repaired and a healthy image is simply
+re-attached. That type is the other static choice — `filesystem_for` answers
 `xfs` for the RedHat hosts, whose demo kernels ship no ext4 module, and `ext4`
 for the Alpine and Ubuntu ones, and because the request here and the formatting
 there read one table, no host is ever asked to mount a type its kernel cannot
 read. Both steps run on every family and so does this deploy, with no `when`
 guard anywhere; the loop attachment does not
-survive a reboot, but provisioning re-attaches the existing image without
-reformatting it. A `mount`/`umount` that still exits non-zero (a busy
+survive a reboot, but provisioning re-attaches the image that is already
+there. A `mount`/`umount` that still exits non-zero (a busy
 filesystem on unmount, for instance) fails the run with a typed
 `CommandError`, which the script reports as one line.
 

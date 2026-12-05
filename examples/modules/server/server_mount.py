@@ -5,7 +5,8 @@
 
 This is a *usage* example, not part of the library. It shows reemote's
 ``server.mount`` operation, baseline ``server.mount`` parity for managing
-mounted filesystems: the deploy mounts ``/data`` from ``/dev/sdb1`` with the
+mounted filesystems: the deploy mounts ``/data`` from the example's own
+stand-in device ``/dev/reemote-data`` with the
 family's own filesystem type and the ``rw`` and ``noatime`` options, then
 ensures the ``/scratch`` filesystem is unmounted, both elevated because
 ``mount``/``umount`` need root.
@@ -27,10 +28,14 @@ a present device -- it does not create ``/data`` or partition disks -- so
 this example provisions its own prerequisites before deploying: ``main``
 first awaits ``provision_mounts`` from the sibling ``provision.py``, which
 creates ``/data`` and ``/scratch`` with ``files.directory`` and attaches a
-64M loop-backed image as ``/dev/sdb1`` (the demo hosts have no spare disk,
-only ``/dev/sda``). Both steps run on every family, and so does this deploy:
-the loop attachment does not survive a reboot, but provisioning re-attaches
-the existing image without reformatting it. A
+512M loop-backed image under the name the deploy then requests (the demo
+hosts have no spare disk, only ``/dev/sda``, and a host's own second disk
+cannot be assumed free, so the name is the example's own ``/dev/reemote-data``
+instead of a partition spelling like ``/dev/sdb1``). Both steps run on every
+family, and so does this deploy: the loop
+attachment does not survive a reboot, but provisioning re-attaches the
+existing image and reformats only a device that does not already carry the
+family's filesystem type. A
 ``mount``/``umount`` that still exits non-zero (a busy filesystem on
 unmount, for instance) fails the run with a typed ``CommandError``, which
 ``main`` reports as one line; an already-unmounted ``/scratch`` simply plans
@@ -97,7 +102,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision import filesystem_for, provision_mounts
+from provision import DEVICE_LINK, filesystem_for, provision_mounts
 
 
 def is_alpine(host: Host) -> bool:
@@ -128,7 +133,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         server.mount,
         name="Mount data filesystem",
         path="/data",
-        device="/dev/sdb1",
+        device=DEVICE_LINK,
         fs_type=filesystem_for(host),
         options=("rw", "noatime"),
         sudo=not doas,
@@ -151,9 +156,10 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Provision the mount points and the loop-backed /dev/sdb1 on every
-        # host before anything below reads or mutates mount state, so the
-        # example runs even on a host with no spare disk (see provision.py).
+        # Provision the mount points and the loop-backed stand-in device on
+        # every host before anything below reads or mutates mount state, so
+        # the example runs even on a host with no spare disk (see
+        # provision.py).
         print("\n== Provisioning mount prerequisites (provision.py) ==")
         await provision_mounts(inventory)
 
