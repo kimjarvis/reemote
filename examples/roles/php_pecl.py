@@ -103,6 +103,19 @@ before it runs: ``pecl`` is the executable ``php-pear`` owns, so removing the
 package first would leave the built extension, its ``.so`` and its ini behind
 with no tool to take them back. That is also why the offline drain stops at the
 action barrier -- see the harness's ``DRIVER_ONLY_ENTRYPOINTS`` note.
+
+The stream closes with a stop and disable of the family's webserver unit,
+``apache2`` on Debian and ``httpd`` on RedHat. That one is a boundary guarantee
+rather than a reversal: :mod:`reemote.roles.php_pecl` names no unit at all -- no
+``webserver_daemon`` variable, no handler, nothing a PECL build would restart --
+so this pass has no restart of its own to undo, and an Apache the host is serving
+with may well have been started by another example. Issue #107's class A is about
+the state left between example directories rather than about who made it, so every
+role demo here leaves port ``80`` free. It is stopped, never removed: the package is
+not this script's. Both reads are fact-gated, so a unit that is already down and
+off boot -- the case on a host that never ran the apache examples at all -- plans
+neither a ``stop`` nor a ``disable``, and no request in this pass can start or
+enable anything.
 """
 
 import asyncio
@@ -127,6 +140,7 @@ from reemote import (
     resolve_vars,
     run_waves,
     scoped,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import PhpPeclVars, php_pecl
@@ -152,6 +166,14 @@ BUILD_PACKAGES: dict[str, tuple[str, ...]] = {
     "RedHat": ("gcc", "make", "php-devel"),
     "Ubuntu": ("build-essential", "php-dev"),
 }
+
+#: The unit each family serves port ``80`` with. The role resolves no such name --
+#: it has no webserver variable and no handler -- so this is spelled out as the
+#: fallback the sibling ``php_*`` resolvers use (the ``apache2`` of
+#: :func:`~reemote.roles.php.resolve_php`, the ``httpd`` of
+#: :data:`reemote.roles.php_redis.REDHAT_WEBSERVER_DAEMON`), for the boundary
+#: guarantee described under "Undoing the demo".
+WEB_SERVERS = {"Ubuntu": "apache2", "RedHat": "httpd"}
 
 
 def build_prereqs(host: Host):
@@ -186,7 +208,9 @@ def undo_php_pecl(host: Host) -> Generator[StageItem, Any]:
 
     The actions come first while ``pecl`` still exists, and the family guard is
     the role's own -- an off-target host contributed nothing to the demo
-    and receives nothing here.
+    and receives nothing here. The trailing request takes a serving Apache off
+    port ``80``; it stops and disables, and never removes, a package that is not
+    this script's.
     """
     if host.family not in TARGET_FAMILIES:
         return
@@ -215,6 +239,14 @@ def undo_php_pecl(host: Host) -> Generator[StageItem, Any]:
             purge=True,
             sudo=True,
         )
+    yield op(
+        systemd.service,
+        name=f"Stop and disable {WEB_SERVERS[host.family]}",
+        service=WEB_SERVERS[host.family],
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
 
 
 async def undo_demo(inventory: list[dict[str, Any]]) -> None:
@@ -224,7 +256,10 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
         print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
         return
     await run_waves(entries, undo_php_pecl)
-    print("\n== Undo pass: the built extension, php-pear and the build packages removed ==")
+    print(
+        "\n== Undo pass: the built extension, php-pear and the build packages "
+        "removed, port 80 free =="
+    )
 
 
 async def main() -> None:

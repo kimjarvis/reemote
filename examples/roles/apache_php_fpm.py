@@ -69,16 +69,18 @@ Sharing the demo host
 The ``ubuntu`` demo host also runs the other role examples, and its Apache
 handler restarts (and thereby starts) ``apache2`` -- which binds ports 80/443
 and fails with "Address already in use" while ``nginx`` owns them. Stop nginx
-before the real run and restore it afterwards::
+before the real run and leave the rest to the program: its undo pass takes the
+``apache2`` this demo started back down and off boot, so port ``80`` is free for
+whatever runs next::
 
     ssh <user>@<ubuntu-host> 'sudo systemctl stop nginx'
     uv run python examples/roles/apache_php_fpm.py
-    ssh <user>@<ubuntu-host> 'sudo systemctl stop apache2; sudo systemctl disable apache2; sudo systemctl reset-failed apache2 nginx; sudo systemctl start nginx; sudo systemctl enable nginx'
 
-The role leaves the two proxy symlinks in ``mods-enabled``; removing them again
-(``sudo rm /etc/apache2/mods-enabled/proxy.load
-/etc/apache2/mods-enabled/proxy_fcgi.load``) and restarting apache2 returns the
-host to its pre-run state.
+An operator who wants nginx serving again starts it deliberately, as the
+operator they are -- not as a side effect of an example that never installed it,
+which is the point of issue #107's class A. The two proxy symlinks the role
+leaves in ``mods-enabled`` are removed by that same pass, so the ``rm`` this
+recipe used to hand over is gone from it too.
 
 Undoing the demo
 ----------------
@@ -89,14 +91,20 @@ like the apache example's restore pass, ``main`` ends with an undo pass in a
 (``proxy.load`` and ``proxy_fcgi.load``), the same ``rm`` the recipe above
 recommended. The paths come from the model's ``server_root`` and the role's own
 :data:`~reemote.roles.apache_php_fpm.PROXY_MODULES`, so the pass needs no barrier
-and runs as one wave of two fact-gated requests -- an apache tree without them
-plans nothing.
+and runs as one wave of fact-gated requests -- the two links and the unit below.
 
-What the pass deliberately does *not* do is restart ``apache2``. The role's
-handler restarts the unit because the play assumed a running webserver, but
-whether apache2 should be up at all is host context the demo does not own -- the
-shipped demo host runs nginx and keeps apache2 stopped, and a restart request
-would start it. Load state the operator did not ask to change is left alone.
+The unit goes down and off boot too, under the name the model's own ``service``
+field gives -- the same ``apache2`` the forward run's handler restarted. That half
+used to be refused here, on the grounds that whether apache2 should be up at all
+is host context the demo does not own, and it remains true that this pass does not
+decide what should be *serving*: the unit is stopped rather than removed, and
+nothing is started in its place. What the refusal left standing was the handler's
+own restart -- a unit that was running before this demo has run stays running,
+holding port ``80`` for the next example directory to die on with
+``could not bind to address [::]:80``. Both requests are fact-gated, so a host
+where apache2 was never installed answers ``inactive`` with an empty
+``UnitFileState`` and receives neither a ``stop`` nor a ``disable``: the shipped
+demo host that keeps apache2 stopped plans nothing at all.
 """
 
 import asyncio
@@ -118,6 +126,7 @@ from reemote import (
     resolve_vars,
     run,
     run_waves,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import ApachePhpFpmVars, apache_php_fpm
@@ -130,11 +139,12 @@ _UNDO_VARS = ApachePhpFpmVars()
 
 
 def undo_apache_php_fpm(host: Host) -> Generator[OperationRequest]:
-    """Take the two ``mods-enabled`` symlinks back out.
+    """Take the two ``mods-enabled`` symlinks and the restarted unit back.
 
     ``files.link(present=False)`` removes the link only, never its target,
     so ``mods-available`` keeps the packaged ``.load`` files the next enable
-    would point at.
+    would point at, and the trailing ``systemd.service`` stops the unit the
+    role's handler restarted instead of deciding it should never have been up.
     """
     if host.family != "Ubuntu":
         return
@@ -146,6 +156,14 @@ def undo_apache_php_fpm(host: Host) -> Generator[OperationRequest]:
             present=False,
             sudo=True,
         )
+    yield op(
+        systemd.service,
+        name=f"Stop and disable {_UNDO_VARS.service}",
+        service=_UNDO_VARS.service,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
 
 
 async def undo_demo(inventory: list[dict[str, Any]]) -> None:
@@ -155,7 +173,10 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
         print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
         return
     await run(entries, undo_apache_php_fpm)
-    print("\n== Undo pass: the two proxy module symlinks removed ==")
+    print(
+        "\n== Undo pass: the two proxy symlinks removed, "
+        "apache2 down and off boot, port 80 free =="
+    )
 
 
 async def main() -> None:

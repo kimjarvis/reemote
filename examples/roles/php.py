@@ -70,20 +70,27 @@ Every path the role writes interpolates the PHP version its ``include_vars``
 table selects for the gathered release, so the undo pass opens with the same
 ``LinuxDistribution`` barrier its own body does and derives everything after it
 from :func:`~reemote.roles.php.resolve_php`: the FPM unit down and off boot, the
-managed ``php.ini`` per conf path, the APCu and OpCache inis per extension conf
-path, the pool file when FPM is configured, and finally one
+webserver unit the role's handler restarted down and off boot too, the managed
+``php.ini`` per conf path, the APCu and OpCache inis per extension conf path,
+the pool file when FPM is configured, and finally one
 ``apt.packages(present=False, purge=True)`` over the resolved package list. Purge
 is the point -- it is what takes the rest of ``/etc/php/<version>`` with the
 packages, and the closest available equivalent of the pre-run state.
 
-Three things the pass does not touch. ``apache2`` is neither stopped nor
-disabled: the role's handler only ever *restarts* it, and the ``apache_php_fpm``
-precedent is that a demo does not decide whether a dependency's daemon belongs
-in the boot sequence. ``php-fpm`` is, because installing its package enabled and
-started the unit and no later step of this demo would have undone that. The
-``pool.d`` directory stays -- the role created it only when its ``FileExists``
-read found nothing, and the pass cannot recover that answer one run later -- and
-the apt-cache refresh leaves no artifact behind.
+The webserver half of the pass is issue #107's class A: the role's handler
+restarts ``apache2`` on the pass that installs PHP, and an example that hands the
+next directory a server still holding port ``80`` makes it die on
+``could not bind to address [::]:80``. So the unit goes down and off boot here --
+stopped, not removed: the package belongs to the apache example, and the sibling
+role examples' handlers restart it. The request is the resolver's own
+``webserver_daemon``, so an inventory mapping that points the role at a different
+unit gets that unit stopped, and because both facts read an absent unit as
+inactive and unconfigured, a host with no Apache installed plans nothing.
+
+Two things the pass does not touch: the ``pool.d`` directory stays -- the role
+created it only when its ``FileExists`` read found nothing, and the pass cannot
+recover that answer one run later -- and the apt-cache refresh leaves no artifact
+behind.
 """
 
 import asyncio
@@ -122,7 +129,7 @@ _UNDO_VARS = PhpVars()
 
 
 def undo_php(host: Host) -> Generator[StageItem, Any]:
-    """Take PHP's config and packages back on the one family the role serves.
+    """Take PHP's config, packages and restarted webserver back on Ubuntu.
 
     The barrier comes first for the role's own reason -- the package list, the
     conf paths and both daemon names interpolate the resolved version -- and
@@ -138,6 +145,14 @@ def undo_php(host: Host) -> Generator[StageItem, Any]:
         systemd.service,
         name="Stop and disable the FPM unit the package started",
         service=rv.fpm_daemon,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    yield op(
+        systemd.service,
+        name=f"Stop and disable {rv.webserver_daemon}",
+        service=rv.webserver_daemon,
         running=False,
         enabled=False,
         sudo=True,
@@ -187,7 +202,8 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
         return
     await run_waves(entries, undo_php)
     print(
-        "\n== Undo pass: php-fpm stopped, its configs removed and its packages purged =="
+        "\n== Undo pass: php-fpm and the webserver stopped, "
+        "its configs removed and its packages purged =="
     )
 
 
