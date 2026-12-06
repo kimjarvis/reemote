@@ -81,15 +81,23 @@ paths through :func:`~reemote.roles.php.resolve_php`, so it cannot drift from th
 role it undoes. Then the built module in the extension directory, then the
 source tree the ``unarchive`` extracted under the workspace.
 
-Three things stay, on purpose. ``build-essential`` is this role's own install but
+Two things stay, on purpose. ``build-essential`` is this role's own install but
 a compiler collection the host needs for anything else arrives through it too,
 and the ``apache_php_fpm`` precedent is that a demo does not unmake what it
 merely depended on; the ``php`` role's packages, pools and config files are the
-dependency's, not this role's; and neither ``apache2`` nor ``php-fpm`` is
-restarted, so the loaded module stays in memory until the operator next restarts
-the unit. That is the same refusal ``apache_php_fpm``'s pass makes, and for the
-same reason: whether those daemons should be running is host context this demo
-does not own.
+dependency's, not this role's.
+
+What does not stay is the port. The dependency's handler restarted ``apache2``
+on the pass that installed PHP, which is issue #107's class A: an example that
+hands the next directory a server still holding ``:80`` makes it die on
+``could not bind to address [::]:80``. So the pass closes by taking that unit
+down and off boot -- stopped, not removed, since the package belongs to the
+apache example. The unit named is the resolver's own ``webserver_daemon``, so an
+inventory mapping that points the dependency at a different server gets that
+server stopped, and a host with no Apache installed reads ``inactive`` with an
+empty ``UnitFileState`` and plans nothing. Nothing here restarts a daemon any
+more, and that is now the point: the running unit is the thing still holding the
+loaded module in memory, so stopping it is what finishes the unload.
 """
 
 import asyncio
@@ -112,6 +120,7 @@ from reemote import (
     resolve_vars,
     run_waves,
     server,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import PhpVars, PhpXdebugVars, php_xdebug
@@ -131,19 +140,21 @@ _SRC_DIR = f"{_UNDO_VARS.workspace}/xdebug-{_UNDO_VARS.version}"
 
 
 def undo_php_xdebug(host: Host) -> Generator[StageItem, Any]:
-    """Unload the extension, delete the build, leave php's own state alone.
+    """Unload the extension, delete the build, take the restarted webserver down.
 
-    The barrier comes first for the reason the role leads with it: the ini
+    The barrier comes first for the role's own reason: the ini
     destinations interpolate the version the ``include_vars`` table selects, so
     there is nothing to name until ``LinuxDistribution`` answers. Everything
     after it is a plain fact-gated removal -- ``force=True`` on the ini because
     a stock host's CLI ``conf.d`` entry is a symlink, the way the role's own CLI
-    disable task found it.
+    disable task found it -- except the last request, which is a fact-gated stop
+    and disable of the unit the dependency's handler had restarted.
     """
     if host.family != "Ubuntu":
         return
     distribution = yield fact(server.LinuxDistribution)
-    for ext in resolve_php(_UNDO_PHP_VARS, distribution).ext_paths:
+    resolved = resolve_php(_UNDO_PHP_VARS, distribution)
+    for ext in resolved.ext_paths:
         yield op(
             files.file,
             name=f"Remove the Xdebug ini from {ext}",
@@ -166,6 +177,14 @@ def undo_php_xdebug(host: Host) -> Generator[StageItem, Any]:
         present=False,
         sudo=True,
     )
+    yield op(
+        systemd.service,
+        name=f"Stop and disable {resolved.webserver_daemon}",
+        service=resolved.webserver_daemon,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
 
 
 async def undo_demo(inventory: list[dict[str, Any]]) -> None:
@@ -175,7 +194,10 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
         print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
         return
     await run_waves(entries, undo_php_xdebug)
-    print("\n== Undo pass: the Xdebug module unwritten and its build tree removed ==")
+    print(
+        "\n== Undo pass: the Xdebug module unwritten, "
+        "its build tree removed and port 80 free =="
+    )
 
 
 async def main() -> None:

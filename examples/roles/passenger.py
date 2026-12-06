@@ -111,17 +111,31 @@ vhost symlink and its file, the ``modules-enabled`` symlink, then the vendor
 repository -- the codename-derived ``deb`` line the role laid with ``apt.repo``,
 removed through the role's own :func:`~reemote.roles.passenger.distribution_codename`
 on the same ``LinuxDistribution`` read -- then the keyring under
-``/etc/apt/trusted.gpg.d``, and finally the vendor package.
+``/etc/apt/trusted.gpg.d``, then ``nginx`` down and off boot, and finally the
+vendor package.
 
-Two things are deliberately left installed. ``nginx`` is an archive package the
-host may have had before the demo, and taking a serving webserver down is the
-worse error; only ``libnginx-mod-http-passenger``, which exists solely as the
-vendor's payload, is certain to have come from this run. And the packaged
-default site the role deletes is not rewritten by hand: purging the passenger
-module leaves the ``nginx`` package's own conffile state to dpkg's judgement,
-which is where a ``/etc/nginx/sites-enabled/default`` should come back from if it
-comes back at all. Every request is fact-gated, so an already-clean host plans
-nothing.
+Two packages are deliberately left installed. ``nginx`` is an archive package the
+host may have had before the demo, and only ``libnginx-mod-http-passenger``,
+which exists solely as the vendor's payload, is certain to have come from this
+run; the packaged default site the role deletes is not rewritten by hand either,
+since purging the passenger module leaves the ``nginx`` package's own conffile
+state to dpkg's judgement, which is where a
+``/etc/nginx/sites-enabled/default`` should come back from if it comes back at
+all.
+
+What is no longer left *running* is that same ``nginx``. The role's ``restart
+nginx`` handler restarts the unit under :data:`reemote.roles.passenger.SERVICE_NAME`
+-- and a restart of a stopped unit is a start -- which is issue #107's class A:
+handing the next example directory a server still bound to ``:80`` makes it die on
+``could not bind to address [::]:80``. So the pass stops and disables the unit,
+named from the same role constant the handler uses so the two cannot drift, and it
+does so before purging the module out from under a live server. "Taking a serving
+webserver down is the worse error" was the reasoning here, and it still governs
+the package -- the demo does not uninstall what the host may have arrived with --
+but it no longer buys the running unit. Both reads gate the request: a unit that
+is already down and off boot answers ``inactive`` with an empty
+``UnitFileState``, so it receives neither a ``stop`` nor a ``disable``. Every
+request is fact-gated, so an already-clean host plans nothing.
 """
 
 import asyncio
@@ -145,6 +159,7 @@ from reemote import (
     resolve_vars,
     run_waves,
     server,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import PassengerVars, passenger
@@ -153,6 +168,7 @@ from reemote.roles.passenger import (
     KEYRING_PATH,
     MODULE_LOAD_DEST,
     REPO_URL,
+    SERVICE_NAME,
     VHOST_AVAILABLE,
     VHOST_ENABLED,
     distribution_codename,
@@ -173,7 +189,8 @@ PASSENGER_OVERRIDES = {
 
 
 # The package the vendor repository exists for. ``nginx`` itself is
-# deliberately kept -- see the undo's second paragraph.
+# deliberately kept -- see the undo's second paragraph -- but the service it
+# owns is stopped and disabled by the third.
 PASSENGER_PACKAGE = "libnginx-mod-http-passenger"
 
 # The variables the undo runs on: the model with this demo's call-site
@@ -183,11 +200,13 @@ _UNDO_VARS = PassengerVars(**PASSENGER_OVERRIDES)
 
 
 def undo_passenger(host: Host) -> Generator[StageItem, Any]:
-    """Take the vhost, the module link, the repo, the key and the package back.
+    """Take the vhost, module link, repo, key and the restarted service back.
 
     The three static paths lead the stream, so a drain sees requests before the
 codename barrier the repository removal needs; the link removals touch the
-symlink only, never the ``sites-available``/``modules-available`` originals.
+symlink only, never the ``sites-available``/``modules-available`` originals, and
+the ``systemd.service`` request goes down ``SERVICE_NAME`` -- the unit the role's
+handler restarted -- before the module purge takes the module out of it.
     """
     if host.family != "Ubuntu":
         return
@@ -231,6 +250,14 @@ symlink only, never the ``sites-available``/``modules-available`` originals.
         sudo=True,
     )
     yield op(
+        systemd.service,
+        name=f"Stop and disable {SERVICE_NAME}",
+        service=SERVICE_NAME,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    yield op(
         apt.packages,
         name="Remove the Passenger nginx module.",
         packages=(PASSENGER_PACKAGE,),
@@ -247,7 +274,10 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
         print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
         return
     await run_waves(entries, undo_passenger)
-    print("\n== Undo pass: vhost, module link, repository, keyring and package removed ==")
+    print(
+        "\n== Undo pass: vhost, module link, repository and keyring removed, "
+        "nginx off, port 80 free =="
+    )
 
 
 async def main() -> None:

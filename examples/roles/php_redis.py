@@ -103,12 +103,21 @@ restore pass, ``main`` ends with an undo pass in a ``finally``, so a failed or
 interrupted run tears the demo down too. The pass hands the one package back --
 ``apt.packages(present=False, purge=True)`` on Ubuntu, ``dnf.packages(present=False)``
 on RedHat -- and needs no barrier to name it: the resolver's only use of the
-``LinuxDistribution`` read is the FPM daemon name, and the undo touches no
-service. That is deliberate. The role's handlers restart ``apache2``/``httpd``
-because installing an extension into a running PHP needs a restart to load it;
-removal needs no such favour, and starting a webserver the demo did not start
-would leave the host in a state it was not in before. The request is
-fact-gated, so an already-clean host plans nothing.
+``LinuxDistribution`` read is the FPM daemon name, and neither the package nor
+the unit this pass stops depends on the release.
+
+Then the webserver the role's handler restarted goes down and off boot --
+``apache2`` on Ubuntu, ``httpd`` on RedHat. That half used to be refused here,
+on the grounds that removing an extension needs no service favour and a demo
+should not touch a daemon it did not install. Issue #107's class A residue
+outweighs it: the handler restarts a *running* unit, which leaves it holding
+port ``80`` for the next example directory to die on with
+``could not bind to address [::]:80``. So the teardown takes the unit back down
+rather than deciding whether it should have been running: it is not removed or
+purged (the package belongs to the apache role's example, not this one), and
+every request is fact-gated -- a host with no Apache installed answers
+``inactive`` and an empty ``UnitFileState``, so it sends neither a ``stop`` nor a
+``disable``, and an already-clean host plans nothing at all.
 
 The RedHat install rode `--enablerepo=epel`, which scopes that one transaction and
 persists nothing to remove; the EPEL repository itself belongs to `repo_epel`.
@@ -134,12 +143,14 @@ from reemote import (
     resolve_vars,
     run,
     run_waves,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import PhpRedisVars, php_redis
 from reemote.roles.php_redis import (
     DEBIAN_PACKAGE,
     REDHAT_PACKAGE,
+    REDHAT_WEBSERVER_DAEMON,
     TARGET_FAMILIES,
 )
 
@@ -148,9 +159,16 @@ from reemote.roles.php_redis import (
 # family's frozen name is what the role installed.
 _UNDO_VARS = PhpRedisVars()
 
+# The unit each family's ``restart webserver`` handler brought up: the two
+# fallbacks :func:`~reemote.roles.php_redis.resolve_redis` uses when the mapping
+# leaves ``webserver_daemon`` empty. Spelled out rather than resolved because
+# the webserver half of that fallback interpolates no PHP version, which is what
+# keeps this stream barrier-free.
+WEB_SERVERS = {"Ubuntu": "apache2", "RedHat": REDHAT_WEBSERVER_DAEMON}
+
 
 def undo_php_redis(host: Host) -> Generator[OperationRequest]:
-    """Hand the extension package back on the family that got it.
+    """Hand the extension package back and take the restarted webserver down.
 
     Both names are static (``php-redis`` on the Debian half,
     ``php-pecl-redis5`` on the RedHat one), so the removal needs no barrier.
@@ -179,6 +197,14 @@ def undo_php_redis(host: Host) -> Generator[OperationRequest]:
             present=False,
             sudo=True,
         )
+    yield op(
+        systemd.service,
+        name=f"Stop and disable {WEB_SERVERS[host.family]}",
+        service=WEB_SERVERS[host.family],
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
 
 
 async def undo_demo(inventory: list[dict[str, Any]]) -> None:
@@ -188,7 +214,7 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
         print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
         return
     await run(entries, undo_php_redis)
-    print("\n== Undo pass: the php-redis package removed ==")
+    print("\n== Undo pass: the php-redis package removed, port 80 free ==")
 
 
 async def main() -> None:
