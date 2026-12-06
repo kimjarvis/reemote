@@ -180,8 +180,16 @@ async def test_config_file_read_wraps_the_compound_so_sudo_elevates_the_cat():
     assert host.privileged_shells == [(shell, True, False, False)]
 
 
-def test_snapshots_parser_skips_headers_and_blank_lines():
+def test_snapshots_parser_skips_headers_blank_lines_and_the_no_snapshots_sentinel():
     assert LxcSnapshots.parse(["SNAP NAME\n", "snap0\n", "snap1\n", "\n"]) == ["snap0", "snap1"]
+    # The real ``-L`` row is ``<name> (<path>) <timestamp>``, and an empty container
+    # prints the literal ``No snapshots`` on stdout with exit status 0 -- reading it
+    # back as a snapshot named ``No`` would make a teardown loop destroy a snapshot
+    # that cannot exist.
+    assert LxcSnapshots.parse(
+        ["snap0 (/var/lib/lxc/web-01/snaps) 2026:12:05 16:22:11\n"]
+    ) == ["snap0"]
+    assert LxcSnapshots.parse(["No snapshots\n"]) == []
 
 
 async def test_all_simulated_seams_are_copied_and_elevation_selects_identity():

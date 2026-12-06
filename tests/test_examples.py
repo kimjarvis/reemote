@@ -232,6 +232,20 @@ DRIVER_ONLY_ENTRYPOINTS = {
     # leads with. Its op literals are covered by the static hashability scan
     # above, and the stream by the role test under ``tests/roles/``.
     ("examples/roles/dotfiles.py", "undo_dotfiles"),
+    # The rustup undo leads with the role's own binary barrier, inverted: the
+    # crate and toolchain removals read through ``cargo``/``rustup`` while being
+    # planned, so a host that no longer has them must not be probed -- a
+    # break-at-barrier drain therefore stops before any request. Its op literals
+    # are covered by the static hashability scan above, and the package half of
+    # the stream by the live sweep run of the script.
+    ("examples/roles/rustup.py", "undo_rustup"),
+    # The classic LXC teardown leads with the container listing, because
+    # ``lxc-snapshot -L`` exits 1 for a container that is not there at all: the
+    # snapshot names it destroys are read from the host, so a break-at-barrier
+    # drain stops before the snapshot and destroy requests. Its op literals are
+    # covered by the static hashability scan above, and the full stream by the
+    # live sweep run of the script.
+    ("examples/modules/lxc/deprovision_lxc.py", "destroy_fixture"),
 }
 
 # Scripts that run without a connection: in-memory hosts, or a guard that fires

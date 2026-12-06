@@ -81,19 +81,27 @@ Undoing the demo
 
 The program does not leave a Rust toolchain on the hosts: like the apache
 example's restore pass, ``main`` ends with an undo pass in a ``finally``, so a
-failed or interrupted run tears the demo down too. The pass is a plain ``run``
+failed or interrupted run tears the demo down too. The pass is a ``run_waves``
 over the same inventory that inverts the role's four requests in the reverse
-order, and the two removals that need a tool still on the box go first: the
-crates leave through ``cargo.packages(present=False)`` and the default toolchain
-through ``rustup.toolchains(present=False)`` -- the same operations the role
-used, now reading the other direction -- before the ``rustup``/compiler packages
-are handed back with the family's own manager (``purge=True`` on apt). The build
+order, and it leads with the role's own barrier: ``cargo``/``rustup`` are the
+binaries the crate and toolchain removals drive, and both read through a bare
+fact command, so planning either against a host that no longer has the binary
+exits 127 rather than reporting "nothing to remove". The pass therefore opens on
+the same ``FileExists`` read of :data:`~reemote.roles.rustup.TOOLCHAIN_BINS` the
+role closes wave 0 with, and only issues the two removals when the binary is
+still there -- which is also the state a converged rerun is in, so a second run
+plans nothing instead of failing. The two removals that need a tool still on the
+box go first: the crates leave through ``cargo.packages(present=False)`` and the
+default toolchain through ``rustup.toolchains(present=False)`` -- the same
+operations the role used, now reading the other direction -- before the
+``rustup``/compiler packages are handed back with the family's own manager
+(``purge=True`` on apt). The build
 requirements (``curl``, ``gcc``, ``make``, and ``acl`` on Ubuntu) stay: they are
 stock distro tools, the containerd example's dependency precedent. Nothing needs
 removing under ``~/.rustup`` or ``~/.cargo`` -- the role never elevates those
 requests, and the crate/toolchain removals above are what clean them out.
-Every request is fact-gated, so an already-clean host or a re-run plans nothing,
-and unsupported families receive nothing at all.
+Every request is fact-gated, so an already-clean host plans nothing, and
+unsupported families receive nothing at all.
 """
 
 import asyncio
@@ -108,14 +116,15 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
-    OperationRequest,
     PrivilegeError,
+    StageItem,
     apt,
     cargo,
     dnf,
+    fact,
+    files,
     op,
     resolve_vars,
-    run,
     run_waves,
     validate_inventory,
 )
@@ -124,7 +133,7 @@ from reemote import (
 # the same collision the role's own source resolves with ``rustup_mod``.
 from reemote import rustup as rustup_ops
 from reemote.roles import RustupVars, rustup
-from reemote.roles.rustup import TARGET_FAMILIES
+from reemote.roles.rustup import TARGET_FAMILIES, TOOLCHAIN_BINS
 
 # The variables the undo runs on: the model defaults, which is what this demo
 # hands the role -- it passes no call-site overrides, so the crates, the
@@ -132,33 +141,43 @@ from reemote.roles.rustup import TARGET_FAMILIES
 _UNDO_VARS = RustupVars()
 
 
-def undo_rustup(host: Host) -> Generator[OperationRequest]:
+def undo_rustup(host: Host) -> Generator[StageItem, Any]:
     """Hand everything the role installed back, in removal order.
 
     The crates and the toolchain go while ``cargo``/``rustup`` are still
     installed -- they are the removals those binaries perform -- then the
     packages themselves. The branches read only ``host.family`` -- static
-    inventory data -- and every request is fact-gated: a host the demo never
-    touched plans nothing.
+    inventory data.
+
+    The pass leads with the role's own D4 barrier, inverted: the crate and
+    toolchain operations read the CargoPackages/RustupToolchains facts *while
+    being planned*, through a bare ``cargo``/``rustup`` invocation, so on a host
+    that has neither binary any more the read exits 127 and the teardown raises
+    ``CommandNotFoundError`` where it should report a clean host. The
+    ``FileExists`` read of the family's toolchain binary answers first, and the
+    two requests behind it only exist once the binary is there -- the same guard
+    the role puts in front of the same two operations on the way in.
     """
     if host.family not in TARGET_FAMILIES:
         return
-    if _UNDO_VARS.cargo_crates:
-        yield op(
-            cargo.packages,
-            name="Remove the demo's cargo crates",
-            packages=_UNDO_VARS.cargo_crates,
-            present=False,
-        )
-    # D7 again: only Ubuntu selects a toolchain alias, so only Ubuntu has one
-    # to hand back.
-    if host.family == "Ubuntu":
-        yield op(
-            rustup_ops.toolchains,
-            name=f"Remove the {_UNDO_VARS.default_version} toolchain",
-            toolchains=(_UNDO_VARS.default_version,),
-            present=False,
-        )
+    toolchain_bin = yield fact(files.FileExists, TOOLCHAIN_BINS[host.family])
+    if toolchain_bin:
+        if _UNDO_VARS.cargo_crates:
+            yield op(
+                cargo.packages,
+                name="Remove the demo's cargo crates",
+                packages=_UNDO_VARS.cargo_crates,
+                present=False,
+            )
+        # D7 again: only Ubuntu selects a toolchain alias, so only Ubuntu has one
+        # to hand back.
+        if host.family == "Ubuntu":
+            yield op(
+                rustup_ops.toolchains,
+                name=f"Remove the {_UNDO_VARS.default_version} toolchain",
+                toolchains=(_UNDO_VARS.default_version,),
+                present=False,
+            )
     packages = _UNDO_VARS.packages_for(host.family)
     if packages:
         # The same family dispatch the role writes, with the apt half carrying
@@ -188,7 +207,7 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
     if not entries:
         print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
         return
-    await run(entries, undo_rustup)
+    await run_waves(entries, undo_rustup)
     print("\n== Undo pass: crates, toolchain and Rust packages removed ==")
 
 

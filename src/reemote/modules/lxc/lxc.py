@@ -474,6 +474,11 @@ class LxcSnapshots:
     lxc-snapshot -n <container_name> -L
     ```
 
+    A container with nothing to list answers the sentinel line ``No snapshots`` on
+    stdout with exit status 0, so the parse skips it: the fact is an empty list,
+    not a snapshot named ``No``. The command exits 1 when the *container* does not
+    exist, so the read needs a container, not merely no snapshots.
+
     **Returns:**
 
     ```python
@@ -499,8 +504,15 @@ class LxcSnapshots:
     def parse(cls, output: Iterable[str]) -> list[str]:
         names = []
         for line in output:
-            name = line.strip().split()[0] if line.strip() else ""
-            if name and name.upper() not in {"NAME", "SNAP", "SNAPSHOTS"}:
+            stripped = line.strip()
+            # ``-L`` prints "No snapshots" rather than an empty stdout; taking its
+            # first word as a snapshot name would hand back a snapshot that no
+            # container can have, and a caller looping over the result would try to
+            # destroy it and fail.
+            if not stripped or stripped == "No snapshots":
+                continue
+            name = stripped.split()[0]
+            if name.upper() not in {"NAME", "SNAP", "SNAPSHOTS"}:
                 names.append(name)
         return names
 
