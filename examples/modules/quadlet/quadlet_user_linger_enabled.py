@@ -19,6 +19,9 @@ account exits non-zero, so the script first awaits ``provision_quadlet`` from th
 sibling ``provision_quadlet.py`` -- which creates the ``admin`` user and enables
 its lingering -- before gathering. The check itself is unprivileged (any user may
 query linger state over ``loginctl``), so no privilege section is attached here.
+Provisioning is the only elevated step in the script, and the helper spells that
+elevation per OS family -- ``doas`` on a stock Alpine image, which ships no
+``sudo`` at all -- so it converges on all three families.
 
 Run it with::
 

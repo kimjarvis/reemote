@@ -5,7 +5,11 @@
 
 The first request runs ``tailscale up`` only for nodes that are not running; the
 second is a no-op after the first request applies. This manages connection state
-only: install Tailscale and start ``tailscaled`` before running the example.
+only: install Tailscale and start ``tailscaled`` before running the example. The
+elevation is family-aware, with no ``when`` guard: a stock Alpine image ships no
+``sudo`` at all -- only a passwordless ``doas`` -- so both requests spread
+``privilege_kwargs(host.family)`` from the table below, the spelling
+``files_download.py`` establishes.
 
 Run it with::
 
@@ -24,20 +28,37 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from tailscale_example_common import run_example
 
+# The escalation tool per OS family: ``tailscale up`` needs root, but a stock
+# Alpine image ships no sudo at all, only a passwordless doas, so the sudo-only
+# spelling that works on Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """The escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Ensure the connected state twice to demonstrate apply idempotence."""
+    become = privilege_kwargs(host.family)
     yield op(
         tailscale.ensure_connection_state,
         name="Connect Tailscale node",
         present=True,
-        sudo=True,
+        **become,
     )
     yield op(
         tailscale.ensure_connection_state,
         name="Connect Tailscale node again",
         present=True,
-        sudo=True,
+        **become,
     )
 
 

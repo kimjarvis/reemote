@@ -6,8 +6,11 @@
 This is a *usage* example, not part of the library. It is the teardown twin of
 ``provision_quadlet.py``, reversing its two actions on every host::
 
-    sudo loginctl disable-linger admin   # the linger enable
-    sudo userdel -r admin                # the account and its /home/admin
+    loginctl disable-linger admin   # the linger enable
+    userdel -r admin                # the account and its /home/admin
+
+Each step is elevated, so the driver prefixes it with the family's escalator --
+``sudo`` on Ubuntu and RedHat, ``doas -n`` on Alpine.
 
 ``provision_quadlet`` creates the ``admin`` principal with ``server.user``
 (``create_home=True``, so ``/home/admin`` came with it) and turns lingering on
@@ -23,9 +26,11 @@ dies with the last session) and, with it, anything the rootless examples left
 under ``~/.config/containers/systemd``: the home flag takes the whole
 ``/home/admin`` directory, Quadlet units included.
 
-Unlike the sibling helpers there is no family table to key: provisioning ran
-over the whole inventory because every family ships ``useradd``/``loginctl``,
-and the teardown does the same.
+Unlike the sibling helpers there is no family table of its own to key: every
+family ships ``useradd``/``loginctl``, so the teardown runs over the whole
+inventory just as provisioning did. What the family decides here is only *how*
+each step is elevated, and that comes from the escalator table the provisioner
+exports rather than a second copy of it.
 
 The module is runnable on its own::
 
@@ -57,7 +62,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_quadlet import QUADLET_USER
+from provision_quadlet import QUADLET_USER, elevated, privilege_kwargs
 
 # The mirror of the provisioner's LINGER_COMMAND with loginctl's verb flipped,
 # wrapped in an ``id`` guard so a host where the account was never created (or
@@ -77,7 +82,7 @@ def remove_admin_user(host: Host) -> Generator[OperationRequest]:
         user=QUADLET_USER,
         present=False,
         remove_home=True,
-        sudo=True,
+        **privilege_kwargs(host.family),
     )
 
 
@@ -85,26 +90,39 @@ async def deprovision_quadlet(inventory: list[dict[str, Any]]) -> None:
     """Disable the admin linger, then remove the account and home.
 
     The mirror of ``provision_quadlet`` in reverse order: the action that
-    names the user runs while the user still exists. Same error contract:
-    ``HostConnectionError`` / ``PrivilegeError`` for transport and escalation
-    failures, ``CommandError`` naming the host for a failing loginctl or
-    userdel.
+    names the user runs while the user still exists. The action fans out one
+    batch per OS family, because the escalator comes from the static family and
+    a sudo-less Alpine cannot honor the ``sudo`` the other families use. Same
+    error contract: ``HostConnectionError`` / ``PrivilegeError`` for transport
+    and escalation failures, ``CommandError`` naming the host for a failing
+    loginctl or userdel, with the command spelled as that family's tool renders
+    it.
     """
     if not inventory:
         return
 
-    hosts = [Host.from_inventory(entry) for entry in inventory]
-    try:
-        results = await gather_action(
-            hosts, Shell, command=LINGER_DISABLE_COMMAND, sudo=True
-        )
-    finally:
-        await asyncio.gather(*(host.aclose() for host in hosts))
-    for name, result in results.items():
-        if result["exit_status"] != 0:
-            raise CommandError(
-                name, f"sudo {LINGER_DISABLE_COMMAND}", result["exit_status"], result["stderr"]
+    by_family: dict[str, list[dict[str, Any]]] = {}
+    for entry in inventory:
+        by_family.setdefault(entry["family"], []).append(entry)
+    for family, group in by_family.items():
+        hosts = [Host.from_inventory(entry) for entry in group]
+        try:
+            results = await gather_action(
+                hosts,
+                Shell,
+                command=LINGER_DISABLE_COMMAND,
+                **privilege_kwargs(family),
             )
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+        for name, result in results.items():
+            if result["exit_status"] != 0:
+                raise CommandError(
+                    name,
+                    elevated(LINGER_DISABLE_COMMAND, family),
+                    result["exit_status"],
+                    result["stderr"],
+                )
 
     await run(inventory, remove_admin_user)
 

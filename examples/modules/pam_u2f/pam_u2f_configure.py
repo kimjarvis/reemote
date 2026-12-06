@@ -7,7 +7,11 @@ The script reads and validates ``inventory.json`` and replaces the complete
 ``/etc/security/pam_u2f.conf`` with deterministic active settings. Matching
 content with incorrect ownership or mode is repaired without rewriting it. The
 operation enforces upstream's 4 KiB limit and installs as ``root:root``/``0644``.
-Edit the settings and inventory before running; ``run`` closes its connections.
+The elevation is family-aware, with no ``when`` guard: a stock Alpine image ships
+no ``sudo`` at all -- only a passwordless ``doas`` -- so each request spreads
+``privilege_kwargs(host.family)`` from the table below, the spelling
+``files_download.py`` establishes. Edit the settings and inventory before
+running; ``run`` closes its connections.
 
 Run it with::
 
@@ -35,6 +39,22 @@ from reemote import (
     validate_inventory,
 )
 
+# The escalation tool per OS family: the write needs root, but a stock Alpine
+# image ships no sudo at all, only a passwordless doas, so the sudo-only
+# spelling that works on Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """The escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Render the complete desired configuration as hashable pairs."""
@@ -42,7 +62,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         pam_u2f.configure_pam_u2f,
         name="Configure pam-u2f",
         settings=(("authfile", "/etc/u2f_mappings"), ("cue", "")),
-        sudo=True,
+        **privilege_kwargs(host.family),
     )
 
 

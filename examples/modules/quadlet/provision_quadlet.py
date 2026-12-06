@@ -19,9 +19,14 @@ Provisioning is the reemote equivalent of these shell commands::
     sudo useradd -m -s /bin/bash admin       # create the user and its home
     sudo loginctl enable-linger admin        # keep its --user manager up
 
+... with the escalator spelled per family, because a stock Alpine image ships no
+sudo at all -- only a passwordless ``doas`` -- so the sudo-only spelling that
+works on Ubuntu and RedHat exits 127 there.
+
 The user is a real operation, not a shell step: :func:`install_admin_user`
 yields ``server.user(user="admin", shell="/bin/bash", create_home=True,
-sudo=True)``, driven by ``run`` over the default ``Host.from_inventory`` factory,
+**privilege_kwargs(host.family))``, driven by ``run`` over the default
+``Host.from_inventory`` factory,
 so it creates over the real SSH transport and is idempotent on the ``Users``
 fact -- a host that already carries ``admin`` plans no change and sends nothing.
 ``create_home=True`` builds ``/home/admin`` from the system skeleton and the
@@ -43,9 +48,11 @@ the install deploy to completion first and only then fans the shell step out.
 Provisioning is a *root* job throughout: ``useradd`` writes the root-owned
 ``/etc/passwd`` and ``loginctl enable-linger`` needs root to touch another user's
 manager. The directory example, by contrast, manages ``admin``'s own tree, so it
-attaches ``privilege = {"sudo_user": "admin"}`` to its entries *after* this helper
-returns (see that script's ``main``); call :func:`provision_quadlet` before that
-attach, never after.
+attaches the run-AS section from :func:`run_as_kwargs` (``sudo_user`` on Ubuntu
+and RedHat, ``doas_user`` on Alpine -- the driver reads only the key matching the
+escalator the request carries) to its entries *after* this helper returns (see
+that script's ``main``); call :func:`provision_quadlet` before that attach,
+never after.
 
 The module is importable (``from provision_quadlet import provision_quadlet``) and
 also runnable on its own to prepare the hosts without running an example::
@@ -95,6 +102,48 @@ QUADLET_SHELL = "/bin/bash"
 # elevated ``sh -c`` so the test and the enable happen in one round-trip.
 LINGER_COMMAND = f"sh -c 'loginctl enable-linger {QUADLET_USER}'"
 
+# The escalation tool per OS family: provisioning needs root, but a stock Alpine
+# image ships no sudo at all, only a passwordless doas, so the sudo-only
+# spelling that works on Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+# The inventory ``privilege`` key naming the run-as target for each tool: the
+# driver reads ``sudo_user`` only for a sudo request and ``doas_user`` only for a
+# doas one, so the key must track the escalator the request carries.
+RUN_AS_KEYS = {"sudo": "sudo_user", "su": "su_user", "doas": "doas_user"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """The escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
+
+def run_as_kwargs(family: str, user: str) -> dict[str, str]:
+    """The inventory ``privilege`` section pairing with this family's tool.
+
+    A run-AS target is honored only under the matching escalator, so an Alpine
+    entry needs ``doas_user`` where an Ubuntu or RedHat entry needs
+    ``sudo_user``; handing Alpine a ``sudo_user`` alongside a ``doas`` request
+    would silently run the command as root instead of as ``user``.
+    """
+    return {RUN_AS_KEYS[BECOME_METHODS.get(family, "sudo")]: user}
+
+
+def elevated(command: str, family: str) -> str:
+    """``command`` as the driver will render it, for an error message.
+
+    doas is passwordless, so its rendering carries ``-n``; sudo does not. Naming
+    the real prefix keeps a reported failure readable as what actually ran.
+    """
+    tool = BECOME_METHODS.get(family, "sudo")
+    return f"doas -n {command}" if tool == "doas" else f"sudo {command}"
+
 
 def install_admin_user(host: Host) -> Generator[OperationRequest]:
     """Create the ``admin`` user with its home via ``server.user``.
@@ -104,7 +153,7 @@ def install_admin_user(host: Host) -> Generator[OperationRequest]:
     account plans no change. ``create_home=True`` gives it a ``/home/admin``
     skeleton and the operation's home-ownership step leaves it ``admin``-owned,
     which is the parent the directory example needs. Creating an account writes
-    the root-owned passwd database, hence ``sudo=True``.
+    the root-owned passwd database, hence the elevated request.
     """
     yield op(
         server.user,
@@ -112,7 +161,7 @@ def install_admin_user(host: Host) -> Generator[OperationRequest]:
         user=QUADLET_USER,
         shell=QUADLET_SHELL,
         create_home=True,
-        sudo=True,
+        **privilege_kwargs(host.family),
     )
 
 
@@ -120,20 +169,29 @@ async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
     """Fan one elevated ``Shell`` command out over ``entries`` and check it.
 
     ``gather_action`` re-connects (each deploy closed its hosts) and closes them
-    again when it finishes, so fresh ``Host`` objects are built here. An
+    again when it finishes, so fresh ``Host`` objects are built here -- one batch
+    per OS family, because the escalator comes from the static family and a
+    sudo-less Alpine cannot honor the ``sudo`` the other families use. An
     action's exit status is data, so a non-zero result is raised as a
-    ``CommandError`` naming the host and the elevated command.
+    ``CommandError`` naming the host and the command as that family's tool
+    renders it.
     """
-    hosts = [Host.from_inventory(entry) for entry in entries]
-    results = await gather_action(hosts, Shell, command=command, sudo=True)
-    for name, result in results.items():
-        if result["exit_status"] != 0:
-            raise CommandError(
-                name,
-                f"sudo {command}",
-                result["exit_status"],
-                result["stderr"],
-            )
+    by_family: dict[str, list[dict[str, Any]]] = {}
+    for entry in entries:
+        by_family.setdefault(entry["family"], []).append(entry)
+    for family, group in by_family.items():
+        hosts = [Host.from_inventory(entry) for entry in group]
+        results = await gather_action(
+            hosts, Shell, command=command, **privilege_kwargs(family)
+        )
+        for name, result in results.items():
+            if result["exit_status"] != 0:
+                raise CommandError(
+                    name,
+                    elevated(command, family),
+                    result["exit_status"],
+                    result["stderr"],
+                )
 
 
 async def provision_quadlet(inventory: list[dict[str, Any]]) -> None:
@@ -143,7 +201,7 @@ async def provision_quadlet(inventory: list[dict[str, Any]]) -> None:
     own logic: the user is created through :func:`install_admin_user` (one
     ``run`` over the whole inventory, since every family ships ``useradd``), then
     linger is turned on with the elevated :data:`LINGER_COMMAND` action once the
-    account exists. An unreachable host or a rejected sudo credential raises
+    account exists. An unreachable host or a rejected escalation raises
     ``HostConnectionError`` / ``PrivilegeError``; a failed user add or a non-zero
     linger step raises ``CommandError`` naming the host and the command. Returns
     nothing and prints nothing; the caller owns the output.

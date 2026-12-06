@@ -7,8 +7,8 @@
 re-applies only the mode/ownership that differs, so a repeat deploy converges.
 For a rootless Quadlet the tree lives under the user's ``~/.config`` and is owned
 by that user; because the inventory logs in as a *different* user, the request
-carries ``sudo=True`` and the ``sudo_user="admin"`` privilege section runs it as
-``sudo -u admin``.
+carries the family's escalator and the matching run-AS privilege section, so it
+runs as ``sudo -u admin`` on Ubuntu and RedHat and ``doas -n -u admin`` on Alpine.
 
 **Host prerequisite.** This example manages the ``admin`` rootless user's own
 tree, and the script prepares that principal first: before its deploy it awaits
@@ -16,10 +16,14 @@ tree, and the script prepares that principal first: before its deploy it awaits
 ``admin`` user with its home and enables its lingering (both idempotent) -- the
 home is the parent the directory needs, since a request run *as* ``admin`` cannot
 create ``/home/admin`` itself. The shared inventory logs in as another user, so
-``main`` attaches ``privilege = {"sudo_user": "admin"}`` to every entry and the
-request is flagged ``sudo=True``, so the driver runs the whole ``mkdir``/``chmod``
-/``chown`` as ``sudo -u admin`` -- writing into ``admin``'s own ``/home/admin`` and
-leaving the directory owned by that user.
+``main`` attaches ``run_as_kwargs(family, "admin")`` to every entry and the
+request spreads ``privilege_kwargs(host.family)``, so the driver runs the whole
+``mkdir``/``chmod``/``chown`` as that user -- writing into ``admin``'s own
+``/home/admin`` and leaving the directory owned by them. The two must move
+together: the driver reads ``sudo_user`` only for a sudo request and ``doas_user``
+only for a doas one, so pairing an Alpine entry's ``sudo_user`` with a ``doas``
+request would silently run as root instead of as ``admin``. This is the same
+idiom the postgresql examples use for ``postgres``, spelled per family.
 
 Run it with::
 
@@ -53,18 +57,16 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_quadlet import QUADLET_USER, provision_quadlet
-
-# The privilege section this example attaches to every inventory entry (the
-# shared inventory.json carries none): ``sudo_user`` is the run-AS target the
-# driver applies to the request's ``sudo=True`` elevation, so the directory
-# command runs as ``sudo -u admin`` -- the same idiom the postgresql examples use
-# for ``postgres``.
-PRIVILEGE = {"sudo_user": QUADLET_USER}
+from provision_quadlet import (
+    QUADLET_USER,
+    privilege_kwargs,
+    provision_quadlet,
+    run_as_kwargs,
+)
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Prepare ``admin``'s Quadlet tree, run as ``sudo -u admin``."""
+    """Prepare ``admin``'s Quadlet tree, run as ``admin`` by the family tool."""
     yield op(
         quadlet.directory,
         name="Prepare the user quadlet directory",
@@ -72,7 +74,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         mode="0755",
         owner=QUADLET_USER,
         group=QUADLET_USER,
-        sudo=True,
+        **privilege_kwargs(host.family),
     )
 
 
@@ -85,10 +87,10 @@ async def main() -> None:
         # provision_quadlet.py). Root's job, hence before the privilege attach.
         print(f"== Provisioning the '{QUADLET_USER}' quadlet user (provision_quadlet.py) ==")
         await provision_quadlet(inventory)
-        # Run the deploy as admin so the unprivileged request writes into that
-        # user's own /home/admin tree.
+        # Run the deploy as admin so the request writes into that user's own
+        # /home/admin tree, through the escalator that family actually ships.
         for entry in inventory:
-            entry["privilege"] = dict(PRIVILEGE)
+            entry["privilege"] = run_as_kwargs(entry["family"], QUADLET_USER)
         plans, report, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (dry run) ==")
         print(format_plan(plans))
