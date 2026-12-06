@@ -37,6 +37,21 @@ _DENIAL_MARKERS = (
     "not authorized",
 )
 _FAMILIES = frozenset({"ip", "ip6", "inet", "arp", "bridge", "netdev"})
+# Keywords nft accepts after a bare ``log`` statement, in the order the renderer
+# emits them so that any spelling of the same statement compares equal.
+_LOG_KEYWORDS = ("prefix", "group", "snaplen", "queue-threshold", "level", "facility")
+# Log values nft leaves out of the read-back because they are the statement's own
+# default. A wanted rule that spells one of them out asks for what the host already
+# reports, so restating the default must not read as a difference.
+_LOG_DEFAULTS = {"level": "warn", "group": "0"}
+# Units nft may print after a burst count; the count alone is the canonical form.
+_BURST_UNITS = frozenset({"packets", "bytes", "seconds"})
+# An anonymous set may be written ``{ a, b }`` or ``a,b``, and ``nft -j`` always
+# reads back with one space after the comma.
+_COMMA_SPACING = re.compile(r"\s*,\s*")
+# The burst nft gives a limit that did not state one. It is a constant, not the
+# rate: ``limit rate 11/second`` comes back as ``burst 5 packets``.
+_LIMIT_DEFAULT_BURST = 5
 _PRIORITIES = {
     "raw": -300,
     "mangle": -150,
@@ -541,12 +556,23 @@ def _expression_text(expression: dict[str, Any]) -> str:
                 part for part in (payload.get("protocol"), payload.get("field")) if part
             )
         else:
-            left_text = (
-                left.get("meta", {}).get("key")
-                or left.get("ct", {}).get("key")
-                or str(left)
-            )
-        comparison_operator = "" if operator == "==" else f" {operator}"
+            # ``meta`` keys have their own top-level keyword (``iifname``,
+            # ``pktmark``) and are matched with the keyword dropped, while a
+            # connection-tracking key only parses with it: ``state established``
+            # is not a rule, ``ct state established`` is.
+            for namespace in ("meta", "ct", "rt"):
+                value = left.get(namespace)
+                if isinstance(value, dict) and value.get("key"):
+                    key = value["key"]
+                    left_text = key if namespace == "meta" else f"{namespace} {key}"
+                    break
+            else:
+                left_text = str(left)
+        # ``nft -j`` reports a single-value membership test (``ct state
+        # established``) with the ``in`` operator, but re-parsing a rendered
+        # ``field value`` yields exactly that match again -- echoing the keyword
+        # would leave text nft rejects and re-add the rule on every run.
+        comparison_operator = "" if operator in ("==", "in") else f" {operator}"
         return f"{left_text}{comparison_operator} {_json_value(match['right'])}"
     for key in ("accept", "drop", "return", "queue", "jump", "goto", "counter"):
         if key in expression:
@@ -563,12 +589,27 @@ def _expression_text(expression: dict[str, Any]) -> str:
             return f"limit name {value}"
         rate_unit = value.get("rate_unit", "packets")
         unit = "" if rate_unit in ("packet", "packets") else f" {rate_unit}"
-        rendered = f"limit rate {value['rate']}{unit}/{value.get('per', 'second')}"
-        if value.get("burst"):
-            rendered += f" burst {value['burst']}"
-        if value.get("inv"):
-            rendered += " over"
-        return rendered
+        over = "over " if value.get("inv") else ""
+        rendered = f"limit rate {over}{value['rate']}{unit}/{value.get('per', 'second')}"
+        # The burst count is restated even when nft defaulted it, so that the
+        # canonical form of a limit always carries the same five tokens.
+        burst = value.get("burst", _LIMIT_DEFAULT_BURST)
+        return f"{rendered} burst {burst} packets"
+    if "log" in expression:
+        value = expression["log"]
+        if isinstance(value, str):
+            return f"log prefix {_nft_string(value)}"
+        parts = ["log"]
+        for keyword in _LOG_KEYWORDS:
+            if keyword not in value:
+                continue
+            rendered = (
+                _nft_string(str(value[keyword]))
+                if keyword == "prefix"
+                else _json_value(value[keyword])
+            )
+            parts.extend((keyword, rendered))
+        return " ".join(parts)
     if "not" in expression:
         return f"not {_expression_text(expression['not'])}"
     if "comment" in expression:
@@ -586,10 +627,33 @@ def _normalize_rule(rule: str, *, ignore_comment: bool = False) -> str:
         if token == "==":
             index += 1
             continue
+        if token == "meta" and index + 1 < len(tokens):
+            # Read back, nft reports only the key name; the optional keyword is
+            # dropped so that ``meta l4proto`` and ``l4proto`` are one match.
+            index += 1
+            continue
         if token == "comment" and index + 1 < len(tokens):
             if not ignore_comment:
                 comments.extend((token, tokens[index + 1]))
             index += 2
+            continue
+        if token == "log":
+            # Log keywords take values, and a quoted prefix has to survive the
+            # round trip through nft's own double-quoted spelling.
+            statements: dict[str, str] = {}
+            index += 1
+            while index + 1 < len(tokens) and tokens[index] in _LOG_KEYWORDS:
+                statements[tokens[index]] = tokens[index + 1]
+                index += 2
+            normalized.append("log")
+            for keyword in _LOG_KEYWORDS:
+                if keyword in statements:
+                    value = statements[keyword]
+                    if value == _LOG_DEFAULTS.get(keyword):
+                        continue
+                    normalized.append(
+                        _nft_string(value) if keyword == "prefix" else value
+                    )
             continue
         if token == "counter":
             normalized.append(token)
@@ -604,28 +668,47 @@ def _normalize_rule(rule: str, *, ignore_comment: bool = False) -> str:
                 index += 4
             continue
         if token == "rate" and index + 1 < len(tokens):
+            # One canonical spelling for every limit: ``rate <amount>/<period>
+            # burst <count> packets``. nft accepts the rate either way round and
+            # fills the burst in on read-back, so both sides are expanded first.
             rate = tokens[index + 1]
-            if "/" not in rate and index + 2 < len(tokens) and "/" in tokens[index + 2]:
-                rate += " " + tokens[index + 2]
-                index += 1
+            following = index + 2
+            over = False
+            if rate == "over" and following < len(tokens):
+                over, rate = True, tokens[following]
+                following += 1
+            if "/" not in rate and following < len(tokens) and "/" in tokens[following]:
+                rate += " " + tokens[following]
+                following += 1
             if "/" in rate:
                 amount, per = rate.split("/", 1)
                 amount = amount.strip().removesuffix(" packets")
-                unit = ""
             else:
-                amount, per, unit = rate, "second", "/second"
+                amount, per = rate, "second"
             if per in ("seconds", "secs"):
                 per = "second"
             elif per in ("minutes", "mins"):
                 per = "minute"
             elif per in ("hours", "hrs"):
                 per = "hour"
-            normalized.extend(("rate", f"{amount}{unit}/{per}"))
-            index += 2
+            burst = _LIMIT_DEFAULT_BURST
+            if following + 1 < len(tokens) and tokens[following] == "burst":
+                stated = tokens[following + 1]
+                if stated.isdigit():
+                    burst = int(stated)
+                    following += 2
+                    if following < len(tokens) and tokens[following] in _BURST_UNITS:
+                        following += 1
+            prefix = "over " if over else ""
+            normalized.extend(
+                ("rate", f"{prefix}{amount}/{per}", "burst", str(burst), "packets")
+            )
+            index = following
             continue
         normalized.append(token)
         index += 1
-    return " ".join([*normalized, *comments])
+    text = " ".join([*normalized, *comments])
+    return _COMMA_SPACING.sub(", ", text)
 
 
 def _rules_equal(

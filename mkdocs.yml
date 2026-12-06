@@ -139,6 +139,7 @@ nav:
       - Fluent Bit: articles/fluent_bit.md
       - Incus: articles/incus.md
       - Logrotate: articles/logrotate.md
+      - nftables: articles/nftables.md
       - Using Netplan with Python: articles/netplan.md
       - PAM U2F: articles/pam_u2f.md
       - Configuration Management 1: articles/linux.md

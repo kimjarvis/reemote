@@ -844,3 +844,271 @@ async def test_chain_without_current_priority_is_recreated_without_crashing():
             policy="accept",
         )
     ] == []
+
+
+# Expression lists captured from ``nft -j list table inet ...`` on nft 1.0.9, each
+# beside one of the rule texts that produces it. The kernel's spelling is what the
+# next run has to recognise: an echoed ``in`` operator, a restated default burst,
+# an unrendered ``log`` statement or a comma spacing difference all read as a
+# missing rule, so the chain grows by one duplicate per run instead of converging.
+LIVE_RULE_SHAPES = (
+    (
+        [
+            {"match": {"op": "in", "left": {"ct": {"key": "state"}}, "right": "established"}},
+            {"accept": None},
+        ],
+        "ct state established accept",
+    ),
+    (
+        [
+            {
+                "match": {
+                    "op": "in",
+                    "left": {"ct": {"key": "state"}},
+                    "right": ["established", "related"],
+                }
+            },
+            {"accept": None},
+        ],
+        "ct state established,related accept",
+    ),
+    (
+        [
+            {
+                "match": {
+                    "op": "==",
+                    "left": {"ct": {"key": "state"}},
+                    "right": {"set": ["established", "related"]},
+                }
+            },
+            {"accept": None},
+        ],
+        "ct state { established,related } accept",
+    ),
+    (
+        [
+            {"match": {"op": "in", "left": {"ct": {"key": "state"}}, "right": "invalid"}},
+            {"counter": {"packets": 0, "bytes": 0}},
+            {"drop": None},
+        ],
+        "ct state invalid counter drop",
+    ),
+    (
+        [{"match": {"op": "==", "left": {"meta": {"key": "iifname"}}, "right": "lo"}}, {"accept": None}],
+        'iifname "lo" accept',
+    ),
+    (
+        [{"match": {"op": "==", "left": {"meta": {"key": "l4proto"}}, "right": "icmp"}}, {"accept": None}],
+        "meta l4proto icmp accept",
+    ),
+    (
+        [
+            {
+                "match": {
+                    "op": "==",
+                    "left": {"payload": {"protocol": "icmp", "field": "type"}},
+                    "right": "echo-request",
+                }
+            },
+            {"limit": {"rate": 5, "burst": 5, "per": "second"}},
+            {"accept": None},
+        ],
+        "icmp type echo-request limit rate 5/second accept",
+    ),
+    (
+        [{"limit": {"rate": 5, "burst": 5, "per": "second"}}, {"accept": None}],
+        "limit rate 5/second burst 5 packets accept",
+    ),
+    # Read back on nft 1.0.9: the burst is always stated, and it defaults to five
+    # packets rather than to the rate, so ``limit rate 11/second`` comes back with
+    # ``burst 5 packets`` and a burst equal to the rate is a deliberate choice.
+    (
+        [{"limit": {"rate": 11, "burst": 5, "per": "second"}}, {"accept": None}],
+        "limit rate 11/second accept",
+    ),
+    (
+        [{"limit": {"rate": 10, "burst": 10, "per": "second"}}, {"accept": None}],
+        "limit rate 10/second burst 10 packets accept",
+    ),
+    # ``over`` is printed before the rate and a byte rate keeps its unit.
+    (
+        [
+            {"limit": {"rate": 5, "burst": 5, "per": "second", "inv": True}},
+            {"drop": None},
+        ],
+        "limit rate over 5/second drop",
+    ),
+    (
+        [
+            {
+                "limit": {
+                    "rate": 1024,
+                    "burst": 5,
+                    "per": "second",
+                    "rate_unit": "bytes",
+                }
+            },
+            {"accept": None},
+        ],
+        "limit rate 1024 bytes/second accept",
+    ),
+    # The rate-limited log statement the article's logging example writes.
+    (
+        [
+            {"limit": {"rate": 5, "burst": 10, "per": "minute"}},
+            {"log": {"prefix": "reemote-lab: "}},
+            {"counter": {"packets": 3, "bytes": 120}},
+            {"drop": None},
+        ],
+        'limit rate 5/minute burst 10 packets log prefix "reemote-lab: " counter drop',
+    ),
+    (
+        [{"log": {"prefix": "reemote-drop: "}}, {"drop": None}],
+        'log prefix "reemote-drop: " drop',
+    ),
+    # Read back on nft 1.0.9: a log statement that was given the default level or
+    # the default group does not mention them again, so spelling them out is not a
+    # change the deploy should chase.
+    (
+        [
+            {"log": {"prefix": "reemote-probe: "}},
+            {"counter": {"packets": 7, "bytes": 796}},
+            {"accept": None},
+        ],
+        'log prefix "reemote-probe: " level warn counter accept',
+    ),
+    (
+        [
+            {"log": {"prefix": "grp: "}},
+            {"counter": {"packets": 3, "bytes": 120}},
+            {"accept": None},
+        ],
+        'log prefix "grp: " group 0 counter accept',
+    ),
+    (
+        [
+            {"log": {"prefix": "reemote-drop: ", "level": "warn"}},
+            {"counter": {"packets": 0, "bytes": 0}},
+            {"drop": None},
+        ],
+        'log prefix "reemote-drop: " level warn counter drop',
+    ),
+    (
+        [
+            {
+                "match": {
+                    "op": "==",
+                    "left": {"payload": {"protocol": "ip", "field": "saddr"}},
+                    "right": "@badguys",
+                }
+            },
+            {"counter": {"packets": 0, "bytes": 0}},
+            {"drop": None},
+        ],
+        "ip saddr @badguys counter drop",
+    ),
+)
+
+
+def live_host(expressions: list[dict], comment: str | None = None) -> SimulatedHost:
+    rule = {
+        "family": "inet",
+        "table": "filter",
+        "chain": "input",
+        "expr": expressions,
+        "handle": 11,
+    }
+    if comment is not None:
+        rule["comment"] = comment
+    return SimulatedHost(
+        name="h",
+        nftables_ruleset={
+            "tables": {},
+            "chains": {},
+            "sets": {},
+            "maps": {},
+            "rules": [rule],
+        },
+    )
+
+
+@pytest.mark.parametrize(("expressions", "text"), LIVE_RULE_SHAPES)
+async def test_live_json_shape_converges(expressions, text):
+    host = live_host(expressions)
+    ctx = make_ctx(host)
+    assert [
+        command async for command in nftables.rule(ctx, "input", "filter", text)
+    ] == []
+    assert not ctx.changed
+
+
+@pytest.mark.parametrize(
+    ("expressions", "text"),
+    [
+        (
+            [{"match": {"op": "in", "left": {"ct": {"key": "state"}}, "right": "invalid"}}],
+            "ct state established accept",
+        ),
+        (
+            [{"limit": {"rate": 5, "burst": 20, "per": "second"}}, {"accept": None}],
+            "limit rate 5/second accept",
+        ),
+        (
+            [{"limit": {"rate": 5, "burst": 5, "per": "second"}}, {"accept": None}],
+            "limit rate 5/second burst 10 packets accept",
+        ),
+        (
+            [
+                {
+                    "limit": {
+                        "rate": 5,
+                        "burst": 20,
+                        "per": "second",
+                        "inv": True,
+                    }
+                },
+                {"accept": None},
+            ],
+            "limit rate over 5/second accept",
+        ),
+        (
+            [{"log": {"prefix": "other: "}}, {"drop": None}],
+            'log prefix "reemote-drop: " drop',
+        ),
+        (
+            [{"log": {"prefix": "x: ", "level": "debug"}}, {"drop": None}],
+            'log prefix "x: " drop',
+        ),
+    ],
+)
+async def test_a_different_live_shape_still_changes(expressions, text):
+    """The round-trip leniency must not swallow a real difference."""
+    host = live_host(expressions)
+    ctx = make_ctx(host)
+    commands = [
+        command async for command in nftables.rule(ctx, "input", "filter", text)
+    ]
+    assert len(commands) == 1 and ctx.changed
+
+
+async def test_ownership_comment_matches_a_live_membership_rule():
+    """The comment and the operator fix have to hold together."""
+    host = live_host(
+        [
+            {"match": {"op": "in", "left": {"ct": {"key": "state"}}, "right": "established"}},
+            {"accept": None},
+        ],
+        comment="reemote:baseline",
+    )
+    ctx = make_ctx(host)
+    assert [
+        command
+        async for command in nftables.rule(
+            ctx,
+            "input",
+            "filter",
+            "ct state established accept",
+            comment="reemote:baseline",
+        )
+    ] == []
+    assert not ctx.changed
