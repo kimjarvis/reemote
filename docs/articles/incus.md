@@ -266,7 +266,7 @@ The first apply downloads the image, launches `web01` and initializes `batch01`.
 
 ## Start and stop deliberately
 
-Power changes are maintenance actions, not convergence noise. `incus_power.py` takes an explicit `start` or `stop` argument and reconciles only the runtime state of the `web01` instance from the previous example:
+Power changes are maintenance actions, not convergence noise. `incus_power.py` takes a `start` or `stop` argument (defaulting to `start`) and reconciles only the runtime state of the `web01` instance from the previous example:
 
 ```bash
 uv run python examples/articles/incus/incus_power.py stop

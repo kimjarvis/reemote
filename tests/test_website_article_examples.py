@@ -344,6 +344,7 @@ async def test_stage_mains_run_handlers_only_for_changed_hosts(
     monkeypatch.setattr(module, "run", fake_run)
     monkeypatch.setattr(sys, "argv", [f"{name}.py", "--apply"])
     if name == "web_app":
+        monkeypatch.setattr(module, "INVENTORY", [{"site_kind": "app"}])
         monkeypatch.setattr(module, "require_secret", lambda: "test-secret")
     elif name == "https":
         monkeypatch.setattr(
@@ -442,6 +443,7 @@ async def test_web_app_and_https_mains_forward_secret_and_optional_domain(
     monkeypatch.setattr(module, "require_secret", require_secret)
     monkeypatch.setattr(module, "execute", fake_execute)
     if name == "web_app":
+        monkeypatch.setattr(module, "INVENTORY", [{"site_kind": "app"}])
         monkeypatch.setattr(module, "parse_apply_flag", lambda doc: apply)
     else:
         monkeypatch.setattr(module, "INVENTORY", [{"site_kind": "app"}])

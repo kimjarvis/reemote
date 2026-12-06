@@ -26,6 +26,9 @@ __all__ = ["INVENTORY", "main"]
 
 
 async def main() -> None:
+    if not INVENTORY:
+        print("No Ubuntu hosts in the inventory; nothing to do.")
+        return
     secret = require_secret()
     deploy = lambda host: app_deploy(host, secret=secret)
     report = await execute(deploy, apply_changes=parse_apply_flag(__doc__))

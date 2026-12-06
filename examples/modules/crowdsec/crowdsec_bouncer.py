@@ -112,5 +112,9 @@ async def main() -> None:
 
 if __name__ == "__main__":
     if not API_KEY:
-        raise SystemExit("CROWDSEC_BOUNCER_API_KEY must be set")
+        print(
+            "CROWDSEC_BOUNCER_API_KEY is not set; nothing to register. "
+            "Set the key to run this example."
+        )
+        raise SystemExit(0)
     asyncio.run(main())

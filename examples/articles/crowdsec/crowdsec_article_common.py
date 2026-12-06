@@ -25,6 +25,7 @@ from reemote import (
 
 INVENTORY_PATH = Path(__file__).resolve().parents[3] / "inventory.json"
 INTERFACE = "wg-crowdsec"
+NO_FLEET = "No CrowdSec fleet hosts in the inventory; nothing to do."
 CREDENTIALS = "/etc/crowdsec/reemote-agent.yaml"
 ACQUIS = "/etc/crowdsec/reemote-acquis.yaml"
 ACQUIS_DIR = "/etc/crowdsec/reemote-acquis.d"
@@ -91,7 +92,7 @@ def load_inventory(path):
 
 
 def hub_entry(inventory):
-    return next(entry for entry in inventory if entry["crowdsec_role"] == "hub")
+    return next((entry for entry in inventory if entry["crowdsec_role"] == "hub"), None)
 
 
 def lapi_url(hub):
@@ -117,7 +118,7 @@ def require_success(result, label):
 
 async def execute(inventory, deploy, *, apply_changes):
     if not inventory:
-        print("No CrowdSec fleet hosts in the inventory; nothing to do.")
+        print(NO_FLEET)
         return None
     preview, _ = await run_waves(inventory, deploy, dry=True)
     print(preview.tree())

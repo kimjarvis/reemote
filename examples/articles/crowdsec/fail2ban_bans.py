@@ -42,7 +42,9 @@ def deploy(host, banned=False):
 
 async def main():
     parser = argument_parser(__doc__)
-    parser.add_argument("state", choices=("ban", "unban"))
+    parser.add_argument(
+        "state", nargs="?", default="unban", choices=("ban", "unban")
+    )
     args = parser.parse_args()
     await checked_action("fail2ban-client status sshd")
     await execute(

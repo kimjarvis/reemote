@@ -306,7 +306,7 @@ www.example.com {
 }
 ```
 
-Because the address contains a hostname, Caddy attempts to obtain and renew a publicly trusted certificate automatically and redirect HTTP to HTTPS. The script requires `--domain` so a preview cannot silently become a certificate request for the wrong name:
+Because the address contains a hostname, Caddy attempts to obtain and renew a publicly trusted certificate automatically and redirect HTTP to HTTPS. The script previews without a domain, but `--apply` requires `--domain` so an apply cannot silently become a certificate request for the wrong name:
 
 ```bash
 uv run python examples/articles/caddy/https_site.py --domain www.example.com

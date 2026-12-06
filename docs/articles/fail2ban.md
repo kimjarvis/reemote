@@ -216,7 +216,7 @@ Installing nftables does not replace the machine's base firewall, enable `nftabl
 
 ## Configure SSH and the management allowlist
 
-Example 3 replaces the usual in-place configuration editor with a deterministic `RawConfigParser` renderer. Raw mode preserves Fail2ban's own `%(action_)s` interpolation. The CLI requires at least one `--admin-network`, validates addresses/CIDRs, and accepts `--ssh-port` for a nonstandard SSH listener. It does not change sshd's listening port.
+Example 3 replaces the usual in-place configuration editor with a deterministic `RawConfigParser` renderer. Raw mode preserves Fail2ban's own `%(action_)s` interpolation. The CLI validates every `--admin-network` address/CIDR and accepts `--ssh-port` for a nonstandard SSH listener; `--apply` additionally requires at least one `--admin-network` so a preview can run without committing to an allowlist. It does not change sshd's listening port.
 
 Its baseline includes these settings (the displayed administration address is documentation-only):
 

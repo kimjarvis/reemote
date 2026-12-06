@@ -14,6 +14,7 @@ from reemote import Shell, act, crowdsec, fact
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from crowdsec_article_common import (
     CREDENTIALS,
+    NO_FLEET,
     detection_config,
     eligible,
     execute,
@@ -76,6 +77,9 @@ def validation(host, spokes):
 async def main(argv=None):
     args = parser(__doc__).parse_args(argv)
     inventory = load_inventory(args.inventory)
+    if not inventory:
+        print(NO_FLEET)
+        return
     hub = hub_entry(inventory)
     spokes = [entry for entry in inventory if entry != hub]
     await execute(

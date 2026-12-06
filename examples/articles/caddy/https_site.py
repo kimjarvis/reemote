@@ -85,13 +85,16 @@ def deploy(host: Host, domain: str | None = None) -> Generator[OperationRequest]
 
 
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
-    """Require both explicit apply and a real DNS name for the HTTPS example."""
+    """Preview by default; a real DNS name is required to apply the HTTPS site."""
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument(
         "--apply", action="store_true", help="apply the previewed changes"
     )
-    parser.add_argument("--domain", required=True, help="DNS name pointing at the host")
-    return parser.parse_args(argv)
+    parser.add_argument("--domain", help="DNS name pointing at the host")
+    args = parser.parse_args(argv)
+    if args.apply and not args.domain:
+        parser.error("--apply requires --domain; HTTPS needs a real DNS name")
+    return args
 
 
 async def main() -> None:

@@ -51,6 +51,9 @@ def build_deploy(host: Host, secrets: dict[str, str]) -> Generator[OperationRequ
 
 async def main() -> None:
     apply_changes = parse_apply_flag(__doc__)
+    if not INVENTORY:
+        print("No Ubuntu hosts in the inventory; nothing to do.")
+        return
     try:
         secrets = load_secrets()
     except (OSError, subprocess.CalledProcessError, json.JSONDecodeError) as exc:
