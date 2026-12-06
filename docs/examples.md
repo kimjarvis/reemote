@@ -220,14 +220,14 @@ sub-directory. Pick a page from the navigation, or start from this table:
     systemd generator, so writing a unit chains a `systemctl daemon-reload`, the
     generated units are reconciled with `systemctl`, and the rootless principal
     needs a `loginctl enable-linger` that an OpenRC host has no equivalent of — the
-    four mutating scripts guard their requests, the two fact scripts filter their
+    five deploy scripts guard their requests, the five fact scripts filter their
     host list, and the shared `provision_quadlet.py`/`deprovision_quadlet.py`
     helpers scope themselves to the same families, so the `alpine` host is skipped
-    and no `admin` account is created on it. The three read-only facts carry no
-    guard: `QuadletGeneratorPath`, `QuadletUnits` and `QuadletLint` answer `None`,
-    `{}` or `[]` where the generator is absent. The operation examples apply for
-    real after the dry plan and need Podman with its Quadlet generator installed,
-    so review the plan before running them), the
+    and no `admin` account is created on it. The read-only facts are guarded too:
+    `QuadletGeneratorPath`, `QuadletUnits` and `QuadletLint` would otherwise answer
+    `None`, `{}` or `[]` on a host that has no generator to run. The operation
+    examples apply for real after the dry plan and need Podman with its Quadlet
+    generator installed, so review the plan before running them), the
     `incus` examples carry no family guard at all (their shared
     `provision_incus.py` installs the `incus` daemon and the `incus-client` CLI
     for each family — the deb, the Copr `neelc/incus` RPM Enterprise Linux needs

@@ -8,25 +8,26 @@ connection in `finally`, and print the structured result in inventory order.
 Operation examples build a branch-free `deploy` generator, print a dry-run plan,
 then apply it and print the log.
 
-The suite is scoped to the families that boot systemd. Quadlet *is* a systemd
-generator: the source directory is `/etc/containers/systemd`, a write chains a
-`daemon-reload`, the generated units are reconciled with `systemctl`, and the
-rootless half needs a `loginctl enable-linger` that an OpenRC host has no
-equivalent of. Every mutating example therefore guards on `is_systemd_host`
-(`host.family` in `Ubuntu` or `RedHat`) — `quadlet_unit.py`, `quadlet_service.py`,
-`quadlet_directory.py` and `quadlet_prune.py` through `when=`, and
-`quadlet_quadlet_generated_units.py` and `quadlet_user_linger_enabled.py` by
-filtering the host list, since `gather_fact` takes no guard — so the Alpine hosts
-are reported as skipped instead of failing with `systemctl: not found` or
-`loginctl: not found`. `provision_quadlet.py` and `deprovision_quadlet.py` scope
-themselves to the same families, so no `admin` account is created on a host that
-cannot linger it. The three read-only facts carry no guard: `QuadletGeneratorPath`,
-`QuadletUnits` and `QuadletLint` answer `None`, `{}` and `[]` on a host with
-neither generator nor source directory, which is the useful fleet answer
-anywhere. The other host-side requirement is Podman 5.6.0 or newer with the
-Quadlet generator installed — `quadlet_validate.py` fails with "no Quadlet
-generator found" where it is missing, and the service example needs `podman` to
-run the unit it starts. The file- and daemon-writing operations need root for the
+The suite is scoped to the families that boot systemd, and every example in the
+directory says so. Quadlet *is* a systemd generator: the source directory is
+`/etc/containers/systemd`, a write chains a `daemon-reload`, the generated units
+are reconciled with `systemctl`, and the rootless half needs a
+`loginctl enable-linger` that an OpenRC host has no equivalent of. `quadlet_unit.py`,
+`quadlet_service.py`, `quadlet_directory.py`, `quadlet_prune.py` and
+`quadlet_validate.py` therefore carry `when=is_systemd_host` (`host.family` in
+`Ubuntu` or `RedHat`), and the five fact examples —
+`quadlet_quadlet_generated_units.py`, `quadlet_user_linger_enabled.py`,
+`quadlet_quadlet_generator_path.py`, `quadlet_quadlet_units.py` and
+`quadlet_quadlet_lint.py` — filter their host list instead, since `gather_fact`
+takes no guard. An Alpine slot thus reports a skip line rather than
+`systemctl: not found`, `loginctl: not found`, or an empty listing for a
+generator that host will never run. `provision_quadlet.py` and
+`deprovision_quadlet.py` scope themselves to the same families, so no `admin`
+account is created on a host that cannot linger it. Host-side, the examples still
+need Podman 5.6.0 or newer with the Quadlet generator installed —
+`quadlet_validate.py` fails with "no Quadlet generator found" where it is
+missing, and the service example needs `podman` to run the unit it starts. The
+file- and daemon-writing operations need root for the
 rootful directory (`/etc/containers/systemd`), so those requests are flagged
 `sudo=True`; pass `user_mode=True` (and a `~/.config/containers/systemd` path) for
 rootless units. **Host prerequisite:** the two scripts that
@@ -43,7 +44,8 @@ pytest suite never runs them against the network.
 ## Generator support
 
 `QuadletGeneratorPath` locates the Quadlet systemd generator binary, or `None`
-when the host has no Quadlet support.
+when the host has no Quadlet support. The gather runs on the systemd families only
+(`is_systemd_host`).
 
 ::: quadlet_quadlet_generator_path
     options:
@@ -52,7 +54,8 @@ when the host has no Quadlet support.
 ## Source units
 
 `QuadletUnits` lists the Quadlet source files in a generator directory as a
-`{name: {type, mtime}}` mapping.
+`{name: {type, mtime}}` mapping. The gather runs on the systemd families only
+(`is_systemd_host`).
 
 ::: quadlet_quadlet_units
     options:
@@ -71,8 +74,8 @@ generated from the Quadlet sources. The gather runs on the systemd families only
 ## Linting
 
 `QuadletLint` runs the generator in a throwaway output directory and collects its
-dry-run diagnostics. An absent generator reports nothing, so the example needs no
-family guard.
+dry-run diagnostics. The gather runs on the systemd families only
+(`is_systemd_host`), since an OpenRC host has no generator to dry-run.
 
 ::: quadlet_quadlet_lint
     options:
@@ -121,7 +124,8 @@ has a reader under systemd's per-user manager, so the request is guarded
 
 [`quadlet.validate`][reemote.modules.quadlet.quadlet.validate] dry-runs the
 generator against the sources so broken Quadlet syntax fails cleanly before
-systemd is reloaded.
+systemd is reloaded. The gate protects a `daemon-reload`, so the request is
+guarded `when=is_systemd_host` like the rest of the suite.
 
 ::: quadlet_validate
     options:

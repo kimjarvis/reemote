@@ -9,6 +9,11 @@ Quadlet syntax aborts the deploy before a ``daemon-reload`` reaches systemd. It
 reads no state and never reports a change -- it is a check, not a mutation -- and
 raises ``OperationError`` when no generator is installed.
 
+The gate exists to protect a ``daemon-reload``, and Quadlet is a systemd
+generator, so the request carries ``when=is_systemd_host``: on the ``Alpine``
+hosts, which boot OpenRC, there is no generator to dry-run and no daemon to
+reload, so they are planned as skipped instead of raising.
+
 Run it with::
 
     uv run python examples/modules/quadlet/quadlet_validate.py
@@ -35,6 +40,16 @@ from reemote import (
 )
 
 
+def is_systemd_host(host: Host) -> bool:
+    """Keep the example on the families that boot systemd, Quadlet's generator host.
+
+    Reads only static inventory data (``host.family``), never a mutable fact, so
+    the prepare and apply phases reach the same eligibility decision. The
+    ``Alpine`` family boots OpenRC, which runs no Quadlet generator.
+    """
+    return host.family in {"Ubuntu", "RedHat"}
+
+
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Lint the rootful Quadlet tree, failing the run on any diagnostic."""
     yield op(
@@ -42,6 +57,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Lint the quadlet source tree",
         path="/etc/containers/systemd",
         strict=True,
+        when=is_systemd_host,
     )
 
 
