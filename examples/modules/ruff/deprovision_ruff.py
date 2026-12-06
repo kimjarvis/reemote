@@ -7,6 +7,7 @@ This is a *usage* example, not part of the library. It is the teardown twin of
 ``provision_ruff.py``, reversing its installs in the opposite order::
 
     rm -f src/reemote_demo.py src_demo/fixable.py; rmdir src src_demo   # unseed the demo
+    rm -f /usr/local/bin/ruff             # the provisioner's system-PATH symlink
     uv tool uninstall ruff                    # every provisioned family
     sudo snap remove astral-uv                # Ubuntu and RedHat
     sudo systemctl disable --now snapd snapd.socket && sudo rm /snap /usr/sbin/uv
@@ -84,6 +85,18 @@ SNAP_SIDE_EFFECTS_CLEANUP_COMMAND = (
     "sh -c 'if [ -x /usr/sbin/uv ]; then rm -f /usr/sbin/uv; fi; "
     "if [ -L /snap ]; then rm /snap; fi'"
 )
+
+# The reversal of provision_ruff's PATH_LINK_COMMANDS, spelled per family the
+# same way (the guard runs unprivileged, only the ``rm`` self-elevates). Only a
+# symlink that still points into a uv tool bin is removed, so a link the host
+# owned before provisioning -- or a distro package owning the path -- survives.
+PATH_LINK_CLEANUP_COMMANDS = {
+    family: (
+        "t=$(readlink /usr/local/bin/ruff 2>/dev/null || true); "
+        'case "$t" in */uv/tools/ruff/bin/ruff) ' f"{esc} rm -f /usr/local/bin/ruff ;; esac"
+    )
+    for family, esc in (("Ubuntu", "sudo"), ("RedHat", "sudo"), ("Alpine", "doas -n"))
+}
 
 
 def remove_ruff(host: Host) -> Generator[OperationRequest]:
@@ -174,6 +187,31 @@ async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
             raise CommandError(name, f"sudo {command}", result["exit_status"], result["stderr"])
 
 
+async def _unlink_ruff(entries: list[dict[str, Any]]) -> None:
+    """Remove provision_ruff's /usr/local/bin/ruff symlink, family by family.
+
+    Runs before the uv teardown: ``ruff.installed(present=False)`` resolves the
+    tool through the very symlink this removes, and uv must still be on PATH
+    for the uninstall itself. One unprivileged ``Shell`` action per family
+    group mirrors :func:`provision_ruff._link_ruff_on_path`; a non-zero exit is
+    raised as a ``CommandError`` naming the host and the command.
+    """
+    for family, command in PATH_LINK_CLEANUP_COMMANDS.items():
+        group = [entry for entry in entries if entry.get("family") == family]
+        if not group:
+            continue
+        hosts = [Host.from_inventory(entry) for entry in group]
+        try:
+            results = await gather_action(hosts, Shell, command=command)
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+        for name, result in results.items():
+            if result["exit_status"] != 0:
+                raise CommandError(
+                    name, command, result["exit_status"], result["stderr"]
+                )
+
+
 async def _remove_seed(entries: list[dict[str, Any]]) -> None:
     """Delete the two demo files ``provision_ruff`` seeded in each login home.
 
@@ -207,6 +245,7 @@ async def deprovision_ruff(inventory: list[dict[str, Any]]) -> None:
     supported = [entry for entry in inventory if entry.get("family") in SUPPORTED_FAMILIES]
     if supported:
         await _remove_seed(supported)
+        await _unlink_ruff(supported)
         await run(supported, remove_ruff)
 
     ubuntu = [entry for entry in inventory if entry.get("family") == "Ubuntu"]

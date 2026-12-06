@@ -10,7 +10,10 @@ a stock Alpine image ships no ``sudo`` at all -- only a passwordless ``doas`` --
 so every request here spreads ``privilege_kwargs(host.family)`` from the table
 below, the spelling ``files_download.py`` establishes. The routing values are
 documentation examples; replace them with the routes managed by your tailnet
-before applying.
+before applying. The demo hosts may ship no Tailscale, so the harness first
+awaits ``provision_tailscale`` from the sibling ``provision_tailscale.py``,
+which installs the client for each host's family and starts the daemon; the
+subnet advert itself still needs a node that is connected to its tailnet.
 
 Run it with::
 
@@ -27,6 +30,7 @@ from reemote import Host, OperationRequest, op, sysctl, tailscale
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
+from provision_tailscale import provision_tailscale
 from tailscale_example_common import run_example
 
 # The escalation tool per OS family: both requests need root, but a stock Alpine
@@ -68,4 +72,4 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
 
 if __name__ == "__main__":
-    asyncio.run(run_example(deploy))
+    asyncio.run(run_example(deploy, provision=provision_tailscale))

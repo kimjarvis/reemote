@@ -798,6 +798,11 @@ async def test_documented_cli_sequence_replays_on_one_persistent_host(
     monkeypatch.setattr(
         inspection, "Host", types.SimpleNamespace(from_inventory=lambda _entry: host)
     )
+    # inspect_stack awaits the docker_compose_v2 namespace's provisioner, which
+    # drives its own ``run`` (not the simulated ``common.run``). This sequence
+    # already installed the engine via the documented bootstrap command, so the
+    # prerequisite is neutralized here -- provisioning is covered in its own tests.
+    monkeypatch.setattr(inspection, "provision_docker_compose_v2", AsyncMock())
     host.elevated_docker_compose_version = "2.39.1"
     releases = []
     reports = []

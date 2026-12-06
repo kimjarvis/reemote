@@ -236,7 +236,7 @@ The final run is the convergence check: installed packages, the Ubuntu default t
 
 The [`rustup` module](../modules/rustup.md) controls an existing rustup installation. Its facts report installed toolchains, the default, targets and components. Its operations reconcile those states: install or remove toolchains, choose a default, and add or remove targets or components.
 
-The next example adds the `wasm32-unknown-unknown` target to Ubuntu's `stable` toolchain. The target is useful when the same source will also be compiled for WebAssembly. The family guard is deliberate: the RedHat hosts in this inventory have Cargo and `rustc` from AppStream, but no rustup binary to query.
+The next example adds the `wasm32-unknown-unknown` target to Ubuntu's `stable` toolchain. The target is useful when the same source will also be compiled for WebAssembly. The family guard is deliberate: the RedHat hosts in this inventory have Cargo and `rustc` from AppStream, but no rustup binary to query. Because the read-only preview gathers `rustup +stable target list --installed` over SSH, the script first awaits the rustup namespace's own prerequisite helper, `examples/modules/rustup/provision_rustup.py`, on the Ubuntu half of the selection: a freshly reprovisioned Ubuntu host that ships no `rustup` would otherwise exit 127 in the plan, before any `--apply`. The guard means the RedHat hosts are neither deployed to nor provisioned.
 
 Save this as `extend_rustup.py`:
 
@@ -250,13 +250,22 @@ from pathlib import Path
 from reemote import Host, OperationRequest, op, rustup
 
 _HERE = Path(__file__).resolve().parent
-if str(_HERE) not in sys.path:
-    sys.path.insert(0, str(_HERE))
+_RUSTUP_DIR = _HERE.parents[1] / "modules" / "rustup"
+for _dir in (_HERE, _RUSTUP_DIR):
+    if str(_dir) not in sys.path:
+        sys.path.insert(0, str(_dir))
+from provision_rustup import provision_rustup
 from rust_article_common import INVENTORY, execute, parse_apply_flag
 
 __all__ = ["INVENTORY", "deploy", "main"]
 
 TARGETS = ("wasm32-unknown-unknown",)
+
+
+async def ensure_rustup(inventory: list[dict]) -> None:
+    """Install ``rustup``, but only on the Ubuntu hosts this deploy acts on."""
+    ubuntu = [entry for entry in inventory if entry["family"] == "Ubuntu"]
+    await provision_rustup(ubuntu)
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -271,7 +280,11 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
 
 async def main() -> None:
-    await execute(deploy, apply_changes=parse_apply_flag(__doc__))
+    await execute(
+        deploy,
+        apply_changes=parse_apply_flag(__doc__),
+        provision=ensure_rustup,
+    )
 
 
 if __name__ == "__main__":

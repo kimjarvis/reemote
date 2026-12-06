@@ -5,7 +5,11 @@
 
 The first request runs ``tailscale up`` only for nodes that are not running; the
 second is a no-op after the first request applies. This manages connection state
-only: install Tailscale and start ``tailscaled`` before running the example. The
+only: the harness first awaits ``provision_tailscale`` from the sibling
+``provision_tailscale.py``, which installs the client for each host's family and
+starts the daemon but does not authenticate -- on a logged-out node ``tailscale
+up`` prints a login URL and waits, so run ``tailscale_ensure_authenticated.py``
+with a key for unattended first-time setup. The
 elevation is family-aware, with no ``when`` guard: a stock Alpine image ships no
 ``sudo`` at all -- only a passwordless ``doas`` -- so both requests spread
 ``privilege_kwargs(host.family)`` from the table below, the spelling
@@ -26,6 +30,7 @@ from reemote import Host, OperationRequest, op, tailscale
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
+from provision_tailscale import provision_tailscale
 from tailscale_example_common import run_example
 
 # The escalation tool per OS family: ``tailscale up`` needs root, but a stock
@@ -63,4 +68,4 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
 
 if __name__ == "__main__":
-    asyncio.run(run_example(deploy))
+    asyncio.run(run_example(deploy, provision=provision_tailscale))

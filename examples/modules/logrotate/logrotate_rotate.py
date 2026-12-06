@@ -8,7 +8,10 @@ The inventory is read from ``inventory.json`` in the current working directory.
 ``logrotate -vf /etc/logrotate.conf``: it rotates eligible logs immediately,
 compresses or removes old archives and updates the state file. Use it only on
 hosts where an immediate rotation is intended. Privileged execution uses sudo on
-ordinary hosts and doas on Alpine.
+ordinary hosts and doas on Alpine. The demo hosts may ship no logrotate, so the
+harness first awaits ``provision_logrotate`` from the sibling
+``provision_logrotate.py``, which installs the family's own package -- and with
+it the ``/etc/logrotate.conf`` this command reads -- before the dry run.
 
 Run it with::
 
@@ -36,6 +39,11 @@ from reemote import (
     validate_inventory,
 )
 
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_logrotate import provision_logrotate
+
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     yield op(
@@ -51,6 +59,8 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+        print("\n== Provisioning logrotate (provision_logrotate.py) ==")
+        await provision_logrotate(inventory)
         plans, report, _ = await run(inventory, deploy, dry=True)
         print(format_plan(plans))
         assert report is None

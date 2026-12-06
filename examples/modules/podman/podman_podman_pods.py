@@ -8,8 +8,11 @@ and validated before any host is materialized. ``PodmanPods`` runs
 ``podman pod ps --format=json`` and returns every pod with its containers,
 status, networks and labels.
 
-No family guard filters the inventory: target only hosts where Podman is
-installed and usable by the inventory user. Every connection is closed with
+The demo hosts may ship no Podman, so the script first awaits
+``provision_podman`` from the sibling ``provision_podman_runtime.py``,
+which installs the package for each host's family, before gathering -- the
+fact command itself then runs unprivileged as the inventory user.
+Every connection is closed with
 ``aclose`` in a ``finally`` block, and results are printed in inventory order.
 
 Run it with::
@@ -28,9 +31,18 @@ from reemote import (
     HostConnectionError,
     InventoryError,
     PodmanPods,
+    PrivilegeError,
     gather_fact,
     validate_inventory,
 )
+
+# The podman provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_podman_runtime`` resolves whether the example
+# is run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_podman_runtime import provision_podman
 
 
 async def main() -> None:
@@ -38,12 +50,17 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+        # Install podman on every host first, so the fact command runs
+        # against a real binary instead of exiting 127 (see
+        # provision_podman_runtime.py).
+        print("\n== Provisioning podman (provision_podman_runtime.py) ==")
+        await provision_podman(inventory)
         hosts = [Host.from_inventory(entry) for entry in inventory]
         results = await gather_fact(hosts, PodmanPods)
     except (OSError, json.JSONDecodeError, InventoryError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    except (CommandError, HostConnectionError) as exc:
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:

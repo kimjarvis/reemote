@@ -606,6 +606,40 @@ async def test_install_crates_awaits_the_cargo_provisioner(examples, monkeypatch
     assert script.provision_cargo.__module__ == "provision_cargo"
 
 
+async def test_extend_rustup_awaits_the_rustup_provisioner(examples, monkeypatch):
+    """The rustup script reuses the rustup namespace's helper, Ubuntu-only.
+
+    Its deploy skips RedHat, so the prerequisite must skip it too: handing the
+    full selection to ``provision_rustup`` would newly contact the RedHat hosts
+    for a tool they never query. The hook forwarded to the runner is the script's
+    own Ubuntu-filtering wrapper, and the wrapper delegates to the real helper.
+    """
+    script = examples["extend_rustup"]
+    seen = {}
+
+    async def fake_execute(deploy, *, apply_changes, provision=None):
+        seen["provision"] = provision
+
+    async def fake_provision_rustup(inventory):
+        seen["families"] = {entry["family"] for entry in inventory}
+
+    monkeypatch.setattr(script, "execute", fake_execute)
+    monkeypatch.setattr(sys, "argv", ["extend_rustup.py"])
+    await script.main()
+
+    assert seen["provision"] is script.ensure_rustup
+    assert script.provision_rustup.__module__ == "provision_rustup"
+
+    monkeypatch.setattr(script, "provision_rustup", fake_provision_rustup)
+    await script.ensure_rustup(
+        [
+            {"host": "ubuntu", "family": "Ubuntu", "connection": {}},
+            {"host": "web1", "family": "RedHat", "connection": {}},
+        ]
+    )
+    assert seen["families"] == {"Ubuntu"}
+
+
 async def test_wave_runner_previews_before_explicit_apply(examples, monkeypatch):
     common = examples["rust_article_common"]
     calls = []

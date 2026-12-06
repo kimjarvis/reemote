@@ -7,8 +7,12 @@ The inventory is read from ``inventory.json``. Provision a password file through
 your secret manager before running; this example never creates or prints one.
 ``step_ca.initialize_ca`` skips initialization whenever ``ca.json`` already
 exists. It derives ``STEPPATH`` from that path and assigns the generated PKI to
-the service account. This creates real CA key material on the targets, so use a
-dedicated, disposable inventory first.
+the service account. The demo hosts may ship no Smallstep binaries, so the
+harness first awaits ``provision_step_ca`` from the sibling
+``provision_step_ca.py``, which installs the pinned ``step`` and ``step-ca``
+release assets -- the password file remains yours to provision, and this
+example never creates or prints one. This creates real CA key material on the
+targets, so use a dedicated, disposable inventory first.
 
 Run it with::
 
@@ -36,6 +40,11 @@ from reemote import (
     validate_inventory,
 )
 
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_step_ca import provision_step_ca
+
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     yield op(
@@ -50,6 +59,8 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+        print("\n== Provisioning step_ca (provision_step_ca.py) ==")
+        await provision_step_ca(inventory)
         plans, report, _ = await run(inventory, deploy, dry=True)
         print(format_plan(plans))
         assert report is None

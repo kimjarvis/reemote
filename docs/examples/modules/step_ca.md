@@ -7,7 +7,14 @@ They connect for real: review the [Examples overview](../../examples.md) before
 running them.
 
 The operation examples use sudo on ordinary hosts and passwordless doas on
-Alpine. They do not install Smallstep or systemd packages. Initialization creates
+Alpine. Because the module never installs its binaries, every script except
+the installation demo itself first awaits the shared `provision_step_ca.py`,
+which installs the pinned Smallstep release assets — the `step` CLI and the
+`step-ca` binary — through the module's own `install_binaries` operation; the
+installation demo installs them as its subject. The service account, the CA
+directories and an initialized PKI are deliberately not provisioned — each is
+another example's subject — and the examples install no systemd packages.
+Initialization creates
 real CA key material; run it only on dedicated, disposable hosts. Provision the
 CA password file through your secret manager first — no example generates or
 prints a password.

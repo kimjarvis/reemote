@@ -507,6 +507,7 @@ async def test_inspect_gathers_typed_facts_and_closes_hosts(
         "Host",
         SimpleNamespace(from_inventory=lambda _entry: inspected),
     )
+    monkeypatch.setattr(examples["inspect_caddy"], "provision_caddy", AsyncMock())
     aclose = AsyncMock(wraps=inspected.aclose)
     monkeypatch.setattr(inspected, "aclose", aclose)
 
@@ -519,6 +520,40 @@ async def test_inspect_gathers_typed_facts_and_closes_hosts(
     assert '"state": "active"' in output
     assert '"enabled": true' in output
     assert aclose.await_count == 1
+
+
+async def test_inspect_caddy_awaits_the_caddy_provisioner(examples, monkeypatch):
+    """The read-only facts script installs Caddy before it gathers.
+
+    Every fact is read over SSH, so on a host with no ``caddy`` the *gather* is
+    what fails -- the prerequisite has to be awaited ahead of it, with the
+    article's own Ubuntu selection, and it reuses the caddy namespace's helper
+    rather than a private copy.
+    """
+    script = examples["inspect_caddy"]
+    inspected = SimulatedHost(
+        name="ubuntu",
+        family="Ubuntu",
+        caddy_version="v2.10.2 h1:example",
+        services={"caddy.service": "active"},
+        enabled_services={"caddy.service"},
+    )
+    inspected.caddy_config_validations["/etc/caddy/Caddyfile"] = {
+        "valid": True,
+        "warnings": [],
+        "errors": [],
+    }
+    provision = AsyncMock()
+    assert script.provision_caddy.__module__ == "provision_caddy"
+    monkeypatch.setattr(script, "INVENTORY", STAND_IN_INVENTORY)
+    monkeypatch.setattr(
+        script, "Host", SimpleNamespace(from_inventory=lambda _entry: inspected)
+    )
+    monkeypatch.setattr(script, "provision_caddy", provision)
+
+    await script.main()
+
+    provision.assert_awaited_once_with(STAND_IN_INVENTORY)
 
 
 async def test_explicit_validate_is_stateless_and_visible(examples, host):

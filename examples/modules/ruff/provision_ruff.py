@@ -28,11 +28,14 @@ that already carries the tool, so a converged host sends nothing.
 
 Ruff is installed *unprivileged* through :func:`install_ruff`, which yields
 ``ruff.installed(version=RUFF_VERSION, installer="uv")`` -- ``uv tool`` puts the
-``ruff`` executable in the connecting user's ``~/.local/bin`` (on the login PATH
-of every demo family), which is exactly where the fact commands and the operation
-look for it. The uv installs, by contrast, are root jobs (the snap writes
-root-owned system state; the apk needs the escalator), which is why provisioning
-runs first, as the examples' own deploy would if it managed the tool.
+``ruff`` executable in the connecting user's ``~/.local/bin``. That directory is
+on the login PATH of the RedHat hosts but not on the non-login PATH an SSH exec
+command sees on the Ubuntu and Alpine demo hosts, where a bare ``ruff check``
+would otherwise still exit 127 after a successful install; :func:`_link_ruff_on_path`
+makes the binary resolve system-wide with one guarded symlink per family. The
+uv installs, by contrast, are root jobs (the snap writes root-owned system
+state; the apk needs the escalator), which is why provisioning runs first, as
+the examples' own deploy would if it managed the tool.
 
 The three uv deploys carry no ``when`` guard -- the family is selected *before*
 the deploy runs, because each half needs its own package manager and its own
@@ -178,6 +181,22 @@ SEED_DEMO_COMMAND = (
     "PY\n"
 )
 
+# The system-PATH visibility step, per family escalator (``sudo`` on Ubuntu and
+# RedHat, passwordless ``doas -n`` on Alpine, which ships no sudo). Written as
+# one *unprivileged* shell line that embeds its own escalation: the ``command
+# -v`` guard makes the whole step a no-op where the bare command already
+# resolves (the RedHat login PATH carries ``~/.local/bin``; a converged host
+# carries the link), and expanding ``$HOME`` in the invoking, unprivileged
+# shell before ``sudo``/``doas`` runs ``ln`` keeps the link target the
+# connecting user's uv tool bin rather than root's.
+PATH_LINK_COMMANDS = {
+    family: (
+        "command -v ruff >/dev/null 2>&1 || "
+        f"{esc} ln -sf \"$HOME/.local/share/uv/tools/ruff/bin/ruff\" /usr/local/bin/ruff"
+    )
+    for family, esc in (("Ubuntu", "sudo"), ("RedHat", "sudo"), ("Alpine", "doas -n"))
+}
+
 # The RedHat snapd bring-up in one elevated shell: enable the units, link
 # ``/snap`` and drop a ``/usr/sbin/uv`` exec wrapper into sudo's ``secure_path``.
 # Each step is self-guarding so a re-run is a no-op.
@@ -292,6 +311,32 @@ async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
             )
 
 
+async def _link_ruff_on_path(entries: list[dict[str, Any]]) -> None:
+    """Symlink the uv tool binary into ``/usr/local/bin`` where PATH lacks it.
+
+    The visibility tail after :func:`install_ruff`: run per family group (the
+    escalator is spelled into the command, so the guard tests the *connecting
+    user's* PATH), each group through one ``gather_action`` of unprivileged
+    ``Shell`` requests. Fresh ``Host`` objects are built and closed per group,
+    mirroring :func:`_seed_demo_tree`; a non-zero exit is raised as a
+    ``CommandError`` naming the host and the command.
+    """
+    for family, command in PATH_LINK_COMMANDS.items():
+        group = [entry for entry in entries if entry.get("family") == family]
+        if not group:
+            continue
+        hosts = [Host.from_inventory(entry) for entry in group]
+        try:
+            results = await gather_action(hosts, Shell, command=command)
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+        for name, result in results.items():
+            if result["exit_status"] != 0:
+                raise CommandError(
+                    name, command, result["exit_status"], result["stderr"]
+                )
+
+
 async def _seed_demo_tree(entries: list[dict[str, Any]]) -> None:
     """Write the demo ``src/reemote_demo.py`` into each host's home directory.
 
@@ -355,6 +400,9 @@ async def provision_ruff(inventory: list[dict[str, Any]]) -> None:
     # Every host that now has uv: install Ruff into the user's tool bin.
     if provisioned:
         await run(provisioned, install_ruff)
+        # ...make the user-level binary resolve on the non-login PATH the fact
+        # commands and operations use (Ubuntu/Alpine lack ~/.local/bin there).
+        await _link_ruff_on_path(provisioned)
         # ...then seed the demo source tree the examples lint/format/fix, so a
         # relative PATHS=("src",) resolves instead of erroring with E902.
         await _seed_demo_tree(provisioned)

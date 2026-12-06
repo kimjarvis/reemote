@@ -10,7 +10,10 @@ The fact scripts are read-only. The rule script installs a real drop-in for
 `/var/log/myapp/*.log`; create the application's log directory and service
 first. The rotation script forces real rotation and updates logrotate state, so
 run it only where that is intended. The timer script is systemd-only. Mutating
-examples use sudo on ordinary hosts and passwordless doas on Alpine.
+examples use sudo on ordinary hosts and passwordless doas on Alpine. Because
+the module never installs its tool, each script first awaits the shared
+`provision_logrotate.py`, which installs the family's own `logrotate` package —
+the deb, the RPM or the apk — from stock repositories.
 
 ## Installed version, rules and state
 

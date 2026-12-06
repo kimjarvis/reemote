@@ -9,6 +9,12 @@ supports; with no such host the example prints a notice and exits 0 rather than
 failing. This read-only gather runs ``docker compose version``. Pass
 ``compose_command="docker-compose"`` to inspect the legacy v1 CLI instead.
 
+The demo hosts may ship no Docker at all, so the script first awaits
+``provision_docker_compose_v2`` from the sibling
+``provision_docker_compose_v2.py`` -- which installs the Ubuntu archive
+Docker engine and Compose plugin and seeds the demo ``/srv/app`` project --
+before running its own example.
+
 Run it with::
 
     uv run python examples/modules/docker_compose_v2/docker_compose_v2_version.py
@@ -16,6 +22,7 @@ Run it with::
 
 import asyncio
 import json
+import sys
 from pathlib import Path
 
 from reemote import (
@@ -25,6 +32,14 @@ from reemote import (
     gather_fact,
     validate_inventory,
 )
+
+# The provisioning helper sits in this directory; make sure it is on
+# sys.path so ``import provision_docker_compose_v2`` resolves whether the
+# example is run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_docker_compose_v2 import provision_docker_compose_v2
 
 SUPPORTED_FAMILIES = ("Ubuntu",)
 
@@ -38,6 +53,11 @@ async def main() -> None:
         if not inventory:
             print("== No Ubuntu host in the inventory; nothing to gather ==")
             return
+        # Install Docker and seed the demo project on every Ubuntu host
+        # first, so the example runs against a real daemon instead of
+        # exiting 127 (see provision_docker_compose_v2.py).
+        print("\n== Provisioning docker_compose_v2 (provision_docker_compose_v2.py) ==")
+        await provision_docker_compose_v2(inventory)
         hosts = [Host.from_inventory(entry) for entry in inventory]
         versions = await gather_fact(hosts, ComposeVersion)
         for host in hosts:

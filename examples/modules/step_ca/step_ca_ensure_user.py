@@ -5,7 +5,11 @@
 
 The inventory is read from ``inventory.json``. The branch-free deploy requests
 ``step_ca.ensure_user`` twice, so the apply log shows creation followed by a
-no-op. Account changes use the inventory's sudo or doas escalation method.
+no-op. Account changes use the inventory's sudo or doas escalation method. The
+demo hosts may ship no Smallstep binaries, so the harness first awaits
+``provision_step_ca`` from the sibling ``provision_step_ca.py``, which installs
+the pinned ``step`` and ``step-ca`` release assets before the dry run; the
+account itself is this example's own subject and is never pre-created.
 
 Run it with::
 
@@ -33,6 +37,11 @@ from reemote import (
     validate_inventory,
 )
 
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_step_ca import provision_step_ca
+
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     for label in ("Ensure step account", "Ensure step account (again)"):
@@ -46,6 +55,8 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+        print("\n== Provisioning step_ca (provision_step_ca.py) ==")
+        await provision_step_ca(inventory)
         plans, report, _ = await run(inventory, deploy, dry=True)
         print(format_plan(plans))
         assert report is None

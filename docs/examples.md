@@ -212,9 +212,13 @@ sub-directory. Pick a page from the navigation, or start from this table:
     `alpine` host is skipped: its demo kernel ships no ZFS module. The operation
     examples apply for real after the dry plan and mutate datasets, snapshots or
     volumes, so review the plan before running them),
-    the `podman` examples also carry no family guard and do not provision
-    Podman: target only hosts where it is installed and usable by the inventory
-    user (quadlets need Podman 5.6.0 or newer). The operation examples apply for
+    the `podman` examples carry no family guard at all (their sibling
+    `provision_podman_runtime.py` installs the family's own `podman` package —
+    the deb, the RPM or the apk, with Alpine's sudo-less image escalating
+    through passwordless `doas` — and seeds the two `/srv` demo contexts the
+    build and compose examples document as pre-existing, so the deploys and
+    gathers run on all three families; quadlets need Podman 5.6.0 or newer).
+    The operation examples apply for
     real after the dry plan, so review the plan before running them), the
     `incus` examples carry no family guard at all (their shared
     `provision_incus.py` installs the `incus` daemon and the `incus-client` CLI
@@ -226,9 +230,14 @@ sub-directory. Pick a page from the navigation, or start from this table:
     logs a skipped line. Their operation examples create or update pools, networks,
     profiles and instances for real after the dry plan, so review the plan before
     running them), and the
-    `logrotate` examples also carry no family guard and do not provision
-    logrotate or create application log files; target only hosts where those
-    prerequisites already exist and review the plan before forcing rotation, the
+    `logrotate` examples also carry no family guard (their shared
+    `provision_logrotate.py` installs the family's own `logrotate` package —
+    the deb, the RPM or the apk, from stock repositories on all three families
+    — which also provides the `/etc/logrotate.conf` the validate and rotate
+    scripts read and the `logrotate.timer` the service script reconciles, so
+    all three families run; the scripts still create no application log files,
+    so target hosts where the demo logs exist and review the plan before
+    forcing rotation), the
     [`lxc` examples](examples/modules/lxc.md) on `is_lxc_host` (Ubuntu and
     RedHat: their shared `provision_lxc.py` installs the liblxc tools — the
     `lxc`/`lxc-templates` deb, or the EPEL RPM pair plus the `dnsmasq` that serves
@@ -237,13 +246,25 @@ sub-directory. Pick a page from the navigation, or start from this table:
     the `alpine` host is skipped: its demo kernel ships no `bridge` module for a
     container to start into. Container operations apply for real after the dry
     pass, so review the plan before running them), the
-    `docker_compose_v2` examples also carry no family guard and do not provision
-    Docker or Compose: target only hosts where Compose is installed and the
-    project files already exist. The operation examples apply for real after the
+    `docker_compose_v2` examples guard on `SUPPORTED_FAMILIES` —
+    Ubuntu only (their sibling `provision_docker_compose_v2.py` installs the
+    archive's `docker.io` and `docker-compose-v2` packages, enables the `docker`
+    unit, and seeds the `/srv/app` compose project — `compose.yaml`, its
+    `compose.prod.yaml` overlay and the `manage.py` stub — that the examples
+    document as pre-existing; every non-Ubuntu host is skipped with a visible
+    reason). The operation examples apply for real after the
     dry plan, so review the plan before running them), the
-    `step_ca` examples also carry no family guard and do not provision Smallstep:
-    target only dedicated hosts, provision password files out of band, and review
-    the plan before initialization creates real CA key material, and the
+    `step_ca` examples also carry no family guard (their shared
+    `provision_step_ca.py` installs the pinned Smallstep release assets — the
+    `step` CLI and the `step-ca` binary, digest-verified into `/usr/local/bin`
+    through the module's own `install_binaries` operation — on every family,
+    because the binaries are family-independent; every example except the
+    installation demo itself awaits it first, so that demo still shows the
+    install as its subject. The service account, the CA directories and an
+    initialized PKI are deliberately not provisioned — each is another
+    example's own subject — and the CA password file stays out of band, so
+    target only dedicated hosts and review the plan before initialization
+    creates real CA key material), and the
     `buildx` examples also carry no family guard and do not provision Docker or
     Buildx: target only hosts where both are installed and usable by the inventory
     user. The operation examples apply for real after the dry plan, so review the
@@ -256,7 +277,17 @@ sub-directory. Pick a page from the navigation, or start from this table:
     real install instead of the absent upstream `/opt/fluent-bit/bin/fluent-bit`
     path, while the `install` example still needs repositories that provide the
     package. The operation examples apply for real after the
-    dry plan, so review the plan before running them), and the
+    dry plan, so review the plan before running them), the
+    `tailscale` examples carry no family guard at all (their shared
+    `provision_tailscale.py` installs the family's own `tailscale` package — on
+    Ubuntu and RedHat from the vendor repository, whose apt suite is the Ubuntu
+    release codename and whose RPM baseurl is the enterprise Linux major, both
+    read from the `LinuxDistribution` fact, while Alpine takes it from the
+    community repository — and enables and starts the daemon in a second
+    deploy: `tailscaled` under systemd, the package-named `tailscale` script
+    under Alpine's OpenRC and `doas`. Authenticating a node is deliberately not
+    provisioned — that stays the `tailscale_ensure_authenticated.py` example's
+    own job with its `TAILSCALE_AUTH_KEY`), and the
     `server` examples on the
     [server page](examples/modules/server.md) carry no family guard at all
     (their shared `provision_server.py` installs whatever each script reads or
