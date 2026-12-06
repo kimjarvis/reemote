@@ -147,6 +147,8 @@ nav:
       - Migrating Ansible Roles: articles/migrate.md
       - Rust: articles/rust.md
       - Step CA: articles/step_ca.md
+      - Sysctl: articles/sysctl.md
+      - systemd_networkd: articles/systemd_networkd.md
       - Tailscale and WireGuard: articles/tailscale.md
 
 #  - Migrating: migrating.md
