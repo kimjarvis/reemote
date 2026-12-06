@@ -8,6 +8,13 @@ unprivileged step account with a strict read-only filesystem, writable data and
 certificate directories, and CAP_NET_BIND_SERVICE for port 443. Unit changes
 trigger daemon-reload and restart; unchanged repeats report no change.
 
+The operation writes a systemd unit and reads the unit's state with
+``systemctl``, so both requests carry ``when=is_systemd_host``: the ``Alpine``
+hosts in the shared inventory boot OpenRC, where ``step-ca.service`` has no
+manager, and are planned as skipped instead of failing the apply with
+``systemctl: not found``. Privileged execution therefore uses sudo on every host
+the deploy reaches.
+
 Run it with::
 
     uv run python examples/modules/step_ca/step_ca_configure_service.py
@@ -35,11 +42,25 @@ from reemote import (
 )
 
 
+def is_systemd_host(host: Host) -> bool:
+    """Keep the example on the families whose step-ca unit is managed by systemd.
+
+    Reads only static inventory data (``host.family``), never a mutable fact, so
+    the prepare and apply phases reach the same eligibility decision. The
+    ``Alpine`` family boots OpenRC, where ``systemctl`` -- and therefore the
+    hardened unit this operation installs -- does not exist.
+    """
+    return host.family in {"Ubuntu", "RedHat"}
+
+
 def deploy(host: Host) -> Generator[OperationRequest]:
     for label in ("Configure CA service", "Configure CA service (again)"):
         yield op(
-            step_ca.configure_service, name=label, bind_capability=True,
-            sudo=host.family != "Alpine", doas=host.family == "Alpine",
+            step_ca.configure_service,
+            name=label,
+            bind_capability=True,
+            sudo=True,
+            when=is_systemd_host,
         )
 
 

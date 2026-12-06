@@ -6,9 +6,11 @@
 The inventory is read from ``inventory.json`` in the current working directory.
 The branch-free deploy requests the timer twice, so the apply log shows any
 required start/enable commands followed by a no-op. This operation is systemd
-only; Alpine and other non-systemd hosts should manage their existing cron or
-OpenRC job through the corresponding module. Privileged execution uses sudo on
-ordinary hosts and doas on Alpine.
+only: every request carries ``when=is_systemd_host`` so the ``Alpine`` hosts,
+which boot OpenRC and rotate through a cron job that the ``openrc`` module
+manages instead, are planned as skipped rather than failing the apply with
+``doas: systemctl: command not found``. Privileged execution therefore uses
+sudo on every host the deploy reaches.
 
 Run it with::
 
@@ -37,6 +39,17 @@ from reemote import (
 )
 
 
+def is_systemd_host(host: Host) -> bool:
+    """Keep the example on the families whose logrotate timer is a systemd unit.
+
+    Reads only static inventory data (``host.family``), never a mutable fact, so
+    the prepare and apply phases reach the same eligibility decision. The
+    ``Alpine`` family boots OpenRC and rotates through cron, where
+    ``systemctl`` -- and therefore ``logrotate.timer`` -- does not exist.
+    """
+    return host.family in {"Ubuntu", "RedHat"}
+
+
 def deploy(host: Host) -> Generator[OperationRequest]:
     for label in ("Ensure logrotate timer", "Ensure logrotate timer (again)"):
         yield op(
@@ -44,8 +57,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
             name=label,
             running=True,
             enabled=True,
-            sudo=host.family != "Alpine",
-            doas=host.family == "Alpine",
+            sudo=True,
+            when=is_systemd_host,
         )
 
 

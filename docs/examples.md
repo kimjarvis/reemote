@@ -216,6 +216,18 @@ sub-directory. Pick a page from the navigation, or start from this table:
     Podman: target only hosts where it is installed and usable by the inventory
     user (quadlets need Podman 5.6.0 or newer). The operation examples apply for
     real after the dry plan, so review the plan before running them), the
+    `quadlet` examples on `is_systemd_host` (Ubuntu and RedHat: Quadlet *is* a
+    systemd generator, so writing a unit chains a `systemctl daemon-reload`, the
+    generated units are reconciled with `systemctl`, and the rootless principal
+    needs a `loginctl enable-linger` that an OpenRC host has no equivalent of — the
+    four mutating scripts guard their requests, the two fact scripts filter their
+    host list, and the shared `provision_quadlet.py`/`deprovision_quadlet.py`
+    helpers scope themselves to the same families, so the `alpine` host is skipped
+    and no `admin` account is created on it. The three read-only facts carry no
+    guard: `QuadletGeneratorPath`, `QuadletUnits` and `QuadletLint` answer `None`,
+    `{}` or `[]` where the generator is absent. The operation examples apply for
+    real after the dry plan and need Podman with its Quadlet generator installed,
+    so review the plan before running them), the
     `incus` examples carry no family guard at all (their shared
     `provision_incus.py` installs the `incus` daemon and the `incus-client` CLI
     for each family — the deb, the Copr `neelc/incus` RPM Enterprise Linux needs
@@ -226,8 +238,11 @@ sub-directory. Pick a page from the navigation, or start from this table:
     logs a skipped line. Their operation examples create or update pools, networks,
     profiles and instances for real after the dry plan, so review the plan before
     running them), and the
-    `logrotate` examples also carry no family guard and do not provision
-    logrotate or create application log files; target only hosts where those
+    `logrotate` examples do not provision logrotate or create application log
+    files and otherwise carry no family guard — except the systemd-only timer
+    script, whose requests guard on `is_systemd_host` (`Ubuntu` and `RedHat`, the
+    families whose logrotate schedule is a systemd timer; OpenRC Alpine rotates
+    through cron, so its slot logs a skipped line). Target only hosts where those
     prerequisites already exist and review the plan before forcing rotation, the
     [`lxc` examples](examples/modules/lxc.md) on `is_lxc_host` (Ubuntu and
     RedHat: their shared `provision_lxc.py` installs the liblxc tools — the
@@ -241,7 +256,10 @@ sub-directory. Pick a page from the navigation, or start from this table:
     Docker or Compose: target only hosts where Compose is installed and the
     project files already exist. The operation examples apply for real after the
     dry plan, so review the plan before running them), the
-    `step_ca` examples also carry no family guard and do not provision Smallstep:
+    `step_ca` examples carry no family guard except
+    `step_ca_configure_service.py`, whose hardened unit is a systemd artifact and
+    therefore guards on `is_systemd_host` (Ubuntu and RedHat, so the `alpine`
+    host is skipped); they do not provision Smallstep:
     target only dedicated hosts, provision password files out of band, and review
     the plan before initialization creates real CA key material, and the
     `buildx` examples also carry no family guard and do not provision Docker or

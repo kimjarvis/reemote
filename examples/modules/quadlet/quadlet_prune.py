@@ -10,6 +10,11 @@ managed units -- then reloads the daemon once so the generated units disappear.
 order so the two phases build an identical sequence; a converged directory yields
 nothing.
 
+The reload that follows a batch of removals is a ``systemctl daemon-reload``, so
+the request carries ``when=is_systemd_host``: on the ``Alpine`` hosts, which boot
+OpenRC, the generated units the prune is meant to clear never existed and the
+reload would fail with ``systemctl: not found``. They are planned as skipped.
+
 Run it with::
 
     uv run python examples/modules/quadlet/quadlet_prune.py
@@ -38,6 +43,17 @@ from reemote import (
 MANAGED_UNITS = ("nginx.container", "postgres.container", "cache.volume")
 
 
+def is_systemd_host(host: Host) -> bool:
+    """Keep the example on the families that boot systemd, Quadlet's generator host.
+
+    Reads only static inventory data (``host.family``), never a mutable fact, so
+    the prepare and apply phases reach the same eligibility decision. The
+    ``Alpine`` family boots OpenRC, which has no generated units to clear and no
+    ``systemctl`` to reload them.
+    """
+    return host.family in {"Ubuntu", "RedHat"}
+
+
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Keep only the managed Quadlet files, drop the rest, then reload."""
     yield op(
@@ -46,6 +62,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         path="/etc/containers/systemd",
         keep_units=MANAGED_UNITS,
         sudo=True,
+        when=is_systemd_host,
     )
 
 

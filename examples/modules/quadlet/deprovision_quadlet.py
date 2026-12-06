@@ -23,9 +23,11 @@ dies with the last session) and, with it, anything the rootless examples left
 under ``~/.config/containers/systemd``: the home flag takes the whole
 ``/home/admin`` directory, Quadlet units included.
 
-Unlike the sibling helpers there is no family table to key: provisioning ran
-over the whole inventory because every family ships ``useradd``/``loginctl``,
-and the teardown does the same.
+Unlike the sibling helpers there is no package table to key, but the same family
+scope applies: provisioning only ran on the families that boot systemd -- an
+OpenRC host has no ``loginctl`` to flip and the quadlet examples never created
+the account there -- so the teardown reverses the two steps over exactly those
+entries and contacts nothing else.
 
 The module is runnable on its own::
 
@@ -57,7 +59,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_quadlet import QUADLET_USER
+from provision_quadlet import QUADLET_USER, is_systemd_entry
 
 # The mirror of the provisioner's LINGER_COMMAND with loginctl's verb flipped,
 # wrapped in an ``id`` guard so a host where the account was never created (or
@@ -85,15 +87,17 @@ async def deprovision_quadlet(inventory: list[dict[str, Any]]) -> None:
     """Disable the admin linger, then remove the account and home.
 
     The mirror of ``provision_quadlet`` in reverse order: the action that
-    names the user runs while the user still exists. Same error contract:
-    ``HostConnectionError`` / ``PrivilegeError`` for transport and escalation
-    failures, ``CommandError`` naming the host for a failing loginctl or
-    userdel.
+    names the user runs while the user still exists, over the systemd entries
+    only (see :func:`is_systemd_entry` -- ``loginctl`` is absent on an OpenRC
+    host). Same error contract: ``HostConnectionError`` / ``PrivilegeError`` for
+    transport and escalation failures, ``CommandError`` naming the host for a
+    failing loginctl or userdel.
     """
-    if not inventory:
+    entries = [entry for entry in inventory if is_systemd_entry(entry)]
+    if not entries:
         return
 
-    hosts = [Host.from_inventory(entry) for entry in inventory]
+    hosts = [Host.from_inventory(entry) for entry in entries]
     try:
         results = await gather_action(
             hosts, Shell, command=LINGER_DISABLE_COMMAND, sudo=True
@@ -106,7 +110,7 @@ async def deprovision_quadlet(inventory: list[dict[str, Any]]) -> None:
                 name, f"sudo {LINGER_DISABLE_COMMAND}", result["exit_status"], result["stderr"]
             )
 
-    await run(inventory, remove_admin_user)
+    await run(entries, remove_admin_user)
 
 
 async def main() -> None:
@@ -125,6 +129,13 @@ async def main() -> None:
 
     if not inventory:
         print("\n== No host in the inventory; nothing to deprovision ==")
+        return
+
+    skipped = [entry["host"] for entry in inventory if not is_systemd_entry(entry)]
+    if skipped:
+        print("== Skipped (not a systemd family): " + ", ".join(skipped) + " ==")
+    if all(not is_systemd_entry(entry) for entry in inventory):
+        print("\n== No systemd host in the inventory; nothing to deprovision ==")
         return
 
     print(f"== Deprovisioning the '{QUADLET_USER}' quadlet user (deprovision_quadlet.py) ==")

@@ -13,6 +13,12 @@ which installs Caddy per family -- before reconciling the service, so
 ``caddy.service`` names a unit that exists rather than failing to start a missing
 one.
 
+``caddy.service`` reconciles a systemd unit, so the request carries
+``when=is_systemd_host``: the ``Alpine`` hosts in the shared inventory boot
+OpenRC, where ``systemctl`` is absent and the unit has no state to compare, so
+they are planned as skipped instead of raising ``CommandNotFoundError``
+(``sh: systemctl: not found``).
+
 Run it with::
 
     uv run python examples/modules/caddy/caddy_service.py
@@ -35,8 +41,24 @@ if str(_HERE) not in sys.path:
 from provision_caddy import provision_caddy
 
 
+def is_systemd_host(host: Host) -> bool:
+    """Keep the example on the families whose Caddy unit is managed by systemd.
+
+    Reads only static inventory data (``host.family``), never a mutable fact, so
+    the prepare and apply phases reach the same eligibility decision. The
+    ``Alpine`` family boots OpenRC, where ``systemctl`` -- and therefore
+    ``caddy.service`` -- does not exist.
+    """
+    return host.family in {"Ubuntu", "RedHat"}
+
+
 def deploy(host: Host) -> Generator[OperationRequest]:
-    yield op(caddy.service, name="Ensure Caddy running and enabled", sudo=True)
+    yield op(
+        caddy.service,
+        name="Ensure Caddy running and enabled",
+        sudo=True,
+        when=is_systemd_host,
+    )
 
 
 async def main() -> None:

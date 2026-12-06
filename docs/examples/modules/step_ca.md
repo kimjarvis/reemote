@@ -7,7 +7,11 @@ They connect for real: review the [Examples overview](../../examples.md) before
 running them.
 
 The operation examples use sudo on ordinary hosts and passwordless doas on
-Alpine. They do not install Smallstep or systemd packages. Initialization creates
+Alpine. They do not install Smallstep or systemd packages. The one exception is
+`step_ca_configure_service.py`, whose unit and state checks are systemd-only: its
+requests carry `when=is_systemd_host` (`host.family` in `Ubuntu` or `RedHat`), so
+an OpenRC Alpine host is skipped instead of failing with
+`systemctl: not found`. Initialization creates
 real CA key material; run it only on dedicated, disposable hosts. Provision the
 CA password file through your secret manager first — no example generates or
 prints a password.
@@ -66,7 +70,9 @@ that script for another architecture or release.
 `step_ca_ensure_directories.py` reconciles `0750` directories and an existing
 `0400` password file. `step_ca_initialize_ca.py` initializes only when `ca.json`
 is absent. `step_ca_configure_service.py` installs a hardened systemd unit and
-uses `CAP_NET_BIND_SERVICE` for a privileged listen port.
+uses `CAP_NET_BIND_SERVICE` for a privileged listen port. The unit is a systemd
+artifact, so both of the script's requests guard on `is_systemd_host` and the
+Alpine hosts plan a skip.
 
 ::: step_ca_ensure_directories
     options:

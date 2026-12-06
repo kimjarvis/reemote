@@ -21,6 +21,14 @@ request is flagged ``sudo=True``, so the driver runs the whole ``mkdir``/``chmod
 /``chown`` as ``sudo -u admin`` -- writing into ``admin``'s own ``/home/admin`` and
 leaving the directory owned by that user.
 
+The directory itself is only half of a rootless Quadlet: the tree exists so
+systemd's per-user manager picks the generated units up, and the ``admin``
+principal the example prepares is usable for that purpose only once
+``loginctl enable-linger`` has kept its manager running -- a tool an OpenRC host
+has no equivalent of. The request therefore carries ``when=is_systemd_host``, the
+same scope the rest of the quadlet examples use, and ``provision_quadlet``
+prepares only those hosts.
+
 Run it with::
 
     uv run python examples/modules/quadlet/quadlet_directory.py
@@ -63,6 +71,17 @@ from provision_quadlet import QUADLET_USER, provision_quadlet
 PRIVILEGE = {"sudo_user": QUADLET_USER}
 
 
+def is_systemd_host(host: Host) -> bool:
+    """Keep the example on the families that boot systemd, Quadlet's generator host.
+
+    Reads only static inventory data (``host.family``), never a mutable fact, so
+    the prepare and apply phases reach the same eligibility decision. The
+    ``Alpine`` family boots OpenRC: it has no per-user systemd manager to read the
+    tree and no ``loginctl`` to keep one up.
+    """
+    return host.family in {"Ubuntu", "RedHat"}
+
+
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Prepare ``admin``'s Quadlet tree, run as ``sudo -u admin``."""
     yield op(
@@ -73,6 +92,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         owner=QUADLET_USER,
         group=QUADLET_USER,
         sudo=True,
+        when=is_systemd_host,
     )
 
 

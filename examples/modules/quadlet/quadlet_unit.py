@@ -12,6 +12,13 @@ generated ``.service`` follows. ``sections`` is a nested tuple of
 ``OperationRequest``. The write needs root (``/etc/containers/systemd``), so the
 request is flagged ``sudo=True``; a repeat deploy converges to a no-op.
 
+The reload half is what ties this example to systemd: Quadlet is a *systemd*
+generator, so ``quadlet.unit`` chains ``systemctl daemon-reload`` after every
+write and the request carries ``when=is_systemd_host``. On the ``Alpine`` hosts,
+which boot OpenRC, the unit file would be written and never read by anything, and
+the reload would fail with ``systemctl: not found``; they are planned as skipped
+instead.
+
 Run it with::
 
     uv run python examples/modules/quadlet/quadlet_unit.py
@@ -50,6 +57,17 @@ NGINX_SECTIONS = (
 )
 
 
+def is_systemd_host(host: Host) -> bool:
+    """Keep the example on the families that boot systemd, Quadlet's generator host.
+
+    Reads only static inventory data (``host.family``), never a mutable fact, so
+    the prepare and apply phases reach the same eligibility decision. The
+    ``Alpine`` family boots OpenRC, which runs no Quadlet generator and ships no
+    ``systemctl`` to reload it.
+    """
+    return host.family in {"Ubuntu", "RedHat"}
+
+
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Install the nginx Quadlet unit under the rootful generator directory."""
     yield op(
@@ -59,6 +77,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         sections=NGINX_SECTIONS,
         path="/etc/containers/systemd",
         sudo=True,
+        when=is_systemd_host,
     )
 
 

@@ -12,6 +12,13 @@ exiting 127. The complete `deploy_caddy.py` script in the same example directory
 shows the repository, package, validated configuration and service flow on
 Debian/Ubuntu.
 
+The three `service` scripts are systemd-bound: `caddy.service` reconciles a
+systemd unit, and `CaddyServiceState`/`CaddyServiceEnabled` run `systemctl show`
+to read it. Each therefore guards on `is_systemd_host` (`host.family` in `Ubuntu`
+or `RedHat`) — the Alpine hosts boot OpenRC, where `systemctl` is absent, so they
+are skipped with a visible reason instead of raising `CommandNotFoundError:
+command not found ... systemctl`.
+
 ## Caddy version
 
 ::: caddy_version

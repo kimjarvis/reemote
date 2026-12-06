@@ -9,6 +9,14 @@ It reads ``QuadletGeneratedUnits`` and issues only the ``systemctl`` verbs that
 still differ, so start/enable converge on a second pass. Pass ``user_mode=True``
 to drive the per-user manager for a rootless Quadlet (usually no ``sudo`` then).
 
+Quadlet *is* a systemd generator -- the source directory is
+``/etc/containers/systemd``, writing a unit chains a ``daemon-reload``, and the
+generated service is reconciled with ``systemctl`` -- so both requests carry
+``when=is_systemd_host``. The ``Alpine`` hosts in the shared inventory boot
+OpenRC, where none of that exists, so they are planned as skipped instead of
+failing with ``systemctl: not found``; the ``openrc`` module is the family's own
+service vocabulary.
+
 Run it with::
 
     uv run python examples/modules/quadlet/quadlet_service.py
@@ -39,6 +47,17 @@ WEB_SECTIONS = (
 )
 
 
+def is_systemd_host(host: Host) -> bool:
+    """Keep the example on the families that boot systemd, Quadlet's generator host.
+
+    Reads only static inventory data (``host.family``), never a mutable fact, so
+    the prepare and apply phases reach the same eligibility decision. The
+    ``Alpine`` family boots OpenRC, which has neither the generator directory nor
+    ``systemctl``.
+    """
+    return host.family in {"Ubuntu", "RedHat"}
+
+
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Write the unit file, then run the generated service enabled on boot."""
     yield op(
@@ -47,6 +66,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         filename="web.container",
         sections=WEB_SECTIONS,
         sudo=True,
+        when=is_systemd_host,
     )
     yield op(
         quadlet.service,
@@ -55,6 +75,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         state="started",
         enabled=True,
         sudo=True,
+        when=is_systemd_host,
     )
 
 

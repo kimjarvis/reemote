@@ -9,8 +9,12 @@ applying operations. They connect for real: review the
 The fact scripts are read-only. The rule script installs a real drop-in for
 `/var/log/myapp/*.log`; create the application's log directory and service
 first. The rotation script forces real rotation and updates logrotate state, so
-run it only where that is intended. The timer script is systemd-only. Mutating
-examples use sudo on ordinary hosts and passwordless doas on Alpine.
+run it only where that is intended. The timer script is systemd-only: each of its
+requests carries `when=is_systemd_host` (`host.family` in `Ubuntu` or `RedHat`),
+so the Alpine hosts — which boot OpenRC and rotate through a cron job the `openrc`
+module covers — plan and log as skipped instead of failing the apply with
+`doas: systemctl: command not found`. The remaining mutating examples use sudo on
+ordinary hosts and passwordless doas on Alpine.
 
 ## Installed version, rules and state
 
@@ -61,7 +65,9 @@ non-idempotent.
 ## Scheduler
 
 `logrotate_service.py` requests the same timer state twice to demonstrate
-apply-phase convergence of both the running and enabled flags.
+apply-phase convergence of both the running and enabled flags, on the systemd
+families only: the requests carry `when=is_systemd_host`, so an OpenRC Alpine
+host is skipped rather than started.
 
 ::: logrotate_service
     options:

@@ -26,16 +26,20 @@ so it creates over the real SSH transport and is idempotent on the ``Users``
 fact -- a host that already carries ``admin`` plans no change and sends nothing.
 ``create_home=True`` builds ``/home/admin`` from the system skeleton and the
 operation's default ``ensure_home`` ownership leaves it owned by ``admin``, which
-is exactly the parent the directory example needs. The account is created on
-every family (Ubuntu, RedHat and Alpine all ship ``useradd`` and a ``loginctl``);
-``server.user`` auto-probes its BusyBox-versus-shadow backend, so no per-family
-branch is required.
+is exactly the parent the directory example needs. The account is created on the
+families the quadlet examples target -- the ones that boot systemd (``Ubuntu`` and
+``RedHat``); ``server.user`` auto-probes its BusyBox-versus-shadow backend, so no
+per-family package branch is needed even there.
 
 Lingering has no operation counterpart -- reemote's ``quadlet`` namespace reads
 linger state via the ``UserLingerEnabled`` fact but does not set it -- so it rides
 an elevated ``Shell`` *action* through ``gather_action`` (:data:`LINGER_COMMAND`).
 The command is self-guarding (``loginctl enable-linger`` on an already-lingering
 user is a harmless no-op), and it runs on every host the user step touched.
+Lingering is a ``systemd-logind`` setting, so both steps are scoped to
+:data:`SYSTEMD_FAMILIES`: the ``Alpine`` demo hosts boot OpenRC and carry no
+``loginctl`` binary at all, so the action would end 127 there rather than
+prepare anything.
 Actions act immediately and cannot run inside a deploy (prepare must never send,
 and the generator is re-invoked per phase), so :func:`provision_quadlet` awaits
 the install deploy to completion first and only then fans the shell step out.
@@ -95,6 +99,22 @@ QUADLET_SHELL = "/bin/bash"
 # elevated ``sh -c`` so the test and the enable happen in one round-trip.
 LINGER_COMMAND = f"sh -c 'loginctl enable-linger {QUADLET_USER}'"
 
+# The OS families Quadlet applies to at all: the families whose init is systemd,
+# which runs the generator and owns ``loginctl``. An OpenRC host (``Alpine``)
+# neither reads ``/etc/containers/systemd`` nor ships ``loginctl``, so the
+# provisioning helper contacts no host of another family -- exactly as the
+# examples' own ``when=is_systemd_host`` guard scopes them.
+SYSTEMD_FAMILIES = ("Ubuntu", "RedHat")
+
+
+def is_systemd_entry(entry: dict[str, Any]) -> bool:
+    """Whether one inventory entry names a host that boots systemd.
+
+    Reads the static ``family`` field only, the same data the examples' guards
+    read through ``host.family``, so the helper and the deploys agree.
+    """
+    return entry["family"] in SYSTEMD_FAMILIES
+
 
 def install_admin_user(host: Host) -> Generator[OperationRequest]:
     """Create the ``admin`` user with its home via ``server.user``.
@@ -141,20 +161,23 @@ async def provision_quadlet(inventory: list[dict[str, Any]]) -> None:
 
     The shared prerequisite the two rootless-quadlet examples await before their
     own logic: the user is created through :func:`install_admin_user` (one
-    ``run`` over the whole inventory, since every family ships ``useradd``), then
+    ``run`` over the systemd entries, which all ship ``useradd``), then
     linger is turned on with the elevated :data:`LINGER_COMMAND` action once the
-    account exists. An unreachable host or a rejected sudo credential raises
-    ``HostConnectionError`` / ``PrivilegeError``; a failed user add or a non-zero
-    linger step raises ``CommandError`` naming the host and the command. Returns
-    nothing and prints nothing; the caller owns the output.
+    account exists. Both steps skip a family that does not boot systemd, so an
+    all-OpenRC inventory returns without contacting a host. An unreachable host or
+    a rejected sudo credential raises ``HostConnectionError`` / ``PrivilegeError``;
+    a failed user add or a non-zero linger step raises ``CommandError`` naming the
+    host and the command. Returns nothing and prints nothing; the caller owns the
+    output.
 
     Await this *before* the example runs its own deploy or gather: the whole
     point is to make the ``admin`` principal and its ``/home/admin`` exist.
     """
-    if not inventory:
+    entries = [entry for entry in inventory if is_systemd_entry(entry)]
+    if not entries:
         return
-    await run(inventory, install_admin_user)
-    await _run_shell(inventory, LINGER_COMMAND)
+    await run(entries, install_admin_user)
+    await _run_shell(entries, LINGER_COMMAND)
 
 
 async def main() -> None:
@@ -173,6 +196,13 @@ async def main() -> None:
 
     if not inventory:
         print("\n== No host in the inventory; nothing to provision ==")
+        return
+
+    skipped = [entry["host"] for entry in inventory if not is_systemd_entry(entry)]
+    if skipped:
+        print("== Skipped (not a systemd family): " + ", ".join(skipped) + " ==")
+    if all(not is_systemd_entry(entry) for entry in inventory):
+        print("\n== No systemd host in the inventory; nothing to provision ==")
         return
 
     print(f"== Provisioning the '{QUADLET_USER}' quadlet user (provision_quadlet.py) ==")

@@ -13,6 +13,12 @@ its ``QuadletGeneratedUnit`` record (``{load, active, enabled}``) -- the state
 The inventory is read from ``inventory.json`` in the current working directory;
 connections are closed with ``aclose`` once gathered.
 
+The probe is a ``systemctl show``, and Quadlet only exists as a systemd
+generator: the ``Alpine`` hosts in the shared inventory boot OpenRC, so
+``gather_fact`` -- which has no ``when`` guard -- runs on the systemd hosts only,
+with the others reported as skipped rather than failing the gather with
+``systemctl: not found``.
+
 Run it with::
 
     uv run python examples/modules/quadlet/quadlet_quadlet_generated_units.py
@@ -37,7 +43,17 @@ from reemote import (
 UNITS = ("web.service", "db-pod.service")
 
 
+def is_systemd_host(host: Host) -> bool:
+    """Keep the gather on the families that boot systemd, Quadlet's generator host.
+
+    Reads only static inventory data (``host.family``); the ``Alpine`` family
+    boots OpenRC, where neither the generator nor ``systemctl`` exists.
+    """
+    return host.family in {"Ubuntu", "RedHat"}
+
+
 async def main() -> None:
+    all_hosts: list[Host] = []
     hosts: list[Host] = []
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
@@ -45,7 +61,12 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        hosts = [Host.from_inventory(entry) for entry in inventory]
+        all_hosts = [Host.from_inventory(entry) for entry in inventory]
+        hosts = [host for host in all_hosts if is_systemd_host(host)]
+        skipped = [host.name for host in all_hosts if not is_systemd_host(host)]
+        if skipped:
+            print("\n== Skipped (when guard is_systemd_host): " + ", ".join(skipped) + " ==")
+
         generated = await gather_fact(hosts, QuadletGeneratedUnits, UNITS)
     except (OSError, json.JSONDecodeError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
@@ -57,7 +78,7 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:
-        await asyncio.gather(*(host.aclose() for host in hosts))
+        await asyncio.gather(*(host.aclose() for host in all_hosts))
 
     for host in hosts:
         print(f"== {host.name}: quadlet.QuadletGeneratedUnits ==")

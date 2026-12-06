@@ -20,6 +20,13 @@ sibling ``provision_quadlet.py`` -- which creates the ``admin`` user and enables
 its lingering -- before gathering. The check itself is unprivileged (any user may
 query linger state over ``loginctl``), so no privilege section is attached here.
 
+**Systemd only.** ``loginctl`` is a ``systemd-logind`` tool and linger is a
+systemd setting, so the ``Alpine`` hosts in the shared inventory -- which boot
+OpenRC and carry no ``loginctl`` binary -- have nothing to answer: ``gather_fact``
+has no ``when`` guard, so the host list is filtered through ``is_systemd_host``
+and the others are reported as skipped. The provisioner scopes itself to the same
+families, so it never creates an ``admin`` account on a host it cannot linger.
+
 Run it with::
 
     uv run python examples/modules/quadlet/quadlet_user_linger_enabled.py
@@ -54,7 +61,17 @@ from provision_quadlet import QUADLET_USER, provision_quadlet
 LINGER_USER = QUADLET_USER
 
 
+def is_systemd_host(host: Host) -> bool:
+    """Keep the gather on the families that boot systemd, Quadlet's generator host.
+
+    Reads only static inventory data (``host.family``); the ``Alpine`` family
+    boots OpenRC, where there is no ``loginctl`` to ask about linger.
+    """
+    return host.family in {"Ubuntu", "RedHat"}
+
+
 async def main() -> None:
+    all_hosts: list[Host] = []
     hosts: list[Host] = []
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
@@ -67,7 +84,12 @@ async def main() -> None:
         print(f"== Provisioning the '{LINGER_USER}' quadlet user (provision_quadlet.py) ==")
         await provision_quadlet(inventory)
 
-        hosts = [Host.from_inventory(entry) for entry in inventory]
+        all_hosts = [Host.from_inventory(entry) for entry in inventory]
+        hosts = [host for host in all_hosts if is_systemd_host(host)]
+        skipped = [host.name for host in all_hosts if not is_systemd_host(host)]
+        if skipped:
+            print("\n== Skipped (when guard is_systemd_host): " + ", ".join(skipped) + " ==")
+
         linger = await gather_fact(hosts, UserLingerEnabled, LINGER_USER)
     except (OSError, json.JSONDecodeError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
@@ -79,7 +101,7 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:
-        await asyncio.gather(*(host.aclose() for host in hosts))
+        await asyncio.gather(*(host.aclose() for host in all_hosts))
 
     for host in hosts:
         state = "enabled" if linger[host.name] else "disabled"
