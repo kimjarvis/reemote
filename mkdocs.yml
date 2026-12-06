@@ -145,6 +145,7 @@ nav:
       - Configuration Management 2: articles/website.md
       - Migrating Ansible Roles: articles/migrate.md
       - Rust: articles/rust.md
+      - Step CA: articles/step_ca.md
 
 #  - Migrating: migrating.md
 #  - Articles:
