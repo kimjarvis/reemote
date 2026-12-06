@@ -350,10 +350,14 @@ def test_renderer_rejects_invalid_input(examples, kwargs):
         examples["fail2ban_configure"].render_jails(**kwargs)
 
 
-def test_configuration_cli_requires_admin_source_and_apply_for_reload(examples):
+def test_configuration_cli_requires_admin_source_to_apply_and_apply_to_reload(
+    examples,
+):
     parse = examples["fail2ban_configure"].parse_args
+    bare = parse([])
+    assert bare.apply is False and bare.admin_network == []
     with pytest.raises(SystemExit):
-        parse([])
+        parse(["--apply"])
     with pytest.raises(SystemExit):
         parse(["--admin-network", ADMIN[0], "--reload"])
     assert not parse(["--admin-network", ADMIN[0]]).apply

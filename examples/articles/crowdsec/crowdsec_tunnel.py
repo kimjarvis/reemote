@@ -13,6 +13,7 @@ from reemote import Host, changed_hosts, checkpoint, gather_fact, op, wireguard
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from crowdsec_article_common import (
     INTERFACE,
+    NO_FLEET,
     eligible,
     execute,
     hub_entry,
@@ -88,6 +89,9 @@ def build_deploy(inventory, keys):
 async def main(argv=None):
     args = parser(__doc__).parse_args(argv)
     inventory = load_inventory(args.inventory)
+    if not inventory:
+        print(NO_FLEET)
+        return
     keys = await public_keys(inventory)
     await execute(inventory, build_deploy(inventory, keys), apply_changes=args.apply)
 

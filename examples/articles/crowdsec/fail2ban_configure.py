@@ -193,8 +193,8 @@ def parse_args(argv=None):
     parser.add_argument(
         "--admin-network",
         action="append",
-        required=True,
-        help="trusted source IP/CIDR; repeat for IPv4 and IPv6",
+        default=[],
+        help="trusted source IP/CIDR; repeat for IPv4 and IPv6 (required with --apply)",
     )
     parser.add_argument("--ssh-port", type=int, default=22)
     parser.add_argument(
@@ -208,6 +208,8 @@ def parse_args(argv=None):
         "--reload", action="store_true", help="retry activation even if files match"
     )
     args = parser.parse_args(argv)
+    if args.apply and not args.admin_network:
+        parser.error("--apply requires at least one --admin-network")
     if args.reload and not args.apply:
         parser.error("--reload requires --apply")
     return args

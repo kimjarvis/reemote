@@ -14,6 +14,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from fluent_bit_article_common import execute, is_redhat, load_inventory, parser
 
 KEY_PATH = "/etc/pki/rpm-gpg/RPM-GPG-KEY-reemote-fluent-bit"
+NO_KEY = (
+    "No --repo-key supplied; nothing to bootstrap. "
+    "Pass --repo-key to install Fluent Bit."
+)
 REPOSITORIES = {
     "centos": "centos",
     "rocky": "rockylinux",
@@ -75,9 +79,14 @@ def installer(distributions, key_text):
 async def main(argv=None):
     cli = parser(__doc__)
     cli.add_argument(
-        "--repo-key", type=Path, required=True, help="reviewed ASCII-armored public key"
+        "--repo-key",
+        type=Path,
+        help="reviewed ASCII-armored public key (required to install)",
     )
     args = cli.parse_args(argv)
+    if args.repo_key is None:
+        print(NO_KEY)
+        return
     key_text = args.repo_key.read_text(encoding="ascii")
     if not key_text.startswith("-----BEGIN PGP PUBLIC KEY BLOCK-----"):
         raise ValueError("--repo-key must be an ASCII-armored public signing key")

@@ -37,7 +37,9 @@ def build_deploy(action="start"):
 
 async def main(argv=None):
     cli = parser(__doc__)
-    cli.add_argument("action", help="start or stop the web instance")
+    cli.add_argument(
+        "action", nargs="?", default="start", help="start or stop the web instance"
+    )
     args = cli.parse_args(argv)
     deploy = build_deploy(args.action)
     await execute(load_inventory(args.inventory), deploy, apply_changes=args.apply)

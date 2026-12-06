@@ -9,6 +9,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from crowdsec_article_common import (
+    NO_FLEET,
     detection_config,
     execute,
     hub_entry,
@@ -19,7 +20,11 @@ from crowdsec_article_common import (
 
 async def main(argv=None):
     args = parser(__doc__).parse_args(argv)
-    hub = hub_entry(load_inventory(args.inventory))
+    inventory = load_inventory(args.inventory)
+    if not inventory:
+        print(NO_FLEET)
+        return
+    hub = hub_entry(inventory)
 
     def deploy(host):
         yield from detection_config(host, hub)

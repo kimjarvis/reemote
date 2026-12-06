@@ -13,6 +13,7 @@ from reemote import Shell, act, apt, checkpoint, files, op, systemd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from crowdsec_article_common import (
     INTERFACE,
+    NO_FLEET,
     eligible,
     execute,
     hub_entry,
@@ -90,6 +91,9 @@ async def main(argv=None):
     if args.apply and not args.ack_firewall:
         cli.error("--apply requires --ack-firewall; enforcement can block SSH")
     inventory = load_inventory(args.inventory)
+    if not inventory:
+        print(NO_FLEET)
+        return
     await execute(
         inventory,
         build_deploy(hub_entry(inventory), args.reload_secrets),

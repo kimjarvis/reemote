@@ -33,7 +33,12 @@ def service_deploy(action="start"):
 
 async def main(argv=None):
     cli = parser(__doc__)
-    cli.add_argument("action", choices=("start", "stop", "restart"))
+    cli.add_argument(
+        "action",
+        nargs="?",
+        default="start",
+        choices=("start", "stop", "restart"),
+    )
     args = cli.parse_args(argv)
     await execute(
         load_inventory(args.inventory),

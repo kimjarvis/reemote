@@ -10,7 +10,14 @@ from pathlib import Path
 from reemote import crowdsec, op
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from crowdsec_article_common import eligible, execute, hub_entry, load_inventory, parser
+from crowdsec_article_common import (
+    NO_FLEET,
+    eligible,
+    execute,
+    hub_entry,
+    load_inventory,
+    parser,
+)
 
 TEST_IP = "192.0.2.123"
 
@@ -35,7 +42,11 @@ async def main(argv=None):
     cli = parser(__doc__)
     cli.add_argument("--remove", action="store_true")
     args = cli.parse_args(argv)
-    hub = hub_entry(load_inventory(args.inventory))
+    inventory = load_inventory(args.inventory)
+    if not inventory:
+        print(NO_FLEET)
+        return
+    hub = hub_entry(inventory)
     await execute([hub], build_deploy(hub, not args.remove), apply_changes=args.apply)
 
 

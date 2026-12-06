@@ -460,14 +460,16 @@ def test_https_renderer_rejects_metacharacters_and_uses_inventory_domain(
     assert request.kwargs["content"].startswith("www.example.com {")
 
 
-def test_https_cli_requires_domain_and_explicit_apply(examples):
+def test_https_cli_previews_without_domain_but_apply_requires_one(examples):
     parse_args = examples["https_site"].parse_args
-    defaults = parse_args(["--domain", "www.example.com"])
-    assert defaults.apply is False
+    bare = parse_args([])
+    assert bare.apply is False and bare.domain is None
+    preview = parse_args(["--domain", "www.example.com"])
+    assert preview.apply is False
     enabled = parse_args(["--domain", "www.example.com", "--apply"])
     assert enabled.apply is True
     with pytest.raises(SystemExit):
-        parse_args([])
+        parse_args(["--apply"])
 
 
 async def test_https_deploy_installs_named_site_and_converges(examples, host):

@@ -38,7 +38,14 @@ def make_handler(cache, release, environment, errors=(OSError,)):
 
 def main():
     # Only the application container needs this dependency; the controller does not.
-    import redis
+    try:
+        import redis
+    except ModuleNotFoundError:
+        print(
+            "redis is not installed here; app_runtime only runs inside the "
+            "application container. Nothing to do on the controller."
+        )
+        return
 
     cache = redis.Redis(host="redis", socket_timeout=2, socket_connect_timeout=2)
     handler = make_handler(

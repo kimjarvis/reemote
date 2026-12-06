@@ -10,7 +10,14 @@ from pathlib import Path
 from reemote import apt, files, op, wireguard
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from crowdsec_article_common import INTERFACE, eligible, execute, load_inventory, parser
+from crowdsec_article_common import (
+    INTERFACE,
+    NO_FLEET,
+    eligible,
+    execute,
+    load_inventory,
+    parser,
+)
 
 REPOSITORY = (
     "deb [signed-by=/etc/apt/keyrings/reemote-crowdsec.asc] "
@@ -69,10 +76,17 @@ def build_deploy(inventory, key_bytes):
 async def main(argv=None):
     cli = parser(__doc__)
     cli.add_argument(
-        "--repo-key", type=Path, required=True, help="reviewed ASCII-armored public key"
+        "--repo-key",
+        type=Path,
+        help="reviewed ASCII-armored public key (required once a fleet is present)",
     )
     args = cli.parse_args(argv)
     inventory = load_inventory(args.inventory)
+    if not inventory:
+        print(NO_FLEET)
+        return
+    if args.repo_key is None:
+        cli.error("--repo-key is required when the inventory has a CrowdSec fleet")
     key = args.repo_key.read_bytes()
     if not key.startswith(b"-----BEGIN PGP PUBLIC KEY BLOCK-----"):
         raise ValueError("--repo-key must contain an ASCII-armored public signing key")
