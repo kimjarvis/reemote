@@ -289,7 +289,7 @@ uv run python examples/articles/rust/extend_rustup.py --apply
 
 The [`cargo` module](../modules/cargo.md) manages crates installed globally with `cargo install`. Its package fact parses Cargo's installed-crate listing, and `cargo.packages` compares that state with the requested crates before installing, upgrading or removing anything. Bare names are accepted, as are Reemote's `<crate>=<version>` pins and wildcard pins.
 
-This example installs two more command-line crates: `fd-find`, whose Cargo-installed binary is named `fd`, and `bat`, a syntax-aware file viewer. Together with `ripgrep` from the role, they give the final program three real tools to invoke.
+This example installs two more command-line crates: `fd-find`, whose Cargo-installed binary is named `fd`, and `bat`, a syntax-aware file viewer. Together with `ripgrep` from the role, they give the final program three real tools to invoke. Because `cargo.packages` plans against `cargo install --list`, the script also awaits the `cargo` namespace's own prerequisite helper, `examples/modules/cargo/provision_cargo.py`: the plan phase reads that fact over SSH, so a host that is handed over without a client fails before any `--apply`.
 
 Save this as `install_crates.py`:
 
@@ -303,8 +303,11 @@ from pathlib import Path
 from reemote import Host, OperationRequest, cargo, op
 
 _HERE = Path(__file__).resolve().parent
-if str(_HERE) not in sys.path:
-    sys.path.insert(0, str(_HERE))
+_CARGO_DIR = _HERE.parents[1] / "modules" / "cargo"
+for _dir in (_HERE, _CARGO_DIR):
+    if str(_dir) not in sys.path:
+        sys.path.insert(0, str(_dir))
+from provision_cargo import provision_cargo
 from rust_article_common import INVENTORY, execute, parse_apply_flag
 
 __all__ = ["INVENTORY", "deploy", "main"]
@@ -322,7 +325,11 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
 
 async def main() -> None:
-    await execute(deploy, apply_changes=parse_apply_flag(__doc__))
+    await execute(
+        deploy,
+        apply_changes=parse_apply_flag(__doc__),
+        provision=provision_cargo,
+    )
 
 
 if __name__ == "__main__":
@@ -330,6 +337,8 @@ if __name__ == "__main__":
 ```
 
 No `sudo` is needed: Cargo's registry, build cache and installed binaries belong to the connecting user. The operation reads that same user's `cargo install --list`, so elevating only the command would make the fact and the mutation disagree.
+
+The provisioner is idempotent and family-scoped — Ubuntu takes the `rustup` deb whose `/usr/bin/cargo` is a proxy into a downloaded toolchain, Enterprise Linux the AppStream `cargo` RPM that brings the compiler with it — so a host that has already run `install_rust.py` plans no change and sends nothing.
 
 ```bash
 uv run python examples/articles/rust/install_crates.py --apply

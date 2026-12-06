@@ -25,6 +25,7 @@ the shared download fetch seam.
 
 import hashlib
 import urllib.error
+import urllib.request
 
 import pytest
 
@@ -184,6 +185,36 @@ async def test_fetch_url_propagates_a_urlerror(monkeypatch):
     monkeypatch.setattr(files_module, "_fetch_url_bytes", unreachable)
     with pytest.raises(OSError, match="name resolution failed"):
         await files.fetch_url(URL)
+
+
+# --- The fetch seam's request identity -----------------------------------------
+
+
+def test_fetch_url_bytes_sends_the_project_user_agent(monkeypatch):
+    """The seam names its client. Vendor CDNs answer ``urllib``'s default
+    ``Python-urllib/3.x`` agent with ``403 Forbidden``, so the request carries
+    ``_FETCH_USER_AGENT`` -- checked by patching ``urllib.request.urlopen``
+    itself, the call the seam actually makes, rather than the seam. The stub
+    records the request and raises in place of a response, so nothing is
+    fetched."""
+    seen: list[urllib.request.Request] = []
+
+    class _NotAnswered(Exception):
+        """Raised instead of a response, which keeps the test offline."""
+
+    def fake_urlopen(request, *args, **kwargs):
+        seen.append(request)
+        raise _NotAnswered
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    with pytest.raises(_NotAnswered):
+        files_module._fetch_url_bytes(URL)
+
+    assert len(seen) == 1
+    # ``Request`` title-cases its header keys, which is how urllib stores them.
+    assert seen[0].full_url == URL
+    assert seen[0].get_header("User-agent") == files_module._FETCH_USER_AGENT
 
 
 # --- The package export and the shared download fetch --------------------------

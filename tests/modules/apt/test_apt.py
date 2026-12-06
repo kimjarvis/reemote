@@ -102,6 +102,7 @@ import inspect
 import io
 import json
 import shlex
+import urllib.request
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
@@ -7788,6 +7789,34 @@ def canned_key_fetch(monkeypatch):
 
     monkeypatch.setattr(apt_module, "_fetch_url_bytes", fake_fetch)
     return fetched
+
+
+def test_apt_fetch_url_bytes_sends_the_project_user_agent(monkeypatch):
+    """This namespace's copy of the control-side fetch seam names its client:
+    vendor key CDNs answer ``urllib``'s default ``Python-urllib/3.x`` agent with
+    ``403 Forbidden``, and NodeSource discriminates the ``deb822`` module's
+    agent, so the request carries ``_FETCH_USER_AGENT``. The check patches
+    ``urllib.request.urlopen`` -- the call the seam makes -- not the seam. The
+    stub records the request and raises in place of a response, so nothing is
+    fetched."""
+    seen: list[urllib.request.Request] = []
+
+    class _NotAnswered(Exception):
+        """Raised instead of a response, which keeps the test offline."""
+
+    def fake_urlopen(request, *args, **kwargs):
+        seen.append(request)
+        raise _NotAnswered
+
+    monkeypatch.setattr(urllib.request, "urlopen", fake_urlopen)
+
+    with pytest.raises(_NotAnswered):
+        apt_module._fetch_url_bytes(KEY_URL)
+
+    assert len(seen) == 1
+    # ``Request`` title-cases its header keys, which is how urllib stores them.
+    assert seen[0].full_url == KEY_URL
+    assert seen[0].get_header("User-agent") == apt_module._FETCH_USER_AGENT
 
 
 @pytest.mark.parametrize(

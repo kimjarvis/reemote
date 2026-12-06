@@ -10,9 +10,22 @@ from pathlib import Path
 
 from reemote import Host, OperationRequest, cargo, op
 
+# ``cargo.packages`` plans against ``cargo install --list``, and the read-only
+# preview gathers that fact over SSH, so a host handed over without a client
+# fails on the plan -- before any ``--apply``. The prerequisite lives with the
+# tool: this awaits the cargo namespace's own ``provision_cargo`` helper, which
+# installs Ubuntu's ``rustup`` deb (whose ``/usr/bin/cargo`` is a proxy into a
+# downloaded toolchain) or the AppStream ``cargo`` RPM on Enterprise Linux, and
+# is idempotent, so a host that already ran ``install_rust.py`` sends nothing.
+# The helper lives in the cargo module example directory, so both directories go
+# on sys.path: ``import provision_cargo`` has to resolve whether this script is
+# run by path or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
-if str(_HERE) not in sys.path:
-    sys.path.insert(0, str(_HERE))
+_CARGO_DIR = _HERE.parents[1] / "modules" / "cargo"
+for _dir in (_HERE, _CARGO_DIR):
+    if str(_dir) not in sys.path:
+        sys.path.insert(0, str(_dir))
+from provision_cargo import provision_cargo
 from rust_article_common import INVENTORY, execute, parse_apply_flag
 
 __all__ = ["INVENTORY", "deploy", "main"]
@@ -30,7 +43,11 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
 
 async def main() -> None:
-    await execute(deploy, apply_changes=parse_apply_flag(__doc__))
+    await execute(
+        deploy,
+        apply_changes=parse_apply_flag(__doc__),
+        provision=provision_cargo,
+    )
 
 
 if __name__ == "__main__":

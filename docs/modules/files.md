@@ -483,7 +483,11 @@ install a host-side binary file, not because reemote cannot download). The fetch
 opens the connection (`urllib` in a worker thread), not the target host, so the
 download works when only the control side has internet egress and the host never
 needs `curl`/`wget` (the opposite of Ansible's `get_url`, which fetches on the
-target). The body shares the scheme guard and checksum contract with
+target). The request names its client — `User-Agent: reemote (+https://reemote.org)`
+— because `urllib`'s default `Python-urllib/3.x` is answered with `403 Forbidden`
+by the vendor CDNs that serve release keys and tarballs (`www.rabbitmq.com` among
+them), the same reason Ansible's `get_url` roles ship an explicit agent string.
+The body shares the scheme guard and checksum contract with
 `files.fetch_url` below through the `_fetch_url_verified` seam, decodes a
 UTF-8 body to text (a binary body rides install's bytes path as raw bytes)
 and delegates the write to
@@ -573,7 +577,9 @@ chown and chmod are shell text, so flag the request `sudo=True` for a root-owned
 
 `files.fetch_url` is the control-side GET helper and a reemote original: it
 fetches an `http(s)` `url` on the *control* machine (`urllib` in a worker
-thread, the same seam `files.download` rides) and returns the response body
+thread, the same seam `files.download` rides, so the same
+`reemote (+https://reemote.org)` `User-Agent` rather than `urllib`'s
+`Python-urllib/3.x`, which vendor CDNs `403`) and returns the response body
 to the program as UTF-8 text — Ansible's `uri` with `return_content: true`
 mapped to a plain coroutine. It is **not an operation**: it takes no
 `OpContext`, is never passed to `op()`, and is called from `main()` (or any

@@ -551,6 +551,61 @@ async def test_shared_runner_previews_before_explicit_apply(examples, monkeypatc
     assert [call[2] for call in calls] == [True, False]
 
 
+async def test_shared_runner_provisions_before_planning(examples, monkeypatch):
+    """The optional prerequisite runs even in preview mode.
+
+    The read-only plan gathers its facts over SSH, so on a host that lacks the
+    tool the *preview* is what fails -- before any ``--apply``. A provisioner
+    therefore has to be awaited ahead of the first ``run``, with the article's
+    own selected inventory.
+    """
+    common = examples["rust_article_common"]
+    calls = []
+
+    async def fake_run(inventory, deploy, dry=False):
+        calls.append(("run", dry))
+        return ([], None if dry else object(), [])
+
+    async def fake_provision(inventory):
+        calls.append(("provision", tuple(entry["host"] for entry in inventory)))
+
+    monkeypatch.setattr(common, "run", fake_run)
+    monkeypatch.setattr(common, "format_plan", lambda _plans: "plan")
+    monkeypatch.setattr(common, "INVENTORY", STAND_IN_INVENTORY)
+
+    def deploy(_host):
+        yield from ()
+
+    result = await common.execute(
+        deploy, apply_changes=False, provision=fake_provision
+    )
+    assert result is None
+    assert calls == [("provision", ("rust1",)), ("run", True)]
+
+
+async def test_install_crates_awaits_the_cargo_provisioner(examples, monkeypatch):
+    """The crates script reuses the cargo namespace's helper, not a private copy.
+
+    Its deploy stays a single unprivileged ``cargo.packages`` request, so putting
+    the prerequisite anywhere but in front of the runner would either break that
+    shape or leave the preview failing on a host with no ``cargo`` binary.
+    """
+    script = examples["install_crates"]
+    seen = {}
+
+    async def fake_execute(deploy, *, apply_changes, provision=None):
+        seen["provision"] = provision
+        seen["apply_changes"] = apply_changes
+
+    monkeypatch.setattr(script, "execute", fake_execute)
+    monkeypatch.setattr(sys, "argv", ["install_crates.py"])
+    await script.main()
+
+    assert seen["apply_changes"] is False
+    assert seen["provision"] is script.provision_cargo
+    assert script.provision_cargo.__module__ == "provision_cargo"
+
+
 async def test_wave_runner_previews_before_explicit_apply(examples, monkeypatch):
     common = examples["rust_article_common"]
     calls = []

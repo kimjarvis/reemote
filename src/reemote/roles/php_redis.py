@@ -26,13 +26,14 @@
 # role's shape: unlike the sibling :mod:`~reemote.roles.php_memcached` role,
 # there is no repository step ahead of the install, so nothing adds a wave:
 #
-# 0. ``fact(LinuxDistribution)`` -- inert for the package name, which is static
-#    per family here, but it still resolves the ``php<version>-fpm`` unit the
-#    carried handler restarts, and the upstream ``include_vars`` resolved the
-#    same variables on every host.
+# 0. ``fact(LinuxDistribution)`` -- it resolves the ``php<version>-fpm`` unit the
+#    carried handler restarts and, on RedHat only, the PhpRedis series the
+#    release packages the extension in (D8); upstream's ``include_vars`` resolved
+#    the same variables on every host.
 # 1. :func:`install` -- ``apt.packages`` on Ubuntu, ``dnf.packages`` (with
-#    ``enable_repos`` from ``php_enablerepo``, whose upstream default is
-#    ``epel``) on RedHat, under the role's own task name -- closed by
+#    ``enable_repos`` from ``php_enablerepo``, whose default is ``epel`` up to
+#    EL9 and empty from EL10, where the package sits in AppStream, D8) on
+#    RedHat, under the role's own task name -- closed by
 #    ``checkpoint("install done")``, which **is** the play-end ``notify`` of
 #    both handlers.
 # 2. :func:`handler` -- ``Restart <webserver> (handler)`` and the chained
@@ -55,7 +56,8 @@
 #   verbatim, periods included, which is what keeps the single :data:`NOTIFYING`
 #   set honest. The two ``vars/<OS>.yml`` values freeze to :data:`DEBIAN_PACKAGE`
 #   and :data:`REDHAT_PACKAGE`; the latter is upstream's ``php-pecl-redis5``,
-#   the Redis 5 series spelling for RHEL 9, not ``php-pecl-redis``.
+#   the Redis 5 series spelling for RHEL 9, not ``php-pecl-redis`` -- and it is
+#   frozen only below EL10, where the name is dispatched (D8).
 # * **D2** the notified handlers live in the *dependency* role
 #   (``geerlingguy.php`` ships ``handlers/main.yml``; this role ships none),
 #   and reemote has no cross-role handler registry. The role therefore carries
@@ -67,16 +69,18 @@
 #   precedent. Composing :mod:`reemote.roles.php` first is still the faithful
 #   way to get the rest of the dependency, but this role cannot ``yield from``
 #   it: php is Ubuntu-only and the RedHat branch has to run too.
-# * **D3** ``php_enablerepo`` defaults to ``"epel"`` here, not the empty string
-#   its sibling roles use, because that is the literal in
-#   ``defaults/main.yml`` -- so the RedHat install runs
+# * **D3** ``php_enablerepo`` defaults to ``"epel"`` on the release upstream
+#   tested against, not the empty string its sibling roles use, because that is
+#   the literal in ``defaults/main.yml`` -- so an EL9 install runs
 #   ``dnf install -y --enablerepo=epel php-pecl-redis5`` unless the operator
 #   sets :attr:`PhpRedisVars.enablerepo` to ``""`` (which drops the flag exactly
 #   as Ansible's ``default(omit, true)`` does) or to ``"remi,epel"`` as the
 #   README suggests. :func:`split_enablerepo` turns the comma-separated string
 #   into the tuple ``dnf.packages(enable_repos=...)`` renders as one bare
 #   ``--enablerepo=<id>`` per id. On Ubuntu it is inert, because upstream reads
-#   it only on the yum task.
+#   it only on the yum task. The *field* default is ``None`` -- "not defined", so
+#   the release answers for it, which is upstream's ``epel`` up to EL9 and
+#   nothing from EL10 (D8).
 # * **D4** the opt-in build-from-source branch (``php_redis_install_from_source``,
 #   default ``false``) is **scoped out** and ``true`` **fails fast at variable
 #   resolution** -- rejecting beats ignoring, the ``git``/``drush``/``ruby``
@@ -106,6 +110,20 @@
 #   the extension against a live daemon. reemote has no test-phase hook, and the
 #   role installs no Redis server itself, so the daemon's presence stays the
 #   operator's business, exactly as the README frames it.
+# * **D8** the frozen ``vars/RedHat.yml`` name is dispatched on the Enterprise
+#   Linux major version, because upstream's ``php-pecl-redis5`` only exists up to
+#   EL9: EL10 ships the extension as ``php-pecl-redis6``, in AppStream. The read
+#   is already in wave 0, so no barrier is added -- :func:`redhat_package` simply
+#   stops ignoring it on the RedHat branch. The read turns out to carry a second
+#   value: ``enablerepo`` defaults to ``None``, meaning "the release's own
+#   repository scope", which :func:`redhat_enablerepo` resolves to upstream's
+#   ``epel`` up to EL9 and to nothing from EL10. The flag cannot simply ride on:
+#   an ``--enablerepo`` naming a repository the host has not configured is not
+#   inert but fatal -- ``dnf`` rejects the whole transaction with ``Error:
+#   Unknown repo: 'epel'`` -- and EL10's extension lives in AppStream, so the
+#   default would break a working install. An explicit value still wins on every
+#   release. Everything else -- the unit names, the handlers, the task names --
+#   is release-independent.
 # """
 
 from collections.abc import Generator
@@ -146,10 +164,29 @@ DEBIAN_PACKAGE = "php-redis"
 #: ``php-pecl-redis`` would be the Redis 6 client series).
 REDHAT_PACKAGE = "php-pecl-redis5"
 
+#: The same extension as Enterprise Linux 10 names it. EL10 does not build the
+#: Redis 5 series at all -- it ships the **PhpRedis 6** series, in AppStream
+#: instead of EPEL -- so ``php-pecl-redis5`` is unresolvable there and the
+#: RedHat branch has to follow the release (D8).
+REDHAT_PACKAGE_EL10 = "php-pecl-redis6"
+
+#: The Enterprise Linux major from which the RedHat name is the PhpRedis 6
+#: series. The rest of the stream does not change across the boundary: the same
+#: ``php-fpm`` serves it, the handlers restart the same units and the ini file
+#: stays the packaged one, so the package name and the default repository scope
+#: are the only release-dependent values (D8).
+PHP_REDIS6_MIN_MAJOR = 10
+
 #: ``defaults/main.yml``'s ``php_enablerepo``, verbatim -- and *not* the empty
-#: string the sibling php roles default to, so the RedHat install carries
-#: ``--enablerepo=epel`` out of the box (D3).
+#: string the sibling php roles default to, so an install up to EL9 carries
+#: ``--enablerepo=epel`` out of the box, which is where the PhpRedis 5 series
+#: lives (D3). From EL10 the release substitutes :data:`ENABLEREPO_EL10` (D8).
 DEFAULT_ENABLEREPO = "epel"
+
+#: The same variable's default from :data:`PHP_REDIS6_MIN_MAJOR` up: nothing to
+#: enable. EL10 ships the extension in AppStream, and a repository id the host
+#: has not configured aborts the transaction rather than being ignored.
+ENABLEREPO_EL10 = ""
 
 #: The dependency role's RedHat daemon defaults this role inherits as its own
 #: fallbacks (D2): ``vars/RedHat.yml``'s ``__php_webserver_daemon`` and
@@ -186,8 +223,9 @@ class PhpRedisVars(BaseModel):
     operator value moves both roles when they are composed.
 
     The model is frozen, and :attr:`enablerepo` -- the only value that reaches
-    an ``op()`` call after a pure split -- yields a ``tuple`` of strings, so
-    every request stays hashable (design doc section 8.1).
+    an ``op()`` call after a pure split, and ``None`` unless the operator defines
+    it -- yields a ``tuple`` of strings, so every request stays hashable (design
+    doc section 8.1).
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -196,8 +234,10 @@ class PhpRedisVars(BaseModel):
     #: ``set_fact`` + ``vars`` chain does.
     package: str | None = None
     #: RedHat-only, comma-separated (``"remi,epel"``); inert on Ubuntu (D3).
-    #: The default is upstream's literal ``epel``, not an empty string.
-    enablerepo: str = DEFAULT_ENABLEREPO
+    #: ``None`` means "not defined" -- the release's own default applies: the
+    #: upstream literal ``epel`` up to EL9, the empty string from
+    #: :data:`PHP_REDIS6_MIN_MAJOR`, where the package is in AppStream (D8).
+    enablerepo: str | None = None
     #: ``php_redis_install_from_source``: scoped out; ``True`` fails fast at
     #: resolution time (deviation D4).
     install_from_source: bool = False
@@ -295,26 +335,82 @@ def split_enablerepo(value: str) -> tuple[str, ...]:
     return tuple(part.strip() for part in value.split(",") if part.strip())
 
 
+def release_major(distribution: dict[str, Any]) -> int:
+    """The numeric major version of a :func:`LinuxDistribution` read.
+
+    The fact's ``major`` arrives as an int or a string depending on where it was
+    read, so both normalize here (the java precedent). A missing or non-numeric
+    version is a hard error: the RedHat branch cannot name the extension without
+    it, and guessing would ask the release for a package it does not ship (D8).
+    """
+    try:
+        return int(distribution["major"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(
+            f"cannot read the major version from the distribution facts "
+            f"(major={distribution.get('major')!r}); the RedHat arm needs it to "
+            "choose between the PhpRedis 5 and PhpRedis 6 packages"
+        ) from exc
+
+
+def redhat_package(distribution: dict[str, Any]) -> str:
+    """The PhpRedis package one Enterprise Linux release actually ships (D8).
+
+    ``host.family`` reads the same ``"RedHat"`` on EL9 and EL10 while the two
+    releases name the extension after a different PhpRedis series, so the answer
+    comes from the distribution read the body already crossed:
+    :data:`REDHAT_PACKAGE` below :data:`PHP_REDIS6_MIN_MAJOR`,
+    :data:`REDHAT_PACKAGE_EL10` from that release up. An explicit
+    :attr:`PhpRedisVars.package` still wins over both.
+    """
+    if release_major(distribution) >= PHP_REDIS6_MIN_MAJOR:
+        return REDHAT_PACKAGE_EL10
+    return REDHAT_PACKAGE
+
+
+def redhat_enablerepo(distribution: dict[str, Any]) -> str:
+    """The ``php_enablerepo`` one Enterprise Linux release can actually use (D8).
+
+    Upstream's literal :data:`DEFAULT_ENABLEREPO` is the answer up to EL9, where
+    the PhpRedis 5 series comes from EPEL. EL10 packages the extension in
+    AppStream instead, so its default is :data:`ENABLEREPO_EL10`, the empty
+    string: keeping the flag would name a repository the host may never have
+    configured, and ``dnf`` rejects the whole transaction over an unknown repo id
+    (``Error: Unknown repo: 'epel'``) rather than ignoring it. The same
+    wave-0 read as :func:`redhat_package`, and an explicit
+    :attr:`PhpRedisVars.enablerepo` still wins on either release.
+    """
+    if release_major(distribution) >= PHP_REDIS6_MIN_MAJOR:
+        return ENABLEREPO_EL10
+    return DEFAULT_ENABLEREPO
+
+
 def resolve_redis(
     hv: PhpRedisVars, family: str, distribution: dict[str, Any]
 ) -> PhpRedisResolution:
     """Resolve one host's package name, repo scope and handler daemons.
 
-    The package is the explicit override, else the family's frozen name --
-    static on both branches (D1). The daemon names are the dependency role's
-    per-family defaults unless overridden (D2); on Ubuntu
+    The package is the explicit override, else the frozen name -- static on the
+    Debian branch, release-dependent on the RedHat one, where
+    :func:`redhat_package` reads the major version out of the barrier (D1, D8).
+    The repository scope follows the same read: an explicit
+    :attr:`PhpRedisVars.enablerepo` is split verbatim, ``None`` hands the answer
+    to :func:`redhat_enablerepo` (D3, D8). The daemon names are the dependency
+    role's per-family defaults unless overridden (D2); on Ubuntu
     :func:`~reemote.roles.php.daemon_names` supplies ``apache2`` and
-    ``php<version>-fpm`` from the php role's resolved version, which is the only
-    thing the distribution barrier is needed for.
+    ``php<version>-fpm`` from the php role's resolved version.
     """
     if family == "RedHat":
-        package = hv.package or REDHAT_PACKAGE
+        package = hv.package or redhat_package(distribution)
         webserver = hv.webserver_daemon or REDHAT_WEBSERVER_DAEMON
         fpm = hv.fpm_daemon or REDHAT_FPM_DAEMON
+        enablerepo = hv.enablerepo
+        if enablerepo is None:
+            enablerepo = redhat_enablerepo(distribution)
         return PhpRedisResolution(
             packages=(package,),
             # Upstream's yum task is the only reader of php_enablerepo (D3).
-            enable_repos=split_enablerepo(hv.enablerepo),
+            enable_repos=split_enablerepo(enablerepo),
             webserver_daemon=webserver,
             fpm_daemon=fpm,
         )
@@ -419,10 +515,10 @@ def php_redis(v: VarsSet[PhpRedisVars]) -> Deploy:
             return
 
         # Wave 0: the version lookup the dependency chain ran before this
-        # role's first task. It feeds only the carried handler's unit name
-        # here -- both package names are static (D1) -- and is inert on RedHat,
-        # kept uniform because the upstream include_vars resolved these
-        # variables on every host.
+        # role's first task. It feeds the carried handler's unit name on both
+        # families and, on RedHat, the PhpRedis series the release packages the
+        # extension in (D8); upstream's include_vars resolved these variables on
+        # every host.
         distribution = yield fact(LinuxDistribution)
         rv = resolve_redis(hv, host.family, distribution)
 

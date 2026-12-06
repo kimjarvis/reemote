@@ -55,16 +55,24 @@ waves instead of three.
 
 Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
 the role's family guard is its body's opening ``if``, so such a host returns
-before its first ``yield`` and appears in no wave. The two families differ only
-in the module and the package name: ``apt.packages`` of the static ``php-redis``
-on Ubuntu, ``dnf.packages`` of ``php-pecl-redis5`` on RedHat, and both stream the
-same three waves. There is no repository step ahead of the install (unlike the
-sibling :mod:`~reemote.roles.php_memcached` role, which reads ``dnf repolist``
-and shells ``dnf config-manager`` first): instead the RedHat transaction carries
-``--enablerepo=epel``, because ``php_enablerepo`` is literally ``epel`` in the
-upstream ``defaults/main.yml`` -- not the empty string the other php roles use.
-Set the mapping's ``enablerepo`` to ``""`` to drop the flag, or to
-``"remi,epel"`` as the upstream README suggests; on Ubuntu the variable is inert.
+before its first ``yield`` and appears in no wave. The two families differ in the
+module and the package name: ``apt.packages`` of the static ``php-redis`` on
+Ubuntu, ``dnf.packages`` of ``php-pecl-redis5`` on RedHat up to EL9 and of
+``php-pecl-redis6`` from EL10 up, and all three stream the same three waves. The
+RedHat name is the one thing the ``LinuxDistribution`` barrier decides -- the
+families are identical, only the release tells EL9 from EL10, and the Redis 5
+series package simply does not exist on EL10. There is no repository step ahead
+of the install (unlike the sibling :mod:`~reemote.roles.php_memcached` role,
+which reads ``dnf repolist`` and shells ``dnf config-manager`` first): instead the
+RedHat transaction carries ``--enablerepo=epel`` up to EL9, because
+``php_enablerepo`` is literally ``epel`` in the upstream ``defaults/main.yml`` --
+not the empty string the other php roles use. From EL10 the release answers for
+that default instead, and its answer is nothing: the package is in AppStream, and
+an ``--enablerepo`` naming a repository the host has not configured is not
+ignored but fatal (``dnf`` aborts the whole transaction with ``Error: Unknown
+repo: 'epel'``). Either way the flag scopes one transaction and persists nothing.
+Set the mapping's ``enablerepo`` to ``""`` to drop it, or to ``"remi,epel"`` as
+the upstream README suggests; on Ubuntu the variable is inert.
 
 **Scoped-out branch.** ``php_redis_install_from_source`` exists upstream and
 defaults to ``false``; this migration implements the default path only, so
@@ -102,16 +110,19 @@ The program does not leave the extension behind: like the apache example's
 restore pass, ``main`` ends with an undo pass in a ``finally``, so a failed or
 interrupted run tears the demo down too. The pass hands the one package back --
 ``apt.packages(present=False, purge=True)`` on Ubuntu, ``dnf.packages(present=False)``
-on RedHat -- and needs no barrier to name it: the resolver's only use of the
-``LinuxDistribution`` read is the FPM daemon name, and the undo touches no
-service. That is deliberate. The role's handlers restart ``apache2``/``httpd``
-because installing an extension into a running PHP needs a restart to load it;
-removal needs no such favour, and starting a webserver the demo did not start
-would leave the host in a state it was not in before. The request is
-fact-gated, so an already-clean host plans nothing.
+on RedHat -- and asks the same resolver the deploy used for its name, which means
+leading with the same ``LinuxDistribution`` barrier: an EL10 host has to hand back
+``php-pecl-redis6``, the package it was given. That is why the pass runs under
+``run_waves`` and not ``run``. Nothing else is touched. The
+role's handlers restart ``apache2``/``httpd`` because installing an extension
+into a running PHP needs a restart to load it; removal needs no such favour, and
+starting a webserver the demo did not start would leave the host in a state it
+was not in before. Each request is fact-gated, so an already-clean host plans
+nothing.
 
-The RedHat install rode `--enablerepo=epel`, which scopes that one transaction and
-persists nothing to remove; the EPEL repository itself belongs to `repo_epel`.
+The RedHat install rode `--enablerepo=epel` up to EL9, and no flag at all on EL10,
+where the package comes from AppStream; either way it scopes one transaction and
+persists nothing to remove. The EPEL repository itself belongs to `repo_epel`.
 """
 
 import asyncio
@@ -126,47 +137,47 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
-    OperationRequest,
     PrivilegeError,
+    StageItem,
     apt,
     dnf,
+    fact,
     op,
     resolve_vars,
-    run,
     run_waves,
+    server,
     validate_inventory,
 )
 from reemote.roles import PhpRedisVars, php_redis
-from reemote.roles.php_redis import (
-    DEBIAN_PACKAGE,
-    REDHAT_PACKAGE,
-    TARGET_FAMILIES,
-)
+from reemote.roles.php_redis import TARGET_FAMILIES, resolve_redis
 
 # The variables the undo runs on: the model as the demo resolved it -- no
 # call-site overrides, and no ``package`` in any inventory mapping, so the
-# family's frozen name is what the role installed.
+# family's and the release's frozen name is what the role installed.
 _UNDO_VARS = PhpRedisVars()
 
 
-def undo_php_redis(host: Host) -> Generator[OperationRequest]:
+def undo_php_redis(host: Host) -> Generator[StageItem, Any]:
     """Hand the extension package back on the family that got it.
 
-    Both names are static (``php-redis`` on the Debian half,
-    ``php-pecl-redis5`` on the RedHat one), so the removal needs no barrier.
-    The PECL build-from-source branch is off, so there is no compiled ``.so``
-    or ini file to take back either.
+    The Debian name is static (``php-redis``); the RedHat one is not, because
+    EL10 ships the PhpRedis 6 series and EL9 the Redis 5 one. So the pass crosses
+    the role's own ``LinuxDistribution`` barrier, on every target family exactly as
+    the deploy does, and reads the name out of the same resolver. The PECL
+    build-from-source branch is off, so there is no compiled ``.so`` or ini file to
+    take back either.
     """
     if host.family not in TARGET_FAMILIES:
         return
-    package = _UNDO_VARS.package or (
-        REDHAT_PACKAGE if host.family == "RedHat" else DEBIAN_PACKAGE
-    )
+    distribution = yield fact(server.LinuxDistribution)
+    # Only the package half of the resolution is wanted here -- the undo touches
+    # no service, so the daemon names it also computes are irrelevant.
+    packages = resolve_redis(_UNDO_VARS, host.family, distribution).packages
     if host.family == "Ubuntu":
         yield op(
             apt.packages,
             name="Remove PhpRedis extension (Debian).",
-            packages=(package,),
+            packages=packages,
             present=False,
             purge=True,
             sudo=True,
@@ -175,7 +186,7 @@ def undo_php_redis(host: Host) -> Generator[OperationRequest]:
         yield op(
             dnf.packages,
             name="Remove PhpRedis extension (RedHat).",
-            packages=(package,),
+            packages=packages,
             present=False,
             sudo=True,
         )
@@ -187,7 +198,7 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
     if not entries:
         print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
         return
-    await run(entries, undo_php_redis)
+    await run_waves(entries, undo_php_redis)
     print("\n== Undo pass: the php-redis package removed ==")
 
 
@@ -250,10 +261,10 @@ async def main() -> None:
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library already reports every host-level failure as a typed error
         # whose message names the host and the failing command -- a package
-        # install that fails (on RedHat, an ``--enablerepo=epel`` transaction on
-        # a host with no EPEL), or a handler restart of a unit that cannot bind
-        # its ports. Print that message -- no traceback -- and exit non-zero so
-        # the failure stays script-visible.
+        # install that fails (on RedHat up to EL9, an ``--enablerepo=epel``
+        # transaction on a host with no EPEL), or a handler restart of a unit
+        # that cannot bind its ports. Print that message -- no traceback -- and
+        # exit non-zero so the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:

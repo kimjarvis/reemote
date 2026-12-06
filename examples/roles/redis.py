@@ -21,11 +21,12 @@ no framework:
    names, the call-site ``REDIS_OVERRIDES`` below wins over them, and a bad
    value raises before any host is contacted.
 3. Build the deploy -- ``redis(vars_set)`` is the role's whole task list and its
-   handler, one per-host generator -- and drive it with ``run_waves``, the
-   barrier-aware driver a role needs: the ``checkpoint("configure done")`` that
-   reads the config change and selects the ``restart redis`` hosts sits *inside*
-   the body, not in a separate gather-then-run split. ``run_waves`` owns the
-   host connections and closes them itself.
+   handler, one per-host generator, wrapped so that the RedHat hosts cross the
+   SELinux port label described below first -- and drive it with ``run_waves``,
+   the barrier-aware driver a role needs: the ``checkpoint("configure done")``
+   that reads the config change and selects the ``restart redis`` hosts sits
+   *inside* the body, not in a separate gather-then-run split. ``run_waves`` owns
+   the host connections and closes them itself.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 and never touches the network -- this example uses the *default* factory
@@ -56,10 +57,28 @@ stays default: the loopback ``bind_interface`` keeps the daemon off the network,
 and each family keeps its own ordering -- config before package install on the
 role's Debian hosts, install first on RedHat.
 
+The SELinux port label the RedHat half needs
+--------------------------------------------
+
+One of those overrides is not portable on its own. On Enterprise Linux the daemon
+runs in the SELinux ``redis_t`` domain, whose stock policy grants it ``name_bind``
+only on ports labelled ``redis_port_t`` -- 6379 and the TLS and sentinel ports.
+Ask it to bind 6380 and the service dies at start with
+``Could not create server TCP listening socket 127.0.0.1:6380: bind: Permission
+denied``, with an AVC denial against ``unreserved_port_t`` -- on EL9's Redis and
+EL10's Valkey alike, since both ship in that domain. So this example's deploy
+puts two requests in front of the role's, the way an operator would: install
+``policycoreutils-python-utils``, the package owning ``/usr/sbin/semanage``, then
+``selinux.port`` labels ``tcp/6380`` as ``redis_port_t``. The guard is the static
+``host.family``, so the Ubuntu half -- AppArmor, no such label -- and every
+off-target host see exactly the waves they would see without them. Keeping the
+SELinux step in the example rather than in the role is the same call the solr
+example makes with ``selinux.permissive_domain``.
+
 ``run_waves`` is a coroutine, so ``main`` is async and driven by ``asyncio.run``.
-The factory itself is a plain (non-``async``) function -- the role reads no
-facts, its only barrier is the checkpoint -- so ``redis(vars_set)`` is *called*,
-not awaited.
+The factory itself is a plain (non-``async``) function -- the release read a
+RedHat host makes is a ``fact`` barrier, not factory IO -- so ``redis(vars_set)``
+is *called*, not awaited.
 
 ``main`` drives the deploy twice, exactly like an operation example: a
 ``dry=True`` preview first, then the real apply. The dry pass plans the request
@@ -68,15 +87,21 @@ notification read needs a real apply report), so nothing is applied.
 Convergence is what the offline pytest suite pins: on a rerun against a
 converged host every request reports no change, the notification set is empty,
 and the handler wave never appears -- the package is installed, the config
-directory is redis:redis in the family's mode (``02770`` on Ubuntu, ``0750`` on
-RedHat), the config is byte-identical with redis:redis metadata at the family's
-mode (``0640``/``0644``), and the service is running and enabled. The rerun
-converges on a *live* host too: ``dpkg`` re-owns ``/etc/redis`` to
+directory is owned in the target's mode (``02770`` on Ubuntu, ``0750`` on
+RedHat), the config is byte-identical with matching metadata at the target's
+mode (``0640``/``0644``/``0640``), and the service is running and enabled. The
+rerun converges on a *live* host too: ``dpkg`` re-owns ``/etc/redis`` to
 ``redis:redis 02770``, so the unprivileged idempotence probe cannot traverse
 into that directory and reads the managed file as absent -- GitHub issue #70's
 traversal gate answers that with an elevated re-probe, which sees the file and
-reports no change. The elevated rerun, on both families, is pinned offline by
+reports no change. The elevated rerun, on every target, is pinned offline by
 ``tests/roles/test_redis.py``.
+
+A RedHat host of this deploy reads its distribution before installing anything:
+RHEL 10 retired the ``redis`` package for ``valkey``, so the role's RedHat arm
+dispatches on the Enterprise Linux major and names the package, unit,
+configuration file and paths from the target that read resolved (the role's
+deviation D8). Nothing in this script branches on the release.
 
 Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
 the role's family guard is its body's opening ``if``, so such a host returns
@@ -86,22 +111,29 @@ Undoing the demo
 ----------------
 
 Like the apache example's restore pass, ``main`` ends with an undo pass in a
-``finally``, so a failed or interrupted run tears the demo down too. The pass gives
-back the package the role installed under the family's
-:data:`~reemote.roles.redis.PACKAGE_DEFAULTS` name (``redis-server`` on Ubuntu,
-``redis`` on RedHat) and then the configuration the role rendered over the packaged
-one, :data:`~reemote.roles.redis.CONF_PATH`. On Ubuntu the purge would take
-``/etc/redis/redis.conf`` on its own; the explicit removal is there for the RedHat
-half, where ``dnf`` leaves a ``%config`` file behind. Both names come from frozen
-family tables, so -- as with ``memcached`` -- the pass needs no
-``LinuxDistribution`` read and runs as one wave of fact-gated requests.
+``finally``, so a failed or interrupted run tears the demo down too. The pass
+gives back the package the role installed and then the configuration it rendered
+over the packaged one, and it names both through the very same
+:func:`~reemote.roles.redis.redis_plan` the deploy used -- so an EL10 host hands
+back ``valkey`` and ``/etc/valkey/valkey.conf``, not the Redis pair the RedHat
+family name alone would suggest (D8). That is why the pass is driven by
+``run_waves`` and not ``run``: on RedHat it leads with the same
+``LinuxDistribution`` barrier the role crosses, and only after the answer can the
+package be named. On Ubuntu nothing is read and the pass is one wave of
+fact-gated requests. On Ubuntu the purge would take ``/etc/redis/redis.conf`` on
+its own; the explicit removal is there for the RedHat half, where ``dnf`` leaves
+a ``%config`` file behind. The RedHat half ends with one request more: it drops
+the ``tcp/6380`` label the prerequisite added, once the daemon that needed it is
+gone. The ``semanage`` package itself stays -- a distro tool the host may well
+have had before, like the solr example's.
 
-Three things are deliberately kept. ``/etc/redis`` and the ``redis`` user and group
-are the packaging's own, which the role only re-modes; the RDB dump and
-``/var/log/redis`` are data the daemon wrote, not the role; and the ``enablerepo``
-of a RedHat host scopes that one transaction and persists nothing -- the repository
-itself belongs to ``repo_epel``/``repo_remi``. The unit is stopped and disabled by
-the package removal, so no ``systemd.service`` request is issued here.
+Three things are deliberately kept. The configuration directory and the daemon's
+user and group are the packaging's own, which the role only re-modes; the RDB
+dump and the daemon's log directory are data the daemon wrote, not the role; and
+the ``enablerepo`` of an EL9 host scopes that one transaction and persists
+nothing -- the repository itself belongs to ``repo_epel``/``repo_remi``. The unit
+is stopped and disabled by the package removal, so no ``systemd.service`` request
+is issued here.
 """
 
 import asyncio
@@ -116,23 +148,34 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
-    OperationRequest,
     PrivilegeError,
+    StageItem,
     apt,
     dnf,
+    fact,
     files,
     op,
     resolve_vars,
-    run,
     run_waves,
+    selinux,
+    server,
     validate_inventory,
 )
 from reemote.roles import RedisVars, redis
-from reemote.roles.redis import (
-    CONF_PATH,
-    PACKAGE_DEFAULTS,
-    TARGET_FAMILIES,
-)
+from reemote.roles.redis import TARGET_FAMILIES, redis_plan
+
+#: The demo listen port, kept in one place because two things have to agree on it:
+#: the ``port`` override below, and the SELinux label that lets the daemon bind it
+#: on an enforcing Enterprise Linux host.
+DEMO_PORT = 6380
+
+#: The SELinux port type the daemon's own ``redis_t`` domain may bind. The stock
+#: policy lists 6379 under it and nothing else, so an off-list port needs adding.
+REDIS_SE_TYPE = "redis_port_t"
+
+#: The Enterprise Linux package that ships ``/usr/sbin/semanage``, which the label
+#: runs -- the same dependency the solr example installs for its exemption.
+SEMANAGE_PACKAGE = "policycoreutils-python-utils"
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # ``port`` and the empty ``save`` make the rendered config differ from the
@@ -141,25 +184,35 @@ from reemote.roles.redis import (
 # Overrides use the model's bare field names -- the same names the inventory's
 # ``redis`` role mapping uses -- and win over it for every host.
 REDIS_OVERRIDES = {
-    "port": 6380,
+    "port": DEMO_PORT,
     "save": (),
 }
 
+# The variables the undo runs on: the model with this demo's call-site overrides
+# folded in, so the plan resolves the same package and the same configuration
+# path the deploy wrote -- on either Redis target and on Valkey alike.
+_UNDO_VARS = RedisVars(**REDIS_OVERRIDES)
 
-def undo_redis(host: Host) -> Generator[OperationRequest]:
-    """Hand the package and the rendered config back.
 
-    The family table entry is the whole answer for the package name, so the
-    stream carries no barrier and the pass is one wave.
+def undo_redis(host: Host) -> Generator[StageItem, Any]:
+    """Hand the package, the rendered config and the port label back.
+
+    The RedHat half names neither without its release -- the role's
+    ``LinuxDistribution`` dispatch (D8) is crossed here too, which is why the
+    pass is driven by ``run_waves``. An Ubuntu host reads nothing and yields its
+    two requests in the one wave.
     """
     if host.family not in TARGET_FAMILIES:
         return
-    package = PACKAGE_DEFAULTS[host.family]
+    info: dict[str, Any] | None = None
+    if host.family == "RedHat":
+        info = yield fact(server.LinuxDistribution)
+    plan = redis_plan(_UNDO_VARS, host.family, info)
     if host.family == "Ubuntu":
         yield op(
             apt.packages,
             name="Remove Redis.",
-            packages=(package,),
+            packages=(plan.package,),
             present=False,
             purge=True,
             sudo=True,
@@ -168,17 +221,29 @@ def undo_redis(host: Host) -> Generator[OperationRequest]:
         yield op(
             dnf.packages,
             name="Remove Redis.",
-            packages=(package,),
+            packages=(plan.package,),
             present=False,
             sudo=True,
         )
     yield op(
         files.file,
         name="Remove the Redis configuration.",
-        path=CONF_PATH,
+        path=plan.conf_path,
         present=False,
         sudo=True,
     )
+    if host.family == "RedHat":
+        # Last, because the label only matters while the daemon is up to use it:
+        # the deploy put ``tcp/DEMO_PORT`` under ``redis_port_t`` for the
+        # enforcing policy, and the demo leaves nothing else of SELinux behind.
+        yield op(
+            selinux.port,
+            name=f"Unlabel tcp/{DEMO_PORT}",
+            protocol="tcp",
+            port_num=DEMO_PORT,
+            present=False,
+            sudo=True,
+        )
 
 
 async def undo_demo(inventory: list[dict[str, Any]]) -> None:
@@ -187,7 +252,7 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
     if not entries:
         print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
         return
-    await run(entries, undo_redis)
+    await run_waves(entries, undo_redis)
     print("\n== Undo pass: the redis package and its configuration removed ==")
 
 
@@ -212,7 +277,36 @@ async def main() -> None:
         # The role's whole task list and handler: one per-host generator,
         # barrier and all. A plain (non-async) factory, so it is called, not
         # awaited.
-        deploy = redis(vars_set)
+        role = redis(vars_set)
+
+        def deploy(host: Host) -> Generator[StageItem, Any]:
+            """The role's steps, behind the SELinux port label EL needs.
+
+            On an enforcing Enterprise Linux host the daemon cannot bind
+            ``DEMO_PORT`` as the policy stands: ``redis_t`` may only
+            ``name_bind`` ports labelled ``redis_port_t``, so the service fails at
+            start with ``bind: Permission denied``. Two requests, then the role's
+            own -- the label has to exist before the ``systemd.service`` start.
+            The guard reads only ``host.family``, so it takes the same branch in
+            the plan and the apply phase, and Ubuntu and off-target hosts are
+            untouched by it.
+            """
+            if host.family == "RedHat":
+                yield op(
+                    dnf.packages,
+                    name="Install the SELinux port labeller",
+                    packages=(SEMANAGE_PACKAGE,),
+                    sudo=True,
+                )
+                yield op(
+                    selinux.port,
+                    name=f"Allow the daemon to bind tcp/{DEMO_PORT}",
+                    protocol="tcp",
+                    port_num=DEMO_PORT,
+                    se_type=REDIS_SE_TYPE,
+                    sudo=True,
+                )
+            yield from role(host)
 
         # Dry preview: the request wave is planned, then the run parks on the
         # checkpoint barrier -- the notification read needs a real apply report,

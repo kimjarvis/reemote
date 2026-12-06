@@ -17,23 +17,29 @@
 # upstream role's ``vars/<OS>.yml`` pair ships (its meta platforms name Debian,
 # Ubuntu, RedHat and CentOS; there is no Alpine vars file, so no Alpine target
 # here). A host outside the families returns before its first ``yield`` and
-# emits no requests, no barriers and no log lines at all. Because the vars split
-# only by OS family -- not by release -- the ``include_vars`` dispatch collapses
-# to frozen per-family tables: no ``LinuxDistribution`` barrier exists (the
-# memcached precedent).
+# emits no requests, no barriers and no log lines at all. The vars split is by
+# OS family *and*, inside the RedHat family, by Enterprise Linux release: RHEL
+# 10 retired Redis for Valkey, so one ``fact(LinuxDistribution)`` barrier reads
+# the major version there and selects the *target* the frozen tables below are
+# keyed on (D8).
 #
-# The stream is two waves and one checkpoint:
+# The stream is two waves and one checkpoint on Ubuntu, three and one checkpoint
+# on RedHat:
 #
-# 0. :func:`configure` -- the configuration directory, the rendered config
+# 0. on RedHat only, the ``fact(LinuxDistribution)`` read that picks the
+#    Redis-or-Valkey target, which closes the wave; on Ubuntu nothing is read,
+#    so :func:`configure`'s requests land in this wave.
+# 1. :func:`configure` -- the configuration directory, the rendered config
 #    install and its metadata companion (both notify), the package, and the
 #    started/armed service -- closed by ``checkpoint("configure done")``.
-# 1. :func:`handler` -- ``restart redis``, only on the hosts that checkpoint
+# 2. :func:`handler` -- ``restart redis``, only on the hosts that checkpoint
 #    selected. An empty notification set yields no request, the converged no-op
 #    Ansible's handler gives for free.
 #
-# **No facts at all**, and no cache refresh either: the role's Debian path
-# carries no ``update_cache``, so the checkpoint is the only barrier in the whole
-# role. What the role *does* carry, and this migration keeps, is a *family-*
+# **One fact on RedHat, none on Ubuntu**, and no cache refresh either: the
+# role's Debian path carries no ``update_cache``, and only the EL10 package
+# rename needs a read at all, so a RedHat deploy has two barriers and an Ubuntu
+# one. What the role *does* carry, and this migration keeps, is a *family-*
 # specific ordering: on Debian the package install starts Redis immediately, so
 # ``tasks/main.yml`` runs :func:`configure`'s file tasks **before** the apt task
 # -- e.g. so Redis can start on hosts with IPv6 disabled -- while on RedHat
@@ -60,7 +66,7 @@
 #   The ``{% for %}``/``{% if %}`` template itself is shared verbatim: the
 #   family differences (the pidfile's daemon name, the two modes) enter only
 #   through the vars-table context and the plan (D7).
-# * the ``include_vars``/``set_fact`` pair collapses to per-family tables and
+# * the ``include_vars``/``set_fact`` pair collapses to per-target tables and
 #   fields (D2): ``__redis_package`` becomes :attr:`RedisVars.package`'s
 #   ``None`` default -- unset means "the family's :data:`PACKAGE_DEFAULTS`
 #   entry" (the README documents ``redis_package`` as user-overridable, and
@@ -85,6 +91,9 @@
 #   ``Permission denied``. ``redis:redis`` is also the end state the packaging
 #   itself converges to on both families (dpkg re-owns the directory on
 #   install; the EL package owns its shipped ``redis.conf`` ``redis:redis``).
+#   EL10's Valkey packaging is the exception the table records: its directory
+#   and file are ``valkey:root``, mode ``0750``/``0640``, which its
+#   ``User=valkey``/``Group=valkey`` unit can read.
 # * type gates move to :class:`RedisVars` (D5): a wrongly typed variable is a
 #   pydantic rejection at ``resolve_vars`` time, before any host is contacted,
 #   not a render-time surprise. Pydantic's lax mode still coerces a numeric
@@ -92,9 +101,25 @@
 #   (memcached's :attr:`~reemote.roles.memcached.MemcachedVars.port` behaves
 #   the same) -- and the render is identical either way.
 # * the single bundled template keeps one Jinja2 context across families (D7):
-#   ``{{ redis_daemon }}`` in the ``pidfile`` line renders from the family's
-#   :data:`SERVICES` entry, exactly as the ``include_vars`` filled it, so
-#   Ubuntu keeps ``redis-server.pid`` and RedHat ``redis.pid``.
+#   ``{{ redis_daemon }}`` in the ``pidfile`` line renders from the target's
+#   :data:`SERVICES` entry, exactly as the ``include_vars`` filled it, so Ubuntu
+#   keeps ``redis-server.pid`` and RedHat ``redis.pid``, while the directory
+#   comes from :data:`PIDFILE_DIRS` -- ``/run/valkey`` on the EL10 Valkey target,
+#   which is that unit's own ``RuntimeDirectory``.
+# * the RedHat arm dispatches by Enterprise Linux release, which the upstream
+#   role never did (D8): RHEL 10 and its rebuilds replaced Redis with Valkey and
+#   ship no ``redis`` package anywhere -- ``dnf install redis`` there fails with
+#   ``Unable to find a match: redis``, while ``valkey`` resolves from AppStream.
+#   The Redis name therefore stays the EL9-and-below answer, and from
+#   :data:`VALKEY_MIN_MAJOR` up the target is :data:`VALKEY_TARGET`: package and
+#   unit ``valkey``, ``/etc/valkey/valkey.conf``, and the log, pidfile and data
+#   paths the RPM's unit and tmpfiles.d entry create. The fork kept Redis'
+#   configuration grammar, so the one bundled template still renders the file.
+#   The dispatch costs the role its barrier-free shape -- a major version is not
+#   derivable from ``host.family``, so it rides the ``LinuxDistribution`` read
+#   above -- and :attr:`RedisVars.enablerepo`'s default becomes a table too:
+#   ``epel`` on EL9, nothing on EL10, where a repository id the host has not
+#   configured fails the whole transaction outright.
 # """
 
 from collections.abc import Generator
@@ -107,8 +132,9 @@ from ..core import op
 from ..handlers import changed_hosts, restart_handler
 from ..hosts import Host
 from ..modules import apt, dnf, files, systemd
+from ..modules.server import LinuxDistribution
 from ..rolevars import VarsSet
-from ..stages import Deploy, StageItem, checkpoint
+from ..stages import Deploy, StageItem, checkpoint, fact
 
 # --- role constants (defaults/main.yml + vars/<OS>.yml, both target families) --
 
@@ -118,59 +144,145 @@ from ..stages import Deploy, StageItem, checkpoint
 #: lines at all.
 TARGET_FAMILIES: tuple[str, ...] = ("Ubuntu", "RedHat")
 
-#: ``vars/<OS>.yml``'s ``__redis_package`` per family -- what the ``set_fact``
+#: The Enterprise Linux major version from which the RedHat family's Redis
+#: package is replaced by Valkey. RHEL 10 (and its rebuilds) retired Redis: on
+#: EL10 ``dnf`` resolves ``redis`` nowhere -- not in AppStream, not in BaseOS,
+#: not through EPEL -- while ``valkey`` is the distribution's own
+#: Redis-compatible key-value server, in AppStream. The fork keeps the Redis
+#: configuration grammar, so the one bundled template still renders the file;
+#: only the names and paths below move.
+VALKEY_MIN_MAJOR = 10
+
+#: The key the tables below are dispatched on: a *target*, which is the family
+#: name for the two families upstream ships vars files for, and ``"Valkey"``
+#: for the RedHat hosts whose release replaced Redis. :func:`redis_target`
+#: derives it from the family plus the :func:`RedisPlan`'s gathered major.
+VALKEY_TARGET = "Valkey"
+
+#: ``vars/<OS>.yml``'s ``__redis_package`` per target -- what the ``set_fact``
 #: task copies into ``redis_package`` when the user has not defined it. It
 #: becomes :attr:`RedisVars.package`'s ``None`` substitution (D2).
 PACKAGE_DEFAULTS: dict[str, str] = {
     "Ubuntu": "redis-server",
     "RedHat": "redis",
+    VALKEY_TARGET: "valkey",
 }
 
-#: ``vars/<OS>.yml``'s ``redis_daemon`` per family: on Debian the unit is named
-#: after the package, on RedHat after the tarball. The service task, the
-#: ``restart redis`` handler and the template's ``pidfile`` line act on it
-#: (D7).
+#: ``vars/<OS>.yml``'s ``redis_daemon`` per target: on Debian the unit is named
+#: after the package, on RedHat after the tarball (and after Valkey itself on
+#: EL10). The service task, the ``restart redis`` handler and the template's
+#: ``pidfile`` line act on it (D7).
 SERVICES: dict[str, str] = {
     "Ubuntu": "redis-server",
     "RedHat": "redis",
+    VALKEY_TARGET: "valkey",
 }
 
-#: ``redis_conf_path`` in *both* vars files and its directory, frozen: neither
-#: family overrides the destination, so they are constants, not variables (the
-#: ``dirname`` the file task takes is :data:`CONF_DIR`).
-CONF_PATH = "/etc/redis/redis.conf"
-CONF_DIR = "/etc/redis"
+#: The configuration directory and the file inside it, per target: ``/etc/redis
+#: /redis.conf`` on both Redis targets (``redis_conf_path`` in *both* upstream
+#: vars files, which neither family overrides), ``/etc/valkey/valkey.conf`` on
+#: EL10, which is where the Valkey RPM ships and reads its configuration. The
+#: directory task takes :data:`CONF_DIRS`, the two file tasks
+#: :data:`CONF_PATHS`.
+CONF_DIRS: dict[str, str] = {
+    "Ubuntu": "/etc/redis",
+    "RedHat": "/etc/redis",
+    VALKEY_TARGET: "/etc/valkey",
+}
+CONF_PATHS: dict[str, str] = {
+    "Ubuntu": "/etc/redis/redis.conf",
+    "RedHat": "/etc/redis/redis.conf",
+    VALKEY_TARGET: "/etc/valkey/valkey.conf",
+}
 
 #: ``vars/<OS>.yml``'s ``redis_conf_dir_mode`` / ``redis_conf_mode`` per
-#: family: the setgid ``02770`` directory and ``0640`` config Debian expects,
+#: target: the setgid ``02770`` directory and ``0640`` config Debian expects,
 #: the plain ``0750`` directory and world-readable ``0644`` config RedHat
-#: ships.
+#: ships. EL10's Valkey packaging owns its ``0750`` directory ``0640`` file,
+#: which is what the daemon's own ``User=valkey`` needs and so what the role
+#: converges on.
 CONF_DIR_MODES: dict[str, str] = {
     "Ubuntu": "02770",
     "RedHat": "0750",
+    VALKEY_TARGET: "0750",
 }
 CONF_MODES: dict[str, str] = {
     "Ubuntu": "0640",
     "RedHat": "0644",
+    VALKEY_TARGET: "0640",
 }
 
-#: The owner of the directory and the config file on both families: the
-#: packaged unit's ``User=redis``/``Group=redis``, so the daemon can read its
-#: config (D6 -- the template task's implicit ``root:root`` would leave a
-#: ``0640`` file the service cannot open on Debian).
-CONF_USER = "redis"
-CONF_GROUP = "redis"
+#: The owner and group of the directory and the config file on every target:
+#: the packaged unit's ``User=``/``Group=`` (``redis`` on both Redis targets,
+#: ``valkey`` on EL10), so the daemon can read its config (D6 -- the template
+#: task's implicit ``root:root`` would leave a ``0640`` file the service cannot
+#: open on Debian). EL10's packaging keeps its ``root`` group on both the
+#: directory and the file -- ``valkey:root`` is what tmpfiles.d and the RPM
+#: itself set, and the owner bit alone already grants the daemon access.
+CONF_USERS: dict[str, str] = {
+    "Ubuntu": "redis",
+    "RedHat": "redis",
+    VALKEY_TARGET: "valkey",
+}
+CONF_GROUPS: dict[str, str] = {
+    "Ubuntu": "redis",
+    "RedHat": "redis",
+    VALKEY_TARGET: "root",
+}
+
+#: The directory half of the template's ``pidfile`` line per target: upstream's
+#: literal ``/var/run/redis`` for the Redis targets (the ``{% raw %}{{ redis_daemon
+#: }}{% endraw %}`` suffix keeps Ubuntu's ``redis-server.pid`` and RedHat's
+#: ``redis.pid`` byte-for-byte), while EL10's Valkey unit publishes
+#: ``RuntimeDirectory=valkey`` and its shipped config names
+#: ``/run/valkey/valkey.pid``.
+PIDFILE_DIRS: dict[str, str] = {
+    "Ubuntu": "/var/run/redis",
+    "RedHat": "/var/run/redis",
+    VALKEY_TARGET: "/run/valkey",
+}
+
+#: :attr:`RedisVars.logfile`'s and :attr:`RedisVars.dbdir`'s ``None``
+#: substitution per target (D2): the two paths the packaging creates for its
+#: own daemon, which on EL10 carry the product's name. Rendering a Redis log
+#: or data path on a Valkey host would leave the daemon unable to open its log
+#: file (or ``chdir``) and exit, so these are table entries, not one literal.
+LOGFILE_DEFAULTS: dict[str, str] = {
+    "Ubuntu": "/var/log/redis/redis-server.log",
+    "RedHat": "/var/log/redis/redis-server.log",
+    VALKEY_TARGET: "/var/log/valkey/valkey.log",
+}
+DBDIR_DEFAULTS: dict[str, str] = {
+    "Ubuntu": "/var/lib/redis",
+    "RedHat": "/var/lib/redis",
+    VALKEY_TARGET: "/var/lib/valkey",
+}
+
+#: :attr:`RedisVars.enablerepo`'s ``None`` substitution per target: upstream's
+#: literal ``epel`` on EL9 -- where the EPEL repository is the documented place
+#: to look for a newer Redis -- and empty on the other two. The Valkey arm
+#: needs no extra repository (the package is in AppStream) and
+#: ``dnf`` rejects the *whole* transaction with ``Error: Unknown repo:
+#: 'epel'`` on an EL10 host that has not installed ``epel-release``, so
+#: passing the flag there would break a working install.
+ENABLEREPO_DEFAULTS: dict[str, str] = {
+    "Ubuntu": "",
+    "RedHat": "epel",
+    VALKEY_TARGET: "",
+}
 
 #: ``templates/redis.conf.j2``, verbatim except the frozen ``ansible_managed``
-#: header (D1). Rendered control-side by :func:`render_redis_conf` with
-#: Ansible's whitespace defaults. The ``{% if %}`` guards and the ``{% for %}``
-#: loops are why this role needs Jinja2 where a flat config would take an
-#: f-string (the memcached/nginx precedent for the environment, php for not).
+#: header (D1) and the ``pidfile`` line's directory, which is the one place the
+#: EL10 Valkey layout differs from Redis' (D8). Rendered control-side by
+#: :func:`render_redis_conf` with Ansible's whitespace defaults. The ``{% if %}``
+#: guards and the ``{% for %}`` loops are why this role needs Jinja2 where a flat
+#: config would take an f-string (the memcached/nginx precedent for the
+#: environment, php for not).
 REDIS_CONF_TEMPLATE = """\
 # Ansible managed
 
 daemonize yes
-pidfile /var/run/redis/{{ redis_daemon }}.pid
+pidfile {{ redis_pidfile_dir }}/{{ redis_daemon }}.pid
 port {{ redis_port }}
 bind {{ redis_bind_interface }}
 
@@ -277,8 +389,10 @@ class RedisVars(BaseModel):
     timeout: int = 300
     #: ``redis_loglevel``: one of the four levels the README enumerates.
     loglevel: Literal["debug", "verbose", "notice", "warning"] = "notice"
-    #: ``redis_logfile``: the daemon log file (``logfile``).
-    logfile: str = "/var/log/redis/redis-server.log"
+    #: ``redis_logfile``: the daemon log file (``logfile``). ``None`` means
+    #: "not defined" -- the target's :data:`LOGFILE_DEFAULTS` entry applies, so
+    #: an EL10 host logs where its Valkey daemon can write (D2, D8).
+    logfile: str | None = None
     #: ``redis_databases``: the database count (``databases``).
     databases: int = 16
     #: ``redis_save``: snapshot rules, one ``<seconds> <writes>`` string each
@@ -288,8 +402,9 @@ class RedisVars(BaseModel):
     rdbcompression: Literal["yes", "no"] = "yes"
     #: ``redis_dbfilename``: the RDB basename (``dbfilename``).
     dbfilename: str = "dump.rdb"
-    #: ``redis_dbdir``: the data directory (``dir``).
-    dbdir: str = "/var/lib/redis"
+    #: ``redis_dbdir``: the data directory (``dir``). ``None`` means "not
+    #: defined" -- the target's :data:`DBDIR_DEFAULTS` entry applies (D2, D8).
+    dbdir: str | None = None
     #: ``redis_maxmemory``: the byte cap; ``0`` renders no maxmemory block,
     #: as the template's ``{% if %}`` falsiness gate does.
     maxmemory: int = 0
@@ -311,7 +426,11 @@ class RedisVars(BaseModel):
     extra_config: str = ""
     #: ``redis_enablerepo``: RHEL-only -- threads into the RedHat install
     #: request as ``dnf.packages(enable_repos=...)``, omitted when empty (D4).
-    enablerepo: str = "epel"
+    #: ``None`` means "not defined" -- the target's :data:`ENABLEREPO_DEFAULTS`
+    #: entry applies, which is ``epel`` on EL9 and nothing on EL10, where the
+    #: Valkey package is in AppStream and an unconfigured repository id fails
+    #: the transaction outright (D8).
+    enablerepo: str | None = None
 
     @field_validator("package", "bind_interface", "logfile", "dbfilename", "dbdir")
     @classmethod
@@ -327,16 +446,25 @@ class RedisPlan:
     """One host's resolved configure target, built by the body.
 
     The role's resolved artifacts are the rendered configuration file plus the
-    variables the family's tables and requests read -- the package, the unit
-    name, the two modes. The destination is the one shared constant. It
-    replaces a per-host plan dict: under a per-host body the plan is a local,
-    rendered after ``hv`` resolves and before the request wave is built.
+    variables the target's tables and requests read -- the package, the unit
+    name, the two paths, the owner pair and the two modes. It replaces a
+    per-host plan dict: under a per-host body the plan is a local, rendered
+    after ``hv`` resolves and before the request wave is built.
+
+    :attr:`family` is the inventory family, which decides the package manager
+    and the task order; :attr:`target` is the table key the release resolved to
+    (the family name, or ``"Valkey"`` on EL10) and decides everything else.
     """
 
     family: str
+    target: str
     config_content: str
     package: str
     service: str
+    conf_dir: str
+    conf_path: str
+    conf_user: str
+    conf_group: str
     dir_mode: str
     conf_mode: str
     enabled: bool
@@ -346,7 +474,7 @@ class RedisPlan:
 # --- pure helpers ------------------------------------------------------------
 
 
-def render_redis_conf(hv: RedisVars, family: str) -> str:
+def render_redis_conf(hv: RedisVars, target: str) -> str:
     """``templates/redis.conf.j2``, pre-rendered control-side (recipe 4).
 
     The jinja2 import is inside this function (through
@@ -356,28 +484,34 @@ def render_redis_conf(hv: RedisVars, family: str) -> str:
     byte-for-byte (``trim_blocks=True``, ``lstrip_blocks=False``,
     ``keep_trailing_newline=True``, ``StrictUndefined``); the context uses the
     role's original ``redis_*`` names because the bundled template does.
-    ``ansible_managed`` is the frozen literal (D1) and ``redis_daemon`` is the
-    family's :data:`SERVICES` entry -- what ``include_vars`` filled (D2, D7);
-    an undefined :attr:`RedisVars.package` needs no substitution here, the
-    template never reads it.
+    ``ansible_managed`` is the frozen literal (D1) and the three paths the
+    packaging owns -- ``redis_daemon`` from :data:`SERVICES`, the ``pidfile``
+    directory from :data:`PIDFILE_DIRS`, plus the log and data directories the
+    operator left undefined (D2, D7, D8) -- come from the target's table entry,
+    exactly as ``include_vars`` filled them. An undefined
+    :attr:`RedisVars.package` needs no substitution here, the template never
+    reads it.
     """
     from ._render import jinja2_environment
 
     environment = jinja2_environment()
     template = environment.from_string(REDIS_CONF_TEMPLATE)
     return template.render(
-        redis_daemon=SERVICES[family],
+        redis_daemon=SERVICES[target],
+        redis_pidfile_dir=PIDFILE_DIRS[target],
         redis_port=hv.port,
         redis_bind_interface=hv.bind_interface,
         redis_unixsocket=hv.unixsocket,
         redis_timeout=hv.timeout,
         redis_loglevel=hv.loglevel,
-        redis_logfile=hv.logfile,
+        redis_logfile=(
+            hv.logfile if hv.logfile is not None else LOGFILE_DEFAULTS[target]
+        ),
         redis_databases=hv.databases,
         redis_save=hv.save,
         redis_rdbcompression=hv.rdbcompression,
         redis_dbfilename=hv.dbfilename,
-        redis_dbdir=hv.dbdir,
+        redis_dbdir=(hv.dbdir if hv.dbdir is not None else DBDIR_DEFAULTS[target]),
         redis_maxmemory=hv.maxmemory,
         redis_maxmemory_policy=hv.maxmemory_policy,
         redis_maxmemory_samples=hv.maxmemory_samples,
@@ -390,24 +524,89 @@ def render_redis_conf(hv: RedisVars, family: str) -> str:
     )
 
 
-def redis_plan(hv: RedisVars, family: str) -> RedisPlan:
-    """Freeze the reads the deploy needs: the render and the family's tables.
+def release_major(info: dict[str, Any]) -> int:
+    """The numeric major version of a :func:`LinuxDistribution` read.
 
-    Control-side work inside the body, before the request wave is built: the
-    Jinja2 template becomes a plain ``str`` (hashable, identical across waves),
-    and the ``include_vars``-dispatched package, unit name and modes resolve
-    through the per-family tables (D2). ``enable_repos`` is the ``omittable``
-    ``redis_enablerepo`` of ``setup-RedHat.yml`` -- empty omits the flag (D4).
+    The fact's ``major`` arrives as an int or a string depending on where it was
+    read, so both normalize here (the java precedent). A missing or non-numeric
+    version is a hard error: the Redis/Valkey dispatch cannot be decided without
+    it, and guessing would install a package the release does not ship (D8).
     """
+    try:
+        return int(info["major"])
+    except (KeyError, TypeError, ValueError) as exc:
+        raise ValueError(
+            f"cannot read the major version from the distribution facts "
+            f"(major={info.get('major')!r}); the RedHat arm needs it to choose "
+            "between the Redis and Valkey packages"
+        ) from exc
+
+
+def redis_target(family: str, info: dict[str, Any] | None = None) -> str:
+    """The table key one host's names, paths and modes are looked up under (D8).
+
+    A family name is its own key on Ubuntu, exactly the ``vars/Ubuntu.yml``
+    dispatch the role shipped, and so on RedHat below
+    :data:`VALKEY_MIN_MAJOR`. From that release up the RedHat arm's key is
+    :data:`VALKEY_TARGET`, because RHEL 10 replaced Redis with Valkey and no
+    repository resolves the name ``redis`` any more.
+
+    Raises:
+        ValueError: A RedHat host with no distribution read -- the barrier was
+            skipped, so the release cannot be decided -- or a read that reports
+            a different family, which means the inventory is wrong. Neither can
+            be papered over: both turn an install into a package the host cannot
+            get.
+    """
+    if family != "RedHat":
+        return family
+    if info is None:
+        raise ValueError(
+            "the RedHat arm needs the LinuxDistribution facts to choose between "
+            "the Redis and Valkey packages -- read them with "
+            "fact(LinuxDistribution) and pass them to redis_plan"
+        )
+    reported = info.get("family")
+    if reported not in (None, "RedHat"):
+        raise ValueError(
+            f"this role targets the RedHat family; the host reports "
+            f"{info.get('name')!r} (family {reported!r}) -- check the inventory "
+            "family"
+        )
+    return VALKEY_TARGET if release_major(info) >= VALKEY_MIN_MAJOR else "RedHat"
+
+
+def redis_plan(hv: RedisVars, family: str, info: dict[str, Any] | None = None) -> RedisPlan:
+    """Freeze the reads the deploy needs: the render and the target's tables.
+
+    Control-side work inside the body, after the ``LinuxDistribution`` barrier
+    and before the request wave is built: the Jinja2 template becomes a plain
+    ``str`` (hashable, identical across waves), the target resolves from the
+    declared family plus the gathered EL major version, and the
+    ``include_vars``-dispatched package, unit name, paths, owner pair and modes
+    come out of that target's table entries (D2, D8). ``enable_repos`` is the
+    ``omittable`` ``redis_enablerepo`` of ``setup-RedHat.yml`` -- the target's
+    default when the operator left it undefined, and empty omits the flag (D4,
+    D8). An off-target host never gets here; the body's guard returns first.
+    """
+    target = redis_target(family, info)
+    enablerepo = (
+        hv.enablerepo if hv.enablerepo is not None else ENABLEREPO_DEFAULTS[target]
+    )
     return RedisPlan(
         family=family,
-        config_content=render_redis_conf(hv, family),
-        package=hv.package if hv.package is not None else PACKAGE_DEFAULTS[family],
-        service=SERVICES[family],
-        dir_mode=CONF_DIR_MODES[family],
-        conf_mode=CONF_MODES[family],
+        target=target,
+        config_content=render_redis_conf(hv, target),
+        package=hv.package if hv.package is not None else PACKAGE_DEFAULTS[target],
+        service=SERVICES[target],
+        conf_dir=CONF_DIRS[target],
+        conf_path=CONF_PATHS[target],
+        conf_user=CONF_USERS[target],
+        conf_group=CONF_GROUPS[target],
+        dir_mode=CONF_DIR_MODES[target],
+        conf_mode=CONF_MODES[target],
         enabled=hv.enabled,
-        enable_repos=(hv.enablerepo,) if hv.enablerepo else (),
+        enable_repos=(enablerepo,) if enablerepo else (),
     )
 
 
@@ -417,7 +616,8 @@ def redis_plan(hv: RedisVars, family: str) -> RedisPlan:
 def configure(plan: RedisPlan) -> Deploy:
     """``tasks/configure.yml`` around ``tasks/setup-<OS>.yml``, per family.
 
-    The plan is entirely static, so this stage is one pure request wave, minus
+    The plan is entirely static by the time this stage runs (the target resolved
+    behind the body's barrier), so it is one pure request wave, minus
     the per-request ``when=`` guards the old two-``run()`` shape needed (the
     family guard covers them, rule 7). The one branch is the role's own
     ordering: on Debian the package install starts Redis, so the file tasks
@@ -436,52 +636,53 @@ def configure(plan: RedisPlan) -> Deploy:
     def deploy(host: Host) -> Generator[StageItem, Any]:
         def file_tasks() -> Generator[StageItem, Any]:
             # tasks/configure.yml: file state=directory
-            # mode={{ redis_conf_dir_mode }} -- the family's table entry. The
-            # redis:redis ownership is the packaging's own end state (D6).
-            # files.directory reads the Directory fact, so a converged
-            # directory yields no command and -- carrying no notify in the
-            # role -- notifies nobody.
+            # mode={{ redis_conf_dir_mode }} -- the target's table entry. The
+            # redis:redis (EL10: valkey:root) ownership is the packaging's own
+            # end state (D6, D8). files.directory reads the Directory fact, so a
+            # converged directory yields no command and -- carrying no notify in
+            # the role -- notifies nobody.
             yield op(
                 files.directory,
                 name="Ensure Redis configuration directory",
-                path=CONF_DIR,
-                user=CONF_USER,
-                group=CONF_GROUP,
+                path=plan.conf_dir,
+                user=plan.conf_user,
+                group=plan.conf_group,
                 mode=plan.dir_mode,
                 sudo=True,
             )
-            # The template task (dest=/etc/redis/redis.conf
+            # The template task (dest={{ redis_conf_path }},
             # mode={{ redis_conf_mode }}), pre-rendered control-side (recipe
-            # 4). Owned redis:redis so the User=redis daemon can read it (D6).
+            # 4). Owned by the daemon's user so it can read the file (D6).
             # files.install's idempotence is content-only: a converged file
             # yields no commands even if its metadata drifted.
             yield op(
                 files.install,
                 name="Configure Redis",
                 content=plan.config_content,
-                dest=CONF_PATH,
-                user=CONF_USER,
-                group=CONF_GROUP,
+                dest=plan.conf_path,
+                user=plan.conf_user,
+                group=plan.conf_group,
                 mode=plan.conf_mode,
                 sudo=True,
             )
-            # The paired files.file converges the redis:redis config metadata
-            # the template task enforces on every run (D3, D6). It notifies
-            # too, because Ansible's template reports a change on
-            # owner/group/mode drift as well.
+            # The paired files.file converges the owner, group and mode the
+            # template task enforces on every run (D3, D6). It notifies too,
+            # because Ansible's template reports a change on owner/group/mode
+            # drift as well.
             yield op(
                 files.file,
                 name="Set Redis configuration attributes",
-                path=CONF_PATH,
-                user=CONF_USER,
-                group=CONF_GROUP,
+                path=plan.conf_path,
+                user=plan.conf_user,
+                group=plan.conf_group,
                 mode=plan.conf_mode,
                 sudo=True,
             )
 
         def install_task() -> Generator[StageItem, Any]:
             # tasks/setup-Debian.yml's apt / setup-RedHat.yml's generic
-            # package task -- one name, the family's package and manager. The
+            # package task -- one name, the target's package and the family's
+            # manager. On EL10 the same request installs Valkey (D8). The
             # Debian path carries no update_cache, so no apt.update request
             # exists here -- unlike the memcached role's.
             if plan.family == "RedHat":
@@ -510,9 +711,9 @@ def configure(plan: RedisPlan) -> Deploy:
             yield from file_tasks()
 
         # The final service task: state=started enabled={{ redis_enabled }},
-        # on the family's unit (``redis-server`` / ``redis``). Both flags are
-        # fact-gated (SystemdServiceState / SystemdServiceEnabled), so a
-        # running, (correctly) enabled unit yields no commands. It carries no
+        # on the target's unit (``redis-server`` / ``redis`` / ``valkey``). Both
+        # flags are fact-gated (SystemdServiceState / SystemdServiceEnabled), so
+        # a running, (correctly) enabled unit yields no commands. It carries no
         # notify in the role -- its name is deliberately not in NOTIFY_RESTART.
         yield op(
             systemd.service,
@@ -559,9 +760,11 @@ def redis(v: VarsSet[RedisVars]) -> Deploy:
         ImportError: The ``reemote[templates]`` extra is missing. The render
             happens inside the body, while the first request wave is built, so
             the failure arrives at the moment the consumer needs the extra.
-            Otherwise the role has no in-body error path -- no barrier to
-            misread, no version to gate on -- and bad *variables* are rejected
-            earlier, by :func:`~reemote.rolevars.resolve_vars`.
+            Otherwise the role has no in-body error path -- beyond the RedHat
+            ``LinuxDistribution`` read, whose major version must be readable and
+            whose family must agree with the inventory (D8) -- and bad
+            *variables* are rejected earlier, by
+            :func:`~reemote.rolevars.resolve_vars`.
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
@@ -569,16 +772,23 @@ def redis(v: VarsSet[RedisVars]) -> Deploy:
         if host.family not in TARGET_FAMILIES:
             return
 
-        # Wave 0: the whole family's task list -- static plan, no fact
-        # barriers -- closed by the role's only barrier. The checkpoint must
-        # immediately follow the stage it reports on; the handler wave's
-        # entries would be invisible to a second checkpoint, and nothing here
-        # needs one.
-        plan = redis_plan(hv, host.family)
+        # Wave 0: on RedHat only, the release read that decides whether this is
+        # a Redis or a Valkey host (D8) -- the role's one fact, and the barrier
+        # that closes the wave it leads. Ubuntu needs no read: its names are the
+        # vars table entries the role shipped.
+        info: dict[str, Any] | None = None
+        if host.family == "RedHat":
+            info = yield fact(LinuxDistribution)
+
+        # Then the whole family's task list -- the plan is static once the target
+        # resolved -- closed by the role's only barrier. The checkpoint must
+        # immediately follow the stage it reports on; the handler wave's entries
+        # would be invisible to a second checkpoint, and nothing here needs one.
+        plan = redis_plan(hv, host.family, info)
         yield from configure(plan)(host)
         wave_report = yield checkpoint("configure done")
 
-        # Wave 1: the handler, only on the hosts this checkpoint selected.
+        # The last wave: the handler, only on the hosts this checkpoint selected.
         notified = changed_hosts(wave_report, NOTIFY_RESTART)
         yield from handler(notified, plan.service)(host)
 

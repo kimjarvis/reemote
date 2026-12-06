@@ -47,8 +47,10 @@ where networkd is masked or stopped.
 **Reloading reconfigures every matching link, including the one carrying the
 session** -- a changed address or default route can drop the SSH connection.
 Review the dry-run plan, and prefer a console session for the first run on a
-remote machine. All four requests need root, and ``when=is_systemd`` skips the
-OpenRC host instead of failing on a missing ``networkctl``.
+remote machine. All four requests need root, and ``when=runs_networkd`` keeps
+them on hosts whose networking a running networkd manages: the OpenRC host has no
+``networkctl``, and on Enterprise Linux the daemon is a separate package that
+ships stopped because NetworkManager is the renderer there.
 
 Run it with::
 
@@ -93,21 +95,36 @@ NETWORK_CONTENT = (
 )
 
 
-def is_systemd(host: Host) -> bool:
-    """``when`` guard: the host runs systemd rather than OpenRC.
+#: The families this deploy can act on: those whose links a running
+#: ``systemd-networkd`` actually manages. Widen it if your fleet renders its
+#: networking with networkd on another family.
+NETWORKD_FAMILIES = ("Ubuntu",)
+
+
+def runs_networkd(host: Host) -> bool:
+    """``when`` guard: a running networkd manages this host's links.
 
     Reads only static inventory data (``host.family``), never a mutable fact,
     and stays a stable module-level function so both deploy phases reach the
     same eligibility decision and the determinism guard holds.
+
+    ``"Alpine"`` runs OpenRC and has no ``networkctl`` at all. ``"RedHat"`` is
+    skipped for a subtler reason: its separate ``systemd-networkd`` RPM does put
+    the client on ``PATH`` (see ``provision_systemd_networkd.py``), but the
+    daemon it installs is stopped, because Enterprise Linux renders networking
+    with NetworkManager -- so the reload would fail, and the ``systemd.service``
+    request above would have to start a second network manager over the links
+    NetworkManager already owns. That is precisely the connectivity risk this
+    namespace's prose tells a reader to avoid.
     """
-    return host.family != "Alpine"
+    return host.family in NETWORKD_FAMILIES
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Stage both units, ensure the daemon runs, then reload it once.
 
     Branch-free, so the request sequence is identical in the prepare and apply
-    phases; the ``when=is_systemd`` guard expresses eligibility, not an ``if``.
+    phases; the ``when=runs_networkd`` guard expresses eligibility, not an ``if``.
     """
     yield op(
         systemd_networkd.network_unit,
@@ -116,7 +133,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         content=NETDEV_CONTENT,
         reload=False,
         sudo=True,
-        when=is_systemd,
+        when=runs_networkd,
     )
     yield op(
         systemd_networkd.network_unit,
@@ -125,7 +142,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         content=NETWORK_CONTENT,
         reload=False,
         sudo=True,
-        when=is_systemd,
+        when=runs_networkd,
     )
     yield op(
         systemd.service,
@@ -134,13 +151,13 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         running=True,
         enabled=True,
         sudo=True,
-        when=is_systemd,
+        when=runs_networkd,
     )
     yield op(
         systemd_networkd.reload,
         name="Reload networkd units",
         sudo=True,
-        when=is_systemd,
+        when=runs_networkd,
     )
 
 

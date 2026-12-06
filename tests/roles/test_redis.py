@@ -7,22 +7,26 @@ The role is library code now, so it is imported (``from reemote.roles import
 ...``) and replayed against ``SimulatedHost`` through the real wave driver:
 ``run_waves(inventory, redis(v), host_factory=...)``. The factory is plain
 (non-``async``) -- every input is a resolved variable or a frozen constant --
-so it is called, not awaited. The role dispatches its package, unit name and
-modes off ``vars/<OS>.yml``, so the inventory carries an Ubuntu *and* a RedHat
-target beside the off-target host.
+so it is called, not awaited. The role dispatches its package, unit name, paths
+and modes off ``vars/<OS>.yml`` *and*, inside the RedHat family, off the
+gathered Enterprise Linux major, so the inventory carries an Ubuntu and a RedHat
+target beside the off-target host, and the RedHat one reports EL9 -- the release
+whose Redis name the role keeps. The Valkey arm has its own inventory.
 
-The load-bearing assertion is the migration's shape claim: the stream is
-**two waves** and the checkpoint is the **only barrier** -- the configure
+The load-bearing assertion is the migration's shape claim: the Ubuntu stream is
+**two waves** and the checkpoint is **its only barrier** -- the configure
 requests, then ``checkpoint("configure done")`` closing that wave, then the
-handler wave for the notified hosts. No ``fact``, no ``act``, no ``control``:
-a speculative barrier would break the shape test, which reads the records
-straight out of ``report.records``. On a converged rerun nothing notifies, so
-the second request wave never appears at all (one wave, not two). The request
-*names* are identical across families; their order is the role's own per-
-family ordering, pinned within the one wave: Ubuntu runs configure before the
-install (directory, config, companion, package, service), RedHat installs
-first because an RPM replace or backup of a pre-existing config would break
-idempotence (package, directory, config, companion, service).
+handler wave for the notified hosts. The RedHat stream leads with the one
+``fact(LinuxDistribution)`` barrier that resolves the major version into the
+Redis-or-Valkey target, so its requests park one global wave behind Ubuntu's.
+No ``act``, no ``control``: a speculative barrier would break the shape test,
+which reads the records straight out of ``report.records``. On a converged
+rerun nothing notifies, so the second request wave never appears at all (one
+wave, not two). The request *names* are identical across families; their order
+is the role's own per-family ordering, pinned within the one wave: Ubuntu runs
+configure before the install (directory, config, companion, package, service),
+RedHat installs first because an RPM replace or backup of a pre-existing config
+would break idempotence (package, directory, config, companion, service).
 
 **No between-pass bridge is needed**: the simulation's own mutators maintain
 every seam the second pass reads -- ``install_apt_packages``/``install_packages``
@@ -42,24 +46,34 @@ content) to drive the two notification paths the companion and the install
 each own.
 """
 
+from typing import Any
+
 import pytest
 from pydantic import ValidationError
 
 from reemote import run_waves
+from reemote.modules.server import LinuxDistribution
 from reemote.roles import RedisVars, redis
 from reemote.roles.redis import (
-    CONF_DIR,
     CONF_DIR_MODES,
-    CONF_GROUP,
+    CONF_DIRS,
+    CONF_GROUPS,
     CONF_MODES,
-    CONF_PATH,
-    CONF_USER,
+    CONF_PATHS,
+    CONF_USERS,
+    DBDIR_DEFAULTS,
+    ENABLEREPO_DEFAULTS,
+    LOGFILE_DEFAULTS,
     NOTIFY_RESTART,
     PACKAGE_DEFAULTS,
+    PIDFILE_DIRS,
     SERVICES,
     TARGET_FAMILIES,
+    VALKEY_MIN_MAJOR,
+    VALKEY_TARGET,
     RedisPlan,
     redis_plan,
+    redis_target,
     render_redis_conf,
 )
 from reemote.rolevars import RoleVarsError, resolve_vars
@@ -74,6 +88,31 @@ HANDLER_NAME = "Restart redis-server (handler)"
 #: The same default label on the family's other unit name (D7): the RedHat
 #: host's handler request restarts ``redis``, not ``redis-server``.
 RH_HANDLER_NAME = "Restart redis (handler)"
+
+#: The same default label on the EL10 target's unit (D8): the Valkey host's
+#: handler request restarts ``valkey``.
+VALKEY_HANDLER_NAME = "Restart valkey (handler)"
+
+#: The :func:`~reemote.modules.server.LinuxDistribution` read of the RedHat
+#: target of :func:`make_inventory`: AlmaLinux 9, the last Enterprise Linux
+#: release whose archive carries a package named ``redis``.
+ALMALINUX_9 = {
+    "name": "AlmaLinux",
+    "family": "RedHat",
+    "major": "9",
+    "minor": "6",
+    "release_meta": {"ID": "almalinux", "VERSION_ID": "9.6"},
+}
+
+#: The same read on EL10, where RHEL retired Redis for Valkey and the role's
+#: RedHat arm switches target (D8).
+ALMALINUX_10 = {
+    "name": "AlmaLinux",
+    "family": "RedHat",
+    "major": "10",
+    "minor": "3",
+    "release_meta": {"ID": "almalinux", "VERSION_ID": "10.3"},
+}
 
 #: The role template rendered with every default, byte-for-byte: the frozen
 #: ``ansible_managed`` header, the double blank lines the false ``{% if %}``
@@ -128,9 +167,23 @@ no-appendfsync-on-rewrite no
 #: shared, so only the ``pidfile`` line's ``redis_daemon`` differs (D7).
 REDHAT_CONFIG = DEFAULT_CONFIG.replace("redis-server.pid", "redis.pid")
 
+#: The EL10 Valkey render: the same template, with the four paths the Valkey
+#: packaging owns -- unit-named pidfile under its ``RuntimeDirectory``, its own
+#: log file and data directory (D8).
+VALKEY_CONFIG = (
+    DEFAULT_CONFIG.replace("/var/run/redis/redis-server.pid", "/run/valkey/valkey.pid")
+    .replace("/var/log/redis/redis-server.log", "/var/log/valkey/valkey.log")
+    .replace("dir /var/lib/redis", "dir /var/lib/valkey")
+)
+
+#: The two Redis targets manage the same directory and file, so the tests that
+#: cover Ubuntu and EL9 share these; the Valkey arm reads the tables directly.
+CONF_PATH = CONF_PATHS["Ubuntu"]
+CONF_DIR = CONF_DIRS["Ubuntu"]
+
 #: The family config modes as the simulation's integer stat rows spell them --
 #: the seeded-drift helpers' shorthand next to the string tables.
-CONF_MODES_NUM = {"ubuntu": 640, "web1": 644}
+CONF_MODES_NUM = {"ubuntu": 640, "web1": 644, "el10": 640}
 
 
 def make_inventory(**overrides) -> list[dict]:
@@ -195,17 +248,25 @@ def seed(host: SimulatedHost) -> None:
     host.os_users = {}
 
 
-def make_hosts(inventory: list[dict]) -> dict[str, SimulatedHost]:
+def make_hosts(
+    inventory: list[dict], *, redhat: dict[str, Any] = ALMALINUX_9
+) -> dict[str, SimulatedHost]:
     """Materialize the inventory into persistent simulated hosts, seeded targets.
 
     Only the Ubuntu and RedHat entries are seeded, so an accidental request on
-    the Alpine host is caught by the untouched-store assertions.
+    the Alpine host is caught by the untouched-store assertions. The RedHat
+    host's ``LinuxDistribution`` seam is set to *redhat* -- EL9 unless the test
+    passes :data:`ALMALINUX_10` -- because the role's RedHat arm reads it to pick
+    its target (D8); the Ubuntu host is never asked, and its seam stays the
+    all-``None`` default.
     """
     hosts: dict[str, SimulatedHost] = {}
     for entry in inventory:
         host = SimulatedHost.from_inventory(entry)
         if entry.get("family") in ("Ubuntu", "RedHat"):
             seed(host)
+        if entry.get("family") == "RedHat":
+            host.linux_distribution = dict(redhat)
         hosts[host.name] = host
     return hosts
 
@@ -304,11 +365,13 @@ def _wave_order(report) -> list[str]:
 
 
 async def test_stream_is_one_checkpoint_and_two_waves():
-    """The role's shape: the requests, one checkpoint, then the handler wave.
+    """The role's shape: on Ubuntu one checkpoint and two waves, on RedHat more.
 
-    Exactly one ``checkpoint`` barrier and **no fact/act/control at all** -- the
-    plan is entirely static, so anything else would be a barrier added
-    speculatively. Requests land in two waves (configure 0, handler 1).
+    Exactly one ``checkpoint`` barrier and no ``act``/``control`` anywhere -- the
+    plan is static once built, so anything else would be a barrier added
+    speculatively. Requests land in two waves (configure 0, handler 1). The
+    RedHat host leads with the one ``fact(LinuxDistribution)`` read the target
+    dispatch needs (D8), which parks its requests one global wave later.
     """
     inventory = make_inventory()
     hosts = make_hosts(inventory)
@@ -316,13 +379,14 @@ async def test_stream_is_one_checkpoint_and_two_waves():
 
     assert _barrier_shape(report) == [(0, ("checkpoint", "configure done"))]
     assert _request_waves(report) == {0, 1}
-    # The RedHat co-host has the same shape -- one checkpoint, no other
-    # barrier, two waves (its handler restarts ``redis``).
+    # The RedHat co-host: the distribution read closes wave 0, its configure
+    # requests and the checkpoint are wave 1, its handler wave 2.
     web1 = [r for r in report.records if r.host == "web1"]
     assert [(r.wave, _kind(r.barrier)) for r in web1 if r.barrier is not None] == [
-        (0, ("checkpoint", "configure done"))
+        (0, ("fact", LinuxDistribution)),
+        (1, ("checkpoint", "configure done")),
     ]
-    assert {r.wave for r in web1 if r.log is not None} == {0, 1}
+    assert {r.wave for r in web1 if r.log is not None} == {1, 2}
 
     # The rerun re-derives the same barrier; nothing notifies, so no second
     # request wave appears at all.
@@ -338,7 +402,7 @@ async def test_configure_requests_precede_the_install():
     Debian because the package install starts Redis against the managed
     config; on the RedHat family the same file runs the install first, because
     an RPM replace or backup of a pre-existing config would break
-    idempotence. Each single wave reproduces its family's order verbatim, and
+    idempotence. Each family's requests keep that order inside its own wave, and
     the request *names* are identical across the two.
     """
     inventory = make_inventory()
@@ -367,9 +431,9 @@ async def test_redhat_installs_first_through_dnf_with_the_epel_knob():
     """The RedHat install request: ``dnf.packages`` + the additive ``enable_repos``.
 
     ``setup-RedHat.yml``'s generic ``package`` task carries
-    ``enablerepo: {{ redis_enablerepo | default(omit, true) }}`` -- the
-    default ``epel`` threads into the request as ``enable_repos=("epel",)``
-    (D4), and the empty-string override omits the flag exactly as Ansible's
+    ``enablerepo: {{ redis_enablerepo | default(omit, true) }}`` -- the default
+    ``epel`` threads into the request as ``enable_repos=("epel",)`` on EL9
+    (D4, D8), and the empty-string override omits the flag exactly as Ansible's
     ``default(omit, true)`` does.
     """
     inventory = make_inventory()
@@ -424,6 +488,71 @@ async def test_redhat_family_table_lands_on_the_host():
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
     assert RH_HANDLER_NAME not in names_for(second, "web1")
+    assert host.ran_shells == []
+
+
+async def test_el10_redhat_host_installs_and_configures_valkey():
+    """The Valkey arm end-to-end: same shape, the EL10 target's names (D8).
+
+    An AlmaLinux 10 host is still a RedHat host -- dnf, install-before-configure,
+    the identical request names -- but every name and path comes from the Valkey
+    target's tables, and no ``--enablerepo`` rides the transaction: the package
+    is in AppStream and a repository id the host has not configured would fail
+    the whole install. The Ubuntu co-host never has its distribution read.
+    """
+    inventory = make_inventory()
+    hosts = make_hosts(inventory, redhat=ALMALINUX_10)
+    host = hosts["web1"]
+    conf_path = CONF_PATHS[VALKEY_TARGET]
+    report = await run_role(inventory, hosts)
+
+    assert request_kwargs(report, "Install Redis", "web1") == {
+        "packages": ("valkey",),
+        "enable_repos": (),
+    }
+    assert "valkey" in host.packages
+    assert "redis" not in host.packages
+    assert host.apt_packages == {}
+    assert host.directory_stats[CONF_DIRS[VALKEY_TARGET]] == {
+        "mode": 750,
+        "user": "valkey",
+        "group": "root",
+    }
+    assert host.remote_files[conf_path] == VALKEY_CONFIG.encode()
+    assert host.file_stats[conf_path] == {
+        "user": "valkey",
+        "group": "root",
+        "mode": 640,
+        "size": len(VALKEY_CONFIG.encode()),
+    }
+    assert CONF_PATHS["RedHat"] not in host.remote_files
+    assert host.services["valkey.service"] == "active"
+    assert "valkey.service" in host.enabled_services
+
+    # The stream keeps the RedHat order, one global wave behind Ubuntu's.
+    assert wave_names(report, "web1") == [
+        "Install Redis",
+        "Ensure Redis configuration directory",
+        "Configure Redis",
+        "Set Redis configuration attributes",
+        "Ensure Redis is started and enabled",
+        VALKEY_HANDLER_NAME,
+    ]
+    log = log_for(report, "web1")
+    assert log["Configure Redis"].changed
+    assert log[VALKEY_HANDLER_NAME].changed
+    assert hosts["ubuntu"].remote_files[CONF_PATH] == DEFAULT_CONFIG.encode()
+
+    # The EL10 host has the extra leading barrier, so one wave more than Ubuntu.
+    web1 = [r for r in report.records if r.host == "web1"]
+    assert [(r.wave, _kind(r.barrier)) for r in web1 if r.barrier is not None] == [
+        (0, ("fact", LinuxDistribution)),
+        (1, ("checkpoint", "configure done")),
+    ]
+
+    second = await run_role(inventory, hosts)
+    assert changed_entries(second) == []
+    assert VALKEY_HANDLER_NAME not in names_for(second, "web1")
     assert host.ran_shells == []
 
 
@@ -580,9 +709,10 @@ async def test_off_target_alpine_host_is_never_touched():
 async def test_dry_preview_plans_the_requests_and_parks_at_the_checkpoint():
     """``dry=True`` never runs a barrier, so the handler wave stays unplanned.
 
-    The role's first barrier is the checkpoint *after* the request wave, so --
-    unlike a role that opens with a ``fact`` -- the dry preview does plan all
-    five configure requests (visible in the tree) and stops there. Nothing is
+    On Ubuntu the first barrier is the checkpoint *after* the request wave, so
+    the dry preview does plan all five configure requests (visible in the tree)
+    and stops there; on RedHat the leading distribution read parks the host in
+    the same wave, before any of its requests are planned (D8). Nothing is
     applied and no notification is reported.
     """
     inventory = make_inventory()
@@ -602,6 +732,11 @@ async def test_dry_preview_plans_the_requests_and_parks_at_the_checkpoint():
     assert _barrier_shape(report) == [(0, ("checkpoint", "configure done"))]
     assert _request_waves(report) == set()
     assert report.merged().log == []
+    web1 = [r for r in report.records if r.host == "web1"]
+    assert [(r.wave, _kind(r.barrier)) for r in web1 if r.barrier is not None] == [
+        (0, ("fact", LinuxDistribution))
+    ]
+    assert {r.wave for r in web1 if r.log is not None} == set()
 
 
 # --- the two notification paths ------------------------------------------------
@@ -786,18 +921,55 @@ def test_only_the_config_requests_notify():
 
 
 def test_frozen_constants_are_the_vars_tables():
-    """``vars/<OS>.yml`` collapsed to per-family tables: packages, units, modes."""
+    """``vars/<OS>.yml`` collapsed to per-target tables: packages, units, modes.
+
+    The third key is the EL10 Valkey target the RedHat arm resolves to (D8): the
+    names and paths that package's own unit and tmpfiles.d entry ship.
+    """
     assert TARGET_FAMILIES == ("Ubuntu", "RedHat")
-    assert PACKAGE_DEFAULTS == {"Ubuntu": "redis-server", "RedHat": "redis"}
-    assert SERVICES == {"Ubuntu": "redis-server", "RedHat": "redis"}
-    assert CONF_PATH == "/etc/redis/redis.conf"
-    assert CONF_DIR == "/etc/redis"
-    assert CONF_DIR_MODES == {"Ubuntu": "02770", "RedHat": "0750"}
-    assert CONF_MODES == {"Ubuntu": "0640", "RedHat": "0644"}
+    assert VALKEY_TARGET == "Valkey"
+    assert VALKEY_MIN_MAJOR == 10
+    assert PACKAGE_DEFAULTS == {
+        "Ubuntu": "redis-server",
+        "RedHat": "redis",
+        VALKEY_TARGET: "valkey",
+    }
+    assert SERVICES == {
+        "Ubuntu": "redis-server",
+        "RedHat": "redis",
+        VALKEY_TARGET: "valkey",
+    }
+    assert CONF_PATHS == {
+        "Ubuntu": "/etc/redis/redis.conf",
+        "RedHat": "/etc/redis/redis.conf",
+        VALKEY_TARGET: "/etc/valkey/valkey.conf",
+    }
+    assert CONF_DIRS == {
+        "Ubuntu": "/etc/redis",
+        "RedHat": "/etc/redis",
+        VALKEY_TARGET: "/etc/valkey",
+    }
+    assert CONF_DIR_MODES == {"Ubuntu": "02770", "RedHat": "0750", VALKEY_TARGET: "0750"}
+    assert CONF_MODES == {"Ubuntu": "0640", "RedHat": "0644", VALKEY_TARGET: "0640"}
     # D6: the packaged unit's User=/Group=, not root -- the daemon must be able
-    # to read the config, and both packagings own /etc/redis redis:redis anyway.
-    assert CONF_USER == "redis"
-    assert CONF_GROUP == "redis"
+    # to read the config, and both Redis packagings own /etc/redis redis:redis
+    # anyway; EL10's Valkey keeps its root group on a valkey-owned file.
+    assert CONF_USERS == {"Ubuntu": "redis", "RedHat": "redis", VALKEY_TARGET: "valkey"}
+    assert CONF_GROUPS == {"Ubuntu": "redis", "RedHat": "redis", VALKEY_TARGET: "root"}
+    # The three paths the template renders, and the repository default the dnf
+    # request carries (D8).
+    assert PIDFILE_DIRS == {
+        "Ubuntu": "/var/run/redis",
+        "RedHat": "/var/run/redis",
+        VALKEY_TARGET: "/run/valkey",
+    }
+    assert LOGFILE_DEFAULTS[VALKEY_TARGET] == "/var/log/valkey/valkey.log"
+    assert DBDIR_DEFAULTS[VALKEY_TARGET] == "/var/lib/valkey"
+    assert ENABLEREPO_DEFAULTS == {
+        "Ubuntu": "",
+        "RedHat": "epel",
+        VALKEY_TARGET: "",
+    }
 
 
 # --- the pure helpers, unit-tested directly --------------------------------------
@@ -808,9 +980,10 @@ def test_render_matches_the_template_defaults():
     rendered = render_redis_conf(RedisVars(), "Ubuntu")
     assert rendered == DEFAULT_CONFIG
     assert rendered.endswith("no-appendfsync-on-rewrite no\n\n\n\n\n\n")
-    # The bundled template is family-shared; only redis_daemon enters the
-    # pidfile line differently (D7).
+    # The bundled template is target-shared; only the paths the packaging owns
+    # enter it differently (D7, D8).
     assert render_redis_conf(RedisVars(), "RedHat") == REDHAT_CONFIG
+    assert render_redis_conf(RedisVars(), VALKEY_TARGET) == VALKEY_CONFIG
 
 
 def test_render_conditional_branches():
@@ -857,39 +1030,89 @@ def test_render_save_loop():
 
 
 def test_redis_plan_freezes_the_render_and_vars():
-    """The plan is the rendered string plus the family's tables, hashable."""
+    """The plan is the rendered string plus the target's tables, hashable."""
     plan = redis_plan(RedisVars(port=6380, package="redis", enabled=False), "Ubuntu")
     assert isinstance(plan, RedisPlan)
     assert plan.family == "Ubuntu"
+    assert plan.target == "Ubuntu"
     assert plan.config_content == render_redis_conf(RedisVars(port=6380), "Ubuntu")
     assert plan.package == "redis"
     assert plan.service == "redis-server"
+    assert (plan.conf_dir, plan.conf_path) == (CONF_DIRS["Ubuntu"], CONF_PATHS["Ubuntu"])
+    assert (plan.conf_user, plan.conf_group) == ("redis", "redis")
     assert plan.dir_mode == "02770"
     assert plan.conf_mode == "0640"
     assert plan.enabled is False
-    assert plan.enable_repos == ("epel",)
+    # apt has no transaction-scoping flag and the target's default is empty (D8).
+    assert plan.enable_repos == ()
     assert hash(plan) == hash(
         RedisPlan(
             family="Ubuntu",
+            target="Ubuntu",
             config_content=plan.config_content,
             package="redis",
             service="redis-server",
+            conf_dir=CONF_DIRS["Ubuntu"],
+            conf_path=CONF_PATHS["Ubuntu"],
+            conf_user="redis",
+            conf_group="redis",
             dir_mode="02770",
             conf_mode="0640",
             enabled=False,
-            enable_repos=("epel",),
+            enable_repos=(),
         )
     )
 
 
-def test_redis_plan_substitutes_the_unset_family_table_entries():
-    """An undefined package takes the *family's* default, not Debian's (D2)."""
+def test_redis_plan_substitutes_the_unset_target_table_entries():
+    """An undefined package takes the *target's* default, not Debian's (D2, D8).
+
+    The three keys of one run: Ubuntu's ``redis-server``, EL9's ``redis`` and
+    EL10's ``valkey`` -- the last with its own unit, paths, owner pair and
+    repository default, all from the tables.
+    """
     ubuntu = redis_plan(RedisVars(), "Ubuntu")
-    redhat = redis_plan(RedisVars(), "RedHat")
+    redhat = redis_plan(RedisVars(), "RedHat", ALMALINUX_9)
+    valkey = redis_plan(RedisVars(), "RedHat", ALMALINUX_10)
     assert (ubuntu.package, ubuntu.service) == ("redis-server", "redis-server")
     assert (redhat.package, redhat.service) == ("redis", "redis")
+    assert redhat.target == "RedHat"
+    assert (valkey.target, valkey.package, valkey.service) == (
+        VALKEY_TARGET,
+        "valkey",
+        "valkey",
+    )
     assert (redhat.dir_mode, redhat.conf_mode) == ("0750", "0644")
+    assert (valkey.dir_mode, valkey.conf_mode) == ("0750", "0640")
+    assert (valkey.conf_user, valkey.conf_group) == ("valkey", "root")
     assert redhat.config_content == REDHAT_CONFIG
+    assert valkey.config_content == VALKEY_CONFIG
+    assert (redhat.enable_repos, valkey.enable_repos) == (("epel",), ())
+    # A RedHat plan built without the distribution read cannot decide the name.
+    with pytest.raises(ValueError, match="LinuxDistribution"):
+        redis_plan(RedisVars(), "RedHat")
+
+
+def test_redis_target_dispatches_on_the_major_only():
+    """The dispatch reads one number -- ``family`` alone cannot tell EL9 from EL10.
+
+    Both RHEL rebuilds report ``family="RedHat"`` with a different ``major``, so
+    the major is the whole decision (D8), and an Ubuntu host is never asked.
+    """
+    assert redis_target("Ubuntu") == "Ubuntu"
+    assert redis_target("Ubuntu", ALMALINUX_10) == "Ubuntu"
+    assert redis_target("RedHat", ALMALINUX_9) == "RedHat"
+    assert redis_target("RedHat", ALMALINUX_10) == VALKEY_TARGET
+    # An int major normalizes, and a rebuild's pretty name is irrelevant.
+    assert redis_target("RedHat", {**ALMALINUX_10, "major": 10}) == VALKEY_TARGET
+    assert redis_target("RedHat", {**ALMALINUX_9, "name": "Rocky", "major": "9"}) == "RedHat"
+    assert redis_target("RedHat", {**ALMALINUX_10, "major": "9"}) == "RedHat"
+    with pytest.raises(ValueError, match="LinuxDistribution"):
+        redis_target("RedHat")
+    with pytest.raises(ValueError, match="major version"):
+        redis_target("RedHat", {"name": "AlmaLinux", "family": "RedHat", "major": None})
+    with pytest.raises(ValueError, match="check the inventory"):
+        redis_target("RedHat", {**ALMALINUX_10, "family": "Debian"})
 
 
 def test_model_is_frozen_and_hashable():
@@ -915,8 +1138,8 @@ def test_invalid_role_values_fail_fast(overrides, match):
     """The role's implicit type gates are pydantic rejections now (D5).
 
     Only an *empty* package is rejected -- a bare ``None`` is the model's
-    "undefined, use the family table" default (D2), covered by
-    :func:`test_redis_plan_substitutes_the_unset_family_table_entries`.
+    "undefined, use the target table" default (D2), covered by
+    :func:`test_redis_plan_substitutes_the_unset_target_table_entries`.
     """
     inventory = make_inventory(**overrides)
     with pytest.raises(ValidationError, match=match):

@@ -183,6 +183,14 @@ DRIVER_ONLY_ENTRYPOINTS = {
     # filename carries the release codename: like the role itself, the pass must
     # read ``LinuxDistribution`` before it has anything to yield.
     ("examples/roles/php_versions.py", "undo_php_versions"),
+    # The php_redis undo names its package the way the role does: the static
+    # ``php-redis`` on the Debian half, and on RedHat the PhpRedis 5 or 6 series
+    # package the gathered Enterprise Linux major selects (deviation D8). Like the
+    # role body, then, the pass leads with ``LinuxDistribution`` and a
+    # break-at-barrier drain reaches no request. Its two op literals are covered by
+    # the static hashability scan above, and the stream by the role test under
+    # ``tests/roles/``.
+    ("examples/roles/php_redis.py", "undo_php_redis"),
     # The ntp undo mirrors the role's own opening barrier: the package and the
     # config path are both entries of the vars table the gathered distribution
     # selects (``ntpsec``/``ntp``), so the pass reads ``LinuxDistribution``
