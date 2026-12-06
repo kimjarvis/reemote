@@ -74,12 +74,48 @@ and php's own guard returns ``PhpOutputs(version=None)`` before its first
 ``yield``, so a stacked role never leaks onto the wrong family. Note the shipped
 ``inventory.json``: its ``web1``/``web2`` entries declare ``"RedHat"``, so a live
 run now configures httpd on them.
+
+Undoing the demo
+----------------
+
+A composed program tears its composition down the same way it built it -- as one
+pass per component, from a ``finally`` that runs on failure and on Ctrl-C too. The
+two halves take the two different routes a role undo can take.
+
+``apache`` is undone by *running the role again with different parameters*: the
+same factory, the same driver, ``RESTORE_OVERRIDES`` putting ``listen_port`` back
+on 80 and dropping the demo's vhost, so the role converges the config back to the
+distro's own and its handler restarts the unit into it. That is the apache
+example's restore pass, and it keeps that pass's one carve-out: only the RedHat
+entries are handed back. On the Ubuntu demo host ``80`` belongs to the nginx
+example, so apache2 stays parked on ``8080`` -- serving, with its vhost, exactly
+as the sibling example leaves it.
+
+``php`` is undone by *removing what it wrote*, because the role has no ``absent``
+state to converge on. The pass is the one ``examples/roles/php.py`` runs -- it
+leads with the same ``LinuxDistribution`` barrier the role does, since the FPM
+unit name, every conf path and the package list all interpolate the version the
+``include_vars`` table selects, and it derives them from
+:func:`~reemote.roles.php.resolve_php` so it cannot drift: FPM down and off boot,
+the managed ``php.ini`` and both extension inis, the pool file when FPM is
+configured, then one ``apt.packages(purge=True)`` over the resolved list, which is
+what takes the rest of ``/etc/php/<version>`` with the packages. Running php's
+teardown *before* the apache restore is deliberate: purging ``libapache2-mod-php``
+removes an include apache2's config references, so the converge that follows reads
+a config that no longer mentions PHP at all.
+
+Neither pass decides whether *apache2* should be running on the Ubuntu host, and
+neither touches the ``pool.d`` directory the php role only created when its
+existence read found nothing -- the same refusals the two single-role examples'
+passes make.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
@@ -87,9 +123,16 @@ from reemote import (
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    StageItem,
+    apt,
+    fact,
+    files,
+    op,
     resolve_vars,
     run_waves,
     scoped,
+    server,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import (
@@ -100,6 +143,7 @@ from reemote.roles import (
     apache,
     php,
 )
+from reemote.roles.php import resolve_php
 
 # Each role's variables are resolved separately, from its own mapping in the
 # entry's ``roles`` dict, with its own call-site ``overrides``. One inventory
@@ -120,8 +164,124 @@ APACHE_OVERRIDES = {
 }
 PHP_OVERRIDES = {"memory_limit": "512M"}
 
+# The apache restore pass's overrides: the two keys the demo moved, set back to
+# what :class:`~reemote.roles.apache.ApacheVars` defaults them to -- the same
+# pair ``examples/roles/apache.py`` hands its own restore pass. Overriding them
+# explicitly, rather than passing no overrides, keeps the teardown independent of
+# any ``roles.apache`` mapping the inventory happens to carry.
+RESTORE_OVERRIDES = {"listen_port": 80, "vhosts": ()}
+
+# The variables the php teardown runs on: the model as ``main`` resolved it.
+# ``PHP_OVERRIDES`` moves ``memory_limit`` alone, which reaches no path the pass
+# has to name, so the bare model is exactly what the role wrote.
+_UNDO_PHP_VARS = PhpVars()
+
+
+def undo_php(host: Host) -> Generator[StageItem, Any]:
+    """Take the php half of the composition back out, on the one family it ran.
+
+    The barrier comes first for the role's own reason: the package list, the conf
+    paths and both daemon names interpolate the version the ``include_vars`` table
+    selects for the gathered release, so nothing can be named before
+    ``LinuxDistribution`` answers. Everything after it is a fact-gated removal --
+    ``force=True`` on the two extension inis because those are packaged symlinks
+    on Ubuntu -- and a RedHat host, which php's own guard never served, returns
+    here too.
+    """
+    if host.family != "Ubuntu":
+        return
+    distribution = yield fact(server.LinuxDistribution)
+    rv = resolve_php(_UNDO_PHP_VARS, distribution)
+    yield op(
+        systemd.service,
+        name="Stop and disable the FPM unit the package started",
+        service=rv.fpm_daemon,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    if _UNDO_PHP_VARS.use_managed_ini:
+        for conf in rv.conf_paths:
+            yield op(
+                files.file,
+                name=f"Remove {conf}/php.ini",
+                path=f"{conf}/php.ini",
+                present=False,
+                sudo=True,
+            )
+    for filename in (rv.apc_filename, rv.opcache_filename):
+        for ext in rv.ext_paths:
+            yield op(
+                files.file,
+                name=f"Remove the {filename} config in {ext}",
+                path=f"{ext}/{filename}",
+                present=False,
+                force=True,
+                sudo=True,
+            )
+    if _UNDO_PHP_VARS.enable_php_fpm:
+        yield op(
+            files.file,
+            name=f"Remove {rv.pool_conf_path}",
+            path=rv.pool_conf_path,
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        apt.packages,
+        name="Remove the PHP packages",
+        packages=rv.packages,
+        present=False,
+        purge=True,
+        sudo=True,
+    )
+
+
+async def undo_php_pass(inventory: list[dict[str, Any]]) -> None:
+    """Run the php teardown over the Ubuntu entries the composed role served."""
+    ubuntu = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    if not ubuntu:
+        print("\n== Undo pass (php): no Ubuntu entries, nothing to hand back ==")
+        return
+    report, _hosts = await run_waves(ubuntu, undo_php)
+    print("\n== Wave tree (undo pass: php configs and packages handed back) ==")
+    print(report.tree())
+
+
+async def undo_apache_pass(inventory: list[dict[str, Any]]) -> None:
+    """Hand the apache half back by converging the role on its default variables.
+
+    Not ``files`` removals but the role itself: ``apache2``/``httpd`` is a packaged
+    daemon this demo only reconfigured, so the way back is the config the role
+    converges on with ``RESTORE_OVERRIDES``. Only the RedHat entries -- the family
+    whose ``80`` no other example claims -- and the notify the port move raises is
+    what restarts the unit into the restored config.
+    """
+    redhat = [entry for entry in inventory if entry.get("family") == "RedHat"]
+    if not redhat:
+        print("\n== Undo pass (apache): no RedHat entries, nothing to hand back ==")
+        return
+    restore_vars = resolve_vars(
+        ApacheVars, "apache", redhat, overrides=RESTORE_OVERRIDES
+    )
+    report, _hosts = await run_waves(redhat, apache(restore_vars))
+    print("\n== Wave tree (undo pass: RedHat hosts back on port 80) ==")
+    print(report.tree())
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Undo both composed roles -- php's artifacts first, apache's config after."""
+    await undo_php_pass(inventory)
+    await undo_apache_pass(inventory)
+
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is nothing
+    # to hand back. ``demo_ok`` distinguishes the two ways the program can fail --
+    # see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -184,6 +344,7 @@ async def main() -> None:
         for entry in inventory:
             name = entry["host"]
             print(f"{name}: apache={apache_outputs.get(name)} php={php_outputs.get(name)}")
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -212,6 +373,20 @@ async def main() -> None:
         # script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the composition
+        # converged, raised one of the errors above or was cut short between two
+        # waves by Ctrl-C -- and an interrupted compose is exactly when a host is
+        # left on ``8080`` with a PHP stack nothing configures. Broad ``Exception``
+        # catching, ``demo_ok``-gated re-raise: same contract as the apache
+        # example's restore finally.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"\nERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

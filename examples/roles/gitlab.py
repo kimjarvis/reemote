@@ -90,25 +90,171 @@ families the package tasks dispatch per host: ``apt.packages`` (dependencies
 plus ``gnupg2``, with a gated cache refresh) on Ubuntu, a plain
 ``dnf.packages`` on RedHat, and the control-side vendor script is
 ``script.deb.sh`` or ``script.rpm.sh`` -- every other stage is shared.
+
+Undoing the demo
+----------------
+
+``main`` ends with the same undo ``finally`` the other role examples carry, so a
+reader who un-parks the entrypoint gets the teardown the live migration run had to
+perform by hand: the runit supervisor ``systemctl disable --now``'d (that one unit
+holds GitLab's fifteen child services, so nothing has to be stopped individually),
+the spooled repository script and the rendered ``/etc/gitlab/gitlab.rb`` removed,
+the ``0700`` ``/etc/gitlab/ssl`` directory the role created -- with the certificate
+pair its ``openssl`` command wrote inside it -- then the ``gitlab-ce`` package
+itself (``purge=True`` on apt, which is what takes ``/opt/gitlab`` and the unit
+file with it) and a ``systemd.daemon_reload`` now that the unit is gone. Every
+request but that reload is fact-gated -- the reload keeps the baseline's
+unconditional form, and must, because ``run`` materializes the whole plan before
+applying any of it -- so a host the demo never installed on sends only the reload,
+and hosts outside the two families receive no requests at all.
+
+Three things the pass refuses, in the open. It does not delete
+``/var/opt/gitlab`` or ``/var/log/gitlab``: the live migration run did, but an
+omnibus node's ``var`` tree holds the repositories and database of whoever's
+instance is on the box, which is the elasticsearch example's rule about data
+directories and the reason the removal stays an operator's decision. It does not
+remove the vendor repository either: ``script.deb.sh``/``script.rpm.sh`` choose
+that file's name (and import the signing key) upstream of anything this role
+states, so the pass has no name to hand back that could not be wrong -- and a
+leftover ``gitlab_gitlab-ce`` source is inert once the package is gone. And the
+role's dependency list (``openssh-server``, ``postfix``, ``curl``, ``openssl``,
+``tzdata``, plus ``gnupg2`` on Debian) stays, on the kubernetes precedent that a
+demo does not unmake a shared host's stock tooling.
 """
 
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    apt,
+    dnf,
+    files,
+    op,
     resolve_vars,
+    run,
     run_waves,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import GitlabVars, gitlab
+from reemote.roles.gitlab import (
+    CONFIG_PATH,
+    REPO_SCRIPT_SPOOL,
+    SSL_DIR,
+    TARGET_FAMILIES,
+)
+
+#: The unit the omnibus postinst installs and enables -- the runit supervisor
+#: every GitLab service runs under, so taking it down and off boot is the whole
+#: service stop. The name is not a role variable: the role only ever runs
+#: ``gitlab-ctl``, which is why the docs page's live run had to reach for it.
+RUNSVDIR_SERVICE = "gitlab-runsvdir"
+
+# The variables the undo runs on: the model defaults, which are what the demo
+# resolved -- no call-site overrides, and no ``gitlab`` mapping in the shipped
+# inventory. Only the edition (the package name) and the certificate directory
+# are read from it, both of which the pass has to name.
+_UNDO_VARS = GitlabVars()
+
+
+def undo_gitlab(host: Host) -> Generator[OperationRequest]:
+    """Hand GitLab back: supervisor off, its files gone, package purged.
+
+    Unit first so no service is writing while its files and its package go, the
+    reload last because the unit file is package-owned and only the purge removes
+    it. The branches read only ``host.family`` -- static inventory data -- so the
+    pass is one barrier-free wave. Only the reload is unconditional, and
+    deliberately: a ``unit=`` gate would be read against the pre-purge state,
+    because ``run`` plans the whole deploy before it sends anything.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    yield op(
+        systemd.service,
+        name="Stop and disable the GitLab runit supervisor",
+        service=RUNSVDIR_SERVICE,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name=f"Remove {REPO_SCRIPT_SPOOL}",
+        path=REPO_SCRIPT_SPOOL,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name=f"Remove {CONFIG_PATH}",
+        path=CONFIG_PATH,
+        present=False,
+        sudo=True,
+    )
+    if _UNDO_VARS.create_self_signed_cert:
+        yield op(
+            files.directory,
+            name=f"Remove {SSL_DIR}",
+            path=SSL_DIR,
+            present=False,
+            sudo=True,
+        )
+    # The bare edition, not the role's ``package_pin``: a version suffix is an
+    # install spelling, and with ``version: ""`` -- what this demo resolves -- the
+    # two agree anyway.
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Remove the GitLab package",
+            packages=(_UNDO_VARS.edition,),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove the GitLab package",
+            packages=(_UNDO_VARS.edition,),
+            present=False,
+            sudo=True,
+        )
+    yield op(
+        systemd.daemon_reload,
+        name="Reload systemd after the runit unit goes",
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the families the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
+        return
+    await run(entries, undo_gitlab)
+    print(
+        "\n== Undo pass: GitLab stopped, its config and certificate removed, "
+        "the package purged =="
+    )
 
 
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is nothing
+    # to hand back. ``demo_ok`` distinguishes the two ways the program can fail --
+    # see the ``finally``.
+    inventory: list[dict] | None = None
+    demo_ok = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -142,6 +288,7 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -170,6 +317,21 @@ async def main() -> None:
         # the failure stays script-visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above or was cut short between two
+        # waves by Ctrl-C -- and an interrupted omnibus install is exactly the
+        # half-configured instance the docs page's live run had to clean up by
+        # hand. Broad ``Exception`` catching, ``demo_ok``-gated re-raise: same
+        # contract as the apache example's restore finally. With the entrypoint
+        # parked below, this is the teardown a reader who un-parks it gets.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"\nERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":

@@ -175,6 +175,13 @@ DRIVER_ONLY_ENTRYPOINTS = {
     # ``include_vars`` table selects for the gathered release, so a
     # break-at-barrier drain reaches none of its requests.
     ("examples/roles/php.py", "undo_php"),
+    # The composing_roles example's php teardown is that same pass, embedded in a
+    # composed program: it reads ``LinuxDistribution`` before it can name the
+    # version-derived unit, conf paths and package list, so a break-at-barrier
+    # drain reaches none of its requests. Its op literals are covered by the
+    # static hashability scan above, and the stream by the php role test under
+    # ``tests/roles/``.
+    ("examples/roles/composing_roles.py", "undo_php"),
     # The php_pecl undo leads with the ``pecl uninstall`` actions, because
     # ``pecl`` is the executable the purged ``php-pear`` package owns -- an
     # action barrier is a barrier, so the drain stops before any request.

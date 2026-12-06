@@ -60,11 +60,38 @@ demo run. Drop the ``version`` key to reproduce the role's default
 GitHub API with a control-side ``files.fetch_url`` fetch before deciding
 whether to download (see ``tests/roles/test_node_exporter.py`` for the same
 stream exercised offline).
+
+Undoing the demo
+----------------
+
+Like the apache example's restore pass and ``helm``'s undo, ``main`` ends with an
+undo pass in a ``finally``, so a failed or interrupted run -- or one whose
+metrics verification raised after every wave was applied -- still hands the host
+back. The order is the teardown doctrine: the unit down and off boot, so the
+exporter stops holding port 9100; the unit file removed; ``systemd.daemon_reload``
+so the vanished unit stops being listed; the installed ``bin_path`` binary; the
+one ``/tmp`` staging tree the tarball unpacked into, named through the role's own
+:data:`~reemote.roles.node_exporter.archive_dir` formula; then the
+``node_exporter`` account and its group -- the example's own prerequisite request
+created the account, and on Ubuntu ``useradd`` made the same-named primary group
+with it, so both come back out, user first.
+
+Two things the pass does not name. There is no package to remove: the role ships a
+binary, and the release tarball needs no removal either -- ``files.unarchive``
+spools a URL ``src`` to ``/tmp`` and deletes that spool after extracting. And
+``/var/lib/node_exporter``, the textfile collector directory the sample
+inventory's ``options`` point ``ExecStart`` at, is never created by anything here
+(the role only writes the unit line), and the shipped ``inventory.json`` carries no
+``node_exporter`` mapping at all, so on a live run even that argument is absent.
+Every request but the reload is fact-gated, so a host the demo never installed on
+sends only that reload, and the RedHat entry of the sample -- outside the role's
+one family -- is dropped by the same guard the undo pass opens with.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
 from typing import Any
 
@@ -73,15 +100,20 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    files,
     op,
     resolve_vars,
+    run,
     run_waves,
     scoped,
+    systemd,
     validate_inventory,
 )
 from reemote.modules import server
 from reemote.roles import NodeExporterVars, node_exporter
+from reemote.roles.node_exporter import SERVICE, UNIT_PATH, archive_dir
 
 #: The account the unit's ``User=`` line names, and the shell the role gives it.
 #: Both are the role's own constants -- the prerequisite has to produce exactly
@@ -165,15 +197,108 @@ def load_inventory(path: str = "inventory.json") -> list[dict[str, Any]]:
     return json.loads(Path(path).read_text())
 
 
+# The variables the undo runs on: the model under the demo's own call-site
+# overrides, which pin the release. ``archive_dir`` therefore names the one
+# staging tree the run unpacked -- it could not on a ``latest`` run, whose version
+# the role resolves mid-stream from the GitHub API.
+_UNDO_VARS = NodeExporterVars(**NODE_EXPORTER_OVERRIDES)
+_STAGING_DIR = archive_dir(_UNDO_VARS.version, _UNDO_VARS.arch)
+
+
+def undo_node_exporter(host: Host) -> Generator[OperationRequest]:
+    """Hand the exporter back: unit, binary, staging tree, account.
+
+    Service first so port 9100 is released and nothing is running from the paths
+    about to be deleted, the unit file next with the reload right after it so
+    systemd forgets the unit, then the installed binary and the staging tree, then
+    the account with its group. The guard is the same static ``host.family`` read
+    the role's body and the prerequisite request use, so the pass is one
+    barrier-free wave. The ``daemon_reload`` is the one unconditional request --
+    the baseline form, and the only reload that lands when the whole plan is
+    materialized before anything is applied.
+    """
+    if not is_ubuntu(host):
+        return
+    yield op(
+        systemd.service,
+        name="Stop and disable node_exporter",
+        service=SERVICE,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name=f"Remove {UNIT_PATH}",
+        path=UNIT_PATH,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        systemd.daemon_reload,
+        name="Reload systemd after the node_exporter unit goes",
+        sudo=True,
+    )
+    yield op(
+        files.file,
+        name=f"Remove {_UNDO_VARS.bin_path}",
+        path=_UNDO_VARS.bin_path,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        files.directory,
+        name=f"Remove {_STAGING_DIR}",
+        path=_STAGING_DIR,
+        present=False,
+        sudo=True,
+    )
+    # The account carries no home directory -- the prerequisite asked for
+    # ``ensure_home=False`` and the role for the same (deviation D10) -- so a bare
+    # ``userdel`` is the exact inverse, and ``-r`` would reach for a home that
+    # this demo never made.
+    yield op(
+        server.user,
+        name="Remove the node_exporter service account",
+        user=SERVICE_USER,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        server.group,
+        name="Remove the node_exporter group",
+        group=SERVICE_USER,
+        present=False,
+        sudo=True,
+    )
+
+
+async def undo_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the undo deploy over the one family the role served."""
+    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    if not entries:
+        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        return
+    await run(entries, undo_node_exporter)
+    print(
+        "\n== Undo pass: node_exporter stopped, its binary, unit and account "
+        "removed =="
+    )
+
+
 async def main() -> None:
+    # Armed as soon as a validated inventory exists and read by the undo finally
+    # below: while it is still ``None`` no host was contacted, so there is
+    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
+    # can fail -- see the ``finally``.
+    inventory: list[dict[str, Any]] | None = None
+    demo_ok = False
     try:
-        inventory = load_inventory()
+        loaded = load_inventory()
+        problems = validate_inventory(loaded)
     except (OSError, json.JSONDecodeError) as exc:
         print(f"ERROR: cannot load inventory: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-
-    try:
-        problems = validate_inventory(inventory)
     except InventoryError as exc:
         print(f"ERROR: invalid inventory: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
@@ -182,13 +307,14 @@ async def main() -> None:
 
     try:
         vars_set = resolve_vars(
-            NodeExporterVars, "node_exporter", inventory,
+            NodeExporterVars, "node_exporter", loaded,
             overrides=NODE_EXPORTER_OVERRIDES,
         )
     except (ValueError, TypeError) as exc:
         print(f"ERROR: invalid node_exporter variables: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
+    inventory = loaded
     deploy_role = node_exporter(vars_set)  # a plain factory: called, not awaited
 
     def deploy(host: Host):
@@ -229,15 +355,31 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("=== node_exporter pass 2 (idempotence) ===")
         print(report.tree())
+        demo_ok = True
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         print(f"ERROR: deployment failed: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except ValueError as exc:
         # The role body's own hard error: the metrics endpoint did not answer
         # 200 with the ``Metrics`` link -- the migration of the role's
-        # ``failed_when``. Every wave was already applied when it raised.
+        # ``failed_when``. Every wave was already applied when it raised, which
+        # is exactly why the teardown lives in a ``finally``.
         print(f"ERROR: node_exporter verification failed: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+    finally:
+        # The undo pass the restructure is for: it runs whether the demo
+        # converged, raised one of the errors above -- the verification failure
+        # included, since by then the exporter is installed and running -- or was
+        # cut short between two waves by Ctrl-C. Broad ``Exception`` catching,
+        # ``demo_ok``-gated re-raise: same contract as the helm example's undo
+        # finally.
+        if inventory is not None:
+            try:
+                await undo_demo(inventory)
+            except Exception as exc:
+                print(f"ERROR: undo pass: {exc}", file=sys.stderr)
+                if demo_ok:
+                    raise SystemExit(1) from exc
 
 
 if __name__ == "__main__":
