@@ -1,4 +1,4 @@
-# How to use Python and netplan to configure static IP addresses
+# Using Netplan with Python
 
 Netplan is the network configuration layer Ubuntu and several other distributions ship by default. Its state is a handful of YAML files under `/etc/netplan`: each file describes devices — Ethernet links, Wi-Fi interfaces, VLANs, bridges, bonds — with addresses, routes, name servers and DHCP behaviour. A generator merges those files and hands the result to `systemd-networkd` or to NetworkManager, and the `netplan` command line exposes the merge (`netplan get`), the render (`netplan generate`), the activation (`netplan apply`) and a self-reverting variant of it (`netplan try`).
 

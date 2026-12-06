@@ -196,7 +196,7 @@ def test_title_intro_and_verbatim_canonical_section():
     canonical = section(alpine, HEADING).strip()
 
     assert text.startswith(
-        "# How to use Python and netplan to configure static IP addresses\n"
+        "# Using Netplan with Python\n"
     )
     intro = text.split("\n## ", 1)[0]
     assert "Netplan is" in intro and "Reemote is" in intro
@@ -210,7 +210,9 @@ def test_title_intro_and_verbatim_canonical_section():
     ):
         assert text.index(earlier) < text.index(later)
     assert text.rsplit("\n## ", 1)[-1].startswith("References")
-    assert "Netplan: articles/netplan.md" in (ROOT / "mkdocs.yml").read_text()
+    assert "Using Netplan with Python: articles/netplan.md" in (
+        ROOT / "mkdocs.yml"
+    ).read_text()
 
 
 async def test_canonical_fence_runs_dry_then_apply(monkeypatch, capsys):
