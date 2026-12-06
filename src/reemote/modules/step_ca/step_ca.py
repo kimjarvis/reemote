@@ -492,6 +492,8 @@ class StepInstallBinariesCommand(Command):
     bin_dir: str = "/usr/local/bin"
 
     def shell(self) -> str:
+        cli_target = shlex.quote(self.bin_dir.rstrip("/") + "/step")
+        ca_target = shlex.quote(self.bin_dir.rstrip("/") + "/step-ca")
         body = (
             "set -eu; tmp=$(mktemp -d); "
             "trap 'rm -rf \"$tmp\"' EXIT HUP INT TERM; "
@@ -502,8 +504,15 @@ class StepInstallBinariesCommand(Command):
             f'curl -fsSL {shlex.quote(self.ca_source_url)} -o "$tmp/ca.tar.gz"; '
             f"printf '%s  %s\\n' {shlex.quote(self.ca_sha256)} \"$tmp/ca.tar.gz\" | sha256sum -c -; "
             'tar -xzf "$tmp/ca.tar.gz" -C "$tmp/ca"; '
-            f'install -m 0755 "$tmp/cli/step" {shlex.quote(self.bin_dir.rstrip("/") + "/step")}; '
-            f'install -m 0755 "$tmp/ca/step-ca" {shlex.quote(self.bin_dir.rstrip("/") + "/step-ca")}'
+            # The two archives use different layouts: the CLI nests its binary
+            # under a ``step_<version>/bin/`` directory, while the CA keeps
+            # ``step-ca`` at the extraction root. Resolve the CLI binary through
+            # that wrapper (falling back to a flat ``step`` for a release that
+            # drops it) so a versioned top-level directory no longer breaks the
+            # install step.
+            'cli_step=$(ls "$tmp"/cli/*/bin/step 2>/dev/null | head -n1); '
+            f'install -m 0755 "${{cli_step:-$tmp/cli/step}}" {cli_target}; '
+            f'install -m 0755 "$tmp/ca/step-ca" {ca_target}'
         )
         return f"sh -c {shlex.quote(body)}"
 
@@ -724,9 +733,12 @@ async def install_binaries(
     """
 
     # ``step`` and ``step-ca`` come from separate Smallstep repositories and
-    # release archives. Each archive must contain its binary at the root.
-    # Installing either binary changes the request; exact installed versions
-    # make it a no-op. The complete mutation runs elevated behind ``sudo=True``.
+    # release archives whose layouts differ: the CLI nests its binary under a
+    # ``step_<version>/bin/`` directory while the CA keeps ``step-ca`` at the
+    # archive root, so the installer locates each rather than assuming a root
+    # file. Installing either binary changes the request; exact installed
+    # versions make it a no-op. The complete mutation runs elevated behind
+    # ``sudo=True``.
     if not re.fullmatch(r"\d+\.\d+\.\d+(?:[-+][0-9A-Za-z.-]+)?", version):
         raise ValueError("version must be an explicit release version")
     if not re.fullmatch(r"[0-9a-fA-F]{64}", cli_sha256):

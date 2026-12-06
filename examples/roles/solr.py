@@ -130,6 +130,25 @@ before its first ``yield`` and appears in no wave; with this repo's own
 role's ``meta/main.yml`` ships no Alpine support either, so that silence is the
 migration's family parity, not a scope cut.
 
+Skipping a wrapper package the host cannot install
+--------------------------------------------------
+
+One EL10 condition is not a package the role can install around. Its RedHat
+branch starts by ensuring the service wrappers ``install_solr_service.sh``
+drives -- ``initscripts-service``/``service`` and ``chkconfig`` -- but an altarch
+build ships the ``chkconfig`` RPM with a payload that fails to unpack, so the
+dnf transaction aborts with "Transaction failed" before a single Solr request
+lands (an issue-#107 class D packaging condition). No read-only probe can see a
+broken payload -- the name resolves in the repo and only fails once unpacked --
+so ``main`` gates the same way the deploy runs: one elevated
+``dnf -y install chkconfig`` action per RedHat host, which ``chkconfig`` alone
+needs to reproduce the abort and is the wrapper element every EL release shares
+(Ubuntu needs no such package and is always kept). When no RedHat host can supply
+it, ``main`` prints a skip and exits 0 without deploying or undoing anything --
+the same control-side capability gate the ``docker`` and ``kubernetes`` examples
+use on EL10. ``dnf`` is idempotent, so on a host that already has ``chkconfig``
+the probe is a no-op that exits 0 and the demo runs unchanged.
+
 Undoing the demo
 ----------------
 
@@ -168,7 +187,9 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    Shell,
     files,
+    gather_action,
     op,
     resolve_vars,
     run,
@@ -323,23 +344,90 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
     print("\n== Undo pass: solr stopped, its files, trees and account removed ==")
 
 
+#: The Solr service wrapper the role's RedHat branch ensures, of which
+#: ``chkconfig`` is the element every EL release shares and the one an EL10
+#: altarch build ships with an ununpackable RPM payload. Attempting the install
+#: is the only way to see that break -- the name resolves in the repo and fails
+#: only when unpacked -- and ``dnf`` is idempotent, so a host that already has
+#: it (or installs it cleanly) exits 0 and the demo runs unchanged.
+SOLR_WRAPPER_PROBE = "dnf -y install chkconfig"
+
+
+async def solr_capable(
+    entries: list[dict[str, Any]],
+) -> list[dict[str, Any]] | None:
+    """The ``TARGET_FAMILIES`` entries the Solr role can actually converge on.
+
+    Ubuntu hosts are always kept -- their wrapper is ``init-system-helpers``,
+    which installs cleanly. A RedHat host is kept only when
+    ``dnf -y install chkconfig`` exits 0; the EL10 altarch build ships a
+    ``chkconfig`` RPM whose payload fails to unpack and aborts the transaction
+    the role opens with, so its entry is dropped. Returns ``None`` when the
+    inventory holds no Ubuntu/RedHat host at all (there is then nothing to gate
+    and ``main`` runs its no-op deploy unchanged); otherwise the capable subset
+    in inventory order. An empty subset is the blocked case the demo skips.
+    Connection handling mirrors :func:`undo_demo`: fresh hosts, one elevated
+    ``Shell`` action, every connection closed in the ``finally``.
+    """
+    supported = [entry for entry in entries if entry.get("family") in TARGET_FAMILIES]
+    if not supported:
+        return None
+    redhat = [entry for entry in supported if entry.get("family") == "RedHat"]
+    blocked: set[str] = set()
+    if redhat:
+        hosts = [Host.from_inventory(entry) for entry in redhat]
+        try:
+            results = await gather_action(
+                hosts, Shell, command=SOLR_WRAPPER_PROBE, sudo=True
+            )
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+        blocked = {
+            name
+            for name, result in results.items()
+            if result["exit_status"] != 0
+        }
+    return [entry for entry in supported if entry["host"] not in blocked]
+
+
 async def main() -> None:
-    # Armed as soon as a validated inventory exists and read by the undo finally
-    # below: while it is still ``None`` no host was contacted, so there is
-    # nothing to hand back. ``demo_ok`` distinguishes the two ways the program
-    # can fail -- see the ``finally``.
+    # Armed once the demo commits to deploying -- after the read-only capability
+    # gate below -- and read by the undo finally: while it is still ``None``
+    # nothing was installed, so there is nothing to hand back and a clean skip
+    # touches no host. ``demo_ok`` distinguishes the two ways the program can
+    # fail -- see the ``finally``.
     inventory: list[dict] | None = None
     demo_ok = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
+        entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(entries)
         print("== Inventory loaded from inventory.json ==")
-        print(", ".join(entry["host"] for entry in inventory))
+        print(", ".join(entry["host"] for entry in entries))
 
-        # Resolve the role's variables before any host is contacted: the
-        # inventory's solr role mapping, overlaid with the call-site
+        # Capability gate (issue #107 class D): the Solr service wrapper needs
+        # chkconfig, and an EL10 altarch build ships an RPM whose payload fails
+        # to unpack, aborting the transaction before any Solr request lands. Skip
+        # cleanly when no RedHat host can supply it -- returning before
+        # ``inventory`` is armed, so the undo finally touches no host and prints
+        # no teardown of a demo that never ran -- and otherwise narrow the demo
+        # to the capable hosts (Ubuntu is always kept).
+        capable = await solr_capable(entries)
+        if capable is not None:
+            if not capable:
+                print(
+                    "\n== Skipped: no RedHat host can install chkconfig -- the EL10"
+                    " altarch RPM payload fails to unpack and aborts the transaction"
+                    " the Solr service wrapper needs =="
+                )
+                return
+            entries = capable
+
+        # Arm the undo pass now that the demo will really deploy (the capability
+        # probe above is the only host IO so far). Resolve the role's variables:
+        # the inventory's solr role mapping, overlaid with the call-site
         # overrides. A rejected value raises here -- a pydantic ValidationError,
         # which is a ValueError -- not mid-run.
+        inventory = entries
         vars_set = resolve_vars(SolrVars, "solr", inventory, overrides=SOLR_OVERRIDES)
         # The prerequisite role's variables: the distribution's default OpenJDK,
         # no JAVA_HOME profile. Nothing needs overriding -- Solr only needs a

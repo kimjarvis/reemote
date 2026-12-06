@@ -264,7 +264,11 @@ def test_binary_installer_verifies_two_archives_and_quotes_urls():
     inner = shlex.split(command.shell())[2]
     assert CLI_SHA256 in inner and CA_SHA256 in inner
     assert "https://example.test/a b.tar.gz" in inner
-    assert '"$tmp/cli/step"' in inner and '"$tmp/ca/step-ca"' in inner
+    # The CLI binary is resolved through the ``step_<version>/bin`` wrapper the
+    # release archive nests it under (with a flat-path fallback); the CA archive
+    # keeps ``step-ca`` at its root.
+    assert '"$tmp"/cli/*/bin/step' in inner and "${cli_step:-$tmp/cli/step}" in inner
+    assert '"$tmp/ca/step-ca"' in inner
 
 
 def test_initialization_and_provisioner_descriptors_quote_every_argument():

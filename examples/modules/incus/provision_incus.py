@@ -23,6 +23,9 @@ Provisioning is the reemote equivalent of these shell commands::
     incus storage list --format json                    # both: initialized?
     sudo incus admin init --minimal                     # only when not
     sudo usermod -aG incus-admin <login user>           # every family
+    grep -q '^root:' /etc/subuid || echo 'root:100000:65536' >> /etc/subuid
+    grep -q '^root:' /etc/subgid || echo 'root:100000:65536' >> /etc/subgid
+    sudo systemctl restart incus                        # only when a line was added
 
 Every family ships the same two package names -- the daemon (``incus``) and the
 CLI (``incus-client``) -- so one :data:`INCUS_PACKAGES` tuple drives ``apt``,
@@ -62,6 +65,18 @@ makes it a no-op where the group is already there. That membership is what the
 read-only fact gathers need: the admin socket is ``root:incus-admin`` and
 group-readable, and every reemote run opens a fresh SSH session, which picks the
 new group up.
+
+The last step is one the EL10 altarch demo host needs and the others may not:
+a ``root`` subordinate-ID range. Incus's system daemon runs as root and carves
+every container's user namespace out of root's ``/etc/subuid``/``/etc/subgid``
+pool, but a minimal EL10 install can populate those files for the login users
+and leave ``root`` out -- and ``incus launch`` then fails with "System doesn't
+have a functional idmap setup". The step appends ``root:100000:65536`` to both
+files and restarts the daemon so it re-reads them, guarded by a ``grep`` so a
+host that already carries the range changes nothing and is never bounced. It is
+the daemon's own prerequisite rather than instance state the ``incus`` module
+tracks, so -- like ``admin init`` and the group grant -- it rides an elevated
+:class:`~reemote.Shell` action rather than an operation.
 
 The steps are scoped to the three families in :data:`INCUS_FAMILIES`, and
 :data:`PROVISIONERS` is the only route to a connection: an inventory entry whose
@@ -152,6 +167,26 @@ ADMIN_GROUP = "incus-admin"
 # ``incusbr0`` bridge) that every example below then reconciles against.
 INIT_PROBE_COMMAND = "incus storage list --format json"
 INIT_COMMAND = "incus admin init --minimal"
+
+# The subordinate-ID range the Incus system daemon needs. Incus runs its daemon
+# as root, and the daemon builds each container's user namespace out of root's
+# own ``/etc/subuid``/``/etc/subgid`` range. A minimal EL10 install can list a
+# range for every login user yet carry no ``root:`` line, and every
+# ``incus launch`` then dies with "System doesn't have a functional idmap
+# setup" -- a host prerequisite the ``incus`` module cannot model. ``100000`` is
+# shadow-utils' own ``SUB_UID_START`` default, and the demo host's per-user
+# blocks begin far above it, so a ``root`` range there never overlaps.
+IDMAP_USER = "root"
+IDMAP_RANGE = "100000:65536"
+
+# The command that restarts the daemon so it re-reads the two shadow files after
+# a range is appended -- systemd on Ubuntu and RedHat, OpenRC on Alpine. Kept per
+# family just like :data:`STARTERS`, using the same unit/service names.
+IDMAP_RESTARTERS: dict[str, str] = {
+    "Ubuntu": f"systemctl restart {SERVICE_NAME}",
+    "RedHat": f"systemctl restart {SERVICE_NAME}",
+    "Alpine": f"rc-service {OPENRC_SERVICE_NAME} restart",
+}
 
 
 def is_ubuntu(host: Host) -> bool:
@@ -403,6 +438,47 @@ async def _grant_group(entries: list[dict[str, Any]], family: str) -> None:
         await _run_shell(owned, command, escalate)
 
 
+def _idmap_command(family: str) -> str:
+    """One elevated ``sh -c`` body that gives ``root`` a subid range, then restarts.
+
+    Each shadow file gets a ``root:`` line only where it has none, and the daemon
+    is restarted only when a line was actually written -- so a converged host
+    runs the two ``grep`` reads, changes nothing and never bounces a running
+    daemon. The body is a compound script, so it is wrapped in ``sh -c`` exactly
+    as :class:`reemote.Script` wraps its own before the :class:`reemote.Shell`
+    action elevates the whole thing with a single ``sudo``/``doas``.
+    """
+    pattern = shlex.quote(f"^{IDMAP_USER}:")
+    line = shlex.quote(f"{IDMAP_USER}:{IDMAP_RANGE}")
+    restart = IDMAP_RESTARTERS[family]
+    body = (
+        "changed=0; "
+        "for f in /etc/subuid /etc/subgid; do "
+        f"if ! grep -q {pattern} \"$f\"; then "
+        f"echo {line} >> \"$f\"; changed=1; fi; "
+        "done; "
+        f"if [ \"$changed\" = 1 ]; then {restart}; fi"
+    )
+    return f"sh -c {shlex.quote(body)}"
+
+
+async def _ensure_idmap(entries: list[dict[str, Any]], family: str) -> None:
+    """Give the root user a subordinate-ID range so ``incus launch`` converges.
+
+    The last step, after the daemon is installed, started and initialized. Incus
+    runs its system daemon as root and builds each container's user namespace
+    from root's ``/etc/subuid``/``/etc/subgid`` range; where that ``root:`` line
+    is missing (a minimal EL10 host that only carries per-user ranges) every
+    ``incus launch`` fails with "System doesn't have a functional idmap setup".
+    This is the daemon's own prerequisite rather than a fact the ``incus`` module
+    models, so -- like the ``admin init`` and ``incus-admin`` grant ahead of it --
+    it rides an elevated ``Shell`` action: append a ``root:`` range to both shadow
+    files and restart the daemon so it re-reads them. Idempotent in both halves,
+    so a host that already has the range is left running untouched.
+    """
+    await _run_shell(entries, _idmap_command(family), ESCALATORS[family])
+
+
 async def provision_incus(inventory: list[dict[str, Any]]) -> None:
     """Install, start and initialize Incus on every supported inventory host.
 
@@ -417,7 +493,9 @@ async def provision_incus(inventory: list[dict[str, Any]]) -> None:
        deploy's facts are read before any of its commands execute;
     3. the probe-gated ``incus admin init --minimal`` shell step;
     4. the ``usermod -aG incus-admin`` grant the examples' unprivileged fact
-       reads need for socket access.
+       reads need for socket access;
+    5. the ``root`` subordinate-ID range (with a guarded daemon restart) that
+       ``incus launch`` needs to build a container's user namespace.
 
     Returns nothing and prints nothing -- it is a pure helper; the caller (an
     example's ``main`` or this module's) owns the output. With no supported host
@@ -433,6 +511,7 @@ async def provision_incus(inventory: list[dict[str, Any]]) -> None:
         await run(entries, STARTERS[family])
         await _init_daemon(entries, family)
         await _grant_group(entries, family)
+        await _ensure_idmap(entries, family)
 
 
 async def main() -> None:
