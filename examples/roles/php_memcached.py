@@ -96,12 +96,22 @@ restore pass, ``main`` ends with an undo pass in a ``finally``, so a failed or
 interrupted run tears the demo down too. The pass hands the one package back --
 ``apt.packages(present=False, purge=True)`` on Ubuntu, ``dnf.packages(present=False)``
 on RedHat -- and needs no barrier to name it: the resolver's only use of the
-``LinuxDistribution`` read is the FPM daemon name, and the undo touches no
-service. That is deliberate. The role's handlers restart ``apache2``/``httpd``
-because installing an extension into a running PHP needs a restart to load it;
-removal needs no such favour, and starting a webserver the demo did not start
-would leave the host in a state it was not in before. The request is
-fact-gated, so an already-clean host plans nothing.
+``LinuxDistribution`` read is the FPM daemon name, and neither the package nor
+the unit this pass stops depends on the release.
+
+Then the webserver the role's handler restarted goes down and off boot --
+``apache2`` on Ubuntu, ``httpd`` on RedHat. That half used to be refused here,
+on the grounds that removing an extension needs no service favour and a demo
+should not touch a daemon it did not start. Issue #107's class A residue
+outweighs it: the *install* pass did bring that unit up (its handler restarts a
+running webserver, which starts a stopped one), and an example that leaves a
+server holding port ``80`` makes the next one die on
+``could not bind to address [::]:80``. So the teardown takes the unit back down
+rather than deciding whether it should have been running: it is not removed or
+purged (the package belongs to the apache role's example, not this one), and
+every request is fact-gated -- a host with no Apache installed answers
+``inactive`` and an empty ``UnitFileState``, so it sends neither a ``stop`` nor a
+``disable``, and an already-clean host plans nothing at all.
 
 The one thing the pass does not reverse is the CRB repository the role enables on
 the RedHat half: enabling is what the role's
@@ -130,12 +140,14 @@ from reemote import (
     resolve_vars,
     run,
     run_waves,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import PhpMemcachedVars, php_memcached
 from reemote.roles.php_memcached import (
     DEBIAN_PACKAGE,
     REDHAT_PACKAGE,
+    REDHAT_WEBSERVER_DAEMON,
     TARGET_FAMILIES,
 )
 
@@ -144,9 +156,16 @@ from reemote.roles.php_memcached import (
 # family's frozen name is what the role installed.
 _UNDO_VARS = PhpMemcachedVars()
 
+# The unit each family's ``restart webserver`` handler brought up: the two
+# fallbacks :func:`~reemote.roles.php_memcached.resolve_memcached` uses when the
+# mapping leaves ``webserver_daemon`` empty. Spelled out rather than resolved
+# because the webserver half of that fallback interpolates no PHP version, which
+# is what keeps this stream barrier-free.
+WEB_SERVERS = {"Ubuntu": "apache2", "RedHat": REDHAT_WEBSERVER_DAEMON}
+
 
 def undo_php_memcached(host: Host) -> Generator[OperationRequest]:
-    """Hand the extension package back on the family that got it.
+    """Hand the extension package back and take the restarted webserver down.
 
     Static names on both branches, so -- unlike the role itself -- the stream
     needs no barrier: the repository read and the version read only serve the
@@ -174,6 +193,14 @@ def undo_php_memcached(host: Host) -> Generator[OperationRequest]:
             present=False,
             sudo=True,
         )
+    yield op(
+        systemd.service,
+        name=f"Stop and disable {WEB_SERVERS[host.family]}",
+        service=WEB_SERVERS[host.family],
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
 
 
 async def undo_demo(inventory: list[dict[str, Any]]) -> None:
@@ -183,7 +210,7 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
         print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
         return
     await run(entries, undo_php_memcached)
-    print("\n== Undo pass: the php-memcached package removed ==")
+    print("\n== Undo pass: the php-memcached package removed, port 80 free ==")
 
 
 async def main() -> None:

@@ -107,6 +107,13 @@ not from a copy, so Ubuntu's two and RedHat's four stay the role's.
 Share *data* is deliberately left alone. ``/srv`` and what the operator exported
 from it were never this role's to create or destroy; the demo only started the
 server.
+
+One name is kept back. :func:`samba_packages` is the role's *install* list, and on
+the EL10 demo image one of its four RedHat entries is already there before the
+demo runs: ``samba-common`` carries the image's install-time, so removing it does
+not restore the host, it takes the host below it -- and because removals cascade
+to now-unused dependents, that one name also dragged out ``sssd-common``,
+``sssd-kcm`` and ``sssd-krb5-common``. See :data:`BASE_IMAGE_PACKAGES`.
 """
 
 import asyncio
@@ -134,12 +141,23 @@ from reemote import (
 from reemote.roles import SambaVars, samba
 from reemote.roles.samba import TARGET_FAMILIES, samba_packages
 
+#: RedHat names the demo image already carries, so the undo must not hand them
+#: back. Evidence on alma10: ``rpm -q --qf '%{INSTALLTIME:date}'`` answers the
+#: image build (Mon 16 Nov 2026, the same stamp as ``bash`` and ``shadow-utils``)
+#: for ``samba-common``, while ``dnf history info 65`` shows the demo's own
+#: transaction adding the other three names. The keep matters beyond the one
+#: package: removing it leaves ``samba-libs`` orphaned, and dnf then drops it too
+#: -- the December sweep took ``samba-core-libs``, ``samba-ndr-libs``,
+#: ``sssd-common``, ``sssd-kcm`` and ``sssd-krb5-common`` down with it.
+BASE_IMAGE_PACKAGES: tuple[str, ...] = ("samba-common",)
+
 
 def undo_samba(host: Host) -> Generator[OperationRequest]:
     """Hand the family's Samba packages back.
 
     Two static tuples and no barrier: :func:`samba_packages` answers from the
-    role's own frozen per-family table, exactly as the apply did.
+    role's own frozen per-family table, exactly as the apply did -- minus the
+    names the image already shipped, which the pass keeps.
     """
     if host.family not in TARGET_FAMILIES:
         return
@@ -156,7 +174,11 @@ def undo_samba(host: Host) -> Generator[OperationRequest]:
         yield op(
             dnf.packages,
             name="Remove the Samba packages.",
-            packages=samba_packages("RedHat"),
+            packages=tuple(
+                name
+                for name in samba_packages("RedHat")
+                if name not in BASE_IMAGE_PACKAGES
+            ),
             present=False,
             sudo=True,
         )

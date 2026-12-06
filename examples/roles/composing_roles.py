@@ -87,9 +87,21 @@ same factory, the same driver, ``RESTORE_OVERRIDES`` putting ``listen_port`` bac
 on 80 and dropping the demo's vhost, so the role converges the config back to the
 distro's own and its handler restarts the unit into it. That is the apache
 example's restore pass, and it keeps that pass's one carve-out: only the RedHat
-entries are handed back. On the Ubuntu demo host ``80`` belongs to the nginx
-example, so apache2 stays parked on ``8080`` -- serving, with its vhost, exactly
-as the sibling example leaves it.
+entries have their *configuration* handed back. On the Ubuntu demo host ``80``
+belongs to the nginx example, so apache2 keeps its ``8080`` config and its vhost
+-- the same configuration the sibling example leaves behind.
+
+The third pass is the stop the sibling example added for the same reason: it runs
+after the restore, over both served families, and asks for one ``systemd.service``
+request per host with ``running=False`` and ``enabled=False``. It has to be a
+separate pass because the restore pass's own notify restarts the unit into the
+restored config, so folding ``state="stopped"`` into ``RESTORE_OVERRIDES`` would
+leave httpd back on ``80`` by the time the handlers ran. Issue #107's class A
+residue is what it clears: a restored host is running and enabled on boot, and the
+next directory that starts a server -- the website article's nginx, the systemd
+module's ``systemd_service.py`` -- dies on ``could not bind to address [::]:80``.
+The request is fact-gated, so a unit already down and off boot sends nothing, and
+the package stays installed for the role examples that depend on it.
 
 ``php`` is undone by *removing what it wrote*, because the role has no ``absent``
 state to converge on. The pass is the one ``examples/roles/php.py`` runs -- it
@@ -104,8 +116,9 @@ teardown *before* the apache restore is deliberate: purging ``libapache2-mod-php
 removes an include apache2's config references, so the converge that follows reads
 a config that no longer mentions PHP at all.
 
-Neither pass decides whether *apache2* should be running on the Ubuntu host, and
-neither touches the ``pool.d`` directory the php role only created when its
+No pass decides whether *apache2* should be *serving* on the Ubuntu host -- only
+that nothing should be listening when the directory is done with it -- and none
+touches the ``pool.d`` directory the php role only created when its
 existence read found nothing -- the same refusals the two single-role examples'
 passes make.
 """
@@ -122,6 +135,7 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
     StageItem,
     apt,
@@ -129,6 +143,7 @@ from reemote import (
     files,
     op,
     resolve_vars,
+    run,
     run_waves,
     scoped,
     server,
@@ -143,6 +158,7 @@ from reemote.roles import (
     apache,
     php,
 )
+from reemote.roles.apache import DEBIAN_SERVICE, REDHAT_SERVICE, TARGET_FAMILIES
 from reemote.roles.php import resolve_php
 
 # Each role's variables are resolved separately, from its own mapping in the
@@ -175,6 +191,33 @@ RESTORE_OVERRIDES = {"listen_port": 80, "vhosts": ()}
 # ``PHP_OVERRIDES`` moves ``memory_limit`` alone, which reaches no path the pass
 # has to name, so the bare model is exactly what the role wrote.
 _UNDO_PHP_VARS = PhpVars()
+
+# The unit each served family runs the composed Apache under, read from the role
+# module's own constants so the stop pass can never drift from what the demo
+# started. ``TARGET_FAMILIES`` is apache's family guard, reused as the filter.
+WEB_SERVICES = {"Ubuntu": DEBIAN_SERVICE, "RedHat": REDHAT_SERVICE}
+
+
+def stop_apache(host: Host) -> Generator[OperationRequest]:
+    """Take the composed Apache down and off boot, leaving it installed.
+
+    The mirror of the role's final service task, over both families apache
+    served -- including the Ubuntu entry whose ``8080`` config is deliberately
+    not restored. The guard is the role's own: a host outside
+    :data:`~reemote.roles.apache.TARGET_FAMILIES` returns before the ``yield``,
+    and the request is fact-gated, so a unit the demo never got running sends
+    nothing.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    yield op(
+        systemd.service,
+        name=f"Stop and disable {WEB_SERVICES[host.family]}",
+        service=WEB_SERVICES[host.family],
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
 
 
 def undo_php(host: Host) -> Generator[StageItem, Any]:
@@ -255,7 +298,8 @@ async def undo_apache_pass(inventory: list[dict[str, Any]]) -> None:
     daemon this demo only reconfigured, so the way back is the config the role
     converges on with ``RESTORE_OVERRIDES``. Only the RedHat entries -- the family
     whose ``80`` no other example claims -- and the notify the port move raises is
-    what restarts the unit into the restored config.
+    what restarts the unit into the restored config. The stop pass below is what
+    keeps that restart from leaving the port occupied afterwards.
     """
     redhat = [entry for entry in inventory if entry.get("family") == "RedHat"]
     if not redhat:
@@ -269,10 +313,27 @@ async def undo_apache_pass(inventory: list[dict[str, Any]]) -> None:
     print(report.tree())
 
 
+async def stop_apache_pass(inventory: list[dict[str, Any]]) -> None:
+    """Put every Apache the composition started down and off boot.
+
+    Runs last, after the restore pass's handler wave: the config converge restarts
+    httpd into port ``80``, so a stop issued earlier would be undone by it. The
+    family filter is the role's own guard, so the pass covers the Ubuntu entry too
+    -- the invariant is that no directory hands the next one a busy port ``80``.
+    """
+    served = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not served:
+        print("\n== Undo pass (stop): no Ubuntu or RedHat entries, nothing to stop ==")
+        return
+    await run(served, stop_apache)
+    print("\n== Undo pass (stop): Apache stopped and disabled, port 80 free ==")
+
+
 async def undo_demo(inventory: list[dict[str, Any]]) -> None:
     """Undo both composed roles -- php's artifacts first, apache's config after."""
     await undo_php_pass(inventory)
     await undo_apache_pass(inventory)
+    await stop_apache_pass(inventory)
 
 
 async def main() -> None:
