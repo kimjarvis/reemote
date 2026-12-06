@@ -75,6 +75,10 @@ RENEWAL_HOOK = """\
 systemctl reload nginx
 """
 
+# Where that hook is installed. A constant so the directory's teardown names the
+# same path the deploy wrote, instead of repeating the literal.
+RENEWAL_HOOK_PATH = "/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh"
+
 UNIT_TEMPLATE = """\
 [Unit]
 Description=Reemote example Flask application
@@ -250,7 +254,7 @@ def nginx_site(
         yield op(
             files.install,
             name="Install certificate renewal hook",
-            dest="/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh",
+            dest=RENEWAL_HOOK_PATH,
             content=RENEWAL_HOOK,
             mode="0755",
             sudo=True,
