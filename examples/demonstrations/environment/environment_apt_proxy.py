@@ -52,8 +52,11 @@ in ``tests/``, never in the library), so the project root is added to
 ``sys.path`` to import it.
 
 The deploy is guarded with ``sub_deploy(..., when=is_ubuntu)``, since the
-``apt`` work only makes sense on the Ubuntu host; the shared ``inventory.json``
-also holds RedHat and Alpine hosts, which skip it without a fact read.
+``apt`` work only makes sense on the Ubuntu host; any RedHat or Alpine host in
+the roster skips it without a fact read. The host list is then narrowed to one
+host per family (``one_per_family``), so the log the assertions below pin stays
+one Ubuntu host's worth of commands however many servers ``inventory.json``
+happens to list.
 
 Run it with::
 
@@ -108,6 +111,26 @@ def is_ubuntu(host: Host) -> bool:
     the prepare and apply phases reach the same eligibility decision.
     """
     return host.family == "Ubuntu"
+
+
+def one_per_family(entries: list[dict]) -> list[dict]:
+    """The first host of each OS family, in inventory order.
+
+    The demonstration is about the text one request renders, so it narrows the
+    reader's roster before running: with every family reduced to a single host,
+    the plan, the run log and the counts asserted in ``main`` are the same
+    whether the inventory carries one Ubuntu server or six. A second host of a
+    family already represented would only repeat commands that are identical
+    character for character, and would make those counts depend on the size of
+    a file that every reader keeps different.
+    """
+    families: set[str] = set()
+    selected: list[dict] = []
+    for entry in entries:
+        if entry["family"] not in families:
+            families.add(entry["family"])
+            selected.append(entry)
+    return selected
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -170,6 +193,12 @@ async def main() -> None:
     print("== Inventory loaded from inventory.json ==")
     print(", ".join(f"{entry['host']} ({entry['family']})" for entry in inventory))
 
+    # One host per family, so nothing below depends on the roster's size: the
+    # skipped families stay represented as long as the inventory has any.
+    inventory = one_per_family(inventory)
+    print("\n== Hosts in the run (one per family) ==")
+    print(", ".join(f"{entry['host']} ({entry['family']})" for entry in inventory))
+
     # The deploy is guarded to Ubuntu, so an inventory without an Ubuntu host
     # skips every request: report that and stop, rather than assert against a
     # log that never held those commands.
@@ -208,7 +237,9 @@ async def main() -> None:
     # Only the Ubuntu host runs anything: its three proxied commands (the
     # spooled sources install, the index refresh, the agent install), the
     # sources upload that precedes them and the unproxied curl install. The
-    # RedHat and Alpine hosts skip the deploy, so they contribute none.
+    # RedHat and Alpine hosts skip the deploy, so they contribute none -- and
+    # since the roster was reduced to one host per family, neither count moves
+    # when a reader adds servers to inventory.json.
     assert log.count("\n    $ ") == 5
     # Values are command text, so they are logged -- and they sit *inside* the
     # escalation, which is where sudo would not reset them.

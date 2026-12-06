@@ -37,10 +37,11 @@ The script runs **entirely in memory**: it injects the test framework's
 `SimulatedHost` through `run`'s `host_factory`, so it needs no reachable host,
 and it asserts the rendered command text — which is the same `command_shell`
 output the real transport sends — rather than any package state. Its `is_ubuntu`
-(`host.family == "Ubuntu"`) guard keeps the `apt` work on the single Ubuntu host
-of the shared `inventory.json`, which is still read (and validated up front) for
-the host list. See the [Examples overview](../../examples.md) for the shared
-error-reporting contract every script follows.
+(`host.family == "Ubuntu"`) guard keeps the `apt` work on Ubuntu hosts, and the
+host list it reads from the shared `inventory.json` (validated up front) is
+narrowed to one host per family, so the command count it asserts holds however
+many servers that file lists. See the [Examples overview](../../examples.md) for
+the shared error-reporting contract every script follows.
 
 ::: environment_apt_proxy
     options:

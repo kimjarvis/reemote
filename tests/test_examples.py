@@ -262,6 +262,10 @@ DRIVER_ONLY_ENTRYPOINTS = {
     ("examples/modules/lxc/deprovision_lxc.py", "destroy_fixture"),
 }
 
+# The in-memory ``env`` demonstration, named here because the roster test below
+# runs it on its own and the offline collection runs it with everything else.
+APT_PROXY_EXAMPLE = "examples/demonstrations/environment/environment_apt_proxy.py"
+
 # Scripts that run without a connection: in-memory hosts, or a guard that fires
 # during prepare before any transport is opened. The nine wave demonstrations
 # under ``examples/demonstrations/waves/`` inject ``SimulatedHost`` through
@@ -269,7 +273,7 @@ DRIVER_ONLY_ENTRYPOINTS = {
 # memory (§19).
 OFFLINE_EXAMPLES = (
     "examples/demonstrations/composition/composed_family_tag_roles.py",
-    "examples/demonstrations/environment/environment_apt_proxy.py",
+    APT_PROXY_EXAMPLE,
     "examples/actions/action_in_deploy_guard.py",
     "examples/demonstrations/waves/barrier_fact.py",
     "examples/demonstrations/waves/checkpoint_handler.py",
@@ -809,7 +813,9 @@ def test_offline_example_runs_end_to_end(script: str):
     ``composed_family_tag_roles`` and ``environment_apt_proxy`` inject the test
     framework's ``SimulatedHost`` via ``run``'s ``host_factory`` and
     ``action_in_deploy_guard`` aborts during prepare before any transport
-    opens, so none touches the demo inventory.
+    opens, so none contacts a host. The first two still read ``inventory.json``
+    for their host list, which is why the apt-proxy demo's counts are pinned to
+    its own selection below.
     """
     completed = subprocess.run(
         [sys.executable, script],
@@ -826,6 +832,95 @@ def test_offline_example_runs_end_to_end(script: str):
     assert completed.stdout, f"{script} produced no output"
     # A guarded failure is printed; an uncaught one dumps a traceback.
     assert "Traceback" not in completed.stdout + completed.stderr
+
+
+# --- the apt-proxy demo's own roster ----------------------------------------
+
+# The demo reads ``inventory.json`` from its working directory like every other
+# example, so these two shapes are what a reader's file could hold: the same
+# first host of each family, with extra servers of every family appended.
+APT_PROXY_ROSTERS: dict[str, list[dict]] = {
+    "one-each": [
+        {"host": "u1", "family": "Ubuntu", "connection": {}},
+        {"host": "r1", "family": "RedHat", "connection": {}},
+        {"host": "a1", "family": "Alpine", "connection": {}},
+    ],
+    "three-each": [
+        {"host": "u1", "family": "Ubuntu", "connection": {}},
+        {"host": "r1", "family": "RedHat", "connection": {}},
+        {"host": "a1", "family": "Alpine", "connection": {}},
+        {"host": "u2", "family": "Ubuntu", "connection": {}},
+        {"host": "r2", "family": "RedHat", "connection": {}},
+        {"host": "a2", "family": "Alpine", "connection": {}},
+        {"host": "u3", "family": "Ubuntu", "connection": {}},
+        {"host": "r3", "family": "RedHat", "connection": {}},
+        {"host": "a3", "family": "Alpine", "connection": {}},
+    ],
+}
+
+# The two lines naming the loaded roster come first; everything from this header
+# on is what the run itself produced.
+RUN_MARKER = "== Plan (prepare phase, --dry) =="
+
+
+def run_with_roster(
+    script: str, roster: list[dict], directory: pathlib.Path
+) -> dict[str, str]:
+    """Run *script* with *roster* as its ``inventory.json``.
+
+    The working directory is the only thing the example is pointed at, so the
+    project root it derives from ``__file__`` keeps ``SimulatedHost`` importable
+    while no demo host is read or contacted. Returns the loaded-roster text and
+    the run text separately.
+    """
+    directory.mkdir(parents=True, exist_ok=True)
+    (directory / "inventory.json").write_text(json.dumps(roster), encoding="utf-8")
+    completed = subprocess.run(
+        [sys.executable, str(REPO_ROOT / script)],
+        cwd=directory,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, (
+        f"{script} exited {completed.returncode} in {directory}\n"
+        f"--- stdout ---\n{completed.stdout}\n--- stderr ---\n{completed.stderr}"
+    )
+    assert RUN_MARKER in completed.stdout, completed.stdout
+    head, _, run = completed.stdout.partition(RUN_MARKER)
+    return {"roster": head, "run": RUN_MARKER + run}
+
+
+def test_the_apt_proxy_demo_runs_one_host_per_family(tmp_path: pathlib.Path):
+    """The demo's asserted counts are its own selection, not the file's size.
+
+    Its in-script assertions pin one Ubuntu host's worth of rendered commands,
+    so it narrows the roster it loads to the first host of each family. Hand it
+    three servers per family and the plan, the log and the final state have to
+    come back identical to the single-host run -- otherwise a reader who adds
+    machines to ``inventory.json`` fails the suite over a demonstration that
+    never contacts them.
+    """
+    narrow = run_with_roster(
+        APT_PROXY_EXAMPLE, APT_PROXY_ROSTERS["one-each"], tmp_path / "one-each"
+    )
+    wide = run_with_roster(
+        APT_PROXY_EXAMPLE, APT_PROXY_ROSTERS["three-each"], tmp_path / "three-each"
+    )
+
+    # The extra hosts are reported as loaded, then dropped from the run: every
+    # line there is prefixed with the host it belongs to.
+    for extra in ("u2", "u3", "r2", "r3", "a2", "a3"):
+        assert extra in wide["roster"], wide["roster"]
+        assert f"{extra}:" not in wide["run"], wide["run"]
+
+    assert wide["run"] == narrow["run"], (
+        f"--- one host per family ---\n{narrow['run']}\n"
+        f"--- three hosts per family ---\n{wide['run']}"
+    )
+    # The five commands one Ubuntu host contributes: the sources upload, its
+    # elevated install, the index refresh, the agent install, the curl install.
+    assert narrow["run"].count("\n    $ ") == 5
 
 
 # --- the empty-inventory contract -------------------------------------------
