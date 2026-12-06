@@ -1090,7 +1090,11 @@ because reemote cannot download).
 The fetch is **control-side**: the *control* machine opens the connection
 (`urllib` in a worker thread), not the target host. So the download works when
 only the control side has internet egress and the host never needs `curl`/`wget`
-— the opposite of Ansible's `get_url`, which fetches *on the target*. The body
+— the opposite of Ansible's `get_url`, which fetches *on the target*. The request
+carries a `reemote (+https://reemote.org)` `User-Agent` instead of `urllib`'s
+default `Python-urllib/3.x`, which vendor CDNs serving release keys and tarballs
+answer with `403 Forbidden` — the `get_url` roles themselves set an agent string
+for the same reason. The body
 delegates the write to
 [`files.install`][reemote.modules.files.files.install] — decoded text when the
 body is UTF-8, the raw bytes otherwise — so a download inherits

@@ -4468,6 +4468,14 @@ def _as_list(val: str | list[str] | tuple[str, ...] | None) -> list[str]:
     return list(val)
 
 
+#: The ``User-Agent`` the namespace's fetch seam sends -- the same string
+#: :data:`reemote.modules.files.files._FETCH_USER_AGENT` uses. ``urllib``'s default
+#: ``Python-urllib/3.x`` is answered with ``403 Forbidden`` by vendor CDNs, and
+#: NodeSource discriminates the ``deb822`` module's agent, so a named client is
+#: what these endpoints look for.
+_FETCH_USER_AGENT = "reemote (+https://reemote.org)"
+
+
 def _fetch_url_bytes(url: str) -> bytes:
     """Fetch an ``http(s)`` ``url`` control-side and return its body bytes.
 
@@ -4480,12 +4488,16 @@ def _fetch_url_bytes(url: str) -> bytes:
     The *control* machine -- not the target host -- opens the connection, so
     the key download works when only the control side has internet egress
     and the host never needs ``curl``/``wget``. The caller validates the
-    scheme, so this only ever sees an ``http(s)`` URL. An unreachable URL or
-    a non-2xx response raises ``urllib.error.URLError``/``HTTPError`` (both
-    ``OSError`` subclasses), which propagates out of the deploy exactly as a
-    host connection error would. Tests replace this function to stay offline.
+    scheme, so this only ever sees an ``http(s)`` URL. Like the ``files`` half
+    of the seam it sends :data:`_FETCH_USER_AGENT` instead of ``urllib``'s
+    default ``Python-urllib/3.x``, which vendor key CDNs answer with ``403``.
+    An unreachable URL or a non-2xx response raises
+    ``urllib.error.URLError``/``HTTPError`` (both ``OSError`` subclasses),
+    which propagates out of the deploy exactly as a host connection error
+    would. Tests replace this function to stay offline.
     """
-    with urllib.request.urlopen(url) as response:
+    request = urllib.request.Request(url, headers={"User-Agent": _FETCH_USER_AGENT})
+    with urllib.request.urlopen(request) as response:
         return response.read()
 
 

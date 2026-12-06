@@ -45,8 +45,9 @@ Never point ``up=False`` at the host's default-route interface over SSH -- use a
 out-of-band console, or gate the request with a ``when`` predicate on
 ``host.tags`` so only the intended spare NICs are targeted. Both actions need
 root (``networkctl`` asks the bus for a privileged write), hence ``sudo=True``,
-and ``when=is_systemd`` skips the OpenRC host instead of failing on a missing
-``networkctl``.
+and ``when=runs_networkd`` keeps the script on hosts whose links a running
+networkd manages, instead of failing on the OpenRC host's missing ``networkctl``
+or on Enterprise Linux, where NetworkManager owns the interfaces.
 
 Run it with::
 
@@ -79,21 +80,35 @@ from reemote import (
 INTERFACE = "eth1"
 
 
-def is_systemd(host: Host) -> bool:
-    """``when`` guard: the host runs systemd rather than OpenRC.
+#: The families this deploy can act on: those whose links a running
+#: ``systemd-networkd`` actually manages. Widen it if your fleet renders its
+#: networking with networkd on another family.
+NETWORKD_FAMILIES = ("Ubuntu",)
+
+
+def runs_networkd(host: Host) -> bool:
+    """``when`` guard: a running networkd manages this host's links.
 
     Reads only static inventory data (``host.family``), never a mutable fact,
     and stays a stable module-level function so both deploy phases reach the
     same eligibility decision and the determinism guard holds.
+
+    ``"Alpine"`` runs OpenRC and has no ``networkctl`` at all. ``"RedHat"`` is
+    skipped for a subtler reason: its separate ``systemd-networkd`` RPM does put
+    the client on ``PATH`` (see ``provision_systemd_networkd.py``), but
+    Enterprise Linux renders networking with NetworkManager, so the daemon sits
+    stopped and every link reads ``unmanaged`` -- ``networkctl up`` fails there,
+    and starting the daemon would hand the interface carrying this session to a
+    second network manager.
     """
-    return host.family != "Alpine"
+    return host.family in NETWORKD_FAMILIES
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Enable the spare interface -- twice, to show idempotence.
 
     Branch-free, so the request sequence is identical in the prepare and apply
-    phases; the ``when=is_systemd`` guard expresses eligibility, not an ``if``.
+    phases; the ``when=runs_networkd`` guard expresses eligibility, not an ``if``.
     """
     yield op(
         systemd_networkd.link_state,
@@ -101,7 +116,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         interface=INTERFACE,
         up=True,
         sudo=True,
-        when=is_systemd,
+        when=runs_networkd,
     )
     yield op(
         systemd_networkd.link_state,
@@ -109,7 +124,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         interface=INTERFACE,
         up=True,
         sudo=True,
-        when=is_systemd,
+        when=runs_networkd,
     )
 
 

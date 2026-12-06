@@ -53,9 +53,10 @@ the first step installed.
 interface's addressing.** Editing the address or default route of the interface
 carrying the SSH session can drop the connection, so run with ``dry=True`` first
 (or pass ``reload=False`` and reload out of band), and only target a throwaway
-machine. Every request carries ``when=is_systemd``, reading only static
-``host.family`` so the OpenRC ``alpine`` host is skipped rather than failing on a
-missing ``networkctl``.
+machine. Every request carries ``when=runs_networkd``, reading only static
+``host.family`` so the script stays on hosts whose networking a running networkd
+manages: the OpenRC ``alpine`` host has no ``networkctl`` at all, and Enterprise
+Linux ships it in a separate package but renders its links with NetworkManager.
 
 Run it with::
 
@@ -103,21 +104,35 @@ UNIT_CONTENT = (
 )
 
 
-def is_systemd(host: Host) -> bool:
-    """``when`` guard: the host runs systemd rather than OpenRC.
+#: The families this deploy can act on: those whose links a running
+#: ``systemd-networkd`` actually manages. Widen it if your fleet renders its
+#: networking with networkd on another family.
+NETWORKD_FAMILIES = ("Ubuntu",)
+
+
+def runs_networkd(host: Host) -> bool:
+    """``when`` guard: a running networkd manages this host's links.
 
     Reads only static inventory data (``host.family``), never a mutable fact,
     and stays a stable module-level function so both deploy phases reach the
     same eligibility decision and the determinism guard holds.
+
+    ``"Alpine"`` runs OpenRC and has no ``networkctl`` at all. ``"RedHat"`` is
+    skipped for a subtler reason: its separate ``systemd-networkd`` RPM does put
+    the client on ``PATH`` (see ``provision_systemd_networkd.py``), but
+    Enterprise Linux renders networking with NetworkManager, so the daemon sits
+    stopped -- the unit file would land, the ``networkctl reload`` this request
+    chains after a change would fail, and a started daemon would take the
+    interface carrying this session away from its current manager.
     """
-    return host.family != "Alpine"
+    return host.family in NETWORKD_FAMILIES
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Install the DHCP unit -- twice, to show idempotence.
 
     Branch-free, so the request sequence is identical in the prepare and apply
-    phases; the ``when=is_systemd`` guard expresses eligibility, not an ``if``.
+    phases; the ``when=runs_networkd`` guard expresses eligibility, not an ``if``.
     """
     yield op(
         systemd_networkd.network_unit,
@@ -125,7 +140,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         filename=FILENAME,
         content=UNIT_CONTENT,
         sudo=True,
-        when=is_systemd,
+        when=runs_networkd,
     )
     yield op(
         systemd_networkd.network_unit,
@@ -133,7 +148,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         filename=FILENAME,
         content=UNIT_CONTENT,
         sudo=True,
-        when=is_systemd,
+        when=runs_networkd,
     )
 
 

@@ -789,7 +789,10 @@ the baseline's `files.put` delegation: reemote's transfers are unprivileged
 scp and namespaces never reuse each other's operations.
 With a URL `signed_by`, the key is fetched **control-side** once per phase
 (the apt namespace's own `_fetch_url_bytes` copy — the `files.download`
-seam pattern, keeping the zero-cross-module-import invariant) and
+seam pattern, keeping the zero-cross-module-import invariant, and the same
+`reemote (+https://reemote.org)` `User-Agent`, since vendor key CDNs `403`
+`urllib`'s default `Python-urllib/3.x` and NodeSource discriminates the
+`deb822` module's agent) and
 installed as the repo-named keyring `/etc/apt/keyrings/<filename>.asc`
 through the *same* spool-and-install descriptor pair, mode `0644`, before
 the sources file's own pair; `Signed-By` then references that keyring

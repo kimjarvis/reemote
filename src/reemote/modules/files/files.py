@@ -4635,6 +4635,14 @@ async def htpasswd(
         yield command
 
 
+#: The ``User-Agent`` every control-side fetch sends (see
+#: :func:`_fetch_url_bytes`). ``urllib``'s default is ``Python-urllib/3.x``, which
+#: several vendor CDNs answer with ``403 Forbidden`` -- the same reason Ansible's
+#: ``get_url`` roles ship an explicit agent string. Naming the client, at the
+#: project's own homepage, is what those endpoints look for.
+_FETCH_USER_AGENT = "reemote (+https://reemote.org)"
+
+
 def _fetch_url_bytes(url: str) -> bytes:
     """Fetch an ``http(s)`` ``url`` control-side and return its body bytes.
 
@@ -4646,12 +4654,16 @@ def _fetch_url_bytes(url: str) -> bytes:
     never needs ``curl``/``wget`` (the same control-side-fetch stance the
     ``dnf.key``/``apt.key``/``gpg.key`` stream workaround already takes, now
     behind a first-class operation). The caller validates the scheme, so this
-    only ever sees an ``http(s)`` URL. An unreachable URL or a non-2xx
-    response raises ``urllib.error.URLError``/``HTTPError`` (both ``OSError``
-    subclasses), which propagates out of the deploy exactly as a host
+    only ever sees an ``http(s)`` URL. The request carries
+    :data:`_FETCH_USER_AGENT` rather than ``urllib``'s default
+    ``Python-urllib/3.x``, which vendor CDNs serving release keys and tarballs
+    (``www.rabbitmq.com`` among them) answer with ``403``. An unreachable URL or
+    a non-2xx response raises ``urllib.error.URLError``/``HTTPError`` (both
+    ``OSError`` subclasses), which propagates out of the deploy exactly as a host
     connection error would. Tests replace this function to stay offline.
     """
-    with urllib.request.urlopen(url) as response:
+    request = urllib.request.Request(url, headers={"User-Agent": _FETCH_USER_AGENT})
+    with urllib.request.urlopen(request) as response:
         return response.read()
 
 

@@ -12,8 +12,9 @@ by a fact barrier.
 import argparse
 import json
 import sys
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Coroutine, Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     ApplyReport,
@@ -35,6 +36,7 @@ from reemote.stages import StageItem
 INVENTORY_PATH = Path(__file__).resolve().parents[3] / "inventory.json"
 Deploy = Callable[[Host], Generator[OperationRequest]]
 WaveDeploy = Callable[[Host], Generator[StageItem]]
+Provisioner = Callable[[list[dict[str, Any]]], Coroutine[Any, Any, None]]
 
 
 def _with_host_key_verification(entry: dict) -> dict:
@@ -67,14 +69,27 @@ def parse_apply_flag(description: str) -> bool:
     return parser.parse_args().apply
 
 
-async def execute(deploy: Deploy, *, apply_changes: bool) -> ApplyReport | None:
-    """Preview a request-only deploy, then apply it only after opt-in."""
+async def execute(
+    deploy: Deploy, *, apply_changes: bool, provision: Provisioner | None = None
+) -> ApplyReport | None:
+    """Preview a request-only deploy, then apply it only after opt-in.
+
+    ``provision`` is an optional prerequisite step -- the cargo example passes the
+    cargo namespace's own ``provision_cargo``. It runs before the preview, not
+    only before the apply, because the plan is gathered from real facts: on a host
+    without the tool the *read-only* phase is what fails, before any opt-in. A
+    provisioner takes this selected inventory and is idempotent, so a host that
+    already carries the tool plans no change and sends nothing.
+    """
     try:
         print("== Rust inventory ==")
         print(", ".join(entry["host"] for entry in INVENTORY))
         if not INVENTORY:
             print("\nNo Ubuntu or RedHat hosts in the inventory; nothing to do.")
             return None
+        if provision is not None:
+            print(f"\n== Provisioning ({provision.__name__}) ==")
+            await provision(INVENTORY)
         plans, report, _hosts = await run(INVENTORY, deploy, dry=True)
         print("\n== Plan (read-only) ==")
         print(format_plan(plans))

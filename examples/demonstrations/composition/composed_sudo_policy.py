@@ -37,9 +37,22 @@ elevated by the policy), the boot link already asks for ``sudo=True`` (``ON``,
 preserved), and a healthcheck marker deliberately sets ``sudo=False`` (``OFF``)
 to stay unprivileged even under the site-wide policy -- it only touches a
 world-writable path, so it needs no root. In the run log the elevated commands
-render with their ``sudo`` prefix (``$ sudo dnf install -y redis``) and the
-opt-out does not (``$ touch /tmp/redis-managed``), since ``format_log`` maps
-descriptors through the same ``command_shell`` the real transport uses.
+render with their ``sudo`` prefix (``$ sudo dnf install -y redis``, or
+``-y valkey`` on EL10) and the opt-out does not (``$ touch /tmp/redis-managed``),
+since ``format_log`` maps descriptors through the same ``command_shell`` the real
+transport uses.
+
+That package name is the one detail that is not scenery: Enterprise Linux 10
+dropped the ``redis`` RPM in favour of ``valkey``, a Redis-compatible fork
+whose unit is ``valkey.service``, so the install, the unit and the boot link all
+follow the release. ``host.family`` reads the same ``"RedHat"`` on EL9 and EL10,
+and the release cannot be read inside the role -- this is the two-phase ``run``
+driver, which has no barriers, and neither ``sub_deploy`` nor ``compose`` will
+accept one. So :func:`resolve_redis_targets` reads ``server.LinuxDistribution``
+once, control-side, before the first ``run``, and the role looks the answer up
+per host. Because the table is filled before both phases, they still flatten to
+the same stream and the determinism guard holds; a host with no entry -- an
+offline plan, a non-RedHat host the guard skips -- falls back to ``redis``.
 
 Run it with::
 
@@ -51,6 +64,7 @@ import json
 import sys
 from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
@@ -64,14 +78,25 @@ from reemote import (
     files,
     format_log,
     format_plan,
+    gather_fact,
     op,
     run,
+    server,
     sub_deploy,
     validate_inventory,
 )
 
-REDIS_UNIT = "/usr/lib/systemd/system/redis.service"
-REDIS_WANTS_LINK = "/etc/systemd/system/multi-user.target.wants/redis.service"
+# Where the distro ships the unit, and where ``systemctl enable`` records it. Both
+# requests below address the unit by file name, which follows the package name.
+UNIT_DIR = "/usr/lib/systemd/system"
+WANTS_DIR = "/etc/systemd/system/multi-user.target.wants"
+
+# ``(dnf package name, systemd unit stem)`` the role installs, per host, filled
+# in by :func:`resolve_redis_targets`. EL10 renamed the package and the unit with
+# it, so the pair cannot be a constant; the default is the EL9-and-earlier answer
+# and stands in for any host whose release was never resolved.
+REDIS_TARGET_DEFAULT = ("redis", "redis")
+REDIS_TARGETS: dict[str, tuple[str, str]] = {}
 
 
 def is_redhat(host: Host) -> bool:
@@ -95,13 +120,18 @@ def role_redis(host: Host) -> Generator[OperationRequest]:
     composition site, not inside the role. The one ``sudo=False`` below is
     not a fix either: it is a deliberate opt-out for the single command that
     must stay unprivileged, which the tri-state lets the policy honour.
+
+    The step names are release-independent, the way a colleague would write
+    them; only the package and the unit it owns change (see
+    :func:`resolve_redis_targets`).
     """
-    yield op(dnf.packages, name="Install redis", packages=("redis",))
+    package, service = REDIS_TARGETS.get(host.name, REDIS_TARGET_DEFAULT)
+    yield op(dnf.packages, name="Install redis", packages=(package,))
     yield op(
         files.link,
         name="Enable redis at boot",
-        path=REDIS_WANTS_LINK,
-        target=REDIS_UNIT,
+        path=f"{WANTS_DIR}/{service}.service",
+        target=f"{UNIT_DIR}/{service}.service",
         sudo=True,  # the author did flag this one; the policy preserves it
     )
     yield op(
@@ -119,12 +149,61 @@ def role_redis(host: Host) -> Generator[OperationRequest]:
 deploy = compose(sub_deploy(role_redis, name_prefix="redis", sudo=True, when=is_redhat))
 
 
+async def resolve_redis_targets(inventory: list[dict[str, Any]]) -> None:
+    """Fill :data:`REDIS_TARGETS` with the redis package each RedHat host has.
+
+    EL10 renamed the package (``redis`` -> ``valkey``) and its unit with it, and
+    ``host.family`` reads the same ``"RedHat"`` on both releases, so the release
+    can only come from a fact. The role cannot yield one -- this example drives
+    the two-phase ``run`` API, which has no barriers, and both ``sub_deploy`` and
+    ``compose`` reject one outright -- so the read happens here instead: the
+    RedHat entries are materialized, ``server.LinuxDistribution`` is gathered
+    across them once, and the hosts are closed again, since the ``run`` passes
+    below open their own connections. Every entry whose ``major`` parses to ten
+    or higher gets the ``valkey`` pair; a missing or unparseable major keeps the
+    historical ``redis`` name. Hosts in other families are never contacted and
+    never entered, because the ``when`` guard skips the role on them anyway.
+
+    An unreachable RedHat host raises ``HostConnectionError`` before anything is
+    deployed; the caller's error handling is the example's own.
+    """
+    entries = [entry for entry in inventory if entry.get("family") == "RedHat"]
+    if not entries:
+        return
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        distros = await gather_fact(hosts, server.LinuxDistribution)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    for entry in entries:
+        major = (distros.get(entry["host"]) or {}).get("major")
+        try:
+            is_el10 = major is not None and int(major) >= 10
+        except (TypeError, ValueError):
+            is_el10 = False
+        REDIS_TARGETS[entry["host"]] = (
+            ("valkey", "valkey") if is_el10 else REDIS_TARGET_DEFAULT
+        )
+
+
 async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Read the release-dependent package name before either run, so the dry
+        # plan and the apply phase resolve it to the same value.
+        await resolve_redis_targets(inventory)
+        if REDIS_TARGETS:
+            print("\n== Redis package per RedHat host ==")
+            print(
+                ", ".join(
+                    f"{name}={package}"
+                    for name, (package, _unit) in sorted(REDIS_TARGETS.items())
+                )
+            )
 
         # --dry: prepare phase only. The plan already carries the wrapper's
         # names and privilege flags; no mutating command is sent. On the

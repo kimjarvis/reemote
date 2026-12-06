@@ -22,9 +22,12 @@ Three assertions carry the migration's claims:
   than reusing a cached plan.
 * **the repository default (deviation D3)** -- ``php_enablerepo`` is
   ``"epel"`` in upstream's ``defaults/main.yml``, not the empty string the
-  sibling php roles use, so the RedHat install carries
-  ``dnf install -y --enablerepo=epel php-pecl-redis5`` out of the box. Setting it
-  to ``""`` drops the flag exactly as Ansible's ``default(omit, true)`` did, a
+  sibling php roles use, so an EL9 install carries
+  ``dnf install -y --enablerepo=epel php-pecl-redis5`` out of the box. The field
+  itself defaults to ``None`` -- "the release's own answer" -- and from EL10 that
+  answer is empty, because the package sits in AppStream and an unknown
+  repository id would abort the transaction (D8). Setting the variable to ``""``
+  drops the flag exactly as Ansible's ``default(omit, true)`` did, a
   comma-separated value renders one bare ``--enablerepo=<id>`` per id, and the
   whole variable is inert on Ubuntu, where upstream read it only on the yum task.
 * **handler gating** -- the ``Restart <daemon> (handler)`` lines exist only on
@@ -43,6 +46,12 @@ Seeding choices, none of them a bridge:
   repository step ahead of the install, so both families stream three waves on
   the installing pass and two on a settled host. That symmetry -- and the reason
   the RedHat stream still reads the distribution fact -- is asserted directly.
+* the RedHat slot's distribution seam is Rocky 9 by default, and a test can pass
+  :data:`ALMALINUX_10` instead: from that release the RedHat branch installs the
+  PhpRedis 6 series package and drops the ``epel`` scope, because EL10 does not
+  build the Redis 5 one and ships its successor in AppStream (deviation D8).
+  Everything else about the stream is identical on both, so only those two
+  values are asserted to differ.
 * the package stores are the family's own: ``apt_packages`` on Ubuntu,
   ``packages`` on RedHat. Each section asserts the *other* store stayed empty, so
   the apt/dnf switch provably does not leak between families.
@@ -63,11 +72,17 @@ from reemote.roles import PhpRedisVars, php_redis
 from reemote.roles.php_redis import (
     DEBIAN_PACKAGE,
     DEFAULT_ENABLEREPO,
+    ENABLEREPO_EL10,
     NOTIFYING,
+    PHP_REDIS6_MIN_MAJOR,
     REDHAT_FPM_DAEMON,
     REDHAT_PACKAGE,
+    REDHAT_PACKAGE_EL10,
     REDHAT_WEBSERVER_DAEMON,
     TARGET_FAMILIES,
+    redhat_enablerepo,
+    redhat_package,
+    release_major,
     resolve_redis,
     split_enablerepo,
 )
@@ -91,6 +106,15 @@ APT_INSTALL = (
 DNF_INSTALL = "sudo dnf install -y"
 
 ROCKY = {"name": "Rocky", "family": "RedHat", "major": 9, "minor": 0, "release_meta": {}}
+# The same RedHat family, one major up: the family guard cannot tell the two
+# apart, only ``major`` can (D8).
+ALMALINUX_10 = {
+    "name": "AlmaLinux",
+    "family": "RedHat",
+    "major": PHP_REDIS6_MIN_MAJOR,
+    "minor": 0,
+    "release_meta": {},
+}
 UBUNTU_2404 = {
     "name": "Ubuntu",
     "family": "Debian",
@@ -372,10 +396,12 @@ async def test_alpine_host_emits_nothing():
 def make_redhat_inventory(**overrides: Any) -> list[dict[str, Any]]:
     """A one-host RedHat inventory mirroring the Ubuntu entry's branches.
 
-    Upstream tests this family (the CI matrix runs rockylinux9) and its
-    ``vars/RedHat.yml`` is a static package name, so the only per-family
-    difference from the Debian path is the module: ``dnf.packages`` carrying
-    ``enable_repos`` from ``php_enablerepo`` (D3).
+    Upstream tests this family (the CI matrix runs rockylinux9), so the
+    per-family difference from the Debian path is the module: ``dnf.packages``
+    carrying ``enable_repos`` from ``php_enablerepo`` (D3). Upstream's
+    ``vars/RedHat.yml`` name only reaches that far though -- from EL10 the
+    RedHat branch dispatches on the release instead (D8), which
+    :func:`make_redhat_hosts` selects through the seeded distribution seam.
     """
     entry: dict[str, Any] = {
         "host": "rocky",
@@ -391,8 +417,10 @@ def make_redhat_inventory(**overrides: Any) -> list[dict[str, Any]]:
     return [entry]
 
 
-def make_redhat_hosts(inventory: list[dict[str, Any]]) -> dict[str, SimulatedHost]:
-    """Materialize the RedHat entry as a stock RHEL 9 machine, php-pecl-redis5 absent.
+def make_redhat_hosts(
+    inventory: list[dict[str, Any]], *, redhat: dict[str, Any] = ROCKY
+) -> dict[str, SimulatedHost]:
+    """Materialize the RedHat entry as a stock machine with the extension absent.
 
     The same seeding shape as the Ubuntu host plus the dnf package store (the
     apt-side ``apt_packages`` stays empty and is asserted so -- the family switch
@@ -400,15 +428,18 @@ def make_redhat_hosts(inventory: list[dict[str, Any]]) -> dict[str, SimulatedHos
     ``shell_results`` are seeded, because this role neither reads the repository
     listing nor shells a command: that is the difference from the sibling
     :mod:`~reemote.roles.php_memcached` role's RedHat stream.
+
+    ``redhat`` is the host's ``LinuxDistribution`` answer -- Rocky 9 unless the
+    test asks for :data:`ALMALINUX_10` -- and it is load-bearing: the RedHat arm
+    reads the major version to name the package (D8).
     """
     hosts: dict[str, SimulatedHost] = {}
     for entry in inventory:
         host = SimulatedHost.from_inventory(entry)
         seed(host)
-        # The Rocky answer: inert for the package name (static on both families)
-        # and for the daemon names, but it is what the barrier line of the pinned
-        # trees carries.
-        host.linux_distribution = dict(ROCKY)
+        # The distribution answer the barrier line of the pinned trees carries,
+        # and the value the package name is dispatched on.
+        host.linux_distribution = dict(redhat)
         host.packages = {}
         host.apt_packages = {}
         hosts[host.name] = host
@@ -446,14 +477,16 @@ async def test_redhat_first_pass_installs_with_the_default_repo():
 
 
 async def test_redhat_enablerepo_defaults_to_epel():
-    """``php_enablerepo: epel`` is upstream's literal, so the flag ships on (D3).
+    """``php_enablerepo: epel`` is upstream's literal, so the EL9 flag ships on (D3).
 
     The sibling php roles default the same variable to ``""``; this one does not,
-    and reproducing that is the point -- a RedHat host running the role with no
-    variables set at all gets ``--enablerepo=epel``.
+    and reproducing that is the point -- the *field* default is ``None``, "not
+    defined", which on a release up to EL9 resolves to upstream's ``epel``, so an
+    EL9 host running the role with no variables set at all gets
+    ``--enablerepo=epel``.
     """
     assert DEFAULT_ENABLEREPO == "epel"
-    assert PhpRedisVars().enablerepo == "epel"
+    assert PhpRedisVars().enablerepo is None
 
     inventory = make_redhat_inventory()
     hosts = make_redhat_hosts(inventory)
@@ -484,6 +517,31 @@ async def test_redhat_multi_repo_enablerepo_renders_one_flag_per_id():
     assert "--enablerepo=remi --enablerepo=epel" in report.tree()
 
 
+async def test_el10_drops_the_repository_scope_by_default():
+    """The release default, not the upstream literal, once the package is in AppStream (D8).
+
+    On EL10 nothing needs enabling, and naming a repository id the host has not
+    configured is not inert: ``dnf`` answers ``Error: Unknown repo: 'epel'`` and
+    the whole transaction fails. The default therefore goes quiet on that release
+    while an explicit value still reaches the command line on either.
+    """
+    assert ENABLEREPO_EL10 == ""
+
+    inventory = make_redhat_inventory()
+    hosts = make_redhat_hosts(inventory, redhat=ALMALINUX_10)
+    report = await run_role(inventory, hosts)
+
+    assert request_kwargs(report, INSTALL_REDHAT)["enable_repos"] == ()
+    assert f"{DNF_INSTALL} {REDHAT_PACKAGE_EL10}" in report.tree()
+    assert "--enablerepo" not in report.tree()
+
+    inventory = make_redhat_inventory(enablerepo="remi")
+    hosts = make_redhat_hosts(inventory, redhat=ALMALINUX_10)
+    report = await run_role(inventory, hosts)
+
+    assert request_kwargs(report, INSTALL_REDHAT)["enable_repos"] == ("remi",)
+
+
 async def test_redhat_package_override_wins():
     """The Redis 6 series spelling is one override away, not a code change."""
     inventory = make_redhat_inventory(package="php-pecl-redis")
@@ -495,25 +553,90 @@ async def test_redhat_package_override_wins():
     assert REDHAT_PACKAGE not in hosts["rocky"].packages
 
 
-async def test_distribution_read_is_inert_on_redhat():
-    """The barrier still runs, but nothing it returns changes the RedHat plan.
+async def test_distribution_read_names_the_redhat_package():
+    """The barrier is load-bearing on RedHat: the release names the package (D8).
 
-    Both package names are static and the RedHat FPM unit is the plain
-    ``php-fpm`` service, so a different major release resolves to the same three
-    waves and the same command line (D1/D2).
+    The daemon names are not -- the RedHat FPM unit is the plain ``php-fpm``
+    service on every release -- but EL9 and EL10 spell the extension after
+    different PhpRedis series, so the resolution changes with ``major`` while the
+    three-wave shape does not.
     """
-    hv = PhpRedisVars(enable_php_fpm=True, default_version_debian="8.3")
+    hv = PhpRedisVars(enable_php_fpm=True)
 
-    assert resolve_redis(hv, "RedHat", ROCKY) == resolve_redis(
-        hv, "RedHat", {**ROCKY, "major": 8}
-    )
-    resolved = resolve_redis(hv, "RedHat", ROCKY)
-    assert resolved.packages == (REDHAT_PACKAGE,)
-    assert resolved.enable_repos == ("epel",)
-    assert (resolved.webserver_daemon, resolved.fpm_daemon) == (
+    el9 = resolve_redis(hv, "RedHat", ROCKY)
+    assert el9.packages == (REDHAT_PACKAGE,)
+    assert el9.enable_repos == ("epel",)
+    assert (el9.webserver_daemon, el9.fpm_daemon) == (
         REDHAT_WEBSERVER_DAEMON,
         REDHAT_FPM_DAEMON,
     )
+
+    el10 = resolve_redis(hv, "RedHat", ALMALINUX_10)
+    assert el10.packages == (REDHAT_PACKAGE_EL10,)
+    # The release names the package and answers for the repository scope; only
+    # the two handler daemons are the same on both.
+    assert el10.enable_repos == ()
+    assert (el10.webserver_daemon, el10.fpm_daemon) == (
+        el9.webserver_daemon,
+        el9.fpm_daemon,
+    )
+    # An explicit package override still wins over either release's name (D1),
+    # and it leaves the release's own repository scope alone.
+    overridden = resolve_redis(PhpRedisVars(package=REDHAT_PACKAGE), "RedHat", ALMALINUX_10)
+    assert overridden.packages == el9.packages
+    assert overridden.enable_repos == el10.enable_repos
+
+
+def test_release_major_and_the_two_redhat_defaults_are_the_whole_dispatch():
+    """The pure helpers behind D8, including the string/int normalization.
+
+    The fact's ``major`` may arrive as an int or a string, and the threshold is
+    the boundary in both spellings: below it the Redis 5 name and upstream's
+    ``epel``, from it up the 6 series and no repository scope at all.
+    """
+    assert release_major(ROCKY) == 9
+    assert release_major({**ALMALINUX_10, "major": "10"}) == 10
+    assert redhat_package(ROCKY) == REDHAT_PACKAGE
+    assert redhat_package({**ROCKY, "major": 8}) == REDHAT_PACKAGE
+    assert redhat_package(ALMALINUX_10) == REDHAT_PACKAGE_EL10
+    assert redhat_package({**ALMALINUX_10, "major": "10"}) == REDHAT_PACKAGE_EL10
+    assert redhat_enablerepo(ROCKY) == DEFAULT_ENABLEREPO
+    assert redhat_enablerepo({**ROCKY, "major": 8}) == DEFAULT_ENABLEREPO
+    assert redhat_enablerepo(ALMALINUX_10) == ENABLEREPO_EL10
+
+    # Guessing would install a package the release does not ship, so a read
+    # without a numeric major is a hard error instead.
+    with pytest.raises(ValueError, match="major version"):
+        release_major({})
+    with pytest.raises(ValueError, match="major version"):
+        release_major({"major": ""})
+
+
+async def test_el10_redhat_host_installs_the_redis6_series():
+    """An EL10 host runs the same three waves, one different name and no repo flag (D8).
+
+    Nothing else about the RedHat stream moves: the same task name and the same
+    ``httpd`` handler; the ``--enablerepo=epel`` is the one thing the release
+    takes back, since its package resolves from AppStream.
+    """
+    inventory = make_redhat_inventory()
+    hosts = make_redhat_hosts(inventory, redhat=ALMALINUX_10)
+    host = hosts["rocky"]
+    report = await run_role(inventory, hosts)
+
+    assert request_kwargs(report, INSTALL_REDHAT)["packages"] == (REDHAT_PACKAGE_EL10,)
+    assert REDHAT_PACKAGE_EL10 in host.packages
+    assert REDHAT_PACKAGE not in host.packages
+    assert host.apt_packages == {}
+    assert waves(report, "rocky") == [0, 1, 2]
+    assert report.tree() == RH_EL10_FIRST_PASS_TREE
+
+    second = await run_role(inventory, hosts)
+    assert changed_entries(second) == []
+    assert [e.name for e in report.merged().log if e.host == "rocky"] == [
+        INSTALL_REDHAT,
+        REDHAT_WEBSERVER_HANDLER,
+    ]
 
 
 async def test_redhat_second_pass_changes_nothing():
@@ -882,6 +1005,17 @@ RH_CONVERGED_TREE = """(root)
   wave 1
     rocky: Install PhpRedis extension (RedHat). [no change: all packages present]
     barrier: install done → 0 hosts notified"""
+
+RH_EL10_FIRST_PASS_TREE = """(root)
+  wave 0
+    barrier: LinuxDistribution → {'name': 'AlmaLinux', 'family': 'RedHat', 'major': 10, 'minor': 0, 'release_meta': {}}
+  wave 1
+    rocky: Install PhpRedis extension (RedHat). [changed: 1 package(s) to install]
+        $ sudo dnf install -y php-pecl-redis6
+    barrier: install done → 1 host notified
+  wave 2
+    rocky: Restart httpd (handler)  [changed: httpd.service not running (None), will start]
+        $ sudo systemctl start httpd.service"""
 
 
 async def test_tree_snapshot():

@@ -65,7 +65,9 @@ template upstream ships has no control flow beyond a version compare), so no
     uv run python examples/roles/rabbitmq.py
 
 ``main`` drives the deploy twice, exactly like an operation example: a
-``dry=True`` preview first, then the real apply. The dry pass is one wave deep
+``dry=True`` preview first, then the real apply. Between the two it runs one
+extra pass on the RedHat hosts -- the Erlang pre-install the next section is
+about. The dry pass is one wave deep
 -- ``run_waves`` parks on the ``LinuxDistribution`` fact barrier and stops
 (``barrier: LinuxDistribution -> unknown until run``), reading no further state
 and applying nothing. On a *converged* rerun Ubuntu changes exactly one entry,
@@ -82,6 +84,30 @@ Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
 the role's family guard is its body's opening ``if``, so such a host returns
 before its first ``yield`` and appears in no wave.
 
+The EL10 Erlang pre-install
+---------------------------
+
+One Enterprise Linux 10 gap sits outside the role's business: EL10 ships no
+``erlang`` at all -- not in BaseOS, not in AppStream, not in EPEL -- while the
+broker RPM the role installs declares ``erlang >= 26.0, < 27.0``. The RedHat
+arm's opening ``dnf.packages(("erlang",))`` request therefore fails on an EL10
+host with ``Unable to find a match: erlang`` (GitHub issue #107, class B). The
+demo answers it with a pass of its own rather than by editing the role: the
+vendor's own Erlang RPM built for el10, in the 26.2 series the pinned 3.13
+broker accepts, staged with ``files.download`` and installed with ``dnf.rpm``.
+After it the role's erlang request reads the rpm database, reports the package
+installed and emits no command, and the broker's ``rpm -i`` finds its
+dependency present.
+
+The pass is a deploy like any other, driven by ``run_waves``: it crosses the
+same ``LinuxDistribution`` barrier the role does, because ``host.family`` says
+``RedHat`` for EL9 and EL10 alike and only the release's major separates them.
+Ubuntu hosts are stopped by the family guard before that read, and anything that
+is not Enterprise Linux 10 or later -- EL9, or Fedora, which ships Erlang of its
+own -- reads its release and yields nothing. The undo pass takes the vendor
+package back with the others -- it installs under the same ``erlang`` name -- and
+removes the staged RPM.
+
 Undoing the demo
 ----------------
 
@@ -91,7 +117,7 @@ the role's writes back in the reverse of the order it made them: the Erlang vers
 pin under ``/etc/apt/preferences.d``, then -- behind the same
 ``LinuxDistribution`` read the role opens with, through the role's own
 :func:`~reemote.roles.rabbitmq.rabbitmq_plan` -- the two packages, the two deb822
-repositories, and on RedHat the staged release RPM and the imported GPG key. The
+repositories, and on RedHat the staged release RPMs and the imported GPG key. The
 repository removals pass the plan's own URL ``signed_by`` values, which is what
 takes ``/etc/apt/keyrings/erlang.asc`` and ``rabbitmq.asc`` with the ``.sources``
 files they were written for.
@@ -155,9 +181,92 @@ RABBITMQ_OVERRIDES = {
 ERLANG_PACKAGE = "erlang"
 RABBITMQ_PACKAGE = "rabbitmq-server"
 
+# The EL10 pre-install: the vendor Erlang RPM built for el10, in the 26.2 series
+# the broker version above declares as its dependency (``erlang >= 26.0,
+# < 27.0``). EL10 carries no ``erlang`` package of its own, so the role's RedHat
+# erlang install has nothing to resolve there; installing this instead leaves the
+# name in the rpm database, which is what that request then reads. The build is
+# the ``x86_64`` one, the architecture of the demo fleet, and the names below
+# spell the one artifact: its filename, the release URL, the staged path and the
+# version the ``dnf.rpm`` convergence hint reads back.
+ERLANG_VENDOR_RPM = "erlang-26.2.5.21-1.el10.x86_64.rpm"
+ERLANG_VENDOR_URL = (
+    "https://github.com/rabbitmq/erlang-rpm/releases/download/v26.2.5.21"
+    f"/{ERLANG_VENDOR_RPM}"
+)
+ERLANG_VENDOR_RPM_PATH = f"/tmp/{ERLANG_VENDOR_RPM}"
+ERLANG_VENDOR_RPM_VERSION = "26.2.5.21-1.el10"
+
+#: The first Enterprise Linux release with no ``erlang`` package to install.
+ERLANG_VENDOR_MIN_MAJOR = 10
+
 # The variables the undo runs on: this demo's version pin, so the plan it
 # resolves names the same staged RPM the deploy downloaded.
 _UNDO_VARS = RabbitmqVars(**RABBITMQ_OVERRIDES)
+
+
+def needs_vendor_erlang(info: dict[str, Any]) -> bool:
+    """Whether a RedHat host's release ships no ``erlang`` to install.
+
+    The same Enterprise Linux major read that separates Redis from Valkey: EL9
+    and below resolve ``erlang`` from the distro archives, EL10 does not. Fedora
+    is RedHat-family too but carries its own Erlang build, and its version
+    numbering would read as a very late Enterprise Linux, so it is named out --
+    ``meta/main.yml`` lists it. Any other release that will not read as a number
+    is left alone: the role's own request then reports whatever that host's
+    repositories say.
+    """
+    if str(info.get("name")) == "Fedora":
+        return False
+    try:
+        return int(info.get("major")) >= ERLANG_VENDOR_MIN_MAJOR
+    except (TypeError, ValueError):
+        return False
+
+
+def preinstall_erlang(host: Host) -> Generator[StageItem, Any]:
+    """Stage and install the vendor Erlang RPM an EL10 host has no package for.
+
+    The role is untouched: its RedHat arm opens with
+    ``dnf.packages(("erlang",))``, which is the request EL10 cannot satisfy. Run
+    this pass first and that request converges on the rpm database instead, so
+    the stream the role builds is the same one it builds on EL9.
+
+    The release read is a ``fact`` barrier, which is why the pass is a deploy of
+    its own rather than two requests inlined here: only the driver may branch a
+    stream on a fact, and ``host.family`` alone cannot tell EL9 from EL10.
+    """
+    if host.family != "RedHat":
+        return
+    distribution = yield fact(server.LinuxDistribution)
+    if not needs_vendor_erlang(distribution):
+        return
+    yield op(
+        files.download,
+        name="Download the Erlang RPM.",
+        url=ERLANG_VENDOR_URL,
+        dest=ERLANG_VENDOR_RPM_PATH,
+        mode="0644",
+        sudo=True,
+    )
+    yield op(
+        dnf.rpm,
+        name="Install Erlang from the vendor RPM.",
+        src=ERLANG_VENDOR_RPM_PATH,
+        package=ERLANG_PACKAGE,
+        version=ERLANG_VENDOR_RPM_VERSION,
+        sudo=True,
+    )
+
+
+async def preinstall_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the Erlang pre-install over the RedHat entries the role will serve."""
+    entries = [entry for entry in inventory if entry.get("family") == "RedHat"]
+    if not entries:
+        return
+    report, _hosts = await run_waves(entries, preinstall_erlang)
+    print("\n== Erlang pre-install pass (RedHat hosts) ==")
+    print(report.tree())
 
 
 def undo_rabbitmq(host: Host) -> Generator[StageItem, Any]:
@@ -176,9 +285,8 @@ def undo_rabbitmq(host: Host) -> Generator[StageItem, Any]:
         present=False,
         sudo=True,
     )
-    plan = rabbitmq_plan(
-        _UNDO_VARS, (yield fact(server.LinuxDistribution)), host.family
-    )
+    distribution = yield fact(server.LinuxDistribution)
+    plan = rabbitmq_plan(_UNDO_VARS, distribution, host.family)
     if host.family == "Ubuntu":
         yield op(
             apt.packages,
@@ -219,6 +327,17 @@ def undo_rabbitmq(host: Host) -> Generator[StageItem, Any]:
             present=False,
             sudo=True,
         )
+        if needs_vendor_erlang(distribution):
+            # The vendor package itself went with the request above -- it
+            # installs under the same ``erlang`` name. This is the artifact the
+            # pre-install pass staged to get it there.
+            yield op(
+                files.file,
+                name="Remove the staged Erlang RPM.",
+                path=ERLANG_VENDOR_RPM_PATH,
+                present=False,
+                sudo=True,
+            )
         yield op(
             dnf.key,
             name="Remove the RabbitMQ signing key.",
@@ -235,7 +354,7 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
         print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
         return
     await run_waves(entries, undo_rabbitmq)
-    print("\n== Undo pass: packages, repos, keyring, pin and RPM removed ==")
+    print("\n== Undo pass: packages, repos, keyring, pin and RPMs removed ==")
 
 
 async def main() -> None:
@@ -269,6 +388,12 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview, one wave deep) ==")
         print(report.tree())
+
+        # The EL10 gap, handed back to the host's own package manager: an Erlang
+        # RPM staged and installed before the deploy, so the role's RedHat
+        # erlang wave finds the name installed and no-ops. On EL9 and on an
+        # Ubuntu-only fleet the pass reads and plans nothing.
+        await preinstall_demo(inventory)
 
         # Real run: every wave, planned and applied in lockstep across hosts
         # over SSH -- the release read, then on Ubuntu the man gate, the two

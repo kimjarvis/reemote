@@ -24,16 +24,19 @@ handlers, which is exactly the cross-role handler resolution reemote has no
 registry for. The role carries the handlers' effective behaviour itself — the two
 daemon names with the dependency's per-family defaults, and the three upstream
 gates (`enable_webserver`, `enable_php_fpm`, `fpm_state == 'started'`). It
-differs from its two siblings in two ways: its RedHat `php_enablerepo` default is
-the literal `epel` rather than an empty string, so the `--enablerepo` flag ships
-**on** (D3); and it has an opt-in build-from-source branch that this migration
-scopes out and rejects rather than ignoring (D4).
+differs from its two siblings in three ways: its RedHat `php_enablerepo` default is
+the literal `epel` up to EL9 rather than an empty string, so the `--enablerepo` flag
+ships **on** there (D3); its RedHat package name — and that repository scope —
+follow the Enterprise Linux release, because EL10 does not build the series
+upstream named and carries its successor in AppStream (D8); and it has an opt-in
+build-from-source branch that this migration scopes out and rejects rather than
+ignoring (D4).
 
 ```python
 hv = v.for_host(host)
 if host.family not in TARGET_FAMILIES:
     return
-distribution = yield fact(LinuxDistribution)          # wave 0: the version read
+distribution = yield fact(LinuxDistribution)          # wave 0: the release read
 rv = resolve_redis(hv, host.family, distribution)
 yield from install(host.family, rv.packages, rv.enable_repos)(host)
 report = yield checkpoint("install done")             # wave 1; this *is* the notify
@@ -52,10 +55,11 @@ roles only overlap on the handler variables.
 | Ansible task | reemote request | Status |
 | --- | --- | --- |
 | `include_vars` OS-family dispatch (`vars/Debian.yml`, `vars/RedHat.yml`) | the body's opening family check + one `host.family` branch in `resolve_redis`/`install` | recipe (D1) |
-| `set_fact: php_redis_package` (unless already defined) | `PhpRedisVars.package` — `None` falls back to the family's static name | covered |
+| `set_fact: php_redis_package` (unless already defined) | `PhpRedisVars.package` — `None` falls back to the frozen name, on RedHat the release's (D8) | covered |
+| `vars/RedHat.yml` on Enterprise Linux 9 and 10 | `redhat_package()` — `php-pecl-redis5` below `PHP_REDIS6_MIN_MAJOR`, `php-pecl-redis6` from it up; `redhat_enablerepo()` — `epel` below it, nothing from it up | deviation (D8) |
 | `apt: name={{ php_redis_package }}` (`when: os_family == 'Debian'`) | `op(apt.packages, packages=(…, ), sudo=True)` under the upstream task name | covered |
 | `yum: name={{ php_redis_package }} enablerepo={{ php_enablerepo }}` (`when: os_family == 'RedHat'`) | `op(dnf.packages, packages=(…, ), enable_repos=…, sudo=True)` under the upstream task name | covered |
-| `php_enablerepo: "remi,epel"` (comma-separated string, default `epel`) | `split_enablerepo` → `dnf.packages(enable_repos=("remi", "epel"))` — one `--enablerepo=<id>` per id | covered (D3) |
+| `php_enablerepo: "remi,epel"` (comma-separated string, default `epel` up to EL9 and empty from EL10) | `split_enablerepo` → `dnf.packages(enable_repos=("remi", "epel"))` — one `--enablerepo=<id>` per id | covered (D3, D8) |
 | `notify: restart webserver` + `notify: restart php-fpm` (both handlers live in `geerlingguy.php`) | `checkpoint("install done")` → `changed_hosts` → `service_handler` ×2, webserver yielded first | recipe (D2, D5) |
 | the handlers' upstream gates (`php_enable_webserver`, `php_enable_php_fpm`, `php_fpm_state == 'started'`, `php_fpm_handler_state`) | five carried variables on `PhpRedisVars` + the body's notified-set gating | deviation (D2) |
 | `include_tasks: install-from-source.yml` (`when: php_redis_install_from_source`) | — | **scoped out** (D4): `true` raises at variable resolution |
@@ -76,8 +80,8 @@ default path is two requests and two barriers.
 pip install reemote          # or: uv add reemote
 ```
 
-No `reemote[templates]` — the role ships no templates and renders nothing; both
-package names are frozen constants.
+No `reemote[templates]` — the role ships no templates and renders nothing; the
+package names are module constants, one per target release.
 
 SSH access to each target host with the key named in its `connection`, and
 passwordless sudo (or a `privilege` section in the inventory): both install
@@ -104,7 +108,7 @@ role mapping, so Ansible's `php_enablerepo` is simply `enablerepo` there.
 | Field | Type | Default | Upstream var |
 | --- | --- | --- | --- |
 | `package` | `str \| None` | `None` (family name) | `php_redis_package` |
-| `enablerepo` | `str` | `epel` — RedHat-only, **inert on Ubuntu** (D3) | `php_enablerepo` |
+| `enablerepo` | `str \| None` | `None` — the release's own answer: `epel` up to EL9, `""` from EL10. RedHat-only, **inert on Ubuntu** (D3, D8) | `php_enablerepo` |
 | `install_from_source` | `bool` | `false` — `true` **raises** (D4) | `php_redis_install_from_source` |
 | `default_version_debian` | `str \| None` | `None` (Ubuntu table) | `php_default_version_debian` |
 | `enable_webserver` | `bool` | `true` | `php_enable_webserver` |
@@ -125,26 +129,39 @@ role runs — the two FPM fields are `Literal`s, `package` must be non-empty,
 `install_from_source` may not be `true`, and `extra="forbid"` plus
 `resolve_vars`' binding report a key that names no field (which is also how the
 four `php_redis_source_*` knobs are refused, D4). Note that
-`default_version_debian` exists only for the handler's unit name: the *package*
-is static on both families here, so the override never moves it (D1).
+`default_version_debian` exists only for the handler's unit name: the Debian
+*package* is a literal, so the override never moves it (D1). On RedHat the release
+is what names the package and answers for the repository scope, and both come from
+the barrier rather than from a variable (D8).
 
 ### 3.1 The family dispatch
 
-| Family | Package (no override) | Repo scope | Install op | Handler daemons (no override) |
+| Family / release | Package (no override) | Repo scope | Install op | Handler daemons (no override) |
 | --- | --- | --- | --- | --- |
 | Ubuntu | `php-redis` | none (apt has no such flag) | `apt.packages` | `apache2`, `php<resolved>-fpm` |
-| RedHat | `php-pecl-redis5` | `enable_repos=("epel",)` by default | `dnf.packages` (+ `enable_repos`) | `httpd`, `php-fpm` |
+| RedHat, EL9 and below | `php-pecl-redis5` | `enable_repos=("epel",)` by default | `dnf.packages` (+ `enable_repos`) | `httpd`, `php-fpm` |
+| RedHat, EL10 and above | `php-pecl-redis6` | none by default — the package is in AppStream, and a repo id the host lacks aborts the transaction (D8) | `dnf.packages` (+ `enable_repos`) | `httpd`, `php-fpm` |
 
-Both `vars/<OS>.yml` answers are literals — no `{{ php_default_version_debian }}`
+The Debian answer is a literal — no `{{ php_default_version_debian }}`
 interpolation, unlike the sibling `php_mysql` role's `php8.3-mysql` — which is
 why the README's `php_redis_package` override, not a version table, is the answer
-to a non-default PHP series. The RedHat name is upstream's **Redis 5** series
-spelling (`php-pecl-redis5`), kept verbatim; `php-pecl-redis` is one `package`
-override away. The distribution barrier still runs on both families: it resolves
-the `php<version>-fpm` unit the carried FPM handler restarts (through
-`php_version()`/`daemon_names()` imported from the `php` role), and the upstream
-`include_vars` resolved these same variables on every host — on RedHat its answer
-is deliberately inert (asserted as such).
+to a non-default PHP series. The RedHat one is a literal too, but only upstream:
+its `vars/RedHat.yml` names the **Redis 5** series, which Rocky 9 and RHEL 9 build
+and EL10 does not — there the extension ships as `php-pecl-redis6`, the PhpRedis 6
+series, in AppStream. `host.family` reads `"RedHat"` on both, so
+`redhat_package()` dispatches on the `major` the wave-0 barrier gathered (D8);
+`php-pecl-redis` itself stays one `package` override away. The same read answers
+for `enablerepo`: `redhat_enablerepo()` keeps upstream's `epel` while the Redis 5
+series has to come from EPEL, and drops the flag from EL10, where the package sits
+in AppStream and naming a repository the host has not configured would fail the
+whole transaction with `Error: Unknown repo: 'epel'`.
+
+The distribution barrier runs on every target host either way: it resolves the
+`php<version>-fpm` unit the carried FPM handler restarts (through
+`php_version()`/`daemon_names()` imported from the `php` role) and the upstream
+`include_vars` resolved these same variables on every host. On RedHat its answer
+now decides the package and the repository scope as well — the two things in the
+stream that are not family-constant.
 
 ## 5. Run it
 
@@ -178,8 +195,9 @@ uv run python examples/roles/php_redis.py
 
 The `dry=True` pass parks at the role's very first item, the
 `LinuxDistribution` barrier (`barrier: LinuxDistribution → unknown until run`):
-the plan needs the release before it can name the FPM unit, so the dry preview
-shows no request at all. A converged rerun is the honest preview.
+the plan needs the release before it can name either the FPM unit or the RedHat
+package, so the dry preview shows no request at all. A converged rerun is the
+honest preview.
 
 **Shared demo hosts.** The installing pass restarts the webserver unit
 (`apache2` on Ubuntu, `httpd` on RedHat) by default — on a host where another
@@ -215,8 +233,8 @@ settled host, identically on both families:
 
 | Wave | Item | Why |
 | --- | --- | --- |
-| 0 | `fact(LinuxDistribution)` | the version read the dependency chain performed before this role's first task; here it feeds only the carried FPM unit, since both package names are static (D1) |
-| 1 | `install`: `apt.packages(("php-redis",))` on Ubuntu, `dnf.packages(("php-pecl-redis5",), enable_repos=("epel",))` on RedHat — closed by `checkpoint("install done")` | the checkpoint **is** the play-end `notify` of both handlers: it reads the wave it just closed and names the hosts whose install changed |
+| 0 | `fact(LinuxDistribution)` | the version read the dependency chain performed before this role's first task; here it feeds the carried FPM unit and, on RedHat, the PhpRedis series the release packages (D1, D8) |
+| 1 | `install`: `apt.packages(("php-redis",))` on Ubuntu, `dnf.packages(("php-pecl-redis5",), enable_repos=("epel",))` on RedHat up to EL9 and `dnf.packages(("php-pecl-redis6",))` with no repo scope from EL10, closed by `checkpoint("install done")` | the checkpoint **is** the play-end `notify` of both handlers: it reads the wave it just closed and names the hosts whose install changed |
 | 2 | `handler`: `service_handler(notified, (webserver,), action="restarted")` then `service_handler(notified, (fpm,), action=…)` — only on the gates the variables allow | the upstream chain (`restart webserver` → `restart php-fpm`) collapses to the documented upstream-first listing: the webserver request precedes the FPM one on the same host |
 
 Three ordering rules are load-bearing:
@@ -227,8 +245,9 @@ Three ordering rules are load-bearing:
 * **There is no wave ahead of the install.** That is the structural difference
   from the sibling `php_memcached` role, whose RedHat half reads `dnf repolist`
   and shells `dnf config-manager` first; here the repository scope rides *inside*
-  the transaction as `--enablerepo=epel` (D3), which is what upstream's `yum`
-  task did too.
+  the transaction as `--enablerepo=epel` (D3), which is what upstream's `yum` task
+  did too — up to EL9, since from EL10 the release leaves the flag off entirely
+  (D8).
 * **`restarted` is stateless and always reports changed** — faithful to
   Ansible's service module, and why the installing pass shows the handler lines
   even when the unit was already up. On the converged pass the checkpoint names
@@ -298,8 +317,27 @@ and it converges to two waves exactly like Ubuntu:
     barrier: install done → 0 hosts notified
 ```
 
+The same RedHat slot one major up — the tree of
+`test_el10_redhat_host_installs_the_redis6_series`, whose host keeps the name
+`rocky` and only moves its distribution seam — is the same three waves with a
+different package and no repository flag on the transaction line (D8):
+
+```text
+(root)
+  wave 0
+    barrier: LinuxDistribution → {'name': 'AlmaLinux', 'family': 'RedHat', 'major': 10, 'minor': 0, 'release_meta': {}}
+  wave 1
+    rocky: Install PhpRedis extension (RedHat). [changed: 1 package(s) to install]
+        $ sudo dnf install -y php-pecl-redis6
+    barrier: install done → 1 host notified
+  wave 2
+    rocky: Restart httpd (handler)  [changed: httpd.service not running (None), will start]
+        $ sudo systemctl start httpd.service
+```
+
 With `enablerepo: ""` the dnf line loses the flag
-(`sudo dnf install -y php-pecl-redis5`), with `enablerepo: "remi,epel"` it becomes
+(`sudo dnf install -y php-pecl-redis5`), which is also what an EL10 host gets by
+default now, with `enablerepo: "remi,epel"` it becomes
 `sudo dnf install -y --enablerepo=remi --enablerepo=epel php-pecl-redis5`, and
 with `enable_php_fpm: true` the handler wave gains the chained
 `Restart php8.3-fpm (handler)` request *after* the webserver one (`php-fpm` on
@@ -395,22 +433,43 @@ recorded before the run), `/etc/nginx/nginx.conf` byte-identical to the snapshot
 (`sha256 e9ae40a7ba2d…`), no `/tmp/reemote-*` spool residue — this role writes no
 files — and `apt` history left holding the install and its exact reverse.
 
-The RedHat branch (the `dnf.packages` request with its default
-`--enablerepo=epel` scope) was not run live: this batch's live scope is the
-Ubuntu demo host, and that path is pinned offline on both passes, together with
-the flag's three renderings — `epel`, `""` and `"remi,epel"`. See §7.
+The RedHat branch was also run live, against the EL10 demo host
+(`supervisor@192.168.0.234`, AlmaLinux 10.3) — twice, once before the repository
+default became release-dependent and once after. The install converged on both
+runs. `dnf history` transaction 132 records `Command Line: install -y
+--enablerepo=epel php-pecl-redis6` and transaction 134 the same install with no
+flag at all (`Command Line: install -y php-pecl-redis6`), each `Return-Code
+Success`, each installing `php-pecl-redis6-6.1.0-2.el10` plus its `php-common`
+dependency from `@appstream` — the name dispatch works on real hardware.
+Transactions 133 and 135 are the example's undo passes, and `rpm -q` reports
+neither package installed now.
+
+Two things came out of the first run. The stream stops at the handler: this host
+runs no `httpd` unit (`rpm -q httpd`: not installed), and the role restarts a
+webserver it never installs, so `webserver_daemon` or `enable_webserver: false` is
+the operator's call, exactly as §5's shared-host note says — host state, not a
+naming gap. And the `--enablerepo=epel` rode that transaction only because this
+image happens to ship an `/etc/yum.repos.d/epel.repo` while `rpm -q epel-release`
+reports the package is not installed. On a host without that entry the flag is
+fatal rather than inert: `dnf install -y --enablerepo=zzz_not_a_repo php` fails
+outright with `Error: Unknown repo: 'zzz_not_a_repo'`, whereas `dnf install -y
+--assumeno php-pecl-redis6` resolves both packages from AppStream with no
+repository flag. That is why the EL10 default carries none (D8), as transaction 134
+confirms. The EL9 rendering, and the flag's other two spellings — `""` and
+`"remi,epel"` — stay pinned offline. See §7.
 
 ## 8. Deliberate deviations from the Ansible role
 
 | # | Deviation | Why |
 | --- | --- | --- |
-| D1 | The `include_vars` dispatch and the two `when: os_family ==` guards become the body's opening family check and one `host.family` branch | the two branches keep their upstream task names verbatim, **periods included** (`Install PhpRedis extension (Debian).` / `(RedHat).`), which is what keeps the single `NOTIFYING` set honest. The two `vars/<OS>.yml` values freeze to `DEBIAN_PACKAGE`/`REDHAT_PACKAGE` — the latter upstream's Redis 5 series spelling. Alpine has **no upstream path at all** — `include_vars` would look for a nonexistent `Alpine.yml` and neither task would run — so it stays outside `TARGET_FAMILIES` as parity, not scope |
+| D1 | The `include_vars` dispatch and the two `when: os_family ==` guards become the body's opening family check and one `host.family` branch | the two branches keep their upstream task names verbatim, **periods included** (`Install PhpRedis extension (Debian).` / `(RedHat).`), which is what keeps the single `NOTIFYING` set honest. The two `vars/<OS>.yml` values freeze to `DEBIAN_PACKAGE`/`REDHAT_PACKAGE` — the latter upstream's Redis 5 series spelling, and frozen only below EL10 (D8). Alpine has **no upstream path at all** — `include_vars` would look for a nonexistent `Alpine.yml` and neither task would run — so it stays outside `TARGET_FAMILIES` as parity, not scope |
 | D2 | The notified handlers live in the *dependency* role and are **carried here** | `geerlingguy.php` ships `handlers/main.yml`; this role ships none, and reemote has no cross-role handler registry. The two daemon-name variables default to the dependency's per-family values (`apache2`/`httpd`, `php<version>-fpm`/`php-fpm`) and its three gates are reproduced on the notified set. Composing `php` first is still the faithful way to get the rest of the dependency, but this role cannot `yield from` it: php is Ubuntu-only and the RedHat branch must run too |
-| D3 | `php_enablerepo` defaults to `"epel"`, not the empty string the sibling php roles use | that is the literal in upstream `defaults/main.yml`, so a RedHat host with no variables set runs `dnf install -y --enablerepo=epel php-pecl-redis5`. Setting `enablerepo` to `""` drops the flag exactly as Ansible's `default(omit, true)` did; `"remi,epel"` renders one bare `--enablerepo=<id>` per id (issue #32, additive). On Ubuntu the variable is inert, because the upstream role reads it only on the `yum` task |
+| D3 | `php_enablerepo` defaults to `"epel"` on the release upstream tested against, not the empty string the sibling php roles use | that is the literal in upstream `defaults/main.yml`, so an EL9 host with no variables set runs `dnf install -y --enablerepo=epel php-pecl-redis5`. The field itself defaults to `None` — "not defined" — so the release answers for it, which is `epel` up to EL9 and nothing from EL10 (D8). Setting `enablerepo` to `""` drops the flag exactly as Ansible's `default(omit, true)` did; `"remi,epel"` renders one bare `--enablerepo=<id>` per id (issue #32, additive). On Ubuntu the variable is inert, because the upstream role reads it only on the `yum` task |
 | D4 | The opt-in build-from-source branch is **scoped out** and `true` fails fast | `php_redis_install_from_source` defaults to `false`, and the branch is five tasks (a `git` clone, `phpize`, `./configure`, `make`/`make install`, a `copy` of `files/redis.ini`) whose middle three are gated on a `creates:` path taken from the dependency role's `php_extension_conf_paths`. Rejecting at variable resolution beats silently installing a package (`git`/`drush`/`ruby` precedent); the four `php_redis_source_*` sub-knobs are not fields either, so `extra="forbid"` refuses them |
 | D5 | The play-end `notify` becomes the in-stream checkpoint | `changed_hosts` reads `checkpoint("install done")`'s report, so the restarts ride only the pass that actually installed something, and the chained handler collapses to the documented upstream-first listing — the webserver request preceding the FPM one on the same host is all the notification chain guaranteed |
 | D6 | The role's implicit variable assumptions become pydantic validation | `default_version_debian` must be dotted digits if set (the same check `PhpVars` runs), the two FPM fields are `Literal`s, `package` must be non-empty, and a bad value raises `ValidationError` — a `ValueError`, so the runner maps it — before any host is contacted |
 | D7 | The role's `molecule` scaffolding stays out | the pre-task `apt: update_cache=yes` is harness, not role behaviour (the role's own `apt` task never asks for a refresh); the `repo-epel`/`repo-remi`/`geerlingguy.redis` plays and the `redis-test.php` post-task belong to the harness too — reemote has no test-phase hook, and this role installs no Redis daemon, exactly as the README frames it |
+| D8 | The RedHat package name — and the default repository scope — are dispatched on the Enterprise Linux major | upstream's `php-pecl-redis5` exists on EL9 and earlier only: EL10 ships the extension as `php-pecl-redis6`, the PhpRedis 6 series, in AppStream. `host.family` is `"RedHat"` on both and a `when` guard sees only static inventory data, so both values come from the `LinuxDistribution` the wave-0 barrier already reads — no extra barrier, and `redhat_package()`/`redhat_enablerepo()` raise rather than guess if the read carries no numeric major. `enablerepo` therefore became release-dependent too: its literal `epel` names a repository an EL10 host may well not have configured, and `dnf` rejects the whole transaction over an unknown repo id (`Error: Unknown repo: 'epel'`) instead of ignoring the flag, so the EL10 default is empty and only the explicit operator value still reaches the command line on either release |
 
 ## 9. Scoped out
 
@@ -436,5 +495,10 @@ the flag's three renderings — `epel`, `""` and `"remi,epel"`. See §7.
   `when: php_fpm_state == 'started'` gate is carried verbatim: an
   `fpm_state: stopped` host installs the extension but never starts the service
   back.
+* **The Redis 5 series on EL10.** Nothing maps `php-pecl-redis5` back onto an
+  EL10 host, and no fallback install of the 6 series rides behind it: the dispatch
+  picks the name the release ships (D8). A mapping that pins `package:
+  php-pecl-redis5` on EL10 is honoured verbatim and fails in the dnf transaction —
+  an explicit override is the operator's statement, not a hint.
 
 --->

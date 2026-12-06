@@ -43,8 +43,9 @@ neither -- renaming and device properties belong to systemd-udevd.
 **Both actions reconfigure a live interface**, so reconfiguring the one carrying
 the session can change its address or routes mid-run. Keep the target list to
 interfaces you own out of band, and review the dry-run plan first. Each needs
-root, hence ``sudo=True``; ``when=is_systemd`` skips the OpenRC host instead of
-failing on a missing ``networkctl``.
+root, hence ``sudo=True``; ``when=runs_networkd`` keeps the script on hosts whose
+links a running networkd owns, instead of failing on the OpenRC host's missing
+``networkctl`` or on Enterprise Linux, where NetworkManager does.
 
 Run it with::
 
@@ -83,28 +84,42 @@ BRIDGE_LINKS = ("br0", "vnet0")
 DHCP_LINK = "eth0"
 
 
-def is_systemd(host: Host) -> bool:
-    """``when`` guard: the host runs systemd rather than OpenRC.
+#: The families this deploy can act on: those whose links a running
+#: ``systemd-networkd`` actually manages. Widen it if your fleet renders its
+#: networking with networkd on another family.
+NETWORKD_FAMILIES = ("Ubuntu",)
+
+
+def runs_networkd(host: Host) -> bool:
+    """``when`` guard: a running networkd manages this host's links.
 
     Reads only static inventory data (``host.family``), never a mutable fact,
     and stays a stable module-level function so both deploy phases reach the
     same eligibility decision and the determinism guard holds.
+
+    ``"Alpine"`` runs OpenRC and has no ``networkctl`` at all. ``"RedHat"`` is
+    skipped for a subtler reason: its separate ``systemd-networkd`` RPM does put
+    the client on ``PATH`` (see ``provision_systemd_networkd.py``), but
+    Enterprise Linux renders networking with NetworkManager, so the daemon sits
+    stopped and every link reads ``unmanaged`` -- there is no networkd to ask for
+    a reapply or a renew, and starting it would hand the interface carrying this
+    session to a second network manager.
     """
-    return host.family != "Alpine"
+    return host.family in NETWORKD_FAMILIES
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Reapply networkd to the bridge links, then renew the WAN lease.
 
     Branch-free, so the request sequence is identical in the prepare and apply
-    phases; the ``when=is_systemd`` guard expresses eligibility, not an ``if``.
+    phases; the ``when=runs_networkd`` guard expresses eligibility, not an ``if``.
     """
     yield op(
         systemd_networkd.reconfigure_links,
         name="Reconfigure the bridge links",
         interfaces=BRIDGE_LINKS,
         sudo=True,
-        when=is_systemd,
+        when=runs_networkd,
     )
     yield op(
         systemd_networkd.reconfigure_links,
@@ -112,7 +127,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         interfaces=(DHCP_LINK,),
         renew=True,
         sudo=True,
-        when=is_systemd,
+        when=runs_networkd,
     )
 
 

@@ -23,6 +23,13 @@ rpm keyring, and the GitHub release `.rpm` downloaded and installed from a
 staged path. `tasks/main.yml` closes both arms with the started/enabled service
 task.
 
+Enterprise Linux 10 is the one target whose package path the role cannot serve on
+its own: EL10 ships no `erlang` at all — not in BaseOS, not in AppStream, not in
+EPEL — so its first RedHat request fails with `Unable to find a match: erlang`
+(GitHub issue #107, class B). The example answers that with a pre-install pass of
+its own (§5) rather than a release branch inside the role, which therefore keeps
+one task list for every Enterprise Linux release.
+
 The role's whole task list is one per-host generator, and the read the play took
 *between* its steps is a barrier inside it — the `LinuxDistribution` fact the
 repository URLs, the pin branch and the man gate all key off, plus one
@@ -84,7 +91,12 @@ carries `sudo=True`, because reemote has no play-level `become`. The release RPM
 and both keyring fetches happen on the **controller**, so it needs outbound
 HTTPS to `github.com`, `deb1.rabbitmq.com`/`keys.openpgp.org` and
 `www.rabbitmq.com`; the host needs its own distro archive for `erlang` on
-RedHat.
+RedHat — everywhere but EL10, which ships no `erlang` package and where the
+example therefore stages the vendor's own el10 build as well (§5). The
+`www.rabbitmq.com` key endpoint is one of the vendor CDNs that answer `urllib`'s
+default `Python-urllib/3.x` agent with `403 Forbidden`, so every control-side
+fetch sends a `reemote (+https://reemote.org)` `User-Agent` instead — the
+`files.download`/`apt.sources_file` seam ([files module](../modules/files.md)).
 
 -->
 
@@ -147,6 +159,7 @@ async def main() -> None:
     deploy = rabbitmq(vars_set)
     report, _hosts = await run_waves(inventory, deploy, dry=True)   # one-wave preview
     print(report.tree())
+    await preinstall_demo(inventory)             # EL10 only: the vendor Erlang RPM
     report, _hosts = await run_waves(inventory, deploy)             # the real apply
     print(report.tree())
 ```
@@ -165,6 +178,21 @@ the wave tree and maps the role's failure modes (bad inventory, `ValueError`
 from a rejected variable or a codename-less Debian release, `HostConnectionError`,
 `PrivilegeError`, `CommandError`, `OSError`, `TypeError`) to a one-line stderr
 message and exit 1.
+
+**The EL10 Erlang pre-install.** EL10 resolves `erlang` nowhere, while the release
+RPM this demo installs declares `erlang >= 26.0, < 27.0` — so an untouched EL10
+host fails on the role's very first RedHat request. `preinstall_erlang` is the
+example's answer, and it is a deploy of its own because the role cannot host the
+branch: it crosses the same `LinuxDistribution` barrier the role does, and on an
+EL10 host (Fedora is named out — it ships Erlang of its own, and its version
+numbering would otherwise read as a very late Enterprise Linux) stages the
+vendor's `erlang-26.2.5.21-1.el10.x86_64.rpm` with `files.download` and installs
+it with `dnf.rpm`. The role's `Ensure erlang is installed.` then reads the rpm
+database, reports the package present and emits no command, and the broker's
+`rpm -i` finds its dependency satisfied. Ubuntu and EL9 hosts read their release
+and yield nothing, and the undo pass needs no extra request for the vendor
+package beyond cleaning the staged file out of `/tmp`: it installs under the same
+`erlang` name the removal already takes back.
 
 **Run the program twice.** The second run changes exactly one line on Ubuntu —
 `Update apt cache.`, because upstream's `apt: update_cache=true` task carries no
@@ -291,6 +319,8 @@ in no tree at all.
 * **Fedora as a distinct target.** The RedHat arm serves it through the same
   dnf/rpm path (the derived `.el8` release RPM is what upstream's own default
   names), but the batch's verification targets Ubuntu and a Rocky-family host.
+  The example's EL10 pre-install pass therefore names Fedora out rather than
+  reading its major as an Enterprise Linux one.
 * **RabbitMQ configuration** (`rabbitmq.conf`, vhosts, users, plugins). The
   upstream role ships none of it — it installs and enables the package and
   stops; neither does this migration.
