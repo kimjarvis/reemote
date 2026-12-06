@@ -3,7 +3,12 @@
 
 """Offline tests for systemd-journald facts, descriptors and operations."""
 
+import asyncio
+import os
+import shlex
+import subprocess
 from collections.abc import Generator
+from types import SimpleNamespace
 
 import pytest
 
@@ -368,6 +373,88 @@ async def test_persistent_disabled_switches_to_volatile_then_removes_directory()
     assert commands == []
 
 
+# --- elevation of the compound directory repair -------------------------------
+
+
+JOURNAL_DIR = "/var/log/journal"
+DIRECTORY_REPAIR = (
+    f"mkdir -p {JOURNAL_DIR} && chown root:systemd-journal {JOURNAL_DIR} "
+    f"&& chmod 2755 {JOURNAL_DIR}"
+)
+
+
+def test_directory_repair_renders_as_one_elevated_shell():
+    command = JournaldDirectoryCommand(enabled=True)
+    assert command.shell() == f"sh -c {shlex.quote(DIRECTORY_REPAIR)}"
+    rendered = command_shell(command, sudo=True)
+    assert rendered == f"sudo sh -c {shlex.quote(DIRECTORY_REPAIR)}"
+    # sudo execs its argument directly, so the whole repair has to reach it as
+    # ONE argument; an unwrapped ``&&`` chain parses as `sudo mkdir ... && chown
+    # ...`, elevating only mkdir and leaving chown/chmod to the login user.
+    assert shlex.split(rendered) == ["sudo", "sh", "-c", DIRECTORY_REPAIR]
+    for script in (rendered, DIRECTORY_REPAIR):
+        syntax = subprocess.run(
+            ["sh", "-n", "-c", script], capture_output=True, text=True, check=False
+        )
+        assert syntax.returncode == 0, syntax.stderr
+
+
+def test_directory_removal_stays_a_single_elevated_command():
+    command = JournaldDirectoryCommand(enabled=False)
+    assert command.shell() == f"rm -rf -- {JOURNAL_DIR}"
+    assert command_shell(command, sudo=True) == f"sudo rm -rf -- {JOURNAL_DIR}"
+
+
+async def test_directory_repair_elevates_every_verb(tmp_path, monkeypatch):
+    """Run the rendered repair locally with stub tools that refuse a plain call.
+
+    The offline seam applies a descriptor's effect without building shell text,
+    so this is the test that actually exercises the escalation: each stub exits
+    93 unless the fake sudo marked the call elevated, which is only possible
+    when mkdir/chown/chmod all sit inside the single ``sh -c`` payload.
+    """
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    calls = bin_dir / "calls.txt"
+    sudo = bin_dir / "sudo"
+    sudo.write_text(
+        "#!/bin/sh\n"
+        'if [ "$1" = -u ]; then shift 2; fi\n'
+        "export REEMOTE_TEST_ELEVATED=1\n"
+        'exec "$@"\n'
+    )
+    sudo.chmod(0o755)
+    for tool in ("mkdir", "chown", "chmod"):
+        script = bin_dir / tool
+        script.write_text(
+            "#!/bin/sh\n"
+            '[ "$REEMOTE_TEST_ELEVATED" = 1 ] || exit 93\n'
+            f"printf '{tool}\\n' >> {shlex.quote(str(calls))}\n"
+        )
+        script.chmod(0o755)
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.delenv("REEMOTE_TEST_ELEVATED", raising=False)
+
+    class LocalShellHost(Host):
+        """Keep Host's real escalation builders; replace only the transport."""
+
+        async def _run_shell(self, shell: str):
+            result = await asyncio.to_thread(
+                subprocess.run,
+                ["sh", "-c", shell],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            return SimpleNamespace(
+                exit_status=result.returncode, stdout=result.stdout, stderr=result.stderr
+            )
+
+    host = LocalShellHost(name="local", privilege={})
+    await send_command(host, JournaldDirectoryCommand(enabled=True), sudo=True)
+    assert calls.read_text().splitlines() == ["mkdir", "chown", "chmod"]
+
+
 async def test_persistent_repairs_wrong_directory_metadata_without_config_write():
     host = SimulatedHost(
         name="h",
@@ -501,6 +588,15 @@ def configure(host: Host) -> Generator[OperationRequest]:
     yield op(systemd_journald.config, name="Configure again", settings=SETTINGS, sudo=True)
 
 
+def persist(host: Host) -> Generator[OperationRequest]:
+    yield op(
+        systemd_journald.persistent,
+        name="Enable persistent journal storage",
+        enabled=True,
+        sudo=True,
+    )
+
+
 def empty_factory(entry: dict) -> Host:
     return SimulatedHost.from_inventory(entry)
 
@@ -528,6 +624,15 @@ async def test_config_end_to_end_lockstep_dry_and_second_pass_noop():
     )
     assert dry_report is None
     assert all(host.remote_files == {} for host in dry_hosts)
+
+
+async def test_persistent_apply_log_shows_the_repair_inside_one_sudo():
+    """The apply log renders the elevation the transport actually sends."""
+    _plans, report, _hosts = await run(INVENTORY, persist, host_factory=empty_factory)
+    assert report is not None
+    log = format_log(report)
+    assert f"$ sudo sh -c {shlex.quote(DIRECTORY_REPAIR)}" in log
+    assert "$ sudo mkdir -p /var/log/journal && " not in log
 
 
 def test_exports_are_namespace_and_top_level_for_facts_and_descriptors():

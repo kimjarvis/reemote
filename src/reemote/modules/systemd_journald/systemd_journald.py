@@ -446,11 +446,17 @@ class JournaldDirectoryCommand(Command):
 
     def shell(self) -> str:
         if self.enabled:
-            return (
+            # sudo execs its argument directly rather than through a shell, so
+            # an unwrapped ``&&`` chain would elevate only the leading mkdir and
+            # leave chown/chmod running as the login user -- EPERM against the
+            # root-owned directory. Wrapping keeps the whole repair inside the
+            # escalation, matching JournaldConfigInstallCommand above.
+            inner = (
                 f"mkdir -p {_PERSISTENT_DIR} && "
                 f"chown root:systemd-journal {_PERSISTENT_DIR} && "
                 f"chmod 2755 {_PERSISTENT_DIR}"
             )
+            return f"sh -c {shlex.quote(inner)}"
         return f"rm -rf -- {_PERSISTENT_DIR}"
 
 
