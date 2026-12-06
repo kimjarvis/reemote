@@ -118,8 +118,11 @@ def _parse_key_records(
     current. Only the last subkey record before the next primary key is
     kept. Blank lines and other record types
     (``tru``, ...) are skipped, and records before the first primary key
-    are ignored. Each key keeps its ``id`` and its subkeys stay a list of
-    their own ``GpgKeyInfo`` entries.
+    are ignored. A record that stops short of the field positions read
+    below -- a listing whose output was cut mid-line -- is skipped as well,
+    so a truncated stream still reports every key it carried in full
+    instead of raising. Each key keeps its ``id`` and its subkeys stay a list
+    of their own ``GpgKeyInfo`` entries.
     """
     keys: list[GpgKeyInfo] = []
     current_key: GpgKeyInfo | None = None
@@ -132,9 +135,19 @@ def _parse_key_records(
         bits = line.split(":")
 
         if bits[0] in (key_record_type, subkey_record_type):
+            # The key id is field 5 and the length field 3: a record cut
+            # before them (or carrying a truncated, non-numeric length) is
+            # not a usable key record, so it is skipped rather than indexed
+            # off the end.
+            if len(bits) < 5:
+                continue
+            try:
+                length = int(bits[2])
+            except ValueError:
+                continue
             key_details: GpgKeyInfo = {
                 "validity": bits[1],
-                "length": int(bits[2]),
+                "length": length,
                 "id": bits[4],
             }
 
@@ -154,6 +167,10 @@ def _parse_key_records(
         elif current_subkey or current_key:
             target = current_subkey or current_key
             assert target is not None
+            # Both attaching records carry their values at field 8 and 10;
+            # a record cut before them attaches nothing to the key.
+            if len(bits) < 10:
+                continue
             if bits[0] == "fpr":
                 target["fingerprint"] = bits[9]  # fingerprint = field 10
             elif bits[0] == "uid":
@@ -843,7 +860,10 @@ class GpgKeyDetails:
     # length, fingerprint, subkeys) from the first primary key; the first
     # ``pub`` record's fields 4/6/7/12 supply algo/created/expires/
     # capabilities and every ``uid`` record contributes to ``uids`` (the
-    # shared parser keeps only the last one). An empty keyid raises
+    # shared parser keeps only the last one). A ``pub`` record cut short of
+    # field 12 -- a listing whose output ended mid-line -- contributes no
+    # metadata either, so the answer stays ``None`` instead of raising.
+    # An empty keyid raises
     # ``ValueError``; a keyid matching nothing prints no records and reads
     # as ``None``. The ``|| true`` guard swallows every gpg failure --
     # including a missing ``gpg`` (exit 127) -- so an absent key and an
@@ -870,9 +890,20 @@ class GpgKeyDetails:
             return None
         key = keys[0]
 
-        # The first pub record exists whenever the parser found a key;
-        # its fixed-position fields carry what GpgKeyInfo does not keep.
-        pub = next(bits for line in lines if (bits := line.split(":"))[0] == "pub")
+        # The pub record carrying what GpgKeyInfo does not keep: its fields
+        # 4/6/7/12 are read below, so a record cut before field 12 (a listing
+        # whose output ended mid-line) is not a usable record and reads as no
+        # key at all rather than indexing off the end.
+        pub = next(
+            (
+                bits
+                for line in lines
+                if (bits := line.split(":"))[0] == "pub" and len(bits) > 11
+            ),
+            None,
+        )
+        if pub is None:
+            return None
 
         metadata: GpgKeyMetadata = {
             "id": key["id"],
@@ -882,7 +913,11 @@ class GpgKeyDetails:
             "algo": pub[3],
             "created": pub[5],
             "capabilities": pub[11],
-            "uids": [bits[9] for line in lines if (bits := line.split(":"))[0] == "uid"],
+            "uids": [
+                bits[9]
+                for line in lines
+                if (bits := line.split(":"))[0] == "uid" and len(bits) > 9
+            ],
             "subkeys": key.get("subkeys", []),
         }
         if pub[6]:

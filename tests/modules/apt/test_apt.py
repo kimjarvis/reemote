@@ -490,6 +490,92 @@ async def test_apt_keys_marker_only_keyring_contributes_nothing():
     assert await AptKeys.process(CannedShellHost("KEYRING:/etc/apt/keyrings/broken.gpg")) == []
 
 
+# --- Truncated records (issue #114, #112 sweep group 10) --------------------
+
+# The sweep crashed inside ``_parse_key_records`` on ``bits[4]`` for both
+# ``apt_apt_keys`` and ``apt_key``: a listing whose output ended mid-line
+# leaves a ``pub``/``sub`` record carrying fewer fields than the parser reads,
+# and the parser indexed the key id (field 5) blindly. These fixtures are
+# records cut at a byte offset -- the shape a keyring listing killed
+# mid-output prints -- written against the field layout ``gpg --with-colons``
+# emits on the Ubuntu demo hosts.
+
+async def test_apt_keys_skips_a_key_record_cut_before_the_key_id():
+    """A ``pub`` record truncated before field 5 is skipped instead of
+    raising, and the complete keys of the earlier keyring survive."""
+    stdout = "\n".join(
+        [
+            *KEYS_OUTPUT[:5],
+            "KEYRING:/etc/apt/keyrings/partial.gpg",
+            "pub:-:4096:1",
+        ]
+    )
+    host = CannedShellHost(stdout)
+    assert await AptKeys.process(host) == _key_entries(
+        {"3B4FE6ACC0B21F32": UBUNTU_APT_KEYS["3B4FE6ACC0B21F32"]}
+    )
+
+
+async def test_apt_keys_survives_a_stream_cut_inside_the_last_keyring():
+    """The crash site itself: the truncated record sits in the final keyring
+    group (the after-loop flush), so the whole read used to abort."""
+    stdout = "\n".join([*KEYS_OUTPUT, "pub:-:4096:1"])
+    host = CannedShellHost(stdout)
+    assert await AptKeys.process(host) == _key_entries(UBUNTU_APT_KEYS)
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        "pub:-:4096:1",  # cut before the key id
+        "pub:-:409",  # cut inside the length field
+        "pub:-:",  # cut right after the validity letter
+        "pub:",  # the record type alone
+        "sub:-:4096:1",  # the same cut in a subkey record
+    ],
+)
+def test_apt_keys_parse_drops_incomplete_key_records(record):
+    """Every short key record is dropped; a complete one in the same group is
+    still reported, and an incomplete record never contributes a key."""
+    lines = [
+        "KEYRING:/etc/apt/keyrings/mixed.gpg",
+        "pub:-:4096:1:3B4FE6ACC0B21F32:1336770936:::-:::scSC::::::23::0:",
+        record,
+    ]
+    keys = AptKeys.parse(lines)
+    assert [key["id"] for key in keys] == ["3B4FE6ACC0B21F32"]
+
+
+def test_apt_keys_parse_skips_a_truncated_attach_record():
+    """``fpr``/``uid`` records carry their values at fields 8 and 10: one cut
+    before them attaches nothing, leaving the key without those fields."""
+    lines = [
+        "KEYRING:/etc/apt/keyrings/attach.gpg",
+        "pub:-:4096:1:3B4FE6ACC0B21F32:1336770936:::-:::scSC::::::23::0:",
+        "fpr:::::::::790BC7277767219C42C86F933B4FE6ACC0B21F32:",
+        "uid:-::::1336770936::B7A02867",
+    ]
+    keys = AptKeys.parse(lines)
+    assert keys == [
+        {
+            "validity": "-",
+            "length": 4096,
+            "id": "3B4FE6ACC0B21F32",
+            "subkeys": [],
+            "fingerprint": "790BC7277767219C42C86F933B4FE6ACC0B21F32",
+        }
+    ]
+
+    # A cut ``fpr`` record carries no fingerprint either.
+    lines = [
+        "KEYRING:/etc/apt/keyrings/attach.gpg",
+        "pub:-:4096:1:3B4FE6ACC0B21F32:1336770936:::-:::scSC::::::23::0:",
+        "fpr:::::",
+    ]
+    keys = AptKeys.parse(lines)
+    assert "fingerprint" not in keys[0]
+
+
 # --- SimulatedHost seam -------------------------------------------------------
 
 

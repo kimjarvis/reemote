@@ -618,7 +618,10 @@ def _parse_key_records(output: Iterable[str]) -> list[AptKey]:
     ``uid_hash`` and ``uid`` to whichever of the two is current. Only the
     last ``sub`` record before the next ``pub`` is kept, exactly like
     the baseline. Blank lines and other record types (``tru``, ...) are skipped,
-    and records before the first ``pub`` are ignored. Each key keeps its
+    and records before the first ``pub`` are ignored. A record that stops
+    short of the field positions read below -- a listing whose output was
+    cut mid-line -- is skipped as well, so a truncated stream still reports
+    every key it carried in full instead of raising. Each key keeps its
     ``id`` and its subkeys stay a list of their own ``AptKey`` entries.
     """
     keys: list[AptKey] = []
@@ -632,9 +635,19 @@ def _parse_key_records(output: Iterable[str]) -> list[AptKey]:
         bits = line.split(":")
 
         if bits[0] in ("pub", "sub"):
+            # The key id is field 5 and the length field 3: a record cut
+            # before them (or carrying a truncated, non-numeric length) is
+            # not a usable key record, so it is skipped rather than indexed
+            # off the end.
+            if len(bits) < 5:
+                continue
+            try:
+                length = int(bits[2])
+            except ValueError:
+                continue
             key_details: AptKey = {
                 "validity": bits[1],
-                "length": int(bits[2]),
+                "length": length,
                 "id": bits[4],
             }
 
@@ -654,6 +667,10 @@ def _parse_key_records(output: Iterable[str]) -> list[AptKey]:
         elif current_subkey or current_key:
             target = current_subkey or current_key
             assert target is not None
+            # Both attaching records carry their values at field 8 and 10;
+            # a record cut before them attaches nothing to the key.
+            if len(bits) < 10:
+                continue
             if bits[0] == "fpr":
                 target["fingerprint"] = bits[9]  # fingerprint = field 10
             elif bits[0] == "uid":
