@@ -134,8 +134,9 @@ A final ``systemd.daemon_reload`` drops the override the daemon still has
 loaded. The distribution-side dependency pairs (``apt-transport-https`` /
 ``gnupg2``, ``yum-utils``) and the composed EPEL repository stay: stock tools
 the host may well have had before the demo, like the fluentd example's undo
-leaves its dependency pair. Every request is fact-gated, so an unsupported
-family, an already-clean host or a re-run plans nothing.
+leaves its dependency pair. Every request but the unconditional ``daemon_reload``
+gates itself on host state, so an unsupported family emits nothing at all, and an
+already-clean host or a re-run emits only that reload.
 """
 
 import asyncio
@@ -220,8 +221,8 @@ def undo_varnish(host: Host) -> Generator[OperationRequest]:
     package owns, and a final ``daemon_reload`` once the rendered unit
     override is gone. The branches read only ``host.family`` -- static
     inventory data -- so the deploy is as deterministic as the role's own
-    body, and every request is fact-gated: a host the demo never touched
-    plans nothing.
+    body. Each operation gates itself on host state except the final
+    ``daemon_reload``, so a host the demo never touched sends only that reload.
     """
     if host.family not in FAMILIES:
         return

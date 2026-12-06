@@ -245,9 +245,9 @@ def undo_solr(host: Host) -> Generator[OperationRequest]:
     Service, files, the RedHat exemption, the symlink, the trees, the reload,
     then the account. ``files.link`` with ``force=True`` is the one tool that
     accepts the symlink the script leaves at ``install_path`` -- ``files.directory``
-    would call it "not a directory" -- and every request is fact-gated, so a host
-    the demo never reached plans nothing. Only ``host.family`` is read, so the
-    pass is one barrier-free wave.
+    would call it "not a directory" -- and every request but the reload is
+    fact-gated, so a host the demo never reached sends only that reload. Only
+    ``host.family`` is read, so the pass is one barrier-free wave.
     """
     if host.family not in TARGET_FAMILIES:
         return

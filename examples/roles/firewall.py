@@ -159,8 +159,11 @@ def undo_firewall(host: Host) -> Generator[OperationRequest]:
     """Stop the unit, remove both files, reload the manager.
 
     No barrier: the two paths and the unit name are the role's frozen
-    constants, and every request is fact-gated by its own operation, so
-    a host the demo only previewed plans nothing.
+    constants. Each operation gates itself on host state except the
+    ``daemon_reload``, which keeps the baseline's unconditional form -- the
+    only kind that still reloads when the plan is materialized before
+    anything is applied. So a host the demo only previewed sends that reload
+    and nothing else.
     """
     if host.family not in TARGET_FAMILIES:
         return

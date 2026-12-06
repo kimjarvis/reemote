@@ -232,7 +232,9 @@ def undo_minio(host: Host) -> Generator[OperationRequest]:
     file goes, the unpacked binaries stay until nothing is started from them, and
     the user goes last because ``server.user`` cannot remove an account whose
     group is still referenced. Only ``host.family`` is read, so the pass is one
-    barrier-free wave, and every request is fact-gated.
+    barrier-free wave. Only the ``daemon_reload`` is unconditional -- the
+    baseline form, which is what a plan built before any apply needs in order
+    to reload at all; every other request gates itself on host state.
     """
     if host.family != "Ubuntu":
         return

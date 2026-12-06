@@ -393,11 +393,14 @@ def undo_kubernetes(host: Host) -> Generator[OperationRequest]:
     )
     for key in BRIDGE_SYSCTL_KEYS:
         # present=False drops the key's persisted lines; the runtime value is
-        # transient kernel state the reset already made irrelevant.
+        # transient kernel state the reset already made irrelevant. ``value`` is
+        # still required -- the operation names the assignment it manages by key
+        # and value together -- so the undo repeats the "1" the role wrote.
         yield op(
             sysctl.setting,
             name=f"Remove persisted sysctl {key}",
             key=key,
+            value="1",
             present=False,
             sudo=True,
         )
