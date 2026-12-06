@@ -80,11 +80,18 @@ on RedHat -- through the role's own :func:`~reemote.roles.php_mysql.resolve_mysq
 because this family is the one extension whose Debian name is *not* a constant:
 ``php<version>-mysql`` interpolates the php role's resolved version, so the undo
 reads the same ``LinuxDistribution`` fact the role does and takes whatever answer
-it gets. No service is touched: the role's handlers restart
-``apache2``/``httpd`` because an extension added to a running PHP needs a restart
-to load it, while removal needs no such favour -- and starting a webserver the
-demo did not start would leave the host in a state it was not in before. Every
-request is fact-gated, so an already-clean host plans nothing.
+it gets. The same resolution names the webserver unit, and the pass stops and
+disables it -- ``apache2`` on Ubuntu, ``httpd`` on RedHat. That half used to be
+refused here, on the grounds that an extension added to a running PHP needs a
+restart to load it while removal needs no such favour, and that a demo should not
+touch a daemon it did not install. Issue #107's class A residue outweighs it: the
+handler restarts a *running* unit, which leaves it holding port ``80`` for the
+next example directory to die on with ``could not bind to address [::]:80``. So
+the teardown takes the unit down without removing it -- the package belongs to the
+apache role's example, not this one -- and reuses the resolver's answer rather
+than hardcoding a second name. Every request is fact-gated: a host with no Apache
+installed answers ``inactive`` and an empty ``UnitFileState``, so it sends neither
+a ``stop`` nor a ``disable``, and an already-clean host plans nothing at all.
 """
 
 import asyncio
@@ -108,6 +115,7 @@ from reemote import (
     resolve_vars,
     run_waves,
     server,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import PhpMySqlVars, php_mysql
@@ -120,15 +128,17 @@ _UNDO_VARS = PhpMySqlVars()
 
 
 def undo_php_mysql(host: Host) -> Generator[StageItem, Any]:
-    """Hand the extension package back on the family that got it.
+    """Hand the extension package back and take the restarted webserver down.
 
     The distribution read comes first because the Ubuntu package name cannot
-    be named without it -- the same reason the role leads with the barrier.
+    be named without it -- the same reason the role leads with the barrier, and
+    the reason the unit name is taken from the same resolution the packages are.
     """
     if host.family not in TARGET_FAMILIES:
         return
     distribution = yield fact(server.LinuxDistribution)
-    packages = resolve_mysql(_UNDO_VARS, host.family, distribution).packages
+    resolved = resolve_mysql(_UNDO_VARS, host.family, distribution)
+    packages = resolved.packages
     if host.family == "Ubuntu":
         yield op(
             apt.packages,
@@ -146,6 +156,14 @@ def undo_php_mysql(host: Host) -> Generator[StageItem, Any]:
             present=False,
             sudo=True,
         )
+    yield op(
+        systemd.service,
+        name=f"Stop and disable {resolved.webserver_daemon}",
+        service=resolved.webserver_daemon,
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
 
 
 async def undo_demo(inventory: list[dict[str, Any]]) -> None:
@@ -155,7 +173,7 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
         print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
         return
     await run_waves(entries, undo_php_mysql)
-    print("\n== Undo pass: the php-mysql package removed ==")
+    print("\n== Undo pass: the php-mysql package removed, port 80 free ==")
 
 
 async def main() -> None:

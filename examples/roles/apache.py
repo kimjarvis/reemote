@@ -75,12 +75,33 @@ Why bother: ``examples/modules/server/`` waits on precisely that port.
 ``server_op_wait.py`` polls ``Port(80)``, ``server_wait_host.py`` polls
 ``TcpEndpoint(<address>, 80)`` and ``server_wait_url.py`` polls
 ``http://localhost/``, and a host parked on ``8080`` makes all three run out of
-timeout. The Ubuntu entry is deliberately *not* restored -- apache2 and nginx
-share that machine, and the detour to ``8080`` is what keeps the two servers
-apart -- so it stays enabled on its alternate port. What the run does leave
-converged is the rest of the role's state (the packages, the two ``LoadModule``
-stubs and a ``vhosts.conf`` carrying nothing but its global settings line),
-which is the point of a role example; only the port was a demonstration.
+timeout. Only the *port* is handed back on the RedHat hosts; the Ubuntu entry
+keeps its ``8080`` configuration, because apache2 and nginx share that machine
+and the detour is what keeps the two servers apart.
+
+Handing the service back too
+----------------------------
+
+Restoring the listen port is not the end of the teardown, and issue #107's class
+A residue is why: a restored RedHat host is left serving ``80``, httpd running
+and enabled on boot, so the next directory that starts a web server -- the
+systemd module's ``systemd_service.py``, the website article's nginx --
+dies on ``could not bind to address [::]:80``. The ``finally`` therefore ends
+with a second, ordinary ``run`` pass: one ``systemd.service`` request per host the
+role actually served (both families, not just the restored ones), asking for
+``running=False`` and ``enabled=False`` -- the state the demo found the unit in.
+It cannot be folded into the restore pass by setting ``state="stopped"`` and
+``enabled=False`` instead: the role's final service task sits *before* its handler
+wave, and the restored ``Listen`` line and re-rendered ``vhosts.conf`` notify, so
+the handler would ``systemctl restart`` httpd straight back onto port 80.
+
+The request is fact-gated, so a unit that is already down and off boot sends
+nothing, and the pass converges on a rerun. The package stays installed -- the
+role's install is part of what the example demonstrates, and the sibling role
+examples' handlers restart these units, so a purged daemon would break them.
+What the run leaves converged is exactly that: the packages, the two
+``LoadModule`` stubs and a ``vhosts.conf`` carrying nothing but its global
+settings line, with nothing listening.
 
 Installing and running
 ----------------------
@@ -96,8 +117,9 @@ Run it with::
 
 ``main`` drives the demo deploy twice, exactly like an operation example -- a
 ``dry=True`` preview first, then the real apply -- and finishes with the restore
-pass above, in a ``finally`` so that it runs even when the demo is interrupted.
-The restore pass needs no preview of its own. The dry pass is one wave deep --
+and stop passes above, in a ``finally`` so that they run even when the demo is
+interrupted. The restore pass needs no preview of its own. The dry pass is one
+wave deep --
 ``run_waves`` plans the install requests, parks on the ``apache -v``
 version-probe barrier and stops (``barrier: apache -v -> unknown until run``),
 gathering facts over SSH but applying nothing. Convergence is what each apply is
@@ -119,25 +141,33 @@ such a host returns before its first ``yield`` and appears in no wave. **The
 shipped ``inventory.json`` is live-demo data:** its ``web1``/``web2`` entries
 declare the ``"RedHat"`` family, so running this program against it installs
 and configures ``httpd`` on those machines -- they were inert while the role
-was Ubuntu-only. The restore pass then hands their listen port back, so both
-end the run serving ``80`` as they were found.
+was Ubuntu-only. The two teardown passes then hand the listen port back and put
+each unit down and off boot, so every host ends the run installed but silent,
+with port ``80`` free for the next directory.
 """
 
 import asyncio
 import json
 import sys
+from collections.abc import Generator
 from pathlib import Path
 
 from reemote import (
     CommandError,
+    Host,
     HostConnectionError,
     InventoryError,
+    OperationRequest,
     PrivilegeError,
+    op,
     resolve_vars,
+    run,
     run_waves,
+    systemd,
     validate_inventory,
 )
 from reemote.roles import ApacheVars, apache
+from reemote.roles.apache import DEBIAN_SERVICE, REDHAT_SERVICE, TARGET_FAMILIES
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # They use the model's bare field names (``listen_port``, ``vhosts``) -- the
@@ -161,6 +191,34 @@ APACHE_OVERRIDES = {
 # with its global settings line and no ``VirtualHost`` block, so nothing
 # shadows the distro's own ``/var/www/html`` site on port 80.
 RESTORE_OVERRIDES = {"listen_port": 80, "vhosts": ()}
+
+# The unit each served family runs the role's Apache under, taken from the role
+# module's own constants so the teardown can never drift from what the demo
+# started. ``TARGET_FAMILIES`` is the role's family guard, reused here as the
+# teardown's filter.
+WEB_SERVICES = {"Ubuntu": DEBIAN_SERVICE, "RedHat": REDHAT_SERVICE}
+
+
+def stop_apache(host: Host) -> Generator[OperationRequest]:
+    """Take the family's Apache unit down and off boot, leaving it installed.
+
+    The mirror of the role's final service task rather than a third view of it:
+    the same ``systemd.service`` operation, the two axes the demo moved set back
+    to ``False``. Hosts outside :data:`~reemote.roles.apache.TARGET_FAMILIES`
+    return before the ``yield``, exactly as the role's family guard does for
+    them, and the request is fact-gated, so a unit the demo never got running
+    sends nothing.
+    """
+    if host.family not in TARGET_FAMILIES:
+        return
+    yield op(
+        systemd.service,
+        name=f"Stop and disable {WEB_SERVICES[host.family]}",
+        service=WEB_SERVICES[host.family],
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
 
 
 async def restore_listen_port(inventory: list[dict]) -> None:
@@ -186,6 +244,23 @@ async def restore_listen_port(inventory: list[dict]) -> None:
     report, _hosts = await run_waves(redhat, apache(restore_vars))
     print("\n== Wave tree (restore pass: RedHat hosts back on port 80) ==")
     print(report.tree())
+
+
+async def free_port_80(inventory: list[dict]) -> None:
+    """Put every Apache the demo started back down and off boot.
+
+    The same inventory filter as the role's family guard -- the ``family`` key is
+    inventory data, so the machines to stop are selected without a fact read.
+    Unlike the restore pass this runs on both served families: the invariant is
+    that no example directory leaves a server holding port ``80``, and the
+    Ubuntu entry's apache2 is on ``8080`` only until the next ``Listen`` edit.
+    """
+    served = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
+    if not served:
+        print("\n== Stop pass: no Ubuntu or RedHat entries, nothing to stop ==")
+        return
+    await run(served, stop_apache)
+    print("\n== Stop pass: Apache stopped and disabled, port 80 free ==")
 
 
 async def main() -> None:
@@ -274,6 +349,7 @@ async def main() -> None:
         if inventory is not None:
             try:
                 await restore_listen_port(inventory)
+                await free_port_80(inventory)
             except Exception as exc:
                 print(f"\nERROR: restore pass: {exc}", file=sys.stderr)
                 if demo_ok:
