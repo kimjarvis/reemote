@@ -179,8 +179,12 @@ sub-directory. Pick a page from the navigation, or start from this table:
     the `ruff` examples carry no family guard at all (their provisioning helper
     installs uv on every host exactly as the `uv` examples do, then Ruff through
     `uv tool install`, so the version and path facts and the lint, format and fix
-    operations run against a real binary instead of exiting 127; the selected
-    source paths must still exist, and `ruff_config.py` needs neither tool — it
+    operations run against a real binary instead of exiting 127; the helper also
+    seeds two demo trees under the login home — a clean `$HOME/src/reemote_demo.py`
+    (so `ruff check` over `src` passes while `ruff format` has a real rewrite) and a
+    fixable `$HOME/src_demo/fixable.py` (so `ruff fix` and `ruff_check_issues` carry
+    real `F401`/`I001` findings) — because Ruff's default rules already flag the
+    isort `I` group, and `ruff_config.py` needs neither tool — it
     writes only a TOML file through `files.install`),
     the `uv` examples carry no family guard at
     all (their provisioning helper installs uv on every host: Astral's
@@ -244,10 +248,14 @@ sub-directory. Pick a page from the navigation, or start from this table:
     Buildx: target only hosts where both are installed and usable by the inventory
     user. The operation examples apply for real after the dry plan, so review the
     plan before running them), and the
-    `fluent_bit` examples also carry no family guard and use inline inventories:
-    target only hosts where Fluent Bit is installed, its repositories provide the
-    package for the install example, and its service definition exists for the
-    configure/service examples. The operation examples apply for real after the
+    `fluent_bit` examples also carry no family guard and read the shared
+    `inventory.json`: the `configure` and `service` examples await a
+    `provision_fluent_bit.py` helper that installs the EPEL `fluent-bit` package —
+    leading with `epel-release` on Enterprise Linux, where the base repositories
+    carry none — so the dry-run validator and the service unit resolve against a
+    real install instead of the absent upstream `/opt/fluent-bit/bin/fluent-bit`
+    path, while the `install` example still needs repositories that provide the
+    package. The operation examples apply for real after the
     dry plan, so review the plan before running them), and the
     `server` examples on the
     [server page](examples/modules/server.md) carry no family guard at all

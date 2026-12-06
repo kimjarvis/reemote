@@ -41,6 +41,21 @@ inventory by ``family``, brings snapd up on RedHat, installs uv per family, and
 then runs the ruff install over every host it provisioned. An unknown family is
 left alone entirely, so a bare-ruff request is never sent to a host with no uv.
 
+Where a real application points ``PATHS`` at its own tree, the demo hosts carry
+no Python sources, so a bare ``ruff check src`` would exit with an ``E902``
+input/output error rather than a lint result. After the tool is in place
+:func:`_seed_demo_tree` therefore drops two modules in the connecting user's home
+(relative to the login directory, exactly where the ruff examples' relative
+``PATHS`` resolve). Ruff's *default* rule set includes the isort ``I`` group, so an
+unsorted import is a plain-``ruff check`` finding just as much as a ``ruff fix``
+one -- the read-only gate and the fixer cannot share a path. ``src/reemote_demo.py``
+is lint-clean under the default rules (sorted, fully-used imports) but deliberately
+unformatted (single quotes, padded calls), so ``ruff_check.py`` over ``src`` plans no
+command while ``ruff_format.py`` over ``src`` has a real rewrite to converge on.
+``src_demo/fixable.py`` carries the fixable ``F401``/``I001`` findings that only
+``ruff_fix.py`` and ``ruff_check_issues.py`` address, so those two demonstrate a real
+fix and a populated diagnostics listing without ever entering the check path.
+
 The module is importable (``from provision_ruff import provision_ruff``) and also
 runnable on its own to provision the hosts without running an example::
 
@@ -101,6 +116,67 @@ SNAPD_PACKAGES = ("snapd",)
 # Where the snapd RPM puts its snaps' application binaries -- outside sudo's
 # ``secure_path`` on Enterprise Linux, which is why the ``uv`` wrapper exists.
 SNAP_BIN_DIR = "/var/lib/snapd/snap/bin"
+
+# Two seeded trees, split because Ruff 0.17.2's *default* rules already include the
+# isort ``I`` group: an unsorted import is a plain ``ruff check`` finding as much as
+# a ``ruff fix`` one, so the check gate and the fixer cannot read the same path.
+# ``src/reemote_demo.py`` (below) is lint-clean under the default rules -- sorted,
+# fully-used imports -- but deliberately unformatted (a single-quoted string, padded
+# calls), so ``ruff check src`` reports nothing while ``ruff format src`` has a real
+# rewrite. Both files are written relative to the connecting user's login directory,
+# where each example's relative ``PATHS`` resolves.
+DEMO_SOURCE = '''\
+"""A demo module seeded by ``provision_ruff``: lint-clean, but not formatted."""
+
+import json
+import os
+
+SEPARATOR = '/'
+
+
+def list_paths(folder):
+    return os.listdir( folder )
+
+
+def as_text(value):
+    return json.dumps( value )
+'''
+
+# The fixable fixture, in a *separate* ``src_demo`` tree so it never enters the
+# ``ruff_check.py`` path. An unused ``sys`` import (``F401``) and an unsorted import
+# block (``I001``) give ``ruff_fix.py`` a safe fix to apply and re-converge on, and
+# give ``ruff_check_issues.py`` a populated diagnostics array to print.
+FIXABLE_SOURCE = '''\
+"""A demo module seeded by ``provision_ruff``: carries fixable findings."""
+
+import os
+import sys
+import json
+
+
+def combine(values):
+    return json.dumps(values)
+
+
+def names(folder):
+    return os.listdir(folder)
+'''
+
+# The unprivileged seed action: ``cat >`` two here-documents into ``src/`` and
+# ``src_demo/`` relative to the login directory (SSH exec's working directory).
+# ``mkdir -p`` and the ``>`` truncation make it a no-op-preserving overwrite on a
+# re-run, so the examples always start from the same known trees regardless of what
+# the previous example's ``ruff fix``/``ruff format`` mutated. The quoted ``'PY'``
+# delimiters suppress any shell expansion of the content's dollar signs and quotes.
+SEED_DEMO_COMMAND = (
+    "mkdir -p src src_demo\n"
+    "cat > src/reemote_demo.py <<'PY'\n"
+    f"{DEMO_SOURCE}"
+    "PY\n"
+    "cat > src_demo/fixable.py <<'PY'\n"
+    f"{FIXABLE_SOURCE}"
+    "PY\n"
+)
 
 # The RedHat snapd bring-up in one elevated shell: enable the units, link
 # ``/snap`` and drop a ``/usr/sbin/uv`` exec wrapper into sudo's ``secure_path``.
@@ -216,6 +292,30 @@ async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
             )
 
 
+async def _seed_demo_tree(entries: list[dict[str, Any]]) -> None:
+    """Write the demo ``src/reemote_demo.py`` into each host's home directory.
+
+    An unprivileged ``Shell`` action (no ``sudo``): the tree must belong to the
+    connecting user, since the ruff operations run as that user and ``ruff
+    format``/``ruff fix`` rewrite the files in place. Fresh ``Host`` objects are
+    built and closed here, mirroring :func:`_run_shell`; a non-zero exit is
+    raised as a ``CommandError`` naming the host and the seed command.
+    """
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        results = await gather_action(hosts, Shell, command=SEED_DEMO_COMMAND)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    for name, result in results.items():
+        if result["exit_status"] != 0:
+            raise CommandError(
+                name,
+                SEED_DEMO_COMMAND,
+                result["exit_status"],
+                result["stderr"],
+            )
+
+
 async def provision_ruff(inventory: list[dict[str, Any]]) -> None:
     """Install uv, then Ruff, on every host of the three supported families.
 
@@ -255,6 +355,9 @@ async def provision_ruff(inventory: list[dict[str, Any]]) -> None:
     # Every host that now has uv: install Ruff into the user's tool bin.
     if provisioned:
         await run(provisioned, install_ruff)
+        # ...then seed the demo source tree the examples lint/format/fix, so a
+        # relative PATHS=("src",) resolves instead of erroring with E902.
+        await _seed_demo_tree(provisioned)
 
 
 async def main() -> None:

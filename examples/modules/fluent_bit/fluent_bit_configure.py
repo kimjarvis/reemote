@@ -10,6 +10,12 @@ configuration, validates it with ``fluent-bit --dry-run`` and only then installs
 it. A changed file starts a stopped service or restarts a running one; unchanged
 content produces no file or service commands.
 
+The dry-run validator runs the ``fluent-bit`` binary, which the demo hosts do not
+ship, so the script first awaits ``provision_fluent_bit`` from the sibling
+``provision_fluent_bit.py`` -- which installs the package per family -- before
+deploying, so ``fluent-bit --dry-run`` resolves the distribution executable instead
+of falling through to the absent upstream tarball path.
+
 The example prints a dry-run plan and then applies it. Review the plan before
 running it against real hosts. ``run`` closes its SSH connections.
 
@@ -21,6 +27,7 @@ Run it with::
 import asyncio
 import io
 import json
+import sys
 from collections.abc import Generator
 from pathlib import Path
 
@@ -38,6 +45,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The Fluent Bit provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_fluent_bit`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_fluent_bit import provision_fluent_bit
 
 CONFIG = io.StringIO(
     """[SERVICE]
@@ -83,6 +98,10 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+        # Install Fluent Bit first, so the dry-run validator runs against a real
+        # binary instead of the absent /opt tarball path (see provision_fluent_bit.py).
+        print("== Provisioning fluent_bit (provision_fluent_bit.py) ==")
+        await provision_fluent_bit(inventory)
         plans, report, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (dry run) ==")
         print(format_plan(plans))

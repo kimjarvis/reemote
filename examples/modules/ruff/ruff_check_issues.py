@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Gather Ruff lint diagnostics for ``src`` on every inventory host.
+"""Gather Ruff lint diagnostics for ``src_demo`` on every inventory host.
 
 The script reads and validates ``inventory.json``, materializes one ``Host`` per
 entry, and gathers ``RuffCheckIssues`` concurrently. Ruff exits 1 when it finds
@@ -9,10 +9,14 @@ diagnostics; the fact accepts that normal status and parses the JSON array of
 rule codes, messages, locations, and fix metadata. A missing Ruff executable is
 reported as ``CommandNotFoundError``. Connections are closed in ``finally``.
 
-**Host prerequisite.** The demo hosts ship no Ruff in apt, dnf or apk, so the
+**Host prerequisite.** The demo hosts ship no Ruff and no source tree, so the
 script first awaits ``provision_ruff`` from the sibling ``provision_ruff.py`` --
-which makes ``uv`` available and installs Ruff through it -- before gathering, so
-the bare ``ruff check`` command runs against a real binary instead of exiting 127.
+which makes ``uv`` available, installs Ruff through it and seeds a demo
+``src_demo`` tree carrying fixable ``F401`` and ``I001`` findings -- before
+gathering, so the bare ``ruff check`` command runs against a real binary over real
+sources and reports those diagnostics instead of an empty array, never exiting
+127 or reporting an ``E902``. The tree is kept separate from the ``src`` tree the
+read-only check gate reads, because Ruff's default rules already flag ``I001``.
 
 Adjust ``PATHS`` for the source tree on your targets.
 
@@ -45,7 +49,7 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from provision_ruff import provision_ruff
 
-PATHS = ("src",)
+PATHS = ("src_demo",)
 
 
 async def main() -> None:

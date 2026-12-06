@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Apply Ruff's safe automatic lint fixes to ``src``.
+"""Apply Ruff's safe automatic lint fixes to ``src_demo``.
 
 The script reads and validates ``inventory.json`` and runs a two-phase deploy.
 ``ruff.fix`` gathers JSON diagnostics first and emits ``ruff check --fix`` only
@@ -9,11 +9,14 @@ when a safe fix is applicable. Repeating the request demonstrates that the
 second apply pass is a no-op after the first pass removes the fixable findings.
 Unsafe fixes remain disabled.
 
-The selected source paths must already exist on each target, and the demo hosts
-ship no Ruff, so the script first awaits ``provision_ruff`` from the sibling
-``provision_ruff.py`` -- which makes ``uv`` available and installs Ruff through it
--- before deploying, so ``ruff check --fix`` runs against a real binary. Adjust
-``PATHS`` for your application.
+The demo hosts ship no Ruff and no source tree, so the script first awaits
+``provision_ruff`` from the sibling ``provision_ruff.py`` -- which makes ``uv``
+available, installs Ruff through it and seeds a demo ``src_demo`` tree carrying
+fixable ``F401`` and ``I001`` findings (an unused import and an unsorted import
+block) -- before deploying, so ``ruff check --fix`` runs against a real binary
+over real sources. The fixable tree is kept separate from the ``src`` tree the
+read-only check gate reads, because Ruff's default rules already flag ``I001``.
+Adjust ``PATHS`` for your application.
 
 Run it with::
 
@@ -50,7 +53,7 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from provision_ruff import provision_ruff
 
-PATHS = ("src",)
+PATHS = ("src_demo",)
 SELECT = ("F401", "I001")
 
 

@@ -6,11 +6,12 @@
 The script reads and validates ``inventory.json`` and runs a two-phase deploy
 containing ``ruff.check``. The operation gathers diagnostics and raises
 ``OperationError`` during preparation when any remain; a clean tree yields no
-commands and reports ``ruff check passed``. The selected source paths must already
-exist on each target, and the demo hosts ship no Ruff, so the script first awaits
-``provision_ruff`` from the sibling ``provision_ruff.py`` -- which makes ``uv``
-available and installs Ruff through it -- before deploying, so ``ruff check`` runs
-against a real binary instead of exiting 127.
+commands and reports ``ruff check passed``. The demo hosts ship no Ruff and no
+source tree, so the script first awaits ``provision_ruff`` from the sibling
+``provision_ruff.py`` -- which makes ``uv`` available, installs Ruff through it
+and seeds a deliberately lint-clean ``src`` demo tree under the login home --
+before deploying, so ``ruff check`` runs against a real binary over real sources
+instead of exiting 127 or reporting an ``E902`` for a missing path.
 
 Adjust ``PATHS`` for your application.
 

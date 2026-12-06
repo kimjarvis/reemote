@@ -6,21 +6,26 @@
 This is a *usage* example, not part of the library. It is the teardown twin of
 ``provision_ruff.py``, reversing its installs in the opposite order::
 
+    rm -f src/reemote_demo.py src_demo/fixable.py; rmdir src src_demo   # unseed the demo
     uv tool uninstall ruff                    # every provisioned family
     sudo snap remove astral-uv                # Ubuntu and RedHat
     sudo systemctl disable --now snapd snapd.socket && sudo rm /snap /usr/sbin/uv
     sudo dnf -y remove snapd epel-release     # RedHat only
     doas apk delete uv                        # Alpine
 
-Two barriers mirror the provision's shape. First the *unprivileged*
-``ruff.installed`` request with ``present=False``: it reads the installed-ruff
-version fact and, when Ruff is there, runs ``uv tool uninstall ruff`` in the
-connecting user's tool bin -- uv must still be on the PATH for that, which is
-why it goes first. Then the same uv teardown ``deprovision_uv`` performs: the
-snap removal (both snap families), the snapd unit stop-and-disable and package
-removal plus the guarded wrapper/``/snap`` cleanup action on RedHat, or the
-``uv`` apk deletion on Alpine. RedHat's snapd and epel-release are removed
-because ``provision_ruff`` installed them; Ubuntu's base-image snapd stays.
+An unprivileged :func:`_remove_seed` step runs first, deleting exactly the two
+demo files ``provision_ruff`` seeded (and ``rmdir``-ing the ``src``/``src_demo``
+trees only if they are left empty), so the login home returns to its pre-seed
+state without touching any pre-existing sources. Two barriers mirror the
+provision's shape. First the *unprivileged* ``ruff.installed`` request with
+``present=False``: it reads the installed-ruff version fact and, when Ruff is
+there, runs ``uv tool uninstall ruff`` in the connecting user's tool bin -- uv
+must still be on the PATH for that, which is why it goes after the unseed. Then
+the same uv teardown ``deprovision_uv`` performs: the snap removal (both snap
+families), the snapd unit stop-and-disable and package removal plus the guarded
+wrapper/``/snap`` cleanup action on RedHat, or the ``uv`` apk deletion on Alpine.
+RedHat's snapd and epel-release are removed because ``provision_ruff`` installed
+them; Ubuntu's base-image snapd stays.
 
 The module is runnable on its own::
 
@@ -61,6 +66,16 @@ from provision_ruff import (
     SNAPD_PACKAGES,
     UV_PACKAGES,
     UV_SNAPS,
+)
+
+# The unprivileged unseed: removes exactly the two files provision_ruff wrote in
+# the login home, then rmdir's the trees only when they are left empty (so a
+# pre-existing ``src`` with the user's own sources is never touched -- ``rmdir``
+# cannot remove a non-empty directory). The trailing ``true`` keeps the action's
+# exit status 0 when a directory is busy or absent.
+SEED_CLEANUP_COMMAND = (
+    "rm -f src/reemote_demo.py src_demo/fixable.py; "
+    "rmdir src src_demo 2>/dev/null; true"
 )
 
 # Same guarded side-effect reversal as the uv teardown: the /usr/sbin wrapper
@@ -159,6 +174,27 @@ async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
             raise CommandError(name, f"sudo {command}", result["exit_status"], result["stderr"])
 
 
+async def _remove_seed(entries: list[dict[str, Any]]) -> None:
+    """Delete the two demo files ``provision_ruff`` seeded in each login home.
+
+    The unprivileged mirror of ``provision_ruff._seed_demo_tree``: it removes only
+    the exact files the seed wrote (never a directory's other contents), then
+    rmdir's the possibly-empty trees, so a pre-existing ``src`` belonging to the
+    user survives untouched. Fresh ``Host`` objects are built and closed here; a
+    non-zero exit is raised as a ``CommandError`` naming the host and the command.
+    """
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        results = await gather_action(hosts, Shell, command=SEED_CLEANUP_COMMAND)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    for name, result in results.items():
+        if result["exit_status"] != 0:
+            raise CommandError(
+                name, SEED_CLEANUP_COMMAND, result["exit_status"], result["stderr"]
+            )
+
+
 async def deprovision_ruff(inventory: list[dict[str, Any]]) -> None:
     """Remove Ruff everywhere, then the uv stack per family.
 
@@ -170,6 +206,7 @@ async def deprovision_ruff(inventory: list[dict[str, Any]]) -> None:
     """
     supported = [entry for entry in inventory if entry.get("family") in SUPPORTED_FAMILIES]
     if supported:
+        await _remove_seed(supported)
         await run(supported, remove_ruff)
 
     ubuntu = [entry for entry in inventory if entry.get("family") == "Ubuntu"]

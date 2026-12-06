@@ -490,7 +490,7 @@ async def test_options_example_deploy_converges_offline():
     report = await run_apply(runtimes, plans=plans)
     assert [entry.changed for entry in report.log] == [True, True, False, False]
     assert host.snap_options == {
-        "lxd": {"core.https_proxy": "http://proxy.example.com:3128/"},
+        "lxd": {"daemon.user.group": "lxd"},
         "system": {
             "proxy.http": "http://proxy.example.com:3128/",
             "proxy.https": "http://proxy.example.com:3128/",

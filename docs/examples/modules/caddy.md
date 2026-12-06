@@ -2,8 +2,15 @@
 
 The fact examples read `inventory.json`, gather read-only state over SSH and
 close every connection. The operation examples print a dry-run plan before the
-apply log. The complete `deploy_caddy.py` script in the same example directory
-shows the repository, package, validated configuration and service flow.
+apply log; the `config`, `validate` and `service` examples first await
+`provision_caddy` from the sibling `provision_caddy.py` -- it installs the Caddy
+binary per family (`caddy.packages` on Ubuntu and RedHat, leading with the EPEL
+`epel-release` package on Enterprise Linux where the base repositories carry no
+Caddy, and the `caddy` apk through `apk.packages` on Alpine, which `caddy.packages`
+does not support) -- so `caddy validate` runs against a real binary instead of
+exiting 127. The complete `deploy_caddy.py` script in the same example directory
+shows the repository, package, validated configuration and service flow on
+Debian/Ubuntu.
 
 ## Caddy version
 

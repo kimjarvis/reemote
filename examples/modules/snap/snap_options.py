@@ -63,9 +63,9 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     requests = (
         op(
             snap.options,
-            name="Configure lxd proxy",
+            name="Configure lxd",
             packages=("lxd",),
-            options=("core.https_proxy=http://proxy.example.com:3128/",),
+            options=("daemon.user.group=lxd",),
             sudo=True,
             when=is_ubuntu_or_redhat,
         ),
