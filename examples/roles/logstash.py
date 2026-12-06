@@ -100,6 +100,20 @@ has no Alpine branch, so such a host returns before its first ``yield`` and
 appears in no wave; with this repo's own ``inventory.json``, the ``alpine``
 entry is the one skipped host.
 
+The preflight pass
+------------------
+
+Before the demo, ``main`` probes the packaged plugin manager on every
+family host. ``logstash-plugin`` runs bundler in frozen deployment mode, so a
+run killed mid-install leaves a ``Gemfile``/``Gemfile.lock`` desync that
+aborts *every* later plugin-manager command -- the role's ``list`` read first
+of all -- with ``Bundler::ProductionError``; that is exactly what issue #107's
+solo re-run hit on alma10 after a timeout-killed install. ``repair_logstash``
+reads the probe's tri-state marker and only on ``broken`` yields the family's
+package removal, so the role's own install wave lays a fresh, consistent tree
+instead of failing on the leftover. An absent (clean host) or healthy
+(converged leftover) install plans nothing here.
+
 The undo pass
 -------------
 
@@ -119,6 +133,7 @@ an untouched host or a re-run plans nothing.
 
 import asyncio
 import json
+import shlex
 import sys
 from collections.abc import Generator
 from pathlib import Path, PurePosixPath
@@ -131,6 +146,9 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    Shell,
+    StageItem,
+    act,
     apt,
     dnf,
     files,
@@ -172,6 +190,86 @@ VERSION = "7.x"
 PACKAGE = "logstash"
 CONF_DIRECTORY = str(PurePosixPath(CONF_DIR).parent)
 FAMILIES = ("Ubuntu", "RedHat")
+
+#: ``logstash_dir`` at the model default -- the unpacked installation the
+#: preflight probe below inspects. The demo moves neither the channel nor the
+#: installation directory, so the probe reads the same tree the role writes.
+LOGSTASH_DIR = LogstashVars().logstash_dir
+
+
+def plugin_manager_probe() -> str:
+    """The tri-state plugin-manager probe the preflight reads (issue #107).
+
+    The chain answers with a marker on stdout and always exits 0: ``absent``
+    when the packaged binary is not there (a clean host -- the role's install
+    wave lays a fresh tree), ``healthy`` when ``logstash-plugin list`` answers
+    (the exact read the role makes, so a leftover the undo pass never reached
+    still converges), and ``broken`` otherwise -- the frozen-bundler desync no
+    later plugin-manager command survives. Like the role's own
+    ``plugin_list_command`` (D6), the ``cd`` chain is wrapped in ``sh -c``
+    explicitly so one ``sudo`` elevates the whole of it.
+    """
+    directory = shlex.quote(LOGSTASH_DIR)
+    inner = (
+        f"if [ ! -x {directory}/bin/logstash-plugin ]; then echo absent;"
+        f" elif (cd {directory} && ./bin/logstash-plugin list >/dev/null 2>&1);"
+        f" then echo healthy; else echo broken; fi"
+    )
+    return f"sh -c {shlex.quote(inner)}"
+
+
+def repair_logstash(host: Host) -> Generator[StageItem, Any]:
+    """Purge a leftover install whose plugin manager is desynced (issue #107).
+
+    The probe ``act`` is the stream's only barrier and closes wave 0; the
+    family's package removal is wave 1, yielded only on ``broken``. Removal
+    is all the repair needs: the desync lives entirely inside the package's
+    ``/usr/share/logstash`` (the purge leaves at most ``.rpmsave`` litter,
+    which bundler never reads), and every artifact the role owns comes back
+    through its own install wave. Off-target families emit nothing at all,
+    exactly as the role's body guard does.
+    """
+    if host.family not in FAMILIES:
+        return
+    result = yield act(
+        Shell,
+        command=plugin_manager_probe(),
+        name="Probe the leftover logstash plugin manager",
+        sudo=True,
+    )
+    if result["exit_status"] != 0 or "broken" not in result["stdout"]:
+        # ``absent`` or ``healthy``: the machine is the role's to drive. An
+        # unexpected exit is treated the same way -- the demo lets the role
+        # report its real failure rather than masking it with a purge.
+        return
+    if host.family == "Ubuntu":
+        yield op(
+            apt.packages,
+            name="Purge the broken logstash install",
+            packages=(PACKAGE,),
+            present=False,
+            purge=True,
+            sudo=True,
+        )
+    else:
+        yield op(
+            dnf.packages,
+            name="Remove the broken logstash install",
+            packages=(PACKAGE,),
+            present=False,
+            sudo=True,
+        )
+
+
+async def preflight_demo(inventory: list[dict[str, Any]]) -> None:
+    """Run the preflight deploy over the families the role actually serves."""
+    entries = [entry for entry in inventory if entry.get("family") in FAMILIES]
+    if not entries:
+        print("\n== Preflight pass: no Ubuntu/RedHat entries, nothing to probe ==")
+        return
+    report, _hosts = await run_waves(entries, repair_logstash)
+    print("\n== Preflight pass (plugin-manager probe) ==")
+    print(report.tree())
 
 
 def undo_logstash(host: Host) -> Generator[OperationRequest]:
@@ -281,6 +379,12 @@ async def main() -> None:
         vars_set = resolve_vars(
             LogstashVars, "logstash", inventory, overrides=LOGSTASH_OVERRIDES
         )
+        # A timeout-killed earlier run can leave the packaged plugin manager
+        # desynced from its lockfile, which aborts the role's own ``list``
+        # read before any repair could run (issue #107's logstash non-pass).
+        # Probe first and purge only that state; a clean or converged host
+        # plans nothing here.
+        await preflight_demo(inventory)
         # The role's whole task list and handler: one per-host generator,
         # barriers and all. A plain (non-async) factory, so it is called, not
         # awaited.
