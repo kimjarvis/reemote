@@ -130,6 +130,25 @@ Hosts whose family is neither ``"Ubuntu"`` nor ``"RedHat"`` emit nothing at all
 before its first ``yield`` and appears in no wave; with this repo's own
 ``inventory.json``, the ``alpine`` entry is the one skipped host.
 
+Skipping a kernel that cannot bridge pod traffic
+-------------------------------------------------
+
+One EL10 condition is not a package the role can install. The kubelet turns pod
+networking through the bridge with the ``net.bridge.bridge-nf-call-iptables``
+sysctls the role persists (``BRIDGE_SYSCTL_KEYS``), and those keys only exist
+once the ``br_netfilter`` module is loaded -- the same module the role modprobes
+(``server.modprobe``) and records in ``MODULES_LOAD_PATH``. An altarch kernel
+that ships no such module makes ``modprobe br_netfilter`` die with "Module
+br_netfilter not found", the sysctls never appear and the preflight fails, so the
+cluster never comes up (an issue-#107 class D host/kernel condition). Rather than
+report a failure the operator cannot act on, ``main`` probes every supported host
+for the module up front with one elevated ``modprobe br_netfilter`` action and,
+when no host's kernel can supply it, prints a skip and exits 0 without deploying
+or undoing anything -- the same control-side capability gate the ``docker``
+example uses on EL10. A kernel that has the module (loadable or built in, as
+Ubuntu and a normal EL kernel do) makes ``modprobe`` exit 0 and the demo runs
+unchanged.
+
 Undoing the demo
 ----------------
 
@@ -205,6 +224,7 @@ from reemote.roles.containerd import (
 from reemote.roles.kubernetes import (
     ADMIN_CONF,
     APT_PREFERENCES_PATH,
+    BR_NETFILTER_MODULE,
     BRIDGE_SYSCTL_KEYS,
     K8S_KEY_ID,
     MODULES_LOAD_PATH,
@@ -455,24 +475,79 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
     )
 
 
+#: The kubelet's pod networking needs the ``br_netfilter`` module (the role
+#: modprobes and persists it); ``modprobe`` exits 0 when the running kernel can
+#: supply it and non-zero only when it truly lacks one -- exactly the EL10
+#: altarch gap this example skips on.
+KUBE_MODULE_PROBE = f"modprobe {BR_NETFILTER_MODULE}"
+
+
+async def kubernetes_capable(
+    entries: list[dict[str, Any]],
+) -> list[dict[str, Any]] | None:
+    """The ``FAMILIES`` entries whose kernel can load the br_netfilter module.
+
+    Returns ``None`` when the inventory holds no Ubuntu/RedHat host at all --
+    there is then nothing to gate and ``main`` runs its no-op deploy unchanged --
+    and otherwise the supported subset on which ``modprobe br_netfilter`` exits
+    0. An empty subset is the blocked case the demo skips. Connection handling
+    mirrors :func:`undo_demo`: fresh hosts, one elevated ``Shell`` action, every
+    connection closed in the ``finally`` so the probe never leaks a session.
+    """
+    supported = [entry for entry in entries if entry.get("family") in FAMILIES]
+    if not supported:
+        return None
+    hosts = [Host.from_inventory(entry) for entry in supported]
+    try:
+        results = await gather_action(
+            hosts, Shell, command=KUBE_MODULE_PROBE, sudo=True
+        )
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    return [
+        entry
+        for entry in supported
+        if results[entry["host"]]["exit_status"] == 0
+    ]
+
+
 async def main() -> None:
-    # Armed as soon as a validated inventory exists and read by the undo
-    # finally below: while it is still ``None`` no host was contacted, so there
-    # is nothing to hand back. ``demo_ok`` distinguishes the two ways the
-    # program can fail -- see the ``finally``.
+    # Armed once the demo commits to deploying -- after the read-only capability
+    # gate below -- and read by the undo finally: while it is still ``None``
+    # nothing was installed, so there is nothing to hand back and a clean skip
+    # touches no host. ``demo_ok`` distinguishes the two ways the program can
+    # fail -- see the ``finally``.
     inventory: list[dict] | None = None
     demo_ok = False
     try:
         entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(entries)
-        inventory = entries
         print("== Inventory loaded from inventory.json ==")
-        print(", ".join(entry["host"] for entry in inventory))
+        print(", ".join(entry["host"] for entry in entries))
 
-        # Resolve the role's variables before any host is contacted: the
-        # inventory's kubernetes role mapping, overlaid with the call-site
-        # overrides. A rejected value raises here -- a pydantic ValidationError,
-        # which is a ValueError -- not mid-run.
+        # Capability gate (issue #107 class D): the kubelet's pod-network needs
+        # the br_netfilter module, and no package installs one into an altarch
+        # kernel that does not ship it. Skip cleanly when no supported host can
+        # load it -- returning before ``inventory`` is armed, so the undo finally
+        # touches no host and prints no teardown of a demo that never ran -- and
+        # otherwise narrow the demo to the hosts that can.
+        capable = await kubernetes_capable(entries)
+        if capable is not None:
+            if not capable:
+                print(
+                    "\n== Skipped: no host's kernel can load br_netfilter, the module"
+                    " the kubelet needs for its bridge netfilter sysctls -- an EL10"
+                    " altarch kernel gap the role cannot install around =="
+                )
+                return
+            entries = capable
+
+        # Arm the undo pass now that the demo will really deploy (the capability
+        # probe above only read module state and installed nothing). Resolve the
+        # role's variables: the inventory's kubernetes role mapping, overlaid with
+        # the call-site overrides. A rejected value raises here -- a pydantic
+        # ValidationError, which is a ValueError -- not mid-run.
+        inventory = entries
         vars_set = resolve_vars(
             KubernetesVars, "kubernetes", inventory, overrides=KUBERNETES_OVERRIDES
         )

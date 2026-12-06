@@ -89,6 +89,23 @@ Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
 the role's family guard is its body's opening ``if``, so such a host returns
 before its first ``yield`` and appears in no wave.
 
+Skipping a kernel that cannot run Docker
+----------------------------------------
+
+One EL10 condition is not a package the role can install: dockerd programs its
+bridge and NAT through an ``iptables -t nat -A ... -m addrtype`` rule served by
+the ``xt_addrtype`` kernel module, and an altarch build that ships no ``xt_*``
+modules makes that append die with "Extension addrtype ... not supported, missing
+kernel module" -- the daemon exits and ``systemctl start docker`` never returns
+(both an issue-#107 class D host/kernel condition). Rather than report a failure
+the operator cannot act on, ``main`` probes every supported host for the module
+up front with one elevated ``modprobe xt_addrtype`` action and, when no host's
+kernel can supply it, prints a skip and exits 0 without deploying or undoing
+anything -- the same control-side capability gate the ``dnf_module`` and
+``iptables_rule_icmp`` examples use on EL10. A kernel that has the module (loadable
+or built in, as Ubuntu and a normal EL kernel do) makes ``modprobe`` exit 0 and the
+demo runs unchanged.
+
 Undoing the demo
 ----------------
 
@@ -304,24 +321,77 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
     print("\n== Undo pass: docker, repository, key, memberships and config removed ==")
 
 
+#: dockerd's NAT setup needs the kernel's ``xt_addrtype`` module; ``modprobe``
+#: exits 0 when it is loadable or built in and non-zero only when the running
+#: kernel truly lacks it -- exactly the EL10 altarch gap this example skips on.
+DOCKER_MODULE_PROBE = "modprobe xt_addrtype"
+
+
+async def docker_capable(
+    entries: list[dict[str, Any]],
+) -> list[dict[str, Any]] | None:
+    """The ``FAMILIES`` entries whose kernel can load the module dockerd needs.
+
+    Returns ``None`` when the inventory holds no Ubuntu/RedHat host at all --
+    there is then nothing to gate and ``main`` runs its no-op deploy unchanged --
+    and otherwise the supported subset on which ``modprobe xt_addrtype`` exits 0.
+    An empty subset is the blocked case the demo skips. Connection handling
+    mirrors :func:`undo_demo`: fresh hosts, one elevated ``Shell`` action, every
+    connection closed in the ``finally`` so the probe never leaks a session.
+    """
+    supported = [entry for entry in entries if entry.get("family") in FAMILIES]
+    if not supported:
+        return None
+    hosts = [Host.from_inventory(entry) for entry in supported]
+    try:
+        results = await gather_action(
+            hosts, Shell, command=DOCKER_MODULE_PROBE, sudo=True
+        )
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    return [
+        entry
+        for entry in supported
+        if results[entry["host"]]["exit_status"] == 0
+    ]
+
+
 async def main() -> None:
-    # Armed as soon as a validated inventory exists and read by the undo
-    # finally below: while it is still ``None`` no host was contacted, so there
-    # is nothing to hand back. ``demo_ok`` distinguishes the two ways the
-    # program can fail -- see the ``finally``.
+    # Armed once the demo commits to deploying -- after the read-only capability
+    # gate below -- and read by the undo finally: while it is still ``None``
+    # nothing was installed, so there is nothing to hand back and a clean skip
+    # touches no host. ``demo_ok`` distinguishes the two ways the program can
+    # fail -- see the ``finally``.
     inventory: list[dict] | None = None
     demo_ok = False
     try:
         entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(entries)
-        inventory = entries
         print("== Inventory loaded from inventory.json ==")
-        print(", ".join(entry["host"] for entry in inventory))
+        print(", ".join(entry["host"] for entry in entries))
 
-        # Resolve the role's variables before any host is contacted: the
-        # inventory's docker role mapping, overlaid with the call-site
-        # overrides. A rejected value raises here -- a pydantic ValidationError,
-        # which is a ValueError -- not mid-run.
+        # Capability gate (issue #107 class D): dockerd cannot start on a kernel
+        # without xt_addrtype, and no package installs one. Skip cleanly when no
+        # supported host has it -- returning before ``inventory`` is armed, so the
+        # undo finally touches no host and prints no teardown of a demo that never
+        # ran -- and otherwise narrow the demo to the hosts that do.
+        capable = await docker_capable(entries)
+        if capable is not None:
+            if not capable:
+                print(
+                    "\n== Skipped: no host's kernel can load xt_addrtype, the netfilter"
+                    " module dockerd needs to program its NAT rules -- an EL10 altarch"
+                    " kernel gap the role cannot install around =="
+                )
+                return
+            entries = capable
+
+        # Arm the undo pass now that the demo will really deploy (the capability
+        # probe above only read module state and installed nothing), then resolve
+        # the role's variables: the inventory's docker role mapping, overlaid with
+        # the call-site overrides. A rejected value raises here -- a pydantic
+        # ValidationError, which is a ValueError -- not mid-run.
+        inventory = entries
         vars_set = resolve_vars(DockerVars, "docker", inventory, overrides=DOCKER_OVERRIDES)
         # The role's whole task list: one per-host generator, barriers and all.
         # A plain (non-async) factory, so it is called, not awaited.
