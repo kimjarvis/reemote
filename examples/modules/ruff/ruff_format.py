@@ -5,13 +5,13 @@
 
 The script reads and validates ``inventory.json`` and runs a two-phase deploy.
 ``ruff.format`` gathers a formatting diff first, yields ``ruff format`` only
-when files differ, and reports a no-op once the formatter has converged. The
-selected source paths must already exist on each target, and the demo hosts ship
-no Ruff, so the script first awaits ``provision_ruff`` from the sibling
-``provision_ruff.py`` -- which makes ``uv`` available and installs Ruff through it
--- before deploying, so ``ruff format`` runs against a real binary.
-
-Adjust ``PATHS`` for your application.
+when files differ, and reports a no-op once the formatter has converged. The demo
+hosts ship no Ruff and no source tree, so the script first awaits
+``provision_ruff`` from the sibling ``provision_ruff.py`` -- which makes ``uv``
+available, installs Ruff through it and seeds a demo ``src`` tree with a
+single-quoted string the formatter rewrites -- before deploying, so ``ruff
+format`` runs against a real binary over real sources. Adjust ``PATHS`` for your
+application.
 
 Run it with::
 

@@ -716,19 +716,16 @@ async def options(
             snap.options,
             name="Configure lxd",
             packages=("lxd",),
-            options=("core.https_proxy=http://proxy.example.com:3128/",),
+            options=("daemon.user.group=lxd",),
             sudo=True,
         )
 
-        # Apply a common option to several snaps, plus snap-specific settings
+        # Target one snap among several with the ``snap:key=value`` prefix
         yield op(
             snap.options,
-            name="Configure snap proxies",
+            name="Configure lxd among several snaps",
             packages=("lxd", "microk8s"),
-            options=(
-                "core.https_proxy=http://proxy.example.com:3128/",
-                "lxd:core.https_proxy=http://lxd-proxy.example.com:3128/",
-            ),
+            options=("lxd:daemon.user.group=lxd",),
             sudo=True,
         )
 

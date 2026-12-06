@@ -9,8 +9,13 @@ print results in inventory order. Operation examples build a branch-free
 Every example reads the shared `inventory.json` in the current working directory and
 validates it before any host is materialized, and carries no family guard -- it runs
 against whatever hosts the inventory names. Package installation requires repositories that
-provide `fluent-bit`; configuration and service examples require Fluent Bit and
-its service definition to exist already. Elevated operation requests use
+provide `fluent-bit`; the `configure` and `service` examples first await
+`provision_fluent_bit` from the sibling `provision_fluent_bit.py` -- which installs
+the `fluent-bit` package per family through `fluent_bit.install`, leading with the
+EPEL `epel-release` package on Enterprise Linux where the base repositories carry
+none -- so the dry-run validator runs against a real binary and there is a real
+service unit to reconcile instead of the absent upstream
+`/opt/fluent-bit/bin/fluent-bit` path. Elevated operation requests use
 `sudo=True`. The pytest suite never runs these scripts against the network.
 
 ## Version

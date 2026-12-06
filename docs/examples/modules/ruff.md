@@ -15,8 +15,17 @@ snap on Ubuntu and RedHat, the `uv` apk on Alpine), then installs Ruff through
 operations run against a real binary instead of exiting 127. The scripts carry no
 family guard, because uv and Ruff install on all three families. Only
 `ruff_config.py` skips provisioning — it writes a TOML file through
-`files.install` and invokes neither tool. The selected source paths must still
-exist on each target; adjust the example paths for the application being managed.
+`files.install` and invokes neither tool. After installing Ruff the helper also
+seeds two demo trees under the login home, because Ruff's *default* rules already
+include the isort `I` group -- an unsorted import is a plain `ruff check` finding
+just as much as a `ruff fix` one, so the read-only gate and the fixer cannot share
+a path. `$HOME/src/reemote_demo.py` is clean under the default rules yet left in a
+quote and call style the formatter normalises, so `ruff check` over `src` passes
+while `ruff format` over `src` has a real rewrite to converge on. The separate
+`$HOME/src_demo/fixable.py` carries the fixable `F401`/`I001` findings that
+`ruff fix` and `ruff_check_issues` address, so those two demonstrate a real fix and
+a populated diagnostics array without ever entering the check path. Adjust the
+example paths for the application being managed.
 
 ## Reading the Ruff version
 
@@ -41,7 +50,7 @@ placements without assuming an installer layout.
 ## Reading lint diagnostics
 
 `RuffCheckIssues` runs `ruff check --output-format json` and accepts Ruff's
-normal finding exit status. The script gathers diagnostics for `src` and prints
+normal finding exit status. The script gathers diagnostics for `src_demo` and prints
 the structured result, including rule codes, locations, messages, and fix
 metadata.
 
@@ -82,8 +91,9 @@ request as a no-op, and removes the file again.
 ## Applying automatic lint fixes
 
 `ruff.fix` first gathers diagnostics and runs `ruff check --fix` only when a
-safe fix is applicable. The example enables `F401` and `I001`, applies fixes,
-then repeats the request so the second pass is a no-op after the first apply.
+safe fix is applicable. The example enables `F401` and `I001` over the seeded
+`src_demo` tree, applies fixes, then repeats the request so the second pass is a
+no-op after the first apply.
 
 ::: ruff_fix
     options:
@@ -102,7 +112,7 @@ The example formats `src`, then repeats the request to demonstrate convergence.
 
 `ruff.check` is read-only: clean diagnostics yield no commands, while a
 remaining diagnostic raises `OperationError` during preparation. The example
-checks `src` after the mutation-oriented examples have run.
+re-seeds and checks the clean `src` tree, so the read-only gate passes.
 
 ::: ruff_check
     options:
