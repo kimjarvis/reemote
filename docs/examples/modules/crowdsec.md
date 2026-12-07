@@ -27,7 +27,18 @@ Every request is idempotent and elevated, so a converged host plans no change.
 The start step is the one an occupied port can stop: the Local API binds
 `127.0.0.1:8080`, which is where the [`caddy` article examples](../../articles/caddy.md)
 leave their demonstration backend running on the shared Ubuntu host, so that
-deploy has to be taken down before CrowdSec comes up there.
+deploy has to be taken down before CrowdSec comes up there. A stale redirect on
+the same port fails more confusingly than an occupied one, and is what issue
+#121's crowdsec cluster recorded: a `nat`-table rule sending `tcp dport 8080` to
+`:80` — the [`firewall` role](../../roles/firewall.md)'s `forwarded_tcp_ports`
+forward, which that role example's undo pass leaves loaded in the kernel — lets
+the Local API bind and list `127.0.0.1:8080` while the `OUTPUT`-chain copy of the
+rule carries the engine's own login to the redirect's target. CrowdSec exits with
+`while initializing LAPIClient: authenticate watcher ... connect: connection
+refused`, its postinst fails with it and dpkg keeps the package `iF`, which fails
+every example in the directory. `sudo nft -a list table ip nat` shows the rule
+and its handle; deleting it hands the port back, the unit starts, and
+`sudo dpkg --configure crowdsec` completes.
 
 `Alpine` has no entry in that table: CrowdSec publishes no Alpine package and the
 distro carries one only in its `testing` repository, so the examples guard instead

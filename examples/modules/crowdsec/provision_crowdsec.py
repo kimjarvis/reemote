@@ -70,6 +70,20 @@ where the ``caddy`` article example leaves its demonstration backend running on
 the shared Ubuntu host, so that example has to be taken down before CrowdSec can
 come up there.
 
+A stale redirect on that port fails more confusingly than an occupied one, and is
+what issue #121's crowdsec cluster actually recorded. A ``nat``-table rule
+sending ``tcp dport 8080`` to ``:80`` -- the ``firewall`` role example's
+``forwarded_tcp_ports`` forward, which its undo pass leaves loaded in the kernel
+-- lets the Local API bind ``127.0.0.1:8080`` and list it in ``ss`` as though
+nothing were wrong, while the ``OUTPUT``-chain copy of the same rule carries the
+engine's own login to the URL in ``/etc/crowdsec/local_api_credentials.yaml`` to
+the redirect's target. CrowdSec then exits with ``while initializing LAPIClient:
+authenticate watcher ... connect: connection refused``, its postinst fails
+alongside it and dpkg keeps the package ``iF``, which is enough to fail every
+example in the directory. ``sudo nft -a list table ip nat`` shows the rule and
+its handle; deleting it hands the port back, the unit starts, and
+``sudo dpkg --configure crowdsec`` completes.
+
 The ``"Alpine"`` family is deliberately absent from :data:`PROVISIONERS`.
 CrowdSec publishes no Alpine package and the distro carries one only in its
 ``testing`` repository, so the examples guard every request with
