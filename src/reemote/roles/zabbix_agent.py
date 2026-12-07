@@ -154,8 +154,9 @@
 #   (``zabbix_agent_package``/``zabbix_sender_package``/``zabbix_get_package``)
 #   while the Debian one names the ``zabbix_agent_packages`` list; one
 #   :attr:`ZabbixAgentVars.packages` field covers both, and the EPEL ``set_fact``
-#   block is a pure derivation that replaces it with the version-qualified trio --
-#   exactly the variable the RedHat task then reads.
+#   block is a pure derivation that replaces it with the names EPEL publishes --
+#   the version-qualified agent plus its stream package, two names rather than
+#   upstream's three, because EPEL has never shipped ``-sender`` or ``-get``.
 # * **D18** ``zabbix_repo_yum`` is frozen as :data:`REDHAT_REPOSITORIES` instead of
 #   being modelled as a variable: an overridable list of repository dicts is free-
 #   form input, and, like the API-only variables of D11, an inventory key for it is
@@ -285,8 +286,13 @@ AMAZON_MAJORS = {"NA": "6", "2018": "6", "2": "7"}
 #: ``seboolean: name=zabbix_run_sudo persistent=yes`` (D16).
 RUN_SUDO_BOOLEAN = "zabbix_run_sudo"
 
-#: The three suffixes ``RedHat | Use EPEL package name`` builds its names from.
-EPEL_PACKAGE_KINDS = ("agent", "sender", "get")
+#: The suffix ``RedHat | Use EPEL package name`` puts on the version to reach the
+#: agent's EPEL name. The stream package needs no suffix of its own: measured on the
+#: EPEL trees of the supported majors, the agent's name keeps the version's dot --
+#: ``zabbix7.0-agent`` on EPEL 9 and 10, ``zabbix6.0-agent`` on EPEL 8 -- and EPEL
+#: ships no ``-sender`` and no ``-get`` subpackage at all, because those binaries
+#: live in the stream package.
+EPEL_AGENT_SUFFIX = "agent"
 
 #: The two task names carrying ``notify: restart zabbix-agent`` (D7).
 NOTIFYING_NAMES = ("Configure zabbix-agent", "Place TLS PSK File")
@@ -1134,13 +1140,30 @@ def yum_repo_names() -> tuple[str, ...]:
 
 
 def epel_packages(version: str) -> tuple[str, ...]:
-    """``RedHat | Use EPEL package name``'s three ``set_fact`` renames (D17).
+    """``RedHat | Use EPEL package name``'s ``set_fact`` names (D17).
 
     The role's EPEL branch never installs the vendor-named trio, because EPEL
-    carries ``zabbix40-agent``-style names instead.
+    carries version-qualified names instead -- two deviations from upstream's
+    formula, both measured against the EPEL trees of the supported majors:
+
+    * the version keeps its dot. EPEL 9 and 10 ship ``zabbix7.0-agent`` and EPEL 8
+      shipped ``zabbix6.0-agent``, while upstream's ``replace(".", "")`` derives
+      ``zabbix70-agent`` (or ``zabbix44-agent`` for the role's default), a spelling
+      no EPEL has ever published;
+    * the trio is a pair. EPEL has no ``-sender`` and no ``-get`` subpackage on any
+      major: the two binaries belong to the stream package itself, which owns
+      ``/usr/bin/zabbix_sender`` and ``/usr/bin/zabbix_get`` and arrives as a
+      dependency of the agent anyway. Naming it keeps that intent in the request
+      rather than in a require edge.
+
+    Asking the EPEL lane for the plain vendor names gets something different again
+    on each major: on EPEL 9 ``zabbix-agent`` is the un-versioned 6.0 stream
+    (``1:6.0.48``, an epoch that outranks the vendor's 7.0), while on EPEL 10 the
+    plain name is not a package at all and only resolves through the 7.0 agent's
+    ``zabbix-agent`` provide.
     """
-    short = version.replace(".", "")
-    return tuple(f"zabbix{short}-{kind}" for kind in EPEL_PACKAGE_KINDS)
+    stream = f"zabbix{version}"
+    return (f"{stream}-{EPEL_AGENT_SUFFIX}", stream)
 
 
 def validate(v: ZabbixAgentVars, host: Host) -> None:
@@ -1329,8 +1352,9 @@ def redhat_install(plan: InstallPlan, v: ZabbixAgentVars, refresh: bool) -> Depl
 
     The ``yum clean all`` leads the wave -- it is the one task upstream conditions
     on the repository register, and only D15's closed wave can report that flag.
-    The trio then installs under the EPEL rename when that is the configured
-    repository (D17), and the SELinux packages follow: the EL6/7 gate reads the
+    The trio then installs under the EPEL names when that is the configured
+    repository -- two packages, not three, since EPEL has never carried ``-sender``
+    or ``-get`` (D17) -- and the SELinux packages follow: the EL6/7 gate reads the
     effective major, the EL8 one the raw fact, both also on the *user-set* variable
     alone (D9, D20). The service task is ``enabled``-only, the role's
     ``use: service`` shape.

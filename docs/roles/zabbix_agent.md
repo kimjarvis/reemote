@@ -68,7 +68,7 @@ Ubuntu-only.
 | the five `set_fact` majors (Amazon NA/2018/2, Fedora, XCP-ng) | pure `redhat_major()` over the read name and major, with `distribution_major_version` as the override | covered (D20) |
 | `yum_repository:` looped over `zabbix_repo_yum` (eight keys, `priority: 1`, `register:`) | two `dnf.repo(src=…)` writes named with the loop item; six keys written, `priority` dropped | deviation (D14, D18) |
 | `shell: yum clean all`, `when: yum_repo_installed.changed` | `checkpoint("repository setup done")` → `changed_hosts` → `dnf.clean(what="all")` | barrier (D15) |
-| `package:` ×3 (`zabbix_agent_package`/`_sender_`/`_get_`) + `environment:` | one `dnf.packages` over the trio (EPEL-renamed when `repo: epel`), `env=` from D5 | covered (D17) |
+| `package:` ×3 (`zabbix_agent_package`/`_sender_`/`_get_`) + `environment:` | one `dnf.packages` over the trio (`epel_packages`' two names when `repo: epel`), `env=` from D5 | covered (D17) |
 | `package: policycoreutils-python`, `when: selinux and major in [6,7]` | a gated `dnf.packages` on the **effective** major | covered (D20) |
 | `package: python3-policycoreutils on RHEL8`, `when: … == "8"` | a second gated `dnf.packages` on the **raw fact** major | covered (D20) |
 | `package: selinux-policy-targeted`, `when: zabbix_selinux` | a third `dnf.packages`, on the user variable alone | covered (D9) |
@@ -276,14 +276,20 @@ async def main() -> None:
     print(report.tree())
 ```
 
-The last of those four is not decoration. EPEL carries a Zabbix 6.0 whose
-`zabbix-agent` is `1:6.0.48-1.el9`, and that epoch outranks the vendor's
-un-epochled `7.0.32`, so the role's own unscoped request resolves the agent to
-EPEL — which requires EPEL's `zabbix` package, still the owner of
-`/usr/bin/zabbix_get` and `/usr/bin/zabbix_sender`, and the transaction fails its
-test with `file /usr/bin/zabbix_sender conflicts between attempted installs`.
-`repos=("zabbix",)` renders `--disablerepo='*' --enablerepo=zabbix`, which installs
-the three vendor packages; the role's request then reads them as present.
+The last of those four is not decoration, and EPEL's own Zabbix is the reason on
+either major — in two different shapes. On EPEL 9 `zabbix-agent` is a Zabbix 6.0
+(`1:6.0.48-1.el9`) whose epoch outranks the vendor's un-epochled `7.0.32`, so the
+role's own unscoped request resolves the agent to EPEL — which requires EPEL's
+`zabbix` package, still the owner of `/usr/bin/zabbix_get` and
+`/usr/bin/zabbix_sender`, and the transaction fails its test with `file
+/usr/bin/zabbix_sender conflicts between attempted installs`. On EPEL 10 there is no
+`zabbix-agent` package at all: the archive publishes the dotted `zabbix7.0-agent`,
+which *provides* the plain name, so an unscoped request takes EPEL's stream wherever
+the vendor is not in the transaction — and there the vendor wins only on a release
+comparison (`7.0.32-release2` over `7.0.32-1`), not on the name. `repos=("zabbix",)`
+settles both without consulting either: it renders `--disablerepo='*'
+--enablerepo=zabbix`, installs the three vendor packages, and the role's request then
+reads them as present.
 
 From the repository root:
 
@@ -506,7 +512,7 @@ no request line.
 | D14 | `dnf.repo` writes six of the looped `yum_repository` task's keys, so the `priority: 1` both `zabbix_repo_yum` entries carry is dropped | [issue #84](https://github.com/kimjarvis/reemote/issues/84), the varnish precedent. Nothing else is lost: the entries use no other unsupported key, and the vendor repo is the only source for these packages, so no yum-priorities tie-break is needed for the transaction to resolve |
 | D15 | `shell: yum clean all` (`when: yum_repo_installed.changed`) becomes `dnf.clean` behind `checkpoint("repository setup done")` | the operation is stateless and always reports a change, so only a closed wave can say whether a `.repo` file moved. A converged RedHat host emits no clean at all, which is why its wave count matches Ubuntu's |
 | D16 | The `seboolean` task's gate reads the getenforce **probe**, not `ansible_selinux.status` | D6's read is the same condition the role's own `set_fact` tests (`Enforcing`/`Permissive`). Since the probe is the gate's only input, the boolean moves to the wave right after it — still ahead of `Linux.yml`'s configure tasks, which is the role's own file order |
-| D17 | Upstream's three RedHat package variables and the Debian `zabbix_agent_packages` list share **one** `packages` field | the EPEL `set_fact` block is a pure derivation (`epel_packages`) that replaces the field with the version-qualified trio — exactly the variable the RedHat task then reads |
+| D17 | Upstream's three RedHat package variables and the Debian `zabbix_agent_packages` list share **one** `packages` field | the EPEL `set_fact` block is a pure derivation (`epel_packages`) that replaces the field with the two names EPEL really publishes — `zabbix<version>-agent`, dot kept, plus its stream package, because EPEL has never shipped a `-sender` or a `-get` subpackage — exactly the variable the RedHat task then reads |
 | D18 | `zabbix_repo_yum` is frozen as `REDHAT_REPOSITORIES` rather than modelled as a variable | an overridable list of repository dicts is free-form input, and, like the API-only variables of D11, an inventory key for it is rejected by `resolve_vars`' typo rule rather than silently ignored |
 | D19 | The factory's one control-side key fetch is inventory-wide | `VarsSet` exposes no family view, so a RedHat-only inventory still downloads the apt keyring text it never installs. The RedHat `gpgkey` is a `file://` path the vendor package ships, needing no fetch of its own |
 | D20 | The EL dispatch reproduces both of upstream's asymmetries | the EL6/7 policycoreutils gate reads the overridable `zabbix_agent_distribution_major_version` while the EL8 one reads the raw fact, and no branch covers EL9+ — so a current Enterprise Linux host gets `selinux-policy-targeted` and no policycoreutils at all. Faithful, not fixed |

@@ -63,18 +63,26 @@ role's own silence, and every one of them lands in the wave ahead of the role's
 package requests -- the driver applies each request before pulling the next out of
 a wave.
 
-The scoped install is needed because EPEL carries a Zabbix 6.0 too, and its
-``zabbix-agent`` is ``1:6.0.48-1.el9``: the epoch outranks the vendor's
-un-epochled ``7.0.32``, so an unscoped request resolves ``zabbix-agent`` to EPEL,
-which requires EPEL's ``zabbix`` package -- the archive that still owns
+The scoped install is needed because EPEL carries Zabbix packages of its own on
+both supported majors, and none of them is spelled the way the role asks. On EPEL 9
+``zabbix-agent`` is a Zabbix 6.0 (``1:6.0.48-1.el9``): the epoch outranks the
+vendor's un-epochled ``7.0.32``, so an unscoped request resolves ``zabbix-agent`` to
+EPEL, which requires EPEL's ``zabbix`` package -- the archive that still owns
 ``/usr/bin/zabbix_get`` and ``/usr/bin/zabbix_sender`` -- and the transaction dies
 at its test with ``file /usr/bin/zabbix_sender conflicts between attempted
-installs``. Scoping the transaction to the vendor repository settles it --
-``repos`` renders dnf's ``--disablerepo='*' --enablerepo=zabbix`` -- so the
-prerequisite installs three ``7.0.32`` packages, the role's own (unscoped)
-package request then reads the trio as installed and reports no change, and no
-EPEL ``zabbix`` is ever pulled in. The apt side needs no such scope, since there
-the vendor version really is the newer one.
+installs``. On EPEL 10 there is no ``zabbix-agent`` package at all: the archive
+publishes the dotted ``zabbix7.0-agent``, which *provides* the plain name, so an
+unscoped request takes EPEL's stream wherever the vendor has no candidate -- and
+there the vendor wins only on a release comparison (``7.0.32-release2`` over
+``7.0.32-1``), never on the name. Scoping the transaction to the vendor repository
+settles both without consulting either -- ``repos`` renders dnf's
+``--disablerepo='*' --enablerepo=zabbix`` -- so the prerequisite installs three
+``7.0.32`` packages, the role's own (unscoped) package request then reads the trio
+as installed and reports no change, and no EPEL ``zabbix`` is ever pulled in. The apt
+side needs no such scope, since there the vendor version really is the newer one.
+Nothing on this path is the role's own EPEL lane: ``repo`` is overridden to
+``"other"``, so the ``epel_packages`` rename never runs -- the role's D17 note
+carries the names EPEL really publishes.
 
 The repository cannot come from the role's own stage on these hosts.
 :attr:`~reemote.roles.zabbix_agent.ZabbixAgentVars.repo` ``= "zabbix"`` looks the
