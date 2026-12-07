@@ -15,6 +15,7 @@ overwrite the package-owned ``/etc/fluent-bit/fluent-bit.conf`` through
     sudo apt-get purge -y fluent-bit   # Ubuntu
     sudo dnf -y remove fluent-bit      # RedHat
     sudo apk del fluent-bit            # Alpine
+    sudo rm /etc/apt/sources.list.d/fluentbit.sources  # Ubuntu, with its keyring
 
 One branch-free deploy runs the three barriers in order, every request
 fact-gated so a host where the examples never landed -- or a teardown re-run
@@ -27,6 +28,16 @@ with ``present=False`` removes the package through the host's own manager --
 the package owns ``/etc/fluent-bit/fluent-bit.conf`` and ``parsers.conf``
 beside it, so the overwritten main config goes with it and needs no separate
 request. Every request is elevated, like the examples it reverses.
+
+The Ubuntu package came from the vendor's own APT repository, so a second,
+Ubuntu-only pass reverses ``provision_fluent_bit.py``'s leading request: one
+``apt.sources_file`` with ``present=False`` removes the deb822 file and, because
+the provisioner named the key as a URL, the managed keyring beside it too.
+Leaving that file behind is how issue #107's cascade started -- an enabled
+repository whose metadata later stops resolving fails every subsequent
+transaction on the host. The EPEL release package the RedHat leg installs is
+deliberately *not* removed: it is the distribution's own repository
+configuration, not this directory's payload, and other examples need it.
 
 The module is runnable on its own::
 
@@ -47,12 +58,18 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    apt,
     files,
     fluent_bit,
     op,
     run,
     validate_inventory,
 )
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_fluent_bit import APT_REPO_FILENAME, REPO_KEY_URL
 
 # The include fragment fluent_bit_pipeline_include.py installs, repeated here
 # as a teardown input (the example keeps the path inline, with no module
@@ -89,16 +106,43 @@ def teardown_fluent_bit(host: Host) -> Generator[OperationRequest]:
     )
 
 
+def teardown_fluent_bit_ubuntu_repo(host: Host) -> Generator[OperationRequest]:
+    """Ubuntu: remove the vendor repository and the keyring installed with it.
+
+    One request reverses both files the provisioner wrote: ``apt.sources_file``
+    with ``present=False`` is idempotent on the same ``AptSourcesFile`` content
+    fact the writer rode, and handing it the provisioner's ``signed_by`` URL makes
+    it remove the managed ``/etc/apt/keyrings/<filename>.asc`` (and ``.gpg``)
+    keyring too -- each existence-gated, and nothing fetched on this path.
+    ``update_cache=True`` refreshes the index after the removal, so the host keeps
+    no cached listing for a repository that is gone.
+    """
+    yield op(
+        apt.sources_file,
+        name="Remove the Fluent Bit repository",
+        filename=APT_REPO_FILENAME,
+        signed_by=REPO_KEY_URL,
+        present=False,
+        update_cache=True,
+        sudo=True,
+    )
+
+
 async def deprovision_fluent_bit(inventory: list[dict[str, Any]]) -> None:
     """Run the teardown over every inventory family.
 
     Same error contract as the directory's examples: typed
     ``HostConnectionError`` / ``PrivilegeError`` / ``CommandError``; no family
-    table because every family runs the examples this reverses.
+    table for the main deploy, because every family runs the examples this
+    reverses. Only the repository pass is family-scoped -- the vendor source
+    exists on Ubuntu, where ``provision_fluent_bit`` added it.
     """
     if not inventory:
         return
     await run(inventory, teardown_fluent_bit)
+    ubuntu = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    if ubuntu:
+        await run(ubuntu, teardown_fluent_bit_ubuntu_repo)
 
 
 async def main() -> None:

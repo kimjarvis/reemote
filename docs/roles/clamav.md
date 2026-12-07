@@ -111,9 +111,13 @@ in its `connection`, and passwordless sudo (or a `privilege` section in the
 inventory): every request carries `sudo=True`, because reemote has no play-level
 `become`. The gated `freshclam` run downloads a few hundred megabytes of virus
 databases into `/var/lib/clamav`, so the host needs outbound HTTPS to the
-ClamAV CDN. On RHEL-family hosts the RPMs ship from EPEL — compose with the
-shipped `repo_epel` role or enable the repository beforehand: upstream's
-`setup-RedHat.yml` has no repo task either. Two of the four requested names are
+ClamAV CDN. On RHEL-family hosts the whole quartet ships from EPEL — none of the
+four names is in the CentOS Stream 9 base set, so a bare EL host answers the
+install with `Unable to find a match`. Upstream's `setup-RedHat.yml` has no repo
+task and neither does the role, so the example composes the shipped
+[`repo_epel`](repo_epel.md) role ahead of it (the `elasticsearch_curator`
+example's pattern); a site that enables the repository by other means does not
+need the composition. Two of the four requested names are
 not RPM names there: `dnf` reaches `clamav-update` through the `clamav-freshclam`
 package and `clamav-scanner-systemd` through `clamd` (`Provides:`, issue #76), and
 it is `clamd` that ships the `clamd@.service` template unit whose instance name
@@ -165,19 +169,29 @@ The role is library code; `examples/roles/clamav.py` is the runnable
 artifact — a standalone program with its own `main()`, no shared runner. It
 loads and validates `inventory.json` from the current working directory,
 resolves the role's variables (the defaults overlaid with the entry's `clamav`
-role mapping), builds the deploy from the `clamav` factory and drives it with
+role mapping), builds the deploy from the `clamav` factory — preceded, on a
+RedHat-family host, by the shipped `repo_epel` prerequisite — and drives it with
 `run_waves` — a `dry=True` one-wave preview, then the real apply — printing
 the wave tree each time:
 
 ```python
-from reemote import resolve_vars, run_waves, validate_inventory
-from reemote.roles import ClamavVars, clamav
+from reemote import resolve_vars, run_waves, scoped, validate_inventory
+from reemote.roles import ClamavVars, EpelVars, clamav, repo_epel
+
+def is_redhat(host):                            # static: only host.family
+    return host.family == "RedHat"
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
     vars_set = resolve_vars(ClamavVars, "clamav", inventory)
-    deploy = clamav(vars_set)
+    epel_vars = resolve_vars(EpelVars, "epel", inventory)          # the prerequisite
+
+    def deploy(host):
+        if is_redhat(host):                                       # repo_epel raises elsewhere
+            yield from scoped("epel", repo_epel(epel_vars))(host)
+        yield from scoped("clamav", clamav(vars_set))(host)
+
     report, _hosts = await run_waves(inventory, deploy, dry=True)   # one-wave preview
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)             # the real apply
@@ -200,7 +214,17 @@ modes (bad inventory, `ValueError`/`TypeError` from a rejected variable,
 exactly as the play's did — `HostConnectionError`, `PrivilegeError`, `OSError`)
 to a one-line stderr message and exit 1.
 
-**Run the program twice.** The second run must report no change: the packages are
+The runner also composes the EPEL prerequisite: on a RedHat-family host
+`scoped("epel", repo_epel(epel_vars))` runs ahead of the role, because the
+quartet only resolves once the repository exists (the `elasticsearch_curator`
+example's pattern). That splits where the `dry` preview parks: the Ubuntu host
+plans the package request and stops on `barrier: packages installed → unknown
+until run`, while the RedHat hosts reach the composed role's own
+`LinuxDistribution` read first and park there, one barrier earlier. Nothing is
+applied on either side.
+
+**Run the program twice.** The second run must report no change: EPEL is already
+enabled (so the composed role does nothing), the packages are
 installed (so the freshclam act is never built), the `Example` line is gone from
 the family's daemon config, the socket directive is set, both units are running
 and enabled — and on RedHat the unit file is in place, so its reload request is
@@ -436,8 +460,9 @@ The Alpine host appears in no tree: no barrier record, no request line.
   OpenRC service — so an Alpine (or any other family) host is skipped rather
   than mapped onto the Debian layout (D1).
 * **The EPEL repository itself.** On RHEL-family hosts the ClamAV RPMs come from
-  EPEL; upstream has no repo task and neither does this port — compose with the
-  shipped `repo_epel` role or enable the repository beforehand.
+  EPEL; upstream has no repo task and neither does this port — the example
+  composes the shipped [`repo_epel`](repo_epel.md) role ahead of it, and a site
+  enables the repository by other means where it prefers.
 * **The path knobs.** `clamav_daemon_config_path`,
   `clamav_freshclam_daemon_config_path` and `clamav_daemon_localsocket` are
   commented out even upstream and documented as non-overridable; they are

@@ -57,13 +57,14 @@ Run it with::
 
 ``main`` drives the deploy twice, exactly like an operation example: a
 ``dry=True`` preview first, then the real apply. The dry pass is one wave deep
--- ``run_waves`` plans the six requests, parks on the
-``checkpoint("configure done")`` barrier and stops (``barrier: configure done ->
-unknown until run``), gathering nothing and applying nothing. A converged rerun
-is the honest preview: run the whole program a second time and it reports no
-change anywhere and no handler wave at all, because the package is installed,
-both directives are set, both files are ``0640``, and the unit is running and
-enabled.
+-- the composed EPEL role's opening ``LinuxDistribution`` barrier parks every
+RedHat host at once, while the Ubuntu hosts plan their six requests and park on
+the ``checkpoint("configure done")`` barrier, so the wave closes
+(``barrier: ... -> unknown until run``) having gathered and applied nothing. A
+converged rerun is the honest preview: run the whole program a second time and it
+reports no change anywhere and no handler wave at all, because EPEL is already
+enabled, the package is installed, both directives are set, both files are
+``0640``, and the unit is running and enabled.
 
 Hosts outside the ``"Ubuntu"``/``"RedHat"`` families emit nothing at all -- the
 role's family guard is its body's opening ``if``, so such a host returns before
@@ -71,9 +72,12 @@ its first ``yield`` and appears in no wave. The ``alpine`` entry of the shipped
 inventory is therefore skipped: upstream has no Alpine support to migrate.
 
 On the EL side the ``nut-client`` name comes from EPEL. The role does not enable
-a repository -- upstream never does -- so a RedHat host that lacks EPEL fails the
-install request. Compose the shipped :mod:`reemote.roles.repo_epel` role first,
-or enable the repo by configuration management.
+a repository -- upstream never does -- so this script composes the shipped
+:func:`~reemote.roles.repo_epel.repo_epel` role ahead of ``nut_client`` on RedHat
+hosts (the ``elasticsearch_curator`` example's pattern) and the package
+resolves. The composed repository is the one thing the undo pass leaves in
+place: ``epel-release`` is a package the host may well have had before the demo,
+and the other examples that need EPEL bring it up at their own boundary too.
 
 Sharing the demo host
 ---------------------
@@ -142,9 +146,15 @@ from reemote import (
     resolve_vars,
     run,
     run_waves,
+    scoped,
     validate_inventory,
 )
-from reemote.roles import NutClientVars, nut_client
+from reemote.roles import (
+    EpelVars,
+    NutClientVars,
+    nut_client,
+    repo_epel,
+)
 from reemote.roles.nut_client import FAMILIES, PACKAGE, edit_paths
 
 
@@ -193,6 +203,16 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
     print("\n== Undo pass: nut-client and its edited configuration removed ==")
 
 
+def is_redhat(host: Host) -> bool:
+    """Whether the host belongs to the ``"RedHat"`` family.
+
+    Reads only the static inventory entry (``host.family``), never a fact, so the
+    composed EPEL prerequisite and the role's own ``when`` guards take the same
+    branch in the prepare and apply phases.
+    """
+    return host.family == "RedHat"
+
+
 async def main() -> None:
     # Armed as soon as a validated inventory exists and read by the undo finally
     # below: while it is still ``None`` no host was contacted, so there is
@@ -211,13 +231,25 @@ async def main() -> None:
         # value raises here -- a pydantic ValidationError, which is a ValueError
         # -- not mid-run.
         vars_set = resolve_vars(NutClientVars, "nut_client", inventory)
-        # The role's whole task list: one per-host generator, barrier and all.
-        # A plain (non-async) factory, so it is called, not awaited.
-        deploy = nut_client(vars_set)
+        # The prerequisite role's variables: the stock ``/etc/yum.repos.d/
+        # epel.repo``, no repo_disable, the version-derived URL and key. Nothing
+        # needs overriding -- the EL ``nut-client`` name only needs the repo.
+        epel_vars = resolve_vars(EpelVars, "epel", inventory)
 
-        # Dry preview: one wave deep. run_waves plans the package, the two
-        # lineinfile edits and their mode companions and the unit state, parks on
-        # the checkpoint("configure done") barrier and stops, applying nothing.
+        # One per-host generator embedding both role factories: EPEL first and
+        # only on RedHat-family hosts, so the ``nut-client`` request that follows
+        # resolves; then the role itself, barrier and all. The scope labels put
+        # each role in front of its lines in the wave tree. Both factories are
+        # plain (non-async), so they are called, not awaited.
+        def deploy(host: Host):
+            if is_redhat(host):
+                yield from scoped("epel", repo_epel(epel_vars))(host)
+            yield from scoped("nut_client", nut_client(vars_set))(host)
+
+        # Dry preview: one wave deep. The RedHat hosts park on the composed EPEL
+        # role's LinuxDistribution barrier, the Ubuntu hosts plan the package, the
+        # two lineinfile edits and their mode companions and the unit state, then
+        # park on the checkpoint("configure done") barrier -- applying nothing.
         # run_waves owns the hosts it materializes and closes them itself.
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview, one wave deep) ==")

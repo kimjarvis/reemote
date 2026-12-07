@@ -14,7 +14,10 @@ loads the ``zfs`` module and creates a loopback-backed ``tank`` pool where none
 exists. Every step is idempotent, so a converged host plans no change and sends
 nothing. Each request carries ``when=is_supported`` -- the guard admits only the
 Ubuntu and RedHat families the helper provisions and skips the Alpine host,
-whose demo kernel ships no ZFS module.
+whose demo kernel ships no ZFS module. The helper also asks each RedHat host
+whether its running kernel can load the repository's prebuilt module: a host that
+cannot is dropped from the run by ``drop_blocked`` and named on its own
+``== Skipped ... ==`` line, which is what the CentOS Stream 9 demo hosts hit.
 
 ``zfs.dataset`` reads ``ZfsDatasets``, creates a missing dataset with ``zfs
 create``, updates only differing properties with ``zfs set``, and removes an
@@ -63,7 +66,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_zfs import provision_zfs
+from provision_zfs import drop_blocked, provision_zfs
 
 DATASET = "tank/reemote-example"
 PROPERTIES = (("compression", "lz4"), ("canmount", "on"))
@@ -102,11 +105,15 @@ async def main() -> None:
         # the deploy, so the dataset has somewhere to live even on a host that
         # never had ZFS (see provision_zfs.py).
         print("== Provisioning zfs (provision_zfs.py) ==")
-        await provision_zfs(inventory)
-        plans, _, _ = await run(inventory, deploy, dry=True)
+        blocked = await provision_zfs(inventory)
+        entries = drop_blocked(inventory, blocked)
+        if not entries:
+            print("== No host can load a ZFS module; nothing to do ==")
+            return
+        plans, _, _ = await run(entries, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
-        plans, report, _ = await run(inventory, deploy)
+        plans, report, _ = await run(entries, deploy)
         print("\n== Run log (apply phase) ==")
         assert report is not None
         print(format_log(report))

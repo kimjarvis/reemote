@@ -9,7 +9,11 @@ on RedHat, `zfsutils-linux` on Ubuntu), loads the `zfs` kernel module and create
 a loopback-backed `tank` pool where none exists, every step idempotent so a
 converged host sends nothing. Each script also guards on `is_supported`, admitting
 only the Ubuntu and RedHat families the helper provisions; the Alpine host, whose
-demo kernel ships no ZFS module, is skipped and never connected. Each fact script
+demo kernel ships no ZFS module, is skipped and never connected. Because the
+prebuilt `kmod-zfs` carries no `kernel-core` pin, the helper probes each RedHat
+host before installing: a kernel that does not provide the symbols that module
+needs is dropped by `drop_blocked`, named on a `== Skipped ... ==` line of its own
+and left with nothing installed. Each fact script
 validates the inventory, provisions, gathers across the guarded hosts, closes every
 connection in `finally`, and prints each host's result as JSON. The operation
 scripts print a dry-run plan followed by a real apply log; their apply phase

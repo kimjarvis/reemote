@@ -20,23 +20,42 @@ The family split is a packaging detail of systemd, not of reemote:
   this helper to do. Ubuntu is therefore absent from :data:`PROVISIONERS`
   entirely -- not skipped, never contacted.
 * On Enterprise Linux the client lives in a separate ``systemd-networkd``
-  package that the base image does not ship, on EL9 and EL10 alike. The
-  read-only fact and operation scripts fail there with
-  ``command not found (exit 127): networkctl list --json=short`` until that RPM
-  is installed, which is exactly what the single request below does.
+  package that neither major's base image ships -- but the two majors reach it
+  through different repositories, and on EL9 not through a base one at all.
+  Measured against the demo roster: CentOS Stream 9's own repositories --
+  ``baseos``/``appstream``/``crb`` plus ``extras-common``, since an EL9 host ships
+  no ``extras`` repo id -- carry no ``systemd-networkd`` and nothing in them
+  provides ``*/networkctl``, while EPEL 9 ships ``systemd-networkd-253.34-1.el9``
+  and owns the client; on AlmaLinux 10 the same package comes from the EPEL the
+  host already has configured (``257.9-2.el10_2``). A bare EL9 host therefore has
+  to be given the repository before it can be given the package -- which is why
+  the deploy below yields two ordered requests rather than one, and why the
+  read-only fact and operation scripts failed there with ``Unable to find a match:
+  systemd-networkd`` until this helper asked EPEL first.
 * The ``"Alpine"`` family runs OpenRC and has no networkd at all, so no example
   runs there and this helper contacts no Alpine host either.
 
-Provisioning is the reemote equivalent of one shell command::
+Provisioning is the reemote equivalent of two shell commands::
 
+    sudo dnf -y install epel-release        # RedHat: the repo that carries it
     sudo dnf -y install systemd-networkd    # RedHat
 
-which is a real operation: the deploy yields that family's ``dnf.packages``
-request, driven by ``run`` over the default ``Host.from_inventory`` factory, so
-it installs over the real SSH transport and is idempotent on the manager's
-installed-packages fact -- a host that already has the package plans no change
-and sends nothing. The transaction writes the root-owned rpm database, hence
-``sudo=True``.
+which are real operations: the deploy yields that family's two ``dnf.packages``
+requests, driven by ``run`` over the default ``Host.from_inventory`` factory, so
+it installs over the real SSH transport and each request is idempotent on the
+manager's installed-packages fact -- a converged host plans no change and sends
+nothing. ``epel-release`` is idempotent the same way and cheap where the release
+package is already in place. On CentOS Stream 9 it needs no repository
+enablement at all, because the distribution's own ``extras-common`` carries it:
+``dnf repoquery --disablerepo='*' --enablerepo=extras-common epel-release``
+answers ``epel-release-9-7.el9.noarch`` on a host with no
+``/etc/yum.repos.d/epel.repo``, and the same scoped query finds no
+``systemd-networkd`` there -- ``extras-common`` ships the release RPM, not the
+EPEL content. On AlmaLinux 10 ``epel-release`` is a virtual provide of the
+installed ``epel-release-almalinux-altarch``, so the request is a no-op. Two
+ordered requests rather than one because a ``dnf`` transaction
+cannot see the repository file a package of that same transaction writes. The
+transactions write the root-owned rpm database, hence ``sudo=True``.
 
 **This helper installs the client only; it never enables or starts the daemon.**
 The Enterprise Linux images render networking with NetworkManager, and starting
@@ -91,18 +110,33 @@ from reemote import (
 # phases, and so the teardown helper can name the same set.
 NETWORKD_PACKAGES = ("systemd-networkd",)
 
+# The repository that package comes from on EL9, enabled by a leading request in
+# the same deploy. Module-level for the same reason; deliberately *not* part of
+# :data:`NETWORKD_PACKAGES`, because the teardown removes the client and leaves
+# the distribution's repository configuration alone.
+EPEL_PACKAGES = ("epel-release",)
+
 
 def install_networkd_dnf(host: Host) -> Generator[OperationRequest]:
-    """Install the ``networkctl`` client with ``dnf.packages``.
+    """Enable EPEL, then install the ``networkctl`` client with ``dnf.packages``.
 
-    The RedHat half. ``dnf.packages`` is idempotent on the installed-packages
-    fact, so a host that already has the RPM plans no change and sends nothing.
-    Installing the package only places the binary and the unit files: the
-    service is left exactly as its preset has it, which is what keeps this
-    prerequisite safe on a NetworkManager-rendered host (see the module
-    docstring). The transaction writes the root-owned rpm database, hence
-    ``sudo=True``.
+    The RedHat half, in two ordered requests: the ``epel-release`` transaction
+    first (EL9's base repositories ship no ``systemd-networkd`` and provide no
+    ``networkctl``; EPEL ships both), then the install that reads the now-enabled
+    repository. Each is idempotent on the installed-packages fact, so a host that
+    already has the RPM plans no change and sends nothing, and on a host whose
+    EPEL release package is already installed the leading request is a no-op.
+    Installing the package only places the binary and the unit files: the service
+    is left exactly as its preset has it, which is what keeps this prerequisite
+    safe on a NetworkManager-rendered host (see the module docstring). Both
+    transactions write the root-owned rpm database, hence ``sudo=True``.
     """
+    yield op(
+        dnf.packages,
+        name="Install EPEL repository",
+        packages=EPEL_PACKAGES,
+        sudo=True,
+    )
     yield op(
         dnf.packages,
         name="Install systemd-networkd (the networkctl client)",

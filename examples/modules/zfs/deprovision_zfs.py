@@ -32,7 +32,10 @@ takes ``/etc/yum.repos.d/zfs.repo`` with it) and ``epel-release`` -- the
 repository step installed that first, and every other directory that needs
 EPEL installs it at its own boundary, so removing it here cannot strand a
 later sweep. A fact-gated re-run after teardown plans nothing anywhere. Alpine
-is never contacted: capability-blocked in provisioning, skipped here too.
+is never contacted: capability-blocked in provisioning, skipped here too. A
+RedHat host the capability probe set aside is walked all the same, because every
+half above is guarded -- where nothing was installed the guards simply find
+nothing to undo.
 
 The module is runnable on its own::
 

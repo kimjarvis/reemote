@@ -59,6 +59,19 @@ SSH access to each RedHat host with the key named in its `connection`, and
 passwordless sudo (or a `privilege` section in the inventory): every request
 carries `sudo=True`, because reemote has no play-level `become`.
 
+The host does need one thing installed before the release RPM goes in: EPEL.
+`remi-release` carries a hard `Requires: epel-release = 9` (measured on the EL9
+demo host with `rpm -qp --requires /tmp/remi-release-9.rpm`), so `rpm -i` aborts
+on a bare EL host with `Failed dependencies: epel-release = 9 is needed by
+remi-release-9.9-1.el9.remi.noarch`. The role never installs a second
+repository — upstream's `dependencies` are empty and its README puts the same
+requirement as advice — so the example composes the shipped
+[`repo_epel`](repo_epel.md) role ahead of it (the `elasticsearch_curator`
+example's pattern). A host whose distribution already ships an `epel.repo`
+from an alternative package is covered by that package's own `Provides:`
+(AlmaLinux 10's `epel-release-almalinux-altarch` provides `epel-release = 10`),
+and `repo_epel` does nothing there beyond tuning `enabled=`.
+
 ## 3. Variables
 
 `RemiVars` is a frozen pydantic model whose fields carry bare names; the role
@@ -105,19 +118,29 @@ The role is library code; `examples/roles/repo_remi.py` is the runnable artifact
 — a standalone program with its own `main()`, no shared runner. It loads and
 validates `inventory.json` from the current working directory, resolves the
 role's variables (the defaults overlaid with the entry's `remi` role mapping),
-builds the deploy from the `repo_remi` factory and drives it with `run_waves` —
-a `dry=True` one-wave preview, then the real apply — printing the wave tree each
-time:
+builds the deploy from the `repo_remi` factory — preceded, on a RedHat-family
+host, by the shipped `repo_epel` prerequisite its release RPM requires — and
+drives it with `run_waves` — a `dry=True` one-wave preview, then the real apply —
+printing the wave tree each time:
 
 ```python
-from reemote import resolve_vars, run_waves, validate_inventory
-from reemote.roles import RemiVars, repo_remi
+from reemote import resolve_vars, run_waves, scoped, validate_inventory
+from reemote.roles import EpelVars, RemiVars, repo_epel, repo_remi
+
+def is_redhat(host):                            # static: only host.family
+    return host.family == "RedHat"
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
     vars_set = resolve_vars(RemiVars, "remi", inventory)
-    deploy = repo_remi(vars_set)
+    epel_vars = resolve_vars(EpelVars, "epel", inventory)          # the prerequisite
+
+    def deploy(host):
+        if is_redhat(host):                                       # repo_epel raises elsewhere
+            yield from scoped("epel", repo_epel(epel_vars))(host)
+        yield from scoped("remi", repo_remi(vars_set))(host)
+
     report, _hosts = await run_waves(inventory, deploy, dry=True)   # one-wave preview
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)             # the real apply
@@ -130,8 +153,9 @@ From the repository root:
 uv run python examples/roles/repo_remi.py
 ```
 
-The `dry=True` pass is a one-wave preview: the role's first item is the
-`LinuxDistribution` barrier, so the run parks there (`barrier: LinuxDistribution →
+The `dry=True` pass is a one-wave preview: the composed body's very first item is
+a `LinuxDistribution` barrier — the EPEL role's, ahead of remi's own — so every
+host that acts at all parks there (`barrier: LinuxDistribution →
 unknown until run`), reads no state, fetches nothing and applies no request — the
 converged rerun below is the real preview, and it is cheap.
 
@@ -140,8 +164,9 @@ converged rerun below is the real preview, and it is cheap.
 `PrivilegeError`, `OSError`, `TypeError`) to a one-line stderr message and exit 1.
 
 **Run the program twice.** The second run must report no change *and no request*:
-the repo file the RPM ships exists, so the install stage yields nothing. That is
-the migration's idempotence claim, and the offline suite asserts it.
+EPEL is already enabled, and the repo file the RPM ships exists, so both install
+stages yield nothing. That is the migration's idempotence claim, and the offline
+suite asserts it.
 
 ## 6. What it does
 
@@ -222,10 +247,16 @@ The Ubuntu host appears in neither tree: no barrier record, no request line.
 
 ## 9. Scoped out
 
-* **EPEL is not a dependency.** The Ansible README recommends installing EPEL
-  first (and molecule plays `geerlingguy.repo-epel` before the role), but the
-  role's own `dependencies` are empty — so this one is too. Compose it:
-  `yield from scoped("epel", repo_epel(v))(host)` before `repo_remi`'s call.
+* **EPEL, which the RPM requires.** The role's own `dependencies` are empty, and
+  so is this port's — but `remi-release` itself carries `Requires: epel-release
+  = 9`, so on a host with no `epel-release` the staged `rpm -i` aborts with
+  `Failed dependencies: epel-release = 9 is needed by
+  remi-release-9.9-1.el9.remi.noarch`. Upstream states the same requirement as
+  advice in its README (and molecule plays `geerlingguy.repo-epel` before the
+  role). Bringing the repository up stays [`repo_epel`](repo_epel.md)'s job: the
+  example composes it — `yield from scoped("epel", repo_epel(v))(host)` ahead of
+  `repo_remi`'s call — so EPEL's release package is laid before remi's RPM is
+  handed to `rpm`.
 * **Enabling the repository.** The role installs; it never flips `enabled=`.
   Remi's model is per-transaction `--enablerepo=remi`, and the Ansible role
   mirrors that. Toggling it is a `files.ini_option` request in the caller's own

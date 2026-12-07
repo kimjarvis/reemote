@@ -466,7 +466,9 @@ role: one barrier, one request wave, no checkpoint.
   the package has landed the binary — four waves on a fresh host, three once
   converged, on both families.
 - **[repo_remi](repo_remi.md)** — installs Remi's RPM repository: the pinned-id
-  GPG key import, then the staged release RPM install. The EPEL twin minus the
+  GPG key import, then the staged release RPM install — which the RPM's own
+  `Requires: epel-release` puts behind the [`repo_epel`](repo_epel.md) the
+  example composes first. The EPEL twin minus the
   configure stage: two `fact` barriers and a `control` fetch, no checkpoint, and
   a converged host emits no request at all.
 - **[elasticsearch](elasticsearch.md)** — on Ubuntu, the `apt-transport-https`/`gnupg2`
@@ -517,7 +519,9 @@ role: one barrier, one request wave, no checkpoint.
   converged host's tree collapses to a single wave, because the handler yields
   no request and its wave is never appended.
 - **[clamav](clamav.md)** — the family's package set (the apt trio or the dnf
-  quartet), the install-gated `freshclam` run, the two daemon-config edits with
+  quartet, which on RedHat lives in EPEL — the example composes
+  [`repo_epel`](repo_epel.md) for it), the install-gated `freshclam` run,
+  the two daemon-config edits with
   their mode companion (`/etc/clamav/clamd.conf`, or `/etc/clamd.d/scan.conf` on
   RedHat), the optional `freshclam.conf` edits, both unit states, one restart
   handler — and on RedHat the `clamd-freshclam.service` file with its
@@ -740,7 +744,8 @@ role: one barrier, one request wave, no checkpoint.
 - **[php_memcached](php_memcached.md)** — the family's PHP Memcached extension
   package (`php-memcached` via apt, `php-pecl-memcached` via dnf with
   `enablerepo` carried as `enable_repos`), RedHat's CodeReady Builder repository
-  enabled ahead of it, and the dependency role's `restart webserver` →
+  enabled ahead of it and the EPEL repository the example composes through
+  [`repo_epel`](repo_epel.md), and the dependency role's `restart webserver` →
   `restart php-fpm` handler chain, run from the role's own checkpoint. The
   gated-command dependency role: upstream's `community.general.dnf_config_manager`
   is a state-checking module, so a `fact(dnf.DnfRepoList)` read decides whether
@@ -792,7 +797,8 @@ role: one barrier, one request wave, no checkpoint.
   package and service names are deliberately absent from the notifying set, as
   upstream's `notify`-less tasks had them.
 - **[nut_client](nut_client.md)** — the Network UPS Tools client: the one
-  `nut-client` package (`apt`, or `dnf` — EPEL assumed, not enabled), the
+  `nut-client` package (`apt`, or `dnf` — EPEL assumed, not enabled; the example
+  composes [`repo_epel`](repo_epel.md) ahead of it), the
   `MONITOR <ups>@<server> 1 <username> <password> <type>` line written into the
   family's `upsmon.conf` (`/etc/nut` on Debian/Ubuntu, `/etc/ups` on EL) and
   `MODE=netclient` into its `nut.conf`, each a `files.transform` with the

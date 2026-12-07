@@ -21,9 +21,10 @@ no framework:
    the bare field names, and a bad value raises before any host is contacted. No
    call-site ``overrides`` are passed here, so precedence is just model defaults
    < the inventory role mapping.
-3. Build the deploy -- ``php_memcached(vars_set)`` is the role's whole task list,
-   one per-host generator -- and drive it with ``run_waves``, the barrier-aware
-   driver a role needs: the distribution read, the ``DnfRepoList`` read, the
+3. Build the deploy -- one per-host generator that embeds ``php_memcached(vars_set)``,
+   the role's whole task list, behind the composed ``repo_epel`` prerequisite on
+   RedHat hosts -- and drive it with ``run_waves``, the barrier-aware driver a
+   role needs: the distribution read, the ``DnfRepoList`` read, the
    ``config-manager`` action and the ``install done`` checkpoint are barriers
    *inside* the body, not separate ``run()`` calls. ``run_waves`` owns the host
    connections and closes them itself.
@@ -47,12 +48,13 @@ extra. Run it with::
 
 ``main`` drives the deploy twice, exactly like an operation example: a
 ``dry=True`` preview first, then the real apply. The dry pass is one wave deep
--- the role's very first item is the ``LinuxDistribution`` barrier, so it
-parks there at once (``barrier: LinuxDistribution -> unknown until run``),
-gathering no state, planning nothing and applying nothing. A converged rerun
-is the honest preview: run the whole program a second time and it reports no
-change, queues no restart and runs no ``dnf config-manager`` command, because
-the package is installed, the repository read now answers ``enabled``, and the
+-- every host's first item is a ``LinuxDistribution`` read (the composed EPEL
+role's on RedHat, the role's own elsewhere), so each one parks there at once
+(``barrier: LinuxDistribution -> unknown until run``), gathering no state,
+planning nothing and applying nothing. A converged rerun is the honest preview:
+run the whole program a second time and it reports no change, queues no restart
+and runs no ``dnf config-manager`` command, because the package is installed,
+the repository read now answers ``enabled``, EPEL is already enabled, and the
 checkpoint then names nobody.
 
 Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
@@ -63,6 +65,25 @@ the module and in one extra step: ``apt.packages`` of the static
 ``dnf config-manager --set-enabled crb`` (only while CRB is off, which is the
 stock Rocky/Alma 9 state) ahead of ``dnf.packages`` of ``php-pecl-memcached``
 (plus any ``--enablerepo`` from the mapping's ``enablerepo``).
+
+**The EPEL prerequisite.** ``php-pecl-memcached`` is an EPEL name -- the PECL
+build upstream ships there -- and CRB only carries the dependencies it builds
+against, so on a RedHat host with no enabled EPEL the install has no repository
+the name lives in. Both halves of that are measurable on the demo hosts: the two
+CentOS Stream 9 entries carry no ``/etc/yum.repos.d/epel.repo`` and answer
+``package epel-release is not installed``, while on the AlmaLinux 10 entry
+``dnf repoquery --enablerepo=epel --disablerepo='*'`` answers the name from the
+``epel`` repo its own release package ships. Issue #112's sweep recorded
+``Unable to find a match: php-pecl-memcached`` on the EL demo host whose repo
+file is enabled today, so that line is the observation rather than a proven
+cause -- what the composition below answers is the documented prerequisite, not
+the sweep. The role does not enable a repository (upstream never does; it only
+offers ``php_enablerepo`` to *scope* a transaction), so this script composes the
+shipped :func:`~reemote.roles.repo_epel.repo_epel` role ahead of
+``php_memcached`` on RedHat hosts (the ``elasticsearch_curator`` example's
+pattern) and the name resolves. A host that already carries
+``/etc/yum.repos.d/epel.repo`` from its own release package is ``repo_epel``'s
+own skip case: nothing is installed there, only the ``enabled=`` toggle runs.
 
 **Shared demo hosts.** The upstream role's notify runs its two handlers, and
 the model defaults restart the webserver unit -- ``apache2`` on Ubuntu,
@@ -113,11 +134,15 @@ every request is fact-gated -- a host with no Apache installed answers
 ``inactive`` and an empty ``UnitFileState``, so it sends neither a ``stop`` nor a
 ``disable``, and an already-clean host plans nothing at all.
 
-The one thing the pass does not reverse is the CRB repository the role enables on
-the RedHat half: enabling is what the role's
+The two things the pass does not reverse are the repositories the RedHat half
+leans on. The CRB repository the role enables is one: enabling is what the
+role's
 `dnf.DnfRepoList` read gates on, so a host that already
 had CRB on would be turned off by a blind disable -- the safer reading of an
-irreversible clue is to leave the repository enabled.
+irreversible clue is to leave the repository enabled. The composed EPEL
+repository is the other, for the same reason plus one more: ``epel-release`` is
+a package the host may well have had before the demo, and the other examples
+that need EPEL bring it up at their own boundary too.
 """
 
 import asyncio
@@ -140,10 +165,16 @@ from reemote import (
     resolve_vars,
     run,
     run_waves,
+    scoped,
     systemd,
     validate_inventory,
 )
-from reemote.roles import PhpMemcachedVars, php_memcached
+from reemote.roles import (
+    EpelVars,
+    PhpMemcachedVars,
+    php_memcached,
+    repo_epel,
+)
 from reemote.roles.php_memcached import (
     DEBIAN_PACKAGE,
     REDHAT_PACKAGE,
@@ -213,6 +244,16 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
     print("\n== Undo pass: the php-memcached package removed, port 80 free ==")
 
 
+def is_redhat(host: Host) -> bool:
+    """Whether the host belongs to the ``"RedHat"`` family.
+
+    Reads only the static inventory entry (``host.family``), never a fact, so
+    the composed EPEL prerequisite and the ``when`` guards on its requests take
+    the same branch in the prepare and apply phases.
+    """
+    return host.family == "RedHat"
+
+
 async def main() -> None:
     # Armed as soon as a validated inventory exists and read by the undo finally
     # below: while it is still ``None`` no host was contacted, so there is
@@ -231,15 +272,29 @@ async def main() -> None:
         # rejected value raises here -- a pydantic ValidationError, which is a
         # ValueError -- not mid-run.
         vars_set = resolve_vars(PhpMemcachedVars, "php_memcached", inventory)
-        # The role's whole task list: one per-host generator, barriers and all.
-        # A plain (non-async) factory, so it is called, not awaited.
-        deploy = php_memcached(vars_set)
+        # The prerequisite role's variables: the stock ``/etc/yum.repos.d/
+        # epel.repo``, no repo_disable, the version-derived URL and key. Nothing
+        # needs overriding -- the RedHat ``php-pecl-memcached`` name only needs
+        # the repo.
+        epel_vars = resolve_vars(EpelVars, "epel", inventory)
 
-        # Dry preview: one wave deep. The role's first item is the
-        # LinuxDistribution barrier, so the run parks there before gathering any
-        # state, plans nothing and applies nothing -- on RedHat it never even
-        # reaches the repository read. run_waves owns the hosts it materializes
-        # and closes them itself.
+        # One per-host generator embedding both role factories: EPEL first and
+        # only on RedHat-family hosts (``repo_epel`` raises elsewhere), so the
+        # ``php-pecl-memcached`` request that follows resolves; then the role
+        # itself, barriers and all. The scope labels put each role in front of
+        # its lines in the wave tree. Both factories are plain (non-async), so
+        # they are called, not awaited.
+        def deploy(host: Host):
+            if is_redhat(host):
+                yield from scoped("epel", repo_epel(epel_vars))(host)
+            yield from scoped("php_memcached", php_memcached(vars_set))(host)
+
+        # Dry preview: one wave deep. Every host's first item is a
+        # LinuxDistribution barrier -- the composed EPEL role's on RedHat, the
+        # role's own on Ubuntu -- so the run parks there before gathering any
+        # further state, plans nothing and applies nothing; on RedHat it never
+        # even reaches the repository read. run_waves owns the hosts it
+        # materializes and closes them itself.
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview, one wave deep) ==")
         print(report.tree())

@@ -11,9 +11,11 @@ the offline pytest suite never connects to these hosts.
 
 The two guards differ because `networkctl` is packaged differently across the
 fleet. On Enterprise Linux the client is a separate `systemd-networkd` RPM rather
-than part of `systemd`, so `systemd_networkd_networkd_links.py` awaits the
-sibling `provision_systemd_networkd.py` helper — one idempotent `dnf.packages`
-request, RedHat only — before it gathers. The read then completes instead of
+than part of `systemd`, and an EL9 host's own repositories do not carry it, so
+`systemd_networkd_networkd_links.py` awaits the
+sibling `provision_systemd_networkd.py` helper — two ordered idempotent
+`dnf.packages` requests, RedHat only: an `epel-release` lead, then the client —
+before it gathers. The read then completes instead of
 erroring, and prints an empty table: `networkctl` declines to emit JSON while
 its daemon is stopped, and those images keep NetworkManager as the renderer, so
 networkd owns no links. That helper deliberately never enables or starts the

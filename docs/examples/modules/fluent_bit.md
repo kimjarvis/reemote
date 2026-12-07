@@ -13,9 +13,14 @@ provide `fluent-bit`; the `configure` and `service` examples first await
 `provision_fluent_bit` from the sibling `provision_fluent_bit.py` -- which installs
 the `fluent-bit` package per family through `fluent_bit.install`, leading with the
 EPEL `epel-release` package on Enterprise Linux where the base repositories carry
-none -- so the dry-run validator runs against a real binary and there is a real
-service unit to reconcile instead of the absent upstream
-`/opt/fluent-bit/bin/fluent-bit` path. Elevated operation requests use
+none, and writing the vendor's own APT repository on Ubuntu -- no Ubuntu archive
+carries `fluent-bit`, and the vendor tree is keyed by release codename, so that
+half opens with a `server.LinuxDistribution` barrier and runs under `run_waves` --
+so the dry-run validator runs against a real binary and there is a real
+service unit to reconcile -- the EPEL RPM's `/usr/bin/fluent-bit` on Enterprise
+Linux, and the vendor deb's `/opt/fluent-bit/bin/fluent-bit` on Ubuntu, which that
+deb installs off `PATH` at exactly the fallback location the module probes.
+Elevated operation requests use
 `sudo=True`. The pytest suite never runs these scripts against the network.
 
 ## Version

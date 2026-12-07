@@ -88,6 +88,16 @@ requests and both handler requests carry `sudo=True`, and so does the CRB
 enable, because reemote has no play-level `become` — the role's README runs the
 whole play with it.
 
+On the EL side the `php-pecl-memcached` name comes from **EPEL** — it is the PECL
+build upstream ships there, and CRB only carries the dependencies it builds
+against — so a bare EL host answers the install with `Unable to find a match`.
+The role never enables a repository (it only offers `enablerepo` to *scope* a
+transaction), so the example composes the shipped
+[`repo_epel`](repo_epel.md) role ahead of it (the `elasticsearch_curator`
+example's pattern). A host that already carries `/etc/yum.repos.d/epel.repo` from
+its own release package is `repo_epel`'s own skip case: only the `enabled=`
+toggle runs there.
+
 ## 3. Variables
 
 `PhpMemcachedVars` is a frozen pydantic model (`extra="forbid"`) whose fields
@@ -135,7 +145,7 @@ families here, so the override never moves it (D1).
 | Family | Package (no override) | Repository step | Install op | Handler daemons (no override) |
 | --- | --- | --- | --- | --- |
 | Ubuntu | `php-memcached` | none | `apt.packages` | `apache2`, `php<resolved>-fpm` |
-| RedHat | `php-pecl-memcached` | `crb` read + gated enable | `dnf.packages` (+ `enable_repos`) | `httpd`, `php-fpm` |
+| RedHat | `php-pecl-memcached` | `crb` read + gated enable (and, in the example, the composed `repo_epel`) | `dnf.packages` (+ `enable_repos`) | `httpd`, `php-fpm` |
 
 Both `vars/<OS>.yml` answers are literals — no `{{ php_default_version_debian }}`
 interpolation, unlike the sibling `php_mysql` role's `php8.3-mysql` — which is
@@ -151,19 +161,29 @@ The role is library code; `examples/roles/php_memcached.py` is the runnable
 artifact — a standalone program with its own `main()`, no shared runner. It
 loads and validates `inventory.json` from the current working directory,
 resolves the role's variables (no call-site overrides — the inventory mapping is
-enough), builds the deploy from the `php_memcached` factory and drives it with
+enough), builds the deploy from the `php_memcached` factory — preceded, on a
+RedHat-family host, by the shipped `repo_epel` prerequisite — and drives it with
 `run_waves` — a `dry=True` one-wave preview, then the apply — printing the wave
 tree each time:
 
 ```python
-from reemote import resolve_vars, run_waves, validate_inventory
-from reemote.roles import PhpMemcachedVars, php_memcached
+from reemote import resolve_vars, run_waves, scoped, validate_inventory
+from reemote.roles import EpelVars, PhpMemcachedVars, php_memcached, repo_epel
+
+def is_redhat(host):                            # static: only host.family
+    return host.family == "RedHat"
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
     vars_set = resolve_vars(PhpMemcachedVars, "php_memcached", inventory)
-    deploy = php_memcached(vars_set)                                  # plain factory
+    epel_vars = resolve_vars(EpelVars, "epel", inventory)          # the prerequisite
+
+    def deploy(host):
+        if is_redhat(host):                                       # repo_epel raises elsewhere
+            yield from scoped("epel", repo_epel(epel_vars))(host)
+        yield from scoped("php_memcached", php_memcached(vars_set))(host)
+
     report, _hosts = await run_waves(inventory, deploy, dry=True)      # one-wave preview
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)                # the real apply
@@ -176,11 +196,14 @@ From the repository root:
 uv run python examples/roles/php_memcached.py
 ```
 
-The `dry=True` pass parks at the role's very first item, the
+The `dry=True` pass is one wave deep, and every host parks on a
 `LinuxDistribution` barrier (`barrier: LinuxDistribution → unknown until run`):
-the plan needs the release before it can name the FPM unit, so the dry preview
-shows no request at all — and on RedHat it never even reaches the repository
-read. A converged rerun is the honest preview.
+on RedHat that is the composed EPEL role's own read, ahead of the role's, and on
+Ubuntu the role's, which the plan needs for the FPM unit name. Either way the dry
+preview shows no request at all — it never even reaches the repository read — and
+applies nothing. The runner composes the EPEL prerequisite because
+`php-pecl-memcached` is an EPEL name (the `elasticsearch_curator` example's
+pattern); a converged rerun is the honest preview.
 
 **Shared demo hosts.** The installing pass restarts the webserver unit
 (`apache2` on Ubuntu, `httpd` on RedHat) by default — on a host where another
@@ -191,14 +214,16 @@ setting `php_webserver_daemon`.
 
 **Run the program twice.** The second run must report no change, queue no
 restart and run no `dnf config-manager` command: the package is installed, the
-repository read now answers `enabled`, so the checkpoint names nobody and both
-extra waves disappear. That is the migration's idempotence claim, and the offline
-suite asserts it on both families.
+repository read now answers `enabled`, EPEL is already enabled, so the checkpoint
+names nobody and both extra waves disappear. That is the migration's idempotence
+claim, and the offline suite asserts it on both families.
 
 ### 5.1 Composing this role
 
-`examples/roles/php_memcached.py` runs `php_memcached` on its own. To use it as
-a *component* of a larger deploy, see
+`examples/roles/php_memcached.py` composes one role alongside `php_memcached` —
+the `repo_epel` prerequisite the RedHat branch needs — so it is not a bare
+single-role runner; see §5. To use the role as a *component* of a larger
+deploy, see
 [`examples/roles/composing_roles.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/composing_roles.py):
 a parent per-host generator embeds the role with
 `yield from scoped("php_memcached", php_memcached(v))(host)`. The role publishes

@@ -26,9 +26,10 @@ no framework:
    and the ``clamd-freshclam`` unit on RedHat. Both get the role's own two
    default ``clamd.conf`` rules (drop ``Example``, set the family's own
    ``LocalSocket`` line).
-3. Build the deploy -- ``clamav(vars_set)`` is the role's whole task list, one
-   per-host generator -- and drive it with ``run_waves``, the barrier-aware
-   driver a role needs: the freshclam gate and the handler notification are
+3. Build the deploy -- one per-host generator that embeds ``clamav(vars_set)``,
+   the role's whole task list, behind the composed ``repo_epel`` prerequisite on
+   RedHat hosts -- and drive it with ``run_waves``, the barrier-aware driver a
+   role needs: the freshclam gate and the handler notification are
    ``checkpoint`` barriers *inside* the body, not separate ``run()`` calls.
    ``run_waves`` owns the host connections and closes them itself.
 
@@ -52,14 +53,16 @@ Run it with::
     uv run python examples/roles/clamav.py
 
 ``main`` drives the deploy twice, exactly like an operation example: a
-``dry=True`` preview first, then the real apply. The dry pass is one wave deep
--- ``run_waves`` plans the package request, parks on the
+``dry=True`` preview first, then the real apply. The dry pass is one wave deep.
+On Ubuntu ``run_waves`` plans the package request, parks on the
 ``checkpoint("packages installed")`` barrier and stops (``barrier: packages
-installed -> unknown until run``), gathering nothing and applying nothing. A
-converged rerun is the honest preview: run the whole program a second time and
-it reports no change anywhere, because the packages are installed, the
-``Example`` line is gone from the family's daemon config, the socket directive
-is set, both units are running and enabled -- and on RedHat the
+installed -> unknown until run``), gathering nothing and applying nothing; on
+RedHat the composed EPEL role gets there first, so those hosts park on its
+``LinuxDistribution`` barrier one wave earlier in the body. A converged rerun is
+the honest preview: run the whole program a second time and it reports no change
+anywhere, because EPEL is already enabled on the EL hosts, the packages are
+installed, the ``Example`` line is gone from the family's daemon config, the
+socket directive is set, both units are running and enabled -- and on RedHat the
 ``clamd-freshclam.service`` file is in place, so its reload is never built.
 
 Hosts outside the ``"Ubuntu"``/``"RedHat"`` families emit nothing at all -- the
@@ -67,6 +70,17 @@ role's family guard is its body's opening ``if``, so such a host returns
 before its first ``yield`` and appears in no wave. The ``alpine`` entry of the
 shipped inventory is therefore skipped: upstream ships no ``vars/Alpine.yml``,
 so there is nothing to migrate for it.
+
+On the EL side the whole RedHat quartet -- ``clamav``, ``clamav-update``,
+``clamav-scanner-systemd`` and ``clamav-data``, the last two of them virtual
+``Provides:`` values settled through :func:`~reemote.modules.dnf.packages`'
+fallback (issue #76) -- comes from EPEL, which a bare EL host has never enabled:
+none of the four names is in the CentOS Stream 9 base set, so the install request
+answers ``Unable to find a match``. Upstream has no repository task and neither
+does the role, so this script composes the shipped
+:func:`~reemote.roles.repo_epel.repo_epel` role ahead of ``clamav`` on RedHat
+hosts (the ``elasticsearch_curator`` example's pattern), which is exactly what
+the role's own reference tells a site to do.
 
 Sharing the demo host
 ---------------------
@@ -110,7 +124,10 @@ orphan; naming them for both families costs an Ubuntu host nothing.
 
 The signature database under ``/var/lib/clamav`` stays. It is the package's own
 state directory, the demo's ``freshclam`` run only refreshed definitions inside
-it, and on apt the purge takes the directory with the package.
+it, and on apt the purge takes the directory with the package. The composed EPEL
+repository stays for the same reason the apt side's defaults do: ``epel-release``
+is a package the host may well have had before the demo, and the other examples
+that need EPEL bring it up at their own boundary too.
 """
 
 import asyncio
@@ -134,10 +151,16 @@ from reemote import (
     resolve_vars,
     run,
     run_waves,
+    scoped,
     systemd,
     validate_inventory,
 )
-from reemote.roles import ClamavVars, clamav
+from reemote.roles import (
+    ClamavVars,
+    EpelVars,
+    clamav,
+    repo_epel,
+)
 from reemote.roles.clamav import FAMILIES, FRESHCLAM_UNIT_PATH
 
 
@@ -215,6 +238,16 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
     print("\n== Undo pass: the scanner, its unit file and its edited configuration removed ==")
 
 
+def is_redhat(host: Host) -> bool:
+    """Whether the host belongs to the ``"RedHat"`` family.
+
+    Reads only the static inventory entry (``host.family``), never a fact, so
+    the composed EPEL prerequisite and the role's own family guard take the same
+    branch in the prepare and apply phases.
+    """
+    return host.family == "RedHat"
+
+
 async def main() -> None:
     # Armed as soon as a validated inventory exists and read by the undo finally
     # below: while it is still ``None`` no host was contacted, so there is
@@ -233,14 +266,27 @@ async def main() -> None:
         # value raises here -- a pydantic ValidationError, which is a ValueError
         # -- not mid-run.
         vars_set = resolve_vars(ClamavVars, "clamav", inventory)
-        # The role's whole task list: one per-host generator, barrier and all.
-        # A plain (non-async) factory, so it is called, not awaited.
-        deploy = clamav(vars_set)
+        # The prerequisite role's variables: the stock ``/etc/yum.repos.d/
+        # epel.repo``, no repo_disable, the version-derived URL and key. Nothing
+        # needs overriding -- the RedHat ClamAV names only need the repo.
+        epel_vars = resolve_vars(EpelVars, "epel", inventory)
 
-        # Dry preview: one wave deep. run_waves plans the package request,
-        # parks on the checkpoint("packages installed") barrier and stops,
-        # applying nothing. run_waves owns the hosts it materializes and
-        # closes them itself.
+        # One per-host generator embedding both role factories: EPEL first and
+        # only on RedHat-family hosts (``repo_epel`` raises elsewhere), so the
+        # quartet the install names resolves; then the role itself, barriers and
+        # all. The scope labels put each role in front of its lines in the wave
+        # tree. Both factories are plain (non-async), so they are called, not
+        # awaited.
+        def deploy(host: Host):
+            if is_redhat(host):
+                yield from scoped("epel", repo_epel(epel_vars))(host)
+            yield from scoped("clamav", clamav(vars_set))(host)
+
+        # Dry preview: one wave deep. On Ubuntu run_waves plans the package
+        # request, parks on the checkpoint("packages installed") barrier and
+        # stops; on RedHat the composed EPEL role's LinuxDistribution barrier
+        # comes first. Either way nothing is applied. run_waves owns the hosts it
+        # materializes and closes them itself.
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview, one wave deep) ==")
         print(report.tree())

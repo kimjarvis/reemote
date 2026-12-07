@@ -35,10 +35,15 @@ and Enterprise Linux is the one family that needs a repository first: no
 ``incus`` RPM exists in the EL base repositories *or* in EPEL, so the RedHat
 half installs EPEL (for the shared dependencies), then writes the ``neelc/incus``
 Copr repository file that the Incus project documents for EL9/EL10, and only
-then installs. ``dnf.repo`` constructs that file from its arguments and leaves
-key import to dnf itself, which fetches ``pubkey.gpg`` during the transaction
-that first needs it. Each request is idempotent on its own fact -- the installs
-on the installed-packages fact, the repo file on ``DnfRepoFile``, the service on
+then installs. That file is per-major, not per-family: the Copr publishes its
+EL9 build in a chroot called ``epel-9`` and its EL10 build in one called
+``rhel+epel-10``, so no single ``$releasever`` spelling reaches both (see
+:data:`COPR_REPO_BASEURL_EL9`), and :func:`provision_incus` splits the RedHat
+group by distribution major the way ``provision_mysql.py`` splits it by package
+rename. ``dnf.repo`` constructs the file from its arguments and leaves key
+import to dnf itself, which fetches ``pubkey.gpg`` during the transaction that
+first needs it. Each request is idempotent on its own fact -- the installs on
+the installed-packages fact, the repo file on ``DnfRepoFile``, the service on
 the unit facts -- so a converged host plans no change and a re-run sends nothing.
 
 The service step rides a *second* deploy rather than joining the install one,
@@ -116,9 +121,11 @@ from reemote import (
     apt,
     dnf,
     gather_action,
+    gather_fact,
     op,
     openrc,
     run,
+    server,
     systemd,
     validate_inventory,
 )
@@ -141,12 +148,19 @@ ALPINE_PACKAGES = ("incus", "incus-client", "incus-openrc")
 # repository because the Incus RPMs depend on packages only EPEL carries.
 EPEL_PACKAGES = ("epel-release",)
 
-# The Copr Incus maintains for Enterprise Linux. ``dnf.repo`` writes the file
-# and the ``[section]`` id from ``src``, so ``$releasever``/``$basearch`` stay
-# dnf's own expansions -- the same spelling the vendor's repo file uses, and the
-# reason an EL9 and an EL10 host share one constant.
+# The Copr Incus maintains for Enterprise Linux, whose two supported majors are
+# published under two different chroot names: ``epel-9`` and ``rhel+epel-10``
+# (both measured against their ``repodata/repomd.xml``), while ``rhel+epel-9``
+# and ``epel-10`` answer 404. One constant therefore cannot serve both majors,
+# and ``$releasever`` alone cannot bridge them -- the prefix differs, not just
+# the number. Each spelling keeps ``$releasever``/``$basearch`` as dnf's own
+# expansions so one value covers x86_64 and aarch64 within its major.
 COPR_REPO_ID = "neelc_incus"
-COPR_REPO_BASEURL = (
+COPR_REPO_BASEURL_EL9 = (
+    "https://download.copr.fedorainfracloud.org"
+    "/results/neelc/incus/epel-$releasever-$basearch/"
+)
+COPR_REPO_BASEURL_EL10 = (
     "https://download.copr.fedorainfracloud.org"
     "/results/neelc/incus/rhel+epel-$releasever-$basearch/"
 )
@@ -260,16 +274,21 @@ def install_incus_apt(host: Host) -> Generator[OperationRequest]:
 
 
 def install_incus_dnf(host: Host) -> Generator[OperationRequest]:
-    """Enable EPEL and the Incus Copr, then install both RPMs.
+    """Enable EPEL and the EL9 Copr lane, then install both RPMs.
 
-    The RedHat half. Three requests in dependency order, all idempotent and all
-    elevated: ``epel-release`` enables the repository the RPMs' dependencies
-    come from, ``dnf.repo`` constructs
+    The Enterprise Linux 9 half. Three requests in dependency order, all
+    idempotent and all elevated: ``epel-release`` enables the repository the
+    RPMs' dependencies come from, ``dnf.repo`` constructs
     ``/etc/yum.repos.d/neelc_incus.repo`` (rewritten only when ``DnfRepoFile``
     says the text differs), and ``dnf.packages`` then resolves ``incus`` and
     ``incus-client`` through it. The order matters inside the apply phase, where
     each step re-reads its facts after the previous one's commands ran: the
     install sees the repository file the step before it wrote.
+
+    ``skip_if_unavailable`` confines a Copr outage to this repository: an enabled
+    repo whose metadata cannot download makes dnf fail *every* later transaction
+    on the host, which is far worse than one unresolvable package here (the
+    ``fluentd`` role documents the same containment for its vendor tree).
     """
     yield op(
         dnf.packages,
@@ -282,11 +301,52 @@ def install_incus_dnf(host: Host) -> Generator[OperationRequest]:
         dnf.repo,
         name="Add the Incus Copr repository",
         src=COPR_REPO_ID,
-        baseurl=COPR_REPO_BASEURL,
-        description="Incus for Enterprise Linux",
+        baseurl=COPR_REPO_BASEURL_EL9,
+        description="Incus for Enterprise Linux 9",
         gpgkey=COPR_REPO_GPGKEY,
         gpgcheck=True,
         repo_gpgcheck=False,
+        skip_if_unavailable=True,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        dnf.packages,
+        name="Install Incus",
+        packages=INCUS_PACKAGES,
+        sudo=True,
+        when=is_redhat,
+    )
+
+
+def install_incus_dnf_el10(host: Host) -> Generator[OperationRequest]:
+    """Enable EPEL and the EL10 Copr lane, then install both RPMs.
+
+    The Enterprise Linux 10 twin of :func:`install_incus_dnf`, identical except
+    for the chroot the same Copr publishes under a different name for this major
+    (:data:`COPR_REPO_BASEURL_EL10`). Kept as its own module-level deploy rather
+    than a parameterised factory so the offline example harness can drain each
+    one against a simulated host, and selected by
+    :func:`_split_redhat_by_major` before any deploy is built -- ``host.family``
+    reads ``"RedHat"`` on both majors, so no ``when`` guard can tell them apart.
+    """
+    yield op(
+        dnf.packages,
+        name="Install EPEL repository",
+        packages=EPEL_PACKAGES,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        dnf.repo,
+        name="Add the Incus Copr repository",
+        src=COPR_REPO_ID,
+        baseurl=COPR_REPO_BASEURL_EL10,
+        description="Incus for Enterprise Linux 10",
+        gpgkey=COPR_REPO_GPGKEY,
+        gpgcheck=True,
+        repo_gpgcheck=False,
+        skip_if_unavailable=True,
         sudo=True,
         when=is_redhat,
     )
@@ -356,6 +416,8 @@ def start_incus_openrc(host: Host) -> Generator[OperationRequest]:
 # Each supported inventory family's install deploy and service deploy, plus the
 # escalator its shell steps use. A family with no entry here is left alone
 # entirely, which is what keeps an unsupported host from ever being connected.
+# The RedHat entry is the EL9 install; EL10 hosts are routed to
+# :func:`install_incus_dnf_el10` by the major-version split below.
 PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
     "Ubuntu": install_incus_apt,
     "RedHat": install_incus_dnf,
@@ -479,6 +541,38 @@ async def _ensure_idmap(entries: list[dict[str, Any]], family: str) -> None:
     await _run_shell(entries, _idmap_command(family), ESCALATORS[family])
 
 
+async def _split_redhat_by_major(
+    entries: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split RedHat inventory entries into ``(el10, el9)`` by distro major.
+
+    ``host.family`` is static inventory data and reads the same ``"RedHat"`` on
+    EL9 and EL10, while the Copr publishes the two majors in chroots with
+    different *names* -- no ``$releasever`` spelling reaches both, so the choice
+    cannot live in one request or in a ``when`` guard. ``server.LinuxDistribution``
+    is gathered once across the entries (the hosts are built and closed here,
+    since ``provision_incus`` runs its own ``run`` passes against the inventory
+    afterwards) and every entry whose ``major`` parses to ten or higher lands in
+    the first list. A host whose major is missing or unparseable falls into the
+    EL9 list, the historically published lane.
+    """
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        distros = await gather_fact(hosts, server.LinuxDistribution)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    el10: list[dict[str, Any]] = []
+    el9: list[dict[str, Any]] = []
+    for entry in entries:
+        major = (distros.get(entry["host"]) or {}).get("major")
+        try:
+            is_el10 = major is not None and int(major) >= 10
+        except (TypeError, ValueError):
+            is_el10 = False
+        (el10 if is_el10 else el9).append(entry)
+    return el10, el9
+
+
 async def provision_incus(inventory: list[dict[str, Any]]) -> None:
     """Install, start and initialize Incus on every supported inventory host.
 
@@ -488,7 +582,10 @@ async def provision_incus(inventory: list[dict[str, Any]]) -> None:
     materialized. Per supported family the barriers, in order, are:
 
     1. the install deploy (``apt``/``dnf``/``apk``; the RedHat one carries the
-       EPEL and Copr repository steps), driven to completion by ``run``;
+       EPEL and Copr repository steps), driven to completion by ``run``. The
+       RedHat family is first split by distribution major through
+       :func:`_split_redhat_by_major`, so an EL9 host gets the ``epel-9`` chroot
+       and an EL10 host the ``rhel+epel-10`` one;
     2. the service deploy (:data:`STARTERS`), a separate ``run`` because a
        deploy's facts are read before any of its commands execute;
     3. the probe-gated ``incus admin init --minimal`` shell step;
@@ -507,7 +604,17 @@ async def provision_incus(inventory: list[dict[str, Any]]) -> None:
         entries = [entry for entry in inventory if entry.get("family") == family]
         if not entries:
             continue
-        await run(entries, deploy)
+        if family == "RedHat":
+            # The Copr names its EL9 and EL10 chroots differently, which the
+            # single "RedHat" family value cannot express: pick the deploy per
+            # distribution major, read control-side before any deploy is built.
+            el10, el9 = await _split_redhat_by_major(entries)
+            if el9:
+                await run(el9, install_incus_dnf)
+            if el10:
+                await run(el10, install_incus_dnf_el10)
+        else:
+            await run(entries, deploy)
         await run(entries, STARTERS[family])
         await _init_daemon(entries, family)
         await _grant_group(entries, family)

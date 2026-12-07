@@ -13,16 +13,25 @@ be present -- so on a host that ships no ``fluent-bit`` the ``command -v`` probe
 falls through to the upstream tarball path ``/opt/fluent-bit/bin/fluent-bit``, which
 is not there either, and the validation fails with ``No such file or directory``
 (issue #107's ``fluent_bit_configure`` on a bare EL10 where the config example ran
-before the package example). This helper installs the package, so ``command -v``
-resolves the distribution binary at ``/usr/bin/fluent-bit`` and the dry-run runs
+before the package example). This helper installs the package, and each family's
+package answers one of those two probes: the EPEL RPM ships
+``/usr/bin/fluent-bit`` (``dnf repoquery --whatprovides /usr/bin/fluent-bit`` names
+it there, and nothing in EPEL provides the ``/opt`` path), while the vendor's
+Ubuntu deb is itself a tarball-layout install whose only binary is
+``/opt/fluent-bit/bin/fluent-bit`` -- ``dpkg -L`` lists nothing on ``PATH`` -- so
+the module reaches it through the fallback branch. Either way the dry-run runs
 against a real engine.
 
 Provisioning is the reemote equivalent of these shell commands::
 
     sudo dnf -y install epel-release    # RedHat: the repo that carries fluent-bit
     sudo dnf -y install fluent-bit      # RedHat (via fluent_bit.install)
-    sudo apt-get install -y fluent-bit  # Ubuntu (via fluent_bit.install)
-    doas apk add fluent-bit             # Alpine (apk has no sudo)
+    curl -fsSL https://packages.fluentbit.io/fluentbit.key \
+        > /etc/apt/keyrings/fluentbit.asc                  # Ubuntu, by apt.sources_file
+    printf 'Types: deb\nURIs: .../ubuntu/noble\n...' \
+        > /etc/apt/sources.list.d/fluentbit.sources        # Ubuntu
+    sudo apt-get install -y fluent-bit                     # Ubuntu
+    doas apk add fluent-bit                                # Alpine (apk has no sudo)
 
 ``fluent_bit.install`` selects apt, dnf or apk from the host's Linux family and is
 idempotent on that manager's installed-packages fact, so a converged host sends
@@ -31,15 +40,30 @@ needs a bespoke package request. On Enterprise Linux the package lives in EPEL,
 not the base repositories, so the RedHat deploy installs ``epel-release`` as a
 leading request in the same generator before the Fluent Bit install -- one ``dnf``
 transaction cannot see the repository file another transaction of that same run
-writes, hence the two ordered requests rather than one. Where an Ubuntu archive
-carries no ``fluent-bit``, add the vendor APT repository the same way
-``examples/articles/fluent_bit/fluent_bit_bootstrap.py`` wires its dnf one.
+writes, hence the two ordered requests rather than one.
+
+Ubuntu needs the same treatment from the other side of the fence: no Ubuntu
+archive carries ``fluent-bit`` at all (measured on 24.04 and 26.04: the package
+name resolves in neither, so ``apt-get install`` exits 100 with ``Unable to
+locate package fluent-bit``), and the vendor's own APT repository is keyed by
+release codename -- ``.../ubuntu/noble``, ``.../ubuntu/resolute``. A codename is
+per-host runtime data, so the Ubuntu half cannot be a branch-free request list:
+it opens with a ``server.LinuxDistribution`` barrier and is driven by
+``run_waves`` instead of ``run``, exactly the way the shipped ``fluentd``,
+``docker`` and ``php_versions`` roles lay a codename-named vendor repository.
+``apt.sources_file`` writes the deb822 file and, because its ``signed_by`` is an
+``https`` URL, fetches the vendor's ASCII-armored key on the controller and
+installs it as the keyring the file references. Verified live on the 24.04 demo
+host: the pair lands, the install resolves ``fluent-bit 5.2.1`` from the vendor
+lane, and `configure` and `service` apply against that engine; the directory's
+deprovisioner takes package, key and source file off again.
 
 The install writes the root-owned package database, so each request carries the
 family's escalator (``sudo`` on Ubuntu and RedHat, ``doas`` on Alpine, which ships
 no ``sudo``). ``provision_fluent_bit`` groups the inventory by ``family`` and runs
-one ``run`` per family from :data:`PROVISIONERS`, so no host is contacted by a
-package manager it does not have; an entry of an unknown family is left alone.
+each family's deploy from :data:`PROVISIONERS` -- ``run_waves`` for the Ubuntu
+barrier, ``run`` for the other two -- so no host is contacted by a package manager
+it does not have; an entry of an unknown family is left alone.
 
 The module is importable (``from provision_fluent_bit import provision_fluent_bit``)
 and also runnable on its own to provision the hosts without running an example::
@@ -68,10 +92,15 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    StageItem,
+    apt,
     dnf,
+    fact,
     fluent_bit,
     op,
     run,
+    run_waves,
+    server,
     validate_inventory,
 )
 
@@ -79,6 +108,21 @@ from reemote import (
 # so the binary resolves there on a bare EL9/EL10 host. A module-level tuple so the
 # request kwargs stay hashable and identical across the prepare and apply phases.
 EPEL_PACKAGES = ("epel-release",)
+
+# The vendor's APT repository, which no Ubuntu archive replaces: Fluent Bit
+# publishes its own deb tree per Ubuntu release under
+# ``packages.fluentbit.io/ubuntu/<codename>`` with the codename repeated as the
+# suite. ``apt.sources_file`` builds the deb822 file from these parts and writes
+# ``/etc/apt/sources.list.d/<filename>.sources``, and the URL ``signed_by`` puts
+# the key at ``/etc/apt/keyrings/<filename>.asc`` -- the vendor's own
+# ``[signed-by=...]`` instruction, in the non-deprecated location. Verified live:
+# the served key is ASCII-armored (``-----BEGIN PGP PUBLIC KEY BLOCK-----``),
+# which is the only form a URL ``signed_by`` accepts, and the ``jammy``, ``noble``
+# and ``resolute`` lanes each publish a ``Release`` file carrying ``fluent-bit``.
+APT_REPO_FILENAME = "fluentbit"
+APT_REPO_URI_TEMPLATE = "https://packages.fluentbit.io/ubuntu/{codename}"
+APT_REPO_COMPONENTS = ("main",)
+REPO_KEY_URL = "https://packages.fluentbit.io/fluentbit.key"
 
 
 def install_fluent_bit_redhat(host: Host) -> Generator[OperationRequest]:
@@ -104,13 +148,56 @@ def install_fluent_bit_redhat(host: Host) -> Generator[OperationRequest]:
     )
 
 
-def install_fluent_bit_ubuntu(host: Host) -> Generator[OperationRequest]:
-    """Install Fluent Bit with ``fluent_bit.install`` (Ubuntu/apt).
+def ubuntu_codename(info: dict[str, Any], host_name: str) -> str:
+    """The release codename a host's ``LinuxDistribution`` read reports.
 
-    A single ``apt-get install fluent-bit`` request, idempotent once installed. Where
-    the Ubuntu archive does not carry the package, extend this deploy with the
-    vendor APT repository (see the module docstring).
+    ``server.LinuxDistribution`` parses ``/etc/os-release`` into ``release_meta``,
+    where Ubuntu carries ``VERSION_CODENAME`` (``noble`` on 24.04, ``resolute`` on
+    26.04) -- the same string the vendor's own ``add-apt-repository`` instruction
+    asks a user to substitute. A missing codename is raised rather than passed on
+    as the empty suite it would become: apt rejects a source file with no suite
+    and the install then fails several requests later with a resolver message that
+    names neither the repository nor the codename. The shipped ``containerd`` and
+    ``php_versions`` roles treat it the same way.
     """
+    codename = (info.get("release_meta") or {}).get("VERSION_CODENAME")
+    if not codename:
+        raise ValueError(
+            f"{host_name}: no VERSION_CODENAME in the distribution facts "
+            f"(release_meta={info.get('release_meta')!r}); the Fluent Bit "
+            "vendor repository is keyed by Ubuntu release codename"
+        )
+    return str(codename)
+
+
+def install_fluent_bit_ubuntu(host: Host) -> Generator[StageItem, Any]:
+    """Add the vendor's APT repository, then install Fluent Bit (Ubuntu/apt).
+
+    Two requests, but not a branch-free list: the repository URI and its suite
+    both carry the host's release codename, which is runtime data, so the deploy
+    opens with a ``server.LinuxDistribution`` barrier and is driven by
+    :func:`~reemote.run_waves`. ``apt.sources_file`` writes the deb822 file and,
+    because ``signed_by`` is an ``https`` URL, fetches the vendor's armored key
+    control-side and installs the keyring the file references -- the same single
+    request the ``containerd`` role's ``setup-Debian`` half uses. The key and the
+    sources file are re-compared on a converged host, so the pair is a no-op there
+    and no separate ``apt.update`` request is needed: ``update_cache=True`` rides
+    the source write.
+    """
+    info = yield fact(server.LinuxDistribution)
+    codename = ubuntu_codename(info, host.name)
+    yield op(
+        apt.sources_file,
+        name="Add the Fluent Bit repository",
+        filename=APT_REPO_FILENAME,
+        types=("deb",),
+        uris=(APT_REPO_URI_TEMPLATE.format(codename=codename),),
+        suites=(codename,),
+        components=APT_REPO_COMPONENTS,
+        signed_by=REPO_KEY_URL,
+        update_cache=True,
+        sudo=True,
+    )
     yield op(
         fluent_bit.install,
         name="Install Fluent Bit",
@@ -136,12 +223,17 @@ def install_fluent_bit_alpine(host: Host) -> Generator[OperationRequest]:
 
 # Each inventory family's provisioning deploy -- its package manager and its
 # escalator. All three go through ``fluent_bit.install`` (which picks apt, dnf or
-# apk itself); only RedHat leads with the EPEL enablement the package needs.
-PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+# apk itself); RedHat leads with the EPEL enablement the package needs and Ubuntu
+# with the vendor repository its codename names.
+PROVISIONERS: dict[str, Callable[[Host], Generator[StageItem, Any]]] = {
     "Ubuntu": install_fluent_bit_ubuntu,
     "RedHat": install_fluent_bit_redhat,
     "Alpine": install_fluent_bit_alpine,
 }
+
+# The families whose deploy yields a barrier and so must be driven by
+# :func:`~reemote.run_waves`; the others are request lists ``run`` can flatten.
+WAVE_FAMILIES = frozenset({"Ubuntu"})
 
 
 async def provision_fluent_bit(inventory: list[dict[str, Any]]) -> None:
@@ -150,18 +242,24 @@ async def provision_fluent_bit(inventory: list[dict[str, Any]]) -> None:
     The shared prerequisite the configure/service examples await before their own
     logic. The inventory is grouped by ``family`` and each family runs only its own
     deploy from :data:`PROVISIONERS`, so no host is contacted by a package manager it
-    does not have; an entry of an unknown family is skipped entirely. Returns nothing
-    and prints nothing -- it is a pure helper; the caller (an example's ``main`` or
-    this module's) owns the output.
+    does not have; an entry of an unknown family is skipped entirely. A family listed
+    in :data:`WAVE_FAMILIES` is driven by :func:`~reemote.run_waves`, which resolves
+    its ``fact`` barriers between waves, and the rest by :func:`~reemote.run`, which
+    needs two static phases and no barrier. Returns nothing and prints nothing -- it
+    is a pure helper; the caller (an example's ``main`` or this module's) owns the
+    output.
 
     An unreachable host or a rejected escalation raises ``HostConnectionError`` /
     ``PrivilegeError``; a failing package transaction raises ``CommandError`` naming
-    the host and the command.
+    the host and the command; an Ubuntu host whose facts carry no codename raises
+    ``ValueError`` before any request is sent.
     """
     for family, deploy in PROVISIONERS.items():
         entries = [entry for entry in inventory if entry.get("family") == family]
-        if entries:
-            await run(entries, deploy)
+        if not entries:
+            continue
+        drive = run_waves if family in WAVE_FAMILIES else run
+        await drive(entries, deploy)
 
 
 async def main() -> None:

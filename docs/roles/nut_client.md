@@ -84,9 +84,13 @@ still has to rewrite `upsmon.conf` and restart the unit to point it at a real
 server.
 
 On the EL side the `nut-client` name comes from **EPEL**, not from the base
-repositories. The role — upstream or this port — does not enable a repository, so
-an EL host without EPEL fails the install request; compose the shipped
-[repo_epel](repo_epel.md) role first, or enable the repo by other means.
+repositories: none of the CentOS Stream 9 base repos carries it, so the install
+request answers `Unable to find a match` on a host that has never enabled the
+repo. The role — upstream or this port — does not enable a repository, but the
+example composes the shipped [repo_epel](repo_epel.md) role ahead of it (the
+`elasticsearch_curator` example's pattern), so a demo run brings the repository
+up itself; a site that enables EPEL by other means simply does not need the
+composition.
 
 ## 3. Variables
 
@@ -137,19 +141,29 @@ name** come from `FAMILIES`, because upstream keeps them in `vars/Debian.yml` an
 The role is library code; `examples/roles/nut_client.py` is the runnable artifact
 — a standalone program with its own `main()`, no shared runner. It loads and
 validates `inventory.json` from the current working directory, resolves the
-role's variables, builds the deploy from the `nut_client` factory and drives it
-with `run_waves` — a `dry=True` preview, then the apply — printing the wave tree
-each time:
+role's variables, builds the deploy from the `nut_client` factory — preceded, on
+a RedHat-family host, by the shipped `repo_epel` prerequisite — and drives it with
+`run_waves` — a `dry=True` preview, then the apply — printing the wave tree each
+time:
 
 ```python
-from reemote import resolve_vars, run_waves, validate_inventory
-from reemote.roles import NutClientVars, nut_client
+from reemote import resolve_vars, run_waves, scoped, validate_inventory
+from reemote.roles import EpelVars, NutClientVars, nut_client, repo_epel
+
+def is_redhat(host):                            # static: only host.family
+    return host.family == "RedHat"
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
     vars_set = resolve_vars(NutClientVars, "nut_client", inventory)
-    deploy = nut_client(vars_set)                                  # plain factory
+    epel_vars = resolve_vars(EpelVars, "epel", inventory)          # the prerequisite
+
+    def deploy(host):
+        if is_redhat(host):                                       # repo_epel raises elsewhere
+            yield from scoped("epel", repo_epel(epel_vars))(host)
+        yield from scoped("nut_client", nut_client(vars_set))(host)
+
     report, _hosts = await run_waves(inventory, deploy, dry=True)  # one wave deep
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)            # the real apply
@@ -169,10 +183,16 @@ secondary` in `/etc/nut/upsmon.conf`, `MODE=netclient` in `/etc/nut/nut.conf`,
 both files `0640`, the unit started and enabled. Those defaults are placeholders
 that describe no real UPS, and the role does not care: it writes what it is told
 and starts what it installed. A site with a real `nut-server` sets `server`,
-`ups`, `username` and `password` in its own inventory mapping. The dry pass is
-one wave deep: the six requests are planned and printed, and the run parks on
+`ups`, `username` and `password` in its own inventory mapping. The runner also
+composes the EPEL prerequisite: on a RedHat-family host
+`scoped("epel", repo_epel(epel_vars))` runs ahead of the role, because the
+`nut-client` request that follows only resolves once the repository exists (the
+`elasticsearch_curator` example's pattern). The dry pass is one wave deep, and the
+two families park in different places: on RedHat the composed role's own
+`LinuxDistribution` read comes first, so the preview stops there; on Ubuntu the six
+requests are planned and printed and the run parks on
 `barrier: configure done → unknown until run`, because the handler decision is a
-report the preview cannot have yet.
+report the preview cannot have yet. Nothing is applied on either.
 
 **Run the program twice.** The second run must report no change: the package is
 installed, both directives hold their values, both files are `0640`, the unit is
@@ -439,7 +459,7 @@ touched `3493`, and no `/tmp/reemote-*` spool directory remains.
 | --- | --- | --- |
 | D1 | A host outside `"Ubuntu"`/`"RedHat"` emits **nothing at all**; upstream's declared Debian platform is answered by the `"Ubuntu"` family, Fedora's by `"RedHat"` | the family guard is the body's opening `if`, not a `when=` on each request. reemote's `family` vocabulary has no `Debian` value — Ubuntu is its apt-family name — and upstream has no Alpine support to migrate: no `vars/Alpine.yml`, no Alpine CI image, no apk reference anywhere in the role |
 | D2 | `include_vars: "{{ ansible_os_family }}.yml"` becomes the frozen **`FAMILIES` table** — the config directory and the unit name — keyed by the inventory `family` | `host.family` is inventory data, so the gather Ansible performed existed only to pick a table entry; no `LinuxDistribution` fact barrier is invented. The two values it carries are the only per-family surface the role has |
-| D3 | `ansible.builtin.package` becomes **one request on the family's own manager** (`apt.packages` / `dnf.packages`), for the same `nut-client` name on both | EPEL carries the identical name on EL8/9/10, so unlike the unit the package needs no per-family spelling. The role never installs the release package and never writes `enablerepo`, so neither does this port — a site that needs EPEL composes `repo_epel` first. Neither family gets a cache refresh: the only one in the repository lives in `molecule/default/converge.yml`, which is test scaffolding |
+| D3 | `ansible.builtin.package` becomes **one request on the family's own manager** (`apt.packages` / `dnf.packages`), for the same `nut-client` name on both | EPEL carries the identical name on both Enterprise Linux majors measured here — EPEL 9 (`nut-client-2.8.2-2.el9`) and EPEL 10 (`nut-client-2.8.2.1-0.el10_1`) — so unlike the unit the package needs no per-family spelling. The role never installs the release package and never writes `enablerepo`, so neither does this port — a site that needs EPEL composes `repo_epel` first, which is what `examples/roles/nut_client.py` does. Neither family gets a cache refresh: the only one in the repository lives in `molecule/default/converge.yml`, which is test scaffolding |
 | D4 | Each `lineinfile` task becomes a **`files.transform` request carrying a pure fixpoint**, plus a paired **`files.file` mode request** for the `mode: 0640` that task asserted | the transform reproduces the module's `present` branch exactly — the LAST line matching the task's own `regexp` is replaced, an earlier match survives, nothing matches means append — but its idempotence is *content-only*: when the text already equals the target it issues no install, so a mode-only drift would never converge. Ansible's `check_file_attrs` counted that drift as `changed` and queued the handler, which is why the upsmon companion is a notifying name too |
 | D5 | `lineinfile`'s default **`create: no`** (a missing `upsmon.conf` was an error or a silent no-op) has no analogue: `transform(None)` creates the file with its one line | the install precedes both edits, in the same wave, exactly as in the play, so the packaged files are there before anything reads them. On a host where they somehow are not, this role writes what the play would have written to an empty file rather than skipping the configuration |
 | D6 | `ansible.builtin.service` becomes **`systemd.service`**, with the family's unit name from `FAMILIES` | both target families ship systemd and reemote models no SysV fallback. `state: restarted`/`reloaded` map to the operation's stateless verbs, which — like Ansible's service module — always report changed, so a `state: restarted` site logs a change on every pass by design. The Debian/Ubuntu name is kept verbatim even though Ubuntu 24.04's package installs no `nut-client.service` fragment: the name is an `Alias=` of `nut-monitor.service`, which the postinst also enables, so every verb reaches the real unit exactly as upstream's task did (§7, Live verification) |

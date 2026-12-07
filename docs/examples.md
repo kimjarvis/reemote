@@ -209,7 +209,12 @@ sub-directory. Pick a page from the navigation, or start from this table:
     the zfsonlinux `zfs-kmod` repository Enterprise Linux needs because no EL
     repo or EPEL carries one, or the `zfsutils-linux` deb — loads the `zfs` kernel
     module, and creates the loopback-backed `tank` pool the scripts address, so the
-    `alpine` host is skipped: its demo kernel ships no ZFS module. The operation
+    `alpine` host is skipped: its demo kernel ships no ZFS module. The helper also
+    probes each RedHat host before it installs, because the prebuilt `kmod-zfs`
+    carries no `kernel-core` pin: where the running kernel does not provide the
+    symbols that module needs, `drop_blocked` skips the host with the reason it
+    gave and installs nothing on it — the two CentOS Stream 9 demo hosts are
+    skipped this way. The operation
     examples apply for real after the dry plan and mutate datasets, snapshots or
     volumes, so review the plan before running them),
     the `podman` examples carry no family guard at all (their sibling
@@ -244,9 +249,12 @@ sub-directory. Pick a page from the navigation, or start from this table:
     `incus` examples carry no family guard at all (their shared
     `provision_incus.py` installs the `incus` daemon and the `incus-client` CLI
     for each family — the deb, the Copr `neelc/incus` RPM Enterprise Linux needs
-    because no EL repository and no EPEL carries one, or the apk pair with
-    `incus-openrc` — starts the family's own unit in a second deploy, seeds a
-    daemon the probe finds unseeded with `incus admin init --minimal`, and
+    because no EL repository and no EPEL carries one (its repository file is
+    written per EL major — `epel-9` for EL9, `rhel+epel-10` for EL10, since that
+    is how the Copr names its chroots — and sets `skip_if_unavailable`, so a
+    missing chroot cannot poison the host's other `dnf` transactions), or the apk
+    pair with `incus-openrc` — starts the family's own unit in a second deploy,
+    seeds a daemon the probe finds unseeded with `incus admin init --minimal`, and
     appends the login user to `incus-admin`, so all three families run and no slot
     logs a skipped line. Their operation examples create or update pools, networks,
     profiles and instances for real after the dry plan, so review the plan before
@@ -298,13 +306,15 @@ sub-directory. Pick a page from the navigation, or start from this table:
     plan before running them), and the
     `fluent_bit` examples also carry no family guard and read the shared
     `inventory.json`: the `configure` and `service` examples await a
-    `provision_fluent_bit.py` helper that installs the EPEL `fluent-bit` package —
+    `provision_fluent_bit.py` helper that installs the `fluent-bit` package —
     leading with `epel-release` on Enterprise Linux, where the base repositories
-    carry none — so the dry-run validator and the service unit resolve against a
-    real install instead of the absent upstream `/opt/fluent-bit/bin/fluent-bit`
-    path, while the `install` example still needs repositories that provide the
-    package. The operation examples apply for real after the
-    dry plan, so review the plan before running them), the
+    carry none, and writing the vendor's codename-keyed APT repository on Ubuntu,
+    whose archives carry no `fluent-bit` at all — so the dry-run validator and the
+    service unit resolve against a real engine (the EPEL RPM's `/usr/bin/fluent-bit`
+    on Enterprise Linux, the vendor deb's `/opt/fluent-bit/bin/fluent-bit` on
+    Ubuntu) rather than a binary that is nowhere, while the `install` example still
+    needs repositories that provide the package. The operation examples apply for
+    real after the dry plan, so review the plan before running them), the
     `tailscale` examples carry no family guard at all (their shared
     `provision_tailscale.py` installs the family's own `tailscale` package — on
     Ubuntu and RedHat from the vendor repository, whose apt suite is the Ubuntu

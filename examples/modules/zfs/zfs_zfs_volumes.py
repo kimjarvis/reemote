@@ -18,7 +18,10 @@ the zfsonlinux ``zfs-kmod`` repository on RedHat, ``zfsutils-linux`` on Ubuntu),
 loads the ``zfs`` module and creates a loopback-backed ``tank`` pool where none
 exists. ``is_supported`` then filters the gather to the Ubuntu and RedHat
 families the helper provisions -- the Alpine host, whose demo kernel ships no
-ZFS module, is named on a ``== Skipped ... ==`` line and never connected.
+ZFS module, is named on a ``== Skipped ... ==`` line and never connected. The
+helper additionally probes each RedHat host for a module its running kernel can
+load, and a host that fails is dropped by ``drop_blocked`` before the gather, on
+its own ``== Skipped ... ==`` line -- the CentOS Stream 9 demo hosts do.
 
 Every connection is closed with ``aclose`` in a ``finally`` block, and each
 host's result is printed in inventory order as JSON.
@@ -50,7 +53,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_zfs import provision_zfs
+from provision_zfs import drop_blocked, provision_zfs
 
 
 def is_supported(host: Host) -> bool:
@@ -75,8 +78,9 @@ async def main() -> None:
         # the gather, so there is a real pool to read on a host that never had
         # ZFS (see provision_zfs.py).
         print("== Provisioning zfs (provision_zfs.py) ==")
-        await provision_zfs(inventory)
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
+        blocked = await provision_zfs(inventory)
+        entries = drop_blocked(inventory, blocked)
+        all_hosts = [Host.from_inventory(entry) for entry in entries]
         hosts = [host for host in all_hosts if is_supported(host)]
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
