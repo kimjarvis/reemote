@@ -72,6 +72,25 @@ systemd`` folded into it. Overrides and the inventory mapping both use the model
 bare field names -- there is no key prefix anywhere. Precedence is model defaults <
 inventory role mapping < these overrides.
 
+The vendor lane, decided per release
+------------------------------------
+
+``apt_use_packagecloud`` is deliberately *not* one of the overrides, because it is
+the one knob the release decides. Packagecloud's ``varnish76`` lane publishes
+``focal``, ``jammy`` and ``noble``, and nothing newer (measured against
+``dists/<codename>/Release``: ``oracular``, ``plucky``, ``questing`` and
+``resolute`` all answer ``404``), so on Ubuntu 26.04 the repository task dies in
+the ``apt-get update`` the add rides -- issue #120 item 3. ``select_vendor_lanes``
+reads each Ubuntu host's ``LinuxDistribution`` before the demo starts and writes
+``apt_use_packagecloud=False`` into the ``varnish`` mapping of the entries outside
+that set: an inventory-role value, which is the channel ``resolve_vars`` leaves
+per-host because call-site ``overrides`` shadow it (the ``fluentd`` example's
+``select_lanes`` pattern). On such a host the role skips the dependency pair and
+the repository and installs the distribution's own ``varnish`` (resolute ships
+``7.7.3-1build1``), which is the switch upstream's own Debian-side ``when:``
+expresses -- and, exactly like the EL10 note below, it means ``version="7.6"``
+picks a *vendor* release only on the lanes the vendor populates.
+
 Installing and running
 ----------------------
 
@@ -98,7 +117,8 @@ so the gated ``dnf.makecache`` is not even issued and the converged stream is
 three waves, not four.
 
 One real-host note: the repository is packagecloud's, so the first pass downloads
-the Varnish packages from it. On RedHat that alone is not enough: the vendor
+the Varnish packages from it -- on the releases the lane covers, which the gate
+above decides per host. On RedHat that alone is not enough: the vendor
 ``varnish`` RPM needs ``libjemalloc.so.2``, which EPEL provides, so this script
 composes the shipped :func:`~reemote.roles.repo_epel.repo_epel` role ahead of
 ``varnish`` on RedHat hosts (the ``elasticsearch_curator`` example's pattern)
@@ -170,11 +190,13 @@ from reemote import (
     apt,
     dnf,
     files,
+    gather_fact,
     op,
     resolve_vars,
     run,
     run_waves,
     scoped,
+    server,
     systemd,
     validate_inventory,
 )
@@ -224,6 +246,61 @@ GPG_KEY_URL = f"{PACKAGECLOUD_BASE_URL}/{REPO_NAME}/gpgkey"
 # ``VarnishVars.config_path``'s default: the tree the role renders
 # ``varnish.params``, ``default.vcl`` and ``secret`` into.
 CONFIG_PATH = "/etc/varnish"
+
+# The Ubuntu codenames the packagecloud ``varnish76`` lane publishes a suite for.
+# See the docstring: ``focal``/``jammy``/``noble`` answer ``200``, every newer
+# release -- including Ubuntu 26.04 resolute -- ``404``, so a host outside this
+# set has no vendor repository to add.
+VENDOR_CODENAMES = frozenset({"focal", "jammy", "noble"})
+
+
+async def select_vendor_lanes(
+    entries: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
+    """Inventory copies with ``apt_use_packagecloud`` decided per release.
+
+    Returns ``(armed, switched)``. ``armed`` holds a copy of every entry: an
+    Ubuntu host whose ``VERSION_CODENAME`` the vendor lane does not publish
+    carries ``apt_use_packagecloud=False`` in its ``varnish`` role mapping, the
+    per-host channel ``resolve_vars`` binds from and ``overrides`` would shadow.
+    RedHat entries pass through untouched -- the vendor repository there is
+    unconditional (``setup-RedHat.yml`` has no such ``when:``), and the
+    unsupported families are the role's own guard's business. ``switched`` pairs
+    each rewritten host's name with the release it was read on, for the note
+    ``main`` prints. A host whose read carries no codename (unreachable, or an
+    ``os-release`` with no ``VERSION_CODENAME``) keeps the vendor path, so the
+    deploy reports the real failure rather than quietly switching lane. The hosts
+    this read builds are closed here: the deploy runs its own passes afterwards,
+    and a pre-run fact read must not leave an idle SSH session behind.
+    """
+    ubuntu = [entry for entry in entries if entry.get("family") == "Ubuntu"]
+    hosts = [Host.from_inventory(entry) for entry in ubuntu]
+    try:
+        distros = await gather_fact(hosts, server.LinuxDistribution)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    armed: list[dict[str, Any]] = []
+    switched: list[tuple[str, str]] = []
+    for entry in entries:
+        if entry.get("family") != "Ubuntu":
+            armed.append(entry)
+            continue
+        info = distros.get(entry["host"]) or {}
+        release_meta = info.get("release_meta") or {}
+        codename = (release_meta.get("VERSION_CODENAME") or "").strip()
+        if not codename or codename in VENDOR_CODENAMES:
+            armed.append(entry)
+            continue
+        roles = dict(entry.get("roles") or {})
+        roles["varnish"] = {
+            **(roles.get("varnish") or {}),
+            "apt_use_packagecloud": False,
+        }
+        armed.append({**entry, "roles": roles})
+        name = info.get("name") or entry["family"]
+        major = info.get("major")
+        switched.append((entry["host"], f"{name} {major}" if major else name))
+    return armed, switched
 
 
 def undo_varnish(host: Host) -> Generator[OperationRequest]:
@@ -348,9 +425,23 @@ async def main() -> None:
     try:
         entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(entries)
-        inventory = entries
         print("== Inventory loaded from inventory.json ==")
-        print(", ".join(entry["host"] for entry in inventory))
+        print(", ".join(entry["host"] for entry in entries))
+
+        # The vendor-lane gate (issue #120 item 3): a release the packagecloud
+        # varnish76 lane does not publish installs the distribution's own
+        # varnish instead. Re-arming ``inventory`` with the copies keeps every
+        # host -- only their role mapping changes -- so the undo finally below
+        # still tears down whatever the demo touched.
+        armed, switched = await select_vendor_lanes(entries)
+        if switched:
+            print(
+                "\n== No packagecloud varnish76 lane for this release: installing "
+                "the distribution package =="
+            )
+            for host_name, release in switched:
+                print(f"{host_name}: {release}")
+        inventory = armed
 
         # Resolve the role's variables before any host is contacted: the
         # inventory's varnish role mapping, overlaid with the call-site

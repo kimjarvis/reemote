@@ -145,7 +145,9 @@ Both `vars/<OS>.yml` answers are literals, but only the Debian one carries a PHP
 version: `php8.3-pgsql`. That is why the README's `php_pgsql_package` override —
 not a version table — is the answer to a non-default PHP series, and why a host
 whose PHP is 8.1 (Ubuntu 22.04's default) fails on the default name unless a
-third-party repository provides 8.3. The RedHat name is the plain AppStream
+third-party repository provides 8.3; the same cost lands on Ubuntu 26.04, whose
+series is 8.5 (issue #120 item 3). The example applies that override per release
+for the reader — see section 5. The RedHat name is the plain AppStream
 `php-pgsql`; the software-collections spelling (`php72-php-pgsql`) is one
 `package` override away. The distribution barrier still runs on both families: it
 resolves the `php<version>-fpm` unit the carried FPM handler restarts (through
@@ -169,6 +171,7 @@ from reemote.roles import PhpPgsqlVars, php_pgsql
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
+    inventory, _pinned = await select_pgsql_packages(inventory)   # per-release name
     vars_set = resolve_vars(PhpPgsqlVars, "php_pgsql", inventory)
     deploy = php_pgsql(vars_set)                                  # plain factory
     report, _hosts = await run_waves(inventory, deploy, dry=True)  # one-wave preview
@@ -187,6 +190,22 @@ The `dry=True` pass parks at the role's very first item, the
 `LinuxDistribution` barrier (`barrier: LinuxDistribution → unknown until run`):
 the plan needs the release before it can name the FPM unit, so the dry preview
 shows no request at all. A converged rerun is the honest preview.
+
+**The package name, decided per release.** `DEBIAN_PACKAGE` stays upstream's
+verbatim `php8.3-pgsql` (D4) — the role keeps the literal the README documents and
+the example supplies the value. On a host whose PHP is not 8.3 that literal is not
+installable from the archive, which is issue #120 item 3's Ubuntu 26.04 failure.
+`select_pgsql_packages` therefore reads each Ubuntu host's `LinuxDistribution`
+before the demo starts and writes `package: php<series>-pgsql` into the entry's
+`php_pgsql` role mapping, naming the series with `php_version()` — the same
+function the `php` role resolves and the sibling `php_mysql` interpolates:
+`php8.1-pgsql` on 22.04, `php8.3-pgsql` on 24.04, `php8.5-pgsql` on 26.04, every
+one of them in the archive (on 26.04 resolute itself carries `php8.5-pgsql`
+`8.5.13`, at equal priority with the third-party repository). An entry that
+already names a `package` is left alone, so the operator's own choice wins and the
+gate is only a default. `undo_php_pgsql` reads that mapping back off `host.roles`
+instead of falling through to the constant, so the teardown removes the name the
+run installed — which also covers an inventory that pinned a series itself.
 
 **Shared demo hosts.** The installing pass restarts the webserver unit
 (`apache2` on Ubuntu, `httpd` on RedHat) by default — on a host where another

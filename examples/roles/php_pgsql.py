@@ -85,14 +85,25 @@ chained ``restart php-fpm`` handler after it.
 name carries a PHP version, and it interpolates nothing: not the release, not
 ``php_default_version_debian`` (which here moves only the carried FPM unit name).
 So the default is right for Ubuntu 24.04, whose default PHP is 8.3, and wrong for
-a release whose default is older -- on Ubuntu 22.04 there is no ``php8.3-pgsql``
-in the archive until a third-party repository provides it. Pinning the mapping's
-``package`` to the series actually installed (``php8.1-pgsql``) is exactly what
-the README's ``php_pgsql_package`` variable exists for: it lists both defaults
-and describes the knob as the package "to install via apt/yum ... if you need to
-install a unique/special package for PostgreSQL support". Nothing else about the
-stream changes -- which is also why the name is a role variable and not a
+every other release -- on Ubuntu 22.04 there is no ``php8.3-pgsql`` in the archive
+until a third-party repository provides it, and Ubuntu 26.04 (issue #120 item 3)
+has no ``php8.3-pgsql`` either because its own PHP is 8.5. Pinning the mapping's
+``package`` to the series actually installed (``php8.1-pgsql``, ``php8.5-pgsql``)
+is exactly what the README's ``php_pgsql_package`` variable exists for: it lists
+both defaults and describes the knob as the package "to install via apt/yum ... if
+you need to install a unique/special package for PostgreSQL support". Nothing else
+about the stream changes -- which is also why the name is a role variable and not a
 constant.
+
+``select_pgsql_packages`` does that pinning per release instead of asking the
+operator to know it: it reads each Ubuntu host's ``LinuxDistribution`` before the
+demo starts and writes ``package=php<series>-pgsql`` into the entry's
+``php_pgsql`` role mapping, where ``<series>`` is what the sibling ``php`` role
+resolves for that release (8.1 on 22.04, 8.3 on 24.04, 8.5 on 26.04). A role
+mapping value is the channel ``resolve_vars`` leaves per-host -- call-site
+``overrides`` would apply one name to every release and so reproduce the bug --
+and an entry that already names a ``package`` keeps it. RedHat entries pass
+through untouched: ``php-pgsql`` is unversioned there.
 
 Undoing the demo
 ----------------
@@ -103,7 +114,10 @@ interrupted run tears the demo down too. The pass hands the one package back --
 ``apt.packages(present=False, purge=True)`` on Ubuntu, ``dnf.packages(present=False)``
 on RedHat -- and needs no barrier to name it: the resolver's only use of the
 ``LinuxDistribution`` read is the FPM daemon name, and neither the package nor
-the unit this pass stops depends on the release.
+the unit this pass stops depends on the release. The name itself is read from
+``host.roles``, the entry's own ``php_pgsql`` mapping -- the copy the release
+gate armed the deploy with -- so the teardown purges ``php8.5-pgsql`` on the host
+that got it rather than the literal the role defaults to.
 
 Then the webserver the role's handler restarted goes down and off boot --
 ``apache2`` on Ubuntu, ``httpd`` on RedHat. That half used to be refused here,
@@ -136,25 +150,23 @@ from reemote import (
     PrivilegeError,
     apt,
     dnf,
+    gather_fact,
     op,
     resolve_vars,
     run,
     run_waves,
+    server,
     systemd,
     validate_inventory,
 )
-from reemote.roles import PhpPgsqlVars, php_pgsql
+from reemote.roles import PhpPgsqlVars, PhpVars, php_pgsql
+from reemote.roles.php import php_version
 from reemote.roles.php_pgsql import (
     DEBIAN_PACKAGE,
     REDHAT_PACKAGE,
     REDHAT_WEBSERVER_DAEMON,
     TARGET_FAMILIES,
 )
-
-# The variables the undo runs on: the model as the demo resolved it -- no
-# call-site overrides, and no ``package`` in any inventory mapping, so the
-# family's frozen name is what the role installed.
-_UNDO_VARS = PhpPgsqlVars()
 
 # The unit each family's ``restart webserver`` handler brought up: the two
 # fallbacks :func:`~reemote.roles.php_pgsql.resolve_pgsql` uses when the mapping
@@ -164,16 +176,61 @@ _UNDO_VARS = PhpPgsqlVars()
 WEB_SERVERS = {"Ubuntu": "apache2", "RedHat": REDHAT_WEBSERVER_DAEMON}
 
 
+async def select_pgsql_packages(
+    entries: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
+    """Inventory copies whose ``php_pgsql`` mapping names the release's series.
+
+    Returns ``(armed, pinned)``. ``armed`` holds a copy of every entry: an Ubuntu
+    host carries ``package=php<series>-pgsql`` in its ``php_pgsql`` role mapping,
+    ``<series>`` read from :func:`~reemote.roles.php.php_version` over the
+    dependency role's defaults -- the same table the shipped ``php`` example
+    installs from. An entry that already names a ``package`` keeps the operator's
+    spelling; a host whose read carries no major version (unreachable) is left
+    alone so the deploy reports the real failure. RedHat entries pass through
+    untouched. ``pinned`` pairs each rewritten host with the name chosen, for the
+    note ``main`` prints. The hosts this read builds are closed here: the deploy
+    runs its own passes afterwards, and a pre-run fact read must not leave an
+    idle SSH session behind.
+    """
+    ubuntu = [entry for entry in entries if entry.get("family") == "Ubuntu"]
+    hosts = [Host.from_inventory(entry) for entry in ubuntu]
+    try:
+        distros = await gather_fact(hosts, server.LinuxDistribution)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    armed: list[dict[str, Any]] = []
+    pinned: list[tuple[str, str]] = []
+    for entry in entries:
+        if entry.get("family") != "Ubuntu":
+            armed.append(entry)
+            continue
+        info = distros.get(entry["host"]) or {}
+        roles = dict(entry.get("roles") or {})
+        mapping = roles.get("php_pgsql") or {}
+        if not info.get("major") or mapping.get("package"):
+            armed.append(entry)
+            continue
+        package = f"php{php_version(PhpVars(), info)}-pgsql"
+        roles["php_pgsql"] = {**mapping, "package": package}
+        armed.append({**entry, "roles": roles})
+        pinned.append((entry["host"], package))
+    return armed, pinned
+
+
 def undo_php_pgsql(host: Host) -> Generator[OperationRequest]:
     """Hand the extension package back and take the restarted webserver down.
 
-    The package name is static on both branches (the Debian half is the
-    versioned literal ``php8.3-pgsql``) and so is the unit, so the removal is a
-    plain request stream -- no fact, no checkpoint, and one wave.
+    The package name comes from the entry's own ``php_pgsql`` mapping -- the copy
+    the release gate armed the deploy with -- and the family's frozen literal is
+    the fallback, so the pass purges what the install put there rather than what
+    ``vars/Debian.yml`` happens to name. The unit is static on both branches, so
+    the removal stays a plain request stream: no fact, no checkpoint, one wave.
     """
     if host.family not in TARGET_FAMILIES:
         return
-    package = _UNDO_VARS.package or (
+    mapping = (host.roles or {}).get("php_pgsql") or {}
+    package = mapping.get("package") or (
         REDHAT_PACKAGE if host.family == "RedHat" else DEBIAN_PACKAGE
     )
     if host.family == "Ubuntu":
@@ -225,6 +282,18 @@ async def main() -> None:
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # The release gate (issue #120 item 3): the Debian literal names one PHP
+        # series, so each Ubuntu host is handed the series its own release
+        # installs. Re-arming ``inventory`` with the copies keeps every host --
+        # only its role mapping changes -- so the undo finally below names the
+        # package the install actually used.
+        armed, pinned = await select_pgsql_packages(inventory)
+        if pinned:
+            print("\n== The release's PHP series each Ubuntu host is pinned to ==")
+            for host_name, package in pinned:
+                print(f"{host_name}: {package}")
+        inventory = armed
 
         # Resolve the role's variables before any host is contacted: the
         # inventory's php_pgsql role mappings over the model defaults. A

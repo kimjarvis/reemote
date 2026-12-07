@@ -126,6 +126,7 @@ GLUSTERFS_OVERRIDES = {"ppa_version": "11"}
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
+    inventory, _switched = await select_ppa_lanes(inventory)   # per-release PPA lane
     vars_set = resolve_vars(GlusterfsVars, "glusterfs", inventory, overrides=GLUSTERFS_OVERRIDES)
     deploy = glusterfs(vars_set)
     report, _hosts = await run_waves(inventory, deploy, dry=True)   # one-wave preview
@@ -141,20 +142,31 @@ uv run python examples/roles/glusterfs.py
 ```
 
 The `ubuntu` entry of the shipped `inventory.json` carries no `glusterfs` role
-mapping, so the program's call-site `overrides` decide the PPA: the upstream
-default `glusterfs_ppa_version: "7"` predates modern releases — the
+mapping, so the program's call-site `overrides` decide the PPA version: the
+upstream default `glusterfs_ppa_version: "7"` predates modern releases — the
 `glusterfs-7` PPA publishes no suite for current Ubuntu — while
-`ppa:gluster/glusterfs-11` publishes jammy and noble. `main()` prints the wave
-tree and maps the role's failure modes (bad inventory, `ValueError` from a
+`ppa:gluster/glusterfs-11` publishes focal, jammy, noble and oracular (measured
+against the PPA's `dists/<codename>/Release`; resolute and plucky answer `404`).
+A release outside that set is given no PPA at all: `select_ppa_lanes` reads each
+Ubuntu host's `LinuxDistribution` before the demo starts and writes
+`ppa_use: false` into the `glusterfs` mapping of the entries the PPA does not
+carry, so the role installs the distribution's own `glusterfs-server` /
+`glusterfs-client` pair instead — Ubuntu 26.04 ships 11.2-2 in universe — rather
+than dying in the `apt-get update` the add rides (issue #120 item 3). The value
+goes into the inventory role mapping rather than the call-site `overrides`
+because `overrides` apply to every host uniformly while this decision is per
+release, which is the `fluentd` example's `select_lanes` pattern. `main()` prints
+the wave tree and maps the role's failure modes (bad inventory, `ValueError` from a
 rejected variable, `CommandError` — including a PPA whose archive has no suite
 for the host's release, `HostConnectionError`, `PrivilegeError`, `OSError`,
 `TypeError`) to a one-line stderr message and exit 1.
 
 **Run the program twice.** The second run must report no change: the
-dependencies and both GlusterFS packages are installed, the PPA already exists
-(so the setup checkpoint names nobody and the reinstall removal is never
-emitted), and the `glusterd` unit is running and enabled. That is the
-migration's idempotence claim, and the offline suite asserts it.
+dependencies and both GlusterFS packages are installed, the PPA either already
+exists or was never requested (so the setup checkpoint names nobody and the
+reinstall removal is never emitted), and the `glusterd` unit is running and
+enabled. That is the migration's idempotence claim, and the offline suite
+asserts it.
 
 > **Shared demo host.** The `ubuntu` demo host also runs the other role
 > examples. This role leaves `glusterd` listening on its cluster ports with no

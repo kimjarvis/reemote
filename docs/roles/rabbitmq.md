@@ -155,6 +155,9 @@ RABBITMQ_OVERRIDES = {"version": "3.13.7"}
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
+    capable = await rabbitmq_capable(inventory)   # vendor-lane ceiling, see below
+    if capable is not None:
+        inventory = capable
     vars_set = resolve_vars(RabbitmqVars, "rabbitmq", inventory, overrides=RABBITMQ_OVERRIDES)
     deploy = rabbitmq(vars_set)
     report, _hosts = await run_waves(inventory, deploy, dry=True)   # one-wave preview
@@ -178,6 +181,26 @@ the wave tree and maps the role's failure modes (bad inventory, `ValueError`
 from a rejected variable or a codename-less Debian release, `HostConnectionError`,
 `PrivilegeError`, `CommandError`, `OSError`, `TypeError`) to a one-line stderr
 message and exit 1.
+
+**The Ubuntu lane ceiling.** Resolving issue #120 item 3 meant measuring the
+release that fails, and the answer is not the pin: resolute *does* publish a lane
+for both `rabbitmq-server` and `rabbitmq-erlang`, but its Erlang starts at
+`1:27.3.4.18` while the broker's `Depends` wants a lower series, and apt will not
+place it. `apt-get install -s rabbitmq-server=<v>-1` on an Ubuntu 26.04 host ends
+in `Unable to satisfy dependencies. Reached two conflicting assignments` for
+`3.13.7` and for the current `4.1.8` alike, with the `1:26.2.5.9-1` pin staged and
+without it — the pin is inert there precisely because the version it names is not
+published. Raising `RABBITMQ_OVERRIDES` therefore fixes nothing, and the role has
+no distro-archive path to fall back on: its Debian arm always writes both vendor
+`.sources` files and always installs the hard-pinned `rabbitmq-server=<version>-1`.
+`rabbitmq_capable` is the example's answer — the capability-gate shape the
+`daemonize`, `zabbix_agent` and `php_xdebug` examples use. It probes
+`VERSION_CODENAME` on each Ubuntu host with `Shell` before the deploy runs and
+returns the servable subset, so a host outside `RABBITMQ_VENDOR_CODENAMES`
+(`jammy`, `noble`) is handed back to the skip banner instead of failing mid-wave;
+because the gate runs before `inventory` is armed, the undo pass never sees a
+skipped host and no host is left holding a half-written repository. An
+unreachable host is kept, so the deploy still reports the real connection error.
 
 **The EL10 Erlang pre-install.** EL10 resolves `erlang` nowhere, while the release
 RPM this demo installs declares `erlang >= 26.0, < 27.0` — so an untouched EL10

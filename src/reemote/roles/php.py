@@ -55,7 +55,7 @@
 # No template engine is needed -- unlike :mod:`reemote.roles.apache`, this role
 # needs no ``reemote[templates]`` extra. Every default-path template
 # (``php.ini.j2``, ``apc.ini.j2``, ``opcache.ini.j2``, ``www.conf.j2``) is pure
-# variable substitution plus one ``join`` and two ``{% if %}`` blocks, so the
+# variable substitution plus one ``join`` and three ``{% if %}`` blocks, so the
 # renders below are plain Python f-strings.
 # 
 # Deviations from the Ansible role, all deliberate:
@@ -121,11 +121,34 @@ from ..stages import Deploy, StageItem, checkpoint, fact
 #: ``setup-Debian.yml``'s ``apt: update_cache=yes cache_valid_time=86400``.
 CACHE_VALID_TIME = 86400
 
-#: ``vars/Ubuntu-{20,22,24}.yml`` -- each sets ``__php_default_version_debian``;
+#: ``vars/Ubuntu-{20,22,24,26}.yml`` -- each sets ``__php_default_version_debian``;
 #: the ``with_first_found`` ``skip: true`` means any other major falls back to
 #: ``vars/Debian.yml``'s 8.2. Keyed on ``LinuxDistribution.major``.
-UBUNTU_PHP_VERSIONS = {20: "7.4", 22: "8.1", 24: "8.3"}
+UBUNTU_PHP_VERSIONS = {20: "7.4", 22: "8.1", 24: "8.3", 26: "8.5"}
 DEBIAN_DEFAULT_PHP_VERSION = "8.2"
+
+#: The PHP series ``vars/Ubuntu-26.yml`` describes, keyed on the *version* so an
+#: explicit ``php_default_version_debian`` of 8.5 gets the same shape on any
+#: release. Three entries differ from ``vars/Debian.yml``: ``libpcre3-dev``
+#: becomes ``libpcre2-dev`` (26.04 publishes no PCRE1 development package),
+#: ``php{v}-imap`` drops out (no such package in the archive -- it is Sury-only),
+#: and ``php{v}-opcache`` drops out because OPcache is compiled into the core from
+#: 8.5 -- which is also why that file empties ``php_opcache_zend_extension``.
+#: Mirrors :data:`reemote.roles.php_versions.OPCACHE_REMOVED_FROM`.
+#:
+#: Provenance: ``vars/Ubuntu-26.yml`` and the ``{% if %}`` that gates the ini line
+#: landed upstream *after* the 6.1.0 tag this module was migrated from, so a
+#: checkout of 6.1.0 shows neither. The Ubuntu-26 release is what the file was
+#: written for, so following master is the faithful reading of the role's intent.
+OPCACHE_REMOVED_FROM = (8, 5)
+
+#: The PCRE development package of ``vars/Debian.yml`` and of ``vars/Ubuntu-26.yml``.
+PCRE3_DEV_PACKAGE = "libpcre3-dev"
+PCRE2_DEV_PACKAGE = "libpcre2-dev"
+
+#: ``defaults/main.yml``'s ``php_opcache_zend_extension``, which the 8.5 shape
+#: above replaces with an empty string (no ``opcache.so`` exists to load).
+OPCACHE_ZEND_EXTENSION = "opcache.so"
 
 #: ``ansible_managed``'s ansible.cfg default, rendered by www.conf.j2's
 #: ``{{ ansible_managed | comment(decoration='; ') }}``. Frozen to the default
@@ -334,7 +357,11 @@ class PhpVars(BaseModel):
     enable_apc: bool = True
     apc_shm_size: str = "96M"
     apc_enable_cli: str = "0"
-    opcache_zend_extension: str = "opcache.so"
+    #: ``null`` resolves per release the way the upstream vars files do:
+    #: :data:`OPCACHE_ZEND_EXTENSION`, or ``""`` from PHP 8.5 up, where OPcache is
+    #: compiled into the core and there is no ``opcache.so`` to load as a Zend
+    #: extension (:func:`resolve_php`, :func:`render_opcache_ini`).
+    opcache_zend_extension: str | None = None
     #: Renders verbatim into ``opcache.enable=`` *and* gates tasks through
     #: ``| bool``, so the raw value's type is preserved: a declared ``bool``
     #: field would render ``True`` where Ansible renders ``1``.
@@ -396,6 +423,7 @@ class PhpResolution:
     ext_paths: tuple[str, ...]
     apc_filename: str
     opcache_filename: str
+    opcache_zend_extension: str
     webserver_daemon: str
     fpm_daemon: str
     fpm_conf_path: str
@@ -533,18 +561,26 @@ def resolve_php(v: PhpVars, distribution: dict[str, Any]) -> PhpResolution:
 
     Every ``__php_*`` fallback the role's ``set_fact`` tasks apply is reproduced
     here, and the PHP < 8.0 JSON package is appended exactly as ``main.yml`` does.
+    The PHP >= 8.5 shape is ``vars/Ubuntu-26.yml``'s package-list override: the
+    PCRE development package changes and the two packages that release does not
+    publish (``-imap``, ``-opcache``) are left out of the list rather than
+    removed from it, so every earlier release keeps its exact order.
     """
     version = php_version(v, distribution)
+    bundled_opcache = _version_tuple(version) >= OPCACHE_REMOVED_FROM
     base = [
         f"php{version}-common",
         f"php{version}-cli",
         f"php{version}-dev",
         f"php{version}-fpm",
-        "libpcre3-dev",
+        PCRE2_DEV_PACKAGE if bundled_opcache else PCRE3_DEV_PACKAGE,
         f"php{version}-gd",
         f"php{version}-curl",
-        f"php{version}-imap",
-        f"php{version}-opcache",
+    ]
+    if not bundled_opcache:
+        base.append(f"php{version}-imap")
+        base.append(f"php{version}-opcache")
+    base += [
         f"php{version}-xml",
         f"php{version}-mbstring",
         f"php{version}-apcu",
@@ -554,6 +590,11 @@ def resolve_php(v: PhpVars, distribution: dict[str, Any]) -> PhpResolution:
         base.append(f"php{version}-json")
     packages = v.packages if v.packages is not None else tuple(base)
     packages = tuple(packages) + v.packages_extra
+    zend_extension = (
+        v.opcache_zend_extension
+        if v.opcache_zend_extension is not None
+        else ("" if bundled_opcache else OPCACHE_ZEND_EXTENSION)
+    )
     default_conf = (
         f"/etc/php/{version}/fpm",
         f"/etc/php/{version}/apache2",
@@ -571,6 +612,7 @@ def resolve_php(v: PhpVars, distribution: dict[str, Any]) -> PhpResolution:
         ext_paths=tuple(ext_paths),
         apc_filename=v.apc_conf_filename or "20-apcu.ini",
         opcache_filename=v.opcache_conf_filename or "10-opcache.ini",
+        opcache_zend_extension=zend_extension,
         webserver_daemon=webserver_daemon,
         fpm_daemon=fpm_daemon,
         fpm_conf_path=fpm_conf_path,
@@ -876,14 +918,23 @@ def render_apc_ini(v: PhpVars) -> str:
     )
 
 
-def render_opcache_ini(v: PhpVars) -> str:
-    """``templates/opcache.ini.j2`` -- substitution plus one ``{% if %}``.
+def render_opcache_ini(v: PhpVars, rv: PhpResolution) -> str:
+    """``templates/opcache.ini.j2`` -- substitution plus two ``{% if %}``.
 
-    The blacklist line appears only when ``php_opcache_blacklist_filename`` is
-    non-empty (Ansible's ``trim_blocks=True`` drops the block-tag newlines).
+    The ``zend_extension`` line sits inside upstream's
+    ``{% if php_opcache_zend_extension %}`` (master; the 6.1.0 template this
+    module was migrated from prints it unconditionally, because 6.1.0 predates
+    ``vars/Ubuntu-26.yml``, which is what empties the variable). PHP 8.5 compiles
+    OPcache into the core and installs no ``opcache.so``, so writing the line
+    there breaks every SAPI that reads this ini -- the gate is what makes the
+    8.5 shape renderable at all. The blacklist line appears only when
+    ``php_opcache_blacklist_filename`` is non-empty (Ansible's
+    ``trim_blocks=True`` drops the block-tag newlines).
     """
-    content = (
-        f"zend_extension={v.opcache_zend_extension}\n"
+    content = ""
+    if rv.opcache_zend_extension:
+        content += f"zend_extension={rv.opcache_zend_extension}\n"
+    content += (
         f"opcache.enable={v.opcache_enable}\n"
         f"opcache.enable_cli={v.opcache_enable_cli}\n"
         f"opcache.memory_consumption={v.opcache_memory_consumption}\n"
@@ -988,7 +1039,7 @@ def configure_plan(
         else ()
     )
     apc_content = render_apc_ini(v)
-    opcache_content = render_opcache_ini(v)
+    opcache_content = render_opcache_ini(v, rv)
     if v.enable_apc:
         apc_installs = tuple((f"{ext}/{rv.apc_filename}", apc_content) for ext in rv.ext_paths)
         apc_removals: tuple[str, ...] = ()

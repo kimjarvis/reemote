@@ -53,7 +53,7 @@ it publishes is a return value.
 
 | Ansible task | reemote request | Status |
 | --- | --- | --- |
-| `include_vars: vars/Debian.yml`, `include_vars: Ubuntu-{{ major }}.yml` | `yield fact(LinuxDistribution)` → `UBUNTU_PHP_VERSIONS`, 8.2 fallback | recipe |
+| `include_vars: vars/Debian.yml`, `include_vars: Ubuntu-{{ major }}.yml` | `yield fact(LinuxDistribution)` → `UBUNTU_PHP_VERSIONS` (20/22/24/**26**), 8.2 fallback | recipe |
 | the nine `set_fact: __php_*` fallback tasks, incl. `php{v}-json` when PHP < 8.0 | `resolve_php(hv, distribution)` — pure, control-side | covered |
 | `apt: update_cache=yes cache_valid_time=86400` | `apt.update(cache_valid_time=86400)` | covered |
 | `apt: name=… state=… install_recommends=…` + `register` + `notify` | `apt.packages(packages=…, present=…, latest=…, no_recommends=…)` | covered |
@@ -87,19 +87,35 @@ pip install reemote        # or: uv add reemote
 No extra at all, unlike [`apache`](apache.md), which needs `reemote[templates]`
 to render `vhosts.conf.j2`. All four of this role's templates — `php.ini.j2`,
 `apc.ini.j2`, `opcache.ini.j2`, `www.conf.j2` — are pure variable substitution
-plus one `join` and two `{% if %}` blocks, so `render_php_ini` and friends are
+plus one `join` and three `{% if %}` blocks, so `render_php_ini` and friends are
 plain f-strings. They were checked byte-identical against Jinja2 renders of the
 role's own templates under Ansible's environment defaults (`trim_blocks=True`,
 trailing newlines preserved, `{{ var }}` native-type passthrough) across a
 15-scenario matrix; that is what lets the role's dual-use `php_opcache_enable`
 render `1` rather than `True`.
 
+One template moved since that audit, and the role follows it: upstream master
+wraps the `zend_extension=` line in `{% if php_opcache_zend_extension %}`, which
+the 6.1.0 template this module was migrated from prints unconditionally. The gate
+is not cosmetic — `vars/Ubuntu-26.yml` (also master-only) empties the variable
+because PHP 8.5 compiles OPcache into the core and ships no `opcache.so`, so the
+6.1.0 render writes a load line for a file that does not exist.
+
 SSH access to each Ubuntu host with the key named in its `connection`, and
 passwordless sudo (or a `privilege` section in the inventory): every request
 carries `sudo=True`, because reemote has no play-level `become`. The PHP packages
 must be available from the configured repositories — the stock Ubuntu archive is
-enough (20.04 → 7.4, 22.04 → 8.1, 24.04 → 8.3, any other major → the role's
-Debian fallback 8.2).
+enough (20.04 → 7.4, 22.04 → 8.1, 24.04 → 8.3, 26.04 → 8.5, any other major →
+the role's Debian fallback 8.2).
+
+The 26.04 line is the reason the package list is version-keyed rather than a
+constant: `vars/Ubuntu-26.yml` ships a different set, and `resolve_php` applies
+it from PHP 8.5 up. `libpcre3-dev` becomes `libpcre2-dev` (26.04 publishes no
+PCRE1 development package), and `php{v}-imap` plus `php{v}-opcache` are left out
+entirely — 8.5 compiles OPcache into the core and the archive has no `php8.5-imap`
+(that one is Sury-only). The same rule empties `opcache_zend_extension`, so the
+rendered `10-opcache.ini` writes no `zend_extension=` line, which is what keeps
+the ini loadable on a host with no `opcache.so` anywhere.
 
 ## 3. Variables
 
@@ -129,7 +145,7 @@ a value that reaches `op()` must hash.
 | Field | Type | Default | Upstream var |
 | --- | --- | --- | --- |
 | `default_version_debian` | `str \| None` | `null` → per-Ubuntu table, else `8.2` | `php_default_version_debian` |
-| `packages` | `tuple[str, …] \| None` | `null` → the 13 version-specific packages (+ `php{v}-json` below 8.0) | `php_packages` |
+| `packages` | `tuple[str, …] \| None` | `null` → the version-specific packages (13 below PHP 8.5 — plus `php{v}-json` below 8.0 — or 11 from 8.5 up) | `php_packages` |
 | `packages_extra` | `tuple[str, …]` | `()` | `php_packages_extra` |
 | `packages_state` | `Literal["present","latest","absent"]` | `present` | `php_packages_state` |
 | `install_recommends` | `bool` | `true` | `php_install_recommends` |
@@ -190,7 +206,8 @@ role's behaviour, not an oversight.
 `session_gc_divisor` (`1000`), `session_gc_maxlifetime` (`1440`).
 
 APCu: `enable_apc` (`true`), `apc_shm_size` (`96M`), `apc_enable_cli` (`0`).
-OpCache: `opcache_zend_extension` (`opcache.so`), **`opcache_enable`**
+OpCache: `opcache_zend_extension` (`null` → `opcache.so`, `""` from PHP 8.5 up),
+**`opcache_enable`**
 (`"1"`), `opcache_enable_cli` (`0`), `opcache_memory_consumption` (`96`),
 `opcache_interned_strings_buffer` (`16`), `opcache_max_accelerated_files`
 (`4096`), `opcache_max_wasted_percentage` (`5`), `opcache_validate_timestamps`

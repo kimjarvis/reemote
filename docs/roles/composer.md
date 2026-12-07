@@ -138,11 +138,17 @@ from reemote.roles import ComposerVars, composer
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
+    inventory, _named = await select_php_clis(inventory)     # per-release PHP CLI
     vars_set = resolve_vars(
         ComposerVars, "composer", inventory,
         overrides={"global_packages": (("phpunit/phpunit", "@stable"),)},
     )
-    deploy = composer(vars_set)                                    # plain factory
+
+    def deploy(host):                                        # the role, with a lead
+        if host.family == "Ubuntu":
+            yield op(apt.packages, packages=(php_cli_package(host),), sudo=True)
+        yield from composer(vars_set)(host)
+
     report, _hosts = await run_waves(inventory, deploy, dry=True)  # one-wave preview
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)            # the real apply
@@ -164,6 +170,28 @@ applies no request — unlike the old two-phase script, whose prepare phase fetc
 the signature control-side, the wave driver's dry pass never reaches the `control`
 barrier. The converged rerun below is the real preview, and it is cheap.
 
+**The PHP prerequisite.** A bare host has no `php`, so the role's installer command
+dies with `php: command not found` before its first artifact lands — issue #120
+item 3 on Ubuntu 26.04. The example therefore leads the Ubuntu branch with one
+`apt.packages` request for the CLI, the `nodejs` example's `npm` lead shape, and
+its undo pass ends with the paired removal. The name is *versioned*:
+`select_php_clis` reads each host's `LinuxDistribution` and takes the series from
+the `php` role's `UBUNTU_PHP_VERSIONS` table, naming `php8.1-cli` on 22.04,
+`php8.3-cli` on 24.04 and `php8.5-cli` on 26.04 — every one of them in the archive.
+The unversioned `php-cli` metapackage would not do: it tracks the newest series the
+host's repositories advertise, and a third-party PHP repository on the demo hosts
+resolves it to a pre-release 8.6 build. The name rides the inventory entry as a
+top-level key beside the role's own raw `php_executable` — `host.extra`, which is
+what that key already uses — because it names no `ComposerVars` field, and a
+release the table does not carry keeps the metapackage spelling. `git` gets no
+such lead: every Ubuntu host in the corpus ships it in its base install (measured
+December 2026), and an undo that purged a general-purpose tool the demo never owned
+would leave the host worse than it was found.
+
+Because the lead is a request and requests do not close waves, it rides **wave 0**
+alongside the role's `FileExists` stat gate — the wave count below is unchanged —
+and the `dry=True` preview now plans that one install before parking at the gate.
+
 **Run the program twice.** The second run must report no change: the binary exists
 (so the whole installer half, the signature fetch included, is skipped), every
 configured package's `vendor` directory exists (so no require action re-runs), and
@@ -177,7 +205,7 @@ One deploy. For a fresh host with `P` global packages the wave count is
 
 | Wave | Item | Why |
 | --- | --- | --- |
-| 0 | `fact(FileExists, path=composer_path)` | the role's `stat` register — the installer-half guard |
+| 0 | `fact(FileExists, path=composer_path)` | the role's `stat` register — the installer-half guard; on the example's Ubuntu hosts the PHP CLI prerequisite request rides this same wave |
 | 1 | `fact(server.Home, user=home_owner)` | the `~/.composer` tilde expansion |
 | 2 … `1+P` | `fact(FileExists, path=home/vendor/<name>)` × `P` | the require loop's `creates=` gate, one wave per package |
 | `2+P` | `control(files.fetch_url, SIGNATURE_URL)` | only when `need_install`; the *need* is per-host, so it cannot be hoisted into a factory (D3) |

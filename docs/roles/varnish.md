@@ -234,6 +234,7 @@ def is_redhat(host):                            # static: only host.family
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
+    inventory, _switched = await select_vendor_lanes(inventory)   # per-release lane
     vars_set = resolve_vars(
         VarnishVars, "varnish", inventory,
         overrides={"version": "7.6", "listen_port": 6081, "vhosts": {...}},
@@ -265,6 +266,20 @@ server. The `backends`/`vhosts` entries turn on the optional `default.vcl` loops
 so the demonstration covers the whole configure stage — four rendered files on a
 modern Ubuntu host, and the same four under different names on an EL7+ one — and
 the handler they notify.
+
+That vendor lane has a ceiling, and the example respects it. Packagecloud
+publishes `varnish76` for `focal`, `jammy` and `noble` only — `oracular`,
+`plucky`, `questing` and `resolute` all answer `404` at
+`dists/<codename>/Release`, measured December 2026 — so on Ubuntu 26.04 the
+repository task dies in the `apt-get update` the add rides (issue #120 item 3).
+`select_vendor_lanes` reads each Ubuntu host's `LinuxDistribution` before the demo
+starts and writes `apt_use_packagecloud: false` into the `varnish` mapping of the
+entries outside the published set: the role's own Debian-side switch, which skips
+both the dependency pair and the repository and installs the distribution's
+`varnish` (resolute ships `7.7.3-1build1`). The value goes into the inventory role
+mapping rather than `VARNISH_OVERRIDES` because `overrides` apply to every host
+uniformly while this decision is per release — and because a `false` in the
+overrides would switch every Ubuntu host off the vendor unconditionally.
 
 One measured caveat on the pin, recorded because it changes what the RedHat half of
 the run installs: packagecloud publishes vendor builds for Ubuntu and for `el/9`

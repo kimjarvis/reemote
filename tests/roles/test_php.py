@@ -1083,8 +1083,38 @@ async def test_the_release_barrier_selects_the_whole_version():
     assert "Restart php8.1-fpm (handler)" in handler_names(report)
 
 
+async def test_an_ubuntu_26_host_installs_the_bundled_opcache_shape():
+    """``vars/Ubuntu-26.yml``: 8.5's package set, and an ini with no load line.
+
+    The release the issue's version pin could not resolve (issue #120 section 3).
+    26.04 publishes ``php8.5-*`` from the archive but no ``php8.5-imap``, no
+    ``php8.5-opcache`` and no PCRE1 development package, and it compiles OPcache
+    into the core -- so naming ``opcache.so`` in the ini would break every SAPI.
+    """
+    inventory = make_inventory()
+    hosts = make_hosts(inventory)
+    hosts["ubuntu"].linux_distribution = {
+        "name": "Ubuntu",
+        "family": "Debian",
+        "major": 26,
+        "minor": 4,
+        "release_meta": {},
+    }
+    report = await run_role(inventory, hosts)
+    host = hosts["ubuntu"]
+
+    packages = request_kwargs(report, "Ensure PHP packages are installed")["packages"]
+    assert packages[:2] == ("php8.5-common", "php8.5-cli")
+    assert "libpcre2-dev" in packages
+    assert not [p for p in packages if p.endswith(("-imap", "-opcache"))]
+    assert host.services["php8.5-fpm.service"] == "active"
+    opcache_ini = text(host, "/etc/php/8.5/cli/conf.d/10-opcache.ini")
+    assert "zend_extension" not in opcache_ini
+    assert opcache_ini.startswith("opcache.enable=1\n")
+
+
 async def test_an_unknown_release_falls_back_to_the_distribution_default():
-    """No ``vars/Ubuntu-26.yml`` means ``include_vars`` lands on Debian's 8.2.
+    """No ``vars/Ubuntu-<major>.yml`` means ``include_vars`` lands on Debian's 8.2.
 
     The barrier answers (a name, an unmapped major); the fallback is a table
     default, not an error, and every downstream path follows it.
@@ -1094,7 +1124,7 @@ async def test_an_unknown_release_falls_back_to_the_distribution_default():
     hosts["ubuntu"].linux_distribution = {
         "name": "Ubuntu",
         "family": "Debian",
-        "major": 26,
+        "major": 28,
         "minor": 4,
         "release_meta": {},
     }
@@ -1281,7 +1311,7 @@ def test_the_release_table_and_its_fallback():
     """``include_vars`` order: the user's var, the release file, Debian's default."""
     for major, expected in UBUNTU_PHP_VERSIONS.items():
         assert php_version(PhpVars(), {"major": major}) == expected
-    assert php_version(PhpVars(), {"major": 26}) == DEBIAN_DEFAULT_PHP_VERSION
+    assert php_version(PhpVars(), {"major": 28}) == DEBIAN_DEFAULT_PHP_VERSION
     assert php_version(PhpVars(), {}) == DEBIAN_DEFAULT_PHP_VERSION
     assert php_version(PhpVars(default_version_debian="8.4"), {"major": 24}) == "8.4"
 
@@ -1294,6 +1324,41 @@ def test_the_json_package_stops_at_php_8():
     assert old.fpm_daemon == "php7.4-fpm"
     new = resolve_php(PhpVars(), DISTRO)
     assert [package for package in new.packages if package.endswith("-json")] == []
+
+
+def test_the_ubuntu_26_package_shape():
+    """``vars/Ubuntu-26.yml``: PCRE2, no ``-imap``, no ``-opcache``, no ini line.
+
+    The three differences are one release's package set, so they key on the
+    resolved version (26.04 -> 8.5) rather than on the Ubuntu major: a host that
+    pins ``default_version_debian: 8.5`` on an older release gets the same shape,
+    exactly as including that vars file would.
+    """
+    rv = resolve_php(PhpVars(), {"name": "Ubuntu", "major": 26, "family": "Debian"})
+    assert rv.version == "8.5"
+    assert "libpcre2-dev" in rv.packages
+    assert "libpcre3-dev" not in rv.packages
+    assert not [p for p in rv.packages if p.endswith(("-imap", "-opcache"))]
+    # The earlier releases keep their exact list, PCRE3 and both packages inside.
+    noble = resolve_php(PhpVars(), DISTRO)
+    assert "libpcre3-dev" in noble.packages
+    assert f"php{noble.version}-imap" in noble.packages
+    assert f"php{noble.version}-opcache" in noble.packages
+
+
+def test_the_85_zend_extension_resolves_empty():
+    """No ``opcache.so`` to load from 8.5 up -- and an explicit var still wins."""
+    assert resolve_php(PhpVars(), DISTRO).opcache_zend_extension == "opcache.so"
+    resolute = {"name": "Ubuntu", "major": 26, "family": "Debian"}
+    rv = resolve_php(PhpVars(), resolute)
+    assert rv.opcache_zend_extension == ""
+    assert render_opcache_ini(PhpVars(), rv).startswith("opcache.enable=1\n")
+    assert "zend_extension" not in render_opcache_ini(PhpVars(), rv)
+    named = resolve_php(PhpVars(opcache_zend_extension="/usr/lib/php/opcache.so"), resolute)
+    assert named.opcache_zend_extension == "/usr/lib/php/opcache.so"
+    assert render_opcache_ini(PhpVars(), named).startswith(
+        "zend_extension=/usr/lib/php/opcache.so\n"
+    )
 
 
 def test_the_unspecified_paths_come_from_the_version():
@@ -1451,15 +1516,16 @@ def test_render_php_ini_is_substitution_plus_join():
 
 
 def test_the_extension_ini_renders_carry_their_conditionals():
-    """``apc.ini.j2`` is pure substitution; ``opcache.ini.j2`` has one ``{% if %}``."""
+    """``apc.ini.j2`` is pure substitution; ``opcache.ini.j2`` has two ``{% if %}``."""
     assert render_apc_ini(PhpVars(apc_shm_size="128M", apc_enable_cli="1")) == (
         "extension=apcu.so\napc.shm_size=128M\napc.enable_cli=1\napc.rfc1867=1\n"
     )
-    plain = render_opcache_ini(PhpVars())
+    rv = resolve_php(PhpVars(), DISTRO)
+    plain = render_opcache_ini(PhpVars(), rv)
     assert plain.startswith("zend_extension=opcache.so\nopcache.enable=1\n")
     assert plain.endswith("opcache.max_file_size=0\n")
     assert "blacklist" not in plain
-    listed = render_opcache_ini(PhpVars(opcache_blacklist_filename="/etc/php/bl"))
+    listed = render_opcache_ini(PhpVars(opcache_blacklist_filename="/etc/php/bl"), rv)
     assert listed.endswith("opcache.blacklist_filename=/etc/php/bl\n")
 
 
@@ -1613,7 +1679,8 @@ def test_numbers_arrive_as_jinja_would_render_them():
     assert (v.memory_limit, v.max_execution_time, v.precision) == ("512", "0", "14")
     assert "memory_limit = 512\n" in render_php_ini(v)
     assert PhpVars(opcache_enable=0).opcache_enable == 0
-    assert render_opcache_ini(PhpVars(opcache_enable=0)).startswith(
+    plain_rv = resolve_php(PhpVars(), DISTRO)
+    assert render_opcache_ini(PhpVars(opcache_enable=0), plain_rv).startswith(
         "zend_extension=opcache.so\nopcache.enable=0\n"
     )
 

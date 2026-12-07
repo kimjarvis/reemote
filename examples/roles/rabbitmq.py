@@ -50,10 +50,30 @@ the *modern* branch of the upstream ``apt_pin.j2`` template (Erlang ``
 matching ``rabbitmq-server=3.13.7-1`` apt pin / ``rabbitmq-server-3.13.7-1.el8.
 noarch.rpm`` GitHub release download -- not just the stock defaults. (The
 version is chosen because that revision is actually published in the vendor
-``noble`` repository; the upstream default ``3.12.2`` is no longer there.)
-Overrides and the inventory mapping both use the model's bare field names --
-there is no key prefix anywhere. Precedence is model defaults < inventory role
+``noble`` and ``jammy`` repositories; the upstream default ``3.12.2`` is no
+longer there, and the next section is about the release that has no lane at
+all.) Overrides and the inventory mapping both use the model's bare field names
+-- there is no key prefix anywhere. Precedence is model defaults < inventory role
 mapping < these overrides.
+
+The Ubuntu lane ceiling
+----------------------
+
+The role's Debian arm always writes the two vendor ``.sources`` files, always
+installs the hard-pinned ``rabbitmq-server=<version>-1``, and has no distro-archive
+path, so an Ubuntu host is only servable while the vendor publishes a lane for
+its release. Ubuntu 26.04 resolute has one (both ``rabbitmq-server`` and
+``rabbitmq-erlang``), but the Erlang there starts at ``1:27.3.4.18``, and no
+published broker version can be installed against it: the simulation
+``apt-get install -s rabbitmq-server=<v>-1`` ends in
+"Unable to satisfy dependencies. Reached two conflicting assignments" for
+3.13.7 and for the current 4.1.8 alike, with the ``1:26.2.5.9-1`` pin staged and
+without it -- the pin is inert there, because the version it names is not
+published. ``rabbitmq_capable`` therefore reads each Ubuntu host's
+``VERSION_CODENAME`` before the deploy and hands anything outside
+:data:`RABBITMQ_VENDOR_CODENAMES` to the skip banner; because the gate runs before
+``inventory`` is armed, the undo pass never sees a skipped host and no host is
+left holding a half-written repository.
 
 Installing and running
 ----------------------
@@ -146,11 +166,13 @@ from reemote import (
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    Shell,
     StageItem,
     apt,
     dnf,
     fact,
     files,
+    gather_action,
     op,
     resolve_vars,
     run_waves,
@@ -199,6 +221,51 @@ ERLANG_VENDOR_RPM_VERSION = "26.2.5.21-1.el10"
 
 #: The first Enterprise Linux release with no ``erlang`` package to install.
 ERLANG_VENDOR_MIN_MAJOR = 10
+
+#: The Ubuntu releases whose vendor lane can satisfy the pinned broker. The
+#: Erlang the broker's ``Depends`` wants (``>= 1:26.0``, ``< 1:28.0`` for the
+#: 4.1 series) is published on jammy and noble -- including the exact
+#: ``1:26.2.5.9-1`` the role's ``apt_pin.j2`` pins -- but resolute's lane starts
+#: at ``1:27.3.4.18`` and apt will not place it (see the module docstring).
+RABBITMQ_VENDOR_CODENAMES = frozenset({"jammy", "noble"})
+
+#: The shell command the capability gate runs on each Ubuntu host to learn its
+#: codename. Sourcing ``/etc/os-release`` is the standard idiom; the variable
+#: is already set and the echo prints it.
+RABBITMQ_CODENAME_PROBE = '. /etc/os-release && echo "$VERSION_CODENAME"'
+
+
+async def rabbitmq_capable(
+    entries: list[dict[str, Any]],
+) -> list[dict[str, Any]] | None:
+    """The entries the role can serve, Ubuntu hosts on a published lane only.
+
+    RedHat and the other families pass through untouched: the RedHat arm
+    downloads a release RPM that exists for every supported Enterprise Linux, and
+    a host outside ``TARGET_FAMILIES`` emits nothing at all behind the role's own
+    family guard. Only an Ubuntu host on a release with no installable vendor
+    lane is dropped. Returns ``None`` when the inventory holds no Ubuntu host
+    (nothing to gate); otherwise the capable subset -- which the undo pass runs
+    over too, since the caller arms ``inventory`` with it.
+    """
+    ubuntu = [e for e in entries if e.get("family") == "Ubuntu"]
+    if not ubuntu:
+        return None
+    blocked: set[str] = set()
+    hosts = [Host.from_inventory(e) for e in ubuntu]
+    try:
+        results = await gather_action(hosts, Shell, command=RABBITMQ_CODENAME_PROBE)
+    finally:
+        await asyncio.gather(*(h.aclose() for h in hosts))
+    for e in ubuntu:
+        result = results[e["host"]]
+        stdout = (result["stdout"] if result else "").strip()
+        # A missing probe result (host unreachable) is kept so the deploy
+        # surfaces the real connection error.
+        if result and stdout not in RABBITMQ_VENDOR_CODENAMES:
+            blocked.add(e["host"])
+    return [e for e in entries if e["host"] not in blocked]
+
 
 # The variables the undo runs on: this demo's version pin, so the plan it
 # resolves names the same staged RPM the deploy downloaded.
@@ -369,6 +436,21 @@ async def main() -> None:
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Capability gate (issue #120 section 3): the vendor publishes no
+        # installable broker for Ubuntu 26.04 resolute, so such a host is handed
+        # back before anything is written. Re-arming ``inventory`` here is what
+        # keeps the undo ``finally`` below from tearing down a repository this
+        # run never added.
+        capable = await rabbitmq_capable(inventory)
+        if capable is not None:
+            served = {entry["host"] for entry in capable}
+            skipped = ", ".join(
+                entry["host"] for entry in inventory if entry["host"] not in served
+            )
+            if skipped:
+                print(f"\n== Skipped (no vendor lane for the release): {skipped} ==")
+            inventory = capable
 
         # Resolve the role's variables before any host is contacted: the
         # inventory's rabbitmq role mapping, overlaid with the call-site
