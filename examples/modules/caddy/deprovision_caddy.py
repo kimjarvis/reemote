@@ -4,10 +4,11 @@
 """Deprovision Caddy after the caddy directory's examples.
 
 This is a *usage* example, not part of the library. The directory installs
-Caddy through ``caddy.packages`` -- apt on the Debian host, dnf on the
+Caddy through ``caddy.packages`` -- apt on the Debian-family hosts, dnf on the
 Enterprise Linux one, which is where issue #107's ``caddy`` residue sits --
-and ``deploy_caddy.py`` additionally wires up the Cloudsmith APT repository
-and writes ``/etc/caddy/Caddyfile``::
+and ``deploy_caddy.py`` (plus ``provision_caddy.py`` on Ubuntu releases that
+predate the archive package) additionally wires up the Cloudsmith APT
+repository and writes ``/etc/caddy/Caddyfile``::
 
     sudo systemctl stop caddy && sudo systemctl disable caddy
     sudo apt-get purge -y caddy      # Ubuntu (the family deploy_caddy runs)
@@ -24,11 +25,15 @@ run systemd and both got a ``caddy.service`` from their package. Then
 from every barrier; its examples never installed anything). The package removal
 also takes the owned ``/etc/caddy/Caddyfile`` the deploy validated and
 installed, so no separate file request names it. Last, on Ubuntu only,
-``apt.repo`` with ``present=False`` and the deploy's exact ``src`` line drops
+``apt.repo`` with ``present=False`` and the install's exact ``src`` line drops
 the repository from ``/etc/apt/sources.list.d/caddy-stable.list``, and one
 ``files.file`` with ``present=False`` deletes the ``caddy-stable.gpg`` keyring
-the article flow's ``apt.key`` names -- guarded by the ``File`` fact, so a host
-that only ever ran ``deploy_caddy.py``'s keyless variant simply plans no-op.
+the ``apt.key`` request wrote -- guarded by the ``File`` fact, so a host that
+never ran the key-repo flow simply plans no-op. The repo line, filename and
+keyring path are imported from ``provision_caddy.py``, whose older-Ubuntu
+deploy writes the same artifacts, because ``apt.repo`` identifies a repository
+by its parsed ``src`` and the teardown line must match the install one
+character for character.
 
 The module is runnable on its own::
 
@@ -58,15 +63,19 @@ from reemote import (
     validate_inventory,
 )
 
-# The APT artifacts deploy_caddy.py writes, repeated here as teardown inputs
-# (the example keeps them inline in its deploy, with no module constants to
-# share). The repo line must match the install character for character:
-# ``apt.repo`` identifies a repository by its parsed ``src``, not its file.
-CADDY_REPO_SRC = (
-    "deb https://dl.cloudsmith.io/public/caddy/stable/deb/debian any-version main"
-)
-CADDY_REPO_FILENAME = "caddy-stable"
-CADDY_KEYRING_PATH = "/etc/apt/keyrings/caddy-stable.gpg"
+# The APT artifacts the installs write live in the sibling provision_caddy.py,
+# whose vendor-repo deploy and deploy_caddy.py both write them; add its
+# directory to sys.path so the import resolves whether this script is run by
+# path or imported by the offline example harness. The repo line is imported
+# rather than restated: ``apt.repo`` identifies a repository by its parsed
+# ``src``, not its file, so the removal must match the install character for
+# character. ``apt.key`` resolves a relative dest under /etc/apt/keyrings/.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_caddy import CADDY_KEY_DEST, CADDY_REPO_FILENAME, CADDY_REPO_SRC
+
+CADDY_KEYRING_PATH = f"/etc/apt/keyrings/{CADDY_KEY_DEST}"
 
 
 def stop_caddy(host: Host) -> Generator[OperationRequest]:

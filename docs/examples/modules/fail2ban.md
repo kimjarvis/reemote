@@ -19,11 +19,12 @@ jail and brings the service up. It dispatches per family from the inventory's
 `family` key — the `fail2ban` deb through `apt.packages` on Ubuntu, whose package
 carries its own `jail.d/defaults-debian.conf` selecting the nftables action and the
 `sshd` jail, and the `fail2ban` and `fail2ban-firewalld` RPM pair through
-`dnf.packages` on the RedHat hosts, where EPEL is already enabled (AlmaLinux 10
-ships its repository file as part of the image and has no `epel-release` package to
-install) and the subpackage is what redirects the default `banaction` from an
-`iptables` binary Enterprise Linux no longer carries to the firewalld that does
-run. The jail fragment is installed with `files.install` rather than `files.put`,
+`dnf.packages` on the RedHat hosts, where a leading `epel-release` request
+enables the repository first — both demo EL hosts arrived without it enabled,
+and one `dnf` transaction cannot see a repository file another transaction of
+the same run writes — and the subpackage is what redirects the default `banaction`
+from an `iptables` binary Enterprise Linux no longer carries to the firewalld that
+does run. The jail fragment is installed with `files.install` rather than `files.put`,
 because `/etc/fail2ban` is root-owned and a transfer rides unprivileged scp, and
 the unit rides a deploy of its own because a deploy's facts are gathered before
 any of its commands run. A third pass then reloads the policy only on the hosts

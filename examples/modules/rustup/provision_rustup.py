@@ -19,9 +19,9 @@ sibling example runs on all three of them.
 
 Provisioning is the reemote equivalent of these shell commands::
 
-    sudo apt-get install -y rustup                    # Ubuntu
+    sudo apt-get install -y rustup                    # Ubuntu 24.04+
     sudo curl -fsSL <static.rust-lang.org>/.../rustup-init -o /usr/local/bin/rustup
-    sudo chmod 755 /usr/local/bin/rustup              # RedHat
+    sudo chmod 755 /usr/local/bin/rustup              # RedHat, Ubuntu < 24.04
     doas apk add rustup                               # Alpine
     doas ln -s /usr/bin/rustup-init /usr/local/bin/rustup   # Alpine
     rustup set auto-self-update disable               # Ubuntu and RedHat
@@ -32,9 +32,13 @@ The package step is a real operation: ``install_rustup_apt`` yields an
 the default ``Host.from_inventory`` factory, so it installs over the real SSH
 transport and is idempotent on that manager's installed-packages fact -- a host
 that already has the package plans no change and sends nothing. Debian and
-Ubuntu ship the toolchain manager as the ``rustup`` deb, which owns
+Ubuntu from 24.04 up ship the toolchain manager as the ``rustup`` deb, which owns
 ``/usr/bin/rustup`` (and the ``cargo``/``rustc`` proxy symlinks); Alpine ships
-the apk of the same name. Elevation differs by family the same way: ``apt``
+the apk of the same name. The issue #121 sweep measured the Ubuntu caveat:
+``E: Unable to locate package rustup`` on the 22.04 (jammy) host, because the
+deb only entered the archive with noble, so the helper gathers
+``LinuxDistribution`` over the Ubuntu entries and sends the older releases down
+the download route below. Elevation differs by family the same way: ``apt``
 writes a root-owned package database that ``sudo`` reaches, while the Alpine
 host has no ``sudo`` installed at all -- ``sudo apk add`` would die with
 ``sh: sudo: not found`` before reaching ``apk`` -- so its request is flagged
@@ -42,8 +46,9 @@ host has no ``sudo`` installed at all -- ``sudo apk add`` would die with
 
 Neither of those two names is usable on its own, which is why each family also
 gets one elevated ``Shell`` step. Enterprise Linux has no rustup RPM at all: the
-name resolves in no CentOS Stream 9 repository, EPEL included, so the RedHat
-half downloads upstream's own static installer and installs it as
+name resolves in no CentOS Stream 9 repository, EPEL included, and pre-noble
+Ubuntu has no ``rustup`` deb either, so those halves download upstream's own
+static installer and install it as
 ``/usr/local/bin/rustup`` -- a directory every demo host's ``PATH`` already
 carries, which is what the bare ``rustup`` commands of the facts and operations
 need. Alpine's apk is a partial one: the package owns only
@@ -109,12 +114,14 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
+    LinuxDistribution,
     OperationRequest,
     PrivilegeError,
     Shell,
     apk,
     apt,
     gather_action,
+    gather_fact,
     op,
     run,
     validate_inventory,
@@ -126,24 +133,32 @@ from reemote import (
 # prepare and apply phases.
 UBUNTU_RUSTUP_PACKAGES = ("rustup",)
 
+# The first Ubuntu release whose archive carries that deb (the issue #121 sweep
+# measured jammy's ``apt-cache policy rustup`` answering nothing at all; noble
+# carries 1.26). Older releases take the RedHat download route instead.
+UBUNTU_RUSTUP_DEB_MAJOR = 24
+
 # The Alpine apk of the same name. It is *not* a mirror of the deb: the package
 # ships ``/usr/bin/rustup-init`` only, which is why the family's step below also
 # links it into place.
 ALPINE_RUSTUP_PACKAGES = ("rustup",)
 
 # Upstream's own static installer for the demo hosts' architecture. Enterprise
-# Linux carries no rustup RPM in any repository, so this is the only route to
-# ``rustup`` there; every demo host is x86_64.
+# Linux carries no rustup RPM in any repository and Ubuntu below 24.04 carries
+# no deb, so this is the route to ``rustup`` there too; every demo host is
+# x86_64.
 RUSTUP_INIT_URL = (
     "https://static.rust-lang.org/rustup/dist/x86_64-unknown-linux-gnu/rustup-init"
 )
 
-# Where the RedHat download and the Alpine symlink both put the binary: a
+# Where the RedHat and older-Ubuntu downloads and the Alpine symlink both put
+# the binary: a
 # directory on every demo host's default ``PATH``, so the bare ``rustup`` the
 # facts and operations run resolves without a profile change.
 RUSTUP_BIN = "/usr/local/bin/rustup"
 
-# The RedHat step: upstream's installer, downloaded once and named ``rustup``.
+# The RedHat and pre-noble Ubuntu step: upstream's installer, downloaded once
+# and named ``rustup``.
 # The ``if`` test makes a re-run a no-op, ``set -e`` reports the first failure,
 # and the ``sh -c`` carrier is what lets ``sudo`` run a compound command.
 RUSTUP_DOWNLOAD_COMMAND = (
@@ -166,6 +181,17 @@ RUSTUP_LINK_COMMAND = (
 # Turns rustup's post-install self-update off for the connecting user (see the
 # module docstring). Unprivileged: it writes ``~/.rustup/settings.toml``.
 SELF_UPDATE_COMMAND = "rustup set auto-self-update disable"
+
+
+def _ubuntu_major(info: dict[str, Any]) -> int:
+    """The Ubuntu release major from a ``LinuxDistribution`` fact read.
+
+    ``major`` arrives as ``"22.04"``-style text; only the leading integer decides
+    the route, and an unreadable value returns ``0`` so the host takes the
+    static download, which works on every release.
+    """
+    major = str(info.get("major") or "").split(".")[0]
+    return int(major) if major.isdigit() else 0
 
 
 def install_rustup_apt(host: Host) -> Generator[OperationRequest]:
@@ -233,8 +259,35 @@ async def _run_shell(
 
 
 async def _provision_ubuntu(entries: list[dict[str, Any]]) -> None:
-    """Ubuntu: the ``rustup`` deb, then the unprivileged self-update setting."""
-    await run(entries, install_rustup_apt)
+    """Ubuntu: the ``rustup`` deb where the archive carries it, else the download.
+
+    ``LinuxDistribution`` is gathered over the entries first -- the same
+    control-side snapshot the cargo provisioner uses, with the hosts closed in a
+    ``finally`` -- and the major read against :data:`UBUNTU_RUSTUP_DEB_MAJOR`
+    splits them: the deb-carrying group installs ``rustup`` through apt, the
+    older group takes the RedHat route's static download. Both ends of the
+    family still need the unprivileged self-update setting, so it fans out over
+    every entry once either route has placed the binary.
+    """
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        distributions = await gather_fact(hosts, LinuxDistribution)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    modern = [
+        entry
+        for entry in entries
+        if _ubuntu_major(distributions[entry["host"]]) >= UBUNTU_RUSTUP_DEB_MAJOR
+    ]
+    legacy = [
+        entry
+        for entry in entries
+        if _ubuntu_major(distributions[entry["host"]]) < UBUNTU_RUSTUP_DEB_MAJOR
+    ]
+    if modern:
+        await run(modern, install_rustup_apt)
+    if legacy:
+        await _run_shell(legacy, RUSTUP_DOWNLOAD_COMMAND, sudo=True)
     await _run_shell(entries, SELF_UPDATE_COMMAND)
 
 
@@ -265,7 +318,10 @@ async def provision_rustup(inventory: list[dict[str, Any]]) -> None:
     The shared prerequisite the rustup examples await before their own logic. One
     step per family, driven by :data:`PROVISIONERS`: the inventory is grouped by
     ``family`` first, so no host is contacted by a package manager it does not
-    have, and an entry of an unknown family is left alone entirely. Returns
+    have, and an entry of an unknown family is left alone entirely. Ubuntu is
+    additionally split by its gathered release, the deb route from
+    :data:`UBUNTU_RUSTUP_DEB_MAJOR` up and the static download below it.
+    Returns
     nothing and prints nothing -- it is a pure helper; the caller (an example's
     ``main`` or this module's) owns the output.
 

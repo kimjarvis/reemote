@@ -6,14 +6,17 @@
 This is a *usage* example, not part of the library. It is the teardown twin of
 ``provision_cargo.py`` and reverses exactly the actions that helper performs::
 
-    sudo apt-get purge -y rustup gcc                  # Ubuntu
+    sudo apt-get purge -y rustup cargo gcc          # Ubuntu (whichever deb route ran)
     sh -c 'if [ -d "$HOME/.rustup" ]; ... rm -rf ... # the Ubuntu toolchain trees
     sudo dnf -y remove cargo gcc                      # RedHat
     doas apk delete cargo gcc musl-dev                # Alpine
 
 Each family's package step is one ``*.packages`` request with ``present=False``
 (``purge=True`` on apt), fact-gated on the same installed-packages fact the
-installer rode, so a name the host never had plans no change. The Ubuntu
+installer rode, so a name the host never had plans no change. That gating is
+what lets the Ubuntu request name both of that family's release routes at once
+-- the ``rustup`` deb from 24.04 up and the plain ``cargo`` deb below it (see
+``provision_cargo.py``) -- without either host seeing a spurious removal. The Ubuntu
 package alone is not the whole provision: the helper also ran two *unprivileged*
 ``rustup`` commands whose state lives in the login user's home
 (``~/.rustup/settings.toml`` and the ``stable`` toolchain, plus the ``~/.cargo``
@@ -55,7 +58,15 @@ if str(_HERE) not in sys.path:
 from provision_cargo import (
     ALPINE_CARGO_PACKAGES,
     REDHAT_CARGO_PACKAGES,
+    UBUNTU_ARCHIVE_CARGO_PACKAGES,
     UBUNTU_CARGO_PACKAGES,
+)
+
+# Both Ubuntu release routes' names in one purge: whichever deb the provisioner
+# installed is removed and the other is a fact-gated no-op. dict.fromkeys
+# deduplicates the shared ``gcc`` while keeping the tuple hashable.
+UBUNTU_PURGE_PACKAGES = tuple(
+    dict.fromkeys((*UBUNTU_CARGO_PACKAGES, *UBUNTU_ARCHIVE_CARGO_PACKAGES))
 )
 
 # Deletes the trees the two unprivileged provisioning ``rustup`` commands
@@ -70,13 +81,13 @@ TOOLCHAIN_CLEANUP_COMMAND = (
 
 
 async def _deprovision_ubuntu(entries: list[dict[str, Any]]) -> None:
-    """Ubuntu: purge the ``rustup``/``gcc`` debs, then the user's rustup trees."""
+    """Ubuntu: purge whichever cargo debs the route installed, then the rustup trees."""
 
     def purge_cargo(host: Host):
         yield op(
             apt.packages,
-            name="Remove rustup and gcc",
-            packages=UBUNTU_CARGO_PACKAGES,
+            name="Remove rustup, cargo and gcc",
+            packages=UBUNTU_PURGE_PACKAGES,
             present=False,
             purge=True,
             sudo=True,

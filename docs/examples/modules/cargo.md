@@ -8,10 +8,13 @@ warning and the error-reporting contract every script follows.
 The provisioning helper (`provision_cargo.py`) is not rendered here — it is
 the shared prerequisite step the scripts below await, not a per-fact or
 per-operation demonstration: no family ships a usable `cargo` until it is asked
-for — Ubuntu the `rustup` deb (its own `cargo` deb declares `Conflicts: rustup`,
-and the `rustup` package owns `/usr/bin/cargo` as a proxy into a downloaded
-toolchain, so the helper then disables rustup's self-update and ensures
-`rustup default stable`), Enterprise Linux and Alpine the plain `cargo` RPM/apk
+for — Ubuntu from 24.04 the `rustup` deb (its own `cargo` deb declares
+`Conflicts: rustup`, and the `rustup` package owns `/usr/bin/cargo` as a proxy
+into a downloaded toolchain, so the helper then disables rustup's self-update
+and ensures `rustup default stable`), older Ubuntu releases — the issue #121
+sweep measured no `rustup` deb in jammy's archive at all — the plain `cargo`
+deb instead, which lands `/usr/bin/cargo` and its `rustc` directly and needs
+neither `rustup` step, and Enterprise Linux and Alpine the plain `cargo` RPM/apk
 that pulls the compiler with it — and each family's list also carries the C
 compiler `cargo install` links through (`gcc`, plus `musl-dev` on Alpine). The
 module deliberately drops the baseline's `requires_command` gating, so — because

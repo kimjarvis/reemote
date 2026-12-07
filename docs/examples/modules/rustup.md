@@ -8,10 +8,12 @@ warning and the error-reporting contract every script follows.
 
 The provisioning helper (`provision_rustup.py`) is not rendered here — it is
 the shared prerequisite step the scripts below await, not a per-fact
-demonstration: no family ships `rustup` until it is asked for — Ubuntu the
-`rustup` deb, Alpine the `rustup` apk (whose only binary is `rustup-init`, so the
-helper symlinks it into `/usr/local/bin/rustup`), Enterprise Linux nothing at
-all, because no repository there carries a rustup RPM, so the helper downloads
+demonstration: no family ships `rustup` until it is asked for — Ubuntu from
+24.04 the `rustup` deb (the issue #121 sweep measured no `rustup` deb in
+jammy's archive), Alpine the `rustup` apk (whose only binary is `rustup-init`, so
+the helper symlinks it into `/usr/local/bin/rustup`), and Enterprise Linux —
+and Ubuntu below 24.04 — nothing at all, because no repository there carries a
+rustup package, so the helper downloads
 upstream's own static installer — and the module deliberately drops the design's
 `requires_command` gating, so — because the fact commands are bare — a host
 without rustup exits 127 and the gather raises `CommandNotFoundError` rather than
@@ -19,8 +21,9 @@ answering an empty collection. Note what the install does and does not do: it pu
 the *installer* in place, not a toolchain, so on a freshly provisioned host every
 fact here honestly answers empty (`{}`, `None`, `[]`) until `rustup default stable`
 or an operation downloads one. The helper also turns rustup's build self-update
-off (`rustup set auto-self-update disable`) on the two families whose rustup is
-distro-packaged, because the post-install self-update refuses with `error: rustup
+off (`rustup set auto-self-update disable`) on every Ubuntu and RedHat host,
+whichever route placed the binary, because the post-install self-update refuses
+with `error: rustup
 is not installed at '~/.cargo'` and takes a toolchain install down with it.
 
 ## Listing the installed toolchains

@@ -7,13 +7,16 @@ This is a *usage* example, not part of the library. It is the teardown twin of
 ``provision_rustup.py``, reversing each family's route back to the same paths
 it wrote::
 
-    sudo apt-get purge -y rustup                  # Ubuntu deb
+    sudo apt-get purge -y rustup                  # Ubuntu deb (24.04+)
     doas apk delete rustup                        # Alpine apk
-    sudo rm -f /usr/local/bin/rustup              # RedHat download, Alpine link
+    sudo rm -f /usr/local/bin/rustup              # RedHat + older-Ubuntu download,
+                                                  #  Alpine link
     sh -c 'rm -rf $HOME/.rustup'                  # the self-update setting, unpriv.
 
 ``provision_rustup`` reached the same ``rustup`` command three different ways:
-Ubuntu via the deb, Alpine via the apk plus a ``rustup-init`` symlink at
+Ubuntu via the deb from 24.04 up and via the RedHat-style static download below
+it (issue #121: jammy carries no ``rustup`` deb), Alpine via the apk plus a
+``rustup-init`` symlink at
 ``RUSTUP_BIN``, RedHat via the upstream static installer downloaded to
 ``RUSTUP_BIN`` itself (EL ships no rustup RPM). Every route also ran the
 unprivileged ``rustup set auto-self-update disable``, which creates the login
@@ -62,9 +65,11 @@ from provision_rustup import (
     UBUNTU_RUSTUP_PACKAGES,
 )
 
-# The binary half of the Alpine symlink and the RedHat download alike; rm -f on
-# a symlink unlinks the link, on a file the file. Guarded so a host that never
-# provisioned (no path at all) changes nothing.
+# The binary half of the Alpine symlink, the RedHat download and the older-
+# Ubuntu download alike; rm -f on a symlink unlinks the link, on a file the
+# file. Guarded so a host that never provisioned (no path at all) changes
+# nothing -- which is also the state of a 24.04+ Ubuntu host, where the deb
+# owns /usr/bin/rustup instead.
 BIN_CLEANUP_COMMAND = f"sh -c 'if [ -e {RUSTUP_BIN} ] || [ -L {RUSTUP_BIN} ]; then rm -f {RUSTUP_BIN}; fi'"
 
 # The tree SELF_UPDATE_COMMAND created for the connecting user
@@ -142,8 +147,9 @@ async def deprovision_rustup(inventory: list[dict[str, Any]]) -> None:
 
     Package removals first (Ubuntu deb, Alpine apk), then the guarded
     ``RUSTUP_BIN`` cleanup elevated per family (``doas`` on Alpine, ``sudo`` on
-    RedHat), then the unprivileged ``~/.rustup`` tree. Unknown families are
-    never contacted. Same error contract as the provisioner.
+    RedHat and on the Ubuntu hosts whose provisioning downloaded the binary),
+    then the unprivileged ``~/.rustup`` tree. Unknown families are never
+    contacted. Same error contract as the provisioner.
     """
     for family, deploy in PACKAGE_REMOVALS.items():
         entries = [entry for entry in inventory if entry.get("family") == family]
@@ -154,9 +160,13 @@ async def deprovision_rustup(inventory: list[dict[str, Any]]) -> None:
     if alpine:
         await _run_shell(alpine, BIN_CLEANUP_COMMAND, doas=True)
 
-    redhat = [entry for entry in inventory if entry.get("family") == "RedHat"]
-    if redhat:
-        await _run_shell(redhat, BIN_CLEANUP_COMMAND, sudo=True)
+    elevated = [
+        entry
+        for entry in inventory
+        if entry.get("family") in ("RedHat", "Ubuntu")
+    ]
+    if elevated:
+        await _run_shell(elevated, BIN_CLEANUP_COMMAND, sudo=True)
 
     supported = [
         entry

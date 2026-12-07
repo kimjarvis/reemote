@@ -22,7 +22,9 @@ operator would, in the order the dependencies force::
     # Ubuntu -- fail2ban is in the archive's own ``universe`` component
     sudo apt-get install -y fail2ban
 
-    # RedHat -- fail2ban is an EPEL package, and so is its firewalld subpackage
+    # RedHat -- fail2ban is an EPEL package, and so is its firewalld subpackage;
+    # a bare Enterprise Linux host does not ship the repository enabled
+    sudo dnf -y install epel-release
     sudo dnf -y install fail2ban fail2ban-firewalld
 
     printf '[sshd]\\nenabled = true\\n' > /etc/fail2ban/jail.d/reemote-demo.conf
@@ -43,16 +45,18 @@ actually runs there (``active``, ``enabled``, ``firewall-cmd --state`` answers
 ``jail.d/defaults-debian.conf`` that already selects the nftables action, the
 systemd backend and the ``sshd`` jail.
 
-No repository step precedes either install. Enterprise Linux hosts in this
-inventory already carry an enabled ``epel`` repository, and the way that happens
-differs by major release in a way that decides this deploy: on AlmaLinux 10 the
-release configuration is part of the image -- ``/etc/yum.repos.d/epel.repo`` is
-owned by ``epel-release-almalinux-altarch-10-9.el10`` and reads ``enabled=1`` --
-and ``dnf list available epel-release`` answers ``Error: No matching Packages to
-list`` there, so adding the ``epel-release`` package the older ufw and snap
-helpers install would fail the very transaction it is meant to feed. A bare
-Enterprise Linux host that genuinely lacks the repository is what the shipped
-``repo_epel`` role is for; see ``examples/roles/repo_epel.py``.
+The RedHat deploy carries two ordered requests because of what a bare
+Enterprise Linux host ships. Both demo EL hosts (AlmaLinux 10 and CentOS
+Stream 9) came over with ``rpm -q epel-release`` answering *not installed* and
+no ``epel.repo`` file, and a ``dnf repoquery fail2ban`` then finds nothing --
+fail2ban is not in any base repository, so the install needs its repository
+enabled first. One ``dnf`` transaction cannot see the repository file another
+transaction of that same run writes, hence the separate leading
+``epel-release`` request rather than one combined transaction; the enable step
+is itself idempotent, because ``dnf.packages`` resolves ``epel-release``
+through the installed virtual provides once the release package is in place.
+The two-packages-in-one-transaction shape below is unchanged: the target
+transaction reads the freshly enabled repository.
 
 The jail drop-in is written with ``files.install`` rather than ``files.put``:
 ``/etc/fail2ban`` is root-owned and a transfer rides unprivileged scp, so
@@ -133,8 +137,14 @@ FAIL2BAN_PACKAGES = ("fail2ban",)
 
 # The Enterprise Linux set: the engine plus the subpackage that redirects its
 # ban actions from the absent ``iptables`` binary to the running firewalld (see
-# the module docstring). Both come from EPEL, which is enabled on these hosts.
+# the module docstring). Both arrive from EPEL, which the deploy enables first.
 EL_PACKAGES = ("fail2ban", "fail2ban-firewalld")
+
+# The EPEL repository-release package, enabled on Enterprise Linux before the
+# fail2ban transaction so both packages resolve on a bare EL9/EL10 host. A
+# module-level tuple so the request kwargs stay hashable and identical across
+# the prepare and apply phases.
+EPEL_PACKAGES = ("epel-release",)
 
 # The jail fragment the suite owns. ``.conf`` under ``jail.d`` is merged over
 # ``jail.conf`` by fail2ban itself, and only ``[sshd]``/``enabled`` are needed to
@@ -169,17 +179,28 @@ def install_fail2ban_apt(host: Host) -> Generator[OperationRequest]:
 
 
 def install_fail2ban_dnf(host: Host) -> Generator[OperationRequest]:
-    """Install fail2ban and its firewalld action from EPEL with ``dnf``.
+    """Enable EPEL, then install fail2ban and its firewalld action with ``dnf``.
 
-    The RedHat half of the same step. The two packages land in one transaction:
-    ``fail2ban`` is the engine and the ``fail2ban-client`` the module shells out
-    to, and ``fail2ban-firewalld`` is the drop-in that swaps ``jail.conf``'s
-    ``banaction = iptables-multiport`` default for ``firewallcmd-rich-rules``,
-    which is what works on a host that runs firewalld and ships no ``iptables``
-    binary. ``dnf.packages`` is idempotent on the installed-packages fact, and the
-    request is elevated because the rpm database and the config tree are
-    root-owned.
+    The RedHat half of the same step, as two ordered requests in one
+    branch-free deploy so the prepare and apply sequences match: the
+    ``epel-release`` transaction first (the same leading-enable shape the
+    server, ufw and caddy helpers use), then the package transaction that
+    reads the now-enabled repository. The two packages land in one
+    transaction: ``fail2ban`` is the engine and the ``fail2ban-client`` the
+    module shells out to, and ``fail2ban-firewalld`` is the drop-in that swaps
+    ``jail.conf``'s ``banaction = iptables-multiport`` default for
+    ``firewallcmd-rich-rules``, which is what works on a host that runs
+    firewalld and ships no ``iptables`` binary. ``dnf.packages`` is idempotent
+    on the installed-packages fact (and ``epel-release`` on the provides
+    fact), and both requests are elevated because the rpm database and the
+    config tree are root-owned.
     """
+    yield op(
+        dnf.packages,
+        name="Install EPEL repository",
+        packages=EPEL_PACKAGES,
+        sudo=True,
+    )
     yield op(
         dnf.packages,
         name="Install fail2ban",

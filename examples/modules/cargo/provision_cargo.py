@@ -18,9 +18,10 @@ sibling example runs on all three of them.
 
 Provisioning is the reemote equivalent of these shell commands::
 
-    sudo apt-get install -y rustup gcc            # Ubuntu
-    rustup set auto-self-update disable           # Ubuntu
-    rustup default stable                         # Ubuntu
+    sudo apt-get install -y rustup gcc            # Ubuntu 24.04+
+    rustup set auto-self-update disable           # Ubuntu 24.04+
+    rustup default stable                         # Ubuntu 24.04+
+    sudo apt-get install -y cargo gcc             # Ubuntu < 24.04
     sudo dnf -y install cargo gcc                 # RedHat
     doas apk add cargo gcc musl-dev               # Alpine
 
@@ -34,11 +35,18 @@ and apk which owns ``/usr/bin/cargo`` and pulls the ``rust`` compiler with it,
 so one name gives ``cargo install`` its client and its toolchain. Ubuntu is the
 odd one out: its ``cargo`` deb declares ``Conflicts: rustup``, and ``rustup`` is
 what the rustup examples install (and what this example's own family needs), so
-the Ubuntu half installs the ``rustup`` deb instead -- the package that owns
-``/usr/bin/cargo`` as a *proxy* into a downloaded toolchain.
+Ubuntu releases from 24.04 up install the ``rustup`` deb instead -- the package
+that owns ``/usr/bin/cargo`` as a *proxy* into a downloaded toolchain. The issue
+#121 sweep measured that the deb is only half the story: ``E: Unable to locate
+package rustup`` on the 22.04 (jammy) host, because ``rustup`` entered the
+Ubuntu archive with 24.04 (noble carries 1.26), while jammy's archive does carry
+the plain ``cargo`` deb (a 1.75 rustc backport). Releases below 24 therefore
+install ``cargo`` and ``gcc`` -- the same shape as the other two families --
+and skip the ``rustup`` steps, which would only exit 127 there.
 
-That proxy is why Ubuntu gets two unprivileged follow-up steps. A freshly
-installed ``rustup`` has downloaded no toolchain, so ``cargo`` on the deb's shim
+That proxy is why the ``rustup``-deb releases get two unprivileged follow-up
+steps. A freshly installed ``rustup`` has downloaded no toolchain, so ``cargo``
+on the deb's shim
 has nothing to run and fails; ``rustup default stable`` fetches and selects one,
 and the ``if rustup default ...; then exit 0; fi`` test in front of it makes the
 whole step a no-op on the host that already carries a toolchain. The
@@ -59,7 +67,11 @@ its first ``rustc`` invocation rather than in this helper.
 
 The three family steps carry no ``when`` guard: the family is selected *before*
 the step runs, because each one needs its own package manager, its own package
-name and (for Ubuntu) steps the other two do not. ``provision_cargo`` groups the
+name and (for Ubuntu) steps the other two do not. Ubuntu is additionally split
+by release -- its deploy depends on the gathered ``LinuxDistribution``, so
+:func:`provision_cargo` reads that fact over the Ubuntu entries first and
+drives each release group with its own package list, hosts unreachable to the
+gather notwithstanding. ``provision_cargo`` groups the
 inventory by ``family`` and drives only the matching step, so a host is contacted
 exactly once and by the tools that exist on it, and an entry of an unknown family
 is left alone entirely.
@@ -88,6 +100,7 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
+    LinuxDistribution,
     OperationRequest,
     PrivilegeError,
     Shell,
@@ -95,18 +108,32 @@ from reemote import (
     apt,
     dnf,
     gather_action,
+    gather_fact,
     op,
     run,
     validate_inventory,
 )
 
-# The Ubuntu deb behind ``cargo`` on that family: the ``cargo`` client is the
-# ``rustup`` deb's ``/usr/bin/cargo`` proxy, because Ubuntu's own ``cargo`` deb
-# declares ``Conflicts: rustup`` and the two cannot coexist (see the module
-# docstring). ``gcc`` rides along: it is the linker ``cargo install`` shells out to
-# when it builds a crate. A module-level tuple, so the request kwargs stay
-# hashable and identical in the prepare and apply phases.
+# The Ubuntu deb behind ``cargo`` on releases from :data:`UBUNTU_RUSTUP_DEB_MAJOR`
+# up: the ``cargo`` client is the ``rustup`` deb's ``/usr/bin/cargo`` proxy,
+# because Ubuntu's own ``cargo`` deb declares ``Conflicts: rustup`` and the two
+# cannot coexist (see the module docstring). ``gcc`` rides along: it is the
+# linker ``cargo install`` shells out to when it builds a crate. A module-level
+# tuple, so the request kwargs stay hashable and identical in the prepare and
+# apply phases.
 UBUNTU_CARGO_PACKAGES = ("rustup", "gcc")
+
+# The first Ubuntu release whose archive carries the ``rustup`` deb (noble
+# measures 1.26; the issue #121 sweep measured jammy's ``apt-cache policy
+# rustup`` answering nothing at all). Older releases install the plain ``cargo``
+# deb instead.
+UBUNTU_RUSTUP_DEB_MAJOR = 24
+
+# The pre-noble Ubuntu route: the plain ``cargo`` deb, which owns
+# ``/usr/bin/cargo`` and pulls its ``rustc`` with it (jammy's carries the 1.75
+# backport), plus the same ``gcc`` linker. The name list mirrors
+# :data:`REDHAT_CARGO_PACKAGES`.
+UBUNTU_ARCHIVE_CARGO_PACKAGES = ("cargo", "gcc")
 
 # The Enterprise Linux RPM that owns ``/usr/bin/cargo`` and depends on ``rust``,
 # plus the ``gcc`` RPM the crate builds link through.
@@ -132,10 +159,23 @@ DEFAULT_TOOLCHAIN_COMMAND = (
 )
 
 
+def _ubuntu_major(info: dict[str, Any]) -> int:
+    """The Ubuntu release major from a ``LinuxDistribution`` fact read.
+
+    ``major`` arrives as ``"22.04"``-style text; only the leading integer decides
+    which deb route the host takes, and an unreadable value returns ``0`` so the
+    host lands on the plain ``cargo`` deb, which every release carries.
+    """
+    major = str(info.get("major") or "").split(".")[0]
+    return int(major) if major.isdigit() else 0
+
+
 def install_cargo_apt(host: Host) -> Generator[OperationRequest]:
     """Install the deb whose ``/usr/bin/cargo`` proxy the examples run.
 
-    A branch-free deploy yielding one request, so the sequence is identical in
+    The deploy for Ubuntu releases from :data:`UBUNTU_RUSTUP_DEB_MAJOR` up,
+    whose archive carries the ``rustup`` deb. A branch-free deploy yielding one
+    request, so the sequence is identical in
     the prepare and apply phases. ``apt.packages`` is idempotent on the
     ``AptPackages`` fact: a host that already has the deb plans no change.
     Installing writes system state, so the request is flagged ``sudo=True`` and
@@ -145,6 +185,23 @@ def install_cargo_apt(host: Host) -> Generator[OperationRequest]:
         apt.packages,
         name="Install rustup",
         packages=UBUNTU_CARGO_PACKAGES,
+        sudo=True,
+    )
+
+
+def install_cargo_apt_archive(host: Host) -> Generator[OperationRequest]:
+    """Install the plain ``cargo`` deb on Ubuntu releases without ``rustup``.
+
+    The pre-noble route of the same package step: :data:`UBUNTU_ARCHIVE_CARGO_PACKAGES`
+    puts ``/usr/bin/cargo`` and its ``rustc`` on the host directly, exactly like
+    the ``cargo`` RPM/apk on the other two families, so no ``rustup`` step is
+    needed after it. Idempotent on the ``AptPackages`` fact like the sibling
+    deploy, and the transaction writes system state, hence ``sudo=True``.
+    """
+    yield op(
+        apt.packages,
+        name="Install cargo",
+        packages=UBUNTU_ARCHIVE_CARGO_PACKAGES,
         sudo=True,
     )
 
@@ -215,10 +272,36 @@ async def _run_shell(
 
 
 async def _provision_ubuntu(entries: list[dict[str, Any]]) -> None:
-    """Ubuntu: the ``rustup`` deb, the self-update setting, then a toolchain."""
-    await run(entries, install_cargo_apt)
-    await _run_shell(entries, SELF_UPDATE_COMMAND)
-    await _run_shell(entries, DEFAULT_TOOLCHAIN_COMMAND)
+    """Ubuntu: split by release, then the deb route each group needs.
+
+    ``LinuxDistribution`` is gathered over the entries first -- the same
+    control-side snapshot the caddy provisioner uses, with the hosts closed in a
+    ``finally`` -- and the major read against :data:`UBUNTU_RUSTUP_DEB_MAJOR`
+    splits them: the deb-carrying group installs ``rustup gcc`` and then the two
+    unprivileged bring-up steps, the older group installs the plain ``cargo``
+    deb and needs neither step.
+    """
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        distributions = await gather_fact(hosts, LinuxDistribution)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    modern = [
+        entry
+        for entry in entries
+        if _ubuntu_major(distributions[entry["host"]]) >= UBUNTU_RUSTUP_DEB_MAJOR
+    ]
+    legacy = [
+        entry
+        for entry in entries
+        if _ubuntu_major(distributions[entry["host"]]) < UBUNTU_RUSTUP_DEB_MAJOR
+    ]
+    if modern:
+        await run(modern, install_cargo_apt)
+        await _run_shell(modern, SELF_UPDATE_COMMAND)
+        await _run_shell(modern, DEFAULT_TOOLCHAIN_COMMAND)
+    if legacy:
+        await run(legacy, install_cargo_apt_archive)
 
 
 async def _provision_redhat(entries: list[dict[str, Any]]) -> None:
