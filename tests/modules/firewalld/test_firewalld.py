@@ -242,9 +242,11 @@ async def test_default_zone_seam():
 
 # --- FirewalldZones ---------------------------------------------------------------
 
-# Realistic --list-all-zones output: an active public zone with a
-# tab-indented rich rule (real firewall-cmd prints rich rules with a tab)
-# and an inactive custom dmz zone with a DROP target and display text.
+# Realistic --list-all-zones output plus the definition-text loop the fact
+# composite appends (issue #116): an active public zone with a tab-indented
+# rich rule (real firewall-cmd prints rich rules with a tab) and an inactive
+# custom dmz zone with a DROP target. The listing NEVER prints the display
+# text -- the trailing ``ztext:`` blocks are where short/description come from.
 RICH_RULE = 'rule family="ipv4" source address="10.0.0.0/8" accept'
 
 ZONES_OUTPUT = (
@@ -265,8 +267,6 @@ ZONES_OUTPUT = (
     f"\t{RICH_RULE}\n"
     "dmz\n"
     "  target: DROP\n"
-    "  summary: DMZ\n"
-    "  description: Demilitarized zone\n"
     "  icmp-block-inversion: no\n"
     "  interfaces:\n"
     "  sources: 192.168.100.0/24\n"
@@ -279,6 +279,12 @@ ZONES_OUTPUT = (
     "  source-ports:\n"
     "  icmp-blocks: echo-request\n"
     "  rich rules:\n"
+    "ztext: dmz\n"
+    "  short: DMZ\n"
+    "  description: Demilitarized zone\n"
+    "ztext: public\n"
+    "  short:\n"
+    "  description:\n"
 )
 
 ZONES_FACT = {
@@ -303,16 +309,19 @@ ZONES_FACT = {
 
 
 def test_zones_command_scopes():
-    """The runtime shell drops the placeholder; the permanent one fills it."""
-    assert FirewalldZones.command() == (
-        "firewall-cmd --list-all-zones "
-        "|| sudo -n firewall-cmd --list-all-zones"
+    """The composite read gathers the zone listing AND the ``ztext:``
+    definition-text loop in one ``sh -c``; the runtime/permanent shells
+    differ only by the ``--permanent`` flag the template placeholder fills."""
+    assert FirewalldZones.COMMAND.startswith("sh -c ")
+    assert "--list-all-zones" in FirewalldZones.COMMAND
+    assert "--get-zones" in FirewalldZones.COMMAND
+    assert "ztext:" in FirewalldZones.COMMAND
+    assert "/etc/firewalld/zones/" in FirewalldZones.COMMAND
+    assert FirewalldZones.command(False) == probe(
+        FirewalldZones.COMMAND.replace("<permanent>", "")
     )
-    assert FirewalldZones.command(True) == FirewalldZones.COMMAND.replace(
-        "<permanent>", "--permanent "
-    )
-    assert FirewalldZones.command(False) == FirewalldZones.COMMAND.replace(
-        "<permanent>", ""
+    assert FirewalldZones.command(True) == probe(
+        FirewalldZones.COMMAND.replace("<permanent>", "--permanent ")
     )
 
 
@@ -322,6 +331,23 @@ async def test_zones_parses_the_blocks():
     host = CannedShellHost(ZONES_OUTPUT)
     assert await FirewalldZones.process(host) == ZONES_FACT
     assert host.last_shell == FirewalldZones.command()
+
+
+async def test_zones_display_text_comes_from_the_xml_composite():
+    """Issue #116: ``--list-all-zones`` never prints ``short:``/``description:``
+    -- the record's text is the ``ztext:`` definition-XML the composite
+    appends (and its entities are unescaped). Without the overlay the zone
+    would read empty and ``firewalld.zone`` would re-issue ``--set-short``
+    on every apply."""
+    output = ZONES_OUTPUT.replace(
+        "ztext: dmz\n  short: DMZ\n",
+        'ztext: dmz\n  short: DMZ &amp; Co &lt;edge&gt;\n',
+    )
+    records = FirewalldZones.parse(output.splitlines())
+    assert records["dmz"]["short"] == "DMZ & Co <edge>"
+    assert records["dmz"]["description"] == "Demilitarized zone"
+    assert records["public"]["short"] == ""
+    assert records["public"]["description"] == ""
 
 
 async def test_zones_permanent_scope_uses_the_permanent_shell():
@@ -349,24 +375,27 @@ async def test_zones_seam_is_copied_on_read():
 
 # --- FirewalldServices -------------------------------------------------------------
 
+# The composite FirewalldServices read: --info-service never prints the
+# display text (issue #116), so the indented short/description lines the fact
+# appends come from each definition's XML, printed after the info block.
 SERVICES_OUTPUT = (
     "service: http\n"
     "http\n"
-    "  short: WWW (HTTP)\n"
-    "  description: HTTP is the protocol used to serve Web pages.\n"
     "  ports: 80/tcp\n"
     "  source-ports:\n"
     "  modules:\n"
     "  destination:\n"
+    "  short: WWW (HTTP)\n"
+    "  description: HTTP is the protocol used to serve Web pages.\n"
     "service: my-app\n"
     "my-app\n"
-    "  short: My App\n"
-    "  description:\n"
     "  ports: 8080/tcp 8443/tcp\n"
     "  source-ports: 5000/udp\n"
     "  protocols: gre\n"
     "  modules: nf_conntrack_ftp\n"
     "  destination: ipv4:192.168.1.0/24 ipv6:::1\n"
+    "  short: My App\n"
+    "  description:\n"
 )
 
 SERVICES_FACT = {
@@ -397,6 +426,16 @@ async def test_services_parses_the_marker_loop():
     host = CannedShellHost(SERVICES_OUTPUT)
     assert await FirewalldServices.process(host) == SERVICES_FACT
     assert host.last_shell == probe(FirewalldServices.COMMAND)
+
+
+async def test_services_display_text_is_xml_unescaped():
+    """Issue #116: ``--info-service`` never prints the display text either,
+    so it comes from the definition-XML emit; firewalld escapes it, and the
+    record must unescape so a plain desired string converges."""
+    output = 'service: http\nhttp\n  ports: 80/tcp\n  short: WWW &amp; HTTP\n'
+    assert FirewalldServices.parse(output.splitlines())["http"]["short"] == (
+        "WWW & HTTP"
+    )
 
 
 async def test_services_empty_output_reads_as_empty_dict():
@@ -1387,17 +1426,18 @@ async def test_service_delete_and_delete_absent():
     assert ctx.reason == "service my-app does not exist"
 
 
-# The single-definition probe backing the operation above (issue #115).
-
+# The single-definition probe backing the operation above (issue #115). The
+# trailing short/description lines are the definition-XML emit (issue #116),
+# which the --info-service call never prints itself.
 SERVICE_BLOCK = (
     "my-app\n"
-    "  short: My App\n"
-    "  description:\n"
     "  ports: 8080/tcp 8443/tcp\n"
     "  source-ports: 5000/udp\n"
     "  protocols: gre\n"
     "  modules: nf_conntrack_ftp\n"
     "  destination: ipv4:192.168.1.0/24 ipv6:::1\n"
+    "  short: My App\n"
+    "  description:\n"
 )
 
 

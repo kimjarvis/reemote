@@ -33,7 +33,11 @@ appears at runtime after a reload), and its properties (target, short,
 description) are permanent-only too -- firewall-cmd rejects a runtime
 ``--set-target``/``--set-short``/``--set-description`` ("Option can be used
 only with --permanent"), so they are set in the permanent scope and the
-runtime copy inherits them on the reload below. The script yields the
+runtime copy inherits them on the reload below. The fact sources the
+``short``/``description`` from each zone's definition XML, not the
+``--list-all-zones`` text -- firewall-cmd never prints the display lines
+(issue #116) -- so a matching text converges as a no-op instead of
+re-issuing ``--set-short`` on every apply. The script yields the
 *same* request twice and then a
 ``firewalld.reload``: on a host without the zone the prepare phase plans
 both zone requests as changes, while the apply phase creates it on the

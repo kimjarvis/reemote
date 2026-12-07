@@ -276,6 +276,99 @@ def _failure_gate(capture: str) -> str:
     )
 
 
+# --- Definition display text (issue #116) --------------------------------------
+#
+# ``firewall-cmd`` never prints a ``short:``/``description:`` line for any
+# object (measured on firewalld 1.3.4 and 2.4.3, in both the runtime and the
+# permanent scope), so a record's display text cannot come from the CLI.
+# ``--set-short``/``--set-description`` do persist it -- into the object's
+# definition XML, a custom file in ``/etc/firewalld`` shadowing the built-in
+# of the same name in ``/usr/lib/firewalld``. Every fact read therefore
+# appends those two values to each block by grepping the shadowing XML in the
+# SAME shell round-trip as the ``firewall-cmd`` read (still shell-only, no
+# D-Bus): the world-readable definition files ride the existing privileged
+# probe tier, and the indented ``short:``/``description:`` lines parse into
+# the records that already carry the fields. Without it both ``service`` and
+# ``zone`` compare a desired text against a CLI-sourced ``""`` and re-issue
+# their ``--set-*`` commands forever.
+
+#: The five predefined XML entities firewalld escapes into display text.
+#: ``&amp;`` is reversed LAST so it never un-escapes an ``&lt;`` and friends
+#: that an earlier replacement could not have formed.
+_XML_ENTITIES = (
+    ("&lt;", "<"),
+    ("&gt;", ">"),
+    ("&quot;", '"'),
+    ("&apos;", "'"),
+    ("&amp;", "&"),
+)
+
+
+def _xml_unescape(text: str) -> str:
+    """Reverse the predefined XML entities in a definition's display text.
+
+    firewalld stores ``--set-short``/``--set-description`` XML-escaped in the
+    definition file, so the raw ``sed`` grab is not what the operation
+    compares a plain desired string against; unescaping keeps both the record
+    and the comparison faithful to what was written.
+    """
+    for entity, char in _XML_ENTITIES:
+        text = text.replace(entity, char)
+    return text
+
+
+def _definition_text_emit(kind: str, var: str) -> str:
+    """POSIX-sh echoing one definition's XML display text.
+
+    ``kind`` is the firewalld subdirectory (``services``/``zones``) and
+    ``var`` the bare shell variable holding the object name (``s`` in the
+    service loop, ``z`` in the zone loop). ``f`` points at the
+    ``/etc/firewalld`` shadow of the ``/usr/lib/firewalld`` built-in; when
+    neither file exists the fragment is a no-op (the record keeps the CLI's
+    ``""``). The two ``sed`` grabs echo the ``<short>``/``<description>``
+    element bodies as indented ``short:``/``description:`` lines the record
+    parsers already read -- single-line elements, exactly as firewalld writes
+    them (its own ``--set-*`` refuses a newline).
+    """
+    return (
+        f'f=/etc/firewalld/{kind}/"${var}.xml"; '
+        f'[ -f "$f" ] || f=/usr/lib/firewalld/{kind}/"${var}.xml"; '
+        'if [ -f "$f" ]; then '
+        """v=$(sed -n 's:.*<short>\\(.*\\)</short>.*:\\1:p' "$f"); """
+        'echo "  short: $v"; '
+        """v=$(sed -n 's:.*<description>\\(.*\\)</description>.*:\\1:p' "$f"); """
+        'echo "  description: $v"; '
+        "fi"
+    )
+
+
+def _zones_composite_command(permanent: bool | str = False) -> str:
+    """The shell gathering every zone block AND its definition-XML text.
+
+    ``--list-all-zones`` gives the blocks -- the ``(active)`` marker, target
+    and member lists -- but never the display text (issue #116), so the same
+    round-trip loops ``--get-zones`` and appends each zone's XML
+    ``<short>``/``<description>`` as a ``ztext: <name>`` block the parse
+    overlays onto the matching record. The WHOLE composite is the privileged
+    read (the ``_info_listing_command`` pattern): the listing failure rides
+    ``_failure_gate`` so a stopped daemon reads ``{}`` and a denial escalates
+    the tier, and a running daemon always answers ``--get-zones`` so the text
+    loop needs no gate of its own. ``permanent`` selects the configuration
+    scope; a string is used verbatim as the option infix (the
+    ``"<permanent>"`` documentation template).
+    """
+    flag = permanent if isinstance(permanent, str) else _permanent_flag(permanent)
+    list_command = f"firewall-cmd {flag}--list-all-zones"
+    gate = _failure_gate(list_command)
+    names_command = f"firewall-cmd {flag}--get-zones"
+    text = _definition_text_emit("zones", "z")
+    inner = (
+        f'out=$({list_command} 2>&1) || {{ {gate}; }}; echo "$out"; '
+        f'for z in $({names_command} 2>/dev/null); do echo "ztext: $z"; {text}; done'
+    )
+    return f"sh -c {shlex.quote(inner)}"
+
+
 def _status_command() -> str:
     """The shell gathering the daemon state and version in one round-trip.
 
@@ -310,7 +403,11 @@ def _query_command(option: str) -> str:
 
 
 def _info_listing_command(
-    list_option: str, info_option: str, marker: str, permanent: bool | str = False
+    list_option: str,
+    info_option: str,
+    marker: str,
+    permanent: bool | str = False,
+    text_kind: str | None = None,
 ) -> str:
     """The shell enumerating definitions and printing each one's info block.
 
@@ -327,14 +424,18 @@ def _info_listing_command(
     happen when the listing itself was permitted. ``permanent``
     selects the configuration scope; a string is used verbatim as the
     option infix (the ``"<permanent>"`` documentation template).
+    ``text_kind`` (issue #116) is the definition subdirectory whose XML
+    display text the loop appends after each info block; ``None`` (the
+    ipset/policy listing) leaves the block as the CLI prints it.
     """
     flag = permanent if isinstance(permanent, str) else _permanent_flag(permanent)
     list_command = f"firewall-cmd {flag}{list_option}"
     gate = _failure_gate(list_command)
+    text = f"{_definition_text_emit(text_kind, 's')}; " if text_kind else ""
     inner = (
         f"names=$({list_command}) || {{ {gate}; }}; "
         f'for s in $names; do echo "{marker}: $s"; '
-        f'firewall-cmd {flag}{info_option} "$s" || true; done'
+        f'firewall-cmd {flag}{info_option} "$s" || true; {text}done'
     )
     return f"sh -c {shlex.quote(inner)}"
 
@@ -353,7 +454,10 @@ def _service_definition_command(service: str) -> str:
     """
     query = f"firewall-cmd --permanent --info-service={shlex.quote(service)}"
     gate = _failure_gate(query)
-    inner = f'out=$({query} 2>&1) || {{ {gate}; }}; echo "$out"'
+    inner = (
+        f'out=$({query} 2>&1) || {{ {gate}; }}; echo "$out"; '
+        f's={shlex.quote(service)}; {_definition_text_emit("services", "s")}'
+    )
     return f"sh -c {shlex.quote(inner)}"
 
 
@@ -686,8 +790,10 @@ class FirewalldZone(TypedDict):
             permanent listing, which carries no activity marker.
         target: The zone's default verdict (``default``, ``ACCEPT``,
             ``DROP`` or ``REJECT``); ``default`` when unset.
-        short: The zone's short display name, ``""`` when unset.
-        description: The zone's description text, ``""`` when unset.
+        short: The zone's short display name (from its definition XML,
+            which the CLI listing never prints), ``""`` when unset.
+        description: The zone's description text (from its definition
+            XML), ``""`` when unset.
         icmp_block_inversion: Whether the icmp-blocks list is inverted
             (block everything *except* the listed types).
         interfaces: The interfaces bound to the zone.
@@ -736,8 +842,8 @@ def _zone_record(active: bool, fields: dict[str, list[str]]) -> FirewalldZone:
     return FirewalldZone(
         active=active,
         target=" ".join(fields.get("target", [])) or "default",
-        short=" ".join(fields.get("summary", [])),
-        description=" ".join(fields.get("description", [])),
+        short="",
+        description="",
         icmp_block_inversion=_yes(fields.get("icmp-block-inversion", [])),
         interfaces=list(fields.get("interfaces", [])),
         sources=list(fields.get("sources", [])),
@@ -754,12 +860,12 @@ def _zone_record(active: bool, fields: dict[str, list[str]]) -> FirewalldZone:
 
 
 class FirewalldZones:
-    """Every firewalld zone and its complete configuration.
+    r"""Every firewalld zone and its complete configuration.
 
     **Commands:**
 
     ```bash
-    firewall-cmd <permanent>--list-all-zones || sudo -n firewall-cmd <permanent>--list-all-zones
+    sh -c 'out=$(firewall-cmd <permanent>--list-all-zones 2>&1) || { err=$(firewall-cmd <permanent>--list-all-zones 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;; esac; }; echo "$out"; for z in $(firewall-cmd <permanent>--get-zones 2>/dev/null); do echo "ztext: $z"; f=/etc/firewalld/zones/"$z.xml"; [ -f "$f" ] || f=/usr/lib/firewalld/zones/"$z.xml"; if [ -f "$f" ]; then v=$(sed -n '"'"'s:.*<short>\(.*\)</short>.*:\1:p'"'"' "$f"); echo "  short: $v"; v=$(sed -n '"'"'s:.*<description>\(.*\)</description>.*:\1:p'"'"' "$f"); echo "  description: $v"; fi; done'
     ```
 
     **Returns:**
@@ -798,40 +904,60 @@ class FirewalldZones:
     # answer the denial sentinel; the elevated re-read then returns to
     # the seam for the answer.
 
-    #: Shell template gathering all zone blocks over SSH
-    #: (``<permanent>`` is ``--permanent `` or empty): the bare read
-    #: plus the passwordless ``sudo -n`` retry tier (a denial re-reads
-    #: elevated; a stopped daemon reads {}).
-    COMMAND = (
-        "firewall-cmd <permanent>--list-all-zones "
-        "|| sudo -n firewall-cmd <permanent>--list-all-zones"
-    )
+    #: Shell template gathering every zone block AND its definition-XML
+    #: display text over SSH (``<permanent>`` is ``--permanent `` or
+    #: empty): one composite ``sh -c`` that lists the zones, then loops
+    #: ``--get-zones`` appending each zone's ``ztext: <name>`` XML text
+    #: (issue #116). The whole composite is the privileged probe tier.
+    COMMAND = _zones_composite_command("<permanent>")
 
     @classmethod
     def command(cls, permanent: bool = False) -> str:
-        """The probe shell for one configuration scope."""
-        return _root_read_shell(
-            f"firewall-cmd {_permanent_flag(permanent)}--list-all-zones"
-        )
+        """The two-tier probe shell for one configuration scope."""
+        return _root_read_shell(_zones_composite_command(permanent))
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, FirewalldZone]:
-        """Parse ``--list-all-zones`` blocks into name -> record. Pure."""
+        """Parse ``--list-all-zones`` blocks, overlaying ``ztext:`` text.
+
+        The unindented name lines open a block (a runtime listing tags
+        active zones with ``(active)``), the indented lines feed its
+        fields; the composite's trailing ``ztext: <name>`` sections
+        carry each zone's XML ``short``/``description``, which the CLI
+        never prints, and are overlaid onto the matching record.
+        """
         blocks: list[tuple[str, bool, list[str]]] = []
+        text_blocks: dict[str, list[str]] = {}
+        text_current: list[str] | None = None
         for line in output:
             if not line.strip():
                 continue
-            if line.startswith((" ", "\t")):
-                if blocks:
+            if line.startswith("ztext: "):
+                text_current = []
+                text_blocks[line[len("ztext: ") :].strip()] = text_current
+            elif line.startswith((" ", "\t")):
+                if text_current is not None:
+                    text_current.append(line.strip())
+                elif blocks:
                     blocks[-1][2].append(line.strip())
             else:
+                text_current = None
                 parts = line.split()
                 active = len(parts) > 1 and parts[1] == "(active)"
                 blocks.append((parts[0], active, []))
-        return {
+        records = {
             name: _zone_record(active, _keyed_fields(lines))
             for name, active, lines in blocks
         }
+        for name, lines in text_blocks.items():
+            record = records.get(name)
+            if record is not None:
+                fields = _keyed_fields(lines)
+                record["short"] = _xml_unescape(" ".join(fields.get("short", [])))
+                record["description"] = _xml_unescape(
+                    " ".join(fields.get("description", []))
+                )
+        return records
 
     @classmethod
     async def process(
@@ -871,7 +997,7 @@ class FirewalldZones:
         # Real transport: the probe reads directly or through
         # passwordless sudo -n; a denial surfaces the sentinel for the
         # elevated re-read.
-        command = f"firewall-cmd {_permanent_flag(permanent)}--list-all-zones"
+        command = _zones_composite_command(permanent)
         if privileged:
             try:
                 stdout = await host.run_shell_privileged_auto(command)
@@ -887,9 +1013,11 @@ class FirewalldZones:
 class FirewalldService(TypedDict):
     """
     Attributes:
-        short: The service's short display name (e.g. ``WWW (HTTP)``),
-            ``""`` when unset.
-        description: The service's description text, ``""`` when unset.
+        short: The service's short display name (e.g. ``WWW (HTTP)``,
+            from its definition XML, which ``--info-service`` never
+            prints), ``""`` when unset.
+        description: The service's description text (from its
+            definition XML), ``""`` when unset.
         ports: The destination port openings the service bundles
             (``80/tcp``).
         source_ports: The source port openings the service bundles.
@@ -931,8 +1059,8 @@ def _service_record(fields: dict[str, list[str]]) -> FirewalldService:
         if sep:
             destination[family] = address
     return FirewalldService(
-        short=" ".join(fields.get("short", [])),
-        description=" ".join(fields.get("description", [])),
+        short=_xml_unescape(" ".join(fields.get("short", []))),
+        description=_xml_unescape(" ".join(fields.get("description", []))),
         ports=list(fields.get("ports", [])),
         source_ports=list(fields.get("source-ports", [])),
         protocols=list(fields.get("protocols", [])),
@@ -942,12 +1070,12 @@ def _service_record(fields: dict[str, list[str]]) -> FirewalldService:
 
 
 class FirewalldServices:
-    """Every firewalld service definition and the ports/protocols it bundles.
+    r"""Every firewalld service definition and the ports/protocols it bundles.
 
     **Commands:**
 
     ```bash
-    sh -c 'names=$(firewall-cmd --permanent --get-services) || { err=$(firewall-cmd --permanent --get-services 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;; esac; }; for s in $names; do echo "service: $s"; firewall-cmd --permanent --info-service "$s" || true; done'
+    sh -c 'names=$(firewall-cmd --permanent --get-services) || { err=$(firewall-cmd --permanent --get-services 2>&1); echo "$err" >&2; el=$(printf "%s" "$err" | tr "A-Z" "a-z"); case "$el" in *"command not found"*|*": not found"*) exit 127;; *"not running"*) exit 0;; *"permission denied"*|*"operation not permitted"*|*"must be root"*|*"need to be root"*|*"need root"*|*"a password is required"*|*"not authorized"*|*"authorization failed"*) exit 1;; *) exit 0;; esac; }; for s in $names; do echo "service: $s"; firewall-cmd --permanent --info-service "$s" || true; f=/etc/firewalld/services/"$s.xml"; [ -f "$f" ] || f=/usr/lib/firewalld/services/"$s.xml"; if [ -f "$f" ]; then v=$(sed -n '"'"'s:.*<short>\(.*\)</short>.*:\1:p'"'"' "$f"); echo "  short: $v"; v=$(sed -n '"'"'s:.*<description>\(.*\)</description>.*:\1:p'"'"' "$f"); echo "  description: $v"; fi; done'
     ```
 
     **Returns:**
@@ -987,7 +1115,11 @@ class FirewalldServices:
     #: the privileged read, probed with the passwordless ``sudo -n``
     #: retry and re-read elevated on a denial).
     COMMAND = _info_listing_command(
-        "--get-services", "--info-service", "service", permanent=True
+        "--get-services",
+        "--info-service",
+        "service",
+        permanent=True,
+        text_kind="services",
     )
 
     @classmethod

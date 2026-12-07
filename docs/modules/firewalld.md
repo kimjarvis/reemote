@@ -156,16 +156,22 @@ one shell: `running` plus the `version` string. `FirewalldDefaultZone`
 answers `--get-default-zone` (a plain string, `""` only when the daemon
 truly reports no default).
 `FirewalldZones` parses `--list-all-zones` into a name → `FirewalldZone`
-mapping with all sixteen fields — the `(active)` marker, target, display
-text, interfaces, sources, services, ports, protocols, forward,
-masquerade, forward-ports, source-ports, icmp-block-inversion, icmp-blocks
-and the rich rules verbatim (real daemons print rule lines TAB-indented;
-the parser accepts both indents). `FirewalldServices`,
+mapping with all sixteen fields — the `(active)` marker, target, interfaces,
+sources, services, ports, protocols, forward, masquerade, forward-ports,
+source-ports, icmp-block-inversion, icmp-blocks and the rich rules verbatim
+(real daemons print rule lines TAB-indented; the parser accepts both
+indents). The `short`/`description` display text does not come from the
+listing — `firewall-cmd` never prints it (issue #116) — so the same
+composite shell also loops `--get-zones` and greps each zone's definition
+XML (`/etc/firewalld/zones` shadowing `/usr/lib/firewalld/zones`) as
+`ztext:` blocks the parser overlays. `FirewalldServices`,
 `FirewalldIpSets` and `FirewalldPolicies` enumerate their objects and run
 one `--info-*` per name behind markers, parsing each block into a
 `FirewalldService` / `FirewalldIpSet` / `FirewalldPolicy` record; the
-service `destination` tokens split on the FIRST colon so an IPv6 address
-survives.
+service fact appends each definition's XML `short`/`description` (its
+`--info-service` prints neither, issue #116), unescaping the entities
+firewalld stored, and the service `destination` tokens split on the FIRST
+colon so an IPv6 address survives.
 
 ## Operations
 
@@ -198,7 +204,10 @@ ICMP block list into an allow list, while `icmp_block` manages its entries.
 `service` and `ipset` manage the permanent-only definitions plus their
 additive members; `service` reads its one definition through a targeted
 `--info-service` probe rather than the `FirewalldServices` table, whose
-loop costs one CLI round-trip per shipped definition (issue #115);
+loop costs one CLI round-trip per shipped definition (issue #115) — and
+that probe greps the definition XML for the `short`/`description` the
+`--info-service` output never prints, so the operation converges instead
+of re-issuing `--set-short` on every apply (issue #116);
 `default_zone`, `lockdown` and `panic` are the
 single-setting daemon switches; `reload` is the stateless bridge between
 the scopes.

@@ -37,7 +37,12 @@ and never removes unlisted members from an existing definition. It is
 idempotent on a single ``firewall-cmd --permanent --info-service`` probe
 of the one definition -- not the ``FirewalldServices`` table, which
 costs one CLI round-trip per definition and runs to ~50s on a modern
-daemon (issue #115). The member tuples are
+daemon (issue #115). The probe greps the definition's XML for the
+``short``/``description`` display text in the same round-trip, because
+``firewall-cmd`` never prints those two lines itself (issue #116) --
+without that the operation would compare a desired text against an
+always-empty CLI read and re-issue ``--set-short`` forever. The member
+tuples are
 module-level constants: ``op()`` requires hashable arguments, so lists
 are rejected by design. The script yields the *same* request twice: on
 a host without the definition the prepare phase plans both as changes,

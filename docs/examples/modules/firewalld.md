@@ -53,7 +53,11 @@ fact. Existence is permanent-only — `--new-zone` has no runtime form —
 and so are the target/short/description properties: firewall-cmd rejects
 a runtime `--set-target`/`--set-short`/`--set-description` ("Option can be
 used only with --permanent"), so they are set in the permanent scope and
-the runtime copy inherits them on the reload below. The
+the runtime copy inherits them on the reload below. The fact reads the
+`short`/`description` from each zone's definition XML rather than the
+`--list-all-zones` text — firewall-cmd never prints the display lines
+(issue #116) — so a matching text converges as a no-op instead of
+re-issuing `--set-short` on every apply. The
 script ensures a `webapp` zone with an ACCEPT target twice (the second a
 guaranteed no-op in the apply phase through the fresh per-step fact
 cache) and then yields [`firewalld.reload`][reemote.modules.firewalld.firewalld.reload]
@@ -265,7 +269,10 @@ additive and the tuples keep every request hashable. Idempotent on a
 single `--info-service` probe of the one definition, not on the
 [`FirewalldServices`][reemote.modules.firewalld.firewalld.FirewalldServices]
 table (one CLI round-trip per shipped definition, ~50s a read — issue
-#115). An unreferenced definition changes no packet flow, so the script is
+#115). The probe greps the definition XML for the `short`/`description`
+display text, which `--info-service` never prints (issue #116), so a
+matching text converges instead of re-issuing `--set-short` on every
+apply. An unreferenced definition changes no packet flow, so the script is
 safe to run live. The requests are flagged `sudo=True`.
 
 ::: firewalld_service
