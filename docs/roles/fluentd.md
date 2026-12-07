@@ -160,18 +160,19 @@ is normalised to `Plugin(name=…)` before validation, so `- fluent-plugin-foo` 
 
 The role is library code; `examples/roles/fluentd.py` is the runnable artifact —
 a standalone program with its own `main()`, no shared runner. It loads and
-validates `inventory.json` from the current working directory, resolves the
-role's variables (the defaults overlaid with the entry's `fluentd` role mapping,
-then the call-site `overrides`), builds the deploy from the `fluentd` factory and
-drives it with `run_waves` — a `dry=True` one-wave preview, then the real apply —
-printing the wave tree each time:
+validates `inventory.json` from the current working directory, splits the roster
+on the td-agent channel each host's release actually has (a control-side
+`server.LinuxDistribution` read, closed before the deploys run), resolves the
+role's variables (the defaults overlaid with each entry's channel-carrying
+`fluentd` role mapping, then the call-site `overrides`), builds the deploy from
+the `fluentd` factory and drives it with `run_waves` — a `dry=True` one-wave
+preview, then the real apply — printing the wave tree each time:
 
 ```python
 from reemote import resolve_vars, run_waves, validate_inventory
 from reemote.roles import FluentdVars, fluentd
 
 FLUENTD_OVERRIDES = {
-    "version": 5,
     "plugins": [
         {"name": "fluent-plugin-elasticsearch", "version": "5.4.3"},
         {"name": "fluent-plugin-systemd"},
@@ -179,8 +180,10 @@ FLUENTD_OVERRIDES = {
 }
 
 async def main() -> None:
-    inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-    validate_inventory(inventory)
+    entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+    validate_inventory(entries)
+    runnable, skipped = await select_lanes(entries)     # per-host td-agent channel
+    inventory = runnable                                # armed only after the gate
     vars_set = resolve_vars(FluentdVars, "fluentd", inventory, overrides=FLUENTD_OVERRIDES)
     deploy = fluentd(vars_set)                                     # plain factory
     report, _hosts = await run_waves(inventory, deploy, dry=True)   # one wave deep
@@ -188,6 +191,23 @@ async def main() -> None:
     report, _hosts = await run_waves(inventory, deploy)             # the real apply
     print(report.tree())
 ```
+
+`version` is absent from the overrides precisely because it is *not* uniform:
+`resolve_vars`'s `overrides` apply to every host, while the channel is a per-host
+fact, so it belongs in the inventory entry's nested `roles` mapping — which is
+what `select_lanes` writes there. Measured against `packages.treasuredata.com` in
+December 2026, the lanes are:
+
+| Release | Channel | Why |
+| --- | --- | --- |
+| Ubuntu 20.04 / 22.04 / 24.04 (`focal`/`jammy`/`noble`) | `5` | the only channel with a `noble` `dists/…/Release`; v3 and v4 404 there |
+| Enterprise Linux 9 | `4` | `redhat/9` at v4 ships `td-agent` 4.3.2–4.5.2 with `/opt/td-agent/bin/fluent-gem`; v5's `redhat/9` publishes `fluent-package`/`fluent-release` only, so the name the role installs is unobtainable there |
+| Ubuntu 26.04 (`resolute`), Enterprise Linux 10 | none | the candidate trees 404 at v3, v4 and v5 alike, and no base or EPEL package provides `td-agent` |
+
+The last row is a skip, not a failure: those hosts are dropped before the deploy is
+built — with a printed banner naming the release read — and, because the inventory
+the `finally` reads is armed only after the gate, they are never handed a teardown
+of a demo that did not run.
 
 From the repository root:
 
@@ -226,8 +246,16 @@ idempotence claim, and the offline suite asserts it on both families.
 > ```bash
 > ssh <user>@<redhat-host> 'sudo systemctl disable --now td-agent'
 > ssh <user>@<redhat-host> 'sudo dnf remove -y td-agent'
-> ssh <user>@<redhat-host> 'sudo rm -f /etc/yum.repos.d/treasuredata.repo /etc/td-agent/td-agent.conf'
+> ssh <user>@<redhat-host> 'sudo rm -f /etc/yum.repos.d/treasuredata.repo /etc/td-agent/td-agent.conf /etc/td-agent/td-agent.conf.rpmsave'
 > ```
+>
+> The `.rpmsave` is not a typo: the role overwrites the packaged
+> `/etc/td-agent/td-agent.conf`, so `dnf remove` renames the modified file rather
+> than deleting it (measured on a CentOS Stream 9 host after a full run and the
+> example's own undo pass). That pass leaves two things the demo never claims to
+> take back — the `.rpmsave` above and the plugin gems under `/opt/td-agent/lib`,
+> which no RPM owns and so survive the package removal — while the repository file,
+> the imported key and the package itself all go.
 
 ## 6. What it does
 
@@ -335,8 +363,9 @@ is likewise three, `0 hosts notified`).
 > shaped the live run. First, Treasure Data publishes a `noble` apt channel *only*
 > for td-agent v5 — the role's verbatim default `version: 3` (and `4`) 404 on
 > `dists/noble/Release`, so a default run fails `apt-get update` (exit 100) exactly
-> as the upstream Ansible role does. The example therefore overrides `version` to
-> `5` (the role itself keeps upstream's default). Second, the v5 `td-agent` deb is a
+> as the upstream Ansible role does. The example therefore resolves `version` per
+> host — `5` on the Ubuntu releases v5 serves (the role itself keeps upstream's
+> default). Second, the v5 `td-agent` deb is a
 > *transitional* package that pulls in `fluent-package`, whose `fluent-gem` lands at
 > `/opt/fluent/bin/fluent-gem` — not the `/opt/td-agent/bin/fluent-gem` upstream's
 > `version >= 4` branch (which the role reproduces faithfully) looks for. So the
@@ -349,6 +378,20 @@ is likewise three, `0 hosts notified`).
 > reading `True` is proven in the offline suite, where the `fluent-gem` bridge is
 > seeded. Both are upstream-drift findings recorded for the batch report, not
 > migration defects: no faithful variable value exercises the tail on this host.
+>
+> The RedHat half measures the other way, which is why the example's EL channel is
+> `4` rather than `5`: `redhat/9` at v5 publishes `fluent-package` and
+> `fluent-release` and **no** `td-agent` — nothing provides that name either, so a
+> v5 pin there fails the package request outright — while `redhat/9` at v4 carries
+> `td-agent` 4.3.2 through 4.5.2, whose payload *does* install
+> `/opt/td-agent/bin/fluent-gem` and so takes the D13 gate `yes`. `redhat/3` 404s
+> on CentOS Stream 9, and there is no EL10 tree at all: `redhat/10` and
+> `redhat/10.1` 404 at v3, v4 and v5 alike (measured December 2026, and the reason
+> the example skips an EL10 host instead of planning a `dnf` install that cannot
+> resolve). Note that the role's own `dnf.repo` line carries
+> `skip_if_unavailable=True`, so a dead channel on an EL10 host surfaces as "no
+> package matches `td-agent`" rather than as a poisoned transaction — still a
+> failure, and one the gate exists to avoid.
 
 Two more shapes are worth reading in the test file.
 `test_missing_fluent_gem_defers_the_config_tail`: with the binary withheld, the

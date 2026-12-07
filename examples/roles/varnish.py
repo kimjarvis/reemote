@@ -57,7 +57,8 @@ necessities on a current Ubuntu release, not decoration:
   modern release needs a version it ships; the run fails with an apt error on a
   404 repository otherwise. The same derivation names RedHat's
   ``varnishcache_varnish76`` section, whose baseurl takes ``el/<major>`` from the
-  read major version instead of a codename.
+  read major version instead of a codename -- a lane the vendor fills on EL9 and
+  leaves empty on EL10, as the note below the overrides records.
 * ``listen_port=6081`` -- upstream binds the front end to ``80``, which a host
   already running a web server has taken. ``6081`` is Varnish's own convention,
   so the accelerator sits in front of the server on ``default_backend_port``.
@@ -107,6 +108,19 @@ and the package resolves. If your network cannot reach
 package instead, leaving the vendor repository unmanaged -- that switch is
 upstream's Debian-side ``when:``, so the RedHat repository is managed
 unconditionally, as ``setup-RedHat.yml`` has it.
+
+One measured caveat on that vendor pin: it holds on Ubuntu and on EL9, not on
+EL10. Packagecloud answers ``200`` for ``varnishcache_varnish76/el/10`` -- which
+is why nothing fails there -- but the lane publishes no packages at all, while
+``el/9`` carries ``varnish`` from ``7.6.0`` up to ``7.6.5`` (measured December
+2026). The RedHat repository is written unconditionally and an empty but
+reachable lane is a valid one, so on an EL10 host the ``.repo`` file lands, the
+gated ``dnf makecache`` succeeds against nothing, and the role's unscoped
+``dnf.packages`` request silently resolves the distribution's own ``varnish``
+from AppStream (``7.6.1-5.el10``, a single-package transaction) instead of the
+vendor build. No request needs changing for it -- the config, the service and
+the handler are the same whichever RPM is installed -- but ``version="7.6"``
+picks a *vendor* release only on the two lanes the vendor actually populates.
 
 Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
 the role's family guard is its body's opening ``if``, so such a host (there is

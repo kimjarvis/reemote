@@ -42,9 +42,23 @@ file with a demo-side ``curl`` one-liner (a raw ``StringCommand``, the same
 pattern as ``server_op_sysctl.py``'s ``sysctl_set`` and ``apt_deb.py``'s
 ``download_deb``) yielded before the install, so the ``.rpm`` really exists on
 the host when ``dnf.rpm`` reads it. ``sl`` is deliberately small (~16 KB, and
-its only library dependency ``ncurses-libs`` is part of the RedHat base) so
-``rpm -i`` installs it without resolving anything; point ``SL_URL`` at any
-standalone ``.rpm`` to install a different package.
+its only library dependency ``ncurses-libs`` is part of the RedHat base on both
+Enterprise Linux majors) so ``rpm -i`` installs it without resolving anything;
+point an entry of :data:`SL_RPMS` at any standalone ``.rpm`` to install a
+different package.
+
+EPEL splits its tree by Enterprise Linux major and names the build after it, so
+the payload is keyed by major rather than hardcoded: ``sl-5.02-1.el9.x86_64.rpm``
+lives under ``epel/9`` and ``sl-5.02-1.el10_1.x86_64.rpm`` under ``epel/10``
+(both measured against ``dl.fedoraproject.org``). ``host.family`` reads the same
+``"RedHat"`` on EL9 and EL10 and a ``when`` guard sees only static inventory
+data, so ``main`` reads ``server.LinuxDistribution`` once before the run and
+hands each RedHat entry its major through the inventory's raw ``host.extra``
+channel, which :func:`sl_stage` turns into the path and URL the requests carry.
+The old hard-coded EL9 URL was not a loud failure either: ``rpm -i --test`` of
+the EL9 build on the EL10 demo host exits 0, so an EL10 host quietly ends up
+with an Enterprise Linux 9 package -- the silent form of an unavailable-package
+bug, which is why the payload is resolved per major here.
 
 ``dnf.rpm`` reads the file's ``name``/``version`` through the ``RpmPackage``
 fact, then reads the installed package of that name, and counts the package as
@@ -63,8 +77,9 @@ fall back to the installed rpm database when the artifact no longer answers
 (issue #55). Without the hint that last request would silently no-op (only the
 file carried the name) and leave ``sl`` behind. The hint is a fallback and never
 an override -- while the file is readable its ``name``/``version`` decide, so an
-upgrade against a new ``.rpm`` still fires -- and ``version="5.02-1.el9"`` (rpm's
-``VERSION-RELEASE``, compared verbatim) would pin it further. So the example is
+upgrade against a new ``.rpm`` still fires -- and ``version="5.02-1.el9"`` on
+EL9 (rpm's ``VERSION-RELEASE``, compared verbatim; the EL10 build releases as
+``5.02-1.el10_1``) would pin it further. So the example is
 *self-restoring*: it leaves the shared RedHat hosts as it found them and every
 run starts from the same not-installed state (the same cycle the apt examples
 use to avoid sweep-ordering pollution).
@@ -100,6 +115,7 @@ import json
 import sys
 from collections.abc import AsyncGenerator, Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     Command,
@@ -114,26 +130,64 @@ from reemote import (
     dnf,
     format_log,
     format_plan,
+    gather_fact,
     op,
     run,
+    server,
     validate_inventory,
 )
 
-# The ``.rpm`` file to install, as a path on the *target host*, and the URL
-# the demo-side download step stages it from. A ``.rpm`` is binary, so it is
-# curled onto the host here (``files.download`` would fetch it control-side and
-# install the bytes intact) before ``dnf.rpm`` reads it. SL_RPM is shared by the
-# install and removal requests
-# below so they carry identical operation kwargs (only the log ``name`` and
-# ``present`` differ). SL_PACKAGE is the identity hint (issue #55) they all
-# carry, so the requests still converge once the cleanup step removes the
-# staged artifact.
-SL_RPM = "/tmp/sl-5.02-1.el9.x86_64.rpm"
+# The ``.rpm`` to install, as a ``(path on the target host, URL to stage it
+# from)`` pair per Enterprise Linux major. A ``.rpm`` is binary, so it is curled
+# onto the host here (``files.download`` would fetch it control-side and install
+# the bytes intact) before ``dnf.rpm`` reads it. EPEL publishes a distinct build
+# per major -- measured December 2026 against dl.fedoraproject.org, whose
+# ``epel/9`` tree carries ``sl-5.02-1.el9.x86_64.rpm`` and whose ``epel/10`` tree
+# carries ``sl-5.02-1.el10_1.x86_64.rpm`` -- so the pair is keyed by the host's
+# read major instead of hardcoded, and an EL10 host is never handed the EL9
+# payload. ``SL_DEFAULT`` serves a host with no read major (including the offline
+# example drain's smoke host) and keeps the spelling this example has always
+# shown. The path is shared by the install and removal requests below so they
+# carry identical operation kwargs (only the log ``name`` and ``present``
+# differ), and SL_PACKAGE is the identity hint (issue #55) they all carry, so the
+# requests still converge once the cleanup step removes the staged artifact.
+SL_RPMS: dict[int, tuple[str, str]] = {
+    9: (
+        "/tmp/sl-5.02-1.el9.x86_64.rpm",
+        (
+            "https://dl.fedoraproject.org/pub/epel/9/Everything/x86_64/Packages/s/"
+            "sl-5.02-1.el9.x86_64.rpm"
+        ),
+    ),
+    10: (
+        "/tmp/sl-5.02-1.el10_1.x86_64.rpm",
+        (
+            "https://dl.fedoraproject.org/pub/epel/10/Everything/x86_64/Packages/s/"
+            "sl-5.02-1.el10_1.x86_64.rpm"
+        ),
+    ),
+}
+SL_DEFAULT = 9
 SL_PACKAGE = "sl"
-SL_URL = (
-    "https://dl.fedoraproject.org/pub/epel/9/Everything/x86_64/Packages/s/"
-    "sl-5.02-1.el9.x86_64.rpm"
-)
+
+
+def sl_stage(host: Host) -> tuple[str, str]:
+    """The ``(path, url)`` pair this host's Enterprise Linux major installs.
+
+    Reads the ``el_major`` key :func:`main` writes into the inventory entry,
+    which ``Host.from_inventory`` folds into the raw ``host.extra`` channel.
+    The family cannot express the choice -- it reads ``"RedHat"`` on EL9 and
+    EL10 alike, and a ``when`` predicate only ever sees static inventory data --
+    so the major comes from a pre-run ``server.LinuxDistribution`` read. A
+    missing or unparseable value falls back to :data:`SL_DEFAULT`. The result is
+    a plain tuple, so the request kwargs stay hashable and identical across the
+    prepare and apply phases.
+    """
+    try:
+        return SL_RPMS[int(host.extra["el_major"])]
+    except (KeyError, TypeError, ValueError):
+        return SL_RPMS[SL_DEFAULT]
+
 
 def is_redhat(host: Host) -> bool:
     """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
@@ -160,13 +214,15 @@ async def download_rpm(ctx: OpContext, **kwargs) -> AsyncGenerator[Command]:
     curl`` guard downloads only when the file is absent, so a re-run is cheap;
     like the baseline's download step it reads no fact and always reports a change.
     Writing to ``/tmp`` and running ``curl`` need no root, so the request is
-    *not* elevated (the ``dnf.rpm`` install that follows is). ``**kwargs``
-    absorbs the baseline's global arguments (``op()`` already strips
-    ``name``/``sudo``/``su``).
+    *not* elevated (the ``dnf.rpm`` install that follows is). ``path`` and
+    ``url`` arrive as the host's per-major pair from :func:`sl_stage`, and
+    ``**kwargs`` absorbs the baseline's global arguments (``op()`` already
+    strips ``name``/``sudo``/``su``).
     """
     ctx.changed = True
     ctx.reason = "will stage the sl .rpm on the host with curl"
-    yield StringCommand(f"test -f {SL_RPM} || curl -fsSL -o {SL_RPM} {SL_URL}")
+    path, url = kwargs["path"], kwargs["url"]
+    yield StringCommand(f"test -f {path} || curl -fsSL -o {path} {url}")
 
 
 async def remove_staged_rpm(ctx: OpContext, **kwargs) -> AsyncGenerator[Command]:
@@ -181,7 +237,7 @@ async def remove_staged_rpm(ctx: OpContext, **kwargs) -> AsyncGenerator[Command]
     """
     ctx.changed = True
     ctx.reason = "will remove the staged sl .rpm from the host"
-    yield StringCommand(f"rm -f {SL_RPM}")
+    yield StringCommand(f"rm -f {kwargs['path']}")
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -211,15 +267,18 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     elevates their commands over SSH; the staging and cleanup steps stay
     unprivileged.
     """
+    path, url = sl_stage(host)
     yield op(
         download_rpm,
         name="Stage sl rpm on the host",
+        path=path,
+        url=url,
         when=is_redhat,
     )
     yield op(
         dnf.rpm,
         name="Install sl rpm",
-        src=SL_RPM,
+        src=path,
         package=SL_PACKAGE,
         sudo=True,
         when=is_redhat,
@@ -227,7 +286,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     yield op(
         dnf.rpm,
         name="Re-install sl rpm (no-op)",
-        src=SL_RPM,
+        src=path,
         package=SL_PACKAGE,
         sudo=True,
         when=is_redhat,
@@ -235,17 +294,46 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     yield op(
         remove_staged_rpm,
         name="Remove the staged sl rpm",
+        path=path,
         when=is_redhat,
     )
     yield op(
         dnf.rpm,
         name="Remove sl rpm (file gone, via package=)",
-        src=SL_RPM,
+        src=path,
         present=False,
         package=SL_PACKAGE,
         sudo=True,
         when=is_redhat,
     )
+
+
+async def annotate_majors(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Return the inventory with each RedHat entry carrying its EL major.
+
+    ``server.LinuxDistribution`` is gathered once, control-side, and the hosts it
+    builds are closed here -- ``run`` opens its own connections afterwards, and a
+    pre-run read must not leave an idle SSH session behind. Only RedHat entries
+    gain the ``el_major`` key :func:`sl_stage` reads; every other entry is
+    returned as it came in, and their requests are refused by ``when=is_redhat``
+    anyway. A RedHat host whose read carries no usable major is left unannotated,
+    so its payload falls back to :data:`SL_DEFAULT` rather than guessing.
+    """
+    redhat = [entry for entry in entries if entry.get("family") == "RedHat"]
+    if not redhat:
+        return entries
+    hosts = [Host.from_inventory(entry) for entry in redhat]
+    try:
+        distros = await gather_fact(hosts, server.LinuxDistribution)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    annotated: list[dict[str, Any]] = []
+    for entry in entries:
+        major = (distros.get(entry["host"]) or {}).get("major")
+        if entry.get("family") == "RedHat" and major is not None:
+            entry = {**entry, "el_major": major}
+        annotated.append(entry)
+    return annotated
 
 
 async def main() -> None:
@@ -254,6 +342,12 @@ async def main() -> None:
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # The payload is EPEL's, and EPEL publishes a distinct build per
+        # Enterprise Linux major, so the major is read before either phase runs
+        # and rides the entry into sl_stage. Read-only, and it costs one extra
+        # connection per RedHat host.
+        inventory = await annotate_majors(inventory)
 
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command

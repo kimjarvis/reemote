@@ -171,8 +171,19 @@ example therefore stages the file itself first: a demo-side `curl` one-liner (a
 raw `StringCommand`, the same pattern as `apt_deb.py`'s `download_deb`)
 downloads `sl` — the small steam-locomotive `ls` joke, whose only library
 dependency `ncurses-libs` is part of the RedHat base — onto the host before
-`dnf.rpm` reads it. The install rides under `sudo` (installing a package needs
-root), and the script yields the same install request twice — the second is a
+`dnf.rpm` reads it. What it downloads is keyed by the host's Enterprise Linux
+major, not hardcoded: EPEL publishes a distinct build per major
+(`sl-5.02-1.el9.x86_64.rpm` under `epel/9`, `sl-5.02-1.el10_1.x86_64.rpm` under
+`epel/10`, measured December 2026), so `main` reads `server.LinuxDistribution`
+once control-side, writes the major into the entry (which `Host.from_inventory`
+folds into `host.extra`), and `sl_stage` picks the `(path, url)` pair from it —
+`host.family` cannot carry the decision, since it reads `"RedHat"` on both majors,
+and a `when=` predicate only ever sees static inventory data. Nor would a stale
+constant fail loudly: the EL9 build's `GLIBC_2.34`/`libncurses.so.6` requires are
+satisfied on EL10 as well, so `rpm -i --test` accepts the cross-major payload
+(verified on the Alma 10.3 host) and the example would quietly demonstrate an
+install of the wrong build. The install rides under `sudo` (installing a package
+needs root), and the script yields the same install request twice — the second is a
 guaranteed no-op in the apply phase, because the first install is visible to it
 through the fresh per-step fact cache (in the prepare phase, where nothing is
 sent, both plan as changes). A cleanup request then `rm -f`s the staged `.rpm`
