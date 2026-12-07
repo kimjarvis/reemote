@@ -103,7 +103,12 @@ stream because the gem removals cannot: each ``gem.packages`` request reads the
 the loop sits behind a ``fact(FileExists, GEM_BIN)`` barrier, and the undo needs
 the same one to avoid probing for ``gem`` on a host that never had it. The
 barrier's answer only steers which requests follow, and every one of them is
-fact-gated, so an already-clean host plans nothing.
+fact-gated, so an already-clean host plans nothing. On a host where the
+distribution ships Bundler itself -- an Enterprise Linux RPM gem living
+outside the writable ``gem`` store -- the ``Remove Bundler.`` request reports
+a skip with a reason instead of failing the teardown: that copy belongs to the
+package manager, and tearing it down is the package removal at the end of the
+stream's job, not gem's (issue #120).
 """
 
 import asyncio

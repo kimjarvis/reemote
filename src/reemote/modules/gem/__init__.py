@@ -4,8 +4,8 @@
 """The ``gem`` module namespace.
 
 Re-exports everything from ``gem.py`` so the facts (``gem.GemPackages``,
-``gem.GemRemoteVersions`` and ``gem.GemUserInstallDir``, returning
-``gem.GemPackageInfo`` entries or a directory), the ``gem.packages``
+``gem.GemRemoteVersions``, ``gem.GemUserInstallDir`` and ``gem.GemHome``,
+returning ``gem.GemPackageInfo`` entries or a directory), the ``gem.packages``
 operation and its typed command descriptors (``gem.GemInstallCommand``,
 ``gem.GemUpdateCommand``, ``gem.GemRemoveCommand``) are reachable through
 the package name alone.
@@ -13,6 +13,7 @@ the package name alone.
 
 from . import gem
 from .gem import (
+    GemHome,
     GemInstallCommand,
     GemPackageInfo,
     GemPackages,
@@ -24,6 +25,7 @@ from .gem import (
 )
 
 __all__ = [
+    "GemHome",
     "GemInstallCommand",
     "GemPackageInfo",
     "GemPackages",

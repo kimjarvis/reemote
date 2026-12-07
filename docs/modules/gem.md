@@ -9,6 +9,7 @@ or RubyGems themselves; compose package-manager operations for the runtime.
     options:
       show_root_heading: false
       members:
+        - GemHome
         - GemPackageInfo
         - GemPackages
         - GemRemoteVersions
@@ -17,15 +18,17 @@ or RubyGems themselves; compose package-manager operations for the runtime.
 
 <!---
 
-`reemote.modules.gem.gem` holds three facts and the `gem.packages` operation.
+`reemote.modules.gem.gem` holds four facts and the `gem.packages` operation.
 `GemPackages` reports the installed RubyGems packages as `GemPackageInfo`
 entries: the gem name exactly as `gem list` spells it plus one installed
 `version`. It parses the `name (versions)` rows of `gem list --local`, keeping
 one entry per name/version pair because gem keeps installed versions side by
-side. Multi-version rows, platform tags and default-gem annotations are all
-retained; names are compared verbatim because RubyGems names are case-sensitive.
-The result is sorted and de-duplicated. A missing `gem` executable is an error,
-not an empty installed-package list.
+side. Multi-version rows and platform tags are retained, and a `default:`
+annotation survives as the entry's `default` flag — provenance the removal
+store gate below reads (issue #120). Names are compared verbatim because
+RubyGems names are case-sensitive. The result is sorted and de-duplicated; a
+pair printed both annotated and plainly (reinstalled over) loses the flag.
+A missing `gem` executable is an error, not an empty installed-package list.
 
 `GemRemoteVersions` answers the other half of an upgrade decision: the published
 versions of one exact gem name. It runs
@@ -46,6 +49,13 @@ know that verb, falls back to the `USER INSTALLATION DIRECTORY` line of plain
 `GEM_HOME`. The installed-package fact uses the same resolution for its
 user-scope read. The operation uses this fact only for Fedora's explicit
 installation-directory override below.
+
+`GemHome` resolves the store `gem install` and `gem uninstall` write to. It
+runs `gem env home` — a verb every supported RubyGems knows, so it needs no
+`gem env` fallback — and returns the directory or `None`. It exists for the
+removal gate: a plain `gem list --local` reads the whole `GEM_PATH`, while the
+uninstaller reaches only the home store, and the two trees differ on hosts
+where the distribution ships gems (the Enterprise Linux RPM gem directory).
 
 `gem.packages` installs, upgrades or removes gems given as bare names or
 `<pkg>=<version>` pins. Reemote's `=` pin is translated to gem's
@@ -132,5 +142,17 @@ Installing into the system store writes root-owned state, so those requests
 should be flagged `sudo=True`. User-directory requests normally need no
 escalation. Removal remains non-interactive: bare names carry `-a` for all
 versions, pinned removals carry `--version`, and both carry `-x` and `-I`.
+
+Removals are additionally *store-gated* (issue #120): a gem that the
+uninstaller cannot reach is skipped with a reason instead of queued to fail.
+`default:`-annotated gems are never queued, and in the plain system scope the
+queue is built against a second `GemPackages` read pinned to `GemHome` in both
+`GEM_HOME` and `GEM_PATH`, so a gem visible only through the `GEM_PATH` — an
+RPM-provided bundler on Enterprise Linux, listed as installed yet answering
+`Gem::InstallError` when removed — is left to its package manager. An
+explicitly relocated `gem_home`/`gem_path` or `user_install` scope already
+names the mutated tree and needs no second read; where no home resolves, the
+plain listing is the queue, as before. Skipped names appear in the reason as
+`not removable by gem (default or outside the writable store): <names>`.
 
 -->

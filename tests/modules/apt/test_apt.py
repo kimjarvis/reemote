@@ -6347,6 +6347,113 @@ async def test_apt_repo_removal_from_a_file_that_never_listed_it_is_a_noop():
     assert commands == []
 
 
+# --- apt.repo emptied-file unlinking (issue #120) -------------------------------
+
+
+async def test_apt_repo_remove_unlinks_a_list_d_file_it_empties():
+    """issue #120: removing the only line of a managed .list yields one
+    ``rm -f`` of the file instead of the upload+install pair that would
+    rewrite it to a 0-byte stub, and the reason names the unlink."""
+    host = SimulatedHost(
+        name="h",
+        apt_sources=[dict(REPO_SOURCE)],
+        remote_files={LISTS_PATH: f"{REPO_SRC}\n".encode()},
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in apt.repo(
+            ctx, src=REPO_SRC, filename="somefile", present=False
+        )
+    ]
+    assert ctx.changed
+    assert ctx.reason == (
+        f'apt repo "{REPO_SRC}" present, will be removed from {LISTS_PATH}; '
+        f"unlinking emptied {LISTS_PATH}"
+    )
+    assert commands == [AptSourcesFileRemoveCommand(path=LISTS_PATH)]
+
+
+async def test_apt_repo_remove_keeps_the_pair_when_the_file_retains_text():
+    """The unlink fires only on whitespace-only residue: a file the removal
+    leaves its own comment in is still rewritten by the upload+install pair,
+    because that text is content, not an apt stub worth deleting."""
+    host = SimulatedHost(
+        name="h",
+        apt_sources=[dict(REPO_SOURCE)],
+        remote_files={LISTS_PATH: f"# vendor pin\n{REPO_SRC}\n".encode()},
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in apt.repo(
+            ctx, src=REPO_SRC, filename="somefile", present=False
+        )
+    ]
+    assert ctx.changed
+    assert ctx.reason == (
+        f'apt repo "{REPO_SRC}" present, will be removed from {LISTS_PATH}'
+    )
+    assert commands == [
+        AptRepoUploadCommand(content="# vendor pin\n", dest=LISTS_SPOOL),
+        AptRepoInstallCommand(spool=LISTS_SPOOL, dest=LISTS_PATH),
+    ]
+
+
+async def test_apt_repo_remove_never_unlinks_sources_list():
+    """issue #120's boundary: ``/etc/apt/sources.list`` is the distro's own
+    file, so even a removal that empties it rewrites (0 bytes included)
+    rather than unlinks -- only ``sources.list.d`` residue is deleted."""
+    host = SimulatedHost(
+        name="h",
+        apt_sources=[dict(REPO_SOURCE)],
+        remote_files={SOURCES_LIST: f"{REPO_SRC}\n".encode()},
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in apt.repo(ctx, src=REPO_SRC, present=False)]
+    assert ctx.changed
+    assert ctx.reason == (
+        f'apt repo "{REPO_SRC}" present, will be removed from {SOURCES_LIST}'
+    )
+    assert commands == [
+        AptRepoUploadCommand(content="", dest=REPO_SPOOL),
+        AptRepoInstallCommand(spool=REPO_SPOOL, dest=SOURCES_LIST),
+    ]
+
+
+async def test_apt_repo_global_removal_mixes_unlink_and_rewrite():
+    """A global removal edits every holding file on its own terms: the one
+    the removal empties is unlinked, the one that keeps a line is rewritten
+    -- upload+install pair first (fact order), then the ``rm -f``."""
+    kept = "/etc/apt/sources.list.d/kept.list"
+    dropped = "/etc/apt/sources.list.d/dropped.list"
+    host = SimulatedHost(
+        name="h",
+        apt_sources=[
+            {**OTHER_SOURCE, "filename": kept},
+            {**REPO_SOURCE, "filename": kept},
+            {**REPO_SOURCE, "filename": dropped},
+        ],
+        remote_files={
+            kept: f"{OTHER_SRC}\n{REPO_SRC}\n".encode(),
+            dropped: f"{REPO_SRC}\n".encode(),
+        },
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in apt.repo(ctx, src=REPO_SRC, present=False)]
+    assert ctx.changed
+    assert ctx.reason == (
+        f'apt repo "{REPO_SRC}" present, will be removed from {kept}, {dropped}; '
+        f"unlinking emptied {dropped}"
+    )
+    kept_spool = _repo_spool_path(kept)
+    assert commands == [
+        AptRepoUploadCommand(content=f"{OTHER_SRC}\n", dest=kept_spool),
+        AptRepoInstallCommand(spool=kept_spool, dest=kept),
+        AptSourcesFileRemoveCommand(path=dropped),
+    ]
+
+
 async def test_apt_repo_absorbs_unknown_kwargs():
     """``**kwargs`` mirrors the baseline's global-arguments slot; op() already
     strips the ``name``/``sudo`` meta-parameters, the rest is ignored."""
@@ -6459,7 +6566,8 @@ async def test_apt_repo_end_to_end_add_then_noop():
 
 async def test_apt_repo_end_to_end_filename_then_remove():
     """A filename-scoped add installs the .list file (its own spool, cleaned
-    up); a later present=False run empties it and drops the sources entry."""
+    up); a later present=False run unlinks the emptied file (issue #120) and
+    drops the sources entry."""
 
     def add_deploy(host):
         yield op(apt.repo, name="add", src=REPO_SRC, filename="somefile", sudo=True)
@@ -6491,15 +6599,23 @@ async def test_apt_repo_end_to_end_filename_then_remove():
     )
     (entry2,) = report2.log
     assert entry2.changed
-    # Deleting the only line empties the file -- the transform's own answer.
-    assert entry2.commands == (
-        AptRepoUploadCommand(content="", dest=LISTS_SPOOL),
-        AptRepoInstallCommand(spool=LISTS_SPOOL, dest=LISTS_PATH),
-    )
-    install = entry2.commands[1]
-    assert f"$ sudo {install.shell()}" in format_log(report2)
-    assert host.remote_files[LISTS_PATH] == b""
+    # Deleting the only line empties the managed .list, so the file itself
+    # goes (issue #120) -- one elevated ``rm -f``, no spool pair, no stub.
+    assert entry2.commands == (AptSourcesFileRemoveCommand(path=LISTS_PATH),)
+    (remove,) = entry2.commands
+    assert f"$ sudo {remove.shell()}" in format_log(report2)
+    assert LISTS_PATH not in host.remote_files
+    assert LISTS_PATH not in host.existing_files
     assert host.apt_sources == []
+
+    # Converged: the unlinked file leaves no provenance, so a repeat removal
+    # reads the repository as absent and plans nothing.
+    _plans3, report3, _hosts3 = await run(
+        [{"host": "h", "family": "Ubuntu", "connection": {}}], remove_deploy, host_factory=factory
+    )
+    (entry3,) = report3.log
+    assert not entry3.changed
+    assert entry3.reason == f'apt repo "{REPO_SRC}" does not exist'
 
 
 async def test_apt_repo_dry_run_sends_nothing():
@@ -6612,9 +6728,12 @@ async def test_apt_repo_global_removal_second_pass_is_a_noop():
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands = [c async for c in apt.repo(ctx, src=REPO_SRC, present=False)]
     assert ctx.changed
+    # The file held only this line, so issue #120 unlinks it outright.
+    assert commands == [AptSourcesFileRemoveCommand(path=whatever)]
     for command in commands:
         await send_command(host, command)
-    assert host.remote_files[whatever] == b""
+    assert whatever not in host.remote_files
+    assert whatever not in host.existing_files
     assert host.apt_sources == []
     ctx2 = OpContext(host=host, facts=FactCache(host, phase="prepare"))
     commands2 = [c async for c in apt.repo(ctx2, src=REPO_SRC, present=False)]

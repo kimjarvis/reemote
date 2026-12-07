@@ -151,13 +151,16 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     first install is already visible through the fresh per-step fact cache.
     The third removes the line again (``present=False``) with
     ``update_cache=True``, so an ``apt-get update`` follows the removal and
-    the index stops referencing the repository (issue #14). It leaves the
-    host's sources as found so the shared-host example sweep is not polluted
-    -- the partner archive is unreachable from the demo host, so a lingering
-    entry would stall the later ``apt_update.py`` step on connection
-    timeouts. The refresh rides the remove rather than the add for the same
-    reason: updating while the unreachable archive is still configured would
-    stall, whereas updating after it is gone contacts only reachable archives.
+    the index stops referencing the repository (issue #14). Removing the
+    file's only line leaves it empty, and an emptied managed ``.list`` is
+    unlinked rather than rewritten to a 0-byte stub (issue #120) -- it
+    leaves the host's sources as found so the shared-host example sweep is
+    not polluted -- the partner archive is unreachable from the demo host,
+    so a lingering entry would stall the later ``apt_update.py`` step on
+    connection timeouts. The refresh rides the remove rather than the add
+    for the same reason: updating while the unreachable archive is still
+    configured would stall, whereas updating after it is gone contacts only
+    reachable archives.
 
     Writing the root-owned apt sources needs root, so all three requests are
     flagged ``sudo=True`` and the driver elevates their install command over

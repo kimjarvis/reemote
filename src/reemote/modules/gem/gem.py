@@ -7,6 +7,7 @@
 # ``GemPackageInfo`` entries (gem name plus one installed version), parsed
 # from the ``name (versions)`` rows of ``gem list --local`` -- one entry per
 # name/version pair, because gem keeps every installed version side by side.
+# A ``default:`` annotation survives parsing as the entry's ``default`` flag.
 # Like every fact it is phase-unaware: its ``process`` coroutine just
 # gathers the raw value.
 #
@@ -25,7 +26,7 @@ import shlex
 from collections.abc import AsyncGenerator, Iterable
 from dataclasses import dataclass
 from fnmatch import fnmatchcase
-from typing import Any, ClassVar, TypedDict
+from typing import Any, ClassVar, NotRequired, TypedDict
 
 from ...commands import Command
 from ...core import OpContext, OperationError
@@ -215,6 +216,9 @@ class GemPackageInfo(TypedDict):
         version: One installed version, platform tag and ``default:``
             annotation stripped (``"13.0.6"``). A gem installed at several
             versions contributes one entry per version.
+        default: ``True`` on a version ``gem list`` annotated as a default
+            gem (the Ruby's own stdlib copy -- ``gem uninstall`` can never
+            remove it); absent on every ordinarily installed gem.
     """
 
     # One gem at one version -- the entry of the ``GemPackages`` fact. A
@@ -230,6 +234,7 @@ class GemPackageInfo(TypedDict):
 
     name: str
     version: str
+    default: NotRequired[bool]
 
 
 class GemPackages:
@@ -267,10 +272,11 @@ class GemPackages:
     # 3.0.1)``) and a name carrying a ``.`` all fall out of pyinfra's answer
     # silently. reemote's ``parse`` keeps every row gem prints: the versions
     # inside the parentheses are split on ``,``, a leading ``default:`` or
-    # trailing `` default`` annotation is dropped (a default gem IS installed
-    # at that version, which matters when an operation must not re-install
-    # it), and a platform tag is dropped by taking the first whitespace token
-    # of each version.
+    # trailing `` default`` annotation is kept as the entry's ``default``
+    # flag (a default gem IS installed at that version, which matters when an
+    # operation must not re-install it -- and must not try to uninstall it
+    # either, issue #120), and a platform tag is dropped by taking the first
+    # whitespace token of each version.
     #
     # pyinfra returns a ``dict[str, list[str]]``; reemote reports sorted,
     # unique ``GemPackageInfo`` entries -- the deterministic, JSON-printable
@@ -377,12 +383,15 @@ class GemPackages:
         Only lines matching ``PACKAGE_REGEX`` contribute -- the header, blank
         lines and warnings fall out. Each version token inside the
         parentheses is stripped of its ``default:``/``default`` annotation and
-        its platform tag, and contributes one ``(name, version)`` pair; the
-        result is de-duplicated and sorted by ``(name, version)``. Empty
+        its platform tag, and contributes one ``(name, version)`` pair; an
+        annotated pair carries ``default=True`` (the annotation kept as
+        provenance rather than discarded, issue #120). The
+        result is de-duplicated -- a pair seen both ways is an ordinary
+        install -- and sorted by ``(name, version)``. Empty
         output -- a bare store -- reads as ``[]``, the counterpart of
         pyinfra's ``default = dict``. Pure and testable.
         """
-        rows: set[tuple[str, str]] = set()
+        rows: dict[tuple[str, str], bool] = {}
         for line in output:
             match = cls.PACKAGE_REGEX.match(line.strip())
             if not match:
@@ -390,14 +399,29 @@ class GemPackages:
             name = match.group(1)
             for token in match.group(2).split(","):
                 token = token.strip()
+                is_default = False
                 if token.startswith("default:"):
                     token = token[len("default:") :].strip()
+                    is_default = True
                 elif token.endswith(" default"):
                     token = token[: -len(" default")].strip()
+                    is_default = True
                 version = token.split(" ", 1)[0]
                 if version:
-                    rows.add((name, version))
-        return [{"name": name, "version": version} for name, version in sorted(rows)]
+                    pair = (name, version)
+                    # A plain install of the same version clears the flag:
+                    # the copy in the writable store IS uninstallable.
+                    if pair in rows:
+                        rows[pair] = rows[pair] and is_default
+                    else:
+                        rows[pair] = is_default
+        entries: list[GemPackageInfo] = []
+        for (name, version), is_default in sorted(rows.items()):
+            entry: GemPackageInfo = {"name": name, "version": version}
+            if is_default:
+                entry["default"] = True
+            entries.append(entry)
+        return entries
 
     @classmethod
     async def process(
@@ -555,6 +579,61 @@ class GemUserInstallDir:
         directory = getattr(host, "gem_user_install_dir", None)
         if directory is not None:
             return directory
+        stdout = await host.run_shell(cls.command(gem_bin), check=True)
+        return cls.parse(stdout.splitlines())
+
+
+class GemHome:
+    """The store ``gem install`` and ``gem uninstall`` write to, or ``None``.
+
+    **Commands:**
+
+    ```bash
+    gem env home
+    ```
+
+    **Returns:**
+
+    ```python
+    str | None
+    ```
+
+    **Raises:**
+
+    ```python
+    CommandError, CommandNotFoundError, HostConnectionError
+    ```
+
+    Examples:
+        The removal gate of ``gem.packages`` is this fact's consumer; see
+        ``examples/modules/gem/gem_packages.py``.
+    """
+
+    # ``gem env home`` is the writable store the commands mutate, while a
+    # plain ``gem list --local`` reads the whole GEM_PATH -- every tree gem
+    # can *see*. The gap is what ``gem.packages(present=False)`` gates on
+    # (issue #120): a gem that lives only outside the home store -- an
+    # RPM-provided ``/usr/share/gems`` bundler on Enterprise Linux -- is
+    # listed as installed but makes ``gem uninstall`` exit 1 with
+    # ``Gem::InstallError`` ("not installed in GEM_HOME"). The verb exists
+    # on every RubyGems the module supports, so -- unlike the user directory
+    # of ``GemUserInstallDir`` -- no ``gem env`` fallback is needed.
+
+    @classmethod
+    def command(cls, gem_bin: str = "gem") -> str:
+        """Shell resolving this host's gem home directory."""
+        return f"{shlex.quote(gem_bin)} env home"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> str | None:
+        """Return the first nonempty directory line."""
+        return next((line.strip() for line in output if line.strip()), None)
+
+    @classmethod
+    async def process(cls, host: Host, gem_bin: str = "gem") -> str | None:
+        home = getattr(host, "gem_home_dir", None)
+        if home is not None:
+            return home or None
         stdout = await host.run_shell(cls.command(gem_bin), check=True)
         return cls.parse(stdout.splitlines())
 
@@ -837,7 +916,11 @@ async def packages(
             sudo=True,
         )
 
-        # Remove gems (present=False), all installed versions of each name
+        # Remove gems (present=False), all installed versions of each name.
+        # The queue is store-gated: a gem the listing sees but the
+        # uninstaller cannot reach (a default gem, or one the distro package
+        # manager owns outside the writable GEM_HOME) is skipped with a
+        # reason, never queued to fail (issue #120).
         # -> gem uninstall --norc --no-user-install -a -x -I bower
         yield op(
             gem.packages,
@@ -1080,12 +1163,60 @@ async def packages(
             # ``--version`` is a whole-command flag. One entry per distinct
             # name (or name/version pair), in the order the request spelled
             # them -- the request sequence must stay deterministic.
+            #
+            # The queue is additionally *store-gated* (issue #120): the
+            # listing above reads gem's whole GEM_PATH, but ``gem uninstall``
+            # reaches less -- never a ``default:``-annotated gem of the Ruby
+            # itself, and in the plain system scope only the writable
+            # ``GemHome`` store. An RPM-provided gem on the GEM_PATH (the
+            # AlmaLinux 10 ``/usr/share/gems`` bundler) is therefore listed
+            # as installed yet exits 1 with ``Gem::InstallError`` when
+            # removed, aborting the whole teardown. What the uninstaller
+            # cannot reach is skipped with a reason naming it, not queued to
+            # fail: that copy belongs to the package manager or the Ruby,
+            # not to gem. The home store is read the way the user store
+            # already is -- the same listing with both variables pinned --
+            # and an explicit ``gem_home``/``gem_path`` request relocates the
+            # listing itself, so those scopes need no second read.
+            def store_view(entries: Iterable[GemPackageInfo]) -> dict[str, list[str]]:
+                view: dict[str, list[str]] = {}
+                for entry in entries:
+                    if entry.get("default"):
+                        continue
+                    view.setdefault(entry["name"], []).append(entry["version"])
+                return view
+
+            removable = store_view(installed)
+            if not user_install and gem_home is None and gem_path is None:
+                home = await ctx.facts.get(GemHome, gem_bin=gem_bin)
+                if home:
+                    removable = store_view(
+                        await ctx.facts.get(
+                            GemPackages,
+                            gem_home=home,
+                            gem_path=home,
+                            gem_bin=gem_bin,
+                        )
+                    )
+
+            def is_removable(spec: str) -> bool:
+                name, version = _split_version(spec)
+                versions = removable.get(name)
+                if versions is None:
+                    return False
+                return version is None or _pin_satisfied_by_any(version, versions)
+
             bare: list[str] = []
             pinned: list[tuple[str, str]] = []
             seen: set[str | tuple[str, str]] = set()
+            skipped: list[str] = []
             for package in requested:
                 name, version = _split_version(package)
                 if not is_installed(package):
+                    continue
+                if not is_removable(package):
+                    if name not in skipped:
+                        skipped.append(name)
                     continue
                 if version is None:
                     if name not in bare:
@@ -1126,6 +1257,11 @@ async def packages(
                     )
             else:
                 reasons.append("no packages to remove")
+            if skipped:
+                reasons.append(
+                    "not removable by gem (default or outside the writable "
+                    f"store): {', '.join(skipped)}"
+                )
     else:
         reasons.append("no packages requested")
 
@@ -1133,6 +1269,7 @@ async def packages(
 
 
 __all__ = [
+    "GemHome",
     "GemInstallCommand",
     "GemPackageInfo",
     "GemPackages",

@@ -56,7 +56,8 @@ a real asyncssh transport is missing:
   / ``elevated_fail2ban_jails`` / ``elevated_fail2ban_banned_ips`` /
   / ``elevated_fail2ban_jail_status``
   / ``fips_enabled`` / ``flatpak_package_info`` / ``gem_packages`` /
-  ``gem_remote_versions`` / ``gem_user_install_dir`` / ``git_branches``
+  ``gem_remote_versions`` / ``gem_user_install_dir`` / ``gem_home_dir`` /
+  ``git_branches``
   / ``git_configs`` / ``git_head_detached`` / ``git_local_commits``
   / ``git_remote_commits`` / ``git_remote_urls`` / ``git_repos``
   / ``git_ssh_authenticated`` / ``git_statuses`` / ``git_submodules``
@@ -173,6 +174,7 @@ a real asyncssh transport is missing:
   ``firewalld_panic_mode`` seams), ``FipsEnabled``, ``FlatpakPackage``, ``FlatpakPackages``,
   ``GemPackages``, ``GemRemoteVersions`` (reads ``gem_remote_versions``),
   ``GemUserInstallDir`` (reads ``gem_user_install_dir``),
+  ``GemHome`` (reads ``gem_home_dir``),
   ``GitBranch``, ``GitConfig``,
   ``GitHeadDetached``, ``GitIsRepo``, ``GitLocalCommit``,
   ``GitRemoteBranchCommit``, ``GitRemoteUrl``, ``GitSshKeyConfigured``,
@@ -1821,6 +1823,14 @@ class SimulatedHost(Host):
     # The resolved user gem directory backing ``GemUserInstallDir``. Non-None
     # so an unseeded simulated read stays off the real transport.
     gem_user_install_dir: str = "/home/gem/.local/share/gem/ruby/3.4.0"
+    # The writable install store ``gem env home`` prints, backing ``GemHome``
+    # and the store gate behind ``gem.packages(present=False)``. The empty
+    # default is the fact's absent answer: an unseeded host has no home to
+    # gate against, so the removal request stays on the plain scope view --
+    # existing behaviour -- and the read never touches the transport. A test
+    # that wants the gate seeds the home *and* the ``gem_home=<home>`` scope
+    # of ``gem_packages`` it points at.
+    gem_home_dir: str = ""
     # Installed npm packages -- the state store the fact reads, kept as one
     # mapping of npm scope (named by the library's own ``_environment_key``:
     # ``"global"``, ``"global@<prefix>"`` or ``"directory=<path>"``) to that

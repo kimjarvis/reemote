@@ -219,9 +219,13 @@ uv run python examples/roles/gitlab.py
 
 The script's `__main__` entrypoint is parked: a live run — the multi-gigabyte
 omnibus install and the first `gitlab-ctl reconfigure` — takes the better part of
-an hour on the demo host, too long to run casually. `python examples/roles/gitlab.py`
-therefore does nothing on its own (the offline harness still imports and drains
-the module); to deploy for real, re-enable the commented `asyncio.run(main())` at
+an hour on the demo host, too long to run casually. So `python
+examples/roles/gitlab.py` contacts nothing and prints
+`== Skipped (parked entrypoint): no host contacted ==` — the same eligibility
+line a `when` guard uses, which the example matrix counts as a guard rather than
+a tick, because a silent exit 0 would otherwise read as a verification the
+script never ran (issue #120). The offline harness still imports and drains the
+module; to deploy for real, re-enable the commented `asyncio.run(main())` at
 the bottom of the file.
 
 The runner passes no call-site `overrides`, so the role's own defaults apply:

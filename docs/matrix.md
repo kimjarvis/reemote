@@ -1560,7 +1560,8 @@ _12 examples: 0 passed, 12 failed._
 
 ### `examples/roles`
 
-_Re-swept 7 December 2026: 72 examples, 45 passed, 27 failed, none timed out._
+_Re-swept 7 December 2026: 72 examples, 44 passed, 27 failed, one guarded
+(`gitlab.py`, the parked row below), none timed out._
 
 This is the one section that reflects a newer capture than the heading above. It
 ran against the current `inventory.json`, which holds seven hosts rather than
@@ -1592,13 +1593,17 @@ install had finished, all six passed (`elasticsearch.py` 153.4s,
 `kibana.py` 120.8s, `docker.py` 84.2s, `datadog.py` 52.1s,
 `elasticsearch_curator.py` 36.4s, `git.py` 17.4s).
 
-One tick is not a verification: `gitlab.py` exits 0 in 0.6s with an empty log
-because its `__main__` entrypoint is parked — the `asyncio.run(main())` call is
-commented out — so the sweep never connects anywhere for that row.
+One row was never a verification, and now says so: `gitlab.py`'s `__main__`
+entrypoint is parked — the `asyncio.run(main())` call is commented out — so
+the swept run exited 0 in 0.6s with an empty log, seven ticks that never
+connected anywhere (issue #120). The parked entrypoint now prints its own
+eligibility line (`== Skipped (parked entrypoint): no host contacted ==`), so
+the row counts as guarded and sits blank like the other guards; the tallies
+below are adjusted to match.
 
 Because one script answers for the whole roster, the per-column split is nearly
-flat: 44 passed / 26 failed / 2 guarded on the two RedHat hosts, 44 / 25 / 3 on
-the two Alpinas and 45 / 27 / 0 on each Ubuntu.
+flat: 43 passed / 26 failed / 3 guarded on the two RedHat hosts, 43 / 25 / 4 on
+the two Alpinas and 44 / 27 / 1 on each Ubuntu.
 
 | Example | CentOS 9 (centos9) | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1623,7 +1628,7 @@ the two Alpinas and 45 / 27 / 0 on each Ubuntu.
 | [**fluentd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/fluentd.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**git.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/git.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**github_users.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/github_users.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**gitlab.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/gitlab.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**gitlab.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/gitlab.py) |  |  |  |  |  |  |  |
 | [**glusterfs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/glusterfs.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [**go.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/go.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**haproxy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/haproxy.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |

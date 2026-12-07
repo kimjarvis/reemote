@@ -32,10 +32,14 @@ through Jinja2, so install the extra first (``pip install "reemote[templates]"``
 or, in a checkout, ``uv sync``). The install itself is *heavy* -- the omnibus
 package is multiple gigabytes and the first ``gitlab-ctl reconfigure`` runs for
 minutes -- and it claims port 80/443 via its bundled nginx, so stop any
-existing web server first. Because of that cost the ``__main__`` entrypoint is
-parked (see the bottom of this file): the script imports, and the offline
-harness drains it, but a direct ``python examples/roles/gitlab.py`` run does
-nothing until the commented ``asyncio.run(main())`` is re-enabled.
+existing web server first. Because of that cost the ``__main__`` entrypoint
+is parked (see the bottom of this file): the script imports, and the offline
+harness drains it, but a direct
+``python examples/roles/gitlab.py`` run says so out loud -- it prints
+``== Skipped (parked entrypoint): no host contacted ==`` and exits 0, the
+eligibility line the example matrix counts as a guard rather than a
+verification (issue #120) -- until the commented ``asyncio.run(main())`` is
+re-enabled.
 
 The role variable channel
 -------------------------
@@ -337,8 +341,10 @@ async def main() -> None:
 if __name__ == "__main__":
     # The live deploy is deliberately parked: the multi-gigabyte omnibus
     # install and the first ``gitlab-ctl reconfigure`` take too long to run
-    # interactively (the better part of an hour on the demo host). For a
-    # deliberate manual run, uncomment:
+    # interactively (the better part of an hour on the demo host). A silent
+    # exit here would read to a sweep as a verified pass on every host, so
+    # the parked run names itself the way a when guard does -- a skip line,
+    # not a tick (issue #120). For a deliberate manual run, uncomment:
     #     import asyncio
     #     asyncio.run(main())
-    pass
+    print("\n== Skipped (parked entrypoint): no host contacted ==")

@@ -319,8 +319,12 @@ async def test_first_pass_installs_and_configures_the_agent(rig, canned_fetch):
     assert keyring_entry["path"] == USR_SHARE_KEYRING
     assert len(keyring_entry["keys"]) == len(KEYS)
 
-    # The legacy line is removed; the signed-by repo for major 7 is present.
-    assert LEGACY_LINE not in host.remote_files[LEGACY_LIST].decode()
+    # The legacy line is removed -- and with it the file, which held nothing
+    # else, so apt.repo unlinked the emptied .list (issue #120) rather than
+    # leaving a 0-byte stub behind. The signed-by repo for major 7 is present.
+    assert LEGACY_LIST not in host.remote_files
+    assert LEGACY_LIST not in host.existing_files
+    assert all(e.get("filename") != LEGACY_LIST for e in host.apt_sources)
     repo_file = f"{SOURCES_LIST_D}/ansible_datadog_7.list"
     assert repo_file in host.remote_files
 

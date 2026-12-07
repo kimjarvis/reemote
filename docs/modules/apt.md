@@ -710,7 +710,13 @@ parity). `src` is the full source string (`deb http://X hardy main`),
 `/etc/apt/sources.list`. For a removal, `filename=None` (the default) is
 *global*: the operation consults each matching `AptSource` entry's
 `filename` provenance and edits every line-based file that holds the line,
-one spool-and-install pair per file (issue #15). Presence is decided by
+one spool-and-install pair per file (issue #15). A file the removal leaves
+with nothing but whitespace is unlinked instead — one elevated
+`AptSourcesFileRemoveCommand` `rm -f` replaces that file's pair, so a
+managed `sources.list.d` stub does not outlive its last line (issue #120) —
+while `/etc/apt/sources.list` itself, being the distro's own file, is only
+ever emptied, never removed; a file that keeps comment or repository text
+is still rewritten. Presence is decided by
 parsing `src` with `AptSources`' legacy line parser and comparing against the
 fact's entries by repository identity — type, url, distribution, components
 and options, ignoring the `filename` provenance — the baseline's
@@ -912,8 +918,9 @@ example leaves the host's sources as it found them. The `apt_repo.py` script dem
 it rewrites the Canonical partner repository line into its own
 `sources.list.d` file — unprivileged spool transfer plus elevated install
 in one request — yielding the same request twice so the second is a
-guaranteed no-op in the apply phase, then removing it again so the example
-leaves the host's sources as it found them. The `apt_sources_file.py` script
+guaranteed no-op in the apply phase, then removing it again — which
+unlinks the emptied `.list` (issue #120) — so the example leaves the
+host's sources as it found them. The `apt_sources_file.py` script
 demonstrates `apt.sources_file`: it writes the Docker repository as a
 modern deb822 `docker.sources` file with the Docker key URL as `signed_by`
 (issue #17) — the armored key is fetched control-side and installed as

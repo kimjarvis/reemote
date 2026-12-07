@@ -4262,7 +4262,10 @@ async def repo(
             by default ``/etc/apt/sources.list`` is managed. For
             ``present=False`` a name scopes the removal to that one file,
             while ``None`` removes the line from *every* sources file that
-            holds it (provenance-driven, issue #15). Defaults to None.
+            holds it (provenance-driven, issue #15). A scoped ``.list`` the
+            removal empties is unlinked rather than rewritten to 0 bytes
+            (issue #120); ``/etc/apt/sources.list`` is only ever emptied.
+            Defaults to None.
         update_cache (bool, optional): Refresh the package index with
             ``apt-get update`` after the sources file changes -- Ansible's
             ``apt_repository`` ``update_cache: true`` spelling (issue #14).
@@ -4352,11 +4355,17 @@ async def repo(
     # ``filename=None`` removes the line *wherever it is configured* -- the
     # provenance of every matching entry names the target files, and each one
     # whose raw text the remove transform actually changes gets its own
-    # upload+install pair. Only line-based files (``.list``/``sources.list``)
-    # are editable this way; a match that lives solely in a deb822 ``.sources``
-    # stanza is left untouched (the line transform cannot rewrite a stanza)
-    # and named in the no-op reason, as is a scoped removal aimed at a file
-    # that does not hold the line ("configured in <other>, not in <path>").
+    # upload+install pair -- unless the transform *empties* a file under
+    # ``sources.list.d``, in which case the pair is replaced by one
+    # ``AptSourcesFileRemoveCommand`` unlinking it (issue #120: a managed
+    # ``.list`` that has lost its last content line is apt noise, not worth a
+    # 0-byte stub); ``/etc/apt/sources.list`` itself is the distro's file and
+    # is only ever emptied, never removed. Only line-based files (``.list``/
+    # ``sources.list``) are editable this way; a match that lives solely in a
+    # deb822 ``.sources`` stanza is left untouched (the line transform cannot
+    # rewrite a stanza) and named in the no-op reason, as is a scoped removal
+    # aimed at a file that does not hold the line ("configured in <other>,
+    # not in <path>").
     #
     # Deliberate deviations from the baseline: the mutation rides self-contained
     # apt descriptors instead of delegating to ``files.line`` (reemote has
@@ -4416,13 +4425,24 @@ async def repo(
         )
         # A ``filename`` scopes the removal to that one file; ``filename=None``
         # removes the line wherever it is configured (issue #15) -- every
-        # provenance file, one upload+install pair each.
+        # provenance file, one upload+install pair each. A file the transform
+        # *empties* is instead unlinked (issue #120): a managed .list that has
+        # lost its last content line is apt noise, and rewriting it to 0 bytes
+        # only leaves a stub for the next audit to puzzle over.
         targets = [path] if filename is not None else configured_in
-        edits = []
+        edits: list[tuple[str, str | None]] = []
         for target in targets:
             current = await ctx.facts.get(AptSourcesFile, target)
             new = _remove_repo_line(current, src)
-            if new != (current or ""):
+            if new == (current or ""):
+                continue
+            if not new.strip() and target != "/etc/apt/sources.list":
+                # Whitespace-only residue under sources.list.d: the ``None``
+                # content marks the target for unlink instead of rewrite.
+                # /etc/apt/sources.list is the distro's own file and is
+                # never removed, only emptied.
+                edits.append((target, None))
+            else:
                 edits.append((target, new))
         if not edits:
             # Present, but not as a removable source line in any target file:
@@ -4437,10 +4457,16 @@ async def repo(
             )
             return
         removed_from = ", ".join(target for target, _ in edits)
+        unlinked = ", ".join(target for target, new in edits if new is None)
         ctx.reason = f'apt repo "{src}" present, will be removed from {removed_from}'
+        if unlinked:
+            ctx.reason += f"; unlinking emptied {unlinked}"
 
     ctx.changed = True
     for target, new in edits:
+        if new is None:
+            yield AptSourcesFileRemoveCommand(path=target)
+            continue
         spool = _repo_spool_path(target)
         yield AptRepoUploadCommand(content=new, dest=spool)
         yield AptRepoInstallCommand(spool=spool, dest=target)

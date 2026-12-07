@@ -10,7 +10,9 @@ shapes a live gem prints that pyinfra's ``[0-9.]+`` regex silently drops: a
 multi-version row, a ``default:`` annotation, a platform tag and a name
 carrying a ``.``) and through the ``SimulatedHost`` seam, plus the
 ``user_install``/``gem_home``/``gem_path``/``gem_bin`` arguments threading the
-gem scope and the ``gather_fact`` fan-out.
+gem scope and the ``gather_fact`` fan-out. The ``GemHome`` fact and the
+store gate it backs -- removals queue only against what ``gem uninstall`` can
+reach (issue #120) -- are covered on both paths too.
 
 The user-scope pin is a command substitution, so it is additionally executed
 against a ``gem`` shim placed first on ``PATH``: what decides idempotence on a
@@ -26,7 +28,9 @@ scope flag, the non-interactive ``-a``/``--version``/``-x``/``-I`` removal
 flags and the ``GEM_HOME``/``GEM_PATH`` command environment), elevation and
 shell quoting, the version-aware idempotence (exact ``=`` pins translated to
 gem's ``:`` install token and to ``--version`` on removal), the ``latest``
-upgrade path, removal subsumption of a pin by a bare name, the
+upgrade path, removal subsumption of a pin by a bare name, the removal
+store gate (an RPM-provided or default gem is skipped with a reason, not
+queued to fail, issue #120), the
 ``user_install``/``gem_home`` scope validation, the ``SimulatedHost`` seam
 dispatch (per-scope stores holding a version list per name), and end to end
 through ``run`` / ``run_prepare`` + ``run_apply`` (sudo elevation, per-step
@@ -55,6 +59,7 @@ from reemote.drivers import (
 from reemote.hosts import CommandError, Host
 from reemote.modules import gem
 from reemote.modules.gem.gem import (
+    GemHome,
     GemInstallCommand,
     GemPackageInfo,
     GemPackages,
@@ -91,9 +96,13 @@ class CannedShellHost(Host):
         )
 
 
-def _entry(name: str, version: str) -> GemPackageInfo:
-    """One installed ``GemPackageInfo`` entry, spelled once per test."""
-    return {"name": name, "version": version}
+def _entry(name: str, version: str, *, default: bool = False) -> GemPackageInfo:
+    """One installed ``GemPackageInfo`` entry, spelled once per test; the
+    keyword only keys the dict when set, mirroring the parse (issue #120)."""
+    entry: GemPackageInfo = {"name": name, "version": version}
+    if default:
+        entry["default"] = True
+    return entry
 
 
 # --- Shared helpers -----------------------------------------------------------
@@ -332,8 +341,8 @@ def test_gem_packages_empty_verb_pin_reads_the_system_store(tmp_path):
 # --- Fact: real-transport parsing (live gem shapes) ---------------------------
 
 # A listing as a live gem prints it: the header, a single-version row, a
-# multi-version row, a ``default:`` annotation, a trailing `` default`` and a
-# platform-suffixed version.
+# multi-version row, a ``default:`` annotation (kept as the entry's
+# ``default`` flag), a trailing `` default`` and a platform-suffixed version.
 LISTING_OUTPUT = """\
 *** LOCAL GEMS ***
 
@@ -347,16 +356,17 @@ nokogiri (1.16.5 x86_64-linux)
 
 async def test_gem_packages_parses_the_listing():
     """Over the real-transport path every ``name (versions)`` row contributes
-    one entry per version; the header is discarded, versions are sorted, and
-    the gathered command is the fact's own."""
+    one entry per version; the header is discarded, versions are sorted, both
+    ``default`` spellings survive as the flag, and the gathered command is
+    the fact's own."""
     host = CannedShellHost(LISTING_OUTPUT)
     assert await GemPackages.process(host) == [
-        _entry("bigdecimal", "3.1.4"),
+        _entry("bigdecimal", "3.1.4", default=True),
         _entry("json", "2.6.1"),
         _entry("json", "2.6.3"),
         _entry("nokogiri", "1.16.5"),
         _entry("pydash", "3.48"),
-        _entry("stringio", "3.0.1"),
+        _entry("stringio", "3.0.1", default=True),
     ]
     assert host.last_shell == GemPackages.command()
 
@@ -389,6 +399,25 @@ async def test_gem_packages_unparsable_output_reads_empty():
     assert await GemPackages.process(CannedShellHost("*** LOCAL GEMS ***\n")) == []
     assert await GemPackages.process(CannedShellHost("")) == []
     assert await GemPackages.process(CannedShellHost("gem: not found")) == []
+
+
+def test_gem_packages_default_annotation_survives_parsing():
+    """Issue #120: the annotation is provenance, not noise -- the removal gate
+    needs it to tell a Ruby-shipped gem from an installed one. A pair printed
+    *both* annotated and plainly (reinstalled over) is an ordinary install,
+    whichever row came first: the copy in the writable store IS removable."""
+    assert GemPackages.parse(["stringio (default: 3.0.1)"]) == [
+        _entry("stringio", "3.0.1", default=True)
+    ]
+    assert GemPackages.parse(["bigdecimal (3.1.4 default)"]) == [
+        _entry("bigdecimal", "3.1.4", default=True)
+    ]
+    assert GemPackages.parse(
+        ["stringio (default: 3.0.1)", "stringio (3.0.1)"]
+    ) == [_entry("stringio", "3.0.1")]
+    assert GemPackages.parse(
+        ["rake (13.2.1, default: 13.1.0)"]
+    ) == [_entry("rake", "13.1.0", default=True), _entry("rake", "13.2.1")]
 
 
 # --- Fact: SimulatedHost seam -------------------------------------------------
@@ -902,6 +931,170 @@ async def test_gem_packages_removal_batches_bare_names():
     assert ctx.reason == "2 package(s) to remove"
 
 
+# --- Operation: removal store gate (issue #120) --------------------------------
+
+
+class _RoutingShellHost(Host):
+    """Answers each shell from the first needle its text contains, recording
+    every shell in order -- the shape the store gate's three reads need."""
+
+    def __init__(self, answers: dict[str, str]):
+        super().__init__(name="routing")
+        self._answers = answers
+        self.shells: list[str] = []
+
+    async def _run_shell(self, shell: str) -> SimpleNamespace:
+        self.shells.append(shell)
+        for needle, stdout in self._answers.items():
+            if needle in shell:
+                return SimpleNamespace(exit_status=0, stdout=stdout, stderr="")
+        return SimpleNamespace(exit_status=0, stdout="", stderr="")
+
+
+async def test_gem_packages_removal_skips_gems_outside_the_home_store():
+    """The alma10 shape: ``gem list`` sees the RPM-provided bundler through
+    the GEM_PATH, but the home store the uninstaller writes holds only rake.
+    Bundler is skipped with a reason -- the teardown completes instead of
+    dying on ``Gem::InstallError``."""
+    host = SimulatedHost(
+        name="h",
+        gem_home_dir="/usr/local/share/gems",
+        gem_packages={
+            "system": {"bundler": ["2.5.22"], "rake": ["13.2.1"]},
+            "gem_home=/usr/local/share/gems": {"rake": ["13.2.1"]},
+        },
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in gem.packages(
+            ctx, packages=("bundler", "rake"), present=False
+        )
+    ]
+    assert ctx.changed
+    assert commands == [GemRemoveCommand(names=("rake",))]
+    assert ctx.reason == (
+        "1 package(s) to remove; not removable by gem (default or outside "
+        "the writable store): bundler"
+    )
+
+
+async def test_gem_packages_removal_without_a_home_keeps_the_plain_view():
+    """An unseeded ``gem_home_dir`` answers ``None``, so the gate reads the
+    scope listing alone -- every pre-gate removal test keeps this path, and
+    the fact never touches the transport."""
+    host = SimulatedHost(name="h", gem_packages={"system": {"bundler": ["2.5.22"]}})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [c async for c in gem.packages(ctx, packages=("bundler",), present=False)]
+    assert ctx.changed
+    assert commands == [GemRemoveCommand(names=("bundler",))]
+    assert ctx.reason == "1 package(s) to remove"
+
+
+async def test_gem_packages_pinned_scopes_are_not_home_gated():
+    """``user_install`` and an explicit ``gem_home``/``gem_path`` request
+    already name the tree the commands mutate -- that's the listing the gate
+    queues from, so the *system* home must not veto removals there."""
+    host = SimulatedHost(
+        name="h",
+        gem_home_dir="/usr/local/share/gems",
+        gem_packages={
+            "user-install": {"bundler": ["2.5.22"]},
+            "gem_home=/opt/gems": {"paint": ["2.3.0"]},
+        },
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in gem.packages(
+            ctx, packages=("bundler",), present=False, user_install=True
+        )
+    ]
+    assert commands == [GemRemoveCommand(names=("bundler",), user_install=True)]
+    commands = [
+        c
+        async for c in gem.packages(
+            ctx, packages=("paint",), present=False, gem_home="/opt/gems"
+        )
+    ]
+    assert commands == [GemRemoveCommand(names=("paint",), gem_home="/opt/gems")]
+
+
+async def test_gem_packages_removal_gate_reads_the_home_store_for_real():
+    """The whole gate over the real path, mirroring the live alma10 probes:
+    three reads in order (plain listing, ``gem env home``, the home-pinned
+    listing); the bundler is absent from the pinned store and the default-ge-
+    m-flagged stringio survives even *inside* it -- both are skipped, only
+    rake is queued."""
+    host = _RoutingShellHost(
+        {
+            "gem env home": "/usr/local/share/gems\n",
+            "GEM_HOME=": "rake (13.2.1)\nstringio (default: 3.1.1)\n",
+            "gem list --local": (
+                "bundler (2.5.22)\nrake (13.2.1)\nstringio (default: 3.1.1)\n"
+            ),
+        }
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in gem.packages(
+            ctx, packages=("bundler", "stringio", "rake"), present=False
+        )
+    ]
+    assert ctx.changed
+    assert commands == [GemRemoveCommand(names=("rake",))]
+    assert ctx.reason == (
+        "1 package(s) to remove; not removable by gem (default or outside "
+        "the writable store): bundler, stringio"
+    )
+    assert host.shells == [
+        GemPackages.command(),
+        GemHome.command(),
+        GemPackages.command(
+            gem_home="/usr/local/share/gems", gem_path="/usr/local/share/gems"
+        ),
+    ]
+
+
+async def test_gem_packages_store_gate_end_to_end_converges():
+    """Issue #120's acceptance shape (the ruby role's undo): the teardown
+    removes what gem owns in the home store, skips the RPM-provided bundler
+    -- and the *next* pass is a stable no-op rather than a failing
+    uninstall."""
+
+    def teardown(host):
+        yield op(
+            gem.packages,
+            name="Remove gems",
+            packages=("bundler", "rake"),
+            present=False,
+            sudo=True,
+        )
+
+    host = SimulatedHost(
+        name="h",
+        gem_home_dir="/usr/local/share/gems",
+        gem_packages={
+            "system": {"bundler": ["2.5.22"], "rake": ["13.2.1"]},
+            "gem_home=/usr/local/share/gems": {"rake": ["13.2.1"]},
+        },
+    )
+    runtimes, plans = await run_prepare([host], teardown)
+    assert plans["h"][0].changed
+    report = await run_apply(runtimes, plans=plans)
+    (entry,) = report.log
+    assert entry.changed
+    assert entry.commands == (GemRemoveCommand(names=("rake",)),)
+    assert host.gem_packages["system"] == {"bundler": ["2.5.22"]}
+    _runtimes, plans = await run_prepare([host], teardown)
+    assert not plans["h"][0].changed
+    assert plans["h"][0].reason == (
+        "no packages to remove; not removable by gem (default or outside "
+        "the writable store): bundler"
+    )
+
+
 # --- Operation: scope ---------------------------------------------------------
 
 
@@ -1036,6 +1229,37 @@ def test_gem_user_install_dir_command_and_parse():
 async def test_gem_user_install_dir_seam_is_non_none():
     host = SimulatedHost(name="h")
     assert await GemUserInstallDir.process(host) == host.gem_user_install_dir
+
+
+# --- Fact: GemHome -------------------------------------------------------------
+
+
+def test_gem_home_command_and_parse():
+    """``gem env home`` is one quoted executable and two words; the parse
+    takes the first nonempty line, stripped, and answers ``None`` on nothing
+    -- an absent store is the gate's "stay on the plain view" answer."""
+    assert GemHome.command() == "gem env home"
+    hostile = "/opt/bin/gem; x"
+    assert GemHome.command(gem_bin=hostile) == f"{shlex.quote(hostile)} env home"
+    assert GemHome.parse(["", " /usr/local/share/gems "]) == "/usr/local/share/gems"
+    assert GemHome.parse([]) is None
+    assert GemHome.parse(["\n"]) is None
+
+
+async def test_gem_home_reads_the_real_path():
+    host = CannedShellHost("/usr/local/share/gems\n")
+    assert await GemHome.process(host) == "/usr/local/share/gems"
+    assert host.last_shell == GemHome.command()
+
+
+async def test_gem_home_seam_default_is_the_absent_answer():
+    """The empty ``gem_home_dir`` default is ``None``, so an unseeded
+    simulated host keeps the removal gate off the extra store read -- and off
+    the transport (issue #120)."""
+    host = SimulatedHost(name="h")
+    assert await GemHome.process(host) is None
+    seeded = SimulatedHost(name="h", gem_home_dir="/opt/gems")
+    assert await GemHome.process(seeded) == "/opt/gems"
 
 
 # --- Latest remote-version matrix ---------------------------------------------
@@ -1434,6 +1658,7 @@ def test_gem_module_exports():
     assert gem.GemPackages is GemPackages
     assert gem.GemRemoteVersions is GemRemoteVersions
     assert gem.GemUserInstallDir is GemUserInstallDir
+    assert gem.GemHome is GemHome
     assert gem.GemPackageInfo is GemPackageInfo
     assert gem.packages is not None
     assert gem.GemInstallCommand is GemInstallCommand
