@@ -884,7 +884,18 @@ def test_article_links_navigation_and_configuration_fences():
     config = yaml.safe_load((ROOT / "mkdocs.yml").read_text())
     articles = [entry["Articles"] for entry in config["nav"] if "Articles" in entry]
     assert len(articles) == 1
-    assert articles[0].count({"Docker Compose": "articles/docker_compose_v2.md"}) == 1
+
+    def leaves(entries):
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            for label, value in entry.items():
+                if isinstance(value, list):
+                    yield from leaves(value)
+                else:
+                    yield {label: value}
+
+    assert list(leaves(articles[0])).count({"Docker Compose": "articles/docker_compose_v2.md"}) == 1
     assert text.index("## Inventory for persistent Ubuntu hosts") < text.index(
         "## Indexed runnable examples"
     )

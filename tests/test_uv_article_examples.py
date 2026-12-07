@@ -137,7 +137,7 @@ def test_article_contract_links_and_navigation():
     canonical = alpine.split(HEADING, 1)[1].split("\n## ", 1)[0].rstrip()
     section = text.split(HEADING, 1)[1].split("\n## ", 1)[0].rstrip()
     assert section == canonical + "\n\n" + BRIDGE
-    assert text.startswith("# managing python on serves using python\n")
+    assert text.startswith("# Managing Python on serves using Python\n")
     intro = text.split("\n## ", 1)[0]
     assert "uv is" in intro and "Reemote is" in intro and "uv module" in intro
     assert text.split("\n## ")[1].startswith("Try the canonical example first")
