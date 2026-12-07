@@ -967,7 +967,7 @@ class Host:
         """Lazily open (and cache) this host's asyncssh connection.
 
         A cached connection is handed back only while asyncssh still reports
-        it ``is_active()``: a transport that died between uses -- a
+        it not ``is_closed()``: a transport that died between uses -- a
         server-side restart or a dropped keepalive mid-transaction -- is
         dropped and reopened here, so one connection loss never strands the
         host for the rest of the run (issue #120).
@@ -980,7 +980,7 @@ class Host:
         """
         conn = getattr(self, "_conn", None)
         if conn is not None:
-            if conn.is_active():
+            if not conn.is_closed():
                 return conn
             # Dead since the last call: drop it and reopen below. The cached
             # askpass helper paths stay -- they name files on the remote

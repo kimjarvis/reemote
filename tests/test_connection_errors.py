@@ -76,18 +76,19 @@ def _install_fake_asyncssh(monkeypatch: pytest.MonkeyPatch) -> types.ModuleType:
 class _FakeConn:
     """Minimal stand-in for ``asyncssh.SSHClientConnection``.
 
-    ``is_active`` answers the liveness probe ``Host.connect`` consults; a
+    ``is_closed`` answers the liveness probe ``Host.connect`` consults (the
+    real asyncssh API has no ``is_active`` -- issue #121); a
     ``run_error`` makes every command raise it, standing in for a transport
     that drops between uses or mid-command.
     """
 
-    def __init__(self, *, active: bool = True, run_error: Exception | None = None):
-        self.active = active
+    def __init__(self, *, closed: bool = False, run_error: Exception | None = None):
+        self.closed = closed
         self.run_error = run_error
         self.shells: list[str] = []
 
-    def is_active(self) -> bool:
-        return self.active
+    def is_closed(self) -> bool:
+        return self.closed
 
     async def run(self, shell: str, **kwargs: object):
         self.shells.append(shell)
@@ -164,7 +165,7 @@ async def test_connect_reopens_a_dead_cached_connection(monkeypatch: pytest.Monk
 
     module.connect = _connect  # type: ignore[attr-defined]
     host = Host(name="web1", connection={"address": "10.0.0.1"})
-    host._conn = _FakeConn(active=False)
+    host._conn = _FakeConn(closed=True)
 
     assert await host.connect() is fresh
 
