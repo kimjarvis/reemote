@@ -117,12 +117,14 @@ from reemote import (
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    Shell,
     StageItem,
     apt,
     cargo,
     dnf,
     fact,
     files,
+    gather_action,
     op,
     resolve_vars,
     run_waves,
@@ -211,6 +213,50 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
     print("\n== Undo pass: crates, toolchain and Rust packages removed ==")
 
 
+#: The ``apt-cache policy`` probe the capability gate below runs on each Ubuntu
+#: host. Read-only, non-mutating, exits 0 whether or not the package is known;
+#: the gate parses ``Candidate:`` from the stdout rather than the exit status.
+RUSTUP_PROBE = "apt-cache policy rustup"
+
+
+async def rustup_capable(
+    entries: list[dict[str, Any]],
+) -> list[dict[str, Any]] | None:
+    """The ``TARGET_FAMILIES`` entries the Rust packages can install on.
+
+    Ubuntu hosts are kept only when ``apt-cache policy rustup`` shows a real
+    ``Candidate:`` (jammy has none -- the deb only ships from noble onward);
+    RedHat hosts are always kept, since they install the AppStream
+    ``rust``/``cargo`` set from ``baseos``/``appstream`` and no ``rustup``
+    candidate is needed there. Returns ``None`` when the inventory holds no
+    Ubuntu/RedHat entry at all (nothing to gate and ``main`` runs its no-op
+    deploy unchanged); otherwise the capable subset in inventory order. An
+    empty subset is the blocked case the demo skips. Connection handling
+    mirrors :func:`undo_demo`: fresh hosts, one unprivileged ``Shell`` action
+    per Ubuntu entry, every connection closed in the ``finally``.
+    """
+    supported = [entry for entry in entries if entry.get("family") in TARGET_FAMILIES]
+    if not supported:
+        return None
+    ubuntu = [entry for entry in supported if entry.get("family") == "Ubuntu"]
+    blocked: set[str] = set()
+    if ubuntu:
+        hosts = [Host.from_inventory(entry) for entry in ubuntu]
+        try:
+            results = await gather_action(hosts, Shell, command=RUSTUP_PROBE)
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+        for entry in ubuntu:
+            result = results[entry["host"]]
+            stdout = result["stdout"] if result else ""
+            # ``Candidate: (none)`` is jammy's answer; every later Ubuntu names
+            # a version. A missing probe result (host unreachable) is treated
+            # as capable so the underlying deploy surfaces the real error.
+            if result and "Candidate: (none)" in stdout:
+                blocked.add(entry["host"])
+    return [entry for entry in supported if entry["host"] not in blocked]
+
+
 async def main() -> None:
     # Armed as soon as a validated inventory exists and read by the undo finally
     # below: while it is still ``None`` no host was contacted, so there is
@@ -219,15 +265,40 @@ async def main() -> None:
     inventory: list[dict] | None = None
     demo_ok = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
+        entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(entries)
         print("== Inventory loaded from inventory.json ==")
-        print(", ".join(entry["host"] for entry in inventory))
+        print(", ".join(entry["host"] for entry in entries))
 
-        # Resolve the role's variables before any host is contacted: the
-        # inventory's rustup role mapping over the model defaults. A rejected
-        # value -- an empty default_version, a key that names no field --
-        # raises here, not mid-run.
+        # Capability gate (issue #120 section 4): Ubuntu 22.04 jammy's archive
+        # carries no ``rustup`` deb -- the package only starts shipping in noble
+        # (24.04), so an ``apt.packages(("rustup",))`` install exits 100 with
+        # ``Unable to locate package rustup`` on jammy while the other target
+        # families and Ubuntu releases succeed unchanged. Read-only
+        # ``apt-cache policy rustup`` answers ``Candidate: (none)`` on jammy and
+        # a version on every later Ubuntu, and it is safe on the shared demo
+        # host. RedHat is always kept (installs the AppStream ``rust`` set) and
+        # so are the other Ubuntus; only an Ubuntu entry whose ``rustup`` deb
+        # has no candidate is dropped. Returns ``None`` when the inventory
+        # holds no Ubuntu/RedHat host at all -- nothing to gate, the no-op
+        # deploy runs unchanged.
+        capable = await rustup_capable(entries)
+        if capable is not None:
+            if not capable:
+                print(
+                    "\n== Skipped: no Ubuntu/RedHat host in this inventory can install "
+                    "the Rust packages -- jammy has no ``rustup`` deb and RedHat needs "
+                    "the AppStream ``rust`` set, both unreachable here =="
+                )
+                return
+            entries = capable
+
+        # Arm the undo pass now that the demo will really deploy (the capability
+        # probe above is the only host IO so far). Resolve the role's variables
+        # before any further host is contacted: the inventory's rustup role
+        # mapping over the model defaults. A rejected value -- an empty
+        # default_version, a key that names no field -- raises here, not mid-run.
+        inventory = entries
         vars_set = resolve_vars(RustupVars, "rustup", inventory)
 
         # The role's whole task list: one per-host generator, four requests at

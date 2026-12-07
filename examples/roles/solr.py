@@ -66,6 +66,8 @@ ahead of both roles and gated on ``is_redhat``:
 
 * ``dnf.packages`` installs ``policycoreutils-python-utils``, the EL8/EL9 package
   that ships ``/usr/sbin/semanage``;
+* a ``fact(files.FileExists, "/usr/sbin/semanage")`` barrier parks the wave so
+  the binary exists before the next request plans;
 * ``selinux.permissive_domain`` writes the ``semanage permissive -a init_t``
   exemption that lets the script (and every other SysV unit) run.
 
@@ -110,11 +112,12 @@ is *called*, not awaited.
 
 ``main`` drives the deploy twice, exactly like an operation example: a
 ``dry=True`` preview first, then the real apply. The dry pass is one wave deep:
-the two SELinux requests are planned (the rest of the inventory skips them
-through the ``when`` guard), and then the composed ``java`` role opens the
-``LinuxDistribution`` read its package table needs, so the run parks there
-(``barrier: distribution -> unknown until run``) before the account wave Solr
-itself leads with, and nothing is applied. Convergence is what the offline pytest
+on RedHat the ``dnf.packages`` install of the SELinux toolchain is planned, then
+the run parks at ``barrier: FileExists -> unknown until run`` because the
+``selinux.permissive_domain`` request's own ``PermissiveDomains`` read shells
+``semanage`` (see the wave-split caveat above); on Ubuntu the first request is
+the composed ``java`` role's ``LinuxDistribution`` barrier. Nothing is applied.
+Convergence is what the offline pytest
 suite pins: on a rerun against
 a converged host the ``FileExists`` gate reads the installer's ``bin/solr`` and
 the whole download/extract/script branch is never emitted, the config
@@ -159,7 +162,10 @@ and -- on the RedHat hosts -- the ``init_t`` permissive domain this example adds
 before the role runs. ``main`` ends by taking all of it back from a ``finally``:
 service down and off boot, the config, init script and tarball, the SELinux
 exemption, the ``/opt`` symlink and the trees, ``daemon_reload`` now that the SysV
-script is gone, then the account.
+script is gone, then the account. The exemption's removal runs through
+``semanage``, so the undo re-ensures ``policycoreutils-python-utils`` before the
+act: on a host whose demo crashed before the install landed, the ``Permissive
+Domains`` read the op opens with would otherwise exit 127.
 
 Every path comes from :func:`~reemote.roles.solr.solr_plan` run on the same
 variables ``main`` resolves -- pure, no fact, no control read -- so the pass
@@ -188,6 +194,7 @@ from reemote import (
     OperationRequest,
     PrivilegeError,
     Shell,
+    fact,
     files,
     gather_action,
     op,
@@ -289,6 +296,17 @@ def undo_solr(host: Host) -> Generator[OperationRequest]:
             sudo=True,
         )
     if host.family == "RedHat":
+        # Ensure the SELinux toolchain is installed before the permissive read
+        # below: the demo may have been cut short by the chkconfig capability
+        # gate or a plan-time crash, and the ``PermissiveDomains`` fact
+        # ``selinux.permissive_domain`` shells is unusable without
+        # ``/usr/sbin/semanage``. Idempotent on any host the demo reached.
+        yield op(
+            dnf.packages,
+            name="Ensure the SELinux policy administration tool is available.",
+            packages=(SEMANAGE_PACKAGE,),
+            sudo=True,
+        )
         yield op(
             selinux.permissive_domain,
             name="Drop the init_t permissive domain",
@@ -441,20 +459,28 @@ async def main() -> None:
         # labels put the role in front of each line of the wave tree. A plain
         # (non-async) factory per role, so each is called, not awaited.
         def deploy(host: Host):
-            yield op(
-                dnf.packages,
-                name="Install the SELinux policy administration tool",
-                packages=(SEMANAGE_PACKAGE,),
-                sudo=True,
-                when=is_redhat,
-            )
-            yield op(
-                selinux.permissive_domain,
-                name="Let the SysV solr service script run",
-                domain=SYSV_DOMAIN,
-                sudo=True,
-                when=is_redhat,
-            )
+            if is_redhat(host):
+                yield op(
+                    dnf.packages,
+                    name="Install the SELinux policy administration tool",
+                    packages=(SEMANAGE_PACKAGE,),
+                    sudo=True,
+                )
+                # Wave split: ``selinux.permissive_domain`` below reads the
+                # ``PermissiveDomains`` fact -- which shells ``semanage
+                # permissive -l`` -- at plan time. On a bare EL host
+                # ``/usr/sbin/semanage`` is only shipped by the package installed
+                # just above, so without a barrier the dry pass materialises
+                # both requests in wave 0 and the fact read exits 127 before
+                # anything lands. The ``FileExists`` probe parks the wave until
+                # the install has run.
+                yield fact(files.FileExists, "/usr/sbin/semanage")
+                yield op(
+                    selinux.permissive_domain,
+                    name="Let the SysV solr service script run",
+                    domain=SYSV_DOMAIN,
+                    sudo=True,
+                )
             yield from scoped("java", java(java_vars))(host)
             yield from scoped("solr", solr(vars_set))(host)
 

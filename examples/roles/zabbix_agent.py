@@ -326,6 +326,46 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
     print("\n== Undo pass: zabbix-agent removed, repo/key/config handed back ==")
 
 
+#: The shell command the capability gate runs on each Ubuntu host to learn its
+#: codename. Sourcing ``/etc/os-release`` is the standard idiom; the variable
+#: is already set and the echo prints it.
+ZABBIX_CODENAME_PROBE = '. /etc/os-release && echo "$VERSION_CODENAME"'
+
+
+async def zabbix_capable(
+    entries: list[dict[str, Any]],
+) -> list[dict[str, Any]] | None:
+    """Ubuntu/RedHat entries whose codename can install from the pinned suite.
+
+    The example writes a literal ``deb …/noble main`` line (ZABBIX_CODENAME);
+    a Ubuntu host whose codename is not noble -- jammy's archive carries
+    ``1:5.0.17`` which conflicts with the 7.0 suite -- fails with "E: Unable
+    to correct problems, you have held broken packages". RedHat uses
+    ``$releasever`` and is always kept. Returns ``None`` when no Ubuntu/RedHat
+    entry exists (nothing to gate); otherwise the capable subset.
+    """
+    supported = [e for e in entries if e.get("family") in ("Ubuntu", "RedHat")]
+    if not supported:
+        return None
+    ubuntu = [e for e in supported if e.get("family") == "Ubuntu"]
+    blocked: set[str] = set()
+    if ubuntu:
+        hosts = [Host.from_inventory(e) for e in ubuntu]
+        try:
+            results = await gather_action(hosts, Shell, command=ZABBIX_CODENAME_PROBE)
+        finally:
+            await asyncio.gather(*(h.aclose() for h in hosts))
+        for e in ubuntu:
+            result = results[e["host"]]
+            stdout = (result["stdout"] if result else "").strip()
+            # Keep the host only when its codename matches the pinned suite.
+            # A missing probe result (host unreachable) is kept so the deploy
+            # surfaces the real connection error.
+            if result and stdout != ZABBIX_CODENAME:
+                blocked.add(e["host"])
+    return [e for e in supported if e["host"] not in blocked]
+
+
 def _key_stream(key_text: str) -> io.BytesIO:
     """The fetched armored key as the stream ``apt.key`` reads.
 
@@ -344,9 +384,23 @@ async def main() -> None:
     try:
         entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(entries)
-        inventory = entries
         print("== Inventory loaded from inventory.json ==")
-        print(", ".join(entry["host"] for entry in inventory))
+        print(", ".join(entry["host"] for entry in entries))
+
+        # Capability gate (issue #120 section 4): the example pins
+        # ZABBIX_CODENAME="noble" in the apt line; a jammy host whose codename
+        # differs cannot satisfy the versioned packages from that suite.
+        capable = await zabbix_capable(entries)
+        if capable is not None:
+            if not capable:
+                print(
+                    "\n== Skipped: no Ubuntu/RedHat host in this inventory can "
+                    "install from the pinned Zabbix suite =="
+                )
+                return
+            entries = capable
+
+        inventory = entries
 
         # Resolve the role's variables before any host is contacted. The overrides sit
         # above the inventory's mapping, so the example needs no inventory edit.

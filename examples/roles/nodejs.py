@@ -84,6 +84,15 @@ guard is its body's opening ``if``, so such a host returns before its first
 module and the NodeSource rpm) is out of scope, so the CentOS hosts in the sample
 inventory are skipped rather than served by a second path.
 
+The example leads the Ubuntu branch with an ``apt.packages(("npm",), ...)``
+prerequisite request: on a bare Ubuntu 26.04 resolute host the NodeSource
+``nodejs`` package no longer drags npm with it, and the role's own
+``npm.packages`` global loop then fails with ``npm: command not found``.
+Pre-installing the distro's ``npm`` from the default suite is idempotent
+(already-present on 22.04/24.04 and any host where NodeSource ships it), so
+the request plans no change on a converged host. The undo pass pairs its
+``apt.packages`` removal with the same name.
+
 Undoing the demo
 ----------------
 
@@ -208,7 +217,7 @@ def undo_nodejs(host: Host) -> Generator[OperationRequest]:
     yield op(
         apt.packages,
         name="Remove Node.js and npm",
-        packages=("nodejs",),
+        packages=("nodejs", "npm"),
         present=False,
         purge=True,
         sudo=True,
@@ -253,9 +262,24 @@ async def main() -> None:
         vars_set = resolve_vars(
             NodejsVars, "nodejs", inventory, overrides=NODEJS_OVERRIDES
         )
-        # The role's whole task list: one per-host generator. A plain (non-async)
-        # factory, so it is called, not awaited.
-        deploy = nodejs(vars_set)
+        # The role's whole task list, embedded in a per-host generator that
+        # leads with an ``npm`` prerequisite on Ubuntu. On a bare Ubuntu 26.04
+        # resolute host the NodeSource ``nodejs`` package no longer drags npm
+        # with it, so ``npm: command not found`` breaks the role's own
+        # ``npm.packages`` global loop before the NodeSource repository lands.
+        # Pre-installing the distro's ``npm`` from the default suite is
+        # idempotent (already-present on 22.04/24.04) and the role's own
+        # NodeSource ``nodejs=<major>.*`` install follows in the same wave,
+        # after which the role's ``npm.packages`` loop finds a real binary.
+        def deploy(host: Host):
+            if host.family == "Ubuntu":
+                yield op(
+                    apt.packages,
+                    name="Ensure npm is installed",
+                    packages=("npm",),
+                    sudo=True,
+                )
+            yield from nodejs(vars_set)(host)
 
         # Dry preview: no barrier to park on, so run_waves plans the ENTIRE wave
         # -- reading each fact and firing the control-side signing-key fetch --

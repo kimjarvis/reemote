@@ -44,13 +44,19 @@ prerequisite itself, as the leading stage of the same deploy:
 * on a RedHat host, one ``op(dnf.packages, packages=("python3-pip",), ...)``
   installs the same package from the base repository -- ``python3-pip`` needs no
   EPEL there, and the ``pip`` role's own family guard means it emits nothing on
-  RHEL-family hosts, so the two branches never overlap.
+  RHEL-family hosts, so the two branches never overlap. A bare EL image has no
+  ``pip3`` binary before that install lands, so the RedHat branch follows it
+  with a ``fact(files.FileExists, "/usr/bin/pip3")`` barrier: the dry pass would
+  otherwise plan the role's ``pip.packages`` request in the same wave, and that
+  request reads the ``PipPackages`` fact by shelling ``pip3 list``, which
+  exits 127 on a host whose interpreter toolchain has not been installed yet.
 
 Both land ``pip3`` ahead of the role's ``pip.packages`` request, and every
 ``when``/branch reads only ``host.family``, so the dry and real passes take the
-same path. Because the composed ``pip`` role opens with a ``fact`` barrier while
-the ``dnf`` request needs none, an Ubuntu host runs one wave more than a RedHat
-one -- the ordering within each host is still the role's own.
+same path. The Ubuntu branch inherits the ``fact(PythonVersion)`` barrier that
+the composed ``pip`` role opens with; the RedHat branch adds the ``FileExists``
+equivalent after its dnf install, so both families park one wave before the
+supervisor role's ``pip.packages`` request runs.
 
 Installing and running
 ----------------------
@@ -85,9 +91,10 @@ facts, its only barrier is the checkpoint -- so ``supervisor(vars_set)`` is
 ``main`` drives the deploy twice, exactly like an operation example: a
 ``dry=True`` preview first, then the real apply. The dry pass plans the request
 wave and parks on the first barrier, so nothing is applied: on RedHat that
-barrier is the ``checkpoint`` (``run_waves`` stops there because the
-notification read needs a real apply report); on Ubuntu it is the composed
-``pip`` role's interpreter read, one wave earlier.
+barrier is the ``FileExists`` pip3 probe that follows the ``dnf.packages``
+install; on Ubuntu it is the composed ``pip`` role's interpreter read, one wave
+even earlier. Only after the barrier does the supervisor role's own
+``checkpoint`` (the notification read that gates the restart handler) appear.
 Convergence is what the offline pytest suite pins: on a rerun against a
 converged host every request reports no change, the notification set is empty,
 and the handler wave never appears -- the package is installed, the directories
@@ -151,6 +158,7 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    fact,
     files,
     op,
     resolve_vars,
@@ -321,13 +329,22 @@ async def main() -> None:
         def deploy(host: Host):
             if is_ubuntu(host):
                 yield from scoped("pip", pip(pip_vars))(host)
-            yield op(
-                dnf.packages,
-                name="Ensure python3-pip is installed",
-                packages=("python3-pip",),
-                sudo=True,
-                when=is_redhat,
-            )
+            if is_redhat(host):
+                yield op(
+                    dnf.packages,
+                    name="Ensure python3-pip is installed",
+                    packages=("python3-pip",),
+                    sudo=True,
+                )
+                # Wave split: a bare AlmaLinux image has no ``pip3`` binary, and
+                # the supervisor role's ``pip.packages`` request reads the
+                # ``PipPackages`` fact -- which shells ``pip3 list`` -- at plan
+                # time. Without a barrier, the dry pass materialises the dnf
+                # install and the pip request in the same wave and the fact read
+                # fails with exit 127 before anything lands. The ``FileExists``
+                # probe parks the wave right after the install, so pip3 exists
+                # by the time the supervisor role opens.
+                yield fact(files.FileExists, "/usr/bin/pip3")
             yield from scoped("supervisor", supervisor(vars_set))(host)
 
         # Dry preview: the run plans the first request wave and parks on its

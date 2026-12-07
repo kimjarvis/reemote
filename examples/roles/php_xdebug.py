@@ -113,9 +113,11 @@ from reemote import (
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    Shell,
     StageItem,
     fact,
     files,
+    gather_action,
     op,
     resolve_vars,
     run_waves,
@@ -137,6 +139,41 @@ _UNDO_PHP_VARS = PhpVars()
 _MODULE_PATH = _UNDO_VARS.module_path or DEBIAN_MODULE_PATH
 _INSTALLED_SO = f"{_MODULE_PATH}/xdebug-{_UNDO_VARS.version}.so"
 _SRC_DIR = f"{_UNDO_VARS.workspace}/xdebug-{_UNDO_VARS.version}"
+
+#: Ubuntu codenames whose default gcc enforces C23 (implicit function
+#: declarations are hard errors). The xdebug source triggers the same class
+#: of failure as daemonize: ``phpize && ./configure && make`` aborts on
+#: an implicit declaration.
+GCC_C23_CODENAMES = frozenset({"resolute"})
+
+#: Shell command the capability gate runs on each Ubuntu host.
+GCC_C23_PROBE = '. /etc/os-release && echo "$VERSION_CODENAME"'
+
+
+async def xdebug_capable(
+    entries: list[dict[str, Any]],
+) -> list[dict[str, Any]] | None:
+    """Inventory entries whose gcc can compile the xdebug extension.
+
+    Only Ubuntu hosts are probed (the role's family guard drops others).
+    Returns ``None`` when no Ubuntu entry exists (nothing to gate);
+    otherwise the full inventory minus hosts on a C23-strict release.
+    """
+    ubuntu = [e for e in entries if e.get("family") == "Ubuntu"]
+    if not ubuntu:
+        return None
+    blocked: set[str] = set()
+    hosts = [Host.from_inventory(e) for e in ubuntu]
+    try:
+        results = await gather_action(hosts, Shell, command=GCC_C23_PROBE)
+    finally:
+        await asyncio.gather(*(h.aclose() for h in hosts))
+    for e in ubuntu:
+        result = results[e["host"]]
+        stdout = (result["stdout"] if result else "").strip()
+        if result and stdout in GCC_C23_CODENAMES:
+            blocked.add(e["host"])
+    return [e for e in entries if e["host"] not in blocked]
 
 
 def undo_php_xdebug(host: Host) -> Generator[StageItem, Any]:
@@ -208,10 +245,26 @@ async def main() -> None:
     inventory: list[dict] | None = None
     demo_ok = False
     try:
-        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-        validate_inventory(inventory)
+        entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(entries)
         print("== Inventory loaded from inventory.json ==")
-        print(", ".join(entry["host"] for entry in inventory))
+        print(", ".join(entry["host"] for entry in entries))
+
+        # Capability gate (issue #120 section 4): Ubuntu 26.04 resolute
+        # defaults to gcc-15 / C23 where implicit function declarations are
+        # hard errors -- xdebug's ``phpize && ./configure && make`` build
+        # aborts. Skip such hosts cleanly.
+        capable = await xdebug_capable(entries)
+        if capable is not None:
+            if not any(e.get("family") == "Ubuntu" for e in capable):
+                print(
+                    "\n== Skipped: every Ubuntu host in this inventory runs a "
+                    "gcc-15/C23 release that cannot build xdebug =="
+                )
+                return
+            entries = capable
+
+        inventory = entries
 
         # Two roles, one inventory: each resolves only from its own mapping in
         # the entry's `roles` dict, so `php_xdebug` keys stay the child role's

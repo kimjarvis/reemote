@@ -20,11 +20,12 @@ no framework:
    :class:`~reemote.roles.dotfiles.DotfilesVars`) is bound under the bare field
    names, the call-site ``DOTFILES_OVERRIDES`` below wins over them, and a bad
    value raises before any host is contacted.
-3. Build the deploy -- ``dotfiles(vars_set)`` is the role's whole task list, one
-   per-host generator -- and drive it with ``run_waves``, the barrier-aware
-   driver a role needs. The role yields its single barrier -- ``fact(server.Home)``
-   -- *inside* the body, not in a gather-then-run split, and ``run_waves`` owns
-   the host connections and closes them itself.
+3. Build the deploy -- one per-host generator that embeds ``dotfiles(vars_set)``,
+   the role's whole task list, behind a git pre-install pass -- and drive it
+   with ``run_waves``, the barrier-aware driver a role needs. The role yields
+   its single barrier -- ``fact(server.Home)`` -- *inside* the body, not in a
+   gather-then-run split, and ``run_waves`` owns the host connections and
+   closes them itself.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 and never touches the network -- this example uses the *default* factory
@@ -41,6 +42,17 @@ The role needs no extras -- it renders no template (no Jinja2, no PyYAML), it
 only clones a repository and links files. Run it with::
 
     uv run python examples/roles/dotfiles.py
+
+The demo inventory's ``alma10`` host is a bare AlmaLinux 10 image with no
+``git`` binary installed -- ``git`` sits in ``baseos``/``appstream`` but the
+image omits it. ``main`` therefore leads the deploy with a family-dispatched
+package pre-install (``dnf.packages`` on RedHat, ``apt.packages`` on Ubuntu,
+notebook-only Alpine hosts emit nothing) so the role's own ``git.repo``
+request finds the executable it shells out to. The pre-install is idempotent:
+a host that already has ``git`` reports ``all packages present`` and the wave
+costs nothing. Undoing the demo does not chase ``git`` back out -- the same
+criterion the ``supervisor`` example's prerequisite uses for ``python3-pip``,
+since the toolchain serves every other example on the shared fleet too.
 
 The call-site ``overrides`` channel
 -----------------------------------
@@ -121,6 +133,8 @@ from reemote import (
     InventoryError,
     PrivilegeError,
     StageItem,
+    apt,
+    dnf,
     fact,
     files,
     op,
@@ -213,22 +227,43 @@ async def main() -> None:
         vars_set = resolve_vars(
             DotfilesVars, "dotfiles", inventory, overrides=DOTFILES_OVERRIDES
         )
-        # The role's whole task list: one per-host generator, barrier and all.
-        # A plain (non-async) factory, so it is called, not awaited.
-        deploy = dotfiles(vars_set)
+        # The role's whole task list, embedded in a per-host generator that
+        # leads with a family-dispatched ``git`` pre-install. A bare AlmaLinux
+        # 10 image (and any other slim RHEL-family install) has no ``git``
+        # binary; without this pass the role's own ``git.repo`` request fails
+        # with ``git: command not found`` before its checkout. Both package
+        # requests are idempotent, so a host that already has git reports no
+        # change. Alpine is outside the role's target families, so neither
+        # request runs there.
+        def deploy(host: Host):
+            if host.family == "RedHat":
+                yield op(
+                    dnf.packages,
+                    name="Ensure git is installed",
+                    packages=("git",),
+                    sudo=True,
+                )
+            elif host.family == "Ubuntu":
+                yield op(
+                    apt.packages,
+                    name="Ensure git is installed",
+                    packages=("git",),
+                    sudo=True,
+                )
+            yield from dotfiles(vars_set)(host)
 
-        # Dry preview: one wave deep. The role's single barrier is that wave,
-        # so the run parks on the home read -- the clone destination and every
-        # link path are built from it, so nothing is planned past it and
-        # nothing is applied. run_waves owns the hosts it materializes and
-        # closes them itself.
+        # Dry preview: one wave deep. The role's single barrier is behind the
+        # pre-install requests, so the run plans them, then parks on the home
+        # read -- the clone destination and every link path are built from it,
+        # so nothing is planned past it and nothing is applied. run_waves owns
+        # the hosts it materializes and closes them itself.
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview, parked at the home barrier) ==")
         print(report.tree())
 
-        # Real run: both waves, planned and applied in lockstep across hosts
-        # over SSH -- the home read, then the clone/update and the per-name
-        # symlinks, all unprivileged inside the login user's own home.
+        # Real run: wave 0 runs the pre-install (on the RedHat/Ubuntu hosts
+        # that need it), wave 1 the home read, then the clone/update and the
+        # per-name symlinks, all unprivileged inside the login user's own home.
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())

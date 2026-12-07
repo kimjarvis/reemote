@@ -99,7 +99,17 @@ The ``ubuntu`` demo host serves HTTP on port ``80`` (nginx) and on ``8080``
 (apache2, left running by the Apache example), so the override moves the
 frontend to ``8081`` and both web servers can remain enabled across reboots.
 The ``web1`` and ``web2`` RedHat hosts likewise carry whatever the other role
-examples left behind. After a real run HAProxy is up on ``frontend_port``, its
+examples left behind. On a bare AlmaLinux image, SELinux is what breaks the
+start: the shipped ``haproxy_t`` policy labels a narrow port range and 8081
+falls outside it, so the ``haproxy -f ... -c -q`` validator passes but
+``systemctl start haproxy.service`` dies on the bind. ``main`` therefore
+prepends a RedHat-only SELinux prerequisite to the deploy -- install
+``policycoreutils-python-utils``, park on a ``FileExists`` barrier so the
+``SEPort`` read does not shell a missing ``semanage`` at plan time, then
+``selinux.port`` the frontend to ``http_port_t`` -- which lets the
+role's own ``systemd.service`` step succeed.
+
+After a real run HAProxy is up on ``frontend_port``, its
 stats socket lives at ``/var/lib/haproxy/stats``, and ``/etc/haproxy/haproxy.cfg``
 holds the rendered file (the packaged one is not restored on purge). To undo a
 real run::
@@ -109,9 +119,10 @@ real run::
     ssh <user>@<ubuntu-host> 'sudo rm -rf /etc/haproxy'
 
 The RedHat hosts take the same steps under ``dnf``, minus the purge -- the
-package's own files stay unless ``dnf remove`` is run -- and never had the
-``/etc/default/haproxy`` line written at all::
+package's own files stay unless ``dnf remove`` is run -- never had the
+``/etc/default/haproxy`` line written at all, and also shed the SELinux label::
 
+    ssh <user>@<redhat-host> 'sudo semanage port -d -p tcp 8081'
     ssh <user>@<redhat-host> 'sudo systemctl disable --now haproxy'
     ssh <user>@<redhat-host> 'sudo dnf remove -y haproxy'
 
@@ -120,8 +131,11 @@ Undoing the demo
 
 Like the apache example's restore pass, ``main`` ends with an undo pass in a
 ``finally``, so a failed or interrupted run hands the load balancer back too.
-Two requests, no barrier: the ``haproxy`` package on the family's own manager,
-then the rendered ``haproxy.cfg``.
+Two requests on Ubuntu and three on RedHat, no barrier: the SELinux
+frontend-port label, the ``haproxy`` package on the family's own manager,
+then the rendered ``haproxy.cfg``. ``policycoreutils-python-utils`` stays
+because the label's own removal is ``semanage``, which that package owns --
+same criterion the ``solr`` example uses.
 
 The demo's whole configuration surface is that one file plus the Debian
 ``ENABLED=1`` line in ``/etc/default/haproxy``, and both are package payload --
@@ -152,13 +166,16 @@ from reemote import (
     PrivilegeError,
     apt,
     dnf,
+    fact,
     files,
     op,
     resolve_vars,
     run,
     run_waves,
+    scoped,
     validate_inventory,
 )
+from reemote.modules import selinux
 from reemote.roles import HaproxyVars, haproxy
 from reemote.roles.haproxy import CONFIG_FILE, FAMILIES, PACKAGE
 
@@ -178,12 +195,34 @@ HAPROXY_OVERRIDES = {
     "backend_httpchk": "HEAD / HTTP/1.1",
 }
 
+#: The EL8/EL9 package that ships ``/usr/sbin/semanage``, needed to label the
+#: frontend port so an enforcing policy lets ``haproxy_t`` bind it.
+SEMANAGE_PACKAGE = "policycoreutils-python-utils"
+
+#: The SELinux port type that lets a web-tier process bind the port; the
+#: upstream ``haproxy_t`` policy on EL only ships a narrow port range and
+#: 8081 falls outside it, so a bare AlmaLinux host fails ``systemctl start``
+#: with ``Job for haproxy.service failed`` on the bind.
+FRONTEND_SE_TYPE = "http_port_t"
+
+
+def is_redhat(host: Host) -> bool:
+    """Whether the host belongs to the ``"RedHat"`` family.
+
+    Reads only the static inventory entry (``host.family``), never a fact, so
+    the SELinux prerequisite passes and the ``when`` guards on their requests
+    take the same branch in the plan and the apply phase.
+    """
+    return host.family == "RedHat"
+
 
 def undo_haproxy(host: Host) -> Generator[OperationRequest]:
     """Remove the haproxy package, then the config it left.
 
     Names and paths are the role's frozen constants -- the config file is
-    the same on both families -- so the pass is one wave.
+    the same on both families -- so the pass is one wave. On a RedHat host
+    the SELinux frontend-port label the demo added is taken back with the
+    package, so a subsequent demo can re-add it cleanly.
     """
     if host.family not in FAMILIES:
         return
@@ -197,6 +236,14 @@ def undo_haproxy(host: Host) -> Generator[OperationRequest]:
             sudo=True,
         )
     else:
+        yield op(
+            selinux.port,
+            name="Unlabel the frontend port.",
+            protocol="tcp",
+            port_num=HAPROXY_OVERRIDES["frontend_port"],
+            present=False,
+            sudo=True,
+        )
         yield op(
             dnf.packages,
             name="Remove HAProxy.",
@@ -243,16 +290,44 @@ async def main() -> None:
         vars_set = resolve_vars(
             HaproxyVars, "haproxy", inventory, overrides=HAPROXY_OVERRIDES
         )
-        # The role's whole task list: one per-host generator, barriers and all.
-        # A plain (non-async) factory, so it is called, not awaited.
-        deploy = haproxy(vars_set)
+        # The role's whole task list, embedded in a per-host generator that
+        # leads with the SELinux prerequisite on RedHat hosts. A bare AlmaLinux
+        # image ships an enforcing policy whose ``haproxy_t`` port range
+        # excludes 8081, so ``systemctl start haproxy.service`` dies on the bind
+        # ("Job for haproxy.service failed") even though the role's own
+        # ``haproxy -f ... -c -q`` validator passes. The pass installs
+        # ``policycoreutils-python-utils`` (which ships ``/usr/sbin/semanage``),
+        # parks on a ``FileExists`` barrier so the ``SEPort`` read below does not
+        # shell a missing binary at plan time, then labels the frontend port as
+        # ``http_port_t`` before the role runs. Ubuntu has no SELinux; Alpine is
+        # outside the role's target families.
+        frontend_port = HAPROXY_OVERRIDES["frontend_port"]
+
+        def deploy(host: Host):
+            if is_redhat(host):
+                yield op(
+                    dnf.packages,
+                    name="Install the SELinux policy administration tool",
+                    packages=(SEMANAGE_PACKAGE,),
+                    sudo=True,
+                )
+                yield fact(files.FileExists, "/usr/sbin/semanage")
+                yield op(
+                    selinux.port,
+                    name=f"Label tcp/{frontend_port} so haproxy can bind it",
+                    protocol="tcp",
+                    port_num=frontend_port,
+                    se_type=FRONTEND_SE_TYPE,
+                    sudo=True,
+                )
+            yield from scoped("haproxy", haproxy(vars_set))(host)
 
         # Dry preview: one wave deep. Facts are still gathered over SSH
         # (read-only) so the plan reflects each host's real pre-deployment
         # state, but the run parks on the family's first barrier -- the
-        # FileExists read on Ubuntu, the version probe on RedHat -- and applies
-        # nothing. run_waves owns the hosts it materializes and closes them
-        # itself.
+        # FileExists read on RedHat, the ``/etc/default/haproxy`` FileExists
+        # read on Ubuntu -- and applies nothing. run_waves owns the hosts it
+        # materializes and closes them itself.
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview, one wave deep) ==")
         print(report.tree())
@@ -260,6 +335,9 @@ async def main() -> None:
         # Real run: every wave, planned and applied in lockstep across hosts
         # over SSH, each barrier closing its own wave -- install, probe, config,
         # then the restart handler on the hosts whose config actually changed.
+        # On RedHat the SELinux prerequisite (dnf install, FileExists barrier,
+        # port label) closes the first wave; the role's own ``haproxy -v``
+        # probe barrier follows in the next.
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())

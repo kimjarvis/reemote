@@ -27,10 +27,11 @@ no framework:
    which file: ``exim4`` and ``/etc/exim4/update-exim4.conf.conf`` on Ubuntu,
    ``exim`` and ``/etc/exim/exim.conf`` on RedHat, because upstream's
    ``include_vars`` made them role data, not operator data.
-3. Build the deploy -- ``exim(vars_set)`` is the role's whole task list, one
-   per-host generator -- and drive it with ``run_waves``, the barrier-aware
-   driver a role needs: the handler notification is a ``checkpoint`` barrier
-   *inside* the body, not a separate ``run()`` call. ``run_waves`` owns the host
+3. Build the deploy -- one per-host generator that embeds ``exim(vars_set)``,
+   the role's whole task list, behind the composed ``repo_epel`` prerequisite on
+   RedHat hosts -- and drive it with ``run_waves``, the barrier-aware driver a
+   role needs: the handler notification is a ``checkpoint`` barrier *inside*
+   the body, not a separate ``run()`` call. ``run_waves`` owns the host
    connections and closes them itself.
 
 The two families do not print the same tree, and that is the role's point. Ubuntu
@@ -82,8 +83,12 @@ its first ``yield`` and appears in no wave. The ``alpine`` entry of the shipped
 inventory is therefore skipped: upstream ships no ``vars/Alpine.yml``, so its own
 ``include_vars`` would fail there outright.
 
-On RedHat, Exim is an EPEL package and this role installs no repository -- run
-:func:`reemote.roles.repo_epel.repo_epel` first, or enable EPEL yourself.
+On RedHat, Exim is an EPEL package and this role installs no repository -- the
+whole EL install relies on the ``exim`` RPM living under ``@epel``, which a bare
+EL host has never enabled. This script composes the shipped
+:func:`~reemote.roles.repo_epel.repo_epel` role ahead of ``exim`` on RedHat
+hosts (the ``elasticsearch_curator``/``clamav`` pattern), so a reader who runs
+only this example gets the repository and the mailer in one pass.
 
 Sharing the demo host
 ---------------------
@@ -137,7 +142,10 @@ trusted to it.
 Spooled mail is not chased. The demo only set ``dc_eximconfig_configtype`` and
 the local-delivery mode; whatever the mailer had queued, or had already
 delivered into ``/var/mail``, belongs to the host, and on Ubuntu the
-``exim4-base`` spool is shared with any other mailer the image ships.
+``exim4-base`` spool is shared with any other mailer the image ships. The
+composed ``epel-release`` stays for the same reason the ``clamav`` example's
+does: an EL host may well have had it before the demo, and every other
+EPEL-consuming role example brings it up at its own boundary too.
 """
 
 import asyncio
@@ -161,10 +169,21 @@ from reemote import (
     resolve_vars,
     run,
     run_waves,
+    scoped,
     validate_inventory,
 )
-from reemote.roles import EximVars, exim
+from reemote.roles import EpelVars, EximVars, exim, repo_epel
 from reemote.roles.exim import FAMILIES
+
+
+def is_redhat(host: Host) -> bool:
+    """Whether the host belongs to the ``"RedHat"`` family.
+
+    Reads only the static inventory entry (``host.family``), never a fact, so
+    the composed EPEL prerequisite and the role's own family guard take the same
+    branch in the prepare and apply phases -- the ``clamav`` pattern.
+    """
+    return host.family == "RedHat"
 
 
 def undo_exim(host: Host) -> Generator[OperationRequest]:
@@ -231,22 +250,36 @@ async def main() -> None:
         # value raises here -- a pydantic ValidationError, which is a ValueError
         # -- not mid-run.
         vars_set = resolve_vars(EximVars, "exim", inventory)
-        # The role's whole task list: one per-host generator, barrier and all.
-        # A plain (non-async) factory, so it is called, not awaited.
-        deploy = exim(vars_set)
+        # The prerequisite role's variables: the stock ``/etc/yum.repos.d/
+        # epel.repo``, no repo_disable, the version-derived URL and key. Nothing
+        # needs overriding -- the RedHat exim RPM only needs the repo.
+        epel_vars = resolve_vars(EpelVars, "epel", inventory)
+
+        # One per-host generator embedding both role factories: EPEL first and
+        # only on RedHat-family hosts (``repo_epel`` raises elsewhere), so the
+        # ``exim`` RPM the install names resolves from ``@epel``; then the role
+        # itself, barriers and all. The scope labels put each role in front of
+        # its lines in the wave tree. Both factories are plain (non-async), so
+        # each is called, not awaited.
+        def deploy(host: Host):
+            if is_redhat(host):
+                yield from scoped("epel", repo_epel(epel_vars))(host)
+            yield from scoped("exim", exim(vars_set))(host)
 
         # Dry preview: one wave deep. run_waves plans Ubuntu's package, its two
         # ``dc_*`` edits, their mode companion and the unit state -- and
         # RedHat's package and unit state only -- then parks on the
-        # checkpoint("configure done") barrier, applying nothing. run_waves owns
-        # the hosts it materializes and closes them itself.
+        # checkpoint("configure done") barrier, applying nothing (on RedHat the
+        # composed ``repo_epel``'s distribution read parks it one wave earlier).
+        # run_waves owns the hosts it materializes and closes them itself.
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview, one wave deep) ==")
         print(report.tree())
 
         # Real run: every wave, planned and applied in lockstep across hosts
-        # over SSH -- the request wave, then the handler wave on the hosts whose
-        # config actually changed.
+        # over SSH -- on RedHat the composed EPEL repository wave first, then
+        # the request wave, then the handler wave on the hosts whose config
+        # actually changed.
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())

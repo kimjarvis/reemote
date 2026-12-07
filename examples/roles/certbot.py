@@ -22,12 +22,13 @@ no framework:
    script passes no call-site ``overrides``: the role defaults keep the demo on
    its safe package-install and renewal-cron path, with certificate creation
    disabled until an operator supplies real certificate inputs in the inventory.
-3. Build the deploy -- ``certbot(vars_set)`` is the role's whole task list, one
-   per-host generator -- and drive it with ``run_waves``, the barrier-aware
-   driver a role needs: the ``include_vars`` release dispatch, the RedHat
-   ``crb`` enable, the certificate ``stat`` gate and the domain-probe /
-   cert-issuing actions are barriers *inside* the body, not separate ``run()``
-   calls. ``run_waves`` owns the host connections and closes them itself.
+3. Build the deploy -- one per-host generator that embeds ``certbot(vars_set)``,
+   the role's whole task list, behind the composed ``repo_epel`` prerequisite on
+   RedHat hosts -- and drive it with ``run_waves``, the barrier-aware driver a
+   role needs: the ``include_vars`` release dispatch, the RedHat ``crb`` enable,
+   the certificate ``stat`` gate and the domain-probe / cert-issuing actions are
+   barriers *inside* the body, not separate ``run()`` calls. ``run_waves`` owns
+   the host connections and closes them itself.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 and never touches the network -- this example uses the *default* factory
@@ -64,8 +65,12 @@ passwordless sudo (or a ``privilege`` section in the inventory): every
 elevated request carries ``sudo=True``, because reemote has no play-level
 ``become``. On RedHat hosts the role first runs the upstream
 ``setup-RedHat.yml`` pair (install ``dnf-plugins-core``, enable the ``crb``
-repo on Rocky/AlmaLinux); the ``certbot`` RPM itself comes from EPEL, so
-compose with the ``repo_epel`` role or enable the repo beforehand.
+repo on Rocky/AlmaLinux); the ``certbot`` RPM itself comes from EPEL, which
+a bare EL host has never enabled and the role has no repository task for.
+This script therefore composes the shipped
+:func:`~reemote.roles.repo_epel.repo_epel` role ahead of ``certbot`` on RedHat
+hosts (the ``elasticsearch_curator``/``clamav`` pattern), so the RPM resolves
+without asking the operator to run EPEL out of band.
 
 ``main`` drives the deploy twice, exactly like an operation example: a
 ``dry=True`` preview first, then the real apply. The dry pass is one wave deep
@@ -112,7 +117,10 @@ Two RedHat keeps, both deliberate. ``dnf-plugins-core`` is the general dnf
 extension every repository-touching example in this corpus asks for, and the
 ``crb`` enable the role performs with it is a switch no teardown can safely
 flip back -- the repository was either there because the operator wanted it or
-because another role put it there.
+because another role put it there. The composed ``epel-release`` stays for the
+same reason the ``clamav`` example's does: the other EPEL-consuming role
+examples bring it up at their own boundary too, and an EL host may well have
+had it before the demo.
 """
 
 import asyncio
@@ -136,9 +144,10 @@ from reemote import (
     resolve_vars,
     run,
     run_waves,
+    scoped,
     validate_inventory,
 )
-from reemote.roles import CertbotVars, certbot
+from reemote.roles import CertbotVars, EpelVars, certbot, repo_epel
 from reemote.roles.certbot import (
     CRON_NAME,
     DEFAULT_PACKAGE,
@@ -150,6 +159,16 @@ from reemote.roles.certbot import (
 # ``overrides``, so the schedule, the options and the privilege this
 # pass uses are the ones the deploy applied.
 _UNDO_VARS = CertbotVars()
+
+
+def is_redhat(host: Host) -> bool:
+    """Whether the host belongs to the ``"RedHat"`` family.
+
+    Reads only the static inventory entry (``host.family``), never a fact, so
+    the composed EPEL prerequisite and the role's own family guard take the same
+    branch in the prepare and apply phases -- the ``clamav`` pattern.
+    """
+    return host.family == "RedHat"
 
 
 def undo_certbot(host: Host) -> Generator[OperationRequest]:
@@ -218,20 +237,35 @@ async def main() -> None:
         # not mid-run. The defaults intentionally install Certbot and manage
         # renewal without issuing certificates from placeholder demo inputs.
         vars_set = resolve_vars(CertbotVars, "certbot", inventory)
-        # The role's whole task list: one per-host generator, barriers and all.
-        # A plain (non-async) factory, so it is called, not awaited.
-        deploy = certbot(vars_set)
+        # The prerequisite role's variables: the stock ``/etc/yum.repos.d/
+        # epel.repo``, no repo_disable, the version-derived URL and key. Nothing
+        # needs overriding -- the RedHat certbot RPM only needs the repo.
+        epel_vars = resolve_vars(EpelVars, "epel", inventory)
+
+        # One per-host generator embedding both role factories: EPEL first and
+        # only on RedHat-family hosts (``repo_epel`` raises elsewhere), so the
+        # ``certbot`` RPM the install names resolves from ``@epel``; then the
+        # role itself, barriers and all. The scope labels put each role in front
+        # of its lines in the wave tree. Both factories are plain (non-async),
+        # so each is called, not awaited.
+        def deploy(host: Host):
+            if is_redhat(host):
+                yield from scoped("epel", repo_epel(epel_vars))(host)
+            yield from scoped("certbot", certbot(vars_set))(host)
 
         # Dry preview: one wave deep. The role's first item is the
         # LinuxDistribution fact behind the include_vars dispatch, so the run
-        # parks there before reading any state or applying any request.
+        # parks there before reading any state or applying any request (and on
+        # RedHat, repo_epel's own distribution read comes one wave earlier).
         # run_waves owns the hosts it materializes and closes them itself.
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview, one wave deep) ==")
         print(report.tree())
 
         # Real run: every wave, planned and applied in lockstep across hosts
-        # over SSH, each barrier closing its own wave. The wave count grows
+        # over SSH, each barrier closing its own wave. On RedHat the composed
+        # EPEL repository wave lands first, then the role's setup-RedHat pair,
+        # then the package, hooks and cron entry. The wave count grows
         # with the configured certificate list -- a stat gate and at least one
         # action per cert.
         report, _hosts = await run_waves(inventory, deploy)

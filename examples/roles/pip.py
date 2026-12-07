@@ -32,13 +32,17 @@ Prerequisite
 The ``virtualenv`` entry of ``install_packages`` is created with
 ``python -m venv`` -- a *bare* ``python`` on the PATH. Modern Ubuntu ships
 ``python3`` only (``command -v python`` finds nothing there even though
-``python3.12-venv`` is installed), so the example installs that interpreter
-itself instead of leaving it to the operator: one
-``op(apt.packages, packages=("python-is-python3",), sudo=True, when=is_ubuntu)``
-request leads the deploy, the ``python-is-python3`` metapackage of the shipped
-``python3``, and lands in the wave ahead of the role's ``pip.venv`` create. A host
-outside the family gets only the ``when`` guard's skipped line, since the role's
-own guard emits nothing there.
+``python3.12-venv`` is installed), and Ubuntu 26.04 resolute additionally
+ships the interpreter without the stdlib ``venv`` module (bare ``python -m
+venv`` exits 1 even once the alias resolves), so the example installs both
+apt packages itself instead of leaving them to the operator: one
+``op(apt.packages, packages=("python-is-python3", "python3-venv"),
+sudo=True, when=is_ubuntu)`` request leads the deploy -- the
+``python-is-python3`` metapackage of the shipped ``python3``, and the
+``python3-venv`` package that puts the module behind it -- and lands in the
+wave ahead of the role's ``pip.venv`` create. A host outside the family gets
+only the ``when`` guard's skipped line, since the role's own guard emits
+nothing there.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 and never touches the network -- this example uses the *default* factory
@@ -100,7 +104,7 @@ is the install-direction spelling, and through the same ``pip=`` target the
 install used, so the virtualenv's own ``bin/pip`` runs its own removal -- then one
 ``files.directory(present=False)`` per virtualenv the role created, and finally
 the two apt packages (the role's ``python3-pip`` and the example's
-``python-is-python3`` prerequisite) with ``purge=True``. The PEP 668
+``python-is-python3``/``python3-venv`` prerequisite pair) with ``purge=True``. The PEP 668
 ``EXTERNALLY-MANAGED`` marker is deliberately not restored: the role deletes a
 distro-owned file, and putting it back would mean reinstalling the interpreter
 package itself -- out of scope for handing a demo back. The plan needs no
@@ -141,7 +145,11 @@ from reemote.roles.pip import derive_executable, pip_executable_for
 
 # The ``python`` on PATH that ``pip.venv`` calls ``python -m venv`` with.
 # Ubuntu's ``python3`` package ships no bare alias; this metapackage adds one.
+# ``python3-venv`` is the companion the stdlib ``venv`` module actually lives in
+# -- ``python -m venv`` exits 1 without it (verified on Ubuntu 26.04 resolute,
+# where the alias alone is not enough because the interpreter has no venv).
 PYTHON_ALIAS_PACKAGE = "python-is-python3"
+PYTHON_VENV_PACKAGE = "python3-venv"
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # ``install_packages`` turns on the pip loop so the demonstration covers the full
@@ -200,8 +208,8 @@ def undo_pip(host: Host) -> Generator[OperationRequest]:
         )
     yield op(
         apt.packages,
-        name="Remove pip and the python alias prerequisite",
-        packages=(_UNDO_VARS.package, PYTHON_ALIAS_PACKAGE),
+        name="Remove pip and the python prerequisite pair",
+        packages=(_UNDO_VARS.package, PYTHON_ALIAS_PACKAGE, PYTHON_VENV_PACKAGE),
         present=False,
         purge=True,
         sudo=True,
@@ -253,8 +261,8 @@ async def main() -> None:
         def deploy(host: Host):
             yield op(
                 apt.packages,
-                name="Ensure a bare python is on PATH",
-                packages=(PYTHON_ALIAS_PACKAGE,),
+                name="Ensure a bare python is on PATH with the venv module",
+                packages=(PYTHON_ALIAS_PACKAGE, PYTHON_VENV_PACKAGE),
                 sudo=True,
                 when=is_ubuntu,
             )

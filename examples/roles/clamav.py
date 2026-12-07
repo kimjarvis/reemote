@@ -89,8 +89,24 @@ The ``ubuntu`` demo host also runs the other role examples. This role leaves
 ``clamav-daemon`` listening on the ``/var/run/clamav/clamd.ctl`` unix socket
 (no TCP port is opened -- the package default) and ``clamav-freshclam``
 updating the virus databases a few times a day; the initial ``freshclam``
-download is a couple of hundred megabytes into ``/var/lib/clamav``. To stop
-and disable both units again after a real run::
+download is a couple of hundred megabytes into ``/var/lib/clamav``.
+
+On a bare Ubuntu 26.04 resolute host, the packaged ``clamav-freshclam``
+postinst auto-starts the daemon as part of the role's ``apt.packages`` wave,
+and that daemon then holds a lock on ``/var/log/clamav/freshclam.log`` while
+the role's own freshclam ``act`` shells ``sudo freshclam`` -- the daemon and
+the CLI both target the same ``UpdateLogFile``. The act exits 2 with
+``ERROR: Problem with internal logger (UpdateLogFile =
+/var/log/clamav/freshclam.log)`` / ``libfreshclam init failed``, the same
+race geerlingguy's own task comment anticipated. ``main`` therefore leads the
+Ubuntu branch with an explicit ``apt.packages`` of the same quartet plus a
+``systemd.service(running=False, enabled=False, service="clamav-freshclam")``
+stop: the role's own install reports ``no change``, the ``changed_hosts``
+gate skips the act, and the race never fires. The role's configure wave
+starts and re-enables the daemon at the end of the deploy, so the demo's
+ergonomics are unchanged.
+
+To stop and disable both units again after a real run::
 
     ssh <user>@<ubuntu-host> 'sudo systemctl disable --now clamav-daemon clamav-freshclam'
 
@@ -274,12 +290,37 @@ async def main() -> None:
         # One per-host generator embedding both role factories: EPEL first and
         # only on RedHat-family hosts (``repo_epel`` raises elsewhere), so the
         # quartet the install names resolves; then the role itself, barriers and
-        # all. The scope labels put each role in front of its lines in the wave
-        # tree. Both factories are plain (non-async), so they are called, not
-        # awaited.
+        # all. On Ubuntu the ClamAV quartet is pre-installed up front and the
+        # packaged ``clamav-freshclam`` daemon is stopped immediately after:
+        # the postinst auto-starts that daemon, which then holds a lock on
+        # ``/var/log/clamav/freshclam.log`` while the role's own freshclam act
+        # shells ``sudo freshclam`` (exit 2, ``Problem with internal logger`` /
+        # ``libfreshclam init failed`` -- the same race geerlingguy's own task
+        # comment anticipated). Pre-installing the exact same package set means
+        # the role's ``apt.packages`` reports ``no change``, its checkpoint's
+        # ``changed_hosts`` gate skips the act, and the race never fires. The
+        # ``enabled=False`` half of the stop also keeps the daemon off boot until
+        # the role's configure wave starts and re-enables it.
+        ubuntu_profile = FAMILIES["Ubuntu"]
+
         def deploy(host: Host):
             if is_redhat(host):
                 yield from scoped("epel", repo_epel(epel_vars))(host)
+            if host.family == "Ubuntu":
+                yield op(
+                    apt.packages,
+                    name="Pre-install ClamAV so the packaged freshclam starts here",
+                    packages=ubuntu_profile.packages,
+                    sudo=True,
+                )
+                yield op(
+                    systemd.service,
+                    name="Stop and disable clamav-freshclam before the role's act",
+                    service=ubuntu_profile.freshclam_daemon,
+                    running=False,
+                    enabled=False,
+                    sudo=True,
+                )
             yield from scoped("clamav", clamav(vars_set))(host)
 
         # Dry preview: one wave deep. On Ubuntu run_waves plans the package
