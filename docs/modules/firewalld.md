@@ -196,7 +196,10 @@ depends on how the rule was typed. The three zone-boolean operations —
 between interfaces, not port redirection; `icmp_block_inversion` turns the
 ICMP block list into an allow list, while `icmp_block` manages its entries.
 `service` and `ipset` manage the permanent-only definitions plus their
-additive members; `default_zone`, `lockdown` and `panic` are the
+additive members; `service` reads its one definition through a targeted
+`--info-service` probe rather than the `FirewalldServices` table, whose
+loop costs one CLI round-trip per shipped definition (issue #115);
+`default_zone`, `lockdown` and `panic` are the
 single-setting daemon switches; `reload` is the stateless bridge between
 the scopes.
 

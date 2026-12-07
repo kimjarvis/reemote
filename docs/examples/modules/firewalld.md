@@ -261,9 +261,11 @@ named port/protocol bundle, here `webapp` with 8080/tcp and 8443/tcp —
 that zones attach by name with `zone_service`. Definitions are
 permanent-only (no runtime store), so there is no `permanent` argument;
 the runtime picks the definition up on the next reload. Members are
-additive and the tuples keep every request hashable. Idempotent on the
+additive and the tuples keep every request hashable. Idempotent on a
+single `--info-service` probe of the one definition, not on the
 [`FirewalldServices`][reemote.modules.firewalld.firewalld.FirewalldServices]
-fact. An unreferenced definition changes no packet flow, so the script is
+table (one CLI round-trip per shipped definition, ~50s a read — issue
+#115). An unreferenced definition changes no packet flow, so the script is
 safe to run live. The requests are flagged `sudo=True`.
 
 ::: firewalld_service
