@@ -129,6 +129,8 @@ plugins:
 nav:
   - Home: index.md
   - Guide: guide.md
+  # The live example sweep, one row per example and one column per tested OS.
+  - Test Matrix: matrix.md
   - Articles:
       - Alpine: articles/alpine.md
       - Caddy: articles/caddy.md
