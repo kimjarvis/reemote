@@ -9,6 +9,16 @@ Quadlet syntax aborts the deploy before a ``daemon-reload`` reaches systemd. It
 reads no state and never reports a change -- it is a check, not a mutation -- and
 raises ``OperationError`` when no generator is installed.
 
+**Host prerequisite.** That refusal is what the sweep hit: the generator comes from
+the ``podman`` package, which no demo host is handed over with, so the request raised
+instead of linting. The script awaits ``provision_generator`` from the sibling
+``provision_quadlet.py`` before its deploy, which installs Podman on each
+systemd-family host through that family's package manager (idempotent, and it does not
+create the ``admin`` rootless user -- ``quadlet.validate`` linted the rootful
+``/etc/containers/systemd`` tree here and never touches ``~/.config``). ``OperationError``
+is still caught and reported as a line, so a host whose runtime is missing answers
+with the refusal rather than a traceback.
+
 The gate exists to protect a ``daemon-reload``, and Quadlet is a systemd
 generator, so the request carries ``when=is_systemd_host``: on the ``Alpine``
 hosts, which boot OpenRC, there is no generator to dry-run and no daemon to
@@ -21,6 +31,7 @@ Run it with::
 
 import asyncio
 import json
+import sys
 from collections.abc import Generator
 from pathlib import Path
 
@@ -29,6 +40,7 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
+    OperationError,
     OperationRequest,
     PrivilegeError,
     format_log,
@@ -38,6 +50,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The Quadlet provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_quadlet`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_quadlet import provision_generator
 
 
 def is_systemd_host(host: Host) -> bool:
@@ -65,6 +85,10 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+        # Podman is what delivers the generator validate refuses to run without, so
+        # install it before the deploy (see provision_quadlet.py).
+        print("== Provisioning the podman Quadlet generator (provision_quadlet.py) ==")
+        await provision_generator(inventory)
         plans, report, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (dry run) ==")
         print(format_plan(plans))
@@ -79,7 +103,7 @@ async def main() -> None:
     except InventoryError as exc:
         print(f"Invalid inventory: {exc}")
         raise SystemExit(1) from exc
-    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+    except (CommandError, HostConnectionError, PrivilegeError, OperationError) as exc:
         print(f"Quadlet validation failed: {exc}")
         raise SystemExit(1) from exc
 

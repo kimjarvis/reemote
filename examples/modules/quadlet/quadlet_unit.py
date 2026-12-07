@@ -24,6 +24,14 @@ which boot OpenRC, the unit file would be written and never read by anything, an
 the reload would fail with ``systemctl: not found``; they are planned as skipped
 instead.
 
+**Host prerequisite.** The generator that reload invokes is not part of systemd -- the
+``podman`` package installs it -- and a demo host is not handed over with Podman, so
+without provisioning the file is written, the reload succeeds and no ``.service`` is
+ever generated: the example would demonstrate the write half only. It therefore awaits
+``provision_generator`` from the sibling ``provision_quadlet.py`` before its deploy,
+which installs Podman on each systemd-family host through that family's package manager
+(idempotent, so a host that already has it sends nothing).
+
 Run it with::
 
     uv run python examples/modules/quadlet/quadlet_unit.py
@@ -31,6 +39,7 @@ Run it with::
 
 import asyncio
 import json
+import sys
 from collections.abc import Generator
 from pathlib import Path
 
@@ -49,6 +58,14 @@ from reemote import (
     validate_inventory,
 )
 
+# The Quadlet provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_quadlet`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_quadlet import provision_generator
+
 # The escalation tool per OS family: the unit write needs root, but a stock
 # Alpine image ships no sudo at all, only a passwordless doas, so the sudo-only
 # spelling that works on Ubuntu and RedHat cannot elevate there.
@@ -64,7 +81,6 @@ def privilege_kwargs(family: str) -> dict[str, bool]:
     inventory ``privilege`` section, never in the request.
     """
     return {BECOME_METHODS.get(family, "sudo"): True}
-
 
 NGINX_SECTIONS = (
     (
@@ -107,6 +123,10 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+        # Podman installs the generator the chained daemon-reload runs, so the write
+        # actually yields a service (see provision_quadlet.py).
+        print("== Provisioning the podman Quadlet generator (provision_quadlet.py) ==")
+        await provision_generator(inventory)
         plans, report, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (dry run) ==")
         print(format_plan(plans))

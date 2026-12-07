@@ -17,6 +17,14 @@ OpenRC, where none of that exists, so they are planned as skipped instead of
 failing with ``systemctl: not found``; the ``openrc`` module is the family's own
 service vocabulary.
 
+**Host prerequisite.** ``start`` acts on the unit the generator *produces*, and the
+generator comes from the ``podman`` package rather than from systemd. On a host without
+it the reload finds nothing to run, ``web.service`` is never generated and the second
+request dies with ``Unit web.service not found``. The script therefore awaits
+``provision_generator`` from the sibling ``provision_quadlet.py`` before its deploy,
+which installs Podman on each systemd-family host through that family's package manager
+(idempotent, so a host that already has it sends nothing).
+
 Run it with::
 
     uv run python examples/modules/quadlet/quadlet_service.py
@@ -24,6 +32,7 @@ Run it with::
 
 import asyncio
 import json
+import sys
 from collections.abc import Generator
 from pathlib import Path
 
@@ -41,6 +50,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The Quadlet provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_quadlet`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_quadlet import provision_generator
 
 WEB_SECTIONS = (
     ("Container", (("Image", "docker.io/library/nginx:alpine"), ("PublishPort", "8080:80"))),
@@ -83,6 +100,10 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+        # quadlet.service can only start a unit the Quadlet generator wrote, so install
+        # the runtime before the deploy (see provision_quadlet.py).
+        print("== Provisioning the podman Quadlet generator (provision_quadlet.py) ==")
+        await provision_generator(inventory)
         plans, report, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (dry run) ==")
         print(format_plan(plans))

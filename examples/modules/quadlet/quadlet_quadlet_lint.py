@@ -7,8 +7,8 @@ This is a *usage* example, not part of the library. It runs the Quadlet generato
 in a throwaway output directory on each systemd-family host and collects the
 diagnostics it writes to stderr as a list of ``QuadletLintEntry`` records (each
 ``{message}``) -- an unknown option, a bad section, a malformed value. An empty
-list means the sources generated cleanly (or there is no generator to complain); a
-non-empty list is what ``quadlet.validate(strict=True)`` would fail the deploy on.
+list means the sources generated cleanly, and a non-empty list is what
+``quadlet.validate(strict=True)`` would fail the deploy on.
 
 The inventory is read from ``inventory.json`` in the current working directory;
 connections are closed with ``aclose`` once gathered.
@@ -18,6 +18,13 @@ families that boot it: ``gather_fact`` takes no ``when`` guard, so the OpenRC
 ``Alpine`` hosts -- which carry no generator to complain -- are filtered out
 through ``is_systemd_host`` and reported as skipped rather than answered with an
 empty list.
+
+**Host prerequisite.** systemd runs the generator, but the ``podman`` package is what
+installs it, and a demo host is not handed over with Podman -- without it an empty
+list means "no generator", not "generated cleanly". The script awaits
+``provision_generator`` from the sibling ``provision_quadlet.py`` before gathering, so
+every host it reads has the binary the fact dry-runs. The install is idempotent and
+scoped to the same two families as the guard.
 
 Run it with::
 
@@ -34,10 +41,19 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
+    PrivilegeError,
     QuadletLint,
     gather_fact,
     validate_inventory,
 )
+
+# The Quadlet provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_quadlet`` resolves whether the example is run by
+# path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_quadlet import provision_generator
 
 
 def is_systemd_host(host: Host) -> bool:
@@ -58,6 +74,11 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
+        # Podman installs the generator this fact dry-runs, so provision it first:
+        # without it an empty list is ambiguous (see provision_quadlet.py).
+        print("== Provisioning the podman Quadlet generator (provision_quadlet.py) ==")
+        await provision_generator(inventory)
+
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
         hosts = [host for host in all_hosts if is_systemd_host(host)]
         skipped = [host.name for host in all_hosts if not is_systemd_host(host)]
@@ -71,7 +92,7 @@ async def main() -> None:
     except InventoryError as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    except (CommandError, HostConnectionError) as exc:
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:

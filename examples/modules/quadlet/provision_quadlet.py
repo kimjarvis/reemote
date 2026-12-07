@@ -1,21 +1,47 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Create the ``admin`` rootless-Quadlet user on the demo hosts before the quadlet examples run.
+"""Install Podman and create the ``admin`` rootless-Quadlet user before the examples run.
 
-This is a *usage* example, not part of the library. It is the shared
-prerequisite step for the two scripts under ``examples/modules/quadlet/`` that
-operate on a named rootless user -- ``quadlet_directory.py`` (writes
-``/home/admin/.config/containers/systemd`` owned by ``admin``) and
-``quadlet_user_linger_enabled.py`` (asks ``loginctl show-user admin -p Linger``).
-No demo host is handed over with an ``admin`` account: the inventory logs in as
-another user, so a directory under ``/home/admin`` has no parent to write into
-and no owner to be chowned to, and ``loginctl show-user admin`` on a nonexistent
-user exits non-zero. This module creates that user (with its home) and turns on
-its lingering first, so the two examples have a real principal to manage.
+This is a *usage* example, not part of the library. It is the shared prerequisite
+step for the scripts under ``examples/modules/quadlet/``, and it carries two
+independent halves so each script provisions only what it actually drives:
+:func:`provision_generator` installs the container runtime whose package carries the
+Quadlet generator the module locates, and :func:`provision_quadlet` creates the
+``admin`` rootless principal the two rootless scripts manage --
+``quadlet_directory.py`` (writes ``/home/admin/.config/containers/systemd`` owned by
+``admin``) and ``quadlet_user_linger_enabled.py`` (asks
+``loginctl show-user admin -p Linger``). Running this module on its own does both.
+
+No demo host is handed over with either prerequisite. The probe of the roster finds
+``dpkg -l podman`` on the Ubuntu hosts and ``rpm -q podman`` on the RedHat ones
+empty on all six, with only orphan ``/usr/lib/podman`` helper directories left
+behind by an earlier container-runtime teardown: ``QuadletGeneratorPath`` therefore
+answers ``None`` everywhere and ``quadlet.validate`` refuses the deploy with "no
+Quadlet generator found". And because the inventory logs in as another user, a
+directory under ``/home/admin`` has no parent to write into and no owner to be
+chowned to, while ``loginctl show-user admin`` on a nonexistent user exits
+non-zero. This module installs the runtime, creates the user (with its home) and
+turns on its lingering first, so the examples drive a real generator and a real
+principal.
+
+Quadlet has been vendored into Podman since the 4.4 release, so both binaries the
+fact probes -- ``/usr/lib/systemd/system-generators/podman-system-generator`` and
+``/usr/libexec/podman/quadlet`` -- arrive with the family's ``podman`` package.
+Installing it is a real operation: :func:`install_podman_apt` and
+:func:`install_podman_dnf` yield ``apt.packages``/``dnf.packages`` for
+:data:`PODMAN_PACKAGES`, elevated, one ``run`` per family taken from
+:data:`PROVISIONERS` so no host is contacted by a package manager it does not have.
+The request is idempotent on that manager's installed-packages fact, so a host that
+already carries podman plans no change and sends nothing. It is deliberately *not*
+part of :func:`provision_quadlet`: the two rootless scripts that await that helper
+create a directory and read linger state, neither of which needs the runtime, so
+installing it there would touch hosts for a prerequisite they never exercise.
 
 Provisioning is the reemote equivalent of these shell commands::
 
+    sudo apt-get install -y podman            # Ubuntu
+    sudo dnf -y install podman                # RedHat
     sudo useradd -m -s /bin/bash admin       # create the user and its home
     sudo loginctl enable-linger admin        # keep its --user manager up
 
@@ -47,7 +73,7 @@ Lingering is a ``systemd-logind`` setting, so both steps are scoped to
 prepare anything.
 Actions act immediately and cannot run inside a deploy (prepare must never send,
 and the generator is re-invoked per phase), so :func:`provision_quadlet` awaits
-the install deploy to completion first and only then fans the shell step out.
+the user deploy to completion first and only then fans the linger step out.
 
 Provisioning is a *root* job throughout: ``useradd`` writes the root-owned
 ``/etc/passwd`` and ``loginctl enable-linger`` needs root to touch another user's
@@ -58,8 +84,9 @@ escalator the request carries) to its entries *after* this helper returns (see
 that script's ``main``); call :func:`provision_quadlet` before that attach,
 never after.
 
-The module is importable (``from provision_quadlet import provision_quadlet``) and
-also runnable on its own to prepare the hosts without running an example::
+The module is importable (``from provision_quadlet import provision_generator,
+provision_quadlet``) and also runnable on its own to prepare the hosts for the whole
+suite without running an example::
 
     uv run python examples/modules/quadlet/provision_quadlet.py
 
@@ -72,7 +99,7 @@ resolve ``from ... import`` against the wrong directory's cached helper.
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -83,8 +110,12 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    QuadletGeneratorPath,
     Shell,
+    apt,
+    dnf,
     gather_action,
+    gather_fact,
     op,
     run,
     server,
@@ -112,6 +143,10 @@ LINGER_COMMAND = f"sh -c 'loginctl enable-linger {QUADLET_USER}'"
 # provisioning helper contacts no host of another family -- exactly as the
 # examples' own ``when=is_systemd_host`` guard scopes them.
 SYSTEMD_FAMILIES = ("Ubuntu", "RedHat")
+
+# The runtime whose package carries the Quadlet generator. A module-level tuple so
+# the request kwargs stay hashable and identical in the prepare and apply phases.
+PODMAN_PACKAGES = ("podman",)
 
 
 def is_systemd_entry(entry: dict[str, Any]) -> bool:
@@ -166,6 +201,97 @@ def elevated(command: str, family: str) -> str:
     return f"doas -n {command}" if tool == "doas" else f"sudo {command}"
 
 
+def install_podman_apt(host: Host) -> Generator[OperationRequest]:
+    """Install Podman -- and with it the Quadlet generator -- via ``apt.packages``.
+
+    The Ubuntu half of the runtime step. Branch-free, so the request sequence is
+    identical in both phases, and idempotent on the ``AptPackages`` fact: a host
+    that already has the deb plans no change. The package ships
+    ``/lib/systemd/system-generators/podman-system-generator`` and
+    ``/usr/libexec/podman/quadlet``, two of the paths ``QuadletGeneratorPath``
+    probes. Installing writes the root-owned dpkg database, hence the elevated
+    request -- spelled with the family's own escalator like every other request in
+    this helper.
+    """
+    yield op(
+        apt.packages,
+        name="Install podman",
+        packages=PODMAN_PACKAGES,
+        **privilege_kwargs(host.family),
+    )
+
+
+def install_podman_dnf(host: Host) -> Generator[OperationRequest]:
+    """Install Podman on the RedHat half with ``dnf.packages``.
+
+    The RPM carries the same generator pair under ``/usr/lib/systemd`` and
+    ``/usr/libexec/podman``. Idempotent on the installed-packages fact; the
+    transaction writes the root-owned rpm database, hence the elevated request.
+    """
+    yield op(
+        dnf.packages,
+        name="Install podman",
+        packages=PODMAN_PACKAGES,
+        **privilege_kwargs(host.family),
+    )
+
+
+# Each supported family's runtime install deploy -- its package manager and
+# escalator frozen into one request. ``Alpine`` is absent from the table: the
+# quadlet examples are scoped to the systemd families, so an OpenRC host is neither
+# provisioned nor contacted.
+PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+    "Ubuntu": install_podman_apt,
+    "RedHat": install_podman_dnf,
+}
+
+
+async def install_container_runtime(entries: list[dict[str, Any]]) -> None:
+    """Install ``podman`` over ``entries``, one ``run`` per family.
+
+    Grouped by the static ``family`` field so no host is contacted by a package
+    manager it does not have, and a family with no entry is skipped. Await this
+    before any deploy that acts through the generator: it only exists once the
+    package is on disk. A failed install raises ``CommandError`` naming the host
+    and the package command.
+    """
+    for family, deploy in PROVISIONERS.items():
+        family_entries = [entry for entry in entries if entry["family"] == family]
+        if family_entries:
+            await run(family_entries, deploy)
+
+
+async def provision_generator(inventory: list[dict[str, Any]]) -> None:
+    """Install the runtime that carries the Quadlet generator, and nothing else.
+
+    The half of provisioning that the generator-reading examples need: the
+    per-family ``podman`` install. The ``admin`` principal and its linger are
+    rootless concerns, only reached by :func:`provision_quadlet`, so the fact
+    scripts that read the system-level generator and ``quadlet.validate`` do not
+    create a user account they never touch. Like :func:`provision_quadlet`, this
+    skips every family that does not boot systemd and raises the same typed
+    errors.
+    """
+    entries = [entry for entry in inventory if is_systemd_entry(entry)]
+    if entries:
+        await install_container_runtime(entries)
+
+
+async def _generator_paths(entries: list[dict[str, Any]]) -> dict[str, Any]:
+    """Read the located Quadlet generator back on each provisioned host.
+
+    Verification for ``main`` only: ``gather_fact`` re-connects (each deploy closed
+    its hosts), so fresh ``Host`` objects are built here and closed again in
+    ``finally``. The answer is the proof that the install delivered the binary the
+    examples need.
+    """
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        return await gather_fact(hosts, QuadletGeneratorPath)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+
+
 def install_admin_user(host: Host) -> Generator[OperationRequest]:
     """Create the ``admin`` user with its home via ``server.user``.
 
@@ -216,7 +342,7 @@ async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
 
 
 async def provision_quadlet(inventory: list[dict[str, Any]]) -> None:
-    """Create the ``admin`` user, give it a home and enable its lingering.
+    """Create the ``admin`` user and enable its lingering.
 
     The shared prerequisite the two rootless-quadlet examples await before their
     own logic: the user is created through :func:`install_admin_user` (one
@@ -229,8 +355,10 @@ async def provision_quadlet(inventory: list[dict[str, Any]]) -> None:
     host and the command. Returns nothing and prints nothing; the caller owns the
     output.
 
-    Await this *before* the example runs its own deploy or gather: the whole
-    point is to make the ``admin`` principal and its ``/home/admin`` exist.
+    Await this *before* the example runs its own deploy or gather: the whole point is to
+    make the ``admin`` principal and its ``/home/admin`` exist. Examples that need the
+    Quadlet generator rather than the rootless account await :func:`provision_generator`
+    instead.
     """
     entries = [entry for entry in inventory if is_systemd_entry(entry)]
     if not entries:
@@ -264,14 +392,40 @@ async def main() -> None:
         print("\n== No systemd host in the inventory; nothing to provision ==")
         return
 
-    print(f"== Provisioning the '{QUADLET_USER}' quadlet user (provision_quadlet.py) ==")
+    print(
+        "== Provisioning podman and the "
+        f"'{QUADLET_USER}' quadlet user (provision_quadlet.py) =="
+    )
+    entries = [entry for entry in inventory if is_systemd_entry(entry)]
     try:
+        await provision_generator(inventory)
         await provision_quadlet(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print(f"== '{QUADLET_USER}' ready (home exists, linger enabled) ==")
+    print("\n== Quadlet generator located ==")
+    try:
+        paths = await _generator_paths(entries)
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+        print(f"\nERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
+    for name in sorted(paths):
+        print(f"{name}: {paths[name] or '(no Quadlet generator found)'}")
+
+    missing = sorted(name for name, path in paths.items() if not path)
+    if missing:
+        print(
+            "\nERROR: the podman package delivered no Quadlet generator on: "
+            + ", ".join(missing),
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
+
+    print(
+        f"\n== podman installed, '{QUADLET_USER}' ready "
+        "(home exists, linger enabled) =="
+    )
 
 
 if __name__ == "__main__":

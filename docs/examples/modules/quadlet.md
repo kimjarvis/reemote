@@ -23,29 +23,52 @@ takes no guard. An Alpine slot thus reports a skip line rather than
 `systemctl: not found`, `loginctl: not found`, or an empty listing for a
 generator that host will never run. `provision_quadlet.py` and
 `deprovision_quadlet.py` scope themselves to the same families, so no `admin`
-account is created on a host that cannot linger it. Host-side, the examples still
-need Podman 5.6.0 or newer with the Quadlet generator installed —
-`quadlet_validate.py` fails with "no Quadlet generator found" where it is
-missing, and the service example needs `podman` to run the unit it starts. The
+account is created on a host that cannot linger it. The Quadlet generator is not part of
+systemd either: the `podman` package carries it — Quadlet has been vendored upstream
+since the 4.4 release — and no demo host is handed over with Podman installed. So the
+helper installs it too, and the five generator-dependent examples run it first.
+Without it `quadlet_validate.py` refuses the deploy with "no Quadlet generator found",
+`QuadletGeneratorPath` answers `None` everywhere, `QuadletLint` returns an empty list
+because there is nothing to complain, and the service example starts a unit that was
+never generated. The
 file- and daemon-writing operations need root for the
 rootful directory (`/etc/containers/systemd`), so those requests are flagged
 `sudo=True`; pass `user_mode=True` (and a `~/.config/containers/systemd` path) for
-rootless units. **Host prerequisite:** the two scripts that
-operate on a named rootless principal — `quadlet_directory.py` (writes
+rootless units. **Host prerequisites:** the helper exposes two halves separately, so
+each script provisions only what it drives. The five examples above that act through the
+generator — `quadlet_validate.py`, `quadlet_unit.py`, `quadlet_service.py`,
+`quadlet_quadlet_generator_path.py` and `quadlet_quadlet_lint.py` — await
+`provision_generator`, which installs `podman` through each family's own package manager
+(`apt.packages`/`dnf.packages`, elevated, one `run` per family, idempotent on the
+installed-packages fact). The two scripts that operate on a named rootless principal —
+`quadlet_directory.py` (writes
 `/home/admin/.config/containers/systemd`) and `quadlet_user_linger_enabled.py`
-(asks `loginctl show-user admin`) — first await `provision_quadlet` from the
-sibling `provision_quadlet.py`, which creates the `admin` user with its home and
+(asks `loginctl show-user admin`) — await `provision_quadlet`, which creates the `admin` user with its home and
 enables its linger, so the directory has a parent and owner and the linger query
 addresses a real account; the directory example then attaches
 `privilege={"sudo_user": "admin"}` and flags its request `sudo=True`, so the driver
-runs the `mkdir`/`chown` as `sudo -u admin` into that user's home. The
+runs the `mkdir`/`chown` as `sudo -u admin` into that user's home. The three examples
+that touch only the source tree — `quadlet_quadlet_units.py`,
+`quadlet_quadlet_generated_units.py` and `quadlet_prune.py` — never run the generator,
+so they install nothing; on a host with no generated source the first two correctly
+report an empty listing and `not-found` records. `deprovision_quadlet.py` reverses the
+account half and deliberately keeps `podman`, which the `podman` and `buildx` example
+suites share — but it does clear the two rootful sources the examples write
+(`nginx.container` from `quadlet_unit.py`, `web.container` from `quadlet_service.py`)
+through `quadlet.unit(present=False)`, each removal fact-gated and chained to the
+`daemon-reload` that retires the generated unit. Keeping the sources would be unsafe
+once the runtime is installed: a leftover `nginx.container` generates an `nginx.service`
+that shadows the distro nginx package unit the Ubuntu demo hosts carry. The rootless
+leftovers need no separate pass, since removing the account takes its home and with it
+`~/.config/containers/systemd`. The
 pytest suite never runs them against the network.
 
 ## Generator support
 
 `QuadletGeneratorPath` locates the Quadlet systemd generator binary, or `None`
 when the host has no Quadlet support. The gather runs on the systemd families only
-(`is_systemd_host`).
+(`is_systemd_host`), and the script awaits `provision_generator` first, so the fleet
+read reports where a generator genuinely is rather than answering `None` everywhere.
 
 ::: quadlet_quadlet_generator_path
     options:
@@ -65,7 +88,8 @@ when the host has no Quadlet support. The gather runs on the systemd families on
 
 `QuadletGeneratedUnits` reports the load/active/boot state of the systemd units
 generated from the Quadlet sources. The gather runs on the systemd families only
-(`is_systemd_host`).
+(`is_systemd_host`). It is a plain `systemctl show`, so it installs nothing: on a host
+that has no such source, the honest answer is a `not-found` record.
 
 ::: quadlet_quadlet_generated_units
     options:
@@ -75,7 +99,9 @@ generated from the Quadlet sources. The gather runs on the systemd families only
 
 `QuadletLint` runs the generator in a throwaway output directory and collects its
 dry-run diagnostics. The gather runs on the systemd families only
-(`is_systemd_host`), since an OpenRC host has no generator to dry-run.
+(`is_systemd_host`), since an OpenRC host has no generator to dry-run. The script
+installs the runtime through `provision_generator` first, so an empty list means the
+sources generated cleanly rather than that no generator was found.
 
 ::: quadlet_quadlet_lint
     options:
@@ -99,7 +125,8 @@ check addresses a real user, and gathers on the systemd families only
 `[Section]`/`Key=Value` body, writes it only when it differs from what is on
 disk, and chains a `daemon-reload` so the generator re-runs; a repeat deploy
 converges to a no-op. The reload makes the request systemd-only, so it carries
-`when=is_systemd_host`.
+`when=is_systemd_host`. `provision_generator` installs Podman first, since a reload
+with no generator writes a source file that nothing ever reads.
 
 ::: quadlet_unit
     options:
@@ -125,7 +152,9 @@ has a reader under systemd's per-user manager, so the request is guarded
 [`quadlet.validate`][reemote.modules.quadlet.quadlet.validate] dry-runs the
 generator against the sources so broken Quadlet syntax fails cleanly before
 systemd is reloaded. The gate protects a `daemon-reload`, so the request is
-guarded `when=is_systemd_host` like the rest of the suite.
+guarded `when=is_systemd_host` like the rest of the suite. The script awaits
+`provision_generator` before the deploy, since the operation raises `OperationError`
+when the host has no generator to dry-run; that error is caught and printed as a line.
 
 ::: quadlet_validate
     options:
@@ -137,7 +166,9 @@ guarded `when=is_systemd_host` like the rest of the suite.
 generated systemd unit name from a source name (`web.container` → `web.service`,
 `db.pod` → `db-pod.service`) and issues only the differing `systemctl` verbs.
 Both of the script's requests carry `when=is_systemd_host`, so an OpenRC Alpine
-host plans a skip rather than a `systemctl` call.
+host plans a skip rather than a `systemctl` call. The unit it starts only exists once
+the generator has run, so the script awaits `provision_generator` to install Podman
+before the deploy.
 
 ::: quadlet_service
     options:

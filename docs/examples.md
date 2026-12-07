@@ -229,9 +229,18 @@ sub-directory. Pick a page from the navigation, or start from this table:
     helpers scope themselves to the same families, so the `alpine` host is skipped
     and no `admin` account is created on it. The read-only facts are guarded too:
     `QuadletGeneratorPath`, `QuadletUnits` and `QuadletLint` would otherwise answer
-    `None`, `{}` or `[]` on a host that has no generator to run. The operation
-    examples apply for real after the dry plan and need Podman with its Quadlet
-    generator installed, so review the plan before running them), the
+    `None`, `{}` or `[]` on a host that has no generator to run. The generator is not
+    a systemd artifact either — the `podman` package carries it (Quadlet has been
+    vendored upstream since the 4.4 release) and no demo host is handed over with it —
+    so `provision_quadlet.py` also exposes `provision_generator`, which installs
+    `podman` through each family's own package manager, and the five examples that act
+    through the generator (`quadlet_validate.py`, `quadlet_unit.py`,
+    `quadlet_service.py`, `quadlet_quadlet_generator_path.py` and
+    `quadlet_quadlet_lint.py`) await it before their own deploy; the teardown reverses
+    the account half and keeps the runtime, but clears the rootful sources the examples
+    wrote, since with Podman installed a leftover `nginx.container` generates an
+    `nginx.service` that shadows the distro nginx unit. The operation
+    examples apply for real after the dry plan, so review the plan before running them), the
     `incus` examples carry no family guard at all (their shared
     `provision_incus.py` installs the `incus` daemon and the `incus-client` CLI
     for each family — the deb, the Copr `neelc/incus` RPM Enterprise Linux needs
