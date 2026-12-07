@@ -128,6 +128,18 @@ SNAPSHOT_ARGS = {
         "examples/modules/files/files_fetch_url.py",
         "build_installer",
     ): lambda name: "0" * 96,
+    # The tailscale provisioner's install deploys close over the release
+    # segment gathered from the host: one Ubuntu codename and one enterprise
+    # Linux major let the offline drain build both repository and package
+    # requests exactly as the live grouping would.
+    (
+        "examples/modules/tailscale/provision_tailscale.py",
+        "_ubuntu_deploy",
+    ): lambda name: "noble",
+    (
+        "examples/modules/tailscale/provision_tailscale.py",
+        "_redhat_deploy",
+    ): lambda name: "10",
 }
 
 

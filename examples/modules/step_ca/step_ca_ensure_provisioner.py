@@ -7,6 +7,9 @@ The inventory is read from ``inventory.json``. ``step_ca.ensure_provisioner``
 reads ``ca.json`` and adds the named provisioner only when absent. An existing
 name with a different type is an error, never an overwrite. OIDC client secrets
 are intentionally not accepted because they would leak through argv and logs.
+The demo hosts may ship no Smallstep binaries, so the harness first awaits
+``provision_step_ca`` from the sibling ``provision_step_ca.py``, which installs
+the pinned ``step`` and ``step-ca`` release assets before the dry run.
 
 Run it with::
 
@@ -34,6 +37,11 @@ from reemote import (
     validate_inventory,
 )
 
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_step_ca import provision_step_ca
+
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     for label in ("Ensure ACME provisioner", "Ensure ACME provisioner (again)"):
@@ -48,6 +56,8 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+        print("\n== Provisioning step_ca (provision_step_ca.py) ==")
+        await provision_step_ca(inventory)
         plans, report, _ = await run(inventory, deploy, dry=True)
         print(format_plan(plans))
         assert report is None

@@ -6,7 +6,11 @@
 The inventory is read from ``inventory.json``. The generated unit runs as the
 unprivileged step account with a strict read-only filesystem, writable data and
 certificate directories, and CAP_NET_BIND_SERVICE for port 443. Unit changes
-trigger daemon-reload and restart; unchanged repeats report no change.
+trigger daemon-reload and restart; unchanged repeats report no change. The demo
+hosts may ship no Smallstep binaries, so the harness first awaits
+``provision_step_ca`` from the sibling ``provision_step_ca.py``, which installs
+the pinned ``step`` and ``step-ca`` release assets -- the unit's
+``ExecStart`` target -- before the dry run.
 
 The operation writes a systemd unit and reads the unit's state with
 ``systemctl``, so both requests carry ``when=is_systemd_host``: the ``Alpine``
@@ -41,6 +45,11 @@ from reemote import (
     validate_inventory,
 )
 
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_step_ca import provision_step_ca
+
 
 def is_systemd_host(host: Host) -> bool:
     """Keep the example on the families whose step-ca unit is managed by systemd.
@@ -68,6 +77,8 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+        print("\n== Provisioning step_ca (provision_step_ca.py) ==")
+        await provision_step_ca(inventory)
         plans, report, _ = await run(inventory, deploy, dry=True)
         print(format_plan(plans))
         assert report is None

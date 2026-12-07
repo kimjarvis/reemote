@@ -12,7 +12,11 @@ keeps credential contents out of plans and logs.
 
 Keep an independent root or console session open when changing authentication.
 Prefer a central authfile over an encrypted home directory for login or sudo.
-Edit the inventory before running; ``run`` closes every connection it opens.
+The elevation is family-aware, with no ``when`` guard: a stock Alpine image
+ships no ``sudo`` at all -- only a passwordless ``doas`` -- so the request
+spreads ``privilege_kwargs(host.family)`` from the table below, the spelling
+``files_download.py`` establishes. Edit the inventory before running; ``run``
+closes every connection it opens.
 
 Run it with::
 
@@ -40,6 +44,22 @@ from reemote import (
     validate_inventory,
 )
 
+# The escalation tool per OS family: the mapping file is root-owned 0600, but a
+# stock Alpine image ships no sudo at all, only a passwordless doas, so the
+# sudo-only spelling that works on Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """The escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Replace the example placeholder with a manually enrolled credential."""
@@ -47,7 +67,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         pam_u2f.sync_u2f_mappings,
         name="Install enrolled U2F credentials",
         user_mappings=(("alice", ("KEY_HANDLE,PUBLIC_KEY,1,",)),),
-        sudo=True,
+        **privilege_kwargs(host.family),
     )
 
 

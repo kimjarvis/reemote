@@ -10,7 +10,12 @@ generated ``.service`` follows. ``sections`` is a nested tuple of
 ``(section, (key, value), ...)`` pairs -- a value is a ``str`` or a tuple of
 ``str`` for a repeated key -- because a ``dict`` cannot key an
 ``OperationRequest``. The write needs root (``/etc/containers/systemd``), so the
-request is flagged ``sudo=True``; a repeat deploy converges to a no-op.
+request carries the family's escalator; a repeat deploy converges to a no-op.
+
+The elevation is family-aware: a stock Alpine image ships
+no ``sudo`` at all -- only a passwordless ``doas`` -- so the request spreads
+``privilege_kwargs(host.family)`` from the table below, the spelling
+``files_download.py`` establishes.
 
 The reload half is what ties this example to systemd: Quadlet is a *systemd*
 generator, so ``quadlet.unit`` chains ``systemctl daemon-reload`` after every
@@ -44,6 +49,23 @@ from reemote import (
     validate_inventory,
 )
 
+# The escalation tool per OS family: the unit write needs root, but a stock
+# Alpine image ships no sudo at all, only a passwordless doas, so the sudo-only
+# spelling that works on Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """The escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
+
 NGINX_SECTIONS = (
     (
         "Container",
@@ -76,8 +98,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         filename="nginx.container",
         sections=NGINX_SECTIONS,
         path="/etc/containers/systemd",
-        sudo=True,
         when=is_systemd_host,
+        **privilege_kwargs(host.family),
     )
 
 

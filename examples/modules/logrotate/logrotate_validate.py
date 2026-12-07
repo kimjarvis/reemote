@@ -7,7 +7,10 @@ The inventory is read from ``inventory.json`` in the current working directory.
 ``logrotate.validate`` is intentionally stateless: every request yields
 ``logrotate -d /etc/logrotate.conf``. The command does not rotate logs or update
 state, and a syntax error fails the apply. The example uses sudo on ordinary
-hosts and doas on Alpine so protected drop-ins can be read.
+hosts and doas on Alpine so protected drop-ins can be read. The demo hosts may
+ship no logrotate, so the harness first awaits ``provision_logrotate`` from the
+sibling ``provision_logrotate.py``, which installs the family's own package --
+and with it the ``/etc/logrotate.conf`` this command reads -- before the dry run.
 
 Run it with::
 
@@ -35,6 +38,11 @@ from reemote import (
     validate_inventory,
 )
 
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_logrotate import provision_logrotate
+
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     yield op(
@@ -50,6 +58,8 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+        print("\n== Provisioning logrotate (provision_logrotate.py) ==")
+        await provision_logrotate(inventory)
         plans, report, _ = await run(inventory, deploy, dry=True)
         print(format_plan(plans))
         assert report is None

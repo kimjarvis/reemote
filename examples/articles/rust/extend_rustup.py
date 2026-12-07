@@ -10,14 +10,35 @@ from pathlib import Path
 
 from reemote import Host, OperationRequest, op, rustup
 
+# ``rustup.targets`` first reads ``rustup +stable target list --installed``, and
+# the read-only preview gathers that fact over SSH, so a host handed over without
+# the ``rustup`` binary fails on the plan -- before any ``--apply``. The
+# prerequisite lives with the tool: this awaits the rustup namespace's own
+# ``provision_rustup`` helper, which installs Ubuntu's ``rustup`` deb (the package
+# that owns ``/usr/bin/rustup``) and is idempotent, so a host that already ran the
+# ``install_rust.py`` role sends nothing. The helper lives in the rustup module
+# example directory, so both directories go on sys.path: ``import
+# provision_rustup`` has to resolve whether this script is run by path or imported
+# by the offline example harness. The deploy is guarded to Ubuntu, so the helper
+# receives only the Ubuntu half of the selection: provisioning must not contact the
+# RedHat hosts, which carry AppStream cargo/rustc and no rustup to query.
 _HERE = Path(__file__).resolve().parent
-if str(_HERE) not in sys.path:
-    sys.path.insert(0, str(_HERE))
+_RUSTUP_DIR = _HERE.parents[1] / "modules" / "rustup"
+for _dir in (_HERE, _RUSTUP_DIR):
+    if str(_dir) not in sys.path:
+        sys.path.insert(0, str(_dir))
+from provision_rustup import provision_rustup
 from rust_article_common import INVENTORY, execute, parse_apply_flag
 
 __all__ = ["INVENTORY", "deploy", "main"]
 
 TARGETS = ("wasm32-unknown-unknown",)
+
+
+async def ensure_rustup(inventory: list[dict]) -> None:
+    """Install ``rustup``, but only on the Ubuntu hosts this deploy acts on."""
+    ubuntu = [entry for entry in inventory if entry["family"] == "Ubuntu"]
+    await provision_rustup(ubuntu)
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -32,7 +53,11 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
 
 async def main() -> None:
-    await execute(deploy, apply_changes=parse_apply_flag(__doc__))
+    await execute(
+        deploy,
+        apply_changes=parse_apply_flag(__doc__),
+        provision=ensure_rustup,
+    )
 
 
 if __name__ == "__main__":

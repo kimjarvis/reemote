@@ -6,7 +6,7 @@
 The inventory is read from ``inventory.json`` in the current working directory
 and validated, then filtered to the ``Ubuntu`` (Docker) hosts this suite
 supports; with no such host the example prints a notice and exits 0 rather than
-failing. The compose files must already exist under ``/srv/app`` on each host.
+failing. A demo Compose project is seeded under ``/srv/app`` by provisioning.
 ``docker_compose_v2.compose`` is stateless and always invokes
 ``docker compose up -d``; Compose itself skips
 services whose definitions have not changed. Set ``present=False`` to run
@@ -16,6 +16,12 @@ The example prints a dry-run plan and then applies the same branch-free deploy.
 Use ``sudo=True`` when the inventory user cannot access the Docker daemon.
 ``run`` closes its SSH connections.
 
+The demo hosts may ship no Docker at all, so the script first awaits
+``provision_docker_compose_v2`` from the sibling
+``provision_docker_compose_v2.py`` -- which installs the Ubuntu archive
+Docker engine and Compose plugin and seeds the demo ``/srv/app`` project --
+before running its own example.
+
 Run it with::
 
     uv run python examples/modules/docker_compose_v2/docker_compose_v2_compose.py
@@ -23,6 +29,7 @@ Run it with::
 
 import asyncio
 import json
+import sys
 from collections.abc import Generator
 from pathlib import Path
 
@@ -40,6 +47,14 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The provisioning helper sits in this directory; make sure it is on
+# sys.path so ``import provision_docker_compose_v2`` resolves whether the
+# example is run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_docker_compose_v2 import provision_docker_compose_v2
 
 SUPPORTED_FAMILIES = ("Ubuntu",)
 
@@ -66,6 +81,11 @@ async def main() -> None:
         if not inventory:
             print("== No Ubuntu host in the inventory; nothing to deploy ==")
             return
+        # Install Docker and seed the demo project on every Ubuntu host
+        # first, so the example runs against a real daemon instead of
+        # exiting 127 (see provision_docker_compose_v2.py).
+        print("\n== Provisioning docker_compose_v2 (provision_docker_compose_v2.py) ==")
+        await provision_docker_compose_v2(inventory)
         plans, report, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (dry run) ==")
         print(format_plan(plans))

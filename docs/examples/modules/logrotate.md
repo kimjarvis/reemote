@@ -14,7 +14,10 @@ requests carries `when=is_systemd_host` (`host.family` in `Ubuntu` or `RedHat`),
 so the Alpine hosts — which boot OpenRC and rotate through a cron job the `openrc`
 module covers — plan and log as skipped instead of failing the apply with
 `doas: systemctl: command not found`. The remaining mutating examples use sudo on
-ordinary hosts and passwordless doas on Alpine.
+ordinary hosts and passwordless doas on Alpine. Because the module never installs
+its tool, each script first awaits the shared `provision_logrotate.py`, which
+installs the family's own `logrotate` package — the deb, the RPM or the apk —
+from stock repositories.
 
 ## Installed version, rules and state
 

@@ -1,7 +1,13 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Validate staged configuration and inspect container IDs without changing the stack."""
+"""Validate staged configuration and inspect container IDs without changing the stack.
+
+A freshly reprovisioned host may ship no Docker, so the script first awaits
+``provision_docker_compose_v2`` from ``examples/modules/docker_compose_v2/``
+-- which installs the Ubuntu archive Docker engine and Compose plugin and
+seeds nothing outside its own demo project -- before inspecting.
+"""
 
 import asyncio
 import hashlib
@@ -12,8 +18,10 @@ from pathlib import Path
 from reemote import Host, Shell, docker_compose_v2, gather_action, gather_fact
 
 _HERE = Path(__file__).resolve().parent
-if str(_HERE) not in sys.path:
-    sys.path.insert(0, str(_HERE))
+_MODULES_DIR = _HERE.parents[1] / "modules" / "docker_compose_v2"
+for _dir in (_HERE, _MODULES_DIR):
+    if str(_dir) not in sys.path:
+        sys.path.insert(0, str(_dir))
 from compose_article_common import (
     COMPOSE_FILES,
     INVENTORY,
@@ -21,6 +29,7 @@ from compose_article_common import (
     PROJECT_NAME,
     parse_args,
 )
+from provision_docker_compose_v2 import provision_docker_compose_v2
 
 COMPOSE_PREFIX = shlex.join(
     (
@@ -46,6 +55,10 @@ INSPECT_COMMAND = shlex.join(
 
 
 async def inspect_stack():
+    # Install Docker first, so the validation pipeline below runs against a
+    # real daemon instead of exiting 127 (see provision_docker_compose_v2.py).
+    print("\n== Provisioning docker_compose_v2 (provision_docker_compose_v2.py) ==")
+    await provision_docker_compose_v2(INVENTORY)
     hosts = [Host.from_inventory(entry) for entry in INVENTORY]
     try:
         # An action preserves a nonzero validation exit status; do not infer

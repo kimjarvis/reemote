@@ -540,6 +540,25 @@ def test_gpg_secret_keys_parse_ignores_pub_records():
     assert GpgSecretKeys.parse(KEYS_OUTPUT) == []
 
 
+@pytest.mark.parametrize(
+    "record",
+    [
+        "sec:-:4096:1",  # cut before the key id
+        "sec:-:40",  # cut inside the length field
+        "ssb:-:4096:1",  # the same cut in a subkey record
+    ],
+)
+def test_gpg_secret_keys_parse_drops_incomplete_key_records(record):
+    """The secret listing shares the colon-record parser, so a truncated
+    sec/ssb record is skipped and the complete keys are still reported."""
+    keys = GpgSecretKeys.parse([*SECRET_KEYS_KEYRING_OUTPUT, record])
+    assert [key["id"] for key in keys] == [
+        "3B4FE6ACC0B21F32",
+        "D94AA3F0EFE21092",
+        "871920D1991BC93C",
+    ]
+
+
 async def test_gpg_secret_keys_seam_returns_state():
     """The seam answers from gpg_secret_keys, bypassing the shell."""
     entries = _key_entries(KEYS_FACT)
@@ -856,6 +875,62 @@ def test_gpg_keyrings_parse_skips_marker_only_keyrings():
     assert GpgKeyrings.parse(output) == _keyring_entries(KEYRINGS_CUSTOM_FACT)
 
 
+# --- Truncated records (issue #114, #112 sweep group 10) --------------------
+
+# The sweep's third IndexError: ``gpg_gpg_keyrings`` crashed in the after-loop
+# flush, i.e. while parsing the last keyring group, because the listing's
+# output ended mid-record. A cut ``pub``/``sub`` line carries fewer fields
+# than the parser reads (the key id is field 5), and a cut ``uid``/``fpr``
+# line stops short of fields 8 and 10; both are skipped now, so the keys the
+# stream printed in full are still reported.
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        "pub:-:4096:1",  # cut before the key id
+        "pub:-:4096",  # cut inside the length field
+        "pub:",  # the record type alone
+        "sub:-:4096:1",  # the same cut in a subkey record
+    ],
+)
+def test_gpg_keyrings_parse_skips_key_records_cut_mid_line(record):
+    """Each truncated key record is dropped from the last keyring group."""
+    output = [*KEYRINGS_DEFAULT_OUTPUT, record]
+    assert GpgKeyrings.parse(output) == _keyring_entries(KEYRINGS_DEFAULT_FACT)
+
+
+async def test_gpg_keyrings_survives_a_stream_cut_inside_the_last_keyring():
+    """The crash site itself over the real-transport path: a listing cut
+    mid-record leaves the sweep's last keyring incomplete but readable."""
+    host = CannedShellHost("\n".join([*KEYRINGS_DEFAULT_OUTPUT, "pub:-:4096:1"]))
+    assert await GpgKeyrings.process(host, APT_DIRECTORIES) == _keyring_entries(
+        KEYRINGS_DEFAULT_FACT
+    )
+
+
+def test_gpg_keyrings_parse_drops_a_truncated_attach_record():
+    """A ``uid`` line cut before fields 8/10 attaches neither uid nor hash."""
+    output = [
+        "KEYRING:/etc/apt/keyrings/cut.asc",
+        "pub:-:4096:1:ABCD1234EFGH5678:1336770936:::-:::scSC::::::23::0:",
+        "uid:-::::1336770936::ABC123DEF456",
+    ]
+    assert GpgKeyrings.parse(output) == [
+        {
+            "path": "/etc/apt/keyrings/cut.asc",
+            "format": "asc",
+            "keys": [
+                {
+                    "validity": "-",
+                    "length": 4096,
+                    "id": "ABCD1234EFGH5678",
+                    "subkeys": [],
+                }
+            ],
+        }
+    ]
+
+
 async def test_gpg_keyrings_seam_returns_copies():
     """Mutating a seam answer (keyrings, keys, subkeys) never touches state."""
     entries = _keyring_entries(KEYRINGS_ASC_ONLY_FACT)
@@ -1100,6 +1175,26 @@ def test_gpg_key_details_parse_without_fpr_record():
 def test_gpg_key_details_parse_absent_key_is_none(output):
     """No pub records (an absent key) parses to None."""
     assert GpgKeyDetails.parse(output) is None
+
+
+@pytest.mark.parametrize(
+    "record",
+    [
+        "pub:u:2048:1:3B2CE2047E4DBF5B",  # cut before created/expires/capabilities
+        "pub:u:2048:1",  # cut before the key id
+    ],
+)
+def test_gpg_key_details_parse_incomplete_pub_record_is_none(record):
+    """The metadata reads pub fields 4/6/7/12, so a record cut short of field
+    12 answers None instead of indexing off the end."""
+    assert GpgKeyDetails.parse([record, *DETAILS_OUTPUT[2:]]) is None
+
+
+def test_gpg_key_details_parse_skips_a_truncated_uid_record():
+    """A ``uid`` line cut before field 10 contributes no user id string."""
+    metadata = GpgKeyDetails.parse([*DETAILS_OUTPUT[:3], "uid:u::::1794067588::HASH"])
+    assert metadata is not None
+    assert metadata["uids"] == []
 
 
 async def test_gpg_key_details_absent_key_over_shell_is_none():

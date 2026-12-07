@@ -26,7 +26,7 @@ which is example payload, not package payload. Last ``fluent_bit.install``
 with ``present=False`` removes the package through the host's own manager --
 the package owns ``/etc/fluent-bit/fluent-bit.conf`` and ``parsers.conf``
 beside it, so the overwritten main config goes with it and needs no separate
-request. Like the examples themselves, every request runs ``sudo=True``.
+request. Every request is elevated, like the examples it reverses.
 
 The module is runnable on its own::
 

@@ -6,7 +6,7 @@
 import asyncio
 import json
 import sys
-from collections.abc import Callable
+from collections.abc import Awaitable, Callable
 from pathlib import Path
 from typing import Any
 
@@ -32,11 +32,23 @@ def load_inventory() -> list[dict[str, Any]]:
 
 
 async def run_example(
-    deploy: Callable[..., object], *args: object, **kwargs: object
+    deploy: Callable[..., object],
+    *args: object,
+    provision: Callable[[list[dict[str, Any]]], Awaitable[None]] | None = None,
+    **kwargs: object,
 ) -> None:
-    """Read inventory.json, dry-run the deploy, then apply it."""
+    """Read inventory.json, dry-run the deploy, then apply it.
+
+    ``provision`` is the optional prerequisite step the tailscale examples
+    pass (``provision_tailscale``): awaited with the loaded inventory right
+    after validation, before the deploy runs, so the ``tailscale`` binary and
+    its daemon exist on every host instead of the command exiting 127.
+    """
     try:
         inventory = load_inventory()
+        if provision is not None:
+            print("\n== Provisioning tailscale (provision_tailscale.py) ==")
+            await provision(inventory)
 
         def requests(host: Host):
             return deploy(host, *args, **kwargs)
@@ -56,11 +68,25 @@ async def run_example(
         raise SystemExit(1) from exc
 
 
-async def gather_example(fact: type, **kwargs: object) -> None:
-    """Gather one read-only fact and print its JSON answer per host."""
+async def gather_example(
+    fact: type,
+    *,
+    provision: Callable[[list[dict[str, Any]]], Awaitable[None]] | None = None,
+    **kwargs: object,
+) -> None:
+    """Gather one read-only fact and print its JSON answer per host.
+
+    ``provision`` is the optional prerequisite step the tailscale fact
+    examples pass (``provision_tailscale``): awaited with the loaded inventory
+    right after validation, before any host is materialized, so the fact
+    command runs against a real ``tailscale`` binary instead of exiting 127.
+    """
     hosts: list[Host] = []
     try:
         inventory = load_inventory()
+        if provision is not None:
+            print("\n== Provisioning tailscale (provision_tailscale.py) ==")
+            await provision(inventory)
         hosts = [Host.from_inventory(entry) for entry in inventory]
         results = await gather_fact(hosts, fact, **kwargs)
     except (OSError, json.JSONDecodeError, InventoryError) as exc:

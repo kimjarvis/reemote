@@ -318,7 +318,7 @@ If a platform such as Railway terminates TLS before traffic reaches Caddy, Caddy
 
 ## Inspect and validate Caddy
 
-[Reemote's Caddy facts](../modules/caddy.md) answer the read-only questions that surround a deploy: which version is installed, whether the current Caddyfile validates, whether the service is active, and whether it is enabled at boot. `inspect_caddy.py` gathers each fact across hosts concurrently, one fact type at a time, and prints one JSON record per host:
+[Reemote's Caddy facts](../modules/caddy.md) answer the read-only questions that surround a deploy: which version is installed, whether the current Caddyfile validates, whether the service is active, and whether it is enabled at boot. `inspect_caddy.py` gathers each fact across hosts concurrently, one fact type at a time, and prints one JSON record per host. Every fact is read over SSH, so a freshly reprovisioned Ubuntu host that ships no `caddy` would exit 127 in the read-only gather; the script therefore first awaits `examples/modules/caddy/provision_caddy.py`, the caddy namespace's own idempotent installer, before connecting:
 
 ```bash
 uv run python examples/articles/caddy/inspect_caddy.py

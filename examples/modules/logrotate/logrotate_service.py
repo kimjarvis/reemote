@@ -10,7 +10,11 @@ only: every request carries ``when=is_systemd_host`` so the ``Alpine`` hosts,
 which boot OpenRC and rotate through a cron job that the ``openrc`` module
 manages instead, are planned as skipped rather than failing the apply with
 ``doas: systemctl: command not found``. Privileged execution therefore uses
-sudo on every host the deploy reaches.
+sudo on every host the deploy reaches. The demo hosts may ship no logrotate, so
+the harness first awaits ``provision_logrotate`` from the sibling
+``provision_logrotate.py``, which installs the family's own package -- and with
+it, on systemd families, the ``logrotate.timer`` unit this operation reconciles
+-- before the dry run.
 
 Run it with::
 
@@ -37,6 +41,11 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_logrotate import provision_logrotate
 
 
 def is_systemd_host(host: Host) -> bool:
@@ -66,6 +75,8 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+        print("\n== Provisioning logrotate (provision_logrotate.py) ==")
+        await provision_logrotate(inventory)
         plans, report, _ = await run(inventory, deploy, dry=True)
         print(format_plan(plans))
         assert report is None

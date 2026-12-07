@@ -38,6 +38,22 @@ from reemote import (
     validate_inventory,
 )
 
+# The escalation tool per OS family: writing the PAM stack needs root, but a
+# stock Alpine image ships no sudo at all, only a passwordless doas, so the
+# sudo-only spelling that works on Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """The escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Require a registered key plus the usual sudo authentication."""
@@ -45,7 +61,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         pam_u2f.enable_pam_u2f_service,
         name="Require U2F for sudo",
         service="sudo",
-        sudo=True,
+        **privilege_kwargs(host.family),
     )
 
 

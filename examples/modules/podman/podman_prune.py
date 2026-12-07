@@ -11,8 +11,15 @@ images, and ``volumes=True`` removes unused anonymous volumes. Those broader
 options delete data and are intentionally not enabled here.
 
 The example prints a dry-run plan and then applies one branch-free request.
-Rootful Podman normally needs ``sudo=True``; remove that flag for rootless
-Podman. ``run`` closes its SSH connections.
+Rootful Podman needs elevation, spelled per family: ``sudo`` on the
+Ubuntu and RedHat hosts and ``doas`` on the Alpine ones, which ship no
+``sudo``. Drop both flags for rootless Podman owned by the inventory
+user. ``run`` closes its SSH connections.
+
+The demo hosts may ship no Podman at all, so the script first awaits
+``provision_podman`` from the sibling ``provision_podman_runtime.py`` --
+which installs the package for each host's family and seeds the demo build
+and compose contexts where absent -- before running its own example.
 
 Run it with::
 
@@ -21,6 +28,7 @@ Run it with::
 
 import asyncio
 import json
+import sys
 from collections.abc import Generator
 from pathlib import Path
 
@@ -39,16 +47,34 @@ from reemote import (
     validate_inventory,
 )
 
+# The podman provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_podman_runtime`` resolves whether the example
+# is run by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_podman_runtime import provision_podman
+
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Prune dangling resources non-interactively."""
-    yield op(podman.prune, name="Prune dangling Podman resources", sudo=True)
+    yield op(
+        podman.prune,
+        name="Prune dangling Podman resources",
+        sudo=host.family != "Alpine",
+        doas=host.family == "Alpine",
+    )
 
 
 async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
+        # Install podman and seed the demo contexts on every host first, so
+        # the example runs against a real binary instead of exiting 127 (see
+        # provision_podman_runtime.py).
+        print("\n== Provisioning podman (provision_podman_runtime.py) ==")
+        await provision_podman(inventory)
         plans, report, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan (dry run) ==")
         print(format_plan(plans))
