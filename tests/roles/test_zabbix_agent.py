@@ -365,6 +365,11 @@ def request_attr(report: Any, name: str, attr: str) -> Any:
     return getattr(record.planned.request, attr)
 
 
+def request_kwargs(report: Any, name: str) -> dict[str, Any]:
+    """The forwarded keyword arguments of the one planned request called *name*."""
+    return request_attr(report, name, "kwargs")
+
+
 def changed_names(report: Any, host: str) -> list[str]:
     """*host*'s changed log entry names of one pass, in stream order."""
     return [
@@ -903,12 +908,14 @@ async def test_redhat_reconverges_without_the_clean(rig, canned_fetch):
     assert changed_names(second, "web1") == []
 
 
-async def test_epel_repo_renames_the_trio(rig, canned_fetch):
-    """D17: ``repo == "epel""`` installs the version-qualified names instead.
+async def test_epel_repo_installs_the_epel_names(rig, canned_fetch):
+    """D17: ``repo == "epel""`` installs EPEL's own names instead.
 
     The rename is a pure derivation of the same two variables the role's
     ``set_fact`` read, and because the EPEL branch is not the vendor repository it
-    also skips both ``.repo`` writes -- the D15 clean with them.
+    also skips both ``.repo`` writes -- the D15 clean with them. EPEL's answer is a
+    pair rather than a trio: the version-qualified agent, and the stream package
+    owning the two tool binaries EPEL has never subpackaged.
     """
     inventory, hosts = rig
     inventory[0]["roles"]["zabbix_agent"]["repo"] = "epel"
@@ -917,9 +924,14 @@ async def test_epel_repo_renames_the_trio(rig, canned_fetch):
 
     assert ZABBIX_REPO_PATH not in host.remote_files
     assert YUM_CLEAN_NAME not in entry_names(report, "web1")
+    assert request_kwargs(report, "RedHat | Installing zabbix-agent")["packages"] == (
+        "zabbix4.4-agent",
+        "zabbix4.4",
+    )
     for package in epel_packages("4.4"):
         assert package in host.packages
-    assert "zabbix-agent" not in host.packages
+    for vendor in ("zabbix-agent", "zabbix-sender", "zabbix-get"):
+        assert vendor not in host.packages
 
 
 async def test_selinux_user_var_selects_the_el8_policy_packages(rig, canned_fetch):
@@ -1081,12 +1093,11 @@ def test_redhat_major_applies_the_role_overrides() -> None:
     assert redhat_major({"name": "XCP-ng", "major": "8"}, None, "8") == "7"
 
 
-def test_epel_packages_are_version_qualified() -> None:
-    assert epel_packages("4.4") == (
-        "zabbix44-agent",
-        "zabbix44-sender",
-        "zabbix44-get",
-    )
+def test_epel_packages_keep_the_version_dot() -> None:
+    """The measured EPEL spellings: the dotted agent plus its stream package."""
+    assert epel_packages("4.4") == ("zabbix4.4-agent", "zabbix4.4")
+    assert epel_packages("6.0") == ("zabbix6.0-agent", "zabbix6.0")
+    assert epel_packages("7.0") == ("zabbix7.0-agent", "zabbix7.0")
 
 
 def test_yum_repo_names_carry_the_item() -> None:
