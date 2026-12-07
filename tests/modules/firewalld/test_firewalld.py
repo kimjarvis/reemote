@@ -260,7 +260,8 @@ ZONES_OUTPUT = (
     "  protocols:\n"
     "  forward: yes\n"
     "  masquerade: no\n"
-    "  forward-ports: port=80:proto=tcp:toport=8080:toaddr=\n"
+    "  forward-ports:\n"
+    "\tport=80:proto=tcp:toport=8080:toaddr=\n"
     "  source-ports:\n"
     "  icmp-blocks:\n"
     "  rich rules:\n"
@@ -331,6 +332,27 @@ async def test_zones_parses_the_blocks():
     host = CannedShellHost(ZONES_OUTPUT)
     assert await FirewalldZones.process(host) == ZONES_FACT
     assert host.last_shell == FirewalldZones.command()
+
+
+@pytest.mark.parametrize("fact_cls,header", [
+    (FirewalldZones, "public\n"),
+    (FirewalldPolicies, "policy: public\npublic\n"),
+])
+@pytest.mark.parametrize("layout", ["inline", "tabs", "spaces", "mixed"])
+async def test_forward_port_listing_layouts_preserve_complete_rules(fact_cls, header, layout):
+    first = "port=80:proto=tcp:toport=8080:toaddr="
+    second = "port=443:proto=tcp:toport=:toaddr=2001:db8::10"
+    fields = {
+        "inline": f"  forward-ports: {first} {second}\n",
+        "tabs": f"  forward-ports:\n\t{first}\n\t{second}\n",
+        "spaces": f"  forward-ports:\n    {first}\n    {second}\n",
+        "mixed": f"  forward-ports: {first}\n\t{second}\n",
+    }[layout]
+    output = header + fields + f"  services: ssh\n  rich rules:\n\t{RICH_RULE}\n"
+    record = (await fact_cls.process(CannedShellHost(output)))["public"]
+    assert record["forward_ports"] == [first, second]
+    assert record["services"] == ["ssh"]
+    assert record["rich_rules"] == [RICH_RULE]
 
 
 async def test_zones_display_text_comes_from_the_xml_composite():

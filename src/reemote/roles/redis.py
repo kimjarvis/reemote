@@ -29,8 +29,8 @@
 # 0. on RedHat only, the ``fact(LinuxDistribution)`` read that picks the
 #    Redis-or-Valkey target, which closes the wave; on Ubuntu nothing is read,
 #    so :func:`configure`'s requests land in this wave.
-# 1. :func:`configure` -- the configuration directory, the rendered config
-#    install and its metadata companion (both notify), the package, and the
+# 1. :func:`configure` -- the package, then the configuration directory, the
+#    rendered config install and its metadata companion (both notify), and the
 #    started/armed service -- closed by ``checkpoint("configure done")``.
 # 2. :func:`handler` -- ``restart redis``, only on the hosts that checkpoint
 #    selected. An empty notification set yields no request, the converged no-op
@@ -39,15 +39,18 @@
 # **One fact on RedHat, none on Ubuntu**, and no cache refresh either: the
 # role's Debian path carries no ``update_cache``, and only the EL10 package
 # rename needs a read at all, so a RedHat deploy has two barriers and an Ubuntu
-# one. What the role *does* carry, and this migration keeps, is a *family-*
-# specific ordering: on Debian the package install starts Redis immediately, so
-# ``tasks/main.yml`` runs :func:`configure`'s file tasks **before** the apt task
-# -- e.g. so Redis can start on hosts with IPv6 disabled -- while on RedHat
-# ``tasks/main.yml`` comments that an RPM install may replace or back up a
-# pre-existing config, so the same file tasks run **after** the dnf task. The
-# request order inside the single wave reproduces each sequence exactly:
-# directory, config, companion, package, service on Ubuntu; package, directory,
-# config, companion, service on RedHat.
+# one. Both families then run the same request order inside the wave: package,
+# directory, config, companion, service. On RedHat that is upstream's own
+# sequence -- ``tasks/main.yml`` comments that an RPM install may replace or
+# back up a pre-existing config, so the file tasks run **after** the dnf task.
+# On Ubuntu it deviates (D9): upstream runs the file tasks **before** the apt
+# task so the install's immediate start reads the managed config, but the
+# ``redis:redis`` ownership this role converges on (D6) names an account the
+# ``redis-tools`` postinst creates, so on a host that has never installed the
+# package the pre-install ``chown redis:redis /etc/redis`` fails with
+# ``chown: invalid user`` (issue #120). Installing first satisfies the
+# ownership unconditionally; the handler restart then moves the daemon from the
+# packaged default config onto the rendered one.
 #
 # Prerequisites: the config render uses Jinja2 (the ``{% if %}`` guards and the
 # three ``{% for %}`` loops of ``templates/redis.conf.j2``), imported only
@@ -93,7 +96,9 @@
 #   install; the EL package owns its shipped ``redis.conf`` ``redis:redis``).
 #   EL10's Valkey packaging is the exception the table records: its directory
 #   and file are ``valkey:root``, mode ``0750``/``0640``, which its
-#   ``User=valkey``/``Group=valkey`` unit can read.
+#   ``User=valkey``/``Group=valkey`` unit can read. The owner is itself a
+#   package artifact -- the account ships with the install -- which is what
+#   forces the install ahead of the ownership requests (D9).
 # * type gates move to :class:`RedisVars` (D5): a wrongly typed variable is a
 #   pydantic rejection at ``resolve_vars`` time, before any host is contacted,
 #   not a render-time surprise. Pydantic's lax mode still coerces a numeric
@@ -120,6 +125,21 @@
 #   above -- and :attr:`RedisVars.enablerepo`'s default becomes a table too:
 #   ``epel`` on EL9, nothing on EL10, where a repository id the host has not
 #   configured fails the whole transaction outright.
+# * the Debian path installs **before** configuring, which upstream did not
+#   do (D9): ``tasks/main.yml`` includes ``configure.yml`` ahead of
+#   ``setup-Debian.yml`` so the install's immediate daemon start reads the
+#   managed config -- safe upstream only because its file tasks leave the
+#   ownership at the implicit ``root:root``. D6 swaps that ownership to
+#   ``redis:redis``, whose account ``redis-tools``' postinst creates
+#   (``adduser --system redis``), so upstream's order asks the role to chown to
+#   a user that does not exist yet on a never-installed host: the sweep's
+#   ``chown: invalid user: 'redis:redis'`` on a fresh Ubuntu 26.04 (issue
+#   #120). The RedHat ordering satisfies D6 unconditionally -- after the apt
+#   task the account, the re-owned directory and the ``dpkg-statoverride``
+#   ``640 redis:redis`` conffile are all in place, and the role's file tasks
+#   converge on top of them. The cost is upstream's, not the operator's: on a
+#   first install the daemon starts once against the packaged default config
+#   and the handler restart moves it to the rendered one.
 # """
 
 from collections.abc import Generator
@@ -619,18 +639,18 @@ def configure(plan: RedisPlan) -> Deploy:
     The plan is entirely static by the time this stage runs (the target resolved
     behind the body's barrier), so it is one pure request wave, minus
     the per-request ``when=`` guards the old two-``run()`` shape needed (the
-    family guard covers them, rule 7). The one branch is the role's own
-    ordering: on Debian the package install starts Redis, so the file tasks
-    land **before** the apt task -- e.g. so Redis can start on hosts with IPv6
-    disabled; on RedHat ``tasks/main.yml`` configures **after** the install,
+    family guard covers them, rule 7). One order on both families -- package,
+    directory, config, companion, service: upstream's own RedHat sequence,
     because an RPM replace or backup of a pre-existing config would otherwise
-    break idempotence. The package manager is the other family split
-    (upstream's generic-``package``/``apt`` pair): ``dnf.packages`` with the
-    additive ``enable_repos`` on RedHat (D4), ``apt.packages`` on Ubuntu, under
-    the one name "Install Redis". The notifying requests carry the stable
-    names :data:`NOTIFY_RESTART` enumerates; the directory, package and
-    service tasks carry no ``notify`` in the role, so their names are
-    deliberately absent from the set.
+    break idempotence, and the safe Debian sequence too, because the
+    ``redis:redis`` ownership the file tasks converge on (D6) names an account
+    the package's postinst creates (D9). The package manager is the other
+    family split (upstream's generic-``package``/``apt`` pair):
+    ``dnf.packages`` with the additive ``enable_repos`` on RedHat (D4),
+    ``apt.packages`` on Ubuntu, under the one name "Install Redis". The
+    notifying requests carry the stable names :data:`NOTIFY_RESTART` enumerates;
+    the directory, package and service tasks carry no ``notify`` in the role, so
+    their names are deliberately absent from the set.
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
@@ -701,14 +721,13 @@ def configure(plan: RedisPlan) -> Deploy:
                     sudo=True,
                 )
 
-        # The role's own ordering: configure before the install on Debian,
-        # after it on the other target family (D4).
-        if plan.family == "Ubuntu":
-            yield from file_tasks()
-            yield from install_task()
-        else:
-            yield from install_task()
-            yield from file_tasks()
+        # One order for both families: the install first, then the file tasks
+        # (D9) -- on Ubuntu because the owned-by account is the package's (the
+        # pre-install ``chown redis:redis`` fails with ``invalid user`` on a
+        # host that never had it), on RedHat because an RPM install may replace
+        # or back up a pre-existing config (D4).
+        yield from install_task()
+        yield from file_tasks()
 
         # The final service task: state=started enabled={{ redis_enabled }},
         # on the target's unit (``redis-server`` / ``redis`` / ``valkey``). Both

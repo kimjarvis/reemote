@@ -54,8 +54,9 @@ something to fire on. Overrides and the inventory mapping both use the model's
 bare field names -- there is no key prefix anywhere -- and the overrides win
 over the inventory's ``redis`` role mapping for every host. Everything else
 stays default: the loopback ``bind_interface`` keeps the daemon off the network,
-and each family keeps its own ordering -- config before package install on the
-role's Debian hosts, install first on RedHat.
+and both families install before configuring -- the ``redis:redis`` ownership
+the role converges on names an account the package creates, so the file tasks
+can only chown after the install (the role's deviation D9).
 
 The SELinux port label the RedHat half needs
 --------------------------------------------
@@ -317,9 +318,10 @@ async def main() -> None:
         print("\n== Wave tree (dry preview, parked at the checkpoint) ==")
         print(report.tree())
 
-        # Real run: the configure wave (configuration directory, rendered config
-        # install plus its metadata companion, package, service start/enable),
-        # the checkpoint, then the handler wave on the notified hosts only.
+        # Real run: the configure wave (package install, configuration
+        # directory, rendered config install plus its metadata companion,
+        # service start/enable), the checkpoint, then the handler wave on the
+        # notified hosts only.
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())

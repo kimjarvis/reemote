@@ -415,6 +415,7 @@ def undo_logstash(host: Host) -> Generator[OperationRequest]:
         name=f"Remove the {DROPIN_FILENAME} drop-in",
         unit=SERVICE,
         filename=DROPIN_FILENAME,
+        content="",  # required argument, unused when present=False
         present=False,
         sudo=True,
     )

@@ -234,10 +234,13 @@ async def test_copy_absent_src_plans_when_planning():
 async def test_copy_symlink_src_raises_when_planning():
     """The carve-out keys on *absence* (both reads ``None``), not on falsiness:
     a symlink source reads ``False`` for both facts and stays the error
-    upstream's check made it."""
+    upstream's check made it -- reported as the wrong type it is (issue #120)."""
     host = make_host(src_stats=False, dest_stats={"mode": 700})
     host.link_stats[SRC] = {"mode": 600, "link_target": "file.txt"}
-    with pytest.raises(ValueError, match=r"src /tmp/testfile does not exist"):
+    with pytest.raises(
+        ValueError,
+        match=r"src /tmp/testfile exists but is not a regular file or directory",
+    ):
         await materialize(host, planning=True, src=SRC, dest=DEST)
 
 
@@ -256,10 +259,14 @@ async def test_copy_absent_dest_is_a_rename_target_gated_on_its_parent():
 async def test_copy_symlink_src_raises():
     # Upstream's own check, kept verbatim: a symlink reads False for both
     # File and Directory, so copy rejects it -- even though files.move
-    # accepts links (the recorded parity decision).
+    # accepts links (the recorded parity decision). Issue #120: the message
+    # reports the wrong type, not a lie about absence.
     host = make_host(src_stats=False, dest_stats={"mode": 700})
     host.link_stats[SRC] = {"mode": 600, "link_target": "file.txt"}
-    with pytest.raises(ValueError, match=r"src /tmp/testfile does not exist"):
+    with pytest.raises(
+        ValueError,
+        match=r"src /tmp/testfile exists but is not a regular file or directory",
+    ):
         await materialize(host, src=SRC, dest=DEST)
 
 

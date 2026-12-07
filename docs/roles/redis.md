@@ -32,22 +32,23 @@ handler are that single deploy, and its `defaults/main.yml` is `RedisVars`.
 
 On Ubuntu this is a **checkpoint-only role** (design doc §18.13), as memcached
 is; on RedHat it grows one extra barrier, because the RedHat half of its
-`vars/<OS>.yml` pair is keyed by *release* as well as family. It carries one
-quirk memcached does not: the ordering is **family-specific**. On
-Debian the role runs `configure.yml` *before* `setup-Debian.yml`, because the
-package install starts Redis and it must start against the managed config; on
-RedHat the same file configures *after* the install, because an RPM replace or
-backup of a pre-existing config would break idempotence. The migration keeps
-each sequence inside the single wave: directory, config, companion, package,
-service on Ubuntu; package, directory, config, companion, service on RedHat.
-The stream is:
+`vars/<OS>.yml` pair is keyed by *release* as well as family. Upstream's Debian
+quirk — `configure.yml` *before* `setup-Debian.yml`, so the install's immediate
+start reads the managed config — is not portable onto this role: the
+`redis:redis` ownership the config tasks converge on (D6) names an account the
+package's postinst creates, so on a never-installed host the pre-install
+`chown redis:redis /etc/redis` fails with `invalid user` (issue #120). Both
+families therefore run one order, upstream's RedHat one: package, directory,
+config, companion, service — the install first, so an RPM replace or backup of
+a pre-existing config cannot land on the role's write, and the account the file
+tasks chown to already exists (D9). The stream is:
 
 ```python
 info: dict[str, Any] | None = None
 if host.family == "RedHat":                    # wave 0 — the one fact, the release
     info = yield fact(LinuxDistribution)        # that picks the Redis-or-Valkey target
 plan = redis_plan(hv, host.family, info)
-yield from configure(plan)(host)                # five requests, family order
+yield from configure(plan)(host)                # five requests, install first
 wave_report = yield checkpoint("configure done") # the role's only report barrier
 notified = changed_hosts(wave_report, NOTIFY_RESTART)
 yield from handler(notified, plan.service)(host) # the restart, or nothing
@@ -254,7 +255,7 @@ appended — so the shape below is what the test pins:
 | Wave | Item | Why |
 | --- | --- | --- |
 | 0 | Ubuntu: nothing but the five `configure` requests and `checkpoint("configure done")`. RedHat: `fact(LinuxDistribution)` | the family alone picks Ubuntu's names, so its whole task list is one pure request wave; the RedHat host has to learn its release before it can name a package (D8) |
-| 1 | `configure` (RedHat) + `handler` (Ubuntu): `files.directory(plan.conf_dir, plan.conf_user:plan.conf_group, mode=plan.dir_mode)`, `files.install(plan.conf_path, …)` + `files.file(mode=plan.conf_mode)` companion, `apt.packages((plan.package,))` *or* `dnf.packages((plan.package,), enable_repos=plan.enable_repos)`, `systemd.service(plan.service, running=True, enabled=…)`, then `checkpoint("configure done")` on the RedHat side | every input is a resolved variable or a target-table entry frozen at the barrier, in the role's own family order (config **before** package on Ubuntu, **after** it on RedHat); the checkpoint reads the outcome |
+| 1 | `configure` (RedHat) + `handler` (Ubuntu): `apt.packages((plan.package,))` *or* `dnf.packages((plan.package,), enable_repos=plan.enable_repos)`, then `files.directory(plan.conf_dir, plan.conf_user:plan.conf_group, mode=plan.dir_mode)`, `files.install(plan.conf_path, …)` + `files.file(mode=plan.conf_mode)` companion, `systemd.service(plan.service, running=True, enabled=…)`, then `checkpoint("configure done")` on the RedHat side | every input is a resolved variable or a target-table entry frozen at the barrier, in the one shared order (package **before** the file tasks on both families, so the D6 ownership names an account the install created, D9); the checkpoint reads the outcome |
 | 2 | `handler`: `restart_handler(notified, plan.service)` on the RedHat host — a request only where the checkpoint selected it | the role's one `notify:` channel; an empty notification set emits no request, so a converged pass has no handler wave at all |
 
 Five rules are load-bearing:
@@ -268,15 +269,19 @@ Five rules are load-bearing:
   read theirs. It is the only `fact`, it sits ahead of every request, and the
   RedHat host therefore keeps three waves on a changing pass against Ubuntu's
   two (§18.13): the extra wave is the read, not a speculative barrier.
-* **The family orderings are reproduced inside the wave.** `tasks/main.yml`
-  runs `configure.yml` before `setup-Debian.yml` — the package install starts
-  Redis, which must start against the managed config (the README's example:
-  hosts with IPv6 disabled) — and configures after `setup-RedHat.yml`, because
-  an RPM install may replace or back up a pre-existing config. The request
-  order directory → config → companion → package → service (Ubuntu) and
-  package → directory → config → companion → service (RedHat) is pinned by
-  the test, not left to chance; the request *names* are identical across the
-  two, so the notification channel never forks.
+* **One order on both families, inside the wave.** `tasks/main.yml` configures
+  after `setup-RedHat.yml` — an RPM install may replace or back up a
+  pre-existing config — and before `setup-Debian.yml`, so the install's
+  immediate start reads the managed config (the README's example: hosts with
+  IPv6 disabled). Upstream's Debian order is safe only because its file tasks
+  leave the ownership at the implicit `root:root`; with the D6 `redis:redis`
+  target it chowns to an account `redis-tools`' postinst has not yet created
+  on a never-installed host, and the sweep's fresh Ubuntu 26.04 answered
+  `chown: invalid user: 'redis:redis'` (issue #120). The migration therefore
+  runs the RedHat sequence on both families — package → directory → config →
+  companion → service — as deviation D9; the test pins it, and the request
+  *names* are identical across the two, so the notification channel never
+  forks.
 * **Two waves of work, one barrier each.** The checkpoint must immediately
   follow the stage it reports on (§4.3); the handler wave's entries would be
   invisible to a second checkpoint, and nothing after the restart reads a
@@ -312,20 +317,22 @@ From `tests/roles/test_redis.py`, against the two simulated target hosts — the
 ```text
 (root)
   wave 0
+    ubuntu: Install Redis            [changed: 1 package(s) to install]
     ubuntu: Ensure Redis configuration directory [changed: /etc/redis missing, will create]
     ubuntu: Configure Redis          [changed: content /etc/redis/redis.conf is absent, will install]
     ubuntu: Set Redis configuration attributes [changed: /etc/redis/redis.conf missing, will create; parent /etc/redis missing, will create]
-    ubuntu: Install Redis            [changed: 1 package(s) to install]
     ubuntu: Ensure Redis is started and enabled [changed: redis-server.service not running (None), will start; redis-server.service not enabled, will enable]
     barrier: configure done → unknown until run
     barrier: LinuxDistribution → unknown until run
 ```
 
-Fresh hosts, real apply — `web1` is the RedHat host. Its stream spends wave 0 on the distribution read, so its requests, its checkpoint and its handler land **one global wave behind** Ubuntu's, and its ordering is the role's RedHat one (package first, config after):
+Fresh hosts, real apply — `web1` is the RedHat host. Its stream spends wave 0 on the distribution read, so its requests, its checkpoint and its handler land **one global wave behind** Ubuntu's, and both hosts run the same install-first ordering:
 
 ```text
 (root)
   wave 0
+    ubuntu: Install Redis            [changed: 1 package(s) to install]
+        $ sudo DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install redis-server
     ubuntu: Ensure Redis configuration directory [changed: /etc/redis missing, will create]
         $ sudo mkdir -p /etc/redis
         $ sudo chmod 2770 /etc/redis
@@ -334,8 +341,6 @@ Fresh hosts, real apply — `web1` is the RedHat host. Its stream spends wave 0 
         $ scp <files install> -> /tmp/reemote-install-862d2769988f5147/content
         $ sudo sh -c 'mkdir -p /etc/redis && cp /tmp/reemote-install-862d2769988f5147/content /etc/redis/redis.conf && chown redis:redis /etc/redis/redis.conf && chmod 640 /etc/redis/redis.conf && rm -rf /tmp/reemote-install-862d2769988f5147'
     ubuntu: Set Redis configuration attributes [no change: file /etc/redis/redis.conf already exists]
-    ubuntu: Install Redis            [changed: 1 package(s) to install]
-        $ sudo DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install redis-server
     ubuntu: Ensure Redis is started and enabled [changed: redis-server.service not running (None), will start; redis-server.service not enabled, will enable]
         $ sudo systemctl start redis-server.service
         $ sudo systemctl enable redis-server.service
@@ -370,10 +375,10 @@ disappear:
 ```text
 (root)
   wave 0
+    ubuntu: Install Redis            [no change: all packages present]
     ubuntu: Ensure Redis configuration directory [no change: directory /etc/redis already exists]
     ubuntu: Configure Redis          [no change: content already up to date (/etc/redis/redis.conf)]
     ubuntu: Set Redis configuration attributes [no change: file /etc/redis/redis.conf already exists]
-    ubuntu: Install Redis            [no change: all packages present]
     ubuntu: Ensure Redis is started and enabled [no change: redis-server.service already running; redis-server.service already enabled]
     barrier: configure done → 0 hosts notified
     barrier: LinuxDistribution → {'name': 'AlmaLinux', 'family': 'RedHat', 'major': '9', 'minor': '6', 'release_meta': {'ID': 'almalinux', 'VERSION_ID': '9.6'}}
@@ -386,11 +391,14 @@ disappear:
     barrier: configure done → 0 hosts notified
 ```
 
-Note the install order inside each host's run of its wave: on `ubuntu` the config
-(and its metadata) is on disk *before* `apt-get install redis-server` runs — when
-the package's postinst starts the daemon, it starts against the managed config —
-while on `web1` the `dnf install` comes first, so the RPM's own `%post` never
-overwrites a config the role has already written. The target tables then show
+Note the install order inside each host's run of its wave: `apt-get install
+redis-server` (and the `dnf install` on `web1`) comes *first*, so the service
+account the file tasks chown to — created by the package's own postinst —
+already exists when they run (D9, the fix for issue #120's
+`chown: invalid user: 'redis:redis'`). The install's immediate daemon start
+therefore reads the packaged default config; the role's rendered file lands
+right after it, and the handler restart moves the daemon onto the managed
+config. The target tables then show
 through cleanly: `chmod 2770`/`640` and `redis-server.service` on Ubuntu,
 `chmod 750`/`644` and `redis.service` on RedHat. The mode-drift pass — content
 untouched, stat mode pushed to `600` — isolates the companion's purpose on either
@@ -408,6 +416,8 @@ not configured would fail the whole install (D8):
 ```text
 (root)
   wave 0
+    ubuntu: Install Redis            [changed: 1 package(s) to install]
+        $ sudo DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install redis-server
     ubuntu: Ensure Redis configuration directory [changed: /etc/redis missing, will create]
         $ sudo mkdir -p /etc/redis
         $ sudo chmod 2770 /etc/redis
@@ -416,8 +426,6 @@ not configured would fail the whole install (D8):
         $ scp <files install> -> /tmp/reemote-install-862d2769988f5147/content
         $ sudo sh -c 'mkdir -p /etc/redis && cp /tmp/reemote-install-862d2769988f5147/content /etc/redis/redis.conf && chown redis:redis /etc/redis/redis.conf && chmod 640 /etc/redis/redis.conf && rm -rf /tmp/reemote-install-862d2769988f5147'
     ubuntu: Set Redis configuration attributes [no change: file /etc/redis/redis.conf already exists]
-    ubuntu: Install Redis            [changed: 1 package(s) to install]
-        $ sudo DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install redis-server
     ubuntu: Ensure Redis is started and enabled [changed: redis-server.service not running (None), will start; redis-server.service not enabled, will enable]
         $ sudo systemctl start redis-server.service
         $ sudo systemctl enable redis-server.service
@@ -462,6 +470,7 @@ request line.
 | D6 | The config file **and directory** are managed as `redis:redis` (`valkey:root` on EL10), not the template task's implicit `root:root` | the packaged unit runs `User=redis` (`User=valkey` on EL10), so a root-owned `0640` config is unreadable to the daemon — proven on the live demo host, where a re-`chown` to root made the next handler restart fail with `Fatal error, can't open config file '/etc/redis/redis.conf': Permission denied`. `redis:redis` is also the end state the packaging itself converges to (`dpkg` re-owns `/etc/redis` on install, the EL package owns its shipped `redis.conf` `redis:redis`), and EL10's Valkey RPM and its tmpfiles.d entry own `/etc/valkey` and `valkey.conf` as `valkey:root 750`/`640` — which is what the role converges on. The upstream role's owner-less template task never reverts any of it once the package has set it |
 | D7 | One bundled template serves every target | upstream ships a single `templates/redis.conf.j2` whose `pidfile` line reads `{{ redis_daemon }}`, so `include_vars` was already the family mechanism; `render_redis_conf` passes the target's `SERVICES` entry and `PIDFILE_DIRS` directory into that one context, so Ubuntu renders `redis-server.pid`, RedHat `redis.pid` and EL10 `/run/valkey/valkey.pid` — the Valkey unit's own `RuntimeDirectory` — from byte-identical template text |
 | D8 | The RedHat arm dispatches by Enterprise Linux release, which upstream never did | RHEL 10 and its rebuilds retired Redis: `dnf install redis` fails with `Unable to find a match: redis`, while `valkey` — the distribution's own Redis-compatible server, from AppStream — resolves. The Redis name therefore stays the EL9-and-below answer and from `VALKEY_MIN_MAJOR` up the target is `Valkey`: package, unit, `/etc/valkey/valkey.conf` and the log/pidfile/data paths become the Valkey tables, and `enablerepo` defaults to empty because the package needs no extra repository. The dispatch is the role's one fact — `fact(LinuxDistribution)`, RedHat only, since a major version is not derivable from `host.family` — and it costs the RedHat stream one wave of offset (§6) and one error path: a read whose major version is unreadable, or whose reported family contradicts the inventory, fails at the barrier before any request |
+| D9 | The Debian path installs **before** configuring, which upstream did not do | upstream runs `configure.yml` ahead of `setup-Debian.yml` so the install's immediate start reads the managed config — safe only because its file tasks leave the ownership at the implicit `root:root`. With the D6 `redis:redis` ownership, the account being `redis-tools`' postinst creation, that order asks for `chown redis:redis /etc/redis` on a never-installed host and fails with `chown: invalid user: 'redis:redis'` — what the verification sweep hit on a fresh Ubuntu 26.04 (issue #120). The RedHat sequence satisfies D6 unconditionally: after the install the account, the re-owned directory and the `dpkg-statoverride` `640 redis:redis` conffile are in place, and the role's file tasks converge on top; on a first install the daemon starts once against the packaged default and the handler restart moves it to the rendered config |
 
 ## 9. Scoped out
 

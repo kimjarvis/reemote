@@ -45,7 +45,7 @@ The role's tasks and handlers map onto reemote stages:
 | `file: path={{ jail }}{{ home }} owner/group/mode` (`when: item.home is defined`) | `files.directory(user=…, group=…, mode="0755")`, skipped when the entry has no home | covered |
 | `command: cp -r -n /etc/skel/. …` + `become_user` + `failed_when: false` + `when: user_task.changed` | one `act(Shell)` root copy plus `chown -R`, on one `sh -c` carrier, gated per account by reading the checkpoint's report; its exit status is read and never raised | recipe (D9, D10) |
 | handler `restart ssh daemon` (`service: state: restarted`) | `service_handler` with `action="restarted"`, the unit name from the profile | covered |
-| handler `copy ssh-chroot-jail extra items` (6 items) | `files.copy(overwrite=True)` per item, in the handler wave | deviation (D6) |
+| handler `copy ssh-chroot-jail extra items` (6 items) | `files.copy(overwrite=True)` per item, its `src` from the same `readlink -f` barrier as the binaries, in the handler wave | deviation (D6, D17) |
 | handler `add binary libs via l2chroot` (32 `command:` items + `when: item.l2chroot`) | one `act(Shell)` `set -e` loop over the flagged bins, on an `sh -c` carrier | recipe (D8) |
 | handler `copy extra libraries for whoami` (`shell:` + `when: '/usr/bin/whoami' in bins`) | one `act(Shell)` `cp <lib64>/libns* …`, gated on the bin list | covered |
 | play-level `become` | `sudo=True` on every request and barrier; a transfer's spool stays unprivileged | deviation (D12) |
@@ -54,8 +54,8 @@ The migration needed **no new library gap work**. The four `args.creates:` gates
 the one construct in the role that a barrier-free `run()` program had to split its
 deploy over — are answered by the shipped `files.DirectoryEntries` fact, and every
 other task is a shipped operation, action or handler factory. The role does need
-three of the four barriers: an `act` per command task — plus the one the binary
-copies need for their sources (D17) — a `fact` for the device listing, and a
+three of the four barriers: an `act` per command task — plus the one the copy
+lists need for their sources (D17) — a `fact` for the device listing, and a
 `checkpoint` whose single report is read for three separate gates.
 
 ## 2. Install
@@ -243,7 +243,7 @@ One deploy, up to seven waves:
 | --- | --- | --- |
 | 0 | the prerequisite package install + one `files.directory` per jail dir, closed by `fact(DirectoryEntries)` on `<jail>/dev` | the role's first two task groups; the listing answers all four `creates:` gates in one read (D2) |
 | 1 | `act(Shell)` — `mknod … && mknod …` for the missing devices only | a command task whose `register`ed result the body needs; **absent when every device is there** |
-| 2 | `act(Shell)` — one `readlink -f` per binary, on an `sh -c` carrier | `files.copy` takes a regular file as its source and five of the default 33 are distro symlinks, so the names have to be read before the copies can be planned; **runs on every pass, converged included** (D17) |
+| 2 | `act(Shell)` — one `readlink -f` per copy source (bins and extra items), on an `sh -c` carrier | `files.copy` takes a regular file as its source and five of the default 33 binaries are distro symlinks — AlmaLinux 10 additionally ships `/etc/nsswitch.conf` as an authselect link — so the names have to be read before the copies can be planned; **runs on every pass, converged included** (D17) |
 | 3 | `files.install` × 2 (tmpfiles, `l2chroot`), `files.copy` × 33, `server.group`, `files.transform`, then the accounts and their in-jail homes | the rest of `tasks/main.yml` in task order — one wave, since a wave applies its requests one per step against a fresh fact cache and so sees each other's effects |
 | — | `checkpoint("jail tasks done")` | one report, read three ways: the binary loop's three handlers, the sshd block's restart, and each account's own skeleton gate (D10) |
 | 4 | `act(Shell)` — `cp -r -n /etc/skel/. …; chown -R …` on one carrier, for the accounts that were created | a *task*, not a handler: upstream runs it before the play's handlers flush; **absent when no account changed** |
@@ -283,7 +283,7 @@ is `/home/foo`. The Alpine host appears in no tree below. `rocky` mirrors every
   wave 1
     barrier: Ensure jail devices exist. → {'exit_status': 0, 'stdout': '', 'stderr': ''}
   wave 2
-    barrier: Resolve the jail's symlinked binary sources. → {'exit_status': 0, 'stdout': '/bin/cp\n/bin/sh\n…one line per binary…\n', 'stderr': ''}
+    barrier: Resolve the jail's symlinked sources. → {'exit_status': 0, 'stdout': '/bin/cp\n/bin/sh\n…one line per source…\n', 'stderr': ''}
   wave 3
     ubuntu: Ensure jail devices get created after reboot [changed: content /etc/tmpfiles.d/ssh-chroot.conf is absent, will install]
         $ scp <files install> -> /tmp/reemote-install-…/content
@@ -329,7 +329,7 @@ lines, so each rides an `sh -c` carrier under the single `sudo`:
 
 ```text
 sudo sh -c 'mknod -m 0666 /var/jail/dev/null c 1 3 && mknod -m 0666 /var/jail/dev/random c 5 0 && mknod -m 0666 /var/jail/dev/urandom c 1 5 && mknod -m 0666 /var/jail/dev/zero c 1 8'
-sudo sh -c 'for bin in /bin/cp /bin/sh /bin/bash … /usr/bin/whoami /usr/bin/groups; do if [ -L "$bin" ]; then readlink -f "$bin" 2>/dev/null || echo "$bin"; else echo "$bin"; fi; done'
+sudo sh -c 'for bin in /bin/cp /bin/sh /bin/bash … /usr/bin/groups /etc/hosts /etc/passwd … /etc/nsswitch.conf; do if [ -L "$bin" ]; then readlink -f "$bin" 2>/dev/null || echo "$bin"; else echo "$bin"; fi; done'
 sudo sh -c 'cp -r -n /etc/skel/. /var/jail/home/foo; chown -R foo:foo /var/jail/home/foo'
 sudo sh -c 'set -e; for bin in /bin/cp /bin/sh /bin/bash … /usr/bin/whoami /usr/bin/groups; do /usr/local/bin/l2chroot "$bin"; done'
 sudo cp /lib/x86_64-linux-gnu/libns* /var/jail//lib/x86_64-linux-gnu/      # rocky: sudo cp /usr/lib64/libns* /var/jail//usr/lib64/
@@ -350,7 +350,7 @@ and one shell: the resolver read, which the copies need whatever changed next.
     …the other eight directories…
     barrier: DirectoryEntries → [{'name': 'null', 'type': 'character'}, {'name': 'random', 'type': 'character'}, {'name': 'urandom', 'type': 'character'}, {'name': 'zero', 'type': 'character'}]
   wave 1
-    barrier: Resolve the jail's symlinked binary sources. → {'exit_status': 0, 'stdout': '/bin/cp\n/bin/sh\n…one line per binary…\n', 'stderr': ''}
+    barrier: Resolve the jail's symlinked sources. → {'exit_status': 0, 'stdout': '/bin/cp\n/bin/sh\n…one line per source…\n', 'stderr': ''}
   wave 2
     ubuntu: Ensure jail devices get created after reboot [no change: content already up to date (/etc/tmpfiles.d/ssh-chroot.conf)]
     ubuntu: Ensure l2chroot is installed. [no change: content already up to date (/usr/local/bin/l2chroot)]
@@ -397,7 +397,7 @@ plans wave 0 and parks:
 | D14 | `ssh_chroot_jail_dirs_recurse` maps onto `files.directory(recursive=…)` | which applies recursion only to an asserted mode or owner — and this task asserts neither, so the flag is carried faithfully and changes no command |
 | D15 | `ssh_chroot_jail_group_users_defaults` and `ssh_chroot_jail_group_local` are not modelled | neither reaches a task; they appear only in `defaults/main.yml` and its own comments. Carrying them would mean accepting a variable that silently does nothing, so the `extra="forbid"` model rejects the key and `resolve_vars` names every valid one instead |
 | D16 | Upstream's `shell: "cp {{ lib64_path }}/libns* {{ jail }}/{{ lib64_path }}/"` keeps its double slash | the string is reproduced verbatim, `mkdir -p`-style redundant separators and all: `cp` resolves `/var/jail//lib/x86_64-linux-gnu/` exactly as it does the tidier form, and "fixing" it would make the emitted command differ from the role's for no gain |
-| D17 | The binary copies are preceded by one `act(Shell)` barrier that runs `readlink -f` over the bin list and hands each `files.copy` the path behind the link | Ansible's `copy: remote_src: true` follows a symlinked `src`, and so does `cp` — but `files.copy` validates its source as a *file*, and a symlink reads as neither a file nor a directory, so `/bin/sh` (→ `dash`), `/usr/bin/awk` (→ `gawk`), `/usr/bin/vim`, `/usr/bin/vi` and `/usr/bin/which` (→ `debianutils`) would each abort the run with "src does not exist" on a Debian-family host. Reading the targets once, in one barrier, keeps the copies themselves unchanged; the cost is one wave on every pass, since the names are needed before the requests can be planned |
+| D17 | Both copy lists — the binaries and the handler's extra items — are preceded by one `act(Shell)` barrier that runs `readlink -f` over them and hands each `files.copy` the path behind the link | Ansible's `copy: remote_src: true` follows a symlinked `src`, and so does `cp` — but `files.copy` validates its source as a *file*, and a symlink reads as neither a file nor a directory, so `/bin/sh` (→ `dash`), `/usr/bin/awk` (→ `gawk`), `/usr/bin/vim`, `/usr/bin/vi` and `/usr/bin/which` (→ `debianutils`) would each abort the run on a Debian-family host. AlmaLinux 10 additionally ships `/etc/nsswitch.conf` as an authselect symlink, which aborted the December sweep's run (issue #120) — the extra items now ride the same barrier. Reading the targets once, in one barrier, keeps the copies themselves unchanged; the cost is one wave on every pass, since the names are needed before the requests can be planned |
 
 ## 9. Scoped out
 

@@ -1,69 +1,19 @@
 [
   {
-    "host": "web1",
-    "family": "RedHat",
-    "connection": {
-      "address": "192.168.0.101",
-      "username": "supervisor",
-      "known_hosts": null,
-      "key_path": "~/.ssh/id_ed25519"
-    }
-  },
-  {
-    "host": "web2",
-    "family": "RedHat",
-    "connection": {
-      "address": "192.168.0.224",
-      "username": "supervisor",
-      "known_hosts": null,
-      "key_path": "~/.ssh/id_ed25519"
-    }
-  },
-  {
     "host": "alma10",
     "family": "RedHat",
     "connection": {
-      "address": "192.168.0.178",
+      "address": "192.168.0.111",
       "username": "supervisor",
       "known_hosts": null,
       "key_path": "~/.ssh/id_ed25519"
     }
   },
   {
-    "host": "alpine322",
-    "family": "Alpine",
+    "host": "centos9",
+    "family": "RedHat",
     "connection": {
-      "address": "192.168.0.153",
-      "username": "alpine",
-      "known_hosts": null,
-      "key_path": "~/.ssh/id_ed25519"
-    }
-  },
-  {
-    "host": "alpine324",
-    "family": "Alpine",
-    "connection": {
-      "address": "192.168.0.210",
-      "username": "alpine",
-      "known_hosts": null,
-      "key_path": "~/.ssh/id_ed25519"
-    }
-  },
-  {
-    "host": "ubuntu22",
-    "family": "Ubuntu",
-    "connection": {
-      "address": "192.168.0.161",
-      "username": "supervisor",
-      "known_hosts": null,
-      "key_path": "~/.ssh/id_ed25519"
-    }
-  },
-  {
-    "host": "ubuntu24",
-    "family": "Ubuntu",
-    "connection": {
-      "address": "192.168.0.199",
+      "address": "192.168.0.112",
       "username": "supervisor",
       "known_hosts": null,
       "key_path": "~/.ssh/id_ed25519"
@@ -73,8 +23,48 @@
     "host": "ubuntu26",
     "family": "Ubuntu",
     "connection": {
-      "address": "192.168.0.152",
+      "address": "192.168.0.113",
       "username": "supervisor",
+      "known_hosts": null,
+      "key_path": "~/.ssh/id_ed25519"
+    }
+  },
+  {
+    "host": "ubuntu24",
+    "family": "Ubuntu",
+    "connection": {
+      "address": "192.168.0.114",
+      "username": "supervisor",
+      "known_hosts": null,
+      "key_path": "~/.ssh/id_ed25519"
+    }
+  },
+  {
+    "host": "ubuntu22",
+    "family": "Ubuntu",
+    "connection": {
+      "address": "192.168.0.115",
+      "username": "supervisor",
+      "known_hosts": null,
+      "key_path": "~/.ssh/id_ed25519"
+    }
+  },
+  {
+    "host": "alpine25",
+    "family": "Alpine",
+    "connection": {
+      "address": "192.168.0.116",
+      "username": "alpine",
+      "known_hosts": null,
+      "key_path": "~/.ssh/id_ed25519"
+    }
+  },
+  {
+    "host": "alpine319",
+    "family": "Alpine",
+    "connection": {
+      "address": "192.168.0.117",
+      "username": "alpine",
       "known_hosts": null,
       "key_path": "~/.ssh/id_ed25519"
     }

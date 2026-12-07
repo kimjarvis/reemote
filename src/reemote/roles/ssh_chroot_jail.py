@@ -130,16 +130,18 @@
 #   ``{{ ssh_chroot_jail_path }}/{{ lib64_path }}/``. ``cp`` resolves the
 #   redundant separator exactly as the tidier form, and rewriting the string
 #   would make the emitted command differ from the role's for no gain.
-# * D17: the binary sources are resolved with ``readlink -f`` in one
-#   ``act(Shell)`` barrier before the copies are planned. ``files.copy`` refuses
-#   a source whose last component is a symlink -- the baseline's asymmetry,
-#   which it keeps -- whereas Ansible's ``copy`` with ``remote_src`` follows it,
-#   as plain ``cp`` does. Resolving first makes the two agree on what lands in
-#   the jail: five of the default list are distro links (``/bin/sh`` to
-#   ``dash``, ``/usr/bin/awk`` to ``gawk``, ``vim`` and ``vi`` to
-#   ``vim.basic``, ``which`` to ``which.debianutils``), and a path that is
-#   already a regular file prints itself, so the other sources keep the exact
-#   ``src`` upstream named.
+# * D17: the copy sources -- the binary list and the handler's extra items --
+#   are resolved with ``readlink -f`` in one ``act(Shell)`` barrier before the
+#   copies are planned. ``files.copy`` refuses a source whose last component is
+#   a symlink -- the baseline's asymmetry, which it keeps -- whereas Ansible's
+#   ``copy`` with ``remote_src`` follows it, as plain ``cp`` does. Resolving
+#   first makes the two agree on what lands in the jail: five of the default
+#   bin list are distro links (``/bin/sh`` to ``dash``, ``/usr/bin/awk`` to
+#   ``gawk``, ``vim`` and ``vi`` to ``vim.basic``, ``which`` to
+#   ``which.debianutils``), and a path that is already a regular file prints
+#   itself, so the other sources keep the exact ``src`` upstream named. The
+#   extra items ride the same barrier (issue #120): AlmaLinux 10 ships
+#   ``/etc/nsswitch.conf`` as an authselect symlink, and one aborted the sweep.
 # """
 
 import shlex
@@ -421,7 +423,7 @@ SKEL_NAME = "Ensure account skeleton files are copied into jailed user's home."
 #: The label of the source-resolving barrier. It maps to no upstream task --
 #: Ansible's ``copy`` stat'ed each source implicitly -- so the name describes
 #: what the read is for (D17).
-RESOLVE_NAME = "Resolve the jail's symlinked binary sources."
+RESOLVE_NAME = "Resolve the jail's symlinked sources."
 #: The two command-bodied handlers' own names, which are the barrier labels
 #: rather than request names (D7), so they live with the others.
 L2CHROOT_HANDLER_NAME = "add binary libs via l2chroot"
@@ -851,15 +853,15 @@ def skeleton_command(targets: tuple[JailedUser, ...]) -> str:
 
 
 def resolve_bins_command(bins: tuple[str, ...]) -> str:
-    """Print each binary source, a symlinked one replaced by its target.
+    """Print each requested source path, a symlinked one replaced by its target.
 
     ``readlink -f`` is what makes reemote's ``files.copy`` and Ansible's
-    ``copy remote_src`` agree: the loop prints one line per binary, in order,
-    so ``/bin/sh`` is offered as ``/usr/bin/dash`` and ``/usr/bin/vim`` as
+    ``copy remote_src`` agree: the loop prints one line per path, in order, so
+    ``/bin/sh`` is offered as ``/usr/bin/dash`` and ``/usr/bin/vim`` as
     ``/usr/bin/vim.basic`` -- the same bytes ``cp`` would have followed the link
-    to (D17).
+    to (D17). The bin list and the handler's extra items ride the same call.
 
-    A path that is not a link prints itself, so the regular binaries keep the
+    A path that is not a link prints itself, so the regular sources keep the
     ``src`` upstream named; a *missing* one prints itself too, which leaves
     :func:`~reemote.modules.files.copy` to raise its own ``src ... does not
     exist`` instead of the resolver inventing a failure.
@@ -1003,20 +1005,32 @@ def create_devices(plan: SshChrootJailPlan) -> Deploy:
     return deploy
 
 
-def resolve_sources(plan: SshChrootJailPlan) -> Deploy:
-    """One ``readlink`` barrier over the binary list, before the copies are planned.
+def resolve_sources(
+    plan: SshChrootJailPlan,
+) -> Deploy:
+    """One ``readlink`` barrier over both copy lists, before they are planned.
 
-    Returns the source paths to copy, in :attr:`SshChrootJailPlan.bins` order.
-    This one has to be a barrier rather than a request: it is per-host state the
-    *requests* depend on, which is what the wave model turns Ansible's implicit
-    per-task ``stat`` into (D17). An empty binary list asks nothing, so the
-    barrier and the wave it costs both disappear.
+    Returns ``(bin_sources, extra_sources)``: one source path per entry of
+    :attr:`SshChrootJailPlan.bins` and of :attr:`SshChrootJailPlan.extra_items`,
+    each in its own order. This one has to be a barrier rather than a request:
+    it is per-host state the *requests* depend on, which is what the wave model
+    turns Ansible's implicit per-task ``stat`` into (D17). The extra items ride
+    the bins' barrier -- AlmaLinux 10's ``/etc/nsswitch.conf`` is an authselect
+    symlink and ``files.copy`` refuses those (issue #120), and one shared read
+    costs no wave of its own. An empty bin list asks nothing at all: no binary
+    copy can notify, so the handler never reaches the extra items either, and
+    the barrier and the wave it costs both disappear.
     """
-    requested = tuple(entry.bin for entry in plan.bins)
+    bin_sources = tuple(entry.bin for entry in plan.bins)
+    extra_items = tuple(plan.extra_items) if bin_sources else ()
+    requested = bin_sources + extra_items
+    split = len(bin_sources)
 
-    def deploy(host: Host) -> Generator[StageItem, Any, tuple[str, ...]]:
+    def deploy(
+        host: Host,
+    ) -> Generator[StageItem, Any, tuple[tuple[str, ...], tuple[str, ...]]]:
         if not requested:
-            return requested
+            return bin_sources, tuple(plan.extra_items)
         result = yield act(
             Shell,
             command=resolve_bins_command(requested),
@@ -1026,8 +1040,9 @@ def resolve_sources(plan: SshChrootJailPlan) -> Deploy:
         if result["exit_status"] != 0:
             # A pure path read. Fall back to the names upstream used and let
             # ``files.copy`` report whatever is really wrong with them.
-            return requested
-        return resolved_sources(requested, result["stdout"])
+            return bin_sources, tuple(plan.extra_items)
+        resolved = resolved_sources(requested, result["stdout"])
+        return resolved[:split], resolved[split:]
 
     return deploy
 
@@ -1158,6 +1173,7 @@ def handler(
     plan: SshChrootJailPlan,
     bins_notified: frozenset[str],
     sshd_notified: frozenset[str],
+    extra_sources: tuple[str, ...],
 ) -> Deploy:
     """``handlers/main.yml``, flushed in definition order (D7).
 
@@ -1166,6 +1182,11 @@ def handler(
     the binary loop notifies, all gated on the one notification set they share.
     An empty set yields nothing, which is the converged no-op Ansible's handler
     gives for free.
+
+    Args:
+        extra_sources (tuple[str, ...]): One source path per entry of
+            ``plan.extra_items``, as the resolver barrier answered them (D17);
+            the in-jail destination keeps the *requested* item path.
     """
     restart_ssh = service_handler(
         sshd_notified, (plan.profile.sshd_name,), action="restarted"
@@ -1176,11 +1197,11 @@ def handler(
         yield from restart_ssh(host)
         if host.name not in bins_notified:
             return None
-        for item in plan.extra_items:
+        for item, source in zip(plan.extra_items, extra_sources, strict=True):
             yield op(
                 files.copy,
                 name=extra_item_name(item),
-                src=item,
+                src=source,
                 dest=f"{plan.jail_path}{item}",
                 overwrite=True,
                 sudo=True,
@@ -1263,9 +1284,10 @@ def ssh_chroot_jail(v: VarsSet[SshChrootJailVars]) -> Deploy:
         yield from create_devices(plan)(host)
 
         # The copies need their sources resolved first: ``files.copy`` takes a
-        # regular file, and several of the default list are distro symlinks
-        # whose target is the very file ``cp`` would have followed (D17).
-        sources = yield from resolve_sources(plan)(host)
+        # regular file, and several of the default lists are distro symlinks
+        # whose target is the very file ``cp`` would have followed (D17) --
+        # including ``/etc/nsswitch.conf`` on AlmaLinux 10 (issue #120).
+        sources, extra_sources = yield from resolve_sources(plan)(host)
 
         # The configs, the binaries, the group, the sshd block and the
         # accounts: one wave of requests, in the role's own task order.
@@ -1291,7 +1313,7 @@ def ssh_chroot_jail(v: VarsSet[SshChrootJailVars]) -> Deploy:
         # The skeleton copy first -- it is a task, and upstream runs it before
         # the play's handlers flush -- then the handlers in definition order.
         yield from copy_skeleton(plan, skeleton_gate)(host)
-        yield from handler(plan, bins_notified, sshd_notified)(host)
+        yield from handler(plan, bins_notified, sshd_notified, extra_sources)(host)
 
         return None
 

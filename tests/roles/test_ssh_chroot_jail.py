@@ -34,10 +34,11 @@ Four assertions carry the migration's claims:
 
 Seeding choices, none of them a bridge:
 
-* The resolver barrier answers with *itself* per binary by default -- no host
+* The resolver barrier answers with *itself* per source by default -- no host
   link is simulated -- so the mainstream assertions see the sources Ansible
-  named. Two tests swap in a real Ubuntu link table to prove the symlinked
-  sources are copied from the file behind the link (D17).
+  named. Two tests swap in a real link table to prove the symlinked sources
+  are copied from the file behind the link -- five default binaries (D17) and
+  AlmaLinux 10's ``/etc/nsswitch.conf`` extra item (issue #120).
 * Every binary and every ``/etc`` file the role copies is seeded with content and
   a ``0755``/``0644`` metadata row, because ``files.copy`` validates its source
   (an absent ``src`` raises in an applying phase) and then compares digests -- the
@@ -143,7 +144,10 @@ MKNOD_SHELL = f"sudo {mknod_command(JAIL, DEFAULTS.devs)}"
 L2CHROOT_SHELL = f"sudo {l2chroot_command(L2CHROOT_PATH, L2CHROOT_BINS)}"
 UBUNTU_LIBS_SHELL = f"sudo {extra_libs_command(JAIL, UBUNTU_PROFILE.lib64_path)}"
 REDHAT_LIBS_SHELL = f"sudo {extra_libs_command(JAIL, REDHAT_PROFILE.lib64_path)}"
-RESOLVE_SHELL = f"sudo {resolve_bins_command(BIN_SOURCES)}"
+#: The bins and the extra items ride one resolver barrier (issue #120), so the
+#: seam key covers both lists in the role's own concatenation order.
+ALL_SOURCES = BIN_SOURCES + EXTRA_ITEMS
+RESOLVE_SHELL = f"sudo {resolve_bins_command(ALL_SOURCES)}"
 
 #: Five of the defaults are distro symlinks on a real Ubuntu host, and
 #: ``files.copy`` refuses a symlinked source -- which is what the resolver
@@ -155,6 +159,11 @@ LINKED_BINS = {
     "/usr/bin/vi": "/usr/bin/vim.basic",
     "/usr/bin/which": "/usr/bin/which.debianutils",
 }
+
+#: AlmaLinux 10's shape for one extra item (issue #120): ``/etc/nsswitch.conf``
+#: is an authselect symlink there, and the sweep's run aborted on it.
+NSSWITCH = "/etc/nsswitch.conf"
+NSSWITCH_TARGET = "/etc/authselect/nsswitch.conf"
 
 
 def resolve_output(
@@ -322,7 +331,7 @@ def seed(host: JailSimulatedHost, family: str = "Ubuntu") -> None:
     libs_shell = UBUNTU_LIBS_SHELL if family == "Ubuntu" else REDHAT_LIBS_SHELL
     host.shell_results = {
         MKNOD_SHELL: dict(OK),
-        RESOLVE_SHELL: {"exit_status": 0, "stdout": resolve_output(BIN_SOURCES), "stderr": ""},
+        RESOLVE_SHELL: {"exit_status": 0, "stdout": resolve_output(ALL_SOURCES), "stderr": ""},
         L2CHROOT_SHELL: dict(OK),
         libs_shell: dict(OK),
         SKELETON_SHELL: dict(OK),
@@ -541,7 +550,7 @@ async def test_a_symlinked_source_is_copied_from_the_file_behind_the_link():
     for host in hosts.values():
         host.shell_results[RESOLVE_SHELL] = {
             "exit_status": 0,
-            "stdout": resolve_output(BIN_SOURCES, LINKED_BINS),
+            "stdout": resolve_output(ALL_SOURCES, LINKED_BINS),
             "stderr": "",
         }
         for path in set(LINKED_BINS.values()):
@@ -571,6 +580,46 @@ async def test_a_symlinked_source_is_copied_from_the_file_behind_the_link():
     # The in-jail path is the entry's own, never the target's basename.
     assert f"{JAIL}/usr/bin/vim" in ubuntu.remote_files
     assert f"{JAIL}/usr/bin/vim.basic" not in ubuntu.remote_files
+
+
+async def test_a_symlinked_extra_item_is_copied_from_behind_the_link():
+    """Issue #120: the resolver barrier covers the extra items too.
+
+    AlmaLinux 10 ships ``/etc/nsswitch.conf`` as an authselect symlink, and the
+    sweep's abort came from the *handler's* copy refusing it. The item rides the
+    bins' barrier now, so the handler gets the regular file behind the link --
+    the bytes Ansible's follow-the-link ``copy remote_src`` delivered -- while
+    the in-jail destination keeps the item path.
+    """
+    inventory = make_inventory()
+    hosts = make_hosts(inventory)
+    linked = {**LINKED_BINS, NSSWITCH: NSSWITCH_TARGET}
+    for host in hosts.values():
+        host.shell_results[RESOLVE_SHELL] = {
+            "exit_status": 0,
+            "stdout": resolve_output(ALL_SOURCES, linked),
+            "stderr": "",
+        }
+        for path in set(linked.values()):
+            host.remote_files[path] = b"hosts: files sss\n"
+            host.file_stats[path] = {
+                "user": "root",
+                "group": "root",
+                "mode": 644,
+                "size": 18,
+            }
+        host.existing_files = set(host.remote_files)
+
+    report = await run_role(inventory, hosts)
+    rocky = hosts["rocky"]
+
+    entry = entry_named(report, extra_item_name(NSSWITCH), "rocky")
+    assert [command.shell() for command in entry.commands] == [
+        f"cp -r -f {NSSWITCH_TARGET} {JAIL}{NSSWITCH}"
+    ]
+    # The request name and the jail path keep the item Ansible named.
+    assert f"{JAIL}{NSSWITCH}" in rocky.remote_files
+    assert rocky.remote_files[f"{JAIL}{NSSWITCH}"] == b"hosts: files sss\n"
 
 
 async def test_a_useless_resolver_answer_falls_back_to_the_named_sources():

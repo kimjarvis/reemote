@@ -129,30 +129,6 @@ plugins:
 nav:
   - Home: index.md
   - Guide: guide.md
-  # The live example sweep, one row per example and one column per tested OS.
-  - Test Matrix: matrix.md
-  - Articles:
-      - Alpine: articles/alpine.md
-      - Caddy: articles/caddy.md
-      - Crontab: articles/crontab.md
-      - CrowdSec and WireGuard: articles/crowdsec.md
-      - Docker Compose: articles/docker_compose_v2.md
-      - Fail2ban: articles/fail2ban.md
-      - Fluent Bit: articles/fluent_bit.md
-      - Incus: articles/incus.md
-      - Logrotate: articles/logrotate.md
-      - nftables: articles/nftables.md
-      - Using Netplan with Python: articles/netplan.md
-      - PAM U2F: articles/pam_u2f.md
-      - Configuration Management 1: articles/linux.md
-      - Configuration Management 2: articles/website.md
-      - Migrating Ansible Roles: articles/migrate.md
-      - Rust: articles/rust.md
-      - Step CA: articles/step_ca.md
-      - Sysctl: articles/sysctl.md
-      - systemd_networkd: articles/systemd_networkd.md
-      - Tailscale and WireGuard: articles/tailscale.md
-
 #  - Migrating: migrating.md
 #  - Articles:
 #      - Tutorials:
@@ -331,6 +307,41 @@ nav:
             - dotfiles: roles/dotfiles.md
           - Time Synchronisation:
             - ntp: roles/ntp.md
+
+
+  - Articles:
+      - General:
+        - Configuration Management 1: articles/linux.md
+        - Configuration Management 2: articles/website.md
+        - Migrating Ansible Roles: articles/migrate.md
+      - Modules:
+        - Alpine: articles/alpine.md
+        - Caddy: articles/caddy.md
+        - Crontab: articles/crontab.md
+        - CrowdSec and WireGuard: articles/crowdsec.md
+        - DNF: articles/dnf.md
+        - Docker Compose: articles/docker_compose_v2.md
+        - Fail2ban: articles/fail2ban.md
+        - Files: articles/files.md
+        - firewalld: articles/firewalld.md
+        - Fluent Bit: articles/fluent_bit.md
+        - Incus: articles/incus.md
+        - iptables: articles/iptables.md
+        - Logrotate: articles/logrotate.md
+        - nftables: articles/nftables.md
+        - Using Netplan with Python: articles/netplan.md
+        - PAM U2F: articles/pam_u2f.md
+        - Podman and Quadlet: articles/podman.md
+        - Rust: articles/rust.md
+        - Step CA: articles/step_ca.md
+        - Sysctl: articles/sysctl.md
+        - systemd_networkd: articles/systemd_networkd.md
+        - Tailscale and WireGuard: articles/tailscale.md
+        - uv: articles/uv.md
+  - Test Matrix: matrix.md
+
+
+
 #  - Examples:
 #      - Overview: examples.md
 #      - Actions: examples/actions.md

@@ -14,6 +14,7 @@ with the child's exit status and stdout captured per script.
 | Verdicts | `.cache/sweep/results.txt`, with `.cache/sweep/rerun_results.txt` |
 | Per-host detail | `.cache/sweep/logs/` and `.cache/sweep/rerun_logs/` |
 | Example names | link to the file on `main` |
+| Roles re-sweep | `examples/roles` alone was re-run on 7 December against the current seven-host inventory; that section carries its own roster |
 
 That is every runnable example the sweep could reach: the tree it ran against
 held 991 `*.py` files under `examples/` and only
@@ -1559,82 +1560,173 @@ _12 examples: 0 passed, 12 failed._
 
 ### `examples/roles`
 
-_72 examples: 39 passed, 32 failed, 1 timed out._
+_Re-swept 7 December 2026: 72 examples, 45 passed, 27 failed, none timed out._
 
-| Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**apache.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/apache.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**apache_php_fpm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/apache_php_fpm.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**aws_inspector.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/aws_inspector.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**backup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/backup.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**certbot.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/certbot.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**clamav.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/clamav.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**composer.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/composer.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**composing_roles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/composing_roles.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**containerd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/containerd.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**daemonize.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/daemonize.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**datadog.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/datadog.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**docker.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/docker.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**dotfiles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/dotfiles.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**drush.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/drush.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**elasticsearch.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/elasticsearch.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**elasticsearch_curator.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/elasticsearch_curator.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**exim.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/exim.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**firewall.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/firewall.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**fluentd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/fluentd.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**git.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/git.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**github_users.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/github_users.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**gitlab.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/gitlab.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**glusterfs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/glusterfs.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**go.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/go.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**haproxy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/haproxy.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**helm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/helm.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**hosts.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/hosts.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**htpasswd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/htpasswd.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**java.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/java.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**kibana.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kibana.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**kubectl.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kubectl.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**kubernetes.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kubernetes.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**logstash.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/logstash.py) | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 |
-| [**mailhog.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/mailhog.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**memcached.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/memcached.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**minio.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/minio.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**munin_node.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/munin_node.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**nfs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nfs.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**nginx.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nginx.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**node_exporter.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/node_exporter.py) |  |  |  |  |  | ✅ | ✅ | ✅ |
-| [**nodejs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nodejs.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**ntp.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/ntp.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**nut_client.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nut_client.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**packer.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/packer.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**passenger.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/passenger.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**php.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**php_memcached.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_memcached.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**php_mysql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_mysql.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**php_pecl.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_pecl.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**php_pgsql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_pgsql.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**php_redis.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_redis.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**php_versions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_versions.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**php_xdebug.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_xdebug.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**pip.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/pip.py) |  |  |  |  |  | ❌ | ❌ | ❌ |
-| [**postfix.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/postfix.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**postgresql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/postgresql.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**rabbitmq.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/rabbitmq.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**redis.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/redis.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**repo_epel.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/repo_epel.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**repo_remi.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/repo_remi.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**ruby.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/ruby.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**rustup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/rustup.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**samba.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/samba.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**security.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/security.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**solr.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/solr.py) | ❌ | ❌ | ❌ | ❌ | ❌ |  |  |  |
-| [**ssh_chroot_jail.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/ssh_chroot_jail.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**supervisor.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/supervisor.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**swap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/swap.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**systemd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/systemd.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**users.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/users.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**varnish.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/varnish.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**zabbix_agent.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/zabbix_agent.py) | ✅ | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+This is the one section that reflects a newer capture than the heading above. It
+ran against the current `inventory.json`, which holds seven hosts rather than
+eight: `web1`, `web2` and `alpine324` are gone, `centos9` (CentOS Stream 9) and
+`alpine25` (Alpine 3.25) are new, and `ubuntu22` genuinely runs Ubuntu 22.04,
+where the 6 December capture had it on Ubuntu 26.04. The page-wide legend, host
+table, column totals and OS-attribution list below therefore do not describe
+this table; the cell rules and the row semantics do.
+
+Verdicts come from `.cache/roles-sweep-1207/results.txt`, with
+`rerun_results.txt` and `cascade_results.txt` taking precedence for the scripts
+they re-ran, and per-script stdout under `logs/`, `rerun_logs/` and
+`cascade_logs/` in the same tree.
+
+Nine scripts hit the sweep's 60-second budget and were re-run solo at 300
+seconds; four of them passed (`kubernetes.py` 206.8s, `security.py` 68.8s,
+`munin_node.py` 16.7s, `java.py` 11.8s) and five failed for the causes listed
+below (`daemonize.py`, `php_xdebug.py`, `rabbitmq.py`, `ruby.py`, `solr.py`).
+No row is left as a timeout.
+
+Six other crosses in the first pass were runner artifacts and are shown as the
+ticks they earned on re-run: `daemonize.py` and `java.py` were killed mid
+`apt-get install`, which left the remote `apt-get` running and holding the dpkg
+frontend lock (PID 27270, later 34192) against every later install on
+`ubuntu26`, so `datadog.py`, `docker.py`, `elasticsearch.py`,
+`elasticsearch_curator.py`, `git.py` and `kibana.py` each died on
+`E: Could not get lock /var/lib/dpkg/lock-frontend`. Run solo after the orphaned
+install had finished, all six passed (`elasticsearch.py` 153.4s,
+`kibana.py` 120.8s, `docker.py` 84.2s, `datadog.py` 52.1s,
+`elasticsearch_curator.py` 36.4s, `git.py` 17.4s).
+
+One tick is not a verification: `gitlab.py` exits 0 in 0.6s with an empty log
+because its `__main__` entrypoint is parked — the `asyncio.run(main())` call is
+commented out — so the sweep never connects anywhere for that row.
+
+Because one script answers for the whole roster, the per-column split is nearly
+flat: 44 passed / 26 failed / 2 guarded on the two RedHat hosts, 44 / 25 / 3 on
+the two Alpinas and 45 / 27 / 0 on each Ubuntu.
+
+| Example | CentOS 9 (centos9) | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [**apache.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/apache.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**apache_php_fpm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/apache_php_fpm.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**aws_inspector.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/aws_inspector.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**backup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/backup.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**certbot.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/certbot.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**clamav.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/clamav.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**composer.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/composer.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**composing_roles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/composing_roles.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**containerd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/containerd.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**daemonize.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/daemonize.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**datadog.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/datadog.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**docker.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/docker.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**dotfiles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/dotfiles.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**drush.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/drush.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**elasticsearch.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/elasticsearch.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**elasticsearch_curator.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/elasticsearch_curator.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**exim.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/exim.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**firewall.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/firewall.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**fluentd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/fluentd.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**git.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/git.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**github_users.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/github_users.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**gitlab.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/gitlab.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**glusterfs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/glusterfs.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**go.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/go.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**haproxy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/haproxy.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**helm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/helm.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**hosts.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/hosts.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**htpasswd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/htpasswd.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**java.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/java.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**kibana.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kibana.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**kubectl.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kubectl.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**kubernetes.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kubernetes.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**logstash.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/logstash.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**mailhog.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/mailhog.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**memcached.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/memcached.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**minio.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/minio.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**munin_node.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/munin_node.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**nfs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nfs.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**nginx.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nginx.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**node_exporter.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/node_exporter.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**nodejs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nodejs.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**ntp.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/ntp.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**nut_client.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nut_client.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**packer.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/packer.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**passenger.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/passenger.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**php.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**php_memcached.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_memcached.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**php_mysql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_mysql.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**php_pecl.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_pecl.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**php_pgsql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_pgsql.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**php_redis.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_redis.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**php_versions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_versions.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**php_xdebug.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_xdebug.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**pip.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/pip.py) |  |  |  |  | ❌ | ❌ | ❌ |
+| [**postfix.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/postfix.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**postgresql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/postgresql.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**rabbitmq.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/rabbitmq.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**redis.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/redis.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**repo_epel.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/repo_epel.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**repo_remi.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/repo_remi.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**ruby.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/ruby.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**rustup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/rustup.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**samba.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/samba.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**security.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/security.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**solr.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/solr.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**ssh_chroot_jail.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/ssh_chroot_jail.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**supervisor.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/supervisor.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**swap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/swap.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**systemd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/systemd.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**users.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/users.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**varnish.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/varnish.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**zabbix_agent.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/zabbix_agent.py) | ❌ | ❌ |  |  | ❌ | ❌ | ❌ |
+
+Where the 27 failures point, read as the first host each run reached with a
+fault and not as an exoneration of its siblings:
+
+| Cause | Examples | Hosts |
+| --- | --- | --- |
+| Pinned version has no package for the release | `php.py`, `composing_roles.py`, `php_mysql.py`, `php_pgsql.py`, `rabbitmq.py` | Ubuntu 26.04 |
+| Vendor repository publishes no suite for the codename | `glusterfs.py` (Launchpad PPA), `varnish.py` (packagecloud) | Ubuntu 26.04 |
+| Host baseline lacks the package or the tool | `certbot.py`, `exim.py` (no EPEL), `dotfiles.py` (no `git`), `supervisor.py` (no `pip3`), `solr.py` (no `semanage`), `rustup.py`, `zabbix_agent.py` | Alma 10.3, Ubuntu 22.04 |
+| Read of a tool the same run has not installed | `nodejs.py` (`npm`), `pip.py` (`python`), `composer.py` (`php`) | Ubuntu 26.04 |
+| Service start fails after install | `haproxy.py`, `nut_client.py` | Alma 10.3, Ubuntu 26.04 |
+| Account the package no longer ships | `redis.py` (`chown redis:redis` → `invalid user`) | Ubuntu 26.04 |
+| Build from source fails on the release's toolchain | `daemonize.py` (`initgroups` implicit declaration), `php_xdebug.py` (`phpize`/`configure`/`make`) | Ubuntu 26.04 |
+| Undo pass aborts | `logstash.py` (missing `content` argument), `php_versions.py` (`SSH connection closed`), `ruby.py` (`Gem::InstallError`), `ssh_chroot_jail.py` (`src /etc/nsswitch.conf does not exist`) | Ubuntu 26.04, Alma 10.3 |
+| Host state left by an earlier example | `clamav.py` (`freshclam` logger initialisation) | Ubuntu 26.04 |
+
+`roles.php`'s Debian branch is the root of the Ubuntu 26.04 cluster: it installs
+version-specific names (`php8.2-*`, and `php8.3-pgsql` in `php_pgsql.py`) behind
+`apt.update(cache_valid_time=86400)`, while the resolute archive ships PHP 8.5.
+Neither the role nor these examples add a repository that carries the pin, so the
+outcome depends on whether some earlier run left a refreshed Sury index behind.
+It demonstrably does: `php.py` died on `E: Unable to locate package php8.2-cli`
+at 20:02, and once `php_versions.py` had written
+`/etc/apt/sources.list.d/ondrej-php-resolute.sources` with its own `apt update`
+three minutes later, `ubuntu26`'s apt history records the identical thirteen-name
+install succeeding at 20:05:59. `composer.py` is the same carrier gap one step
+earlier — it runs `php` before any example has installed a PHP. The matrix row is
+uniform either way, and the run aborts at the first failing host, so `noble` and
+`jammy` never got to report against the same pin.
+
+`ssh_chroot_jail.py`'s message is misleading rather than wrong: AlmaLinux 10
+ships `/etc/nsswitch.conf` as an authselect symlink, and `files.copy` reads a
+symlink through the `File` fact as `False`, which its plan-time branch reports
+as a missing source.
+
+The directory has no `deprovision_*.py`; each example undoes itself, and the
+port-80 invariant held. After the sweep, ports 80/443/8080 were free on all seven
+hosts, `apache2` and `nginx` were inactive everywhere, no demo accounts remained,
+and egress re-probed from all seven right after `firewall.py`, which ran last
+(HTTP 200 from the five systemd hosts, `wget` success from the two Alpinas). The
+aborted undo passes are what the residue consists of: `logstash.py` died before
+undoing anything, so Logstash `1:7.17.29-1` is still installed, active and enabled
+on `ubuntu24` with its `/etc/systemd/system/logstash.service.d` drop-in, and its
+`logstash-7.x.repo` was rewritten on `alma10` at 19:54 (the `centos9` copy is
+older than this sweep). PHP survives on all three Ubuntus — 27 php packages on
+`ubuntu26`, 20 on `ubuntu24`, 15 on `ubuntu22`, `/etc/php` present, and
+`ondrej-php-<codename>.sources` still in `/etc/apt/sources.list.d` — because the
+runs that wrote it either failed or lost their undo pass. Four apt files remain as
+0-byte stubs (`ansible_datadog_7.list`, `kibana-7.x.list`, the Phusion Passenger
+list, `repo_zabbix_com_zabbix_7_0_ubuntu.list`): `apt.repo(present=False)` removes
+the line it manages and leaves the file, so an emptied managed file is documented
+end state rather than a bug, but a later sweep still sees it. `almalinux-crb.repo`
+on `alma10` (19:43) is the RedHat analogue.
 
 ## Where the failures point at an OS
 
@@ -1661,6 +1753,12 @@ distribution column of the host table is what generalises these.
 | CentOS 9 (web1)+Ubuntu 26.04 (ubuntu22) | 1 |
 
 Per example:
+
+The `examples/roles` rows that stood here described the 6 December
+capture on the eight-host roster and were dropped when that directory was
+re-swept on 7 December against seven hosts; its per-example attribution now
+lives in the roles section above. The counts in the summary table still include
+the 6 December roles results.
 
 | Example | OS implicated in its log |
 | --- | --- |
@@ -1793,29 +1891,11 @@ Per example:
 | [`examples/modules/zfs/zfs_zfs_pools.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/zfs/zfs_zfs_pools.py) | CentOS 9 (web1) |
 | [`examples/modules/zfs/zfs_zfs_snapshots.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/zfs/zfs_zfs_snapshots.py) | CentOS 9 (web1) |
 | [`examples/modules/zfs/zfs_zfs_volumes.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/zfs/zfs_zfs_volumes.py) | CentOS 9 (web1) |
-| [`examples/roles/apache.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/apache.py) | CentOS 9 (web1), CentOS 9 (web2) |
-| [`examples/roles/clamav.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/clamav.py) | Ubuntu 26.04 (ubuntu22) |
-| [`examples/roles/composer.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/composer.py) | Ubuntu 26.04 (ubuntu22) |
-| [`examples/roles/daemonize.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/daemonize.py) | Ubuntu 26.04 (ubuntu22) |
-| [`examples/roles/elasticsearch_curator.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/elasticsearch_curator.py) | CentOS 9 (web1), Ubuntu 26.04 (ubuntu22) |
-| [`examples/roles/fluentd.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/fluentd.py) | Ubuntu 26.04 (ubuntu22) |
-| [`examples/roles/glusterfs.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/glusterfs.py) | Ubuntu 26.04 (ubuntu22) |
-| [`examples/roles/haproxy.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/haproxy.py) | Alma 10.3 |
-| [`examples/roles/nodejs.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nodejs.py) | Ubuntu 26.04 (ubuntu22) |
-| [`examples/roles/nut_client.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nut_client.py) | Alma 10.3 |
-| [`examples/roles/php.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php.py) | Ubuntu 26.04 (ubuntu22) |
-| [`examples/roles/php_memcached.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_memcached.py) | Alma 10.3 |
-| [`examples/roles/php_mysql.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_mysql.py) | Ubuntu 26.04 (ubuntu22) |
-| [`examples/roles/php_pecl.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_pecl.py) | CentOS 9 (web1) |
-| [`examples/roles/php_pgsql.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_pgsql.py) | Ubuntu 26.04 (ubuntu22) |
-| [`examples/roles/pip.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/pip.py) | Ubuntu 24.04 |
-| [`examples/roles/redis.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/redis.py) | Ubuntu 26.04 (ubuntu22) |
-| [`examples/roles/repo_remi.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/repo_remi.py) | CentOS 9 (web1) |
-| [`examples/roles/ruby.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/ruby.py) | CentOS 9 (web1) |
-| [`examples/roles/supervisor.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/supervisor.py) | CentOS 9 (web1) |
-| [`examples/roles/varnish.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/varnish.py) | Ubuntu 26.04 (ubuntu22) |
 
 ## Limits of this capture
+
+The numbers below are the 6 December capture's; the 7 December
+`examples/roles` re-sweep's own limits are noted in that section.
 
 238 of the 990 logs print no per-host line at all -- no
 `<host>: <request>` plan line, no `== <host>: … ==` driver header and no

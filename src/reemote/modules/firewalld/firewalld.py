@@ -496,6 +496,11 @@ def _keyed_fields(lines: Iterable[str]) -> dict[str, list[str]]:
         if line.startswith("rule ") and key == "rich rules":
             fields.setdefault("rich rules", []).append(line)
             continue
+        if line.startswith("port=") and key == "forward-ports":
+            # Forwarding entries may follow the heading on separate lines;
+            # their colons separate rule components, not detail-field names.
+            fields.setdefault("forward-ports", []).append(line)
+            continue
         name, sep, value = line.partition(":")
         if not sep:
             continue

@@ -1,0 +1,6 @@
+# Rendered locally; this file configures no running service.
+[app]
+label = {{ label }}
+port = {{ port }}
+{% for peer in peers %}peer_{{ loop.index }} = {{ peer }}
+{% endfor %}

@@ -5649,7 +5649,9 @@ async def copy(
     # one case, the same trade made for ``files.move`` and
     # ``files.unarchive`` (issue #73) -- so a "create a file then copy it"
     # flow previews in one deploy. A full ``run()`` prepare stays strict, so
-    # such a flow still spans two runs when it might be applied.
+    # such a flow still spans two runs when it might be applied. A source that
+    # *exists* as neither a regular file nor a directory (a symlink, the
+    # ``False`` read) keeps raising, but names its real state (issue #120).
     #
     # The commands are shell text, so flagging the request ``sudo=True``
     # elevates the whole copy. ``**kwargs`` absorbs any further global
@@ -5658,15 +5660,19 @@ async def copy(
     src_is_dir = await ctx.facts.get(Directory, src)
     src_is_file = await ctx.facts.get(File, src)
     if not src_is_file and not src_is_dir:
-        if ctx.planning and src_is_file is None and src_is_dir is None:
-            # Both reads say "no such path", the absence case (a symlink reads
-            # ``False`` for both and stays an error, upstream's asymmetry).
-            ctx.changed = True
-            ctx.reason = (
-                f"src {src} absent at plan time; copy planned once it is staged"
-            )
-            return
-        raise ValueError(f"src {src} does not exist")
+        if src_is_file is None and src_is_dir is None:
+            # Both reads say "no such path", the absence case.
+            if ctx.planning:
+                ctx.changed = True
+                ctx.reason = (
+                    f"src {src} absent at plan time; copy planned once it is staged"
+                )
+                return
+            raise ValueError(f"src {src} does not exist")
+        # The path is there, only not as a regular file or directory (a
+        # symlink reads ``False`` for both facts) -- still an error, upstream's
+        # asymmetry, but reported as what it is (issue #120).
+        raise ValueError(f"src {src} exists but is not a regular file or directory")
 
     dest_info = await ctx.facts.get(Directory, dest)
     if dest_info:

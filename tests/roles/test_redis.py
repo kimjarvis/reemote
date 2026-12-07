@@ -22,11 +22,13 @@ Redis-or-Valkey target, so its requests park one global wave behind Ubuntu's.
 No ``act``, no ``control``: a speculative barrier would break the shape test,
 which reads the records straight out of ``report.records``. On a converged
 rerun nothing notifies, so the second request wave never appears at all (one
-wave, not two). The request *names* are identical across families; their order
-is the role's own per-family ordering, pinned within the one wave: Ubuntu runs
-configure before the install (directory, config, companion, package, service),
-RedHat installs first because an RPM replace or backup of a pre-existing config
-would break idempotence (package, directory, config, companion, service).
+wave, not two). The request *names* are identical across families, and so is
+their order, pinned within the one wave: package, directory, config,
+companion, service. RedHat keeps upstream's own sequence -- an RPM replace or
+backup of a pre-existing config would break idempotence -- and Ubuntu follows
+it because the ``redis:redis`` ownership (D6) names an account the package's
+postinst creates, so a pre-install ``chown`` fails on a never-installed host
+(D9, issue #120).
 
 **No between-pass bridge is needed**: the simulation's own mutators maintain
 every seam the second pass reads -- ``install_apt_packages``/``install_packages``
@@ -395,25 +397,27 @@ async def test_stream_is_one_checkpoint_and_two_waves():
     assert _request_waves(second) == {0}
 
 
-async def test_configure_requests_precede_the_install():
-    """The role's per-family orderings, pinned in the one wave.
+async def test_the_install_precedes_the_configure_requests():
+    """One order on both families, pinned in the one wave.
 
-    ``tasks/main.yml`` runs ``configure.yml`` before ``setup-Debian.yml`` on
-    Debian because the package install starts Redis against the managed
-    config; on the RedHat family the same file runs the install first, because
-    an RPM replace or backup of a pre-existing config would break
-    idempotence. Each family's requests keep that order inside its own wave, and
-    the request *names* are identical across the two.
+    ``tasks/main.yml`` runs the install before the file tasks on the RedHat
+    family because an RPM replace or backup of a pre-existing config would
+    break idempotence, and the migration moves Ubuntu to the same sequence:
+    the ``redis:redis`` ownership the file tasks converge on (D6) names an
+    account the package's postinst creates, so the pre-install
+    ``chown redis:redis /etc/redis`` fails with ``invalid user`` on a host
+    that never had the package (D9, issue #120). The request *names* are
+    identical across the two, so the notification channel never forks.
     """
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
 
     assert wave_names(report, "ubuntu") == [
+        "Install Redis",
         "Ensure Redis configuration directory",
         "Configure Redis",
         "Set Redis configuration attributes",
-        "Install Redis",
         "Ensure Redis is started and enabled",
         HANDLER_NAME,
     ]
@@ -529,7 +533,7 @@ async def test_el10_redhat_host_installs_and_configures_valkey():
     assert host.services["valkey.service"] == "active"
     assert "valkey.service" in host.enabled_services
 
-    # The stream keeps the RedHat order, one global wave behind Ubuntu's.
+    # The stream keeps the one shared order, one global wave behind Ubuntu's.
     assert wave_names(report, "web1") == [
         "Install Redis",
         "Ensure Redis configuration directory",

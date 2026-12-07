@@ -155,6 +155,9 @@ DRIVER_ONLY_ENTRYPOINTS = {
     # The focused Linux article test seeds the per-host package metadata that
     # this deploy requires; the repository inventory deliberately has none.
     ("examples/articles/linux/deploy.py", "host_packages"),
+    # Cleanup reads bindings before yielding any mutation. Its complete wave
+    # path and request construction run in test_firewalld_article_examples.py.
+    ("examples/articles/firewalld/firewalld_cleanup.py", "build_deploy"),
     ("examples/actions/action_in_deploy_guard.py", "illegal_deploy"),
     # Every parent request in the outputs-relay demo is built *after* the
     # scoped child's fact barrier, so a break-at-barrier drain reaches none of

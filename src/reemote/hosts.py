@@ -889,7 +889,10 @@ class Host:
     # A plain Host connects for real using its connection data. The
     # connection is opened lazily on first use and cached in ``_conn`` (a
     # non-field attribute, so it stays out of the dataclass constructor,
-    # equality and repr). The test framework's SimulatedHost provides the
+    # equality and repr). A cached transport can die between uses, so the
+    # cache is liveness-checked on every read and transport errors surface
+    # as ``HostConnectionError`` (see ``connect``/``_run_shell``). The test
+    # framework's SimulatedHost provides the
     # execute_command/_run_shell/packages/links/remote_files seams instead,
     # so it never reaches here.
 
@@ -963,6 +966,12 @@ class Host:
     async def connect(self) -> Any:
         """Lazily open (and cache) this host's asyncssh connection.
 
+        A cached connection is handed back only while asyncssh still reports
+        it ``is_active()``: a transport that died between uses -- a
+        server-side restart or a dropped keepalive mid-transaction -- is
+        dropped and reopened here, so one connection loss never strands the
+        host for the rest of the run (issue #120).
+
         A transport-level failure -- an ``OSError`` (reset, timeout, host
         unreachable) or an ``asyncssh.Error`` (host-key or authentication
         rejection) -- is wrapped in ``HostConnectionError`` naming this host,
@@ -971,7 +980,12 @@ class Host:
         """
         conn = getattr(self, "_conn", None)
         if conn is not None:
-            return conn
+            if conn.is_active():
+                return conn
+            # Dead since the last call: drop it and reopen below. The cached
+            # askpass helper paths stay -- they name files on the remote
+            # host's disk, which outlive the transport that created them.
+            self._conn = None
         import asyncssh  # imported lazily: pytest never connects, so never imports it
 
         address, kwargs = self._connect_options()
@@ -979,6 +993,7 @@ class Host:
             self._conn = await asyncssh.connect(address, **kwargs)
         except (OSError, asyncssh.Error) as exc:
             raise HostConnectionError([(self.name, address, exc)]) from exc
+        self._conn_address = address
         return self._conn
 
     async def _run_shell(self, shell: str) -> Any:
@@ -996,11 +1011,25 @@ class Host:
         forever waiting for input that never comes. ``input=""`` is not a
         substitute: asyncssh only writes EOF for a *truthy* input, so the
         empty string leaves the pipe open too.
+
+        A transport that dropped between ``connect``'s liveness check and
+        this write -- asyncssh reports a closed connection as
+        ``ConnectionLost`` (an ``OSError``) -- is raised as
+        ``HostConnectionError`` naming the host, and the dead connection is
+        dropped from the cache so the *next* call reconnects. The failed
+        command is deliberately not retried here: it may already have reached
+        the remote shell, and replaying a mutating command is worse than
+        failing it once (issue #120).
         """
         import asyncssh  # lazy, like connect(): already imported by the time we run
 
         conn = await self.connect()
-        return await conn.run(shell, check=False, stdin=asyncssh.DEVNULL)
+        try:
+            return await conn.run(shell, check=False, stdin=asyncssh.DEVNULL)
+        except (OSError, asyncssh.Error) as exc:
+            address = getattr(self, "_conn_address", "?")
+            self._conn = None
+            raise HostConnectionError([(self.name, address, exc)]) from exc
 
     async def run_shell(self, shell: str, *, check: bool = False) -> str:
         """Run one shell command over SSH and return its stdout as text.
