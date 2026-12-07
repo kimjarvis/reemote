@@ -80,6 +80,7 @@ from reemote.modules.firewalld.firewalld import (
     FirewalldZoneTextCommand,
     _FirewalldLockdown,
     _FirewalldPanicMode,
+    _FirewalldServiceDefinition,
 )
 from tests.simulated_host import SimulatedHost
 
@@ -1384,6 +1385,106 @@ async def test_service_delete_and_delete_absent():
     assert not ctx.changed
     assert commands == []
     assert ctx.reason == "service my-app does not exist"
+
+
+# The single-definition probe backing the operation above (issue #115).
+
+SERVICE_BLOCK = (
+    "my-app\n"
+    "  short: My App\n"
+    "  description:\n"
+    "  ports: 8080/tcp 8443/tcp\n"
+    "  source-ports: 5000/udp\n"
+    "  protocols: gre\n"
+    "  modules: nf_conntrack_ftp\n"
+    "  destination: ipv4:192.168.1.0/24 ipv6:::1\n"
+)
+
+
+async def test_service_definition_probe_reads_one_definition():
+    """The single ``--info-service`` block parses to the table fact's record."""
+    host = CannedShellHost(SERVICE_BLOCK)
+    assert await _FirewalldServiceDefinition.process(host, "my-app") == (
+        SERVICES_FACT["my-app"]
+    )
+    assert host.last_shell == probe(_FirewalldServiceDefinition.command("my-app"))
+
+
+def test_service_definition_command_quotes_the_name():
+    """The name is shell-quoted inside the composite read, so a space in it
+    cannot split into two firewall-cmd arguments (the outer ``sh -c`` layer
+    is stripped here the way the transport's would be)."""
+    outer = shlex.split(_FirewalldServiceDefinition.command("my app"))
+    assert outer[:2] == ["sh", "-c"]
+    assert "--info-service='my app'" in outer[2]
+
+
+async def test_service_definition_probe_absent_reads_none():
+    """An absent definition exits 101 with an ``Error:`` line, which the
+    wrapper gates to an empty answer; the name guard rejects stray text."""
+    assert await _FirewalldServiceDefinition.process(CannedShellHost(""), "nope") is None
+    assert _FirewalldServiceDefinition.parse([], "nope") is None
+    assert (
+        _FirewalldServiceDefinition.parse(["Error: INVALID_SERVICE: nope"], "nope")
+        is None
+    )
+    assert _FirewalldServiceDefinition.parse(["other"], "nope") is None
+
+
+async def test_service_definition_seam_matches_the_table_fact():
+    """The probe reads the same ``firewalld_services`` seam the table fact
+    does -- copied on read, and None for a name the seam lacks."""
+    host = SimulatedHost(name="h", firewalld_services=dict(SERVICES_FACT))
+    found = await _FirewalldServiceDefinition.process(host, "my-app")
+    assert found == SERVICES_FACT["my-app"]
+    found["ports"].append("9090/tcp")
+    assert host.firewalld_services["my-app"]["ports"] == ["8080/tcp", "8443/tcp"]
+    assert await _FirewalldServiceDefinition.process(host, "nope") is None
+    host.firewall_reads_denied = True
+    assert await _FirewalldServiceDefinition.process(host, "http") == (
+        SERVICES_FACT["http"]
+    )
+
+
+async def test_denied_service_definition_read_reloads_elevated():
+    """polkit's ``Authorization failed.`` on the unprivileged probe elevates
+    the single-definition read too (the ipset precedent) -- an absent-looking
+    definition would otherwise re-issue ``--new-service`` for a name the
+    daemon already has."""
+    host = CannedShellHost(
+        "Authorization failed.\n    Make sure polkit agent is running.\n",
+        exit_status=253,
+        elevated_stdout=SERVICE_BLOCK,
+    )
+    assert await _FirewalldServiceDefinition.process(host, "my-app") == (
+        SERVICES_FACT["my-app"]
+    )
+    assert host.shells[0] == probe(_FirewalldServiceDefinition.command("my-app"))
+    assert host.shells[-1].startswith("sudo ")
+    assert _FirewalldServiceDefinition.command("my-app") in host.shells[-1]
+
+
+async def test_service_op_probes_its_definition_not_the_table():
+    """Issue #115: the operation reads only its own definition. The table
+    loop costs one ``firewall-cmd`` round-trip per shipped definition
+    (200+ of them, ~50s a read), and the driver re-reads facts on every
+    apply step -- so backing ``service`` with the table pushed this
+    operation's example past the sweep budget."""
+    host = CannedShellHost(SERVICE_BLOCK)
+    ctx, commands = await materialize_op(
+        host,
+        firewalld.service,
+        service="my-app",
+        ports=("8080/tcp", "8443/tcp"),
+        short="My App",
+    )
+    assert host.shells == [probe(_FirewalldServiceDefinition.command("my-app"))]
+    assert not ctx.changed
+    assert commands == []
+    assert ctx.reason == (
+        "service my-app exists; service my-app ports already present; "
+        "service my-app short already My App"
+    )
 
 
 # --- firewalld.ipset ---------------------------------------------------------------------

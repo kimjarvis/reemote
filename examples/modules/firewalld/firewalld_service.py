@@ -34,7 +34,10 @@ port rules. Definitions live in the **permanent** configuration only
 next reload. The listed members are additive -- the operation ensures
 each port/source-port/protocol/module and the display text is present,
 and never removes unlisted members from an existing definition. It is
-idempotent on the ``FirewalldServices`` fact. The member tuples are
+idempotent on a single ``firewall-cmd --permanent --info-service`` probe
+of the one definition -- not the ``FirewalldServices`` table, which
+costs one CLI round-trip per definition and runs to ~50s on a modern
+daemon (issue #115). The member tuples are
 module-level constants: ``op()`` requires hashable arguments, so lists
 are rejected by design. The script yields the *same* request twice: on
 a host without the definition the prepare phase plans both as changes,

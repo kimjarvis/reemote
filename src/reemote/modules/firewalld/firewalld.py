@@ -21,8 +21,10 @@
 # ``FirewalldIpSets`` (the ipset containers, their options and entries,
 # runtime or permanent) and ``FirewalldPolicies`` (the ingress/egress
 # zone-pair policies newer daemons support; an older daemon reads {}).
-# Two private probes back the runtime-only operations:
-# ``_FirewalldLockdown`` and ``_FirewalldPanicMode``.
+# Three private probes back operations whose public facts would read
+# too much: ``_FirewalldLockdown`` and ``_FirewalldPanicMode`` (the
+# runtime-only switches) and ``_FirewalldServiceDefinition`` (the
+# permanent-only ``service`` operation's single-definition read).
 #
 # Privilege note: ``firewall-cmd`` queries need root or a polkit
 # authorization on most deployments. Every fact read is two-tier
@@ -334,6 +336,24 @@ def _info_listing_command(
         f'for s in $names; do echo "{marker}: $s"; '
         f'firewall-cmd {flag}{info_option} "$s" || true; done'
     )
+    return f"sh -c {shlex.quote(inner)}"
+
+
+def _service_definition_command(service: str) -> str:
+    """The shell printing one permanent service definition's info block.
+
+    The single-definition sibling of ``_info_listing_command``'s loop
+    (issue #115): one ``--info-service`` call instead of the whole
+    table. ``--info-service`` exits 101 for an absent definition
+    (``Error: INVALID_SERVICE: <name>``) -- a legitimate answer, not a
+    refusal -- so the capture rides ``_failure_gate`` exactly like
+    ``_query_command``: the absent service and a stopped daemon exit 0
+    with nothing on stdout (the parse reads None), a denial exits 1 to
+    escalate the tier, and a missing binary exits 127.
+    """
+    query = f"firewall-cmd --permanent --info-service={shlex.quote(service)}"
+    gate = _failure_gate(query)
+    inner = f'out=$({query} 2>&1) || {{ {gate}; }}; echo "$out"'
     return f"sh -c {shlex.quote(inner)}"
 
 
@@ -896,6 +916,31 @@ class FirewalldService(TypedDict):
     destination: dict[str, str]
 
 
+def _service_record(fields: dict[str, list[str]]) -> FirewalldService:
+    """Build one service record from parsed ``key: value`` fields. Pure.
+
+    The shared body of ``FirewalldServices.parse`` (per marker block)
+    and the ``_FirewalldServiceDefinition`` probe (one info block).
+    The display texts join their tokens back with single spaces; the
+    destination tokens split on the FIRST colon so an IPv6 address
+    (``ipv6:::1``) survives.
+    """
+    destination: dict[str, str] = {}
+    for token in fields.get("destination", []):
+        family, sep, address = token.partition(":")
+        if sep:
+            destination[family] = address
+    return FirewalldService(
+        short=" ".join(fields.get("short", [])),
+        description=" ".join(fields.get("description", [])),
+        ports=list(fields.get("ports", [])),
+        source_ports=list(fields.get("source-ports", [])),
+        protocols=list(fields.get("protocols", [])),
+        modules=list(fields.get("modules", [])),
+        destination=destination,
+    )
+
+
 class FirewalldServices:
     """Every firewalld service definition and the ports/protocols it bundles.
 
@@ -948,24 +993,10 @@ class FirewalldServices:
     @classmethod
     def parse(cls, output: Iterable[str]) -> dict[str, FirewalldService]:
         """Parse the marker-separated info blocks into records. Pure."""
-        services: dict[str, FirewalldService] = {}
-        for name, lines in _info_blocks(output, "service").items():
-            fields = _keyed_fields(lines)
-            destination: dict[str, str] = {}
-            for token in fields.get("destination", []):
-                family, sep, address = token.partition(":")
-                if sep:
-                    destination[family] = address
-            services[name] = FirewalldService(
-                short=" ".join(fields.get("short", [])),
-                description=" ".join(fields.get("description", [])),
-                ports=list(fields.get("ports", [])),
-                source_ports=list(fields.get("source-ports", [])),
-                protocols=list(fields.get("protocols", [])),
-                modules=list(fields.get("modules", [])),
-                destination=destination,
-            )
-        return services
+        return {
+            name: _service_record(_keyed_fields(lines))
+            for name, lines in _info_blocks(output, "service").items()
+        }
 
     @classmethod
     async def process(cls, host: Host) -> dict[str, FirewalldService]:
@@ -1012,6 +1043,96 @@ class FirewalldServices:
             if stdout is _DENIED:
                 return _DENIED
         return cls.parse(stdout.splitlines())
+
+
+class _FirewalldServiceDefinition:
+    """One permanent firewalld service definition (private probe).
+
+    Backs the ``service`` operation's idempotence; not part of the
+    public fact surface. The table fact stays available for audits,
+    but reading it costs one ``firewall-cmd`` round-trip per
+    definition -- a modern daemon ships 200+ of them, so the loop runs
+    to ~50s per read on a four-core host and an operation that only
+    needs to know about *its* service should not pay for all the
+    others (issue #115).
+    """
+
+    # SimulatedHost seam note: the probe reads the SAME
+    # ``firewalld_services`` field as the table fact (copy-on-read,
+    # ``firewall_reads_denied`` honored on the unprivileged tier), so
+    # the seam-seeded operation tests are unchanged; a name absent from
+    # the seam reads None.
+
+    @classmethod
+    def command(cls, service: str) -> str:
+        """The shell querying one definition over SSH.
+
+        Probed with the passwordless ``sudo -n`` retry and re-read
+        elevated on a denial, like every other root read here.
+        """
+        return _service_definition_command(service)
+
+    @classmethod
+    def parse(cls, output: Iterable[str], service: str) -> FirewalldService | None:
+        """Parse one info block, or None for an absent definition. Pure.
+
+        ``--info-service`` prints the (unindented) name first, then the
+        indented ``key: value`` lines; the wrapper gates an absent
+        service to an empty answer, and the name check keeps stray
+        output for the wrong definition from parsing as one.
+        """
+        lines = [line for line in output if line.strip()]
+        if not lines or lines[0].strip() != service:
+            return None
+        fields = _keyed_fields(
+            line.strip() for line in lines[1:] if line.startswith((" ", "\t"))
+        )
+        return _service_record(fields)
+
+    @classmethod
+    async def process(cls, host: Host, service: str) -> FirewalldService | None:
+        found = await cls._read(host, service, privileged=False)
+        if found is _DENIED:
+            # Denied as the login user and by passwordless sudo -n:
+            # re-read elevated. The run-as user and any password come
+            # from the inventory privilege data, never from the probe.
+            found = await cls._read(host, service, privileged=True)
+            if found is _DENIED:
+                # No escalation tool at all: the definition is
+                # unobservable rather than refused, and reads as the
+                # None an unseeded host answers for a missing name.
+                return None
+        return found
+
+    @classmethod
+    async def _read(
+        cls, host: Host, service: str, *, privileged: bool
+    ) -> FirewalldService | None | _ReadDenied:
+        state = getattr(host, "firewalld_services", None)
+        if state is not None:
+            # SimulatedHost seam: read the in-memory record, copying it
+            # including its member lists; the denial sentinel is
+            # answered only on the unprivileged tier, so the elevated
+            # re-read falls back to this state (the elevation succeeds
+            # offline).
+            if _seam_denied(host, privileged):
+                return _DENIED
+            record = state.get(service)
+            return _copy_record(record) if record is not None else None
+        # Real transport: the probe queries directly or through
+        # passwordless sudo -n; a denial surfaces the sentinel for the
+        # elevated re-read.
+        command = cls.command(service)
+        if privileged:
+            try:
+                stdout = await host.run_shell_privileged_auto(command)
+            except PrivilegeUnavailableError:
+                return _DENIED
+        else:
+            stdout = await _root_read(host, command)
+            if stdout is _DENIED:
+                return _DENIED
+        return cls.parse(stdout.splitlines(), service)
 
 
 class FirewalldIpSet(TypedDict):
@@ -2886,7 +3007,11 @@ async def service(
 
     # A reemote original (the Discussion's service semantics -- the
     # Proposal's attach-to-zone meaning is ``zone_service``):
-    # idempotent on the FirewalldServices fact. Definitions are
+    # idempotent on the ``_FirewalldServiceDefinition`` private probe,
+    # not the ``FirewalldServices`` table -- a modern daemon ships
+    # 200+ definitions and the table loop costs one CLI round-trip per
+    # definition (~50s a read), which is what pushed this operation's
+    # examples past the sweep budget (issue #115). Definitions are
     # permanent-only (--new-service and every --service subcommand
     # require --permanent), so there is no permanent flag and no
     # runtime scope; a changed definition reaches the runtime after
@@ -2898,11 +3023,11 @@ async def service(
     # shadowing one with a custom definition of the same name is the
     # supported customization path. The commands need root: flag the
     # request ``sudo=True``.
-    services = await ctx.facts.get(FirewalldServices)
+    current = await ctx.facts.get(_FirewalldServiceDefinition, service)
     reasons: list[str] = []
 
     if not present:
-        if service in services:
+        if current is not None:
             ctx.changed = True
             reasons.append(f"service {service} will be deleted")
             yield FirewalldServiceCommand(service=service, present=False)
@@ -2911,7 +3036,7 @@ async def service(
         ctx.reason = "; ".join(reasons)
         return
 
-    if service not in services:
+    if current is None:
         ctx.changed = True
         reasons.append(f"service {service} will be created")
         yield FirewalldServiceCommand(service=service, present=True)
@@ -2926,7 +3051,6 @@ async def service(
         )
     else:
         reasons.append(f"service {service} exists")
-        current = services[service]
 
     for kind, values in (
         ("port", ports),
