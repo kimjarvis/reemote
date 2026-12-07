@@ -266,6 +266,20 @@ so the demonstration covers the whole configure stage — four rendered files on
 modern Ubuntu host, and the same four under different names on an EL7+ one — and
 the handler they notify.
 
+One measured caveat on the pin, recorded because it changes what the RedHat half of
+the run installs: packagecloud publishes vendor builds for Ubuntu and for `el/9`
+(`varnish` 7.6.0 through 7.6.5, measured December 2026) but `el/10` answers `200`
+with an **empty** package list. An empty lane is still a valid repository, so the
+unconditional `dnf.repo` write succeeds, the gated `dnf makecache` refreshes
+nothing, and the unscoped `dnf.packages` request resolves the distribution's own
+`varnish` from AppStream (`7.6.1-5.el10`, a single-package transaction) rather than
+the vendor RPM. Every rendered file, the service request and the handler are
+unchanged — only the provenance of the installed package differs — so the
+vendor-version claim above is Ubuntu/EL9-scoped. `yum_repo_baseurl` is the
+override for a host that must get a vendor RPM on EL10 — set it to a lane the
+vendor does populate, since the role has no RedHat-side switch for skipping the
+repository and otherwise installs the distribution build it resolves today.
+
 The `dry=True` pass is a one-wave preview: varnish's first item is the
 `LinuxDistribution` `fact` barrier, and without it neither the apt URL and its
 `Suites` nor the `el/<major>` base URL can be built, so the run parks there

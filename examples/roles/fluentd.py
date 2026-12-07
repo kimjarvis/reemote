@@ -63,17 +63,38 @@ packaged default anyway (the role writes the full block set from
 demonstrably restarts the service through the checkpoint -> handler wave.
 Overrides and the inventory mapping both use the model's bare field names --
 there is no key prefix anywhere. Precedence is model defaults < inventory role
-mapping < these overrides. Apart from ``version`` below, everything else stays
-at upstream's ``defaults/main.yml``: the td-agent package and service, started
-and enabled at boot.
+mapping < these overrides. Everything ``FLUENTD_OVERRIDES`` carries is uniform
+across hosts; the ``version`` that picks the repository channel is not, so it
+stays out of it and is resolved per host into the entry's ``roles`` mapping --
+the documented home for per-host variation. Apart from ``version``, everything
+else stays at upstream's ``defaults/main.yml``: the td-agent package and
+service, started and enabled at boot.
 
-``version`` is overridden to ``5`` for one practical reason: Treasure Data only
-publishes an Ubuntu 24.04 (noble) apt channel for td-agent v5 -- the v3 and v4
-channels upstream defaults to 404 on ``dists/noble/Release``, so the default
-role fails ``apt-get update`` (exit 100) on a 24.04 host exactly as the Ansible
-role would. The role keeps upstream's default verbatim; the example overrides
-the exposed variable, the same way the haproxy example pins
-``backend_httpchk``.
+Treasure Data does not publish the same td-agent channel for every release, and
+the role's package name never varies, so the example chooses the channel from
+what the vendor actually serves (measured against ``packages.treasuredata.com``
+in December 2026):
+
+* Ubuntu 20.04/22.04/24.04 (focal, jammy, noble) use channel ``5``, the only one
+  with a noble ``Release`` file -- the v3 default and v4 404 on
+  ``dists/noble/Release``, so the unmodified role fails ``apt-get update``
+  (exit 100) on a 24.04 host exactly as the Ansible role does.
+* Enterprise Linux 9 uses channel ``4``, whose ``redhat/9`` tree ships
+  ``td-agent`` (4.3.2 up to 4.5.2) together with the
+  ``/opt/td-agent/bin/fluent-gem`` executable
+  :func:`~reemote.roles.fluentd.fluent_gem_executable` derives for a version 4
+  install. Channel ``5`` does serve ``redhat/9``, but it publishes
+  ``fluent-package``/``fluent-release`` and no ``td-agent`` -- and nothing
+  provides that name, so the example's v5 pin could install nothing.
+* Ubuntu 26.04 (resolute) and Enterprise Linux 10 have **no** channel: their
+  candidate trees 404 at versions 3, 4 and 5 alike. Those hosts are left out of
+  the run with a printed reason rather than driven into a role whose only
+  package is unobtainable.
+
+``host.family`` cannot express the last two, because it reads the same
+``"RedHat"`` on EL9 and EL10, so the split needs a
+``server.LinuxDistribution`` read; the example gathers it once, control-side,
+before building any deploy.
 
 The stream and the ``fluent-gem`` gate
 --------------------------------------
@@ -117,7 +138,10 @@ appears, and the stream is three waves rather than four.
 Hosts outside the ``"Ubuntu"`` and ``"RedHat"`` families emit nothing at all --
 the role's family guard is its body's opening ``if``, so such a host (there is no
 Alpine branch in the Ansible role) returns before its first ``yield`` and appears
-in no wave.
+in no wave. A supported-family host whose release has no published channel is
+dropped before the deploy is built, so it appears in no wave either -- and,
+having never been handed to the role, in no removal wave (see the gate note
+under "Sharing the demo host").
 
 Sharing the demo host
 ---------------------
@@ -138,8 +162,19 @@ manager (``purge=True`` on apt, so the config dir's package payload goes too);
 and one ``files.file`` request names ``CONFIG_PATH`` for the case the
 package-side removal leaves it behind. Every request is fact-gated, so an
 unsupported family, an already-clean host or a re-run plans nothing -- Alpine
-hosts simply receive no requests. The bundled plugin gems live under
-``/opt/td-agent`` and leave with the package.
+hosts simply receive no requests. Two residues stay, both measured on an EL9 host
+after a full run and undo: the gems the plugin loop installs land under
+``/opt/td-agent/lib`` and belong to no RPM, so ``dnf remove td-agent`` takes the
+package's own files and leaves that tree, and because the role overwrote the
+packaged config, the removal renames it to ``td-agent.conf.rpmsave`` beside the
+``CONFIG_PATH`` the request names. Neither is what the demo is demonstrating, and
+the last request deliberately removes the file the role wrote rather than the
+whole directory.
+
+The pass runs over the hosts the channel gate let through, not over the raw
+inventory: ``main`` arms the inventory the ``finally`` below reads only once
+:func:`select_lanes` has returned, so a release with no td-agent channel is
+never handed a teardown of a demo that did not run.
 """
 
 import asyncio
@@ -159,10 +194,12 @@ from reemote import (
     apt,
     dnf,
     files,
+    gather_fact,
     op,
     resolve_vars,
     run,
     run_waves,
+    server,
     systemd,
     validate_inventory,
 )
@@ -182,14 +219,12 @@ from reemote.roles.fluentd import (
 # requests through the ``fluent-gem`` gate (one with a version pin, which
 # ``gem.packages`` spells ``fluent-plugin-systemd:<version>``), so the
 # demonstration covers the plugin loop and not just the package/config install.
-# ``version=5`` because only the v5 channel publishes an Ubuntu 24.04 (noble)
-# Release file -- upstream's default v3 (and v4) fail ``apt-get update`` on a
-# noble host, exactly as the Ansible role does; the role keeps the verbatim
-# default, the example overrides the variable. ``resolve_vars`` validates each
-# mapping into a frozen ``Plugin``, so the tuple stays hashable through the
-# deploy body.
+# ``version`` is deliberately absent: no single channel serves both Ubuntu's
+# modern releases and Enterprise Linux, so :func:`select_lanes` resolves it per
+# host into the inventory entry's ``roles`` mapping, which ``overrides`` would
+# shadow. ``resolve_vars`` validates each mapping into a frozen ``Plugin``, so
+# the tuple stays hashable through the deploy body.
 FLUENTD_OVERRIDES = {
-    "version": 5,
     "plugins": [
         {"name": "fluent-plugin-elasticsearch", "version": "5.4.3"},
         {"name": "fluent-plugin-systemd"},
@@ -199,6 +234,84 @@ FLUENTD_OVERRIDES = {
 # The two families the role acts on; the undo pass filters on the same
 # inventory key the role's own family guard reads.
 FAMILIES = ("Ubuntu", "RedHat")
+
+# The td-agent major channel each family installs, measured against the trees
+# Treasure Data publishes. ``version`` keys both the repository URL and the
+# ``fluent-gem`` path, and the role's package name is always ``td-agent``, so a
+# channel that does not carry that name is a hard failure rather than merely a
+# newer build: channel 5's ``redhat/9`` tree ships ``fluent-package`` and
+# ``fluent-release`` only, while channel 4 carries ``td-agent`` 4.3.2 to 4.5.2.
+UBUNTU_VERSION = 5
+REDHAT_VERSION = 4
+
+# The Ubuntu codenames channel 5 publishes a ``dists/<codename>/Release`` for.
+# Ubuntu 26.04 (resolute) 404s at channels 3, 4 and 5 alike, so such a host has
+# no td-agent repository to add and no older channel to fall back on either.
+UBUNTU_CHANNELS = ("focal", "jammy", "noble")
+
+# The highest Enterprise Linux major with a ``redhat/<major>`` tree at any
+# channel. EL10 404s on both ``redhat/10`` and ``redhat/10.1`` for every channel,
+# and no ``td-agent`` sits in the base or EPEL repositories to install instead.
+REDHAT_MAX_MAJOR = 9
+
+
+def td_channel(family: str, info: dict[str, Any]) -> int | None:
+    """The td-agent channel a host's distribution can install, or ``None``.
+
+    ``info`` is that host's ``server.LinuxDistribution`` read. On Ubuntu the
+    release codename decides it -- the apt URL is keyed by codename, exactly the
+    value the role's own
+    :func:`~reemote.roles.fluentd.distribution_parts` needs -- and on Enterprise
+    Linux only ``major`` separates the EL9 host that has a channel from the EL10
+    host that has none. ``None``, including for a read whose major version is
+    missing or unparseable, means the host is skipped rather than run into an
+    install that cannot resolve.
+    """
+    if family == "Ubuntu":
+        codename = (info.get("release_meta") or {}).get("VERSION_CODENAME")
+        return UBUNTU_VERSION if codename in UBUNTU_CHANNELS else None
+    try:
+        major = int(info.get("major"))
+    except (TypeError, ValueError):
+        return None
+    return REDHAT_VERSION if major <= REDHAT_MAX_MAJOR else None
+
+
+async def select_lanes(
+    entries: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
+    """Split the inventory into channel-resolved entries and hosts to skip.
+
+    Returns ``(runnable, skipped)``. ``runnable`` holds copies of the entries the
+    role can serve, each carrying its td-agent channel in the nested ``roles``
+    mapping ``resolve_vars`` binds from, which lets one vars set cover both
+    families. ``skipped`` pairs each dropped host's name with the release it was
+    read on, for the banner ``main`` prints. Entries of an unsupported family are
+    neither runnable nor skipped -- the role's own family guard ignores them, so
+    they are never contacted. The hosts this read builds are closed here: the
+    deploy runs its own passes afterwards, and a pre-run fact read must not
+    leave an idle SSH session behind.
+    """
+    target = [entry for entry in entries if entry.get("family") in FAMILIES]
+    hosts = [Host.from_inventory(entry) for entry in target]
+    try:
+        distros = await gather_fact(hosts, server.LinuxDistribution)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    runnable: list[dict[str, Any]] = []
+    skipped: list[tuple[str, str]] = []
+    for entry in target:
+        info = distros.get(entry["host"]) or {}
+        version = td_channel(entry["family"], info)
+        if version is None:
+            name = info.get("name") or entry["family"]
+            major = info.get("major")
+            skipped.append((entry["host"], f"{name} {major}" if major else name))
+            continue
+        roles = dict(entry.get("roles") or {})
+        roles["fluentd"] = {**(roles.get("fluentd") or {}), "version": version}
+        runnable.append({**entry, "roles": roles})
+    return runnable, skipped
 
 
 def undo_fluentd(host: Host) -> Generator[OperationRequest]:
@@ -292,14 +405,29 @@ async def main() -> None:
     try:
         entries = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(entries)
-        inventory = entries
         print("== Inventory loaded from inventory.json ==")
-        print(", ".join(entry["host"] for entry in inventory))
+        print(", ".join(entry["host"] for entry in entries))
+
+        # The channel gate runs before the inventory is armed for the undo
+        # finally below: a release with no published td-agent channel is dropped
+        # from the run, so it must not be handed a teardown either. The read
+        # costs one SSH session per supported-family host, closed inside
+        # select_lanes.
+        runnable, skipped = await select_lanes(entries)
+        if skipped:
+            print("\n== Skipped: no td-agent channel published for this release ==")
+            for host_name, release in skipped:
+                print(f"{host_name}: {release}")
+        if not runnable:
+            print("\n== No host has a published td-agent channel, nothing to run ==")
+            return
+        inventory = runnable
 
         # Resolve the role's variables before any host is contacted: the
-        # inventory's fluentd role mapping, overlaid with the call-site
-        # overrides. A rejected value raises here -- a pydantic ValidationError,
-        # which is a ValueError -- not mid-run.
+        # inventory's fluentd role mapping -- annotated with each host's channel
+        # by the gate above -- overlaid with the call-site overrides. A rejected
+        # value raises here -- a pydantic ValidationError, which is a ValueError
+        # -- not mid-run.
         vars_set = resolve_vars(
             FluentdVars, "fluentd", inventory, overrides=FLUENTD_OVERRIDES
         )
