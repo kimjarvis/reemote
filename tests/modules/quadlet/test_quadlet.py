@@ -3,12 +3,24 @@
 
 """Parser, descriptor, operation, simulated-seam and export tests for Quadlet."""
 
+import shlex
+import shutil
+import subprocess
+from types import SimpleNamespace
+
 import pytest
 
 import reemote
 from reemote.core import FactCache, OpContext, OperationError, op
-from reemote.drivers import format_log, format_plan, run, run_apply, run_prepare
-from reemote.hosts import Host
+from reemote.drivers import (
+    command_shell,
+    format_log,
+    format_plan,
+    run,
+    run_apply,
+    run_prepare,
+)
+from reemote.hosts import CommandNotFoundError, Host, PrivilegeError
 from reemote.modules import quadlet
 from reemote.modules.quadlet.quadlet import (
     QUADLET_SUFFIXES,
@@ -40,6 +52,29 @@ class CannedShellHost(Host):
     async def run_shell(self, shell: str) -> str:
         self.shells.append(shell)
         return self._stdout
+
+
+class CannedTransportHost(Host):
+    """Record the shells the real transport renders, answering them cannedly.
+
+    Overrides ``_run_shell`` -- the one seam both ``run_shell`` and
+    ``run_shell_privileged_result`` build on -- so a flagged read is checked
+    against the command ``Host`` actually escalates (``sudo sh -c '...'``) and
+    against its own 127/privilege classification, not a stub's guess at either.
+    """
+
+    def __init__(self, stdout: str = "", *, exit_status: int = 0, stderr: str = ""):
+        super().__init__(name="canned")
+        self._stdout = stdout
+        self._exit_status = exit_status
+        self._stderr = stderr
+        self.shells: list[str] = []
+
+    async def _run_shell(self, shell: str) -> SimpleNamespace:
+        self.shells.append(shell)
+        return SimpleNamespace(
+            exit_status=self._exit_status, stdout=self._stdout, stderr=self._stderr
+        )
 
 
 # The nested-tuple spelling ``quadlet.unit`` stores (a ``dict`` cannot key an
@@ -218,6 +253,93 @@ async def test_quadlet_lint_and_linger_facts():
     linger_host = SimulatedHost(name="h", quadlet_linger={"kim"})
     assert await UserLingerEnabled.process(linger_host, "kim") is True
     assert await UserLingerEnabled.process(linger_host, "root") is False
+
+
+# --- QuadletLint privilege (issue #117) ----------------------------------------
+
+DENIAL = "open /run/containers/systemd: permission denied"
+
+
+def test_quadlet_lint_command_self_wraps_in_sh_c():
+    """The dry-run is a compound script, so it has to reach ``sudo`` as one
+    token: the fact wraps itself in ``sh -c`` rather than the transport."""
+    rendered = QuadletLint.command()
+    assert rendered.startswith("sh -c ")
+    argv = shlex.split(rendered)
+    assert argv[:2] == ["sh", "-c"]
+    inner = argv[2]
+    assert inner.startswith("gen=$(")
+    assert inner.endswith('rm -rf "$out"; exit $rc')
+    assert inner.count('"$out"') == 4  # three generator args plus the cleanup
+
+
+@pytest.mark.skipif(shutil.which("bash") is None, reason="needs bash for -n")
+def test_quadlet_lint_and_validate_shells_parse_as_posix_shell():
+    """Both pipelines ship as literal shell text, so a quoting slip is a library
+    bug: ``bash -n`` checks the grammar without running the generator."""
+    for script in (
+        QuadletLint.command(),
+        f"sudo {QuadletLint.command()}",
+        QuadletValidateCommand(strict=True).shell(),
+        f"sudo {QuadletValidateCommand(strict=False).shell()}",
+    ):
+        completed = subprocess.run(
+            ["bash", "-n", "-c", script], capture_output=True, text=True, check=False
+        )
+        assert completed.returncode == 0, completed.stderr
+
+
+async def test_quadlet_lint_elevated_read_renders_sudo_sh_c():
+    """A flagged read escalates the wrapped script as a single payload."""
+    host = CannedTransportHost("")
+    assert await QuadletLint.process(host, sudo=True) == []
+    assert host.shells == [f"sudo {QuadletLint.command()}"]
+    assert host.shells[0].startswith("sudo sh -c ")
+
+
+async def test_quadlet_lint_login_read_stays_unprivileged():
+    """An unflagged read keeps the login tier -- and reports its denials, which
+    is exactly why the elevated answer is the one a caller wants."""
+    host = CannedTransportHost(f"{DENIAL}\n")
+    assert await QuadletLint.process(host) == [{"message": DENIAL}]
+    assert host.shells == [QuadletLint.command()]
+    assert not host.shells[0].startswith("sudo ")
+
+
+async def test_quadlet_lint_elevated_exit_status_is_data_not_failure():
+    """A generator that exits 1 having printed a diagnostic answered correctly;
+    only sudo's own rejection may raise on an elevated read."""
+    host = CannedTransportHost("bad option X\n", exit_status=1)
+    assert await QuadletLint.process(host, sudo=True) == [{"message": "bad option X"}]
+
+
+async def test_quadlet_lint_elevated_auth_rejection_raises():
+    host = CannedTransportHost("", exit_status=1, stderr="sudo: a password is required")
+    with pytest.raises(PrivilegeError):
+        await QuadletLint.process(host, sudo=True)
+
+
+@pytest.mark.parametrize("flags", [{}, {"sudo": True}])
+async def test_quadlet_lint_absent_generator_raises_on_both_tiers(flags):
+    """Exit 127 is the missing binary on either tier, never an empty list."""
+    host = CannedTransportHost(
+        "", exit_status=127, stderr="podman-system-generator: not found"
+    )
+    with pytest.raises(CommandNotFoundError):
+        await QuadletLint.process(host, **flags)
+
+
+async def test_quadlet_lint_seams_are_per_privilege_identity():
+    """The RedHat shape: the login tree answers traversal denials, root answers
+    nothing. A flagged read must take the elevated seam, never the login one."""
+    host = SimulatedHost(
+        name="h",
+        quadlet_lint=[{"message": DENIAL}],
+        elevated_quadlet_lint=[],
+    )
+    assert await QuadletLint.process(host) == [{"message": DENIAL}]
+    assert await QuadletLint.process(host, sudo=True) == []
+    assert host.ran_shells == []
 
 
 def test_fact_commands_render_expected_shell():
@@ -469,6 +591,17 @@ async def test_validate_yields_command_and_stays_unchanged():
     )
     assert not ctx.changed
     assert commands == [QuadletValidateCommand(strict=True)]
+
+
+def test_validate_gate_elevates_as_one_payload():
+    """The descriptor cannot elevate itself, so the request carries it: the
+    driver prepends the escalation to the whole ``sh -c`` dry-run, which is what
+    lets it read the root-only ``/run/containers`` runtime root (issue #117)."""
+    for strict in (True, False):
+        command = QuadletValidateCommand(strict=strict)
+        assert command_shell(command, sudo=True) == f"sudo {command.shell()}"
+        assert command_shell(command, sudo=True).startswith("sudo sh -c ")
+        assert command_shell(command) == command.shell()
 
 
 # --- service operation ----------------------------------------------------------

@@ -24,6 +24,11 @@ generator, so the request carries ``when=is_systemd_host``: on the ``Alpine``
 hosts, which boot OpenRC, there is no generator to dry-run and no daemon to
 reload, so they are planned as skipped instead of raising.
 
+The request is flagged ``sudo=True``: the dry-run also walks the
+``/run/containers/systemd`` runtime root, whose parent is root-only on the
+RedHat family, so an unprivileged ``strict`` gate fails a tree that is actually
+clean -- it reads the traversal denials as Quadlet diagnostics (issue #117).
+
 Run it with::
 
     uv run python examples/modules/quadlet/quadlet_validate.py
@@ -71,12 +76,13 @@ def is_systemd_host(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Lint the rootful Quadlet tree, failing the run on any diagnostic."""
+    """Lint the rootful Quadlet tree as root, failing the run on any diagnostic."""
     yield op(
         quadlet.validate,
         name="Lint the quadlet source tree",
         path="/etc/containers/systemd",
         strict=True,
+        sudo=True,
         when=is_systemd_host,
     )
 

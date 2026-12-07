@@ -244,7 +244,14 @@ sub-directory. Pick a page from the navigation, or start from this table:
     `quadlet_quadlet_lint.py`) await it before their own deploy; the teardown reverses
     the account half and keeps the runtime, but clears the rootful sources the examples
     wrote, since with Podman installed a leftover `nginx.container` generates an
-    `nginx.service` that shadows the distro nginx unit. The operation
+    `nginx.service` that shadows the distro nginx unit. Both generator dry-runs are
+    elevated — `quadlet_quadlet_lint.py` gathers with `sudo=True` and
+    `quadlet_validate.py` flags its gate `sudo=True` — because the generator also
+    walks the `/run/containers/systemd` runtime root, whose parent is root-only on
+    RedHat: an unprivileged read answers six
+    `open /run/containers/systemd: permission denied` records on every RedHat host
+    and none on Ubuntu, so a `strict` gate fails a tree that is actually clean
+    (issue #117). The operation
     examples apply for real after the dry plan, so review the plan before running them), the
     `incus` examples carry no family guard at all (their shared
     `provision_incus.py` installs the `incus` daemon and the `incus-client` CLI

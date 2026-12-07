@@ -3179,8 +3179,9 @@ class SimulatedHost(Host):
     # back the direct journalctl probes and the vacuum mutation.
     journald_disk_usage: int = 0
     journald_verify_status: bool = False
-    # Simulated Podman Quadlet -- the seams the five quadlet facts read and the
-    # seven quadlet descriptors mutate. ``quadlet_generator_path`` is the located
+    # Simulated Podman Quadlet -- the seams the five quadlet facts read
+    # (``QuadletLint`` keeps one per privilege identity) and the seven quadlet
+    # descriptors mutate. ``quadlet_generator_path`` is the located
     # generator binary (the ``QuadletGeneratorPath`` answer); it defaults to the
     # canonical Debian/Ubuntu path so an unseeded host "has Quadlet installed"
     # and ``validate`` does not raise -- a test sets it to ``""`` to model an
@@ -3190,8 +3191,11 @@ class SimulatedHost(Host):
     # (generated systemd unit name -> ``QuadletGeneratedUnit``) backs
     # ``QuadletGeneratedUnits`` and is mutated by the systemctl arm; an empty
     # record models a unit the manager has not generated. ``quadlet_lint`` is the
-    # generator's dry-run stderr lines (``QuadletLint``), a read-only seam a test
-    # seeds. ``quadlet_linger`` is the set of users with lingering enabled
+    # generator's dry-run stderr lines for a login-user read (``QuadletLint``),
+    # ``elevated_quadlet_lint`` the answer for a flagged read -- the one that sees
+    # past the root-only ``/run/containers`` runtime root on the RedHat family
+    # (issue #117); both are read-only seams a test seeds. ``quadlet_linger`` is
+    # the set of users with lingering enabled
     # (``UserLingerEnabled``), also read-only. Source-file contents ride the
     # shared ``remote_files`` store (the ``_QuadletConfFile`` read-back) and
     # directory mode/owner the shared ``directory_stats`` store (the
@@ -3200,6 +3204,7 @@ class SimulatedHost(Host):
     quadlet_units: dict[str, dict[str, Any]] = field(default_factory=dict)
     quadlet_generated_units: dict[str, QuadletGeneratedUnit] = field(default_factory=dict)
     quadlet_lint: list[dict[str, str]] = field(default_factory=list)
+    elevated_quadlet_lint: list[dict[str, str]] = field(default_factory=list)
     quadlet_linger: set[str] = field(default_factory=set)
     # Simulated systemd-networkd: the link table ``NetworkdLinks`` reads
     # (interface name -> ``NetworkdLinkInfo``, the same record the fact

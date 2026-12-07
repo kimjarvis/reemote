@@ -101,7 +101,11 @@ that has no such source, the honest answer is a `not-found` record.
 dry-run diagnostics. The gather runs on the systemd families only
 (`is_systemd_host`), since an OpenRC host has no generator to dry-run. The script
 installs the runtime through `provision_generator` first, so an empty list means the
-sources generated cleanly rather than that no generator was found.
+sources generated cleanly rather than that no generator was found. The gather is
+flagged `sudo=True`: the generator also scans the `/run/containers/systemd`
+runtime root, whose parent is root-only on the RedHat family, so an unprivileged
+run reports `open /run/containers/systemd: permission denied` lines as if they
+were Quadlet diagnostics (issue #117).
 
 ::: quadlet_quadlet_lint
     options:
@@ -152,7 +156,10 @@ has a reader under systemd's per-user manager, so the request is guarded
 [`quadlet.validate`][reemote.modules.quadlet.quadlet.validate] dry-runs the
 generator against the sources so broken Quadlet syntax fails cleanly before
 systemd is reloaded. The gate protects a `daemon-reload`, so the request is
-guarded `when=is_systemd_host` like the rest of the suite. The script awaits
+guarded `when=is_systemd_host` like the rest of the suite, and it carries
+`sudo=True` for the same reason the lint gather does: reading the root-only
+`/run/containers` runtime root as the login user would make a `strict` gate fail
+a tree that is actually clean (issue #117). The script awaits
 `provision_generator` before the deploy, since the operation raises `OperationError`
 when the host has no generator to dry-run; that error is caught and printed as a line.
 

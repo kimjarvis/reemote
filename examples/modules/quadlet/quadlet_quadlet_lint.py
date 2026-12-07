@@ -10,6 +10,13 @@ diagnostics it writes to stderr as a list of ``QuadletLintEntry`` records (each
 list means the sources generated cleanly, and a non-empty list is what
 ``quadlet.validate(strict=True)`` would fail the deploy on.
 
+The read is flagged ``sudo=True``. The generator scans every standard Quadlet
+source root, including the ``/run/containers/systemd`` runtime directory, and on
+the RedHat family its parent ``/run/containers`` is root-only, so an
+unprivileged dry-run exits non-zero and prints
+``open /run/containers/systemd: permission denied`` lines no consumer can tell
+apart from a real diagnostic (issue #117).
+
 The inventory is read from ``inventory.json`` in the current working directory;
 connections are closed with ``aclose`` once gathered.
 
@@ -85,7 +92,9 @@ async def main() -> None:
         if skipped:
             print("\n== Skipped (when guard is_systemd_host): " + ", ".join(skipped) + " ==")
 
-        lint = await gather_fact(hosts, QuadletLint)
+        # Elevated: the generator's scan of the root-only /run/containers runtime
+        # root reads as permission-denied diagnostics for a login user (issue #117).
+        lint = await gather_fact(hosts, QuadletLint, sudo=True)
     except (OSError, json.JSONDecodeError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc

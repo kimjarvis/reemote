@@ -25,7 +25,10 @@
 # and the boot state to stay idempotent. Like the ``systemd`` namespace, the
 # facts read unprivileged (a generator binary and its source listing are
 # world-readable, and ``systemctl show`` reports state to any user), so the
-# ``sudo``/``su``/``doas`` flags select the write identity only, not the read.
+# ``sudo``/``su``/``doas`` flags select the write identity only, not the read --
+# except that ``QuadletLint`` accepts those flags, and ``validate``'s gate is
+# flagged ``sudo=True``, because the dry-runned generator also walks the
+# root-only ``/run/containers`` runtime root on the RedHat family (issue #117).
 
 import hashlib
 import io
@@ -37,7 +40,7 @@ from typing import Any, Literal, TypedDict
 
 from ...commands import Command, TransferCommand
 from ...core import OpContext, OperationError
-from ...hosts import Host
+from ...hosts import CommandNotFoundError, Host
 
 #: The Quadlet source-file suffixes the generator recognises. A managed file
 #: name must carry exactly one of them.
@@ -547,11 +550,20 @@ class QuadletLint:
     malformed value. An empty list means the source files generated cleanly; an
     absent generator also reads as the empty list (there is nothing to report).
 
+    Pass ``sudo``/``su``/``doas`` to dry-run as root. The generator scans every
+    standard Quadlet source root, which includes the ``/run/containers/systemd``
+    runtime directory, and where its parent ``/run/containers`` is root-only --
+    the normal state on the RedHat family -- a login-user run exits non-zero and
+    prints ``open /run/containers/systemd: permission denied`` lines that this
+    fact has no way to tell apart from a real diagnostic. The elevated run is
+    silent on those hosts, so a lint read meant to answer whether the tree is
+    clean is an elevated one (issue #117).
+
     **Commands:**
 
     ```bash
-    gen=<probe>; out=$(mktemp -d); "$gen" "$out" "$out" "$out" 2>&1 1>/dev/null; \\
-        rm -rf "$out"
+    sh -c 'gen=<probe>; out=$(mktemp -d); "$gen" "$out" "$out" "$out" 2>&1 1>/dev/null; rm -rf "$out"'
+    sudo sh -c '<the same pipeline>'    # flagged sudo/su/doas
     ```
 
     **Returns:**
@@ -563,7 +575,7 @@ class QuadletLint:
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError
+    CommandNotFoundError, HostConnectionError, PrivilegeError
     ```
 
     Examples:
@@ -579,12 +591,16 @@ class QuadletLint:
             + " ".join(shlex.quote(c) for c in _GENERATOR_CANDIDATES)
             + '; do [ -x "$p" ] && { printf \'%s\' "$p"; break; }; done'
         )
-        return (
+        inner = (
             f"gen=$({probe}); [ -n \"$gen\" ] || exit 0; "
             f"out=$(mktemp -d 2>/dev/null) || out=/tmp/reemote-quadlet-lint.$$; "
             f"\"$gen\" \"$out\" \"$out\" \"$out\" 2>&1 1>/dev/null; rc=$?; "
             f"rm -rf \"$out\"; exit $rc"
         )
+        # The dry-run is a compound script, so it self-wraps in ``sh -c``: the
+        # transport's ``_build_sudo_command``/``_build_doas_command`` append the
+        # payload as one bare token, and an unwrapped chain would be split.
+        return f"sh -c {shlex.quote(inner)}"
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> list[QuadletLintEntry]:
@@ -593,11 +609,30 @@ class QuadletLint:
         ]
 
     @classmethod
-    async def process(cls, host: Host) -> list[QuadletLintEntry]:
-        seam = getattr(host, cls.SEAM, None)
-        if seam is not None:
-            return [dict(entry) for entry in seam]  # type: ignore[attr-defined]
-        stdout = await host.run_shell(cls.command())
+    async def process(
+        cls, host: Host, sudo: bool = False, su: bool = False, doas: bool = False
+    ) -> list[QuadletLintEntry]:
+        elevated = sudo or su or doas
+        seam = f"elevated_{cls.SEAM}" if elevated else cls.SEAM
+        entries = getattr(host, seam, None)
+        if entries is not None:
+            return [dict(entry) for entry in entries]  # type: ignore[attr-defined]
+        command = cls.command()
+        if elevated:
+            # The generator's own exit status is part of the answer, not a
+            # failure of the read: a non-zero exit that printed diagnostics is
+            # exactly what a lint run looks for, so take the raw result and let
+            # only 127 mean "no generator binary here".
+            result = await host.run_shell_privileged_result(
+                command, sudo=sudo, su=su, doas=doas
+            )
+            if result.exit_status == 127:
+                raise CommandNotFoundError(
+                    host.name, command, result.exit_status, result.stderr
+                )
+            stdout = result.stdout or ""
+        else:
+            stdout = await host.run_shell(command)
         return cls.parse(stdout.splitlines())
 
 
@@ -812,9 +847,13 @@ class QuadletValidateCommand(Command):
     directory capturing only stderr, and -- when ``strict`` -- exits non-zero if
     the generator reported anything or failed itself, so broken Quadlet syntax
     aborts the deploy before a ``daemon-reload``. With ``strict=False`` the
-    diagnostics are printed to stderr but the command succeeds. It needs no
-    elevation (the generator and its source are world-readable and the scratch
-    dir lives in ``/tmp``); the whole sequence is wrapped in ``sh -c``.
+    diagnostics are printed to stderr but the command succeeds. The whole
+    sequence is wrapped in ``sh -c``, so one request elevation covers every
+    step -- and one is needed: the generator also scans the
+    ``/run/containers/systemd`` runtime root, whose parent ``/run/containers``
+    is root-only on the RedHat family, so a login-user ``strict`` run reports
+    permission-denied lines as if they were Quadlet diagnostics and fails a
+    clean tree (issue #117). Flag the request ``sudo=True``.
     """
 
     strict: bool = True
@@ -948,8 +987,9 @@ async def unit(
     # A write yields the ``QuadletFileUploadCommand`` spool + the elevated
     # ``QuadletFileInstallCommand`` (the ``systemd.dropin`` pattern), then a
     # ``QuadletSystemctlCommand`` daemon-reload so the generator re-runs -- the
-    # whole point of a Quadlet change. Facts read unprivileged; the request
-    # ``sudo=True`` selects the write identity only.
+    # whole point of a Quadlet change. The content fact reads unprivileged; the
+    # request ``sudo=True`` selects the write identity only (``QuadletLint`` is
+    # the one fact in this namespace that takes the flags on the read side).
     target = _quadlet_target(path, filename)
     reload_scope = {"user_mode": user_mode}
     current = await ctx.facts.get(_QuadletConfFile, target)
@@ -1110,12 +1150,15 @@ async def validate(
 
     Yields:
         Command: A single ``QuadletValidateCommand`` (the generator dry-run).
-            Never changes host state, so ``ctx.changed`` stays False.
+            Never changes host state, so ``ctx.changed`` stays False. Flag the
+            request ``sudo=True``: the dry-run also scans the root-only
+            ``/run/containers`` runtime root on the RedHat family, where an
+            unprivileged ``strict`` run fails a clean tree (issue #117).
 
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError, OperationError
+    CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError
     ```
 
     Examples:
@@ -1123,12 +1166,14 @@ async def validate(
         from reemote import op, quadlet
 
         # Fail the deploy if any Quadlet file the generator reads is malformed
-        # (run it as a gate before the daemon-reload the unit operation triggers)
+        # (run it as a gate before the daemon-reload the unit operation triggers,
+        # elevated so the root-only runtime root is not misread as a diagnostic)
         yield op(
             quadlet.validate,
             name="Lint the quadlet source tree",
             path="/etc/containers/systemd",
             strict=True,
+            sudo=True,
         )
         ```
 
@@ -1140,6 +1185,9 @@ async def validate(
     # installed, then always yields the dry-run command and never reports a
     # change. The command itself is what fails at apply time on broken syntax --
     # this is where an uninstalled generator raises rather than silently no-op.
+    # A descriptor cannot elevate itself (``op()`` owns the privilege flags), so
+    # the caller passes ``sudo=True`` for the gate to read the root-only
+    # ``/run/containers`` runtime root instead of reporting its denials (issue #117).
     generator = await ctx.facts.get(QuadletGeneratorPath)
     if generator is None:
         raise OperationError(
