@@ -15,8 +15,8 @@ The systemd surface that used to live here — the `SystemdServiceState` and
 `systemd.SystemdServiceEnabled`, `systemd.unit_name`, `systemd.service`).
 `server` re-exports them for backward compatibility, and `server.service` is
 now a deprecated alias of `systemd.service`; new code should use the `systemd`
-namespace. `server.wait_service` and its `is_active` predicate stay here,
-polling the relocated `SystemdServiceState`.
+namespace. `server.wait_service` and its `is_active`/`is_inactive` predicates
+stay here, polling the relocated `SystemdServiceState`.
 
 The `Sysctl` fact has likewise relocated — to the [`sysctl`](sysctl.md)
 namespace (`sysctl.Sysctl`) — but **without** a backward-compatibility
@@ -1014,7 +1014,14 @@ family. The polled fact is `Port`, the predicate
 `listening` flag alone: because the poll is unprivileged it may well see the
 socket without seeing its owner, and the wait is about the port, not about who
 owns it. `server.wait_service` is the same descriptor over
-`SystemdServiceState` and `is_active`; which of the two a deploy uses depends
+`SystemdServiceState`; its `state` option picks the direction — `"active"`
+(the default, through `is_active`) waits for the unit to come up, and
+`"inactive"` (through `is_inactive`) waits for it to finish stopping, the
+client-side bound that pairs with
+`systemd.service(running=False, no_block=True)` for a unit whose
+`TimeoutStopSec=infinity` would otherwise wedge a synchronous stop forever
+(issue [#118](https://github.com/kimjarvis/reemote/issues/118)); a bad value
+raises at plan time. Which of the two waits a deploy uses depends
 on whether "ready" means *the unit reports active* or *the socket accepts
 connections* — the port is the stronger claim, since a unit can report
 `active` while its daemon is still binding, and a service systemd does not
@@ -1045,7 +1052,8 @@ becomes `server.wait_url(url, status=(200, 403), absent="Please wait while")` �
 one named in-deploy request. The fact and predicate stay importable, so a
 deploy that needs a shape `wait_url` does not cover can compose its own
 `WaitForFactCommand` over them; `server.wait` and `server.wait_service` remain
-the `Port`/`is_listening` and `SystemdServiceState`/`is_active` wrappers, and
+the `Port`/`is_listening` and `SystemdServiceState`/`is_active` or
+`is_inactive` wrappers, and
 the same constraints below apply to all three.
 
 `server.wait` also takes one option neither the baseline nor Ansible's
@@ -1125,6 +1133,7 @@ already holds or the simulated wait raises `WaitTimeoutError` immediately.
       show_root_heading: false
       members:
         - is_active
+        - is_inactive
         - is_listening
         - is_reachable
         - EndpointReady

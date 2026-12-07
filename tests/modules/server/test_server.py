@@ -277,6 +277,7 @@ from reemote.modules.server.server import (
     _security_limit_edit,
     _security_limit_spool_path,
     is_active,
+    is_inactive,
     is_listening,
     is_reachable,
 )
@@ -6869,6 +6870,138 @@ async def test_wait_service_times_out_and_aborts_the_run():
 
     with pytest.raises(WaitTimeoutError, match=r"host web1: .*'inactive'"):
         await run(INVENTORY, wait_only, host_factory=stopped_factory)
+
+
+# --- server.wait_service inactive direction (issue #118) ----------------------
+
+
+def test_is_inactive_predicate():
+    # The stop direction is only satisfied by a unit that is down: an unknown
+    # unit (``None`` from the seam, ``inactive`` on a real systemd host) and an
+    # explicitly inactive one, but never a unit mid-transition or a failed one.
+    assert is_inactive("inactive")
+    assert is_inactive(None)
+    assert not is_inactive("active")
+    assert not is_inactive("activating")
+    assert not is_inactive("deactivating")
+    assert not is_inactive("failed")
+
+
+def inactive_wait_cmd(timeout: float = 0.0, interval: float = 0.0) -> WaitForFactCommand:
+    """The descriptor ``wait_service(state="inactive")`` must build."""
+    return WaitForFactCommand(
+        fact_cls=SystemdServiceState,
+        args=("httpd.service",),
+        predicate=is_inactive,
+        timeout=timeout,
+        interval=interval,
+    )
+
+
+def test_wait_service_inactive_renders_the_other_predicate():
+    cmd = inactive_wait_cmd(timeout=120.0, interval=2.0)
+    assert (
+        command_shell(cmd)
+        == "wait for SystemdServiceState('httpd.service') <is_inactive> "
+        "every 2.0s up to 120.0s"
+    )
+
+
+async def test_wait_service_inactive_always_yields_and_reads_no_facts():
+    host = SimulatedHost(name="h", services={"httpd.service": "deactivating"})
+    cache = FactCache(host, phase="test")
+    ctx = OpContext(host=host, facts=cache)
+    request = op(
+        server.wait_service,
+        service="httpd",
+        timeout=120.0,
+        interval=2.0,
+        state="inactive",
+    )
+    commands = [cmd async for cmd in request.func(ctx, **request.kwargs)]
+    assert ctx.changed
+    assert ctx.reason == "wait for httpd.service to be inactive"
+    assert commands == [inactive_wait_cmd(timeout=120.0, interval=2.0)]
+    assert cache._data == {}
+
+
+async def test_wait_service_rejects_an_unknown_state_at_plan_time():
+    # A typo fails like ``wait``'s bad port: before the request is ever sent.
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="test"))
+    request = op(server.wait_service, service="httpd", state="stopped")
+    with pytest.raises(ValueError, match="'stopped'"):
+        [cmd async for cmd in request.func(ctx, **request.kwargs)]
+
+
+def stop_and_wait(host: Host) -> Generator[OperationRequest]:
+    """The undo-shape deploy: enqueue the stop, then bound the wait for it."""
+    yield op(
+        server.service,
+        name="Stop httpd",
+        service="httpd",
+        running=False,
+        enabled=False,
+        no_block=True,
+        sudo=True,
+    )
+    yield op(
+        server.wait_service,
+        name="Wait for httpd to stop",
+        service="httpd",
+        state="inactive",
+        timeout=60.0,
+        interval=2.0,
+    )
+
+
+def running_factory(entry: dict) -> Host:
+    """``host_factory`` building SimulatedHosts whose httpd runs and is enabled."""
+    host = SimulatedHost.from_inventory(entry)
+    host.services = {"httpd.service": "active"}  # fresh dict per host
+    host.enabled_services = {"httpd.service"}
+    return host
+
+
+async def test_wait_service_inactive_runs_after_a_nonblocking_stop():
+    plans, report, hosts = await run(
+        INVENTORY, stop_and_wait, host_factory=running_factory
+    )
+    # The wait is a change on every host, like every wait.
+    assert format_plan(plans).splitlines() == [
+        "web1: Stop httpd               [changed: httpd.service running, will stop; httpd.service enabled, will disable]",
+        "web1: Wait for httpd to stop   [changed: wait for httpd.service to be inactive]",
+        "web2: Stop httpd               [changed: httpd.service running, will stop; httpd.service enabled, will disable]",
+        "web2: Wait for httpd to stop   [changed: wait for httpd.service to be inactive]",
+    ]
+    assert report is not None
+    # The simulated stop drove the unit down before the wait ran its one poll.
+    for host in hosts:
+        assert host.services == {"httpd.service": "inactive"}
+    log = format_log(report)
+    assert "$ sudo systemctl --no-block stop httpd.service" in log
+    assert "$ sudo systemctl --no-block disable httpd.service" in log
+    assert (
+        "$ wait for SystemdServiceState('httpd.service') <is_inactive> "
+        "every 2.0s up to 60.0s"
+    ) in log
+
+
+async def test_wait_service_inactive_times_out_on_a_running_unit():
+    # A unit that never goes down bounds the undo the way no_block bounds the
+    # systemctl call itself: the wait raises at its deadline instead of
+    # waiting forever on the job (issue #118).
+    def wait_inactive(host: Host) -> Generator[OperationRequest]:
+        yield op(
+            server.wait_service,
+            name="Wait",
+            service="httpd",
+            state="inactive",
+            timeout=1.0,
+        )
+
+    with pytest.raises(WaitTimeoutError, match=r"host web1: .*'active'"):
+        await run(INVENTORY, wait_inactive, host_factory=running_factory)
 
 
 # --- server.wait (port) -------------------------------------------------------

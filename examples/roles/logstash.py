@@ -44,7 +44,10 @@ report. Logstash itself needs a Java runtime on the target -- the README's
 ``geerlingguy.java`` prerequisite; compose the shipped ``java`` role or install
 a JDK before running this. The rendered output config also points at
 Elasticsearch (this repo's own ``elasticsearch`` role ships it); the role only
-writes the config, so the pipeline needs the output host reachable.
+writes the config, so the pipeline needs the output host reachable -- and an
+unreachable output never drains, which matters because the packaged unit sets
+``TimeoutStopSec=infinity`` and a plain ``systemctl stop`` of such a unit
+waits forever (issue #118). The preflight and undo passes below bound it.
 
 Installing and running
 ----------------------
@@ -114,21 +117,37 @@ package removal, so the role's own install wave lays a fresh, consistent tree
 instead of failing on the leftover. An absent (clean host) or healthy
 (converged leftover) install plans nothing here.
 
+The same pass also caps the unit's stop deadline (issue #118): the packaged
+``logstash.service`` sets ``TimeoutStopSec=infinity``, so while the demo's
+unreachable output keeps the pipeline from draining, a SIGTERM shutdown never
+finishes and the stop job that follows blocks every later request on the unit
+-- including this example's own undo pass, and the *next* run's start queued
+behind it. The ``reemote-stop-timeout`` drop-in gives systemd a 30-second
+deadline after which it escalates to SIGKILL, bounding every stop or restart
+this demo triggers; the undo hands the file back.
+
 The undo pass
 -------------
 
 Like the apache example's restore finally, ``main`` ends by handing the machine
 back -- a plain ``run`` of the removal directions: ``systemd.service``
-down-and-disables ``logstash``; the family's artifacts go (Ubuntu the
-``/etc/apt/trusted.gpg.d/logstash.asc`` key download and the ``deb`` line out
-of ``sources.list``, RedHat the ``logstash-7.x`` repo file -- issue #107's
-residue of that name -- plus ``dnf.key(keyid=ELASTIC_KEY_ID)``); the package
-comes out; the ``logstash`` account goes with a ``server.user`` removal
-(``present=False``); and ``files.directory`` clears ``/etc/logstash``, the
+down-and-disables ``logstash`` with ``no_block=True``, so the request returns
+once the stop job is queued, and ``server.wait_service(state="inactive")``
+then confirms the unit actually went down before anything is removed -- the
+client-side bound for the host-side cap the preflight laid (issue #118; a
+killed run must not leave a queued job for the next one). The family's
+artifacts go (Ubuntu the ``/etc/apt/trusted.gpg.d/logstash.asc`` key download
+and the ``deb`` line out of ``sources.list``, RedHat the ``logstash-7.x`` repo
+file -- issue #107's residue of that name -- plus ``dnf.key(keyid=ELASTIC_KEY_ID)``);
+the package comes out; the ``logstash`` account goes with a ``server.user``
+removal (``present=False``); ``files.directory`` clears ``/etc/logstash``, the
 rendered ``conf.d`` files included, since an RPM keeps modified configs as
-``.rpmsave`` siblings after remove. The ``logstash-plugin`` gems live under the
-package's ``/usr/share/logstash`` and leave with it. Fact-gated throughout, so
-an untouched host or a re-run plans nothing.
+``.rpmsave`` siblings after remove; and the ``reemote-stop-timeout`` drop-in
+goes last, so the unit tree is handed back as found. The ``logstash-plugin``
+gems live under the package's ``/usr/share/logstash`` and leave with it.
+Fact-gated throughout, so an untouched host or a re-run plans nothing except
+the wait itself -- a wait is never idempotent, but it passes on its first
+poll for an already-stopped unit.
 """
 
 import asyncio
@@ -191,6 +210,15 @@ PACKAGE = "logstash"
 CONF_DIRECTORY = str(PurePosixPath(CONF_DIR).parent)
 FAMILIES = ("Ubuntu", "RedHat")
 
+#: The stop-deadline cap the preflight lays and the undo hands back (issue
+#: #118). The packaged ``logstash.service`` sets ``TimeoutStopSec=infinity``,
+#: so while the demo's output is unreachable the SIGTERM shutdown never
+#: finishes and the queued stop job blocks every later request on the unit.
+#: This drop-in gives systemd a 30-second deadline, after which it escalates
+#: to SIGKILL and the job completes.
+DROPIN_FILENAME = "reemote-stop-timeout"
+DROPIN_CONTENT = "[Service]\nTimeoutStopSec=30\n"
+
 #: ``logstash_dir`` at the model default -- the unpacked installation the
 #: preflight probe below inspects. The demo moves neither the channel nor the
 #: installation directory, so the probe reads the same tree the role writes.
@@ -219,11 +247,12 @@ def plugin_manager_probe() -> str:
 
 
 def repair_logstash(host: Host) -> Generator[StageItem, Any]:
-    """Purge a leftover install whose plugin manager is desynced (issue #107).
+    """Purge a leftover desynced install and cap the unit's stop deadline.
 
     The probe ``act`` is the stream's only barrier and closes wave 0; the
-    family's package removal is wave 1, yielded only on ``broken``. Removal
-    is all the repair needs: the desync lives entirely inside the package's
+    stop-deadline drop-in (issue #118) and the family's package removal --
+    the latter yielded only on ``broken`` -- ride wave 1. Removal is all
+    the repair needs: the desync lives entirely inside the package's
     ``/usr/share/logstash`` (the purge leaves at most ``.rpmsave`` litter,
     which bundler never reads), and every artifact the role owns comes back
     through its own install wave. Off-target families emit nothing at all,
@@ -235,6 +264,19 @@ def repair_logstash(host: Host) -> Generator[StageItem, Any]:
         Shell,
         command=plugin_manager_probe(),
         name="Probe the leftover logstash plugin manager",
+        sudo=True,
+    )
+    # Either way, cap the packaged unit's infinite stop deadline before the
+    # demo starts the pipeline (issue #118): the drop-in rides with the unit
+    # name, so the handler restart in the apply pass and the undo stop are
+    # both bounded to 30 seconds plus the kill, whoever enqueued the job.
+    # Fact-gated like any dropin write -- a converged host plans nothing.
+    yield op(
+        systemd.dropin,
+        name="Cap the logstash stop deadline",
+        unit=SERVICE,
+        filename=DROPIN_FILENAME,
+        content=DROPIN_CONTENT,
         sudo=True,
     )
     if result["exit_status"] != 0 or "broken" not in result["stdout"]:
@@ -268,16 +310,20 @@ async def preflight_demo(inventory: list[dict[str, Any]]) -> None:
         print("\n== Preflight pass: no Ubuntu/RedHat entries, nothing to probe ==")
         return
     report, _hosts = await run_waves(entries, repair_logstash)
-    print("\n== Preflight pass (plugin-manager probe) ==")
+    print("\n== Preflight pass (plugin-manager probe, stop-deadline cap) ==")
     print(report.tree())
 
 
 def undo_logstash(host: Host) -> Generator[OperationRequest]:
     """Stop the unit, drop key/repository, remove package, user and config.
 
-    Same shape as the elasticsearch example's undo, with the one extra the
-    logstash role has: the ``logstash`` account. Every branch reads only
-    ``host.family`` (static inventory data) and every request is fact-gated.
+    Same shape as the elasticsearch example's undo, with the two extras the
+    logstash role has: the ``logstash`` account, and the bounded stop
+    (issue #118) -- the stop job is enqueued with ``no_block`` and the
+    ``state="inactive"`` wait confirms it finished before the removals
+    touch the package. Every branch reads only ``host.family`` (static
+    inventory data) and every request is fact-gated except the wait,
+    which passes on its first poll for a unit that is already down.
     """
     if host.family not in FAMILIES:
         return
@@ -287,7 +333,21 @@ def undo_logstash(host: Host) -> Generator[OperationRequest]:
         service=SERVICE,
         running=False,
         enabled=False,
+        no_block=True,
         sudo=True,
+    )
+    # The preflight drop-in bounds the job host-side (SIGKILL after 30s);
+    # this wait is the client-side bound: continue only once the unit
+    # reads ``inactive``, so the package purge never queues behind a
+    # still-running stop job and a killed run leaves no queued job for
+    # the next one.
+    yield op(
+        server.wait_service,
+        name="Wait for logstash to stop",
+        service=SERVICE,
+        state="inactive",
+        timeout=120.0,
+        interval=2.0,
     )
     if host.family == "Ubuntu":
         yield op(
@@ -345,6 +405,16 @@ def undo_logstash(host: Host) -> Generator[OperationRequest]:
         files.directory,
         name=f"Remove {CONF_DIRECTORY}",
         path=CONF_DIRECTORY,
+        present=False,
+        sudo=True,
+    )
+    # Hand the unit tree back as found: the stop-deadline cap was the
+    # demo's own addition, and package removal never touches it.
+    yield op(
+        systemd.dropin,
+        name=f"Remove the {DROPIN_FILENAME} drop-in",
+        unit=SERVICE,
+        filename=DROPIN_FILENAME,
         present=False,
         sudo=True,
     )

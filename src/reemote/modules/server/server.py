@@ -7872,6 +7872,23 @@ def is_active(state: str | None) -> bool:
     return state == "active"
 
 
+def is_inactive(state: str | None) -> bool:
+    """The ``server.wait_service(state="inactive")`` predicate: the unit is down.
+
+    ``"inactive"`` and ``None`` both satisfy it: an unknown unit reads
+    ``inactive`` on a systemd host and comes back ``None`` from a test seam
+    that never seeded it, and in both cases the unit is not running, which is
+    all a stop wait asks. ``"active"``, ``"activating"``, ``"deactivating"``
+    and ``"failed"`` do not: a unit mid-transition has not reached the state
+    the stop job ends in, so the wait keeps polling.
+
+    A module-level function, not a lambda: the deploy generator is re-invoked
+    per phase, and the predicate ends up in the yielded descriptor, so it
+    must be the same object every time.
+    """
+    return state is None or state == "inactive"
+
+
 def is_listening(info: PortInfo) -> bool:
     """The ``server.wait`` predicate: the port has a listening socket.
 
@@ -8137,8 +8154,9 @@ async def wait_service(
     service: str,
     timeout: float = 300.0,
     interval: float = 5.0,
+    state: Literal["active", "inactive"] = "active",
 ) -> AsyncGenerator[Command]:
-    """Wait for a systemd unit to become ``active``.
+    """Wait for a systemd unit to reach an ``ActiveState``, ``active`` by default.
 
     Args:
         ctx (OpContext): Execution context for the operation.
@@ -8146,6 +8164,10 @@ async def wait_service(
         timeout (float, optional): Seconds to keep polling before raising
             ``WaitTimeoutError``. Defaults to 300.0.
         interval (float, optional): Seconds between polls. Defaults to 5.0.
+        state (Literal["active", "inactive"], optional): The ``ActiveState`` to
+            wait for. ``"inactive"`` is the stop direction, for pairing with
+            ``systemd.service(running=False, no_block=True)``; any other value
+            is rejected at plan time. Defaults to "active".
 
     Yields:
         Command: The wait command, always (a wait is not idempotent).
@@ -8153,18 +8175,38 @@ async def wait_service(
     **Raises:**
 
     ```python
-    CommandNotFoundError, HostConnectionError, WaitTimeoutError
+    CommandNotFoundError, HostConnectionError, ValueError, WaitTimeoutError
     ```
 
     Examples:
         ```python
-        from reemote import op, server
+        from reemote import op, server, systemd
 
         # Wait for a systemd unit to become active (unprivileged poll; a wait always reports changed)
         yield op(
             server.wait_service,
             name="Wait for httpd to be active",
             service="httpd",
+        )
+
+        # Wait for a unit to finish stopping, after enqueuing the stop job
+        # without waiting for it -- the bounded stop for a unit whose
+        # TimeoutStopSec leaves a synchronous systemctl stop waiting forever
+        yield op(
+            systemd.service,
+            name="Stop logstash without waiting",
+            service="logstash",
+            running=False,
+            no_block=True,
+            sudo=True,
+        )
+        yield op(
+            server.wait_service,
+            name="Wait for logstash to be inactive",
+            service="logstash",
+            state="inactive",
+            timeout=120.0,
+            interval=2.0,
         )
         ```
 
@@ -8179,13 +8221,28 @@ async def wait_service(
     # determinism guard. The plan therefore always shows the wait as a change;
     # the apply log reports the wait descriptor that ran. A unit that never
     # becomes active aborts the run with ``WaitTimeoutError``.
+    #
+    # ``state="inactive"`` is the same descriptor over the opposite predicate
+    # (issue #118): ``systemd.service`` waits for its systemctl job by default,
+    # so a unit that opts out of the stop deadline (``TimeoutStopSec=infinity``,
+    # as the packaged logstash unit does) wedges a synchronous stop forever --
+    # and the queued job then blocks every later request on that unit.
+    # ``no_block=True`` enqueues the job and returns; this wait is the bounded
+    # half that confirms the unit actually reached ``inactive`` before the
+    # deploy continues. The value is checked at plan time, like ``wait``'
+    # port and protocol, so a typo fails before anything is sent.
+    if state not in ("active", "inactive"):
+        raise ValueError(
+            f"server.wait_service state must be 'active' or 'inactive', got {state!r}"
+        )
     unit = unit_name(service)
+    predicate = is_active if state == "active" else is_inactive
     ctx.changed = True
-    ctx.reason = f"wait for {unit} to be active"
+    ctx.reason = f"wait for {unit} to be {state}"
     yield WaitForFactCommand(
         fact_cls=SystemdServiceState,
         args=(unit,),
-        predicate=is_active,
+        predicate=predicate,
         timeout=timeout,
         interval=interval,
     )
@@ -8367,6 +8424,7 @@ __all__ = [
     "group",
     "hostname",
     "is_active",
+    "is_inactive",
     "is_listening",
     "is_reachable",
     "kill",

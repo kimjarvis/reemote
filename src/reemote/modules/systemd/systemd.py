@@ -287,7 +287,8 @@ class SystemdServiceState:
 
     # ``None`` means systemd reported nothing for the unit (``systemctl`` is
     # missing or failed); an unknown unit reports ``inactive``, as systemd
-    # does. The value is the raw state string so a predicate (``is_active``)
+    # does. The value is the raw state string so a predicate (``is_active``
+    # or ``is_inactive``)
     # can decide what counts as "ready" -- ``activating`` is deliberately not
     # ``active``, which is exactly what ``server.wait_service`` waits through.
     # The scope flags (``user_mode``/``machine``/``user_name``) select which
