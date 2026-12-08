@@ -242,10 +242,12 @@ class WireguardPeers:
         Examples can be found in ``examples/modules/wireguard/wireguard_peers.py``.
     """
 
-    # The first dump row describes the interface; subsequent five-column rows
-    # describe peers. The redacted preshared-key column is deliberately ignored;
-    # no malformed/short row raises. ``(none)`` endpoints and zero handshakes are
-    # normalized to None; empty allowed-ips becomes [].
+    # The first dump row describes the interface; subsequent eight-column rows
+    # describe peers, in wireguard-tools' column order: public key, preshared
+    # key, endpoint, allowed ips, latest handshake, transfer rx, transfer tx,
+    # persistent keepalive. The redacted preshared-key column is deliberately
+    # ignored; no malformed/short row raises. ``(none)`` endpoints and zero
+    # handshakes are normalized to None; empty allowed-ips becomes [].
     @classmethod
     def command(cls, interface: str = "wg0") -> str:
         _validate_interface(interface)
@@ -260,14 +262,14 @@ class WireguardPeers:
             fields = line.split("\t")
             if index == 0 or len(fields) < 5:
                 continue
-            public_key, _preshared_key, endpoint, allowed_ips, keepalive = fields[:5]
-            handshake = fields[5] if len(fields) > 5 else "0"
-            rx = fields[6] if len(fields) > 6 else "0"
-            tx = fields[7] if len(fields) > 7 else "0"
+            public_key, _preshared_key, endpoint, allowed_ips, handshake = fields[:5]
+            rx = fields[5] if len(fields) > 5 else "0"
+            tx = fields[6] if len(fields) > 6 else "0"
+            keepalive = fields[7] if len(fields) > 7 else "0"
             try:
-                keepalive_value = int(keepalive)
                 handshake_value = int(handshake) or None
                 rx_value, tx_value = int(rx), int(tx)
+                keepalive_value = int(keepalive)
             except ValueError:
                 continue
             peers[public_key] = WireguardPeerInfo(
@@ -917,13 +919,25 @@ class WireguardSyncPeersCommand(Command):
 
     def shell(self) -> str:
         interface = shlex.quote(self.interface)
-        config = shlex.quote(_config_path(self.interface, self.key_dir))
+        raw_config = _config_path(self.interface, self.key_dir)
+        config = shlex.quote(raw_config)
         # Process substitution is not POSIX sh. mktemp plus explicit cleanup
         # works under sudo sh -c and preserves wg-quick strip's exit status.
+        # The template is anchored beside the configuration instead of using a
+        # bare mktemp and $TMPDIR: Ubuntu ships an AppArmor profile confining
+        # the wg binary itself, and that profile denies wg the world temp
+        # directories -- even at fsuid 0, so sudo cannot answer it and the only
+        # symptom is a bare "fopen: Permission denied". Anchoring matches
+        # WireguardKeypairCommand and WireguardConfigInstallCommand, and the
+        # hidden name carries no .conf suffix so wg-quick's glob, which is what
+        # picks up interface configurations, never reads the strip output.
+        template = shlex.quote(
+            f"{PurePosixPath(raw_config).parent}/.{self.interface}.sync.XXXXXX"
+        )
         marker_dir = "/var/lib/reemote/wireguard"
         marker = shlex.quote(f"{marker_dir}/{self.interface}.peer-sha256")
         inner = (
-            f"tmp=$(mktemp) && {{ wg-quick strip {config} > \"$tmp\" && "
+            f"tmp=$(mktemp {template}) && {{ wg-quick strip {config} > \"$tmp\" && "
             f"wg syncconf {interface} \"$tmp\" && "
             f"mkdir -p {shlex.quote(marker_dir)} && "
             f"sha256sum {config} | cut -d ' ' -f 1 > {marker}.tmp && "

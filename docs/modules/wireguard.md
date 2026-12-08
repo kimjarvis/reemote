@@ -71,6 +71,15 @@ differ from the live peer table. It applies the stripped configuration with
 `wg syncconf`, preserving existing tunnels. Address, listen-port and MTU changes
 still require a `wg-quick@<interface>.service` restart.
 
+The `wg-quick strip` output is spooled to a hidden `.<interface>.sync.XXXXXX`
+file beside the configuration instead of `$TMPDIR`. Ubuntu confines the `wg`
+binary with an AppArmor profile that denies it the world temp directories even
+at `fsuid 0`, so a `/tmp` spool makes `syncconf` fail with a bare `fopen:
+Permission denied` that no amount of escalation can answer. Anchoring the spool
+in the configuration directory also matches how `ensure_keypair` and
+`configure_interface` place their own temporary files, and the name carries no
+`.conf` suffix, so `wg-quick` never picks the spool up as an interface.
+
 `sync_peers` forwards the request's `sudo`/`su`/`doas` flags to the live interface
 and peer facts. Configurations containing `PresharedKey` are rejected explicitly:
 `wg show dump` redacts that secret, so reemote cannot verify PSK-only drift

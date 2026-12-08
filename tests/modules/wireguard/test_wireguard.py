@@ -11,7 +11,7 @@ import shlex
 import shutil
 import subprocess
 from collections.abc import Generator
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 from types import SimpleNamespace
 
 import pytest
@@ -69,7 +69,9 @@ PEER_A = "A" * 43 + "="
 PEER_B = "B" * 43 + "="
 DUMP = (
     "private-key\tdeadbeef\t51820\toff\n"
-    f"{PEER_A}\tsecret\t203.0.113.1:51820\t10.0.0.2/32,fd00::2/128\t25\t1234\t100\t200\n"
+    # Peer columns are wireguard-tools' order: key, preshared key, endpoint,
+    # allowed ips, latest handshake, transfer rx, transfer tx, keepalive.
+    f"{PEER_A}\tsecret\t203.0.113.1:51820\t10.0.0.2/32,fd00::2/128\t1234\t100\t200\t25\n"
     f"{PEER_B}\tsecret\t(none)\t\t0\t0\t0\t0\n"
     "malformed\n"
 )
@@ -359,6 +361,30 @@ async def test_peers_parse_dump_without_private_material():
     assert host.privileged_shells == [(command, {"sudo": False, "su": True, "doas": False})]
 
 
+def test_peers_parse_reads_keepalive_from_the_last_dump_column():
+    """Pin the dump column order, which ends with the keepalive.
+
+    Reading column five as the keepalive made a configured
+    ``PersistentKeepalive = 25`` read back as ``0``, so ``sync_peers`` planned
+    the same synchronization on every run, and the handshake time and both
+    transfer counters were each reported one column away from their meaning.
+    """
+    row = (
+        "the-interface\tnone\t51820\toff\n"
+        f"{PEER_A}\t(none)\t203.0.113.1:51820\t10.0.0.2/32\t1700000000\t1024\t4096\t25\n"
+    )
+    peer = WireguardPeers.parse(row.splitlines())[PEER_A]
+    assert peer["latest_handshake"] == 1700000000
+    assert peer["transfer_rx"] == 1024
+    assert peer["transfer_tx"] == 4096
+    assert peer["persistent_keepalive"] == 25
+    short = WireguardPeers.parse(
+        ["iface\tx\ty\tz", f"{PEER_A}\t(none)\t203.0.113.1:51820\t10.0.0.2/32\t7\n"]
+    )[PEER_A]
+    assert short["latest_handshake"] == 7
+    assert short["persistent_keepalive"] == 0
+
+
 async def test_peers_seam_returns_copies():
     simulated = SimulatedHost(
         name="h",
@@ -492,10 +518,51 @@ def test_descriptors_are_hashable_and_render_privileged_commands():
     sync = WireguardSyncPeersCommand("wg0").shell()
     assert "wg syncconf wg0" in sync
     assert "wg-quick strip /etc/wireguard/wg0.conf" in sync
-    assert "mktemp" in sync
+    # The spool is anchored beside the configuration: Ubuntu's AppArmor profile
+    # for wg denies it /tmp, so a $TMPDIR spool fails syncconf as root.
+    assert "tmp=$(mktemp /etc/wireguard/.wg0.sync.XXXXXX)" in sync
+    assert "$(mktemp)" not in sync
+    spaced_sync = shlex.split(WireguardSyncPeersCommand("wg0", "/etc/wg keys").shell())[2]
+    assert "mktemp '/etc/wg keys/.wg0.sync.XXXXXX'" in spaced_sync
     assert WireguardServiceCommand("wg0", "start").shell() == "systemctl start wg-quick@wg0.service"
     with pytest.raises(ValueError):
         WireguardServiceCommand("wg0", "reload").shell()
+
+
+def test_sync_peers_spools_the_strip_output_beside_the_config(tmp_path, monkeypatch):
+    """The spool wg reads lives in the configuration directory, not $TMPDIR.
+
+    Only ``wg-quick`` and ``wg`` are stubbed: the commands after ``syncconf``
+    write a root-owned marker, which is irrelevant to where the spool lands.
+    """
+    bin_dir = tmp_path / "bin"
+    bin_dir.mkdir()
+    key_dir = tmp_path / "keys with spaces"
+    key_dir.mkdir()
+    (key_dir / "wg0.conf").write_text("[Interface]\nPrivateKey = secret\n\n[Peer]\nPublicKey = peer\n")
+    observed = tmp_path / "observed"
+    wg_quick = bin_dir / "wg-quick"
+    wg_quick.write_text("#!/bin/sh\nprintf '[Peer]\\nPublicKey = peer\\n'\n")
+    wg = bin_dir / "wg"
+    wg.write_text(
+        '#!/bin/sh\n[ "$1" = syncconf ] || exit 1\n'
+        f'printf "%s\\n%s\\n" "$3" "$(stat -c %a "$3")" > {shlex.quote(str(observed))}\n'
+    )
+    for tool in (wg_quick, wg):
+        tool.chmod(0o755)
+    tmpdir = tmp_path / "worldtmp"
+    tmpdir.mkdir()
+    monkeypatch.setenv("PATH", f"{bin_dir}:{os.environ['PATH']}")
+    monkeypatch.setenv("TMPDIR", str(tmpdir))
+    shell = WireguardSyncPeersCommand("wg0", str(key_dir)).shell()
+    subprocess.run(["sh", "-c", shell], capture_output=True, text=True, check=False)
+    spool, mode = observed.read_text().splitlines()
+    assert str(PurePosixPath(spool).parent) == str(key_dir)
+    assert PurePosixPath(spool).name.startswith(".wg0.sync.")
+    assert not spool.endswith(".conf")
+    assert int(mode, 8) == 0o600
+    assert not list(tmpdir.iterdir())
+    assert not list(key_dir.glob(".wg0.sync.*"))
 
 
 def test_keypair_shell_never_replaces_an_existing_key(tmp_path, monkeypatch):
