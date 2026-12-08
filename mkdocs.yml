@@ -339,7 +339,7 @@ nav:
         - Sysctl: articles/sysctl.md
         - systemd_networkd: articles/systemd_networkd.md
         - Tailscale and WireGuard: articles/tailscale.md
-        - uv: articles/uv.md
+        - Managing Python on servers using Python: articles/uv.md
   - Test Matrix: matrix.md
 
 

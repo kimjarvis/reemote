@@ -137,7 +137,7 @@ def test_article_contract_links_and_navigation():
     canonical = alpine.split(HEADING, 1)[1].split("\n## ", 1)[0].rstrip()
     section = text.split(HEADING, 1)[1].split("\n## ", 1)[0].rstrip()
     assert section == canonical + "\n\n" + BRIDGE
-    assert text.startswith("# Managing Python on servers using Python uv\n")
+    assert text.startswith("# Managing Python on servers using Python\n")
     intro = text.split("\n## ", 1)[0]
     assert "uv is" in intro and "Reemote is" in intro and "uv module" in intro
     assert text.split("\n## ")[1].startswith("Try the canonical example first")
@@ -145,7 +145,9 @@ def test_article_contract_links_and_navigation():
     assert text.index("## Implementation summary") < text.index("## References")
     assert text.rsplit("\n## ", 1)[1].startswith("References")
     assert "### uv module background" in text
-    assert "        - uv: articles/uv.md" in (ROOT / "mkdocs.yml").read_text()
+    assert (
+        "        - Managing Python on servers using Python: articles/uv.md"
+    ) in (ROOT / "mkdocs.yml").read_text()
     assert "docs.astral.sh/uv/" in text
     assert "TheRealBecks" not in text and "uv-ansible-example" not in text
     assert ":::example:" not in text and ":::canonical:::" not in text

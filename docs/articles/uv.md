@@ -1,4 +1,4 @@
-# Managing Python on servers using Python uv
+# Managing Python on servers using Python
 
 uv is a fast Python package and project manager: it installs interpreters, creates virtual environments, resolves dependencies and keeps command-line tools in isolated environments. Reemote is a pure-Python configuration-management library whose [uv module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/uv.md) manages those interpreters, environments, packages and tools on remote hosts. Its [two-phase run](https://github.com/kimjarvis/reemote/blob/main/docs/drivers.md) reads facts, previews the work and then applies operations over [SSH](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) or a [container connection](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/docker.md). We will start with the canonical container example, then build a Python environment on persistent Ubuntu servers, inspect it, repeat the deploy to check convergence and remove the tutorial's state.
 
