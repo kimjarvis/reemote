@@ -6,10 +6,12 @@ Scripts under `examples/actions/` — runnable demonstrations of
 [`WaitForConnection`][reemote.actions.WaitForConnection] and
 `gather_action`, the escape hatch for acting
 on servers outside the deploy model. Each reads the shared `inventory.json`
-from the current working directory and guards the RedHat family with
+from the current working directory. Most guard the RedHat family with
 `is_redhat` (`host.family == "RedHat"`) — composed via `sub_deploy(...,
 when=...)` on deploys, or as a host-list filter before the fan-out, since an
-action has no `when` meta-parameter. See the [Examples overview](../examples.md)
+action has no `when` meta-parameter. `action_script` runs unguarded on every
+family instead — see [Running a staged script](#running-a-staged-script).
+See the [Examples overview](../examples.md)
 for the shared "connects for real" warning and the error-reporting contract,
 and the [Actions reference](../actions/actions.md) for the feature itself.
 
@@ -54,7 +56,10 @@ run falls back to `sh <path> <args>`; a `Shell` action adds `chmod +x` and the
 same call then executes the file directly via its shebang. A final call
 against an absent path shows that a missing file is an **error Result**
 (exit 127 with a `server.script: no such file` message on stderr), not an
-exception. The `is_redhat` guard filters the host list before each fan-out.
+exception. Nothing here is family-specific — `files.put` rides the
+connection's scp channel and `server.script`/`chmod` are plain POSIX — so
+the deploy carries no `when` and the fan-out runs against the whole host
+list, Alpine, Ubuntu and RedHat alike.
 
 ::: action_script
     options:

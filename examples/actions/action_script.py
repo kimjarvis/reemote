@@ -10,12 +10,11 @@ anything: the transfer is a deploy's job (``files.put``), the execution is
 an action's job, and the two meet outside the deploy model:
 
 1. A deploy stages the script: ``files.put`` copies a module-level
-   ``io.StringIO`` payload to ``/tmp/reemote-script-demo.sh`` on the
-   RedHat hosts (``when=is_redhat``). The put source is one stable
-   stream identity across both phases, as ``OperationRequest`` compares a
-   stream by identity. scp writes the file as the login user WITHOUT an
-   executable bit.
-2. ``gather_action(redhat_hosts, server.script, path=..., args=...)`` runs
+   ``io.StringIO`` payload to ``/tmp/reemote-script-demo.sh`` on every
+   inventory host. The put source is one stable stream identity across
+   both phases, as ``OperationRequest`` compares a stream by identity.
+   scp writes the file as the login user WITHOUT an executable bit.
+2. ``gather_action(hosts, server.script, path=..., args=...)`` runs
    the staged file. Because it is not executable, the action's wrapper
    falls back to ``sh <path> <args>`` -- no chmod needed. Each argument is
    shell-quoted individually.
@@ -30,10 +29,12 @@ an action's job, and the two meet outside the deploy model:
    stderr -- not an exception. A missing file is the script's own outcome,
    and the caller decides what it means, exactly as for ``Shell``.
 
-The fan-out is family-guarded: ``is_redhat`` (``host.family == "RedHat"``)
-filters the host list BEFORE each ``gather_action``, because an action
-fan-out has no ``when`` meta-parameter. Only the RedHat hosts are
-contacted; the ``alpine`` and ``ubuntu`` entries are reported as skipped.
+Nothing here is family-specific: ``files.put`` rides the connection's scp
+channel, and ``server.script`` and ``chmod`` are plain POSIX, so the deploy
+carries no ``when`` and the fan-out runs against the WHOLE host list --
+Alpine, Ubuntu and RedHat alike. This is the de-guard-by-deletion case from
+the per-family self-provisioning convention: no prerequisite package needs
+installing and no request escalates, so there is no family to branch on.
 
 Library-level failures still raise and are caught in ``main``:
 ``CommandError`` from the deploy's apply phase, ``HostConnectionError`` for
@@ -83,17 +84,6 @@ SCRIPT_BODY = io.StringIO(
 # as the login user, and the action can run it from there.
 STAGED_SCRIPT = "/tmp/reemote-script-demo.sh"
 
-# The shared inventory in the current working directory -- the same inventory.json the
-# library's other examples read.
-def is_redhat(host: Host) -> bool:
-    """Family guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only the host's static ``family`` field. The deploy carries it as
-    ``when``; the action fan-outs have no ``when`` meta-parameter, so they
-    reuse this predicate as a host-list filter.
-    """
-    return host.family == "RedHat"
-
 
 def stage_script(host: Host) -> Generator[OperationRequest]:
     """The deploy: transfer only. Running the script is the action's job."""
@@ -102,7 +92,6 @@ def stage_script(host: Host) -> Generator[OperationRequest]:
         name="Stage the demo script",
         src=SCRIPT_BODY,
         dest=STAGED_SCRIPT,
-        when=is_redhat,
     )
 
 
@@ -132,36 +121,31 @@ async def main() -> None:
 
     print("== Inventory loaded from inventory.json ==")
     try:
-        # The deploy: files.put stages the script on the RedHat hosts. Its
-        # apply-phase join is the barrier -- every host has the file before
-        # any action runs.
+        # The deploy: files.put stages the script on every host, no `when`.
+        # Its apply-phase join is the barrier -- every host has the file
+        # before any action runs.
         _plans, apply_report, hosts = await run(inventory, stage_script)
         print("== Deploy: stage the script (files.put) ==")
         assert apply_report is not None
         print(format_log(apply_report))
 
-        # The family guard as a host-list filter: gather_action has no `when`.
-        redhat_hosts = [host for host in hosts if is_redhat(host)]
-        skipped = [host.name for host in hosts if not is_redhat(host)]
-        print(f"== Skipped (family guard is_redhat): {', '.join(skipped)} ==")
-
         # Run 1: the staged file has NO executable bit, so the wrapper's
         # -x test falls back to `sh <path> <args>`. No chmod needed.
         via_sh = await gather_action(
-            redhat_hosts, server.script, path=STAGED_SCRIPT, args=("world",)
+            hosts, server.script, path=STAGED_SCRIPT, args=("world",)
         )
 
         # Make it executable, then run the SAME call again: now the file
         # executes directly and the kernel honours its #!/bin/sh shebang.
-        await gather_action(redhat_hosts, Shell, command=f"chmod +x {STAGED_SCRIPT}")
+        await gather_action(hosts, Shell, command=f"chmod +x {STAGED_SCRIPT}")
         direct = await gather_action(
-            redhat_hosts, server.script, path=STAGED_SCRIPT, args=("world",)
+            hosts, server.script, path=STAGED_SCRIPT, args=("world",)
         )
 
         # A missing file is an error RESULT, not an exception: exit 127
         # with a "server.script: no such file" message on stderr.
         missing = await gather_action(
-            redhat_hosts,
+            hosts,
             server.script,
             path="/tmp/reemote-script-does-not-exist.sh",
         )
