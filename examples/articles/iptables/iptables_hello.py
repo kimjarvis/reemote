@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical two writes on persistent Ubuntu SSH hosts."""
+"""Run the canonical two writes on persistent Ubuntu and RedHat SSH hosts."""
 
 import asyncio
 import sys
@@ -10,16 +10,22 @@ from pathlib import Path
 from reemote import files, op
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from iptables_article_common import LAB_DIR, execute, is_ubuntu, load_inventory, parser
+from iptables_article_common import (
+    LAB_DIR,
+    execute,
+    is_ubuntu_or_redhat,
+    load_inventory,
+    parser,
+)
 
 
 def deploy(host):
     yield op(files.directory, name="Create the private lab directory", path=LAB_DIR,
-             user="root", group="root", mode="0700", sudo=True, when=is_ubuntu)
+             user="root", group="root", mode="0700", sudo=True, when=is_ubuntu_or_redhat)
     yield op(files.install, name="Write a greeting", content="Hello from reemote!\n",
-             dest=f"{LAB_DIR}/hello.txt", mode="0600", sudo=True, when=is_ubuntu)
+             dest=f"{LAB_DIR}/hello.txt", mode="0600", sudo=True, when=is_ubuntu_or_redhat)
     yield op(files.install, name="Record the host name", content=f"written on {host.name}\n",
-             dest=f"{LAB_DIR}/host.txt", mode="0600", sudo=True, when=is_ubuntu)
+             dest=f"{LAB_DIR}/host.txt", mode="0600", sudo=True, when=is_ubuntu_or_redhat)
 
 
 async def main(argv=None):

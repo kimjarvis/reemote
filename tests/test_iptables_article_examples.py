@@ -36,9 +36,9 @@ PYTHON_FENCE = re.compile(r"```python\n(.*?)\n```", re.DOTALL)
 HEADING = "## Try the canonical example first"
 BRIDGE = (
     "Unlike the throwaway-container quickstart, the migration examples below reuse "
-    "the same Ubuntu hosts, so repeated runs demonstrate convergence against "
-    "persistent host state. The existing-container demonstration mentioned above "
-    "belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); this article uses "
+    "the same Ubuntu and RedHat hosts, so repeated runs demonstrate convergence "
+    "against persistent host state. The existing-container demonstration mentioned "
+    "above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); this article uses "
     "SSH for that part of the workflow."
 )
 
@@ -237,7 +237,9 @@ def test_inventory_selection(examples, tmp_path, families):
                for family in families]
     path = tmp_path / "inventory.json"
     path.write_text(json.dumps(entries))
-    assert examples[NAMES[0]].load_inventory(path) == [entry for entry in entries if entry["family"] == "Ubuntu"]
+    assert examples[NAMES[0]].load_inventory(path) == [
+        entry for entry in entries if entry["family"] in ("Ubuntu", "RedHat")
+    ]
 
 
 def test_container_inventory_is_rejected(examples, tmp_path):
@@ -486,7 +488,7 @@ async def test_inspection_closes_connections_on_read_error(examples, fleet, monk
 
 
 @pytest.mark.parametrize("name", MUTATING)
-@pytest.mark.parametrize("family", ["Alpine", "RedHat"])
+@pytest.mark.parametrize("family", ["Alpine"])
 async def test_deploys_guard_every_operation_on_other_families(examples, name, family):
     module = examples[name]
     deploy = module.build_deploy() if hasattr(module, "build_deploy") else module.deploy

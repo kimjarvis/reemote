@@ -40,7 +40,7 @@ async def main(argv=None):
     args = cli.parse_args(argv)
     inventory = load_inventory(args.inventory)
     if not inventory:
-        print("No Ubuntu hosts in the inventory; nothing to do.")
+        print("No Ubuntu or RedHat hosts in the inventory; nothing to do.")
         return None
     data = await collect(inventory)
     print(json.dumps(data, indent=2, sort_keys=True))
