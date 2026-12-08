@@ -291,7 +291,13 @@ sub-directory. Pick a page from the navigation, or start from this table:
     unit, and seeds the `/srv/app` compose project — `compose.yaml`, its
     `compose.prod.yaml` overlay and the `manage.py` stub — that the examples
     document as pre-existing; every non-Ubuntu host is skipped with a visible
-    reason). The operation examples apply for real after the
+    reason). The helper is itself family-keyed and already carries a RedHat arm —
+    the vendor `docker-ce-stable` channel written with `dnf.repo` plus the CE
+    package set, gated behind a read-only `modprobe xt_addrtype` capability probe
+    that sets aside an EL10 altarch kernel before any package is sent — which no
+    example reaches until its `SUPPORTED_FAMILIES` tuple widens, and whose
+    teardown `deprovision_docker_compose_v2.py` mirrors table for table. The
+    operation examples apply for real after the
     dry plan, so review the plan before running them), the
     `step_ca` examples carry no family guard except
     `step_ca_configure_service.py`, whose hardened unit is a systemd artifact and
