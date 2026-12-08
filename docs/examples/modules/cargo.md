@@ -89,7 +89,18 @@ shared with apt, dnf, apk, npm and go; it rides through to the install shell
 translated into cargo's own grammar as `xsv@0.13.0`, while the unpinned
 request renders as the bare crate name — cargo resolves the newest version and
 crates.io has no `latest` version to name (deliberately unlike go, whose shell
-demands `@latest`). Removal is version-aware: a bare name removes the crate at
+demands `@latest`). Both install requests additionally pass `locked=True`
+(`cargo install --locked`), unrelated to the pin/unpin demonstration but needed
+to build across the whole demo fleet: the pre-noble Ubuntu route in
+`provision_cargo.py` installs the plain `cargo` deb, whose jammy backport ships
+a 1.75 `rustc`, so an unpinned `cargo install cargo-arch` would resolve the
+newest crate against crates.io's current dependency graph, where `textwrap`
+0.16.4 wants `rustc` ≥ 1.88 and the compile dies with
+`error: some crates failed to install`; `--locked` still installs that same
+newest `cargo-arch` but builds it against the version set frozen in the crate's
+committed `Cargo.lock`, keeping `cargo-arch` unpinned and its newest-version
+rule on display. Removal carries no such flag, since `cargo uninstall` never
+rebuilds. Removal is version-aware: a bare name removes the crate at
 any version, a pin fires for an installed version it satisfies — literal
 verbatim, wildcard by `fnmatch` (issue #81) — and each token keeps its pin in
 `cargo uninstall` — `xsv=0.13.0` uninstalls as

@@ -61,6 +61,19 @@ musl host -- ``ripgrep``'s allocator and ``cargo-edit``'s TLS bindings both want
 native libraries Alpine's default image does not carry -- while these two build
 and uninstall in a minute on a two-core machine.
 
+Both install requests pass ``locked=True`` (``cargo install --locked``), which is
+unrelated to the pin/unpin demonstration but needed to build across the whole
+demo fleet: the pre-noble Ubuntu route in ``provision_cargo.py`` installs the
+plain ``cargo`` deb, and jammy's backport ships a 1.75 ``rustc``, so an unpinned
+``cargo install cargo-arch`` resolves the newest crate against crates.io's
+current dependency graph, where ``textwrap`` 0.16.4 wants ``rustc`` >= 1.88 and
+the compile dies with ``error: some crates failed to install``. ``--locked``
+still installs that same newest ``cargo-arch`` but builds it against the version
+set frozen in the crate's own committed ``Cargo.lock`` -- older ``textwrap``
+revisions that compile on 1.75 -- so the run converges on every host while
+``cargo-arch`` stays unpinned and keeps showing the newest-version presence
+rule. Removal carries no such flag; ``cargo uninstall`` never rebuilds.
+
 Removal is version-aware, the baseline verbatim and deliberately unlike go's
 name-based one: cargo tracks its global installs, so a bare name removes the
 crate at any version while a pin fires for an installed version it satisfies --
@@ -161,11 +174,13 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         cargo.packages,
         name="Install xsv and cargo-arch",
         packages=PACKAGES,
+        locked=True,
     )
     yield op(
         cargo.packages,
         name="Re-run install (no-op)",
         packages=PACKAGES,
+        locked=True,
     )
     yield op(
         cargo.packages,
