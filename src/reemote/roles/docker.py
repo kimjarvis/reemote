@@ -10,8 +10,9 @@
 # nightly/test section management, and the RHEL 8 containerd block. Both
 # families then share the rest of the task list: the Docker packages (with the
 # compose and buildx plugins), the optional ``/etc/docker/daemon.json`` and
-# ``docker.service`` ExecStart override, the service's running/enabled state,
-# the ``restart docker`` handler, and the ``docker_users`` group memberships.
+# ``docker.service`` ExecStart override, the socket-activation pair and the
+# service's running/enabled state, the ``restart docker`` handler, and the
+# ``docker_users`` group memberships.
 # :func:`docker` is the whole task list and :class:`DockerVars` is
 # ``defaults/main.yml``, bound from the inventory entry's ``docker`` role
 # mapping by :func:`~reemote.rolevars.resolve_vars`.
@@ -48,8 +49,9 @@
 #    closed by ``checkpoint("packages done")``. The role ran these as two
 #    separate plays' tasks; no read sits between them, so the driver simply
 #    applies each request before pulling the next and they share one wave.
-# 3. :func:`configure` -- daemon.json, the ExecStart drop-in, the service state
-#    (all family-agnostic) -- closed by ``checkpoint("configure done")``.
+# 3. :func:`configure` -- daemon.json, the ExecStart drop-in, the socket and
+#    service state (all family-agnostic) -- closed by
+#    ``checkpoint("configure done")``.
 # 4. :func:`handler`-gated restart -- ``restart docker``, only where this host
 #    sits in the union of the *packages* and *configure* reports and
 #    ``service_manage`` is on (the role's second ``flush_handlers``, which runs
@@ -125,6 +127,20 @@
 #   :func:`drop_ini_section` callable -- ``files.ini_option`` deliberately
 #   ships no section removal; the test-section toggle is the faithful
 #   ``files.ini_option(no_extra_spaces=True)``.
+# * D11: the socket-activation unit is managed beside the service.
+#   ``docker.service``'s packaged ``ExecStart`` passes ``-H fd://``, so dockerd
+#   exits ``failed to load listeners: no sockets found via socket activation``
+#   whenever ``docker.socket`` is not listening; upstream's single service task
+#   relies on the unit's ``Requires=`` and never names the socket. That reliance
+#   breaks on a host whose socket fragment was replaced while the unit was
+#   running -- systemd then reports ``no open socket file descriptor left. The
+#   socket unit is not functional until restarted``, the service fails into its
+#   start limit, and ``Requires=`` does not restart a unit it considers already
+#   active. :func:`configure` therefore converges ``docker.socket`` with the same
+#   ``service_manage``/``service_state``/``service_enabled`` values, before the
+#   service request, and escalates it to a restart on a pass where the package
+#   transaction changed -- the only event that rewrites the unit's fragment, and
+#   the exact state the sweep had to repair by hand on a demo host.
 # * the host-family guard is the body's opening ``if``, not a ``when=`` on every
 #   request: an off-target host emits no requests and no ``[skipped]`` lines.
 # * variable validation becomes pydantic validation: the three enums are
@@ -230,6 +246,13 @@ DAEMON_JSON_PATH = f"{DOCKER_CONF_DIR}/daemon.json"
 #: systemd-native override that survives package upgrades (deviation D2).
 EXEC_START_DROPIN = "reemote-exec-start"
 
+#: The socket-activation unit ``docker.service`` reads its listening fd from
+#: (deviation D11). Both the packaged ``docker-ce`` and ``docker.io`` units ship
+#: it, and :func:`~reemote.modules.systemd.systemd.unit_name` keeps a name that
+#: already carries a unit suffix, so the ``systemd.service`` operation addresses
+#: it directly.
+DOCKER_SOCKET_UNIT = "docker.socket"
+
 #: The request names that notify ``restart docker`` (handlers/main.yml).
 #: Enumerated per host by :func:`notifying_names` from the same frozen plan the
 #: deploys read, so the notification set matches the requests exactly.
@@ -279,8 +302,9 @@ class DockerVars(BaseModel):
     obsolete_packages: tuple[str, ...] | None = None
 
     # --- the service and its handler --------------------------------------
-    #: Gates the service task *and* the ``restart docker`` handler, as the
-    #: role's two ``when: docker_service_manage`` do.
+    #: Gates the socket *and* service tasks *and* the ``restart docker``
+    #: handler, as the role's two ``when: docker_service_manage`` do (D11 adds
+    #: the socket task, which has no upstream counterpart).
     service_manage: bool = True
     service_state: Literal["started", "stopped", "restarted", "reloaded"] = "started"
     service_enabled: bool = True
@@ -492,9 +516,9 @@ def notifying_names(plan_fields: dict[str, Any]) -> tuple[str, ...]:
     """Every request name that queues ``restart docker`` for one host.
 
     Enumerated from the same frozen inputs the deploys were built from. The
-    directory, service-state and user tasks carry no ``notify`` in the role, so
-    their names are deliberately absent. Neither setup arm notifies on either
-    family, so the names are family-agnostic.
+    directory, socket- and service-state and user tasks carry no ``notify`` in
+    the role, so their names are deliberately absent. Neither setup arm notifies
+    on either family, so the names are family-agnostic.
     """
     names = [NOTIFY_PACKAGE]
     if plan_fields["install_compose_plugin"]:
@@ -842,14 +866,18 @@ def packages(plan: DockerPlan) -> Deploy:
     return deploy
 
 
-def configure(plan: DockerPlan) -> Deploy:
-    """daemon.json, the ExecStart override, the service -- all vars-gated, fact-free.
+def configure(plan: DockerPlan, restart_socket: bool = False) -> Deploy:
+    """daemon.json, the ExecStart override, the socket and service -- vars-gated, no facts.
 
     The daemon.json block runs only when ``docker_daemon_options`` was non-empty
     (the role's ``| length > 0``); the drop-in only when a start command is set
-    (D2); the service task only when ``docker_service_manage``. restarted /
-    reloaded are stateless (always changed), faithful to Ansible's service
-    module -- the default started is fact-gated and converges.
+    (D2); the socket and service tasks only when ``docker_service_manage``. The
+    socket is converged first (D11) so the service's ``-H fd://`` has a listening
+    fd to inherit, and ``restart_socket`` upgrades that request from the
+    fact-gated start to a restart -- the only verb that repairs a socket whose
+    on-disk fragment was replaced while it was running. restarted / reloaded are
+    stateless (always changed), faithful to Ansible's service module -- the
+    default started is fact-gated and converges.
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
@@ -886,6 +914,22 @@ def configure(plan: DockerPlan) -> Deploy:
             )
 
         if plan.service_manage:
+            # Socket activation first: the packaged ExecStart passes -H fd://, so
+            # a docker.socket that is not listening makes dockerd exit immediately
+            # and the service request below fail into its start limit. A package
+            # transaction is the case that needs the restart verb: the unit's own
+            # Requires= cannot help a socket systemd still counts as active, and
+            # the sweep hit exactly that on a host whose socket fragment had been
+            # replaced under the running unit.
+            yield op(
+                systemd.service,
+                name="Ensure the Docker socket is listening",
+                service=DOCKER_SOCKET_UNIT,
+                running=plan.service_running,
+                restarted=restart_socket,
+                enabled=plan.service_enabled,
+                sudo=True,
+            )
             yield op(
                 systemd.service,
                 name="Ensure Docker is started and enabled at boot",
@@ -999,8 +1043,12 @@ def docker(v: VarsSet[DockerVars]) -> Deploy:
         packages_report = yield checkpoint("packages done")
 
         # The configure wave: the daemon configuration, closed by its own
-        # checkpoint.
-        yield from configure(plan)(host)
+        # checkpoint. The packages read is reused rather than taken twice, and it
+        # doubles as D11's trigger: when this host's package transaction changed,
+        # the socket unit's fragment on disk changed with it, so the socket needs
+        # a restart before the service can inherit a listening fd.
+        packages_notified = changed_hosts(packages_report, plan.notify_names)
+        yield from configure(plan, restart_socket=host.name in packages_notified)(host)
         configure_report = yield checkpoint("configure done")
 
         # The handler wave: the restart docker handler -- the role's second
@@ -1008,7 +1056,7 @@ def docker(v: VarsSet[DockerVars]) -> Deploy:
         # both reports, so the two reads are unioned (the php shape, §18.6);
         # the handler's own gate is service_manage, and the verb is this
         # host's restart_handler_state (no by_action partition survives).
-        notified = changed_hosts(packages_report, plan.notify_names) | changed_hosts(
+        notified = packages_notified | changed_hosts(
             configure_report, plan.notify_names
         )
         if host.name in notified and plan.service_manage:

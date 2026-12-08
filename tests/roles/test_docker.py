@@ -346,8 +346,8 @@ def seed_redhat(
     bridge as :func:`seed` (a simulated dnf install never creates the group).
     ``managed=True`` means the whole role output already landed: repo and
     packages as above, plus the configured daemon.json, the running/enabled
-    service and alice's membership -- a fully converged host the role must
-    leave perfectly quiet.
+    socket and service and alice's membership -- a fully converged host the
+    role must leave perfectly quiet.
     """
     if managed:
         repo = installed = True
@@ -370,8 +370,9 @@ def seed_redhat(
     host.os_users = {
         "alice": {"groups": alice_groups, "home": "/home/alice", "shell": "/bin/bash"},
     }
-    host.services = {"docker.service": "active"} if managed else {}
-    host.enabled_services = {"docker.service"} if managed else set()
+    converged = {"docker.socket": "active", "docker.service": "active"}
+    host.services = converged if managed else {}
+    host.enabled_services = set(converged) if managed else set()
     host.remote_files = {}
     host.existing_files = set()
     host.file_stats = {}
@@ -556,7 +557,10 @@ async def test_first_pass_installs_and_configures_docker(key_fetch):
     ).encode()
     assert host.file_stats[DAEMON_JSON_PATH]["mode"] == 644
 
-    # The service is running and enabled.
+    # The socket is listening and enabled, and so is the service that reads its
+    # fd from it (D11).
+    assert host.services["docker.socket"] == "active"
+    assert "docker.socket" in host.enabled_services
     assert host.services["docker.service"] == "active"
     assert "docker.service" in host.enabled_services
 
@@ -653,6 +657,36 @@ async def test_handler_reads_the_packages_checkpoint_too(key_fetch):
     assert log["Restart docker (handler)"].changed
 
 
+async def test_a_package_change_restarts_the_socket(key_fetch):
+    """The package transaction is what invalidates the socket unit (D11).
+
+    Same rig as the checkpoint test above -- only the Docker packages are
+    missing -- because that is the sweep's condition: replacing ``docker.io``
+    with ``docker-ce`` rewrites ``/usr/lib/systemd/system/docker.socket`` while
+    systemd still counts the running unit active, so nothing but a restart
+    leaves a listening fd for ``dockerd -H fd://`` to inherit. The socket
+    request therefore carries the restart verb on this pass, and the next pass,
+    which changes no packages, drops back to the fact-gated no-op.
+    """
+    inventory = make_inventory()
+    hosts = make_hosts(inventory)
+    host = hosts["ubuntu"]
+    await run_role(inventory, hosts)
+    for package in derive_packages("ce"):
+        host.apt_packages.pop(package, None)
+
+    second = ubuntu_log(await run_role(inventory, hosts))
+    socket = second["Ensure the Docker socket is listening"]
+    assert socket.changed
+    assert [command.action for command in socket.commands] == ["restart"]
+    assert second["Restart docker (handler)"].changed
+
+    third = ubuntu_log(await run_role(inventory, hosts))
+    quiet = third["Ensure the Docker socket is listening"]
+    assert quiet.changed is False
+    assert [command.action for command in quiet.commands] == []
+
+
 # --- the handler verb and its gates -------------------------------------------
 
 
@@ -677,7 +711,7 @@ async def test_restart_handler_state_selects_the_verb(key_fetch, state, entry):
 
 
 async def test_service_manage_false_suppresses_service_and_handler(key_fetch):
-    # The role gates BOTH the service task and the handler on
+    # The role gates the socket task, the service task and the handler on
     # docker_service_manage; the install and daemon.json still apply.
     inventory = make_inventory(service_manage=False)
     hosts = make_hosts(inventory)
@@ -685,6 +719,7 @@ async def test_service_manage_false_suppresses_service_and_handler(key_fetch):
     report = await run_role(inventory, hosts)
     log = ubuntu_log(report)
 
+    assert "Ensure the Docker socket is listening" not in log
     assert "Ensure Docker is started and enabled at boot" not in log
     assert "Restart docker (handler)" not in log
     assert host.services == {}
@@ -834,6 +869,8 @@ async def test_redhat_first_pass_purges_installs_and_configures(repo_fetch):
     assert host.remote_files[DAEMON_JSON_PATH] == json.dumps(
         DAEMON_OPTIONS, indent=4, sort_keys=True
     ).encode()
+    assert host.services["docker.socket"] == "active"
+    assert "docker.socket" in host.enabled_services
     assert host.services["docker.service"] == "active"
     assert "docker.service" in host.enabled_services
     assert log["Restart docker (handler)"].changed

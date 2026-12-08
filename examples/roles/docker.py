@@ -118,7 +118,8 @@ direction of the very operations it used. First one elevated, existence-gated
 shell action drops each demo user from the ``docker`` group while the group
 still exists (``server.user`` has no append-inverse: its ``groups`` without
 ``append`` would *replace* the user's whole membership set, not subtract).
-Then the deploy: ``systemd.service`` down-and-disables ``docker``; the
+Then the deploy: ``systemd.service`` down-and-disables ``docker`` and the
+``docker.socket`` activation unit the role converged beside it (D11); the
 repository goes back (Ubuntu one ``apt.sources_file`` with ``present=False``,
 which takes the ``docker.sources`` file *and* the ``docker.asc`` keyring its
 URL ``signed_by`` installed, RedHat the ``files.download``-installed
@@ -166,6 +167,7 @@ from reemote.roles.docker import (
     DAEMON_JSON_PATH,
     DOCKER_CONF_DIR,
     DOCKER_KEY_ID,
+    DOCKER_SOCKET_UNIT,
     derive_packages,
 )
 
@@ -217,9 +219,11 @@ def undo_docker(host: Host) -> Generator[OperationRequest]:
     """Hand everything the role installed back, in removal order.
 
     Service down before the packages go (the unit file must exist for
-    ``systemctl disable --now``), the repository next so no later
-    transaction re-reads a dead channel, then the package set, then the
-    daemon configuration no package owns. The branches read only
+    ``systemctl disable --now``), and the socket-activation unit goes with it:
+    the role starts and enables ``docker.socket`` beside the service (D11), so
+    handing the machine back stops and disables it too. The repository follows
+    so no later transaction re-reads a dead channel, then the package set, then
+    the daemon configuration no package owns. The branches read only
     ``host.family`` -- static inventory data -- so the deploy is as
     deterministic as the role's own body, and every request is fact-gated:
     a host the demo never touched plans nothing.
@@ -230,6 +234,14 @@ def undo_docker(host: Host) -> Generator[OperationRequest]:
         systemd.service,
         name="Stop and disable docker",
         service="docker",
+        running=False,
+        enabled=False,
+        sudo=True,
+    )
+    yield op(
+        systemd.service,
+        name=f"Stop and disable {DOCKER_SOCKET_UNIT}",
+        service=DOCKER_SOCKET_UNIT,
         running=False,
         enabled=False,
         sudo=True,
