@@ -292,8 +292,10 @@ sub-directory. Pick a page from the navigation, or start from this table:
     `compose.prod.yaml` overlay and the `manage.py` stub — that the examples
     document as pre-existing; every non-Ubuntu host is skipped with a visible
     reason). The helper is itself family-keyed and already carries a RedHat arm —
-    the vendor `docker-ce-stable` channel written with `dnf.repo` plus the CE
-    package set, gated behind a read-only `modprobe xt_addrtype` capability probe
+    the vendor CE stable channel written with `dnf.repo` under the example's own
+    repository id (not the vendor `docker-ce-stable`, which the docker role's
+    downloaded repo file already declares) plus the CE package set, gated behind
+    a read-only `modprobe xt_addrtype` capability probe
     that sets aside an EL10 altarch kernel before any package is sent — which no
     example reaches until its `SUPPORTED_FAMILIES` tuple widens, and whose
     teardown `deprovision_docker_compose_v2.py` mirrors table for table. The

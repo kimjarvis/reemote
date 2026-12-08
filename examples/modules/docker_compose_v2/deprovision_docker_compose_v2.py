@@ -17,7 +17,7 @@ Deprovisioning is the reemote equivalent of::
     sudo rmdir /srv/app                    # only when left empty (the uv suite shares it)
     sudo apt-get purge -y docker.io docker-compose-v2          # Ubuntu
     sudo dnf -y remove docker-ce docker-ce-cli containerd.io docker-compose-plugin
-    sudo rm -f /etc/yum.repos.d/docker-ce-stable.repo          # RedHat
+    sudo rm -f /etc/yum.repos.d/reemote-docker-ce.repo        # RedHat
     sudo rm -rf /var/lib/docker            # image storage the packages leave
 
 The teardown mirrors :func:`provision_docker_compose_v2.provision_docker_compose_v2`
@@ -34,13 +34,14 @@ the capability probe blocked -- provisioned with nothing, and with a
 project name, never any other stack. The package deploys are the installer's own
 operations reversed: ``apt.packages`` with ``present=False`` and ``purge=True`` (so
 the packages' config trees go with the binaries), and ``dnf.packages`` with
-``present=False`` followed by ``dnf.repo(present=False)``, which deletes the whole
-``[docker-ce-stable]`` file rather than the vendor's other channels. Both are
-idempotent on the same installed-packages fact the installer rode: a host that
-never carried Docker plans no change. Removing the packages stops and disables the
-daemon on both families -- dpkg purges the socket-activated units, and the CE rpm's
-own scriptlet does it on the way out -- so no separate service step is needed. The
-image storage under ``/var/lib/docker`` is not package payload -- Docker creates it
+``present=False`` followed by ``dnf.repo(present=False)``, which deletes this
+example's own ``reemote-docker-ce.repo`` and leaves the vendor's multi-section
+``docker-ce.repo`` alone. Both are idempotent on the same installed-packages
+fact the installer rode: a host that never carried Docker plans no change.
+Removing the packages stops and disables the daemon on both families -- dpkg
+purges the socket-activated units, and the CE rpm's own scriptlet does it on the
+way out -- so no separate service step is needed. The image storage under
+``/var/lib/docker`` is not package payload -- Docker creates it
 on its first pull, and on Enterprise Linux it is a *different* tree from podman's
 ``/var/lib/containers`` -- so one guarded elevated ``Shell`` action removes it last;
 the ``[ -d ]`` test keeps the step a no-op where the directory was never made. A
@@ -145,7 +146,10 @@ def remove_docker_dnf(host: Host) -> Generator[OperationRequest]:
     The mirror of the installer's first two requests, in install order: the four
     package names are dropped from the rpm database (the CE scriptlets stop the
     daemon on the way out, so no service request is needed), then
-    ``dnf.repo(present=False)`` deletes the single ``docker-ce-stable`` file --
+    ``dnf.repo(present=False)`` deletes the single ``reemote-docker-ce.repo``
+    file the installer wrote -- the example's own channel id, not the vendor's
+    ``docker-ce-stable``, so a host that also carries the docker role's
+    ``docker-ce.repo`` loses only this channel and keeps that one -- and is
     idempotent on ``DnfRepoFile``, so a host that never got the channel removes
     nothing. Leaving the file behind would poison every later transaction on a
     shared host the way a stale third-party channel already does, which is the

@@ -39,10 +39,10 @@ repository and no per-release codename logic is needed:
 ``docker-compose-v2`` *is* Compose v2, which is what the namespace drives.
 Enterprise Linux carries no such pair -- a scoped ``dnf`` query on the demo
 hosts offers only EPEL's ``podman-compose`` -- so the RedHat deploy authors the
-vendor's own ``docker-ce-stable`` channel with ``dnf.repo`` (the
-``centos/$releasever/$basearch/stable`` tree the docker role derives, which both
-EL demo hosts answer 200 for) and installs the CE set, whose
-``docker-compose-plugin`` provides the same ``docker compose`` subcommand.
+vendor's ``centos/$releasever/$basearch/stable`` channel with ``dnf.repo`` under
+:data:`DNF_REPO_ID` (the tree the docker role derives too, which both EL demo
+hosts answer 200 for) and installs the CE set, whose ``docker-compose-plugin``
+provides the same ``docker compose`` subcommand.
 
 Installing the packages is not the same as being able to run the daemon, so the
 RedHat hosts answer one read-only :data:`CAPABILITY_PROBES` question first:
@@ -107,14 +107,21 @@ from reemote import (
 # prepare and apply phases. The articles' bootstrap.py installs the same set.
 UBUNTU_DOCKER_PACKAGES = ("docker.io", "docker-compose-v2")
 
-# The vendor's Enterprise Linux channel, spelled the way ``dnf.repo`` wants it:
-# a repository *name* it writes into ``/etc/yum.repos.d/<name>.repo`` plus the
-# four fields of its single ``[docker-ce-stable]`` section, which is what the
-# vendor's own ``docker-ce.repo`` file carries. ``dnf.repo`` leaves the
-# two ``$``-variables alone, and it is dnf -- not the shell, not this file --
-# that expands them per host (``10``/``x86_64`` on AlmaLinux 10, ``9``/``x86_64``
-# on CentOS Stream 9), which is what keeps one constant valid across releases.
-DNF_REPO_ID = "docker-ce-stable"
+# The vendor's Enterprise Linux channel, spelled the way ``dnf.repo`` wants it: a
+# repository *name* it writes into ``/etc/yum.repos.d/<name>.repo`` plus the
+# fields of the single section the vendor's own ``docker-ce.repo`` carries for
+# ``stable``. ``dnf.repo`` leaves the two ``$``-variables alone, and it is dnf --
+# not the shell, not this file -- that expands them per host
+# (``10``/``x86_64`` on AlmaLinux 10, ``9``/``x86_64`` on CentOS Stream 9), which
+# is what keeps one constant valid across releases.
+#
+# The id is this example's own rather than the vendor's ``docker-ce-stable``:
+# ``src`` is both the file name and the section name, and the docker *role*
+# downloads the vendor's multi-section ``docker-ce.repo`` -- whose first section
+# is ``[docker-ce-stable]`` -- to hosts that have run its demo. Reusing that id
+# would declare the same repository twice on such a host, and the teardown would
+# not know which definition it was removing.
+DNF_REPO_ID = "reemote-docker-ce"
 DNF_REPO_BASEURL = (
     "https://download.docker.com/linux/centos/$releasever/$basearch/stable"
 )
@@ -225,7 +232,8 @@ def install_docker_dnf(host: Host) -> Generator[OperationRequest]:
     idempotent on the ``DnfRepoFile`` fact it reads back, so a host that already
     carries the channel sends only the lines that differ; ``dnf.packages`` is
     idempotent on the installed-packages fact, and none of these four names is
-    pinned, so no candidate version has to be resolved for the request to settle.
+    pinned, so no candidate version has to be resolved for the request to settle
+    -- a demo host that already has ``containerd.io`` installs the other three.
     The repository file lands ahead of the transaction in the same deploy, which
     is what makes the four packages resolvable at all. All three write
     root-owned state -- the rpm database, ``/etc/yum.repos.d`` and the unit -- so

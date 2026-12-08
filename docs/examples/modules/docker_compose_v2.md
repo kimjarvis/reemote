@@ -15,8 +15,10 @@ These examples provision their own prerequisites: each one awaits
 and Compose plugin and seeds the demo project under `/srv/app` only where its
 files are still absent, so an operator's own project there is never replaced.
 The helper is keyed by family: `Ubuntu` takes the archive pair, `RedHat` lays
-down the vendor's `docker-ce-stable` channel with `dnf.repo` and installs the CE
-package set -- but only after that host answers a read-only
+down the vendor's CE stable channel with `dnf.repo` -- under this example's own
+repository id rather than the vendor's `docker-ce-stable`, which the docker
+role's downloaded repo file already declares on a host that ran its demo -- and
+installs the CE package set, but only after that host answers a read-only
 `modprobe xt_addrtype` capability probe, the netfilter module dockerd needs to
 program its NAT rules and no package installs (the EL10 altarch kernel gap the
 [docker role example](../../roles/docker.md) gates on the same way). Its
