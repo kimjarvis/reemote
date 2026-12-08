@@ -912,7 +912,9 @@ guaranteed no-op in the apply phase. The `apt_packages.py` script demonstrates
 idempotence (exact or wildcard), yielding the same request twice so the second is a guaranteed
 no-op in the apply phase. The `apt_ppa.py` script demonstrates `apt.ppa`:
 it adds the deadsnakes Python PPA — which publishes a `Release` for every
-supported Ubuntu codename — with `apt-add-repository` under `sudo`, yielding the
+supported Ubuntu codename — with `apt-add-repository` under `sudo`, after one
+leading `apt.packages` request for `software-properties-common`, the package
+owning that binary (`apt.ppa` runs it but never installs it), yielding the
 same request twice so the second is a guaranteed no-op in the apply phase
 (the operation is idempotent on `AptSources`), then removes it again so the
 example leaves the host's sources as it found them. The `apt_repo.py` script demonstrates `apt.repo`:

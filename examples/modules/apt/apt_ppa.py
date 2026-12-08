@@ -34,7 +34,13 @@ here the deadsnakes Python PPA, chosen because it publishes a ``Release`` for
 every supported Ubuntu codename (``jammy``, ``noble``, ``resolute``). The
 operation runs ``apt-add-repository -y <src>`` (``--remove`` for
 ``present=False``), which requires ``software-properties-common`` on the target
-host.
+host -- and does not install it. Unlike Ansible's ``apt_repository``, which
+reaches for the package implicitly when the binary is missing, reemote's
+``apt.ppa`` raises ``CommandNotFoundError``; the role that migrates such a task
+adds the package to its dependency list (``glusterfs`` deviation D4), and this
+example does the same thing one level down, as its own leading request. On a
+host that already carries the binary the request is fact-gated to no change, so
+the extra step costs the sweep nothing.
 
 The operation is **idempotent**: it reads the ``AptSources`` fact, resolves
 ``ppa:user/repo`` to its Launchpad archive and reports a change only when the
@@ -57,6 +63,13 @@ the sources.
 
 Adding a repository writes to the root-owned apt sources, so the request is
 flagged ``sudo=True`` and the driver elevates its command over SSH.
+
+The example is self-restoring for what it *adds*: the PPA is removed again at
+the end. The prerequisite package is deliberately left installed, on the same
+reasoning the ``ssh_chroot_jail`` example leaves its binary-list packages
+behind -- it is the distribution's own tooling, and a minimal Ubuntu image
+without it is exactly the host this example has to work on (issue #123 measured
+``sudo: 'apt-add-repository': command not found`` on the Ubuntu 26.04 host).
 
 Like the other apt examples, the request carries ``when=is_ubuntu``: the
 predicate reads only static inventory data (``host.family``) and is a stable
@@ -97,10 +110,15 @@ from reemote import (
 # The PPA to add, in full ``ppa:user/repo`` format. The deadsnakes Python PPA
 # publishes a ``Release`` for every supported Ubuntu codename (jammy/noble/
 # resolute), so a stranded entry never breaks a later ``apt-get update`` -- the
-# reason it replaces the baseline's Bitcoin PPA (issue #123). Assumes
-# software-properties-common is installed on the host.
+# reason it replaces the baseline's Bitcoin PPA (issue #123).
 DEADSNAKES_PPA = "ppa:deadsnakes/ppa"
 
+#: The package owning ``apt-add-repository``. ``apt.ppa`` shells out to that
+#: binary and, by design, never installs it (``CommandNotFoundError`` is the
+#: documented behaviour, the counterpart of Ansible's implicit
+#: ``apt_repository`` dependency -- ``glusterfs`` role deviation D4), so the
+#: example asks for it first. A host that already has it plans no change.
+PPA_TOOL_PACKAGES = ("software-properties-common",)
 
 
 def is_ubuntu(host: Host) -> bool:
@@ -118,22 +136,34 @@ def is_ubuntu(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Add the deadsnakes PPA twice, then remove it again (self-restoring).
+    """Install the PPA tool, then add the PPA twice and remove it again.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
-    The operation is idempotent on ``AptSources``, so the second add is a
-    guaranteed no-op in the apply phase -- the first add's source is visible
-    to it through the fresh per-step fact cache -- while both plan as changes
-    in the prepare phase, where nothing is sent. The closing remove leaves the
-    host's sources as found. The deadsnakes PPA publishes a ``Release`` for
-    every supported Ubuntu codename, so even a stranded add leaves a fetchable
-    source -- unlike the Bitcoin PPA this example used to target, whose missing
-    ``noble`` Release broke every later ``apt-get update`` in the sweep
-    (issue #123). Adding or removing a repository writes to the root-owned apt
-    sources, so every request is flagged ``sudo=True`` and the driver elevates
-    its commands over SSH.
+    The leading ``apt.packages`` request puts ``apt-add-repository`` on the
+    host -- ``apt.ppa`` only runs the binary, it never installs it, so on a
+    minimal image the add would abort with ``CommandNotFoundError`` before any
+    source was written. It is idempotent on ``AptPackages``, so a host that
+    already carries the package sends nothing and the three PPA requests below
+    are the whole run. The operation is idempotent on ``AptSources``, so the
+    second add is a guaranteed no-op in the apply phase -- the first add's
+    source is visible to it through the fresh per-step fact cache -- while both
+    plan as changes in the prepare phase, where nothing is sent. The closing
+    remove leaves the host's sources as found. The deadsnakes PPA publishes a
+    ``Release`` for every supported Ubuntu codename, so even a stranded add
+    leaves a fetchable source -- unlike the Bitcoin PPA this example used to
+    target, whose missing ``noble`` Release broke every later ``apt-get update``
+    in the sweep (issue #123). Adding or removing a repository writes to the
+    root-owned apt sources, so every request is flagged ``sudo=True`` and the
+    driver elevates its commands over SSH.
     """
+    yield op(
+        apt.packages,
+        name="Install the package owning apt-add-repository",
+        packages=PPA_TOOL_PACKAGES,
+        sudo=True,
+        when=is_ubuntu,
+    )
     yield op(
         apt.ppa,
         name="Add the deadsnakes ppa",
