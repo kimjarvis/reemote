@@ -102,15 +102,15 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); here we use SSH throughout.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu, RedHat and Alpine hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); here we use SSH throughout.
 
 ## Inventory for a real Incus host
 
-Use a persistent Ubuntu 24.04 machine or VM that can host the Incus daemon. The LTS release is in the Ubuntu archive, so no extra repository is needed; `sudo -n true` must succeed for the deployment account, and system containers require no virtualisation support. The examples target Reemote's `Ubuntu` OS family.
+Use a persistent Linux machine or VM that can host the Incus daemon: Ubuntu 24.04 or newer, an Enterprise Linux 9 or 10 host, or Alpine 3.22 or newer. The examples target all three of Reemote's OS families — `Ubuntu`, `RedHat` and `Alpine` — and each takes the package its own distribution publishes: the deb from the Ubuntu archive, where Incus 6.0 LTS is in `universe` from 24.04, the `neelc/incus` Copr RPM for Enterprise Linux, which needs a repository of its own because neither the base repositories nor EPEL carry an `incus` RPM, and the apk from Alpine's `community` repository, together with the `incus-openrc` package that owns `/etc/init.d/incusd`. Elevation must work for the deployment account — `sudo -n true` on Ubuntu and RedHat, and `doas` on Alpine, whose images ship no sudo binary — and system containers require no virtualisation support.
 
 These are persistent hosts, not containers created by the examples. The configuration scripts create storage pools, networks, profiles and instances on the daemon. A dedicated lab host avoids disturbing anyone else's workloads.
 
-Save this as `inventory.json`, replacing the address, username and key path with your own host:
+Save this as `inventory.json`, replacing the address, username and key path with your own host. Set `family` to `RedHat` or `Alpine` for a host of that family; it is what selects the package route and the escalation tool.
 
 ```json
 [
@@ -130,7 +130,7 @@ Save this as `inventory.json`, replacing the address, username and key path with
 
 This is the lab inventory from the repository root, and it is what every example below loads by default. The `"known_hosts": null` entry disables host-key checking and exists only because the lab hosts were provisioned ad hoc. On a real network, obtain the host's fingerprint through a trusted console, populate `~/.ssh/known_hosts` and delete the `known_hosts` key instead; never disable verification to bypass a mismatch. Add further Incus servers with the same shape and they are managed in lockstep.
 
-The [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) handles transport; `family` selects eligible hosts. All scripts load the inventory only when invoked, select its `Ubuntu` entries and reject container connections. Omitting `--inventory` uses the repository's root `inventory.json`.
+The [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) handles transport; `family` selects how a host is provisioned and elevated, not whether it takes part. All scripts load the inventory only when invoked, take every entry it holds and reject container connections. Omitting `--inventory` uses the repository's root `inventory.json`.
 
 ## Runnable example index
 
@@ -142,12 +142,14 @@ cd reemote
 uv sync --group dev
 ```
 
-The complete scripts are in [`examples/articles/incus/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/incus/). Mutating scripts preview first and change hosts only with `--apply`. The inspection script is read-only. The sibling `incus_article_common.py` supplies inventory loading, family guards, CLI options and the runner.
+The complete scripts are in [`examples/articles/incus/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/incus/). Mutating scripts preview first and change hosts only with `--apply`. The inspection script is read-only. The sibling `incus_article_common.py` supplies inventory loading, per-family escalation, the shared Incus provisioner, CLI options and the runner.
+
+Every example that reads or writes daemon state awaits one helper before it previews: `provision_incus` from [`examples/modules/incus/`](https://github.com/kimjarvis/reemote/tree/main/examples/modules/incus/), the same prerequisite the module examples use. It installs the family's Incus packages, starts the family's service, seeds a daemon the probe finds unseeded, appends the login user to `incus-admin` so the unprivileged fact reads can open the admin socket, and gives `root` a subordinate-ID range if the host has none. Each step is idempotent, so a converged host plans and sends nothing. The helper runs ahead of the preview rather than only on the `--apply` path, because a plan is gathered from live facts: on a host with no daemon it is the read-only phase that fails first, with a missing-command error rather than a plan.
 
 | Example | What it demonstrates |
 | --- | --- |
 | [`incus_hello.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_hello.py) | The canonical two operations over persistent SSH connections |
-| [`incus_bootstrap.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_bootstrap.py) | Installing Incus with `apt.packages` and initializing the daemon once |
+| [`incus_bootstrap.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_bootstrap.py) | Installing Incus for each host's family and initializing the daemon once |
 | [`incus_pools.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_pools.py) | `incus.ensure_storage_pool` for a dedicated directory pool |
 | [`incus_network.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_network.py) | `incus.ensure_network` for a private NAT bridge |
 | [`incus_profile.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_profile.py) | `incus.ensure_profile` with limits and a NIC device |
@@ -168,7 +170,7 @@ Incus automation splits into two uses that are worth keeping apart. The first pr
 
 This article covers the first use: the Incus server is an ordinary SSH host in the inventory, and its resources are declared with the [`incus` module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/incus.md). Reemote never connects into the instances — guest configuration belongs to the instance itself or to a separate inventory entry for it.
 
-The properties that shape every example below are Reemote's own: the daemon is reached over SSH and elevated per request with `sudo=True`; trust material is just the operator's SSH public key, so no daemon trust is configured; the `incus.ensure_*` operations read facts and emit only drift commands instead of running guarded shell; preview is the default and `--apply` performs the changes; and convergence is built in, so a second run sends no commands at all.
+The properties that shape every example below are Reemote's own: the daemon is reached over SSH and elevated per request with the host family's own tool — `sudo` on `Ubuntu` and `RedHat`, `doas` on `Alpine` — spelled as `**privilege_kwargs(host.family)`; trust material is just the operator's SSH public key, so no daemon trust is configured; the `incus.ensure_*` operations read facts and emit only drift commands instead of running guarded shell; preview is the default and `--apply` performs the changes; and convergence is built in, so a second run sends no commands at all.
 
 The examples use Reemote's lockstep runner: every host finishes an operation before any host advances. That is not a rolling one-host-at-a-time provisioning policy. Use a one-host inventory when a maintenance window requires that restriction.
 
@@ -180,7 +182,7 @@ Three safety properties matter on a shared server. Requests are additive: stale 
 
 ## Install and initialize Incus
 
-`incus_bootstrap.py` makes the lab host usable. Its deploy is a single `apt.packages` request that installs the `incus` package from the Ubuntu archive with `sudo=True`. Installing the package is not the same as initializing the daemon: before `incus admin init`, the CLI answers queries with empty collections and no storage pool exists.
+`incus_bootstrap.py` makes the lab host usable. Its deploy yields no request at all: installing Incus is per-family package work — the deb, the Copr RPM, the apk — and it belongs to the shared `provision_incus` helper the runner awaits ahead of the preview, not to a script a reader copies onto one host. Installing the package is not the same as initializing the daemon: before `incus admin init`, the CLI answers queries with empty collections and no storage pool exists.
 
 After applying, the script probes each host with a read-only `incus storage list --format json` action and runs `incus admin init --minimal` only where that probe came back empty. The minimal preset creates a directory-backed storage pool named `default` and keeps the existing `default` profile, mirroring the manual steps in the [first-steps tutorial](https://linuxcontainers.org/incus/docs/main/tutorial/first_steps/). The command is a no-op on an initialized daemon, so repeating the bootstrap changes nothing:
 
@@ -189,7 +191,7 @@ uv run python examples/articles/incus/incus_bootstrap.py
 uv run python examples/articles/incus/incus_bootstrap.py --apply
 ```
 
-The probe-and-initialize step is a `gather_action` call after the deploy barrier, not an operation: it is host-local imperative logic, and Reemote keeps that separate from the declarative plan.
+The probe-and-initialize step is a `gather_action` call after the deploy barrier, not an operation: it is host-local imperative logic, and Reemote keeps that separate from the declarative plan. Because one gather carries a single escalation spelling, the step groups the hosts by family, sends each group's probe and init with that family's own tool, and merges the per-group results.
 
 ## Ensure a storage pool
 
@@ -231,6 +233,7 @@ The lab's workload is two containers from the same image: a running web server b
 ```python
 # incus_instances.py: deploy
 def deploy(host):
+    become = privilege_kwargs(host.family)
     yield op(
         incus.ensure_instance,
         name="Ensure web instance",
@@ -239,8 +242,7 @@ def deploy(host):
         profiles=("default", "web"),
         config=(("limits.memory", "1GiB"),),
         running=True,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         incus.ensure_instance,
@@ -250,12 +252,11 @@ def deploy(host):
         profiles=("default",),
         config=(("user.note", "created stopped"),),
         running=False,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 ```
 
-`IMAGE` is `images:ubuntu/24.04`, an alias on the images remote that the daemon resolves to the current Ubuntu 24.04 container image. A missing instance with `running=True` is created with `incus launch`; one with `running=False` uses `incus init`, so it is configured but stays stopped. An existing instance keeps its image and profile list whatever the request says — only the requested configuration keys and the power state are reconciled.
+`IMAGE` is `images:ubuntu/24.04`, an alias on the images remote that the daemon resolves to the current Ubuntu 24.04 container image. An Incus image is a daemon object rather than a distribution package, so the same alias launches on every family and the request carries no family guard. A missing instance with `running=True` is created with `incus launch`; one with `running=False` uses `incus init`, so it is configured but stays stopped. An existing instance keeps its image and profile list whatever the request says — only the requested configuration keys and the power state are reconciled.
 
 ```bash
 uv run python examples/articles/incus/incus_instances.py
@@ -277,7 +278,7 @@ Both commands preview; add `--apply` to the action you intend to perform. An uns
 
 ## Inspect and prove convergence
 
-`incus_inspect.py` is read-only. It gathers the four Incus facts concurrently across the hosts, prints instances with their status plus the sorted pool, network and profile names, and closes every connection even when a read fails. The `--check` option exits nonzero until the host carries the complete lab: the `fast` pool, the `labbr0` bridge, the `web` profile and a running `web01`.
+`incus_inspect.py` is read-only. It gathers the four Incus facts across the hosts, grouped by family so each group's reads carry that family's own escalation tool, prints instances with their status plus the sorted pool, network and profile names, and closes every connection even when a read fails. The `--check` option exits nonzero until the host carries the complete lab: the `fast` pool, the `labbr0` bridge, the `web` profile and a running `web01`.
 
 To establish the lab from a fresh Incus host, use this sequence after reviewing the corresponding previews:
 
@@ -305,13 +306,13 @@ uv run python examples/articles/incus/incus_inspect.py --check
 
 With unchanged inputs and host state, this repeat sends no mutating deployment commands: the package is installed, every pool, network, profile and instance already exists as configured, and the probe reports the daemon as initialized. It is configuration convergence, not a promise that instance metrics or image cache sizes stop changing.
 
-The offline suite executes the canonical snippet, every indexed example and these exact workflow sequences on persistent simulated hosts. It covers preview safety, family selection, initialization probing, additive reconciliation, power semantics, inspection cleanup and second-pass convergence:
+The offline suite executes the canonical snippet, every indexed example and these exact workflow sequences on persistent simulated hosts. It covers preview safety, per-family provisioning and escalation, initialization probing, additive reconciliation, power semantics, inspection cleanup and second-pass convergence:
 
 ```bash
 uv run pytest tests/test_incus_article_examples.py
 ```
 
-Simulation does not run a real Incus daemon or prove image availability. The indexed scripts are the real-host counterparts, and they were verified live against an Ubuntu 24.04 host running Incus 6.0 LTS: each example's preview, apply and convergent second pass produced the commands described above.
+Simulation does not run a real Incus daemon or prove image availability. The indexed scripts are the real-host counterparts, and the Ubuntu path was verified live against an Ubuntu 24.04 host running Incus 6.0 LTS: each example's preview, apply and convergent second pass produced the commands described above. The RedHat and Alpine halves reuse those families' own provisioning route from [`examples/modules/incus/`](https://github.com/kimjarvis/reemote/tree/main/examples/modules/incus/), whose scripts run against the corresponding demo hosts.
 
 ## Further information
 
@@ -330,4 +331,4 @@ Simulation does not run a real Incus daemon or prove image availability. The ind
 
 ## Implementation summary
 
-The install/provision workflow is now a set of ordinary Python programs targeting the `Ubuntu` OS family. `apt.packages` provisions the daemon package and a post-deploy probe initializes it once; the four `incus.ensure_*` operations reconcile storage pools, networks, profiles and instances against live facts, emitting only drift commands while never deleting unrequested keys or rewriting creation-time properties; explicit power actions stay separate from convergent deploys; and the fact-gathering inspector proves the end state. The same SSH host retains its daemon configuration across runs, and the article's pytest suite checks that the final deployment converges without a single mutating command.
+The install/provision workflow is now a set of ordinary Python programs targeting all three of Reemote's OS families. The shared per-family provisioner installs the daemon — the deb, the Copr RPM or the apk — and a post-deploy probe initializes it once; requests escalate with the host family's own tool; the four `incus.ensure_*` operations reconcile storage pools, networks, profiles and instances against live facts, emitting only drift commands while never deleting unrequested keys or rewriting creation-time properties; explicit power actions stay separate from convergent deploys; and the fact-gathering inspector proves the end state. The same SSH host retains its daemon configuration across runs, and the article's pytest suite checks that the final deployment converges without a single mutating command.

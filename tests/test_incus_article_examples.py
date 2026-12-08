@@ -19,8 +19,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from reemote import CommandError, Host, Shell, run, validate_inventory
-from reemote.modules.apt.apt import AptInstallCommand
+from reemote import CommandError, Host, OperationRequest, Shell, run, validate_inventory
 from reemote.modules.files.files import InstallCommand, InstallSpoolCommand
 from reemote.modules.incus.incus import (
     IncusInitCommand,
@@ -50,15 +49,55 @@ NAMES = (
 )
 PYTHON_FENCE = re.compile(r"```python\n(.*?)\n```", re.DOTALL)
 
+# One host per family the article runs on, for the tests that prove a
+# per-family escalation or provisioning choice rather than a per-runner one.
+MIXED_INVENTORY = [
+    {
+        "host": f"host-{family.lower()}",
+        "family": family,
+        "connection": {"username": "supervisor"},
+    }
+    for family in ("Ubuntu", "RedHat", "Alpine")
+]
 
-def distro():
-    return {
+# What ``server.LinuxDistribution`` answers per family on the demo releases --
+# the archive lane for Ubuntu 24.04 and the EL9 lane for AlmaLinux 9, so the
+# provisioner's own major splits keep routing inside the simulation.
+DISTROS = {
+    "Ubuntu": {
         "name": "Ubuntu",
         "family": "Ubuntu",
         "major": 24,
         "minor": 4,
-        "release_meta": {"ID": "ubuntu"},
-    }
+        "release_meta": {"ID": "ubuntu", "VERSION_CODENAME": "noble"},
+    },
+    "RedHat": {
+        "name": "AlmaLinux",
+        "family": "RedHat",
+        "major": 9,
+        "minor": 7,
+        "release_meta": {"ID": "almalinux"},
+    },
+    "Alpine": {
+        "name": "Alpine",
+        "family": "Alpine",
+        "major": 3,
+        "minor": 22,
+        "release_meta": {"ID": "alpine"},
+    },
+}
+
+
+def distro(family: str = "Ubuntu") -> dict:
+    return DISTROS[family]
+
+
+def escalation(request: OperationRequest) -> str:
+    """The escalation tool a request asks for, or ``""`` when it asks for none."""
+    return next(
+        (tool for tool in ("doas", "sudo", "su") if getattr(request, tool).elevates()),
+        "",
+    )
 
 
 @pytest.fixture(scope="module")
@@ -95,8 +134,28 @@ def fleet(examples, inventory, monkeypatch, tmp_path):
 
     hosts = {entry["host"]: FleetHost.from_inventory(entry) for entry in inventory}
     for host in hosts.values():
-        host.linux_distribution = distro()
+        host.linux_distribution = distro(host.family)
         monkeypatch.setattr(host, "aclose", AsyncMock())
+
+    common = examples[NAMES[0]]
+    provisioned = []
+
+    async def fake_provision(entries):
+        # The article reuses ``provision_incus`` unchanged; offline the call
+        # sites are proved against a stand-in that only seeds the family's own
+        # installed-packages store, which is what the shell model below reads.
+        provisioned.append([entry["host"] for entry in entries])
+        for entry in entries:
+            host = hosts[entry["host"]]
+            store = {
+                "Ubuntu": host.apt_packages,
+                "RedHat": host.packages,
+                "Alpine": host.apk_packages,
+            }[host.family]
+            for package in ("incus", "incus-client"):
+                store.setdefault(package, [""])
+
+    monkeypatch.setattr(common, "provision_incus", fake_provision)
 
     async def shell(host, command, *, sudo=False, **kwargs):
         # Model the raw incus CLI calls the bootstrap's probe and init run
@@ -104,7 +163,13 @@ def fleet(examples, inventory, monkeypatch, tmp_path):
         # and the simulated daemon state, exactly like the real CLI.
         actions.append((host.name, command, sudo))
         store = host._incus_store
-        installed = bootstrap.PACKAGE in host.apt_packages
+        installed = "incus" in (
+            host.apt_packages
+            if host.family == "Ubuntu"
+            else host.packages
+            if host.family == "RedHat"
+            else host.apk_packages
+        )
         if command == bootstrap.PROBE_COMMAND:
             if not installed:
                 return {
@@ -153,7 +218,6 @@ def fleet(examples, inventory, monkeypatch, tmp_path):
         calls.append((dry, result))
         return result
 
-    common = examples[NAMES[0]]
     monkeypatch.setattr(common, "run", driver)
     monkeypatch.setattr(Shell, "process", shell)
     factory = SimpleNamespace(from_inventory=lambda entry: hosts[entry["host"]])
@@ -169,6 +233,7 @@ def fleet(examples, inventory, monkeypatch, tmp_path):
         inventory=inventory,
         path=path,
         common=common,
+        provisioned=provisioned,
     )
 
 
@@ -199,10 +264,10 @@ def test_canonical_copy_structure_and_navigation():
     copied = text.split(heading, 1)[1].split("\n## ", 1)[0].strip()
     bridge = (
         "Unlike the throwaway-container quickstart, the migration examples below reuse "
-        "the same Ubuntu hosts, so repeated runs demonstrate convergence against "
-        "persistent host state. The existing-container demonstration mentioned above "
-        "belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); here we use "
-        "SSH throughout."
+        "the same Ubuntu, RedHat and Alpine hosts, so repeated runs demonstrate "
+        "convergence against persistent host state. The existing-container demonstration "
+        "mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); "
+        "here we use SSH throughout."
     )
     assert copied == canonical + "\n\n" + bridge
     assert text.startswith("# Managing Incus with Python\n")
@@ -294,19 +359,18 @@ def test_article_links_and_sources():
         assert credit not in lowered
 
 
-def test_inventory_selection_uses_ubuntu_family(examples, inventory, tmp_path):
+def test_inventory_loads_every_family(examples, inventory, tmp_path):
     validate_inventory(inventory)
-    assert all(entry["family"] == "Ubuntu" for entry in inventory)
     assert all(entry["connection"]["connector"] == "ssh" for entry in inventory)
     common = examples[NAMES[0]]
+    assert common.FAMILIES == ("Ubuntu", "RedHat", "Alpine")
     path = tmp_path / "inventory.json"
-    other = {"host": "not-selected", "family": "RedHat", "connection": {}}
-    path.write_text(json.dumps([*inventory, other]))
-    assert common.load_inventory(path) == inventory
-    assert common.is_ubuntu(Host(name="h", family="Ubuntu"))
-    assert not common.is_ubuntu(Host(name="h", family="RedHat"))
-    # An inventory with no Ubuntu host is a valid no-op, not an error.
-    path.write_text(json.dumps([other]))
+    # Nothing is filtered out by family any more: a mixed roster loads whole.
+    mixed = [*inventory, *MIXED_INVENTORY]
+    path.write_text(json.dumps(mixed))
+    assert common.load_inventory(path) == mixed
+    # An inventory with no host at all is a valid no-op, not an error.
+    path.write_text(json.dumps([]))
     assert common.load_inventory(path) == []
     inventory[0]["connection"] = {
         "connector": "docker",
@@ -345,8 +409,14 @@ async def test_deploys_preview_apply_and_converge(examples, fleet, name):
     assert requests == list(module.deploy(host))
     for request in requests:
         hash(request)
-        assert request.when == (fleet.common.is_ubuntu,)
-        assert request.sudo.elevates() is (name != "incus_hello")
+        # No family guard: every family in the inventory takes part, and the
+        # escalation tool is the host family's own, not a fixed sudo.
+        assert request.when == ()
+        assert escalation(request) == (
+            ""
+            if name == "incus_hello"
+            else fleet.common.BECOME_METHODS[host.family]
+        )
     await invoke(examples, fleet, name)
     assert not fleet.commands
     assert not host.elevated_incus_instances
@@ -395,35 +465,109 @@ async def test_instances_record_profiles_and_power_state(examples, fleet):
 
 
 @pytest.mark.parametrize(
-    "name", ("incus_hello", "incus_bootstrap", *tuple(EXPECTED_FIRST)[1:])
+    "name",
+    ("incus_hello", "incus_bootstrap", "incus_power", *tuple(EXPECTED_FIRST)[1:]),
 )
-async def test_off_family_hosts_are_not_mutated(examples, name):
-    host = SimulatedHost(name="off", family="RedHat")
-    _, report, _ = await run(
-        [{"host": "off", "family": "RedHat", "connection": {}}],
-        examples[name].deploy,
-        host_factory=lambda _: host,
+def test_requests_carry_no_guard_and_the_family_tool(examples, name):
+    # Every family builds the same requests: no ``when`` guard anywhere, and
+    # each request escalates with its family's own tool -- doas on the
+    # sudo-less Alpine host, sudo on the other two, nothing for the greeting.
+    common = examples[NAMES[0]]
+    module = examples[name]
+    for family in common.FAMILIES:
+        host = Host(name=f"host-{family.lower()}", family=family)
+        if name == "incus_power":
+            deploy = module.build_deploy("start")
+        else:
+            deploy = module.deploy
+        requests = list(deploy(host))
+        if name == "incus_bootstrap":
+            # The bootstrap deploy is the provisioner's work: it yields nothing.
+            assert requests == []
+        for request in requests:
+            assert request.when == ()
+            expected = "" if name == "incus_hello" else common.BECOME_METHODS[family]
+            assert escalation(request) == expected, family
+
+
+def test_privilege_kwargs_picks_the_family_escalation_tool(examples):
+    privilege_kwargs = examples[NAMES[0]].privilege_kwargs
+    assert privilege_kwargs("Ubuntu") == {"sudo": True}
+    assert privilege_kwargs("RedHat") == {"sudo": True}
+    # A stock Alpine image ships no sudo, so the sudo spelling cannot elevate.
+    assert privilege_kwargs("Alpine") == {"doas": True}
+    # An unknown family falls back to the tool the rest of the fleet has.
+    assert privilege_kwargs("Debian") == {"sudo": True}
+
+
+async def test_ensure_incus_reuses_the_module_provisioner(examples, monkeypatch):
+    # The article does not re-implement provisioning: the helper hands the
+    # whole roster to ``provision_incus``, which routes by family itself.
+    common = examples[NAMES[0]]
+    awaited = []
+
+    async def fake_provision(entries):
+        awaited.append(list(entries))
+
+    monkeypatch.setattr(common, "provision_incus", fake_provision)
+    await common.ensure_incus(MIXED_INVENTORY)
+    assert awaited == [MIXED_INVENTORY]
+    roster = [{"host": "other", "family": "Debian", "connection": {}}]
+    await common.ensure_incus(roster)
+    assert awaited[-1] == roster
+
+
+async def test_execute_provisions_before_the_preview(examples, monkeypatch):
+    common = examples[NAMES[0]]
+    calls = []
+    report = object()
+
+    async def fake_provision(inventory):
+        calls.append("provision")
+
+    async def fake_run(inventory, deploy, dry=False):
+        calls.append(dry)
+        return ([], None if dry else report, [])
+
+    monkeypatch.setattr(common, "ensure_incus", fake_provision)
+    monkeypatch.setattr(common, "run", fake_run)
+    monkeypatch.setattr(common, "format_plan", lambda plans: "plan")
+    monkeypatch.setattr(common, "format_log", lambda result: "log")
+
+    def empty_deploy(host):
+        yield from ()
+
+    # No hosts: neither the provisioner nor the runner is reached at all.
+    assert await common.execute([], empty_deploy, apply_changes=True) is None
+    assert calls == []
+    calls.clear()
+    # The preview provisions first: the plan is gathered from live facts, and
+    # on a host with no daemon it is the read-only phase that fails without it.
+    assert await common.execute(MIXED_INVENTORY, empty_deploy, apply_changes=False) is None
+    assert calls == ["provision", True]
+    calls.clear()
+    assert (
+        await common.execute(MIXED_INVENTORY, empty_deploy, apply_changes=True) is report
     )
-    assert not host.remote_files
-    assert not host.apt_packages
-    assert not host.elevated_incus_instances
-    assert not any(entry.changed for entry in report.log)
+    assert calls == ["provision", True, False]
 
 
 async def test_bootstrap_preview_never_touches_the_daemon(examples, fleet):
     host = next(iter(fleet.hosts.values()))
     await invoke(examples, fleet, "incus_bootstrap")
+    # Provisioning is the daemon's prerequisite and runs ahead of the preview,
+    # so the packages are seeded; nothing else a reader could notice changes.
+    assert fleet.provisioned
     assert not fleet.commands
     assert not fleet.actions
-    assert not host.apt_packages
     assert not host.elevated_incus_storage_pools
 
 
-async def test_bootstrap_installs_then_initializes_once(examples, fleet, capsys):
+async def test_bootstrap_provisions_then_initializes_once(examples, fleet, capsys):
     host = next(iter(fleet.hosts.values()))
     await invoke(examples, fleet, "incus_bootstrap", "--apply")
+    assert fleet.provisioned == [[entry["host"] for entry in fleet.inventory]]
     assert "incus" in host.apt_packages
-    assert any(isinstance(cmd, AptInstallCommand) for _, cmd in fleet.commands)
     assert [command for _, command, _ in fleet.actions] == [
         examples["incus_bootstrap"].PROBE_COMMAND,
         examples["incus_bootstrap"].INIT_COMMAND,
