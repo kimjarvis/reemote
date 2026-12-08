@@ -13,7 +13,7 @@ from reemote import Host, OperationRequest, crontab, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from crontab_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from crontab_article_common import INVENTORY, execute, parse_apply_flag
 
 __all__ = ["INVENTORY", "deploy", "main"]
 
@@ -26,7 +26,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         cron_name="article-maintenance",
         minute=15,
         hour=4,
-        when=is_ubuntu,
     )
 
 

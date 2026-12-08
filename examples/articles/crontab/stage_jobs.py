@@ -13,7 +13,12 @@ from reemote import Host, OperationRequest, files, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from crontab_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from crontab_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
 __all__ = [
     "ARTICLE_DIR",
@@ -58,6 +63,7 @@ SYSTEM_SCRIPT = (
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     yield op(
         files.directory,
         name="Create root-owned system script directory",
@@ -65,8 +71,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user="root",
         group="root",
         mode="0755",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     for path, content in SCRIPTS.items():
         yield op(
@@ -75,7 +80,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
             content=content,
             dest=path,
             mode="0755",
-            when=is_ubuntu,
         )
     yield op(
         files.install,
@@ -85,8 +89,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         mode="0755",
         user="root",
         group="root",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         files.file,
@@ -95,8 +98,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user="root",
         group="root",
         mode="0644",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 
