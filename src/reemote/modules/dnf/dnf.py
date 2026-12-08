@@ -58,7 +58,11 @@
 # ``postgresql_enablerepo``), a first-class
 # ``exclude`` (one ``--exclude=<pkg>`` per name on the install/downgrade/
 # update transactions -- Ansible's ``yum: exclude=``, the postgresql role's
-# ``exclude: python-unversioned-command``), and an
+# ``exclude: python-unversioned-command``), a first-class ``allowerasing``
+# (``--allowerasing`` on the install -- Ansible's ``yum: allowerasing``, dnf's
+# own suggestion for a ``conflicts with`` depsolve abort, so a closure whose
+# members collide -- the EL9 ``flatpak`` pull of both ``pulseaudio-daemon`` and
+# ``pipewire-pulseaudio`` -- is swapped rather than refused), and an
 # ``update_cache`` flag that yields a scoped ``DnfMakecacheCommand`` ahead of
 # the install/remove work -- the role's ``update_cache: true`` -- so a
 # metadata refresh is first-class rather than a separate ``dnf.makecache``
@@ -1718,6 +1722,7 @@ def _normalize_repos(repos: str | list[str] | tuple[str, ...] | None) -> tuple[s
 class DnfInstallCommand(Command):
     packages: tuple[str, ...]
     nobest: bool = False
+    allowerasing: bool = False
     extra_args: str | None = None
     repos: tuple[str, ...] = ()
     disable_repos: tuple[str, ...] = ()
@@ -1726,6 +1731,8 @@ class DnfInstallCommand(Command):
 
     def shell(self) -> str:
         parts = ["dnf", "install", "-y"]
+        if self.allowerasing:
+            parts.append("--allowerasing")
         if self.nobest:
             parts.append("--nobest")
         if self.extra_args:
@@ -1837,6 +1844,7 @@ async def packages(
     clean: bool = False,
     update_cache: bool = False,
     nobest: bool = False,
+    allowerasing: bool = False,
     allow_downgrade: bool = False,
     extra_install_args: str | None = None,
     extra_uninstall_args: str | None = None,
@@ -1884,6 +1892,20 @@ async def packages(
             before dnf resolves anything. Defaults to False.
         nobest (bool, optional): Add the ``--nobest`` option to the install
             command. Defaults to False.
+        allowerasing (bool, optional): Add the ``--allowerasing`` option to the
+            install command so dnf may *replace* packages that conflict with the
+            requested dependency closure instead of aborting the transaction --
+            Ansible's ``yum: allowerasing``, and the remedy dnf itself suggests
+            for a ``conflicts with`` depsolve failure (``try to add
+            '--allowerasing' to command line to replace conflicting packages``).
+            The EL9 ``flatpak`` closure is the concrete case: it pulls both
+            ``pulseaudio-daemon`` and ``pipewire-pulseaudio``, which declare each
+            other conflicting, so a plain install stops with a depsolve error and
+            the flag lets dnf swap one for the other. Install-direction only --
+            like ``nobest`` it is a transaction flag, never a presence rule (the
+            ``DnfPackages``/``RpmProvides`` comparison decides changes), the
+            remove command takes no such flag, and the downgrade command already
+            renders ``--allowerasing`` itself. Defaults to False.
         allow_downgrade (bool, optional): Allow a pinned ``<pkg>=<version>``
             whose name is already installed at a *different* version to be
             downgraded to the requested one, rendering ``dnf downgrade
@@ -2014,6 +2036,18 @@ async def packages(
             sudo=True,
         )
 
+        # Install a package whose dependency closure collides with the host's
+        # audio stack -- ``--allowerasing`` lets dnf swap the conflicting
+        # provider instead of aborting the transaction (the EL9 flatpak case:
+        # its closure pulls both pulseaudio-daemon and pipewire-pulseaudio)
+        yield op(
+            dnf.packages,
+            name="Install flatpak (EL9 audio-stack conflict)",
+            packages=("flatpak",),
+            allowerasing=True,
+            sudo=True,
+        )
+
         # A virtual provide counts as installed: on EPEL9 ``clamav-update`` and
         # ``clamav-scanner-systemd`` are carried by ``clamav-freshclam`` and
         # ``clamd``, so this reports no change once those packages are installed
@@ -2075,8 +2109,15 @@ async def packages(
     # it rides the install/downgrade/update commands -- including the
     # ``update=True`` full upgrade and the ``latest`` upgrades -- but not the
     # remove or the makecache, and like the repo scopes it is command-scoping
-    # only, never forcing a change on an already-present package. ``kwargs``
-    # absorbs any further keyword arguments (any further global arguments
+    # only, never forcing a change on an already-present package. ``allowerasing``
+    # is the one *destructive* transaction knob (``--allowerasing`` on the
+    # install, Ansible's ``yum: allowerasing``): it does not widen or narrow what
+    # is requested, it authorizes dnf to erase a conflicting package to reach it,
+    # which is how a closure with mutually conflicting members -- the EL9
+    # ``flatpak`` pull of both ``pulseaudio-daemon`` and ``pipewire-pulseaudio``
+    # -- converges instead of dying in depsolve. Like the others it is opt-in and
+    # presence-blind: the fact gate still decides whether a command is emitted.
+    # ``kwargs`` absorbs any further keyword arguments (any further global arguments
     # are meta-parameters handled by ``op()`` here).
     #
     # Presence is a names-only test against ``DnfPackages``, while dnf itself
@@ -2263,6 +2304,7 @@ async def packages(
                     yield DnfInstallCommand(
                         packages=to_fresh_install,
                         nobest=nobest,
+                        allowerasing=allowerasing,
                         extra_args=extra_install_args,
                         repos=scoped,
                         disable_repos=scoped_disable,

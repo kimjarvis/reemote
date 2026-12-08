@@ -2131,6 +2131,112 @@ async def test_dnf_packages_nobest_and_extra_install_args():
     assert commands[0].shell() == "dnf install -y --nobest --skip-broken nginx"
 
 
+async def test_dnf_packages_allowerasing_renders_the_install_flag():
+    """``allowerasing=True`` renders dnf's own remedy for a ``conflicts with``
+    depsolve abort -- ``dnf install -y --allowerasing`` (Ansible's ``yum:
+    allowerasing``) -- so the solver may swap a conflicting provider instead of
+    refusing the transaction. The EL9 ``flatpak`` closure is the shape that needs
+    it: it pulls both ``pulseaudio-daemon`` and ``pipewire-pulseaudio``, which
+    declare each other conflicting."""
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in dnf.packages(ctx, packages=("flatpak",), allowerasing=True)
+    ]
+    assert commands == [DnfInstallCommand(packages=("flatpak",), allowerasing=True)]
+    assert commands[0].shell() == "dnf install -y --allowerasing flatpak"
+    assert ctx.changed
+    assert ctx.reason == "1 package(s) to install"
+
+
+async def test_dnf_packages_allowerasing_defaults_to_off():
+    """The destructive flag is opt-in: the default install leaves dnf's own
+    refusal of a conflicting closure as the outcome."""
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    (command,) = [c async for c in dnf.packages(ctx, packages=("nginx",))]
+    assert command.shell() == "dnf install -y nginx"
+
+
+async def test_dnf_packages_allowerasing_is_presence_blind():
+    """Like ``nobest`` it is a transaction flag rather than a presence rule: an
+    already-installed name still converges to no command and no change."""
+    host = SimulatedHost(name="h", packages={"flatpak": ["1.12.9"]})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c async for c in dnf.packages(ctx, packages=("flatpak",), allowerasing=True)
+    ]
+    assert commands == []
+    assert not ctx.changed
+    assert ctx.reason == "all packages present"
+
+
+async def test_dnf_packages_allowerasing_never_reaches_the_remove():
+    """Ansible documents ``allowerasing`` for installs, and a removal needs no
+    such flag, so ``present=False`` renders a bare ``dnf remove``."""
+    host = SimulatedHost(name="h", packages={"flatpak": ["1.12.9"]})
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in dnf.packages(
+            ctx, packages=("flatpak",), present=False, allowerasing=True
+        )
+    ]
+    assert commands == [DnfRemoveCommand(packages=("flatpak",))]
+    assert commands[0].shell() == "dnf remove -y flatpak"
+
+
+async def test_dnf_packages_allowerasing_orders_with_the_other_install_flags():
+    """``--allowerasing`` takes the slot immediately after ``-y`` (the position
+    the downgrade descriptor fixes there), ahead of ``--nobest``,
+    ``extra_install_args`` and the repo scope."""
+    host = SimulatedHost(name="h")
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [
+        c
+        async for c in dnf.packages(
+            ctx,
+            packages=("nginx",),
+            allowerasing=True,
+            nobest=True,
+            extra_install_args="--skip-broken",
+            repos=("datadog",),
+        )
+    ]
+    assert commands[0].shell() == (
+        "dnf install -y --allowerasing --nobest --skip-broken "
+        "'--disablerepo=*' --enablerepo=datadog nginx"
+    )
+
+
+async def test_dnf_packages_allowerasing_flows_through_run_and_format_log():
+    """End-to-end through the deploy/apply loop: the request keeps its flag, the
+    elevated command is logged with ``--allowerasing`` and the simulated host
+    converges (the seam keys on ``packages``, so the flag changes nothing there)."""
+
+    def ae_deploy(host):
+        yield op(
+            dnf.packages,
+            name="Install flatpak",
+            packages=("flatpak",),
+            allowerasing=True,
+            sudo=True,
+        )
+
+    _plans, report, (host,) = await run(
+        [{"host": "a", "family": "RedHat", "connection": {}}],
+        ae_deploy,
+        host_factory=SimulatedHost.from_inventory,
+    )
+    (entry,) = report.log
+    assert entry.changed
+    assert entry.commands == (
+        DnfInstallCommand(packages=("flatpak",), allowerasing=True),
+    )
+    assert host.packages == {"flatpak": [""]}
+    assert "$ sudo dnf install -y --allowerasing flatpak" in format_log(report)
+
+
 async def test_dnf_packages_extra_uninstall_args():
     host = SimulatedHost(name="h", packages={"nginx": [""]})
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))

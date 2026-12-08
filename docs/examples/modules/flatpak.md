@@ -21,7 +21,14 @@ through `apt.packages` on Ubuntu and the `flatpak` RPM (CentOS Stream 9
 AppStream) through `dnf.packages` on the RedHat hosts — then fans one elevated
 `flatpak remote-add --if-not-exists flathub …` `Shell` action out across both
 families, and knows no `Alpine` entry, so the Alpine host is never contacted or
-provisioned.
+provisioned. Only the RedHat request carries `allowerasing=True`, because that
+EL9 closure pulls both `pulseaudio-daemon` and `pipewire-pulseaudio` — packages
+that declare each other conflicting — so a plain `dnf install -y flatpak` aborts
+in depsolve, while `dnf install -y --allowerasing flatpak` lets the solver
+replace one audio provider with the other (issue #123 class 4). The flag is a
+transaction knob rather than a presence rule, so the step stays idempotent and
+the examples below, which only run `flatpak` and `flatpak list`, never need the
+audio stack the swap trades away.
 
 ## Installing and removing flatpak applications
 

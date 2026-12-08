@@ -12,8 +12,8 @@ flatpak state, and run even on a host where flatpak was never installed.
 
 Provisioning is the reemote equivalent of three shell commands::
 
-    sudo apt-get install -y flatpak        # Ubuntu
-    sudo dnf -y install flatpak            # RedHat
+    sudo apt-get install -y flatpak           # Ubuntu
+    sudo dnf install -y --allowerasing flatpak  # RedHat
     sudo flatpak remote-add --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
 
 The first two are one real operation per family: :data:`PROVISIONERS` maps each
@@ -23,9 +23,24 @@ default ``Host.from_inventory`` factory, so it installs over the real SSH
 transport and is idempotent on that manager's installed-packages fact -- a host
 that already has flatpak plans no change and sends nothing. The rendered command
 is reemote's non-interactive ``apt-get -y ... install flatpak`` on Ubuntu and
-``dnf -y install flatpak`` on Enterprise Linux, where the name resolves in
-CentOS Stream 9 AppStream (``flatpak 1.12.9``) with no extra repository -- the
-same distro package rather than a Flatpak-for-Enterprise-Linux add-on.
+``dnf install -y --allowerasing flatpak`` on Enterprise Linux, where the name
+resolves in CentOS Stream 9 AppStream (``flatpak 1.12.9``) with no extra
+repository -- the same distro package rather than a Flatpak-for-Enterprise-Linux
+add-on.
+
+Only the RedHat half carries ``allowerasing``, because that EL9 closure is not
+installable as a plain transaction: ``flatpak`` pulls the desktop portal and
+pipewire stack, whose audio pieces arrive as *either* ``pulseaudio-daemon`` or
+``pipewire-pulseaudio`` -- packages that declare each other conflicting -- so
+dnf aborts with ``pulseaudio-daemon conflicts with
+pipewire-pulseaudio-1.4.11-1.1.el9.x86_64`` (what the 8 December example sweep
+hit on the CentOS Stream 9 demo host, issue #123 class 4). ``--allowerasing`` is
+dnf's own suggested remedy for that abort: it lets the solver replace one side
+with the other instead of refusing the transaction. Nothing else about the step
+changes -- the flag reshapes only the command, so the request stays idempotent on
+the installed-packages fact and a converged host still plans no change -- and the
+examples below only run ``flatpak`` and ``flatpak list``, never the audio stack
+the swap trades away.
 
 The third has no operation counterpart -- reemote's ``flatpak`` module manages
 applications, not remotes -- so it rides a ``Shell`` *action* through
@@ -124,11 +139,19 @@ def install_flatpak_dnf(host: Host) -> Generator[OperationRequest]:
     deploy stays branch-free like its apt twin. ``dnf.packages`` is idempotent
     on the installed-packages fact, so a host with flatpak plans no change, and
     the transaction writes the root-owned rpm database, hence ``sudo=True``.
+
+    ``allowerasing=True`` is the EL9 part of the step: the closure pulls both
+    ``pulseaudio-daemon`` and ``pipewire-pulseaudio``, which conflict, and dnf
+    refuses the transaction unless it may replace one with the other (issue #123
+    class 4). The flag reshapes only the rendered ``dnf install -y --allowerasing
+    flatpak`` -- never the presence decision, and never the Ubuntu half, whose
+    deb has no such closure.
     """
     yield op(
         dnf.packages,
         name="Install flatpak",
         packages=FLATPAK_PACKAGES,
+        allowerasing=True,
         sudo=True,
     )
 

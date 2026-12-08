@@ -84,7 +84,11 @@ enabled one" (the postgresql role's `postgresql_enablerepo`) — is equally
 first-class, an `exclude=` filter (one `--exclude=<pkg>` per name on
 the install/downgrade/update transactions, Ansible's `yum: exclude=` — the
 postgresql role's `exclude: python-unversioned-command` — but not the remove
-or the makecache), and an `update_cache=True` flag that yields a scoped
+or the makecache), an `allowerasing=True` install flag (dnf's own remedy for a
+`conflicts with` depsolve abort, Ansible's `yum: allowerasing`: it authorizes the
+solver to replace a conflicting package — the EL9 `flatpak` closure that pulls
+both `pulseaudio-daemon` and `pipewire-pulseaudio`, issue #123 class 4 — while
+leaving the presence gate untouched), and an `update_cache=True` flag that yields a scoped
 `dnf -y makecache` ahead of the transaction so `update_cache: true` is
 first-class rather than a separate `dnf.makecache` request. `dnf.makecache` and
 `dnf.clean` are
