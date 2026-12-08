@@ -11,6 +11,7 @@
 
 import asyncio
 import json
+import posixpath
 import re
 import shlex
 from collections.abc import AsyncGenerator, Iterable
@@ -36,6 +37,25 @@ def _file_tuple(files: str | tuple[str, ...] | None) -> tuple[str, ...]:
     return (files,) if isinstance(files, str) else tuple(files)
 
 
+def _compose_file(project_directory: str, compose_file: str) -> str:
+    """Rebase one Compose file name onto the project directory.
+
+    Compose resolves ``-f`` against the invoking process's working directory -- on
+    a reemote target that is the SSH login directory, never the project -- while
+    ``--project-directory`` is the base for every *other* relative path in the
+    stack. A relative name therefore addresses a different document than the one
+    the caller meant: ``open /home/supervisor/compose.yaml: no such file or
+    directory`` when the login directory holds no such file, and silently the
+    wrong project when it does. Joining onto ``project_directory`` makes the
+    project resolve from one directory; an absolute name already identifies its
+    file and passes through untouched, and the join is deliberately unnormalized
+    so a ``..`` still resolves through the filesystem rather than lexically.
+    """
+    if compose_file.startswith("/"):
+        return compose_file
+    return posixpath.join(project_directory, compose_file)
+
+
 def _project_args(
     project_directory: str,
     files: str | tuple[str, ...] | None = None,
@@ -48,7 +68,8 @@ def _project_args(
     if project_name:
         args.extend(["--project-name", shlex.quote(project_name)])
     for compose_file in _file_tuple(files):
-        args.extend(["-f", shlex.quote(compose_file)])
+        resolved = _compose_file(project_directory, compose_file)
+        args.extend(["-f", shlex.quote(resolved)])
     return args
 
 
@@ -587,7 +608,8 @@ async def compose(
         ctx (OpContext): Execution context for the operation.
         project_directory (str): Project directory on the target.
         files (str | tuple[str, ...] | None, optional): Compose files, in overlay
-            order. Defaults to None (Compose discovery).
+            order; a relative name is read from ``project_directory``, not from
+            the SSH login directory. Defaults to None (Compose discovery).
         project_name (str | None, optional): Compose project name. Defaults to
             None (Compose derives it from the directory).
         present (bool, optional): True runs ``up -d`` (always, the operation is
@@ -714,7 +736,8 @@ async def pull_or_build(
         ctx (OpContext): Execution context for the operation.
         project_directory (str): Project directory on the target.
         files (str | tuple[str, ...] | None, optional): Compose files, in overlay
-            order. Defaults to None.
+            order; a relative name is read from ``project_directory``, not from
+            the SSH login directory. Defaults to None.
         project_name (str | None, optional): Compose project name. Defaults to
             None.
         pull (bool, optional): Run ``compose pull``. Defaults to True.
@@ -784,7 +807,8 @@ async def service_exec(
         service (str): Compose service to run.
         command (str | tuple[str, ...]): Shell command string or explicit argv.
         files (str | tuple[str, ...] | None, optional): Compose files, in overlay
-            order. Defaults to None.
+            order; a relative name is read from ``project_directory``, not from
+            the SSH login directory. Defaults to None.
         project_name (str | None, optional): Compose project name. Defaults to
             None.
         user (str | None, optional): Container user. Defaults to None.
@@ -862,7 +886,8 @@ async def up_check(
         ctx (OpContext): Execution context for the operation.
         project_directory (str): Project directory on the target.
         files (str | tuple[str, ...] | None, optional): Compose files, in overlay
-            order. Defaults to None.
+            order; a relative name is read from ``project_directory``, not from
+            the SSH login directory. Defaults to None.
         project_name (str | None, optional): Compose project name. Defaults to
             None.
         services (tuple[str, ...], optional): Services that must be present.

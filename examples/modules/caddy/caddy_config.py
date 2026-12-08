@@ -13,6 +13,11 @@ the script first awaits ``provision_caddy`` from the sibling ``provision_caddy.p
 -- which installs Caddy per family -- before deploying, so ``caddy validate`` runs
 against a real binary instead of exiting 127.
 
+Elevation is per family too: Ubuntu and RedHat allow passwordless ``sudo``, while
+a stock Alpine image ships only a passwordless ``doas``, so the request spreads
+``privilege_kwargs(host.family)``; the ``reload`` trigger stays off on Alpine
+because it renders a ``systemctl`` call that OpenRC has no equivalent of.
+
 Run it with::
 
     uv run python examples/modules/caddy/caddy_config.py
@@ -47,14 +52,30 @@ from provision_caddy import provision_caddy
 
 CADDYFILE = ":80 {\n\trespond \"Caddy is running\"\n}\n"
 
+# The escalation tool per OS family: the install writes a root-owned file, but a
+# stock Alpine image ships no sudo at all, only a passwordless doas, so the
+# sudo-only spelling that works on Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """The escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     yield op(
         caddy.config,
         name="Install validated Caddyfile",
         content=CADDYFILE,
-        reload=True,
-        sudo=True,
+        reload=host.family != "Alpine",
+        **privilege_kwargs(host.family),
     )
 
 

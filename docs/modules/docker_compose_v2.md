@@ -32,7 +32,11 @@ compare the text directly. `ComposeVersion` accepts both Compose v2 and legacy
 v1 version output, although the remaining module APIs require v2.
 
 Project-scoped facts and operations share the same `project_directory`, ordered
-`files` and optional `project_name` identity. Pass the request's `sudo`, `su` or
+`files` and optional `project_name` identity. A relative `files` name is read
+from `project_directory`, not from the SSH login directory: Compose resolves
+`-f` against the invoking process's working directory, so the module rebases a
+relative name onto the project before rendering the command, and an absolute
+name passes through untouched. Pass the request's `sudo`, `su` or
 `doas` flag when the fact must inspect the same Docker identity as an elevated
 mutation. Elevated and unprivileged facts use separate simulated stores.
 Every fact has a deep-copying `SimulatedHost` seam for offline tests.

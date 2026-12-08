@@ -10,11 +10,21 @@ SSH connections, close every host in `finally`, and print results in inventory
 order. Operation examples build a branch-free
 `deploy` generator, print a dry-run plan, then apply it and print the log.
 
-These examples do not install or provision Docker Compose. Target only hosts
-where Compose is installed, the compose files already exist under `/srv/app`,
-and the inventory user can access the Docker daemon. Elevated examples use
-`sudo=True`; remove it for rootless Docker. The pytest suite never runs them
-against the network.
+These examples provision their own prerequisites: each one awaits
+`provision_docker_compose_v2`, which installs the Ubuntu archive Docker engine
+and Compose plugin and seeds the demo project under `/srv/app` only where its
+files are still absent, so an operator's own project there is never replaced.
+Elevated examples use `sudo=True`; remove it for rootless Docker. The pytest
+suite never runs them against the network.
+
+Compose file names are read relative to `project_directory`, not to the
+directory the SSH command starts in. `files=("compose.yaml",
+"compose.prod.yaml")` beside `project_directory="/srv/app"` reaches
+`/srv/app/compose.yaml`, because Compose itself resolves `-f` against the
+invoking process's working directory -- the login home on a target. Passing the
+bare names without that rebasing opened `/home/supervisor/compose.yaml` instead,
+which is what issue #121's cluster D recorded and it failed on every Ubuntu
+host, not only the one the abort named.
 
 ## Projects
 

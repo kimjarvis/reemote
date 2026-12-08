@@ -154,7 +154,8 @@ async def test_project_fact_commands_quote_and_forward_privilege():
         (
             (
                 "docker compose --ansi never --project-directory '/srv/my app' "
-                "--project-name my-app -f base.yml -f 'prod override.yml' "
+                "--project-name my-app -f '/srv/my app/base.yml' "
+                "-f '/srv/my app/prod override.yml' "
                 "ps --all --format json"
             ),
             True,
@@ -268,7 +269,7 @@ def test_compose_command_rendering():
     )
     assert cmd.shell() == (
         "docker compose --project-directory /srv/app --project-name app "
-        "-f base.yml -f prod.yml up -d --pull missing --build "
+        "-f /srv/app/base.yml -f /srv/app/prod.yml up -d --pull missing --build "
         "--force-recreate --remove-orphans"
     )
     assert ComposeCommand("down", "/srv/app", remove_volumes=True).shell() == (
@@ -276,6 +277,30 @@ def test_compose_command_rendering():
     )
     assert ComposeCommand("pull", "/srv/app").shell().endswith(" pull")
     assert ComposeCommand("build", "/srv/app").shell().endswith(" build")
+
+
+def test_relative_compose_files_resolve_against_project_directory():
+    # Compose reads ``-f`` relative to the invoking shell's directory, which on a
+    # target is the SSH login home, so a relative name has to be rebased onto the
+    # project the caller named (issue #121 cluster D). Absolute names are already
+    # unambiguous and pass through untouched.
+    cmd = ComposeCommand("up", "/srv/app", files=("compose.yaml", "/opt/other.yaml"))
+    assert "-f /srv/app/compose.yaml -f /opt/other.yaml up -d" in cmd.shell()
+    assert ComposeProjectServices.command("/srv/app", ("compose.yaml",)) == (
+        "docker compose --project-directory /srv/app -f /srv/app/compose.yaml "
+        "ps --all --format json"
+    )
+    assert ComposeServiceExecCommand(
+        "/srv/app", "web", "true", files=("compose.yaml",)
+    ).shell().startswith(
+        "docker compose --project-directory /srv/app -f /srv/app/compose.yaml "
+        "run --rm --no-deps"
+    )
+    # The rebasing join is not normalized: a dot segment keeps its own meaning,
+    # resolved by the filesystem under the project directory.
+    assert ComposeCommand("pull", "/srv/app/", files=("./a.yml",)).shell() == (
+        "docker compose --project-directory /srv/app/ -f /srv/app/./a.yml pull"
+    )
 
 
 async def test_compose_operation_matches_upstream_options_and_env():
@@ -296,7 +321,8 @@ async def test_compose_operation_matches_upstream_options_and_env():
     assert len(commands) == 1
     assert command_shell(commands[0], sudo=True, env=(("IMAGE_TAG", "v2"),)) == (
         "sudo env IMAGE_TAG=v2 docker compose --project-directory /srv/app "
-        "--project-name app -f base.yml -f prod.yml up -d --pull always "
+        "--project-name app -f /srv/app/base.yml -f /srv/app/prod.yml up -d "
+        "--pull always "
         "--build --force-recreate --remove-orphans"
     )
     down = op(docker_compose_v2.compose, project_directory="/srv/app", present=False)

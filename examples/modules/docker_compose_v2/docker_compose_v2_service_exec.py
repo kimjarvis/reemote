@@ -14,6 +14,13 @@ explicit argv tuple here, so no shell is introduced inside the container.
 ``env_vars`` supplies container environment variables; it is separate from the
 request-level ``env`` used for Compose interpolation.
 
+``workdir`` is spelled out rather than trusted to the image. The demo project
+mounts the migration stub at ``/app/manage.py``, but ``python:3.12-alpine``
+starts in ``/``, so a one-off command issued without it looks for
+``/manage.py`` and the container exits 2 with ``can't open file``. Naming the
+service's working directory makes the command independent of whichever base
+image the project happens to carry.
+
 The example prints a dry-run plan and then applies the same branch-free deploy.
 Use ``sudo=True`` when the inventory user cannot access the Docker daemon.
 ``run`` closes its SSH connections.
@@ -71,6 +78,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         files=("compose.yaml", "compose.prod.yaml"),
         service="web",
         command=("python", "manage.py", "migrate", "--noinput"),
+        workdir="/app",
         env_vars=(("DJANGO_SETTINGS_MODULE", "app.settings.production"),),
         no_deps=True,
         sudo=True,

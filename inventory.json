@@ -60,7 +60,7 @@
     }
   },
   {
-    "host": "alpine319",
+    "host": "alpine322",
     "family": "Alpine",
     "connection": {
       "address": "192.168.0.117",

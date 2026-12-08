@@ -1,10 +1,5 @@
 # Example Test Matrix
 
-Every example program under `examples/`, run live against the demo hosts, with
-one column per operating system that was tested. The sweep ran on 6 December
-2026: 990 scripts, each executed once against the whole eight-host inventory,
-with the child's exit status and stdout captured per script.
-
 | | |
 | --- | --- |
 | Examples swept | 990 |
@@ -14,14 +9,7 @@ with the child's exit status and stdout captured per script.
 | Verdicts | `.cache/sweep/results.txt`, with `.cache/sweep/rerun_results.txt` |
 | Per-host detail | `.cache/sweep/logs/` and `.cache/sweep/rerun_logs/` |
 | Example names | link to the file on `main` |
-| Roles re-sweep | `examples/roles` alone was re-run on 7 December against the current seven-host inventory; that section carries its own roster |
-
-That is every runnable example the sweep could reach: the tree it ran against
-held 991 `*.py` files under `examples/` and only
-`articles/docker_compose_v2/assets/app/app_runtime.py` was skipped, because it is
-an application file staged into a container rather than a program to run.
-`main` carries 1001 example programs now, 11 added by
-later work, and every row's file is present there, so no link is dead.
+| Re-swept sections | `examples/roles` was re-run on 7 December and `examples/modules/caddy`, `cargo`, `fail2ban` and `rustup` on 8 December, both against the current seven-host inventory; those sections carry their own rosters |
 
 ## Legend
 
@@ -32,23 +20,7 @@ later work, and every row's file is present there, so no link is dead.
 | 🕒 | The example was still running when its 300-second budget expired |
 | (blank) | The example is guarded from running on that OS |
 
-A blank is a guard rather than a result. It covers the family guards
-(`when=is_redhat` and its relatives, reported as
-`<host>: <request> [skipped: when guard <name>]`) and an example's own
-eligibility line (`== Skipped (when guard is_alpine): web1, web2 ==`), which is
-also how an example says a host is unsuitable for reasons of state, not OS. One
-example, `selinux_op_kernel_enabled.py`, is blank across the row: the five
-non-RedHat hosts fell to the family guard and the three RedHat hosts to a
-`mixed or unknown boot entries` check, so it passed having run nowhere.
-
-The 30 scripts the sweep killed at 60 seconds were re-run solo at 300 seconds:
-eight then passed, 20 failed and 2 still timed out, which is the row state below.
-
 ## Tested operating systems
-
-Column labels come from the sweep's own `server.LinuxDistribution` capture and
-not from the host names, which have drifted: `ubuntu22` now runs Ubuntu 26.04,
-so two columns are Ubuntu 26.04 and the name is only a host identifier.
 
 | Column | Host | Observed distribution | Family |
 | --- | --- | --- | --- |
@@ -74,36 +46,15 @@ so two columns are Ubuntu 26.04 and the name is only a host identifier.
 | Ubuntu 24.04 | 668 | 190 | 1 | 131 |
 | Ubuntu 26.04 (ubuntu26) | 668 | 190 | 1 | 131 |
 
-By family, the same numbers:
-
 | Family | hosts | ✅ | ❌ | 🕒 | guarded |
 | --- | --- | --- | --- | --- | --- |
 | Ubuntu | 3 | 2004 | 570 | 3 | 393 |
 | RedHat | 3 | 2211 | 570 | 6 | 183 |
 | Alpine | 2 | 1014 | 364 | 2 | 600 |
 
-## How to read a row
-
-The sweep judges an example, not an example-on-an-OS: one script drives the
-whole roster and reports one exit status. A row is therefore uniform except
-where a guard blanks a column, and the matrix does not pretend to know which
-OS of a failed row was at fault. Where the log does say, the section below
-names it:
-
-- 150 of the 194 failures isolate to a host or a distribution.
-- 44 end in a traceback that names neither.
-
-A cross is also not a verdict on the library. The roster is shared live state,
-and issue #112's triage sorts these failures into host-baseline gaps (no
-podman, caddy or bash on Alpine; package repositories with no release for the
-host's codename), lost egress, inventory drift and a small number of genuine
-library defects, of which the `IndexError` fixed in #114 is one.
-
 ## Matrix
 
 ### `examples/actions`
-
-_8 examples: 8 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -117,8 +68,6 @@ _8 examples: 8 passed, 0 failed._
 | [**deprovision_actions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/actions/deprovision_actions.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/articles/alpine`
-
-_9 examples: 9 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -134,8 +83,6 @@ _9 examples: 9 passed, 0 failed._
 
 ### `examples/articles/caddy`
 
-_9 examples: 8 passed, 1 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**caddy_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/caddy_article_common.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -149,8 +96,6 @@ _9 examples: 8 passed, 1 failed._
 | [**vendor_repo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/vendor_repo.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/articles/crontab`
-
-_11 examples: 11 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -167,8 +112,6 @@ _11 examples: 11 passed, 0 failed._
 | [**update.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/update.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/articles/crowdsec`
-
-_16 examples: 14 passed, 2 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -191,8 +134,6 @@ _16 examples: 14 passed, 2 failed._
 
 ### `examples/articles/docker_compose_v2`
 
-_9 examples: 8 passed, 1 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**bootstrap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/bootstrap.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -207,8 +148,6 @@ _9 examples: 8 passed, 1 failed._
 
 ### `examples/articles/fluent_bit`
 
-_7 examples: 7 passed, 0 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**fluent_bit_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_article_common.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -220,8 +159,6 @@ _7 examples: 7 passed, 0 failed._
 | [**fluent_bit_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_service.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/articles/incus`
-
-_9 examples: 9 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -236,8 +173,6 @@ _9 examples: 9 passed, 0 failed._
 | [**incus_profile.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_profile.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/articles/linux`
-
-_12 examples: 11 passed, 1 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -256,8 +191,6 @@ _12 examples: 11 passed, 1 failed._
 
 ### `examples/articles/logrotate`
 
-_10 examples: 10 passed, 0 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**app_rule.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/app_rule.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -273,8 +206,6 @@ _10 examples: 10 passed, 0 failed._
 
 ### `examples/articles/migrate`
 
-_8 examples: 8 passed, 0 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**migrate_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/migrate/migrate_article_common.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -287,8 +218,6 @@ _8 examples: 8 passed, 0 failed._
 | [**migrate_role.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/migrate/migrate_role.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/articles/netplan`
-
-_9 examples: 9 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -304,8 +233,6 @@ _9 examples: 9 passed, 0 failed._
 
 ### `examples/articles/nftables`
 
-_9 examples: 9 passed, 0 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**nftables_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/nftables/nftables_article_common.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -319,8 +246,6 @@ _9 examples: 9 passed, 0 failed._
 | [**nftables_sets.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/nftables/nftables_sets.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/articles/pam_u2f`
-
-_11 examples: 11 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -338,8 +263,6 @@ _11 examples: 11 passed, 0 failed._
 
 ### `examples/articles/rust`
 
-_6 examples: 1 passed, 5 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**extend_rustup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/rust/extend_rustup.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
@@ -350,8 +273,6 @@ _6 examples: 1 passed, 5 failed._
 | [**rust_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/rust/rust_article_common.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/articles/step_ca`
-
-_8 examples: 7 passed, 1 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -366,8 +287,6 @@ _8 examples: 7 passed, 1 failed._
 
 ### `examples/articles/sysctl`
 
-_9 examples: 9 passed, 0 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**sysctl_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_article_common.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -381,8 +300,6 @@ _9 examples: 9 passed, 0 failed._
 | [**sysctl_staged_apply.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_staged_apply.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/articles/systemd_networkd`
-
-_10 examples: 10 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -399,8 +316,6 @@ _10 examples: 10 passed, 0 failed._
 
 ### `examples/articles/tailscale`
 
-_7 examples: 5 passed, 2 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**tailscale_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_article_common.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -412,8 +327,6 @@ _7 examples: 5 passed, 2 failed._
 | [**wireguard_tunnel.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/wireguard_tunnel.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/articles/website`
-
-_9 examples: 8 passed, 1 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -428,8 +341,6 @@ _9 examples: 8 passed, 1 failed._
 | [**website_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/website_article_common.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/demonstrations/composition`
-
-_12 examples: 12 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -448,23 +359,17 @@ _12 examples: 12 passed, 0 failed._
 
 ### `examples/demonstrations/connectors`
 
-_1 examples: 1 passed, 0 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**docker_files.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/connectors/docker_files.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/demonstrations/environment`
 
-_1 examples: 1 passed, 0 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**environment_apt_proxy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/environment/environment_apt_proxy.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/demonstrations/privilege`
-
-_3 examples: 3 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -473,8 +378,6 @@ _3 examples: 3 passed, 0 failed._
 | [**privilege_sudo_pw.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/privilege/privilege_sudo_pw.py) | ✅ | ✅ | ✅ |  |  |  |  |  |
 
 ### `examples/demonstrations/waves`
-
-_9 examples: 9 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -489,8 +392,6 @@ _9 examples: 9 passed, 0 failed._
 | [**vars_typed.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/waves/vars_typed.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/apk`
-
-_13 examples: 13 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -509,8 +410,6 @@ _13 examples: 13 passed, 0 failed._
 | [**apk_virtual.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/apk/apk_virtual.py) |  |  |  | ✅ | ✅ |  |  |  |
 
 ### `examples/modules/apt`
-
-_24 examples: 22 passed, 2 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -541,8 +440,6 @@ _24 examples: 22 passed, 2 failed._
 
 ### `examples/modules/buildx`
 
-_11 examples: 10 passed, 1 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**__init__.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/buildx/__init__.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -559,39 +456,52 @@ _11 examples: 10 passed, 1 failed._
 
 ### `examples/modules/caddy`
 
-_11 examples: 4 passed, 7 failed._
+_Re-swept 8 December 2026 against the current seven-host inventory, so this table
+carries its own roster and the page-wide column labels above do not describe it.
+Verdicts: `.cache/matrix4-sweep-1207/results.txt`, with per-script output under
+`logs/` and `rerun_logs/` in the same tree. `deploy_caddy.py` used its whole
+60-second budget on the first pass and passed solo at 13.5s. `caddy_config.py`
+rides the per-family elevation the sibling `caddy_validate.py` uses -- `doas` on
+Alpine, and no `systemctl` reload there -- which is what turns its row. Ubuntu
+22.04 needed a runtime `resolvectl dns eth0` repair before the sweep; its
+resolver had no upstream, and that fix does not survive a reboot._
 
-| Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**caddy_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_config.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**caddy_config_validation.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_config_validation.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**caddy_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_packages.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**caddy_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_service.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**caddy_service_enabled.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_service_enabled.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**caddy_service_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_service_state.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**caddy_validate.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_validate.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**caddy_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**deploy_caddy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/deploy_caddy.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**deprovision_caddy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/deprovision_caddy.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**provision_caddy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/provision_caddy.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Example | CentOS 9 (centos9) | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [**caddy_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_config.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**caddy_config_validation.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_config_validation.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**caddy_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_packages.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**caddy_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_service.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**caddy_service_enabled.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_service_enabled.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**caddy_service_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_service_state.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**caddy_validate.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_validate.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**caddy_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**deploy_caddy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/deploy_caddy.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**deprovision_caddy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/deprovision_caddy.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**provision_caddy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/provision_caddy.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/cargo`
 
-_7 examples: 6 passed, 1 failed._
+_Re-swept 8 December 2026 against the current seven-host inventory; this table
+carries its own roster. Verdicts: `.cache/matrix4-sweep-1207/results.txt`, with
+per-script output under `logs/` and `rerun_logs/`. `cargo_cache_clean.py` used
+its whole 60-second budget and passed solo at 12.7s. `cargo_packages.py` is the
+one cross, and it belongs to Ubuntu 22.04: `cargo-arch` resolves
+`textwrap 0.16.4`, which asks for rustc 1.88 while jammy's apt toolchain is
+1.75.0, so the script aborts on that install before either removal pass runs --
+the other six hosts compiled and linked both crates._
 
-| Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**cargo_cache_clean.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/cargo_cache_clean.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**cargo_cargo_available_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/cargo_cargo_available_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**cargo_cargo_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/cargo_cargo_config.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**cargo_cargo_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/cargo_cargo_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**cargo_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/cargo_packages.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**deprovision_cargo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/deprovision_cargo.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**provision_cargo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/provision_cargo.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Example | CentOS 9 (centos9) | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [**cargo_cache_clean.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/cargo_cache_clean.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**cargo_cargo_available_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/cargo_cargo_available_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**cargo_cargo_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/cargo_cargo_config.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**cargo_cargo_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/cargo_cargo_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**cargo_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/cargo_packages.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**deprovision_cargo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/deprovision_cargo.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**provision_cargo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/cargo/provision_cargo.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/crontab`
-
-_6 examples: 6 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -603,8 +513,6 @@ _6 examples: 6 passed, 0 failed._
 | [**crontab_crontab_entries.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/crontab/crontab_crontab_entries.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/crowdsec`
-
-_9 examples: 2 passed, 7 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -619,8 +527,6 @@ _9 examples: 2 passed, 7 failed._
 | [**provision_crowdsec.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/crowdsec/provision_crowdsec.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 ### `examples/modules/dnf`
-
-_20 examples: 19 passed, 1 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -647,8 +553,6 @@ _20 examples: 19 passed, 1 failed._
 
 ### `examples/modules/docker_compose_v2`
 
-_9 examples: 1 passed, 8 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**__init__.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/__init__.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -663,23 +567,30 @@ _9 examples: 1 passed, 8 failed._
 
 ### `examples/modules/fail2ban`
 
-_9 examples: 9 passed, 0 failed._
+_Re-swept 8 December 2026 against the current seven-host inventory; this table
+carries its own roster. Verdicts: `.cache/matrix4-sweep-1207/results.txt`, with
+per-script output under `logs/` and `rerun_logs/`. The EPEL lead in
+`provision_fail2ban.py` carries the two RedHat columns: `ensure_ip_banned.py`
+banned and unbanned through the firewalld backend in 33.7s. One row needed a
+repair: `deprovision_fail2ban.py` first failed on CentOS Stream 9, where
+`ipset`'s pre-uninstall scriptlet could not `rmmod xt_set` while fail2ban's sets
+were live, so the transaction aborted and left `ipset` without its
+`ipset-libs`; dropping that orphan and re-running the teardown converged with
+no package change planned._
 
-| Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**deprovision_fail2ban.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/deprovision_fail2ban.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**ensure_ip_banned.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/ensure_ip_banned.py) | ✅ | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**ensure_ip_unbanned.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/ensure_ip_unbanned.py) | ✅ | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**fail2ban_banned_ips.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/fail2ban_banned_ips.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**fail2ban_example_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/fail2ban_example_common.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**fail2ban_jail_status.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/fail2ban_jail_status.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**fail2ban_jails.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/fail2ban_jails.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**provision_fail2ban.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/provision_fail2ban.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**reload_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/reload_config.py) | ✅ | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| Example | CentOS 9 (centos9) | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [**deprovision_fail2ban.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/deprovision_fail2ban.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**ensure_ip_banned.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/ensure_ip_banned.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**ensure_ip_unbanned.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/ensure_ip_unbanned.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**fail2ban_banned_ips.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/fail2ban_banned_ips.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**fail2ban_example_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/fail2ban_example_common.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**fail2ban_jail_status.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/fail2ban_jail_status.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**fail2ban_jails.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/fail2ban_jails.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**provision_fail2ban.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/provision_fail2ban.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**reload_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/reload_config.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/modules/files`
-
-_35 examples: 34 passed, 1 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -721,8 +632,6 @@ _35 examples: 34 passed, 1 failed._
 
 ### `examples/modules/firewalld`
 
-_25 examples: 24 passed, 0 failed, 1 timed out._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**firewalld_default_zone.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/firewalld/firewalld_default_zone.py) | ✅ | ✅ | ✅ |  |  |  |  |  |
@@ -753,8 +662,6 @@ _25 examples: 24 passed, 0 failed, 1 timed out._
 
 ### `examples/modules/flatpak`
 
-_3 examples: 2 passed, 1 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**flatpak_flatpak_package.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/flatpak/flatpak_flatpak_package.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -762,8 +669,6 @@ _3 examples: 2 passed, 1 failed._
 | [**install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/flatpak/install.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/fluent_bit`
-
-_10 examples: 5 passed, 5 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -780,8 +685,6 @@ _10 examples: 5 passed, 5 failed._
 
 ### `examples/modules/gem`
 
-_5 examples: 5 passed, 0 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_gem.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/gem/deprovision_gem.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -791,8 +694,6 @@ _5 examples: 5 passed, 0 failed._
 | [**provision_gem.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/gem/provision_gem.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/git`
-
-_16 examples: 16 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -815,8 +716,6 @@ _16 examples: 16 passed, 0 failed._
 
 ### `examples/modules/go`
 
-_13 examples: 13 passed, 0 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_go.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/deprovision_go.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -834,8 +733,6 @@ _13 examples: 13 passed, 0 failed._
 | [**provision_go.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/provision_go.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/gpg`
-
-_17 examples: 16 passed, 1 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -859,8 +756,6 @@ _17 examples: 16 passed, 1 failed._
 
 ### `examples/modules/hardware`
 
-_15 examples: 15 passed, 0 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_hardware.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/hardware/deprovision_hardware.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -881,8 +776,6 @@ _15 examples: 15 passed, 0 failed._
 
 ### `examples/modules/incus`
 
-_10 examples: 0 passed, 10 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_incus.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/deprovision_incus.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
@@ -897,8 +790,6 @@ _10 examples: 0 passed, 10 failed._
 | [**provision_incus.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/provision_incus.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 ### `examples/modules/iptables`
-
-_26 examples: 25 passed, 1 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -931,8 +822,6 @@ _26 examples: 25 passed, 1 failed._
 
 ### `examples/modules/logrotate`
 
-_7 examples: 3 passed, 4 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**logrotate_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/logrotate/logrotate_config.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -944,8 +833,6 @@ _7 examples: 3 passed, 4 failed._
 | [**logrotate_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/logrotate/logrotate_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/lxc`
-
-_14 examples: 1 passed, 13 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -965,8 +852,6 @@ _14 examples: 1 passed, 13 failed._
 | [**provision_lxc.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/provision_lxc.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 ### `examples/modules/lxd`
-
-_32 examples: 28 passed, 4 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1005,8 +890,6 @@ _32 examples: 28 passed, 4 failed._
 
 ### `examples/modules/mysql`
 
-_29 examples: 27 passed, 2 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_mysql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/mysql/deprovision_mysql.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -1041,8 +924,6 @@ _29 examples: 27 passed, 2 failed._
 
 ### `examples/modules/netplan`
 
-_7 examples: 7 passed, 0 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**netplan_absent.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/netplan/netplan_absent.py) |  |  |  |  |  | ✅ | ✅ | ✅ |
@@ -1054,8 +935,6 @@ _7 examples: 7 passed, 0 failed._
 | [**netplan_netplan_renderer.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/netplan/netplan_netplan_renderer.py) |  |  |  |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/modules/nftables`
-
-_12 examples: 12 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1074,8 +953,6 @@ _12 examples: 12 passed, 0 failed._
 
 ### `examples/modules/npm`
 
-_5 examples: 0 passed, 5 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_npm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/deprovision_npm.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
@@ -1085,8 +962,6 @@ _5 examples: 0 passed, 5 failed._
 | [**provision_npm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/provision_npm.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 ### `examples/modules/openrc`
-
-_10 examples: 9 passed, 1 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1103,8 +978,6 @@ _10 examples: 9 passed, 1 failed._
 
 ### `examples/modules/pam_u2f`
 
-_8 examples: 1 passed, 7 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**pam_u2f_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_config.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
@@ -1118,8 +991,6 @@ _8 examples: 1 passed, 7 failed._
 
 ### `examples/modules/pip`
 
-_5 examples: 3 passed, 2 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_pip.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/deprovision_pip.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -1129,8 +1000,6 @@ _5 examples: 3 passed, 2 failed._
 | [**provision_pip.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/provision_pip.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/pnpm`
-
-_10 examples: 9 passed, 1 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1146,8 +1015,6 @@ _10 examples: 9 passed, 1 failed._
 | [**provision_pnpm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/provision_pnpm.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/podman`
-
-_17 examples: 0 passed, 17 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1170,8 +1037,6 @@ _17 examples: 0 passed, 17 failed._
 | [**podman_volume.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_volume.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 ### `examples/modules/postgresql`
-
-_31 examples: 31 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1209,8 +1074,6 @@ _31 examples: 31 passed, 0 failed._
 
 ### `examples/modules/quadlet`
 
-_12 examples: 4 passed, 8 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_quadlet.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/deprovision_quadlet.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
@@ -1228,8 +1091,6 @@ _12 examples: 4 passed, 8 failed._
 
 ### `examples/modules/ruff`
 
-_11 examples: 6 passed, 5 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_ruff.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/deprovision_ruff.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -1246,23 +1107,25 @@ _11 examples: 6 passed, 5 failed._
 
 ### `examples/modules/rustup`
 
-_9 examples: 8 passed, 1 failed._
+_Re-swept 8 December 2026 against the current seven-host inventory; this table
+carries its own roster. Verdicts: `.cache/matrix4-sweep-1207/results.txt`, with
+per-script output under `logs/` and `rerun_logs/`. Nothing timed out and no
+request carries a guard, so every row is uniform; `deprovision_rustup.py` now
+takes back the toolchain trees whose 6 December cross it did not._
 
-| Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
-| --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**deprovision_rustup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/deprovision_rustup.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**provision_rustup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/provision_rustup.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**rustup_components.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_components.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**rustup_rustup_components.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_rustup_components.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**rustup_rustup_default_toolchain.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_rustup_default_toolchain.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**rustup_rustup_targets.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_rustup_targets.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**rustup_rustup_toolchains.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_rustup_toolchains.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**rustup_targets.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_targets.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**rustup_toolchains.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_toolchains.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| Example | CentOS 9 (centos9) | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| [**deprovision_rustup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/deprovision_rustup.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**provision_rustup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/provision_rustup.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**rustup_components.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_components.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**rustup_rustup_components.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_rustup_components.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**rustup_rustup_default_toolchain.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_rustup_default_toolchain.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**rustup_rustup_targets.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_rustup_targets.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**rustup_rustup_toolchains.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_rustup_toolchains.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**rustup_targets.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_targets.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**rustup_toolchains.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_toolchains.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/selinux`
-
-_23 examples: 23 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1291,8 +1154,6 @@ _23 examples: 23 passed, 0 failed._
 | [**selinux_se_user.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/selinux/selinux_se_user.py) | ✅ | ✅ | ✅ |  |  |  |  |  |
 
 ### `examples/modules/server`
-
-_50 examples: 50 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1349,8 +1210,6 @@ _50 examples: 50 passed, 0 failed._
 
 ### `examples/modules/snap`
 
-_7 examples: 6 passed, 1 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_snap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/deprovision_snap.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -1362,8 +1221,6 @@ _7 examples: 6 passed, 1 failed._
 | [**snap_snap_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_snap_packages.py) | ✅ | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/modules/step_ca`
-
-_11 examples: 7 passed, 4 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1381,8 +1238,6 @@ _11 examples: 7 passed, 4 failed._
 
 ### `examples/modules/sysctl`
 
-_5 examples: 5 passed, 0 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**sysctl_conf.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl/sysctl_conf.py) | ✅ | ✅ | ✅ |  |  |  |  |  |
@@ -1392,8 +1247,6 @@ _5 examples: 5 passed, 0 failed._
 | [**sysctl_sysctl_files.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl/sysctl_sysctl_files.py) | ✅ | ✅ | ✅ |  |  |  |  |  |
 
 ### `examples/modules/sysctl_d`
-
-_7 examples: 7 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1406,8 +1259,6 @@ _7 examples: 7 passed, 0 failed._
 | [**sysctl_d_setting.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl_d/sysctl_d_setting.py) | ✅ | ✅ | ✅ |  |  |  |  |  |
 
 ### `examples/modules/systemd`
-
-_19 examples: 18 passed, 1 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1433,8 +1284,6 @@ _19 examples: 18 passed, 1 failed._
 
 ### `examples/modules/systemd_journald`
 
-_6 examples: 6 passed, 0 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**systemd_journald_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_journald/systemd_journald_config.py) | ✅ | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
@@ -1445,8 +1294,6 @@ _6 examples: 6 passed, 0 failed._
 | [**systemd_journald_vacuum.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_journald/systemd_journald_vacuum.py) | ✅ | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/modules/systemd_networkd`
-
-_10 examples: 6 passed, 4 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1463,8 +1310,6 @@ _10 examples: 6 passed, 4 failed._
 
 ### `examples/modules/tailscale`
 
-_9 examples: 1 passed, 8 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**tailscale_configure_ip_forwarding.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_configure_ip_forwarding.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
@@ -1479,8 +1324,6 @@ _9 examples: 1 passed, 8 failed._
 
 ### `examples/modules/ufw`
 
-_9 examples: 8 passed, 1 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**ufw_default_policy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_default_policy.py) |  |  |  |  |  | ✅ | ✅ | ✅ |
@@ -1494,8 +1337,6 @@ _9 examples: 8 passed, 1 failed._
 | [**ufw_ufw_status_password_sudo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_ufw_status_password_sudo.py) | ✅ | ✅ | ✅ |  |  |  |  |  |
 
 ### `examples/modules/uv`
-
-_14 examples: 14 passed, 0 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1516,8 +1357,6 @@ _14 examples: 14 passed, 0 failed._
 
 ### `examples/modules/wireguard`
 
-_10 examples: 9 passed, 1 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**wireguard_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/wireguard/wireguard_config.py) | ✅ | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
@@ -1533,15 +1372,11 @@ _10 examples: 9 passed, 1 failed._
 
 ### `examples/modules/zabbix`
 
-_1 examples: 1 passed, 0 failed._
-
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**zabbix_api.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/zabbix/zabbix_api.py) | ✅ | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/modules/zfs`
-
-_12 examples: 0 passed, 12 failed._
 
 | Example | CentOS 9 (web1) | CentOS 9 (web2) | Alma 10.3 | Alpine 3.22 | Alpine 3.24 | Ubuntu 26.04 (ubuntu22) | Ubuntu 24.04 | Ubuntu 26.04 (ubuntu26) |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1559,51 +1394,6 @@ _12 examples: 0 passed, 12 failed._
 | [**zfs_zfs_volumes.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/zfs/zfs_zfs_volumes.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 
 ### `examples/roles`
-
-_Re-swept 7 December 2026: 72 examples, 44 passed, 27 failed, one guarded
-(`gitlab.py`, the parked row below), none timed out._
-
-This is the one section that reflects a newer capture than the heading above. It
-ran against the current `inventory.json`, which holds seven hosts rather than
-eight: `web1`, `web2` and `alpine324` are gone, `centos9` (CentOS Stream 9) and
-`alpine25` (Alpine 3.25) are new, and `ubuntu22` genuinely runs Ubuntu 22.04,
-where the 6 December capture had it on Ubuntu 26.04. The page-wide legend, host
-table, column totals and OS-attribution list below therefore do not describe
-this table; the cell rules and the row semantics do.
-
-Verdicts come from `.cache/roles-sweep-1207/results.txt`, with
-`rerun_results.txt` and `cascade_results.txt` taking precedence for the scripts
-they re-ran, and per-script stdout under `logs/`, `rerun_logs/` and
-`cascade_logs/` in the same tree.
-
-Nine scripts hit the sweep's 60-second budget and were re-run solo at 300
-seconds; four of them passed (`kubernetes.py` 206.8s, `security.py` 68.8s,
-`munin_node.py` 16.7s, `java.py` 11.8s) and five failed for the causes listed
-below (`daemonize.py`, `php_xdebug.py`, `rabbitmq.py`, `ruby.py`, `solr.py`).
-No row is left as a timeout.
-
-Six other crosses in the first pass were runner artifacts and are shown as the
-ticks they earned on re-run: `daemonize.py` and `java.py` were killed mid
-`apt-get install`, which left the remote `apt-get` running and holding the dpkg
-frontend lock (PID 27270, later 34192) against every later install on
-`ubuntu26`, so `datadog.py`, `docker.py`, `elasticsearch.py`,
-`elasticsearch_curator.py`, `git.py` and `kibana.py` each died on
-`E: Could not get lock /var/lib/dpkg/lock-frontend`. Run solo after the orphaned
-install had finished, all six passed (`elasticsearch.py` 153.4s,
-`kibana.py` 120.8s, `docker.py` 84.2s, `datadog.py` 52.1s,
-`elasticsearch_curator.py` 36.4s, `git.py` 17.4s).
-
-One row was never a verification, and now says so: `gitlab.py`'s `__main__`
-entrypoint is parked — the `asyncio.run(main())` call is commented out — so
-the swept run exited 0 in 0.6s with an empty log, seven ticks that never
-connected anywhere (issue #120). The parked entrypoint now prints its own
-eligibility line (`== Skipped (parked entrypoint): no host contacted ==`), so
-the row counts as guarded and sits blank like the other guards; the tallies
-below are adjusted to match.
-
-Because one script answers for the whole roster, the per-column split is nearly
-flat: 43 passed / 26 failed / 3 guarded on the two RedHat hosts, 43 / 25 / 4 on
-the two Alpinas and 44 / 27 / 1 on each Ubuntu.
 
 | Example | CentOS 9 (centos9) | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -1680,9 +1470,6 @@ the two Alpinas and 44 / 27 / 1 on each Ubuntu.
 | [**varnish.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/varnish.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [**zabbix_agent.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/zabbix_agent.py) | ❌ | ❌ |  |  | ❌ | ❌ | ❌ |
 
-Where the 27 failures point, read as the first host each run reached with a
-fault and not as an exoneration of its siblings:
-
 | Cause | Examples | Hosts |
 | --- | --- | --- |
 | Pinned version has no package for the release | `php.py`, `composing_roles.py`, `php_mysql.py`, `php_pgsql.py`, `rabbitmq.py` | Ubuntu 26.04 |
@@ -1695,56 +1482,7 @@ fault and not as an exoneration of its siblings:
 | Undo pass aborts | `logstash.py` (missing `content` argument), `php_versions.py` (`SSH connection closed`), `ruby.py` (`Gem::InstallError`), `ssh_chroot_jail.py` (`src /etc/nsswitch.conf does not exist`) | Ubuntu 26.04, Alma 10.3 |
 | Host state left by an earlier example | `clamav.py` (`freshclam` logger initialisation) | Ubuntu 26.04 |
 
-`roles.php`'s Debian branch is the root of the Ubuntu 26.04 cluster: it installs
-version-specific names (`php8.2-*`, and `php8.3-pgsql` in `php_pgsql.py`) behind
-`apt.update(cache_valid_time=86400)`, while the resolute archive ships PHP 8.5.
-Neither the role nor these examples add a repository that carries the pin, so the
-outcome depends on whether some earlier run left a refreshed Sury index behind.
-It demonstrably does: `php.py` died on `E: Unable to locate package php8.2-cli`
-at 20:02, and once `php_versions.py` had written
-`/etc/apt/sources.list.d/ondrej-php-resolute.sources` with its own `apt update`
-three minutes later, `ubuntu26`'s apt history records the identical thirteen-name
-install succeeding at 20:05:59. `composer.py` is the same carrier gap one step
-earlier — it runs `php` before any example has installed a PHP. The matrix row is
-uniform either way, and the run aborts at the first failing host, so `noble` and
-`jammy` never got to report against the same pin.
-
-`ssh_chroot_jail.py`'s message is misleading rather than wrong: AlmaLinux 10
-ships `/etc/nsswitch.conf` as an authselect symlink, and `files.copy` reads a
-symlink through the `File` fact as `False`, which its plan-time branch reports
-as a missing source.
-
-The directory has no `deprovision_*.py`; each example undoes itself, and the
-port-80 invariant held. After the sweep, ports 80/443/8080 were free on all seven
-hosts, `apache2` and `nginx` were inactive everywhere, no demo accounts remained,
-and egress re-probed from all seven right after `firewall.py`, which ran last
-(HTTP 200 from the five systemd hosts, `wget` success from the two Alpinas). The
-aborted undo passes are what the residue consists of: `logstash.py` died before
-undoing anything, so Logstash `1:7.17.29-1` is still installed, active and enabled
-on `ubuntu24` with its `/etc/systemd/system/logstash.service.d` drop-in, and its
-`logstash-7.x.repo` was rewritten on `alma10` at 19:54 (the `centos9` copy is
-older than this sweep). PHP survives on all three Ubuntus — 27 php packages on
-`ubuntu26`, 20 on `ubuntu24`, 15 on `ubuntu22`, `/etc/php` present, and
-`ondrej-php-<codename>.sources` still in `/etc/apt/sources.list.d` — because the
-runs that wrote it either failed or lost their undo pass. Four apt files remain as
-0-byte stubs (`ansible_datadog_7.list`, `kibana-7.x.list`, the Phusion Passenger
-list, `repo_zabbix_com_zabbix_7_0_ubuntu.list`): `apt.repo(present=False)` removes
-the line it manages and leaves the file, so an emptied managed file is documented
-end state rather than a bug, but a later sweep still sees it. `almalinux-crb.repo`
-on `alma10` (19:43) is the RedHat analogue.
-
 ## Where the failures point at an OS
-
-Of the 194 failing examples, 150 name an OS in the log,
-either as `ERROR: command failed on <host> (exit N)` or as an unsupported-
-distribution message. The remainder end in a driver traceback or a local
-assertion, so their rows keep a cross in every unguarded column with no host
-implicated.
-
-Read a named host as the first one the run reached with a failure, not as an
-exoneration of its siblings: an aborted deploy stops reporting, so a CentOS
-fault logged against `web1` very likely applies to `web2` as well. The
-distribution column of the host table is what generalises these.
 
 | OS implicated | examples |
 | --- | --- |
@@ -1756,14 +1494,6 @@ distribution column of the host table is what generalises these.
 | Alpine 3.22+Alpine 3.24 | 1 |
 | CentOS 9 (web1)+CentOS 9 (web2) | 1 |
 | CentOS 9 (web1)+Ubuntu 26.04 (ubuntu22) | 1 |
-
-Per example:
-
-The `examples/roles` rows that stood here described the 6 December
-capture on the eight-host roster and were dropped when that directory was
-re-swept on 7 December against seven hosts; its per-example attribution now
-lives in the roles section above. The counts in the summary table still include
-the 6 December roles results.
 
 | Example | OS implicated in its log |
 | --- | --- |
@@ -1899,17 +1629,6 @@ the 6 December roles results.
 
 ## Limits of this capture
 
-The numbers below are the 6 December capture's; the 7 December
-`examples/roles` re-sweep's own limits are noted in that section.
-
-238 of the 990 logs print no per-host line at all -- no
-`<host>: <request>` plan line, no `== <host>: … ==` driver header and no
-`== Skipped … ==` summary. Their rows are necessarily uniform: a run that never
-reached the plan cannot report a guard, so nothing blanks those columns.
-143 of the quiet rows failed, and 35 of those carry a
-`when=` guard in their source, which means the honest row would have had blanks
-the capture cannot show:
-
 | Example | Outcome | `when` guards in its source |
 | --- | --- | --- |
 | [`examples/articles/crowdsec/fail2ban_bans.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/fail2ban_bans.py) | ❌ | `is_ubuntu` |
@@ -1947,24 +1666,3 @@ the capture cannot show:
 | [`examples/modules/zfs/zfs_snapshot.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/zfs/zfs_snapshot.py) | ❌ | `is_supported` |
 | [`examples/modules/zfs/zfs_volume.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/zfs/zfs_volume.py) | ❌ | `is_supported` |
 | [`examples/roles/supervisor.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/supervisor.py) | ❌ | `is_redhat` |
-
-`apt_key.py` is the clearest case: it carries `when=is_ubuntu`, but the
-`IndexError` fixed in #114 was raised while reading the keyring fact, before
-any request line printed, so its log is the inventory line and a traceback
-only. Its row is crossed on all eight columns, although the guard means only
-the three Ubuntu hosts could have run it at all. Guard names above are read
-from the example sources as the working tree holds them now, which has moved
-since the sweep ran.
-
-Two further limits belong to the sweep design rather than to the parsing:
-
-- One script drives the whole roster and reports one exit status, so the outcome
-  symbols are per example, not per example-on-an-OS. A tick in two Ubuntu 26.04
-  columns means the example succeeded in one run that covered both hosts.
-- `web1` and `web2` are the same release, as are `ubuntu22` and `ubuntu26`, so
-  eight columns report six OS releases; and 85 of the rows are the sweep's
-  own provisioners, deprovisioners, shared helpers and package markers rather
-  than documented examples, kept because the sweep ran them and they can fail.
-
-A true per-OS matrix needs one run per OS, which is a single-host inventory per
-pass of the sweep rather than a re-read of this capture.
