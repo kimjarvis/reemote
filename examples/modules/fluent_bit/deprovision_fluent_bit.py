@@ -14,7 +14,7 @@ overwrite the package-owned ``/etc/fluent-bit/fluent-bit.conf`` through
     sudo rm -f /etc/fluent-bit/conf.d/inputs-auth.conf
     sudo apt-get purge -y fluent-bit   # Ubuntu
     sudo dnf -y remove fluent-bit      # RedHat
-    sudo apk del fluent-bit            # Alpine
+    doas apk del fluent-bit            # Alpine (a stock image ships no sudo)
     sudo rm /etc/apt/sources.list.d/fluentbit.sources  # Ubuntu, with its keyring
 
 One branch-free deploy runs the three barriers in order, every request
@@ -27,7 +27,10 @@ which is example payload, not package payload. Last ``fluent_bit.install``
 with ``present=False`` removes the package through the host's own manager --
 the package owns ``/etc/fluent-bit/fluent-bit.conf`` and ``parsers.conf``
 beside it, so the overwritten main config goes with it and needs no separate
-request. Every request is elevated, like the examples it reverses.
+request. Every request is elevated, like the examples it reverses -- and with
+the family's own escalator, because a stock Alpine image ships no ``sudo`` at
+all, only a passwordless ``doas``: the sudo-only spelling that works on Ubuntu
+and RedHat cannot elevate there (issue #123).
 
 The Ubuntu package came from the vendor's own APT repository, so a second,
 Ubuntu-only pass reverses ``provision_fluent_bit.py``'s leading request: one
@@ -76,6 +79,22 @@ from provision_fluent_bit import APT_REPO_FILENAME, REPO_KEY_URL
 # constant to share).
 FLUENT_INCLUDE_PATH = "/etc/fluent-bit/conf.d/inputs-auth.conf"
 
+# The escalation tool per OS family, exactly as the directory's examples spell
+# it (``fluent_bit_install.py``, ``fluent_bit_pipeline_include.py``): the main
+# teardown carries no ``when`` guard -- every family runs the examples this
+# reverses -- so the elevation has to follow the host instead.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """The escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
 
 def teardown_fluent_bit(host: Host) -> Generator[OperationRequest]:
     """Stop the service, delete the include fragment, remove the package.
@@ -89,20 +108,20 @@ def teardown_fluent_bit(host: Host) -> Generator[OperationRequest]:
         service="fluent-bit",
         running=False,
         enabled=False,
-        sudo=True,
+        **privilege_kwargs(host.family),
     )
     yield op(
         files.file,
         name=f"Remove {FLUENT_INCLUDE_PATH}",
         path=FLUENT_INCLUDE_PATH,
         present=False,
-        sudo=True,
+        **privilege_kwargs(host.family),
     )
     yield op(
         fluent_bit.install,
         name="Remove Fluent Bit",
         present=False,
-        sudo=True,
+        **privilege_kwargs(host.family),
     )
 
 
@@ -115,7 +134,9 @@ def teardown_fluent_bit_ubuntu_repo(host: Host) -> Generator[OperationRequest]:
     it remove the managed ``/etc/apt/keyrings/<filename>.asc`` (and ``.gpg``)
     keyring too -- each existence-gated, and nothing fetched on this path.
     ``update_cache=True`` refreshes the index after the removal, so the host keeps
-    no cached listing for a repository that is gone.
+    no cached listing for a repository that is gone. Plain ``sudo=True`` is
+    correct here and needs no ``privilege_kwargs``: the caller filters the
+    inventory to the ``"Ubuntu"`` family before this deploy ever runs.
     """
     yield op(
         apt.sources_file,

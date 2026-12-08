@@ -392,7 +392,14 @@ is the full `ppa:user/repo` name — here the deadsnakes Python PPA, chosen beca
 it publishes a `Release` for every supported Ubuntu codename (`jammy`, `noble`,
 `resolute`) — and the operation runs `apt-add-repository -y <src>` (`--remove`
 for `present=False`), which requires `software-properties-common` on the
-target host. The operation is **idempotent** on
+target host. `apt.ppa` runs that binary and never installs it — it raises
+`CommandNotFoundError` where Ansible's `apt_repository` would have reached for
+the package implicitly — so the script leads with one `apt.packages` request for
+`software-properties-common`, the same dependency the
+[`glusterfs`](../../roles/glusterfs.md) role carries as its D4 (issue #123
+measured the binary absent on the Ubuntu 26.04 host, where the add otherwise
+dies as `sudo: 'apt-add-repository': command not found`). The operation is
+**idempotent** on
 [`AptSources`][reemote.modules.apt.apt.AptSources]: it resolves `ppa:user/repo`
 to its Launchpad archive and reports a change only when the entry is actually
 added or removed — a deviation from the baseline, which reads no fact and always
@@ -402,7 +409,9 @@ pattern an Ansible `apt_repository` migration relies on. The add rides under
 — the second a guaranteed no-op in the apply phase, since the first add is
 visible to it through the fresh per-step fact cache (both plan as changes in the
 prepare phase, where nothing is sent) — then a `present=False` remove, so the
-example is *self-restoring*: it leaves the host's sources as found. Targeting a
+example is *self-restoring*: it leaves the host's sources as found. The
+prerequisite package stays installed; it is the distribution's own tooling, not
+this example's payload. Targeting a
 PPA that publishes a `Release` for every supported codename is what keeps the
 shared `run_examples.py` sweep safe — the baseline's Bitcoin PPA ships no `noble`
 Release, so an add stranded mid-run made every later `apt-get update` exit 100 on
