@@ -146,7 +146,7 @@ async def main() -> None:
 
     def deploy(host):                                        # the role, with a lead
         if host.family == "Ubuntu":
-            yield op(apt.packages, packages=(php_cli_package(host),), sudo=True)
+            yield op(apt.packages, packages=php_prerequisite_packages(host), sudo=True)
         yield from composer(vars_set)(host)
 
     report, _hosts = await run_waves(inventory, deploy, dry=True)  # one-wave preview
@@ -173,8 +173,15 @@ barrier. The converged rerun below is the real preview, and it is cheap.
 **The PHP prerequisite.** A bare host has no `php`, so the role's installer command
 dies with `php: command not found` before its first artifact lands — issue #120
 item 3 on Ubuntu 26.04. The example therefore leads the Ubuntu branch with one
-`apt.packages` request for the CLI, the `nodejs` example's `npm` lead shape, and
-its undo pass ends with the paired removal. The name is *versioned*:
+`apt.packages` request for the CLI and the extensions the demonstrated global
+package needs, the `nodejs` example's `npm` lead shape, and its undo pass ends
+with the paired removal. `phpunit/phpunit` requires `ext-dom`, `ext-xmlwriter`
+and `ext-mbstring`, while `php<series>-cli` depends on nothing but
+`php<series>-common` — whose ini set ships none of the three — so on a host that
+got only the CLI the install and the installer run succeed and the require action
+then fails: `phpunit/phpunit … require ext-dom * -> it is missing from your
+system`. `php_prerequisite_packages` therefore returns the CLI plus
+`php<series>-xml` and `php<series>-mbstring`. The names are *versioned*:
 `select_php_clis` reads each host's `LinuxDistribution` and takes the series from
 the `php` role's `UBUNTU_PHP_VERSIONS` table, naming `php8.1-cli` on 22.04,
 `php8.3-cli` on 24.04 and `php8.5-cli` on 26.04 — every one of them in the archive.
@@ -183,7 +190,8 @@ host's repositories advertise, and a third-party PHP repository on the demo host
 resolves it to a pre-release 8.6 build. The name rides the inventory entry as a
 top-level key beside the role's own raw `php_executable` — `host.extra`, which is
 what that key already uses — because it names no `ComposerVars` field, and a
-release the table does not carry keeps the metapackage spelling. `git` gets no
+release the table does not carry keeps the metapackage spelling, and the two
+extension names are derived from whichever value won. `git` gets no
 such lead: every Ubuntu host in the corpus ships it in its base install (measured
 December 2026), and an undo that purged a general-purpose tool the demo never owned
 would leave the host worse than it was found.
@@ -205,7 +213,7 @@ One deploy. For a fresh host with `P` global packages the wave count is
 
 | Wave | Item | Why |
 | --- | --- | --- |
-| 0 | `fact(FileExists, path=composer_path)` | the role's `stat` register — the installer-half guard; on the example's Ubuntu hosts the PHP CLI prerequisite request rides this same wave |
+| 0 | `fact(FileExists, path=composer_path)` | the role's `stat` register — the installer-half guard; on the example's Ubuntu hosts the PHP prerequisite request rides this same wave |
 | 1 | `fact(server.Home, user=home_owner)` | the `~/.composer` tilde expansion |
 | 2 … `1+P` | `fact(FileExists, path=home/vendor/<name>)` × `P` | the require loop's `creates=` gate, one wave per package |
 | `2+P` | `control(files.fetch_url, SIGNATURE_URL)` | only when `need_install`; the *need* is per-host, so it cannot be hoisted into a factory (D3) |

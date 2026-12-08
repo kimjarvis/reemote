@@ -65,17 +65,24 @@ downloading on the host exactly as the Ansible role does.
 The PHP half is the one prerequisite a bare host does not already carry (issue
 #120 item 3: a fresh Ubuntu 26.04 has no ``php`` on the path, and the role's
 installer run dies with ``php: command not found``), so ``deploy`` leads the
-Ubuntu branch with an ``apt.packages`` request for the CLI, exactly like the
-``nodejs`` example leads with ``npm``. The package name is *versioned*: the
-unversioned ``php-cli`` metapackage tracks whatever newest series the host's
+Ubuntu branch with an ``apt.packages`` request for the CLI plus the extensions
+the demonstrated global package needs, exactly like the ``nodejs`` example leads
+with ``npm``. ``phpunit/phpunit`` requires ``ext-dom``, ``ext-xmlwriter`` and
+``ext-mbstring``, and ``php<series>-cli`` pulls only ``php<series>-common`` --
+whose ini set ships none of the three -- so the require action dies on
+``phpunit/phpunit ... require ext-dom * -> it is missing from your system``
+unless ``php<series>-xml`` and ``php<series>-mbstring`` land beside the CLI. The
+package names are *versioned*: the unversioned ``php-cli`` metapackage tracks
+whatever newest series the host's
 repositories advertise (a third-party PHP repository on the demo hosts resolves
 it to a pre-release 8.6 build), while ``select_php_clis`` reads the release's own
 series from the php role's Ubuntu table and names that -- ``php8.1-cli`` on
 22.04, ``php8.3-cli`` on 24.04, ``php8.5-cli`` on 26.04, every one of them in the
 archive. The name rides the entry as a top-level key beside the role's own raw
 ``php_executable``, which is what ``host.extra`` is for; a release the table does
-not carry keeps the metapackage spelling. Installing it is idempotent, so the
-request plans no change on a converged host. ``git`` needs no such lead: every
+not carry keeps the metapackage spelling, and the two extension names are derived
+from whichever value won. Installing them is idempotent, so the request plans no
+change on a converged host. ``git`` needs no such lead: every
 Ubuntu host in the corpus ships it in its base install (measured December 2026),
 and purging a general-purpose tool the demo did not own would leave the host
 worse than it was found.
@@ -113,10 +120,11 @@ and then removes the whole directory with ``files.directory(present=False)``
 (``rm -rf``) -- the directory the role created, holding ``composer.json``, the
 ``vendor`` tree the ``global require`` action downloaded and ``auth.json``. Every
 request is fact-gated, so a host the demo never touched plans nothing. The last
-request pairs the prerequisite lead: the release's PHP CLI package goes back with
-the phar that needed it, under the same name the lead installed -- a host whose
-PHP came from the ``php`` role's example instead is that example's own business,
-and its teardown reinstalls nothing this pass can strand.
+request pairs the prerequisite lead: the release's PHP CLI package and the two
+extensions go back with the phar that needed them, under the same names the lead
+installed -- a host whose PHP came from the ``php`` role's example instead is
+that example's own business, and its teardown reinstalls nothing this pass can
+strand.
 """
 
 import asyncio
@@ -172,6 +180,13 @@ _UNDO_VARS = ComposerVars(**COMPOSER_OVERRIDES)
 PHP_CLI_KEY = "php_cli_package"
 PHP_CLI_FALLBACK = "php-cli"
 
+#: The extensions :data:`COMPOSER_OVERRIDES`' global package needs besides the CLI,
+#: as suffixes of the release's own package series. ``phpunit/phpunit`` requires
+#: ``ext-dom`` and ``ext-xmlwriter``, both shipped by ``php<series>-xml``, and
+#: ``ext-mbstring``, shipped by ``php<series>-mbstring``; neither rides the CLI
+#: package, whose only PHP dependency is ``php<series>-common``.
+PHP_EXTENSION_SUFFIXES = ("-xml", "-mbstring")
+
 
 def php_cli_package(host: Host) -> str:
     """The PHP CLI package this host's release resolves to.
@@ -183,6 +198,21 @@ def php_cli_package(host: Host) -> str:
     return host.extra.get(PHP_CLI_KEY) or PHP_CLI_FALLBACK
 
 
+def php_prerequisite_packages(host: Host) -> tuple[str, ...]:
+    """The PHP packages this demo's prerequisite lead installs and hands back.
+
+    The CLI composer runs on, followed by the extensions the demonstrated global
+    package requires. The extension names are derived from the same armed value
+    :func:`php_cli_package` reads -- ``php8.3-cli`` gives ``php8.3-xml`` and
+    ``php8.3-mbstring`` -- so they always name the interpreter series the release
+    resolved to, and a release the php role's table does not carry keeps the
+    metapackage spelling (``php-xml``, ``php-mbstring``).
+    """
+    cli = php_cli_package(host)
+    stem = cli.removesuffix("-cli")
+    return (cli, *(f"{stem}{suffix}" for suffix in PHP_EXTENSION_SUFFIXES))
+
+
 async def select_php_clis(
     entries: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[tuple[str, str]]]:
@@ -191,8 +221,9 @@ async def select_php_clis(
     Returns ``(armed, named)``. ``armed`` holds a copy of every entry; an Ubuntu
     host whose release the php role's :data:`~reemote.roles.php.UBUNTU_PHP_VERSIONS`
     table names carries ``<key>: php<series>-cli`` at the top level, which
-    ``php_cli_package`` reads back on both the install and the removal. A release
-    outside the table is left alone, so the metapackage spelling is used for it --
+    ``php_prerequisite_packages`` reads back -- and derives the extension names from
+    -- on both the install and the removal. A release outside the table is left
+    alone, so the metapackage spelling is used for it --
     which is what such a host's own default PHP is. ``named`` pairs each rewritten
     host with the name chosen, for the note ``main`` prints. The hosts this read
     builds are closed here: the deploy runs its own passes afterwards, and a
@@ -270,8 +301,8 @@ def undo_composer(host: Host) -> Generator[StageItem, Any]:
     )
     yield op(
         apt.packages,
-        name="Remove the PHP CLI this demo installed.",
-        packages=(php_cli_package(host),),
+        name="Remove the PHP packages this demo installed.",
+        packages=php_prerequisite_packages(host),
         present=False,
         sudo=True,
     )
@@ -325,17 +356,18 @@ async def main() -> None:
         )
 
         # The role's whole task list, embedded in a per-host generator that leads
-        # the Ubuntu branch with the PHP CLI composer runs on: a bare host has no
-        # ``php`` on the path, so the role's installer command fails before its
-        # first artifact lands. The name is the release's own series (see the
-        # docstring), already-installed on a converged host, and the undo pass
-        # pairs it.
+        # the Ubuntu branch with the PHP CLI composer runs on plus the extensions
+        # its demonstrated global package requires: a bare host has no ``php`` on
+        # the path, so the role's installer command fails before its first artifact
+        # lands, and one with only the CLI fails later, at the require action. The
+        # names are the release's own series (see the docstring), already-installed
+        # on a converged host, and the undo pass pairs them.
         def deploy(host: Host):
             if host.family == "Ubuntu":
                 yield op(
                     apt.packages,
-                    name="Ensure the PHP CLI composer runs on is installed",
-                    packages=(php_cli_package(host),),
+                    name="Ensure the PHP composer runs on is installed",
+                    packages=php_prerequisite_packages(host),
                     sudo=True,
                 )
             yield from composer(vars_set)(host)
