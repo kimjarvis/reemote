@@ -6,7 +6,7 @@
 This is a *usage* example, not part of the library. It is the teardown twin of
 ``provision_lxd.py``, walking its three barriers back in the opposite order::
 
-    sudo sh -c 'usermod -rG lxd "$SUDO_USER"'   # the group grant
+    sudo sh -c 'gpasswd -d "$SUDO_USER" lxd'     # the group grant
     sudo snap remove lxd                        # both families' install
     sudo systemctl disable --now snapd snapd.socket   # RedHat bring-up
     sudo rm /snap /usr/sbin/lxc /usr/sbin/lxd         # RedHat side effects
@@ -14,9 +14,9 @@ This is a *usage* example, not part of the library. It is the teardown twin of
 
 Provisioning ran: RedHat EPEL/snapd install and enable/symlink/wrapper bring-up,
 then the ``lxd`` snap on both families, then ``lxd init --auto`` and the
-``lxd``-group grant. The teardown starts with the group un-grant -- the exact
-mirror of ``GROUP_COMMAND``, ``usermod -rG`` under the same elevated ``sh -c``
-so ``$SUDO_USER`` resolves to the same login user -- because the group itself
+``lxd``-group grant. The teardown starts with the group un-grant -- same
+elevated ``sh -c`` carrier as the grant so ``$SUDO_USER`` resolves to the same
+login user, but with ``gpasswd -d`` as the verb -- because the group itself
 disappears with the snap and editing membership afterwards is meaningless.
 One ``snap.package`` request with ``present=False`` then removes the snap; the
 initialized daemon's whole state (pool, profile, ``lxdbr0``) lives under
@@ -62,18 +62,22 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from provision_lxd import EPEL_PACKAGES, LXD_PACKAGES, SNAPD_PACKAGES
 
-# The mirror of provision_lxd's GROUP_COMMAND: same elevated ``sh -c`` carrier
-# so ``$SUDO_USER`` resolves to the same login user, the verb flipped from
-# ``-aG`` to ``-rG``. The guard is a membership test rather than a bare
-# ``getent group lxd``: the reversal must answer exit 0 whenever there is
-# nothing to undo -- ``$SUDO_USER`` empty (a direct root session), the ``lxd``
-# group already gone with a snap removed out from under this teardown, or the
-# login user never added -- because ``usermod -rG lxd`` exits 2 on a group the
-# user is not in. ``id -nG`` lists the user's groups, so ``grep -qw lxd`` runs
-# the un-grant only when the membership genuinely exists.
+# The reversal of provision_lxd's GROUP_COMMAND: same elevated ``sh -c`` carrier
+# so ``$SUDO_USER`` resolves to the same login user. The command is
+# ``gpasswd -d`` rather than ``usermod -rG`` -- the form
+# ``examples/modules/incus/deprovision_incus.py`` and ``examples/roles/docker.py``
+# already use -- because shadow-utils only grew ``-r`` after 4.8.1: Ubuntu
+# 22.04's ``usermod`` answers ``invalid option -- 'r'`` and exits 2, the same
+# usage failure that is indistinguishable from "not a member". The guard is a
+# membership test rather than a bare ``getent group lxd``: the reversal must
+# answer exit 0 whenever there is nothing to undo -- ``$SUDO_USER`` empty (a
+# direct root session), the ``lxd`` group already gone with a snap removed out
+# from under this teardown, or the login user never added. ``id -nG`` lists the
+# user's groups, so ``grep -qw lxd`` runs the un-grant only when the membership
+# genuinely exists.
 GROUP_UNSET_COMMAND = (
     "sh -c 'if [ -n \"$SUDO_USER\" ] && id -nG \"$SUDO_USER\" 2>/dev/null"
-    " | grep -qw lxd; then usermod -rG lxd \"$SUDO_USER\"; fi'"
+    " | grep -qw lxd; then gpasswd -d \"$SUDO_USER\" lxd; fi'"
 )
 
 # The RedHat bring-up's hand-made side effects, each guarded on existing: the
