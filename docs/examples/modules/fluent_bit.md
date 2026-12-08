@@ -7,8 +7,15 @@ print results in inventory order. Operation examples build a branch-free
 `deploy` generator, print a dry-run plan, then apply it and print the log.
 
 Every example reads the shared `inventory.json` in the current working directory and
-validates it before any host is materialized, and carries no family guard -- it runs
-against whatever hosts the inventory names. Package installation requires repositories that
+validates it before any host is materialized, and every example guards its hosts with
+`is_fluent_bit_host` -- the `Ubuntu` and `RedHat` families only. `Alpine` is excluded on
+capability, not convenience: the `apk` indexes answer `No matching packages found` for
+`fluent-bit` (enabling `testing` is not a route to it) and the vendor ships no Alpine
+package, so the examples would have nothing to install there. Operation requests carry
+`when=is_fluent_bit_host` and render as skips on ineligible hosts; the read-only fact
+gathers filter the host list before the fan-out, naming skipped hosts on a
+`== Skipped (when guard is_fluent_bit_host): ... ==` line and never connecting them.
+Package installation requires repositories that
 provide `fluent-bit`; the `configure` and `service` examples first await
 `provision_fluent_bit` from the sibling `provision_fluent_bit.py` -- which installs
 the `fluent-bit` package per family through `fluent_bit.install`, leading with the
@@ -62,7 +69,9 @@ reads storage metrics from Fluent Bit's local monitoring endpoint.
 ## Install
 
 [`fluent_bit.install`][reemote.modules.fluent_bit.fluent_bit.install]
-installs or removes the distribution package through apt, dnf or apk.
+installs or removes the distribution package through apt, dnf or apk -- the library
+covers all three managers, though this directory's examples run it on Ubuntu and
+RedHat hosts only.
 
 ::: fluent_bit_install
     options:

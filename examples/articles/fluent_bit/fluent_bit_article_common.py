@@ -11,6 +11,16 @@ from reemote import format_log, format_plan, run, validate_inventory
 
 INVENTORY_PATH = Path(__file__).resolve().parents[3] / "inventory.json"
 
+# The families the article deploys to, matching the ``caddy`` walkthrough's
+# scope. Both publish a vendor repository under ``packages.fluentbit.io`` and
+# both ship the systemd unit the service and inspection scripts manage, and both
+# escalate through ``sudo``. Alpine is deliberately absent, and not as an
+# environment caveat: the apk indexes carry no ``fluent-bit`` package on any
+# current branch (main, community and testing all answer "No matching packages
+# found"), and the vendor publishes no Alpine lane, so the collector cannot be
+# installed there at all.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
+
 
 def parser(description, *, mutating=True):
     cli = argparse.ArgumentParser(description=description)
@@ -23,8 +33,8 @@ def parser(description, *, mutating=True):
 def load_inventory(path):
     inventory = json.loads(path.read_text(encoding="utf-8"))
     validate_inventory(inventory)
-    selected = [entry for entry in inventory if entry["family"] == "RedHat"]
-    # An inventory with no RedHat host is a valid no-op.
+    selected = [entry for entry in inventory if entry["family"] in SUPPORTED_FAMILIES]
+    # An inventory with no supported host is a valid no-op.
     if any(
         entry["connection"].get("connector", "ssh") != "ssh" for entry in selected
     ):
@@ -32,13 +42,14 @@ def load_inventory(path):
     return selected
 
 
-def is_redhat(host):
-    return host.family == "RedHat"
+def is_ubuntu_or_redhat(host):
+    """Run a family-invariant request on either supported family, never on Alpine."""
+    return host.family in SUPPORTED_FAMILIES
 
 
 async def execute(inventory, deploy, *, apply_changes):
     if not inventory:
-        print("No RedHat hosts in the inventory; nothing to do.")
+        print("No Ubuntu or RedHat hosts in the inventory; nothing to do.")
         return None
     plans, report, _ = await run(inventory, deploy, dry=True)
     print("== Preview ==")

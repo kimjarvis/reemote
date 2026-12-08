@@ -10,7 +10,12 @@ from pathlib import Path
 from reemote import fluent_bit, op
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fluent_bit_article_common import execute, is_redhat, load_inventory, parser
+from fluent_bit_article_common import (
+    execute,
+    is_ubuntu_or_redhat,
+    load_inventory,
+    parser,
+)
 
 
 def service_deploy(action="start"):
@@ -25,7 +30,7 @@ def service_deploy(action="start"):
             restarted=action == "restart",
             enabled=None,
             sudo=True,
-            when=is_redhat,
+            when=is_ubuntu_or_redhat,
         )
 
     return deploy
