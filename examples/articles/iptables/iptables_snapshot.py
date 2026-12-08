@@ -15,7 +15,7 @@ from iptables_article_common import (
     SNAPSHOT4,
     SNAPSHOT6,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -23,11 +23,11 @@ from iptables_article_common import (
 
 def deploy(host):
     yield op(files.directory, name="Protect the snapshot directory", path=LAB_DIR,
-             user="root", group="root", mode="0700", sudo=True, when=is_ubuntu)
+             user="root", group="root", mode="0700", sudo=True, when=is_ubuntu_or_redhat)
     yield checkpoint(name="Snapshot directory exists")
     for version, path in ((4, SNAPSHOT4), (6, SNAPSHOT6)):
         yield op(iptables.save, name=f"Save IPv{version} rules", path=path, version=version,
-                 sudo=True, when=is_ubuntu)
+                 sudo=True, when=is_ubuntu_or_redhat)
 
 
 async def main(argv=None):

@@ -14,7 +14,7 @@ from iptables_article_common import (
     CHAINS,
     LAB_DIR,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -23,13 +23,13 @@ from iptables_article_common import (
 def deploy(host):
     for version, table, chain in CHAINS:
         yield op(iptables.flush, name=f"Empty {chain}", chain=chain, table=table,
-                 version=version, wait=5, sudo=True, when=is_ubuntu)
+                 version=version, wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield checkpoint(name="Lab chains are empty")
     for version, table, chain in CHAINS:
         yield op(iptables.chain, name=f"Remove {chain}", chain=chain, table=table,
-                 version=version, present=False, wait=5, sudo=True, when=is_ubuntu)
+                 version=version, present=False, wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(files.directory, name="Remove the private lab directory", path=LAB_DIR,
-             present=False, sudo=True, when=is_ubuntu)
+             present=False, sudo=True, when=is_ubuntu_or_redhat)
 
 
 async def main(argv=None):

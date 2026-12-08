@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from iptables_article_common import (
     INPUT_CHAIN,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -27,26 +27,26 @@ def deploy(host):
     yield checkpoint(name="Baseline rules exist")
     yield op(iptables.rule, name="Allow SSH from the lab office", chain=INPUT_CHAIN,
              jump="ACCEPT", protocol="tcp", destination_port=22, source="192.0.2.0/24",
-             comment="rma:ssh", wait=5, sudo=True, when=is_ubuntu)
+             comment="rma:ssh", wait=5, sudo=True, when=is_ubuntu_or_redhat)
     for port in (80, 443):
         yield op(iptables.rule, name=f"Allow web TCP/{port}", chain=INPUT_CHAIN, jump="ACCEPT",
                  protocol="tcp", destination_port=port, comment=f"rma:web:{port}",
-                 wait=5, sudo=True, when=is_ubuntu)
+                 wait=5, sudo=True, when=is_ubuntu_or_redhat)
     for address in APP_SERVERS:
         yield op(iptables.rule, name=f"Allow PostgreSQL from {address}", chain=INPUT_CHAIN,
                  jump="ACCEPT", protocol="tcp", source=address, destination_port=5432,
-                 comment=f"rma:postgres:{address}", wait=5, sudo=True, when=is_ubuntu)
+                 comment=f"rma:postgres:{address}", wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Drop other PostgreSQL clients", chain=INPUT_CHAIN,
              jump="DROP", protocol="tcp", destination_port=5432,
-             comment="rma:postgres:drop", wait=5, sudo=True, when=is_ubuntu)
+             comment="rma:postgres:drop", wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Allow metrics from monitoring", chain=INPUT_CHAIN,
              jump="ACCEPT", protocol="tcp", source="198.51.100.5", destination_port=9100,
-             comment="rma:metrics", wait=5, sudo=True, when=is_ubuntu)
+             comment="rma:metrics", wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Remove the obsolete application opening", chain=INPUT_CHAIN,
              jump="ACCEPT", protocol="tcp", destination_port=8080, comment="rma:old-app",
-             present=False, wait=5, sudo=True, when=is_ubuntu)
+             present=False, wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Drop unmatched lab input", chain=INPUT_CHAIN, jump="DROP",
-             comment="rma:input-drop", wait=5, sudo=True, when=is_ubuntu)
+             comment="rma:input-drop", wait=5, sudo=True, when=is_ubuntu_or_redhat)
 
 
 async def main(argv=None):

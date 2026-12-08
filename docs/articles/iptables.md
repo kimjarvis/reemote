@@ -1,6 +1,6 @@
 # Managing iptables with Python
 
-iptables configures Linux kernel packet filtering and network address translation: rules decide which packets to accept, drop, log or redirect, while connection tracking lets a firewall recognise related traffic. Reemote is a pure-Python configuration-management library that previews and applies operations over SSH or a container connection; its [iptables module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/iptables.md) reads firewall facts and manages chains, rules and saved rulesets without installing an agent or Python on the target. This article starts with the canonical container quickstart, then builds a persistent Ubuntu lab covering service access, source restrictions, rate limiting, NAT, IPv6, snapshots and a rendered firewall configuration.
+iptables configures Linux kernel packet filtering and network address translation: rules decide which packets to accept, drop, log or redirect, while connection tracking lets a firewall recognise related traffic. Reemote is a pure-Python configuration-management library that previews and applies operations over SSH or a container connection; its [iptables module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/iptables.md) reads firewall facts and manages chains, rules and saved rulesets without installing an agent or Python on the target. This article starts with the canonical container quickstart, then builds a persistent Ubuntu and RedHat lab covering service access, source restrictions, rate limiting, NAT, IPv6, snapshots and a rendered firewall configuration.
 
 ## Try the canonical example first
 
@@ -102,11 +102,11 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); this article uses SSH for that part of the workflow.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu and RedHat hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); this article uses SSH for that part of the workflow.
 
-## Inventory for real Ubuntu hosts
+## Inventory for real Ubuntu and RedHat hosts
 
-The lab uses real machines reached over SSH. These two entries correspond to Ubuntu hosts in the repository inventory; save an equivalent array as `inventory.json`:
+The lab uses real machines reached over SSH. These two entries correspond to one Ubuntu and one RedHat host in the repository inventory; save an equivalent array as `inventory.json`:
 
 ```json
 [
@@ -121,11 +121,11 @@ The lab uses real machines reached over SSH. These two entries correspond to Ubu
     }
   },
   {
-    "host": "ubuntu22",
-    "family": "Ubuntu",
+    "host": "alma10",
+    "family": "RedHat",
     "connection": {
       "connector": "ssh",
-      "address": "192.168.0.115",
+      "address": "192.168.0.111",
       "username": "supervisor",
       "key_path": "~/.ssh/id_ed25519"
     }
@@ -141,7 +141,7 @@ Reserve all six `RMA_*` chains listed in the shared helper and `/var/lib/reemote
 
 Do not attach these lab chains while running the examples. Their preflight rejects existing jumps or gotos into the reserved chains before editing them. That check is not a transaction lock: stop other firewall automation during the exercise. UFW, firewalld, Docker, Kubernetes and a native nftables ruleset may already own parts of the host firewall; these scripts neither disable those managers nor claim ownership of their rules. Whole-table replacement is a separate, explicitly confirmed workflow near the end.
 
-## Runnable examples for the inventory Ubuntu hosts
+## Runnable examples for the inventory Ubuntu and RedHat hosts
 
 Clone the repository, install its dependencies, and configure its inventory:
 
@@ -151,12 +151,12 @@ cd reemote
 uv sync
 ```
 
-The scripts under [`examples/articles/iptables/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/iptables/) select entries whose `family` is `Ubuntu`, accept `--inventory /path/to/inventory.json`, and reject container connections for this persistent-host lab. They do not select hosts by name or inventory group. An inventory without Ubuntu entries makes no connections. Mutating scripts preview by default; `--apply` authorizes the script's changes.
+The scripts under [`examples/articles/iptables/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/iptables/) select entries whose `family` is `Ubuntu` or `RedHat`, accept `--inventory /path/to/inventory.json`, and reject container connections for this persistent-host lab. They do not select hosts by name or inventory group. An inventory without Ubuntu or RedHat entries makes no connections. Mutating scripts preview by default; `--apply` authorizes the script's changes.
 
 | Example | Article concept |
 | --- | --- |
 | [`iptables_hello.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_hello.py) | Canonical writes on persistent SSH hosts |
-| [`iptables_install.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_install.py) | Ubuntu tooling prerequisites |
+| [`iptables_install.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_install.py) | Ubuntu and RedHat tooling prerequisites |
 | [`iptables_baseline.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_baseline.py) | Loopback, connection tracking, invalid packets and ping |
 | [`iptables_services.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_services.py) | SSH, web, database and monitoring sources; remove a stale rule |
 | [`iptables_rate_limit.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_rate_limit.py) | Ordered rate limiting, logging and insertion |
@@ -183,9 +183,9 @@ Changes take effect immediately; there is no iptables daemon to restart. Saving 
 
 The [iptables module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/iptables.md) provides operations for chain lifecycle, built-in policies, individual rules, scoped flushing, counters, snapshots, restoration and IP sets. Its facts answer complementary questions: what chains and policies exist, what rule definitions and ordered counters are present, which backend is selected, which extensions are loaded, and whether a saved ruleset matches the live one. IPv6 uses the same operations with `version=6` and its own fact classes. The API reference documents the complete surface.
 
-The supporting modules each have one job here. [apt](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md) installs Ubuntu tooling. [files](https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md) writes the greeting and rendered candidate, protects the snapshot directory and removes owned files. [sysctl](https://github.com/kimjarvis/reemote/blob/main/docs/modules/sysctl.md) supplies the optional runtime routing switch. For a production boot loader, [systemd](https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd.md) can manage the distribution's persistence service separately from rule updates.
+The supporting modules each have one job here. [apt](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md) and [dnf](https://github.com/kimjarvis/reemote/blob/main/docs/modules/dnf.md) install the Ubuntu and RedHat tooling. [files](https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md) writes the greeting and rendered candidate, protects the snapshot directory and removes owned files. [sysctl](https://github.com/kimjarvis/reemote/blob/main/docs/modules/sysctl.md) supplies the optional runtime routing switch. For a production boot loader, [systemd](https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd.md) can manage the distribution's persistence service separately from rule updates.
 
-Requests use `op()`. `name`, `sudo=True` and `when=is_ubuntu` are [request metadata](https://github.com/kimjarvis/reemote/blob/main/docs/core.md), while the rule arguments describe the desired state. Tuples keep sequence arguments hashable. Ordinary Python loops replace task loops, and `yield from` composes the baseline with application rules.
+Requests use `op()`. `name`, `sudo=True` and `when=is_ubuntu_or_redhat` are [request metadata](https://github.com/kimjarvis/reemote/blob/main/docs/core.md), while the rule arguments describe the desired state. Tuples keep sequence arguments hashable. Ordinary Python loops replace task loops, and `yield from` composes the baseline with application rules.
 
 | Task-based intent | Reemote spelling | Important distinction |
 | --- | --- | --- |
@@ -213,7 +213,7 @@ The quickstart's greeting and host-name writes now live in a private, root-owned
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical two writes on persistent Ubuntu SSH hosts."""
+"""Run the canonical two writes on persistent Ubuntu and RedHat SSH hosts."""
 
 import asyncio
 import sys
@@ -222,16 +222,22 @@ from pathlib import Path
 from reemote import files, op
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from iptables_article_common import LAB_DIR, execute, is_ubuntu, load_inventory, parser
+from iptables_article_common import (
+    LAB_DIR,
+    execute,
+    is_ubuntu_or_redhat,
+    load_inventory,
+    parser,
+)
 
 
 def deploy(host):
     yield op(files.directory, name="Create the private lab directory", path=LAB_DIR,
-             user="root", group="root", mode="0700", sudo=True, when=is_ubuntu)
+             user="root", group="root", mode="0700", sudo=True, when=is_ubuntu_or_redhat)
     yield op(files.install, name="Write a greeting", content="Hello from reemote!\n",
-             dest=f"{LAB_DIR}/hello.txt", mode="0600", sudo=True, when=is_ubuntu)
+             dest=f"{LAB_DIR}/hello.txt", mode="0600", sudo=True, when=is_ubuntu_or_redhat)
     yield op(files.install, name="Record the host name", content=f"written on {host.name}\n",
-             dest=f"{LAB_DIR}/host.txt", mode="0600", sudo=True, when=is_ubuntu)
+             dest=f"{LAB_DIR}/host.txt", mode="0600", sudo=True, when=is_ubuntu_or_redhat)
 
 
 async def main(argv=None):
@@ -248,7 +254,7 @@ if __name__ == "__main__":
 
 ## Install the tools before reading firewall facts
 
-The installer needs only apt facts, so it can preview on a machine without iptables. Apply it before any firewall example. It does not install `iptables-persistent`, start a service, disable another firewall or change the selected backend. Package installation itself is a real host change, so it also requires `--apply`.
+The installer needs only the package-manager facts, so it can preview on a machine without iptables: it runs `apt.packages` on Ubuntu and `dnf.packages` on RedHat with the same package set. Apply it before any firewall example. It does not install `iptables-persistent`, start a service, disable another firewall or change the selected backend. Package installation itself is a real host change, so it also requires `--apply`.
 
 <!-- example:iptables_install.py:start -->
 
@@ -257,21 +263,30 @@ The installer needs only apt facts, so it can preview on a machine without iptab
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install the Ubuntu userspace tools without enabling a firewall service."""
+"""Install the Ubuntu and RedHat userspace tools without enabling a firewall service."""
 
 import asyncio
 import sys
 from pathlib import Path
 
-from reemote import apt, op
+from reemote import apt, dnf, op
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from iptables_article_common import execute, is_ubuntu, load_inventory, parser
+from iptables_article_common import (
+    IPTABLES_PACKAGES,
+    execute,
+    is_redhat,
+    is_ubuntu,
+    load_inventory,
+    parser,
+)
 
 
 def deploy(host):
-    yield op(apt.packages, name="Install iptables and kernel inspection tools",
-             packages=("iptables", "kmod", "procps"), sudo=True, when=is_ubuntu)
+    yield op(apt.packages, name="Install iptables and kernel inspection tools (apt)",
+             packages=IPTABLES_PACKAGES, sudo=True, when=is_ubuntu)
+    yield op(dnf.packages, name="Install iptables and kernel inspection tools (dnf)",
+             packages=IPTABLES_PACKAGES, sudo=True, when=is_redhat)
 
 
 async def main(argv=None):
@@ -286,7 +301,7 @@ if __name__ == "__main__":
 
 <!-- example:iptables_install.py:end -->
 
-A stale package index may need a separately reviewed apt cache refresh. Once the binaries exist, inspection and preflight still need a compatible running kernel. Do not turn a failed privileged read into an empty-rule default merely to keep the tutorial running.
+A stale package index may need a separately reviewed apt or dnf cache refresh. Once the binaries exist, inspection and preflight still need a compatible running kernel. Do not turn a failed privileged read into an empty-rule default merely to keep the tutorial running.
 
 ## Build the stateful baseline
 
@@ -311,7 +326,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from iptables_article_common import (
     INPUT_CHAIN,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -319,18 +334,18 @@ from iptables_article_common import (
 
 def deploy(host):
     yield op(iptables.chain, name="Create the isolated input chain", chain=INPUT_CHAIN,
-             wait=5, sudo=True, when=is_ubuntu)
+             wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield checkpoint(name="Input chain exists")
     yield op(iptables.rule, name="Allow loopback", chain=INPUT_CHAIN, jump="ACCEPT",
-             in_interface="lo", comment="rma:loopback", wait=5, sudo=True, when=is_ubuntu)
+             in_interface="lo", comment="rma:loopback", wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Accept return traffic", chain=INPUT_CHAIN, jump="ACCEPT",
              ctstate=("ESTABLISHED", "RELATED"), comment="rma:established",
-             wait=5, sudo=True, when=is_ubuntu)
+             wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Drop invalid packets", chain=INPUT_CHAIN, jump="DROP",
-             ctstate=("INVALID",), comment="rma:invalid", wait=5, sudo=True, when=is_ubuntu)
+             ctstate=("INVALID",), comment="rma:invalid", wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Allow IPv4 ping", chain=INPUT_CHAIN, jump="ACCEPT",
              protocol="icmp", icmp_type="echo-request", comment="rma:ping",
-             wait=5, sudo=True, when=is_ubuntu)
+             wait=5, sudo=True, when=is_ubuntu_or_redhat)
 
 
 async def main(argv=None):
@@ -369,7 +384,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from iptables_article_common import (
     INPUT_CHAIN,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -383,26 +398,26 @@ def deploy(host):
     yield checkpoint(name="Baseline rules exist")
     yield op(iptables.rule, name="Allow SSH from the lab office", chain=INPUT_CHAIN,
              jump="ACCEPT", protocol="tcp", destination_port=22, source="192.0.2.0/24",
-             comment="rma:ssh", wait=5, sudo=True, when=is_ubuntu)
+             comment="rma:ssh", wait=5, sudo=True, when=is_ubuntu_or_redhat)
     for port in (80, 443):
         yield op(iptables.rule, name=f"Allow web TCP/{port}", chain=INPUT_CHAIN, jump="ACCEPT",
                  protocol="tcp", destination_port=port, comment=f"rma:web:{port}",
-                 wait=5, sudo=True, when=is_ubuntu)
+                 wait=5, sudo=True, when=is_ubuntu_or_redhat)
     for address in APP_SERVERS:
         yield op(iptables.rule, name=f"Allow PostgreSQL from {address}", chain=INPUT_CHAIN,
                  jump="ACCEPT", protocol="tcp", source=address, destination_port=5432,
-                 comment=f"rma:postgres:{address}", wait=5, sudo=True, when=is_ubuntu)
+                 comment=f"rma:postgres:{address}", wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Drop other PostgreSQL clients", chain=INPUT_CHAIN,
              jump="DROP", protocol="tcp", destination_port=5432,
-             comment="rma:postgres:drop", wait=5, sudo=True, when=is_ubuntu)
+             comment="rma:postgres:drop", wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Allow metrics from monitoring", chain=INPUT_CHAIN,
              jump="ACCEPT", protocol="tcp", source="198.51.100.5", destination_port=9100,
-             comment="rma:metrics", wait=5, sudo=True, when=is_ubuntu)
+             comment="rma:metrics", wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Remove the obsolete application opening", chain=INPUT_CHAIN,
              jump="ACCEPT", protocol="tcp", destination_port=8080, comment="rma:old-app",
-             present=False, wait=5, sudo=True, when=is_ubuntu)
+             present=False, wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Drop unmatched lab input", chain=INPUT_CHAIN, jump="DROP",
-             comment="rma:input-drop", wait=5, sudo=True, when=is_ubuntu)
+             comment="rma:input-drop", wait=5, sudo=True, when=is_ubuntu_or_redhat)
 
 
 async def main(argv=None):
@@ -445,7 +460,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from iptables_article_common import (
     RATE_CHAIN,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -453,24 +468,24 @@ from iptables_article_common import (
 
 def deploy(host):
     yield op(iptables.chain, name="Create the isolated rate-limit chain", chain=RATE_CHAIN,
-             wait=5, sudo=True, when=is_ubuntu)
+             wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield checkpoint(name="Rate-limit chain exists")
     yield op(iptables.rule, name="Preserve established sessions", chain=RATE_CHAIN,
              jump="ACCEPT", ctstate=("ESTABLISHED", "RELATED"), comment="rma:rate-established",
-             wait=5, sudo=True, when=is_ubuntu)
+             wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Limit new SSH packets", chain=RATE_CHAIN, jump="ACCEPT",
              protocol="tcp", destination_port=22, ctstate=("NEW",), limit="3/min",
-             limit_burst=3, comment="rma:ssh-limit", wait=5, sudo=True, when=is_ubuntu)
+             limit_burst=3, comment="rma:ssh-limit", wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Log excess SSH packets", chain=RATE_CHAIN, jump="LOG",
              protocol="tcp", destination_port=22, ctstate=("NEW",), limit="6/min",
              limit_burst=10, log_prefix="RMA SSH: ", log_level=6, comment="rma:ssh-log",
-             wait=5, sudo=True, when=is_ubuntu)
+             wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Drop excess SSH packets", chain=RATE_CHAIN, jump="DROP",
              protocol="tcp", destination_port=22, ctstate=("NEW",), comment="rma:ssh-excess",
-             wait=5, sudo=True, when=is_ubuntu)
+             wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Insert a trusted-source exception", chain=RATE_CHAIN,
              jump="ACCEPT", protocol="tcp", destination_port=22, source="192.0.2.50",
-             position=1, comment="rma:ssh-exception", wait=5, sudo=True, when=is_ubuntu)
+             position=1, comment="rma:ssh-exception", wait=5, sudo=True, when=is_ubuntu_or_redhat)
 
 
 async def main(argv=None):
@@ -513,7 +528,7 @@ from iptables_article_common import (
     POST_CHAIN,
     PRE_CHAIN,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -523,33 +538,33 @@ def build_deploy(*, enable_forwarding=False):
     def deploy(host):
         for table, chain in (("nat", PRE_CHAIN), ("nat", POST_CHAIN), ("filter", FORWARD_CHAIN)):
             yield op(iptables.chain, name=f"Create {chain}", chain=chain, table=table,
-                     wait=5, sudo=True, when=is_ubuntu)
+                     wait=5, sudo=True, when=is_ubuntu_or_redhat)
         yield checkpoint(name="NAT lab chains exist")
         yield op(iptables.rule, name="Forward public HTTP to an internal server", table="nat",
                  chain=PRE_CHAIN, jump="DNAT", protocol="tcp", destination="203.0.113.10",
                  destination_port=80, to_destination="192.0.2.10:8080", comment="rma:dnat",
-                 wait=5, sudo=True, when=is_ubuntu)
+                 wait=5, sudo=True, when=is_ubuntu_or_redhat)
         yield op(iptables.rule, name="Redirect a local service port", table="nat",
                  chain=PRE_CHAIN, jump="REDIRECT", protocol="tcp", destination_port=18080,
-                 to_ports=8080, comment="rma:redirect", wait=5, sudo=True, when=is_ubuntu)
+                 to_ports=8080, comment="rma:redirect", wait=5, sudo=True, when=is_ubuntu_or_redhat)
         yield op(iptables.rule, name="Masquerade a dynamic uplink", table="nat",
                  chain=POST_CHAIN, jump="MASQUERADE", source="192.0.2.0/24",
                  out_interface="rma-wan0", comment="rma:masquerade",
-                 wait=5, sudo=True, when=is_ubuntu)
+                 wait=5, sudo=True, when=is_ubuntu_or_redhat)
         yield op(iptables.rule, name="Translate a fixed-address uplink", table="nat",
                  chain=POST_CHAIN, jump="SNAT", source="198.51.100.0/24",
                  out_interface="rma-wan1", to_source="203.0.113.20", comment="rma:snat",
-                 wait=5, sudo=True, when=is_ubuntu)
+                 wait=5, sudo=True, when=is_ubuntu_or_redhat)
         yield op(iptables.rule, name="Accept forwarded return traffic", chain=FORWARD_CHAIN,
                  jump="ACCEPT", ctstate=("ESTABLISHED", "RELATED"), comment="rma:fwd-return",
-                 wait=5, sudo=True, when=is_ubuntu)
+                 wait=5, sudo=True, when=is_ubuntu_or_redhat)
         yield op(iptables.rule, name="Permit the translated HTTP destination", chain=FORWARD_CHAIN,
                  jump="ACCEPT", protocol="tcp", destination="192.0.2.10", destination_port=8080,
-                 ctstate=("NEW",), comment="rma:fwd-http", wait=5, sudo=True, when=is_ubuntu)
+                 ctstate=("NEW",), comment="rma:fwd-http", wait=5, sudo=True, when=is_ubuntu_or_redhat)
         if enable_forwarding:
             yield op(sysctl.setting, name="Enable IPv4 forwarding at runtime",
                      key="net.ipv4.ip_forward", value=1, persist=False,
-                     sudo=True, when=is_ubuntu)
+                     sudo=True, when=is_ubuntu_or_redhat)
     return deploy
 
 
@@ -596,7 +611,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from iptables_article_common import (
     IPV6_CHAIN,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -610,21 +625,21 @@ ICMPV6_TYPES = (
 
 def deploy(host):
     yield op(iptables.chain, name="Create the isolated IPv6 chain", chain=IPV6_CHAIN,
-             version=6, wait=5, sudo=True, when=is_ubuntu)
+             version=6, wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield checkpoint(name="IPv6 chain exists")
     yield op(iptables.rule, name="Allow IPv6 loopback", chain=IPV6_CHAIN, jump="ACCEPT",
              version=6, in_interface="lo", comment="rma:v6-loopback",
-             wait=5, sudo=True, when=is_ubuntu)
+             wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Accept IPv6 return traffic", chain=IPV6_CHAIN, jump="ACCEPT",
              version=6, ctstate=("ESTABLISHED", "RELATED"), comment="rma:v6-established",
-             wait=5, sudo=True, when=is_ubuntu)
+             wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Allow lab IPv6 SSH", chain=IPV6_CHAIN, jump="ACCEPT",
              version=6, protocol="tcp", source="2001:db8:1::/64", destination_port=22,
-             comment="rma:v6-ssh", wait=5, sudo=True, when=is_ubuntu)
+             comment="rma:v6-ssh", wait=5, sudo=True, when=is_ubuntu_or_redhat)
     for kind in ICMPV6_TYPES:
         yield op(iptables.rule, name=f"Allow ICMPv6 {kind}", chain=IPV6_CHAIN, jump="ACCEPT",
                  version=6, protocol="ipv6-icmp", icmpv6_type=kind, comment=f"rma:v6:{kind}",
-                 wait=5, sudo=True, when=is_ubuntu)
+                 wait=5, sudo=True, when=is_ubuntu_or_redhat)
 
 
 async def main(argv=None):
@@ -665,7 +680,7 @@ from iptables_article_common import (
     SNAPSHOT4,
     SNAPSHOT6,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -673,11 +688,11 @@ from iptables_article_common import (
 
 def deploy(host):
     yield op(files.directory, name="Protect the snapshot directory", path=LAB_DIR,
-             user="root", group="root", mode="0700", sudo=True, when=is_ubuntu)
+             user="root", group="root", mode="0700", sudo=True, when=is_ubuntu_or_redhat)
     yield checkpoint(name="Snapshot directory exists")
     for version, path in ((4, SNAPSHOT4), (6, SNAPSHOT6)):
         yield op(iptables.save, name=f"Save IPv{version} rules", path=path, version=version,
-                 sudo=True, when=is_ubuntu)
+                 sudo=True, when=is_ubuntu_or_redhat)
 
 
 async def main(argv=None):
@@ -723,7 +738,7 @@ from iptables_article_common import (
     CANDIDATE,
     LAB_DIR,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -758,18 +773,18 @@ def build_deploy(*, ssh_source="192.0.2.0/24", ssh_port=22, activate=False):
 
     def deploy(host):
         yield op(files.directory, name="Protect the candidate directory", path=LAB_DIR,
-                 user="root", group="root", mode="0700", sudo=True, when=is_ubuntu)
+                 user="root", group="root", mode="0700", sudo=True, when=is_ubuntu_or_redhat)
         yield op(files.install, name="Stage the candidate filter table", content=content,
                  dest=CANDIDATE, user="root", group="root", mode="0600",
-                 sudo=True, when=is_ubuntu)
-        if not is_ubuntu(host):
+                 sudo=True, when=is_ubuntu_or_redhat)
+        if not is_ubuntu_or_redhat(host):
             return
         result = yield act(Shell, name="Validate without committing rules", command=VALIDATE, sudo=True)
         if result["exit_status"] != 0:
             raise RuntimeError(f"{host.name}: candidate validation failed: {result['stderr']}")
         if activate:
             yield op(iptables.restore, name="Replace the live IPv4 filter table",
-                     path=CANDIDATE, wait=5, sudo=True, when=is_ubuntu)
+                     path=CANDIDATE, wait=5, sudo=True, when=is_ubuntu_or_redhat)
     return deploy
 
 
@@ -855,7 +870,7 @@ async def main(argv=None):
     args = cli.parse_args(argv)
     inventory = load_inventory(args.inventory)
     if not inventory:
-        print("No Ubuntu hosts in the inventory; nothing to do.")
+        print("No Ubuntu or RedHat hosts in the inventory; nothing to do.")
         return None
     data = await collect(inventory)
     print(json.dumps(data, indent=2, sort_keys=True))
@@ -898,7 +913,7 @@ from iptables_article_common import (
     CHAINS,
     LAB_DIR,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -907,13 +922,13 @@ from iptables_article_common import (
 def deploy(host):
     for version, table, chain in CHAINS:
         yield op(iptables.flush, name=f"Empty {chain}", chain=chain, table=table,
-                 version=version, wait=5, sudo=True, when=is_ubuntu)
+                 version=version, wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield checkpoint(name="Lab chains are empty")
     for version, table, chain in CHAINS:
         yield op(iptables.chain, name=f"Remove {chain}", chain=chain, table=table,
-                 version=version, present=False, wait=5, sudo=True, when=is_ubuntu)
+                 version=version, present=False, wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(files.directory, name="Remove the private lab directory", path=LAB_DIR,
-             present=False, sudo=True, when=is_ubuntu)
+             present=False, sudo=True, when=is_ubuntu_or_redhat)
 
 
 async def main(argv=None):
