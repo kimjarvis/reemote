@@ -108,9 +108,16 @@ MYSQLDATA_CLEANUP_COMMAND = (
 # Ubuntu: purge the versioned debs the metapackage brought in. ``dpkg -l`` with
 # the glob lists them (and the named meta debs again, harmlessly); the ``ii``
 # filter keeps installed rows only, and an empty list skips the purge.
+#
+# Same non-interactive apt preamble the library's own ``apt.packages`` emits: a
+# hand-written ``apt-get`` that may ask a question hangs the teardown on a
+# ``postrm`` waiting for stdin (the postgresql twin of this sweep, issue #123).
 UBUNTU_MYSQL_SWEEP_COMMAND = (
     "sh -c 'pkgs=$(dpkg -l \"mysql*\" 2>/dev/null | awk \"/^ii/ {print \\$2}\"); "
-    "if [ -n \"$pkgs\" ]; then apt-get purge -y $pkgs; fi'"
+    "if [ -n \"$pkgs\" ]; then DEBIAN_FRONTEND=noninteractive apt-get -y "
+    '-o Dpkg::Options::="--force-confdef" '
+    '-o Dpkg::Options::="--force-confold" '
+    "purge $pkgs; fi'"
 )
 
 # Control-side liveness probe that fronts the fixture teardown: a bare

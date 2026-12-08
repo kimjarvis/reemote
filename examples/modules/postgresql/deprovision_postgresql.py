@@ -26,8 +26,10 @@ and the ``postgres`` user on purge -- so the reversal is packages: one
 ``apt.packages`` request with ``present=False, purge=True`` for the two named
 debs, then a guarded ``dpkg -l 'postgresql*'`` sweep that purges the versioned
 server and client debs the metapackage pulled in (``postgresql-16`` etc.) and
-that a named purge alone would orphan. The RedHat transaction names the union
-of client, server and contrib so no stream-installed RPM survives either.
+that a named purge alone would orphan -- run non-interactively, because a
+``postrm`` allowed to ask a question stops the whole teardown dead. The RedHat
+transaction names the union of client, server and contrib so no stream-installed
+RPM survives either.
 
 Last, the EL9 module stream. ``dnf module disable`` would leave an explicit
 disable mark the host never had, and no operation inverts ``enable`` -- but
@@ -94,9 +96,21 @@ PGDATA_CLEANUP_COMMAND = (
 # Ubuntu: purge the versioned debs the metapackage brought in. ``dpkg -l`` with
 # the glob lists them (and the meta names again, harmlessly); the ``ii`` filter
 # keeps installed rows only, and an empty list skips the purge entirely.
+#
+# The purge carries the library's own non-interactive apt preamble -- the one
+# ``apt.packages`` emits through ``_noninteractive_apt`` and that the request
+# above rides -- because this command is written out by hand. Without it,
+# ``postgresql-14.postrm`` on jammy starts ``/usr/share/debconf/frontend`` and
+# blocks reading the piped stdin that never answers: the teardown hangs at its
+# budget, and the kill that follows leaves a transaction holding the dpkg
+# frontend lock (issue #123). ``--force-confdef``/``--force-confold`` keep the
+# existing config files, exactly as on the library path.
 UBUNTU_PG_SWEEP_COMMAND = (
     "sh -c 'pkgs=$(dpkg -l \"postgresql*\" 2>/dev/null | awk \"/^ii/ {print \\$2}\"); "
-    "if [ -n \"$pkgs\" ]; then apt-get purge -y $pkgs; fi'"
+    "if [ -n \"$pkgs\" ]; then DEBIAN_FRONTEND=noninteractive apt-get -y "
+    '-o Dpkg::Options::="--force-confdef" '
+    '-o Dpkg::Options::="--force-confold" '
+    "purge $pkgs; fi'"
 )
 
 # RedHat: undo the EL9 ``dnf.module`` enable the provisioner may have run.
