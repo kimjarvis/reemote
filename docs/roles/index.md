@@ -133,7 +133,7 @@ and outputs.
 | Role | Purpose |
 | --- | --- |
 | [security](security.md) | SSH and host hardening — the `sshd_config` directives and access lists, the sudoers loops, Fail2Ban (from EPEL on RedHat) and the family's automatic-update path: unattended-upgrades, or `dnf-automatic` with its `automatic.conf` edits and timers |
-| [ssh_chroot_jail](ssh_chroot_jail.md) | SSH chroot jail — the nine jail directories, the four device nodes behind a `DirectoryEntries` gate and one `mknod` act, the tmpfiles config, the `l2chroot` script, the 33 binaries and their shared libraries, the jailed group and accounts, the fenced `Match group` block, and one restart handler |
+| [ssh_chroot_jail](ssh_chroot_jail.md) | SSH chroot jail — the jail directories (the nine base ones plus Ubuntu's multiarch library directory, D18), the four device nodes behind a `DirectoryEntries` gate and one `mknod` act, the tmpfiles config, the `l2chroot` script, the 33 binaries and their shared libraries, the jailed group and accounts, the fenced `Match group` block, and one restart handler |
 | [clamav](clamav.md) | ClamAV — the family's packages (apt trio or dnf quartet), the install-gated `freshclam` run, the daemon-config edits, both units, RedHat's `clamd-freshclam.service` unit with its gated reload, and one restart handler |
 | [firewall](firewall.md) | iptables firewall — the once-per-machine flush gate, the rendered `/etc/firewall.bash` script and its unit, service state, one restart handler |
 | [certbot](certbot.md) | Certbot — the family's package install (apt by release, or dnf behind the RedHat `crb` setup), the configured certificates (standalone or webroot) and the renewal cron entry |
@@ -638,8 +638,10 @@ role: one barrier, one request wave, no checkpoint.
   report record, so the body unions the host's own name into the notified set
   (D7). Alpine is the family the upstream role never supported, and the guard
   says so.
-- **[ssh_chroot_jail](ssh_chroot_jail.md)** — the jail's nine base directories and
-  the packages its binary list needs, the four device nodes (one
+- **[ssh_chroot_jail](ssh_chroot_jail.md)** — the jail's base directories and
+  the packages its binary list needs: the nine `ssh_chroot_jail_dirs` entries
+  plus, on Ubuntu, the profile's library directory the `libns` handler copies
+  into, which upstream left to the `l2chroot` script's `mkdir -p` (D18), the four device nodes (one
   `fact(DirectoryEntries)` answers all four `creates:` gates, one `act(Shell)`
   `&&`-chain makes what is missing), the tmpfiles config and the `l2chroot`
   script, the 33 binary copies — their sources read through one `act(Shell)`

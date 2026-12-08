@@ -11,7 +11,7 @@ two templates, an ``include_tasks`` of one account and four handlers -- is one
 per-host generator here, and the reads that play took between tasks are barriers
 inside it.
 
-Four assertions carry the migration's claims:
+Five assertions carry the migration's claims:
 
 * **convergence** -- run the role, then run it again against the same persistent
   hosts, and the second pass reports no change anywhere, notifies no handler and
@@ -31,6 +31,11 @@ Four assertions carry the migration's claims:
 * **the stream shape** -- one fact barrier, then the command barriers, one
   checkpoint read three times. The fresh run is seven waves, the converged run
   three.
+* **the library copy's destination** -- ``copy extra libraries for whoami`` writes
+  into ``<jail>/<lib64_path>/``, and the role asks for that directory in its own
+  provisioning wave instead of inheriting it from the ``l2chroot`` handler's
+  ``mkdir -p``, which stopped covering it on a merged-usr release whose ``ldd``
+  names ``/usr/lib`` (D18, issue #123's class 44). RedHat needs nothing extra.
 
 Seeding choices, none of them a bridge:
 
@@ -109,6 +114,7 @@ from reemote.roles.ssh_chroot_jail import (
     sshd_block_transform,
     user_home_name,
     user_request_name,
+    with_library_dir,
 )
 from reemote.rolevars import RoleVarsError, resolve_vars
 from tests.simulated_host import SimulatedHost
@@ -144,6 +150,11 @@ MKNOD_SHELL = f"sudo {mknod_command(JAIL, DEFAULTS.devs)}"
 L2CHROOT_SHELL = f"sudo {l2chroot_command(L2CHROOT_PATH, L2CHROOT_BINS)}"
 UBUNTU_LIBS_SHELL = f"sudo {extra_libs_command(JAIL, UBUNTU_PROFILE.lib64_path)}"
 REDHAT_LIBS_SHELL = f"sudo {extra_libs_command(JAIL, REDHAT_PROFILE.lib64_path)}"
+#: The ``libns`` copy's destination, in the ``dirs`` spelling relative to the jail
+#: root -- the directory the role now creates itself rather than inheriting from
+#: the ``l2chroot`` handler's ``mkdir -p`` (D18).
+UBUNTU_LIB_DIR = UBUNTU_PROFILE.lib64_path.removeprefix("/")
+JAIL_LIB_DIR = f"{JAIL}/{UBUNTU_LIB_DIR}"
 #: The bins and the extra items ride one resolver barrier (issue #120), so the
 #: seam key covers both lists in the role's own concatenation order.
 ALL_SOURCES = BIN_SOURCES + EXTRA_ITEMS
@@ -427,6 +438,15 @@ def jail_dirs(host: JailSimulatedHost) -> list[str]:
     return sorted(path for path in host.directory_stats if path.startswith(JAIL))
 
 
+def directory_requests(report: Any, host: str = "ubuntu") -> list[str]:
+    """The ``Ensure jail directories exist.`` entry names *host* ran, in log order."""
+    return [
+        entry.name
+        for entry in report.merged().log
+        if entry.host == host and entry.name.startswith(DIRS_NAME)
+    ]
+
+
 def copy_commands(report: Any, host: str = "ubuntu") -> dict[str, list[str]]:
     """One binary copy request's shell text, by request name.
 
@@ -446,7 +466,7 @@ def copy_commands(report: Any, host: str = "ubuntu") -> dict[str, list[str]]:
 async def test_first_pass_builds_the_jail():
     inventory = make_inventory()
     hosts = make_hosts(inventory)
-    await run_role(inventory, hosts)
+    report = await run_role(inventory, hosts)
     host = hosts["ubuntu"]
 
     # D11: molecule's pre_task package list, with the index refresh it also ran.
@@ -462,6 +482,11 @@ async def test_first_pass_builds_the_jail():
     # ``ssh_chroot_jail_dirs``, each under the jail root.
     for directory in JAIL_DIRS:
         assert f"{JAIL}/{directory}" in jail_dirs(host), directory
+
+    # D18: plus the directory the ``libns`` copy writes into, which the shipped
+    # ``ssh_chroot_jail_dirs`` list does not name -- ten directory requests.
+    assert JAIL_LIB_DIR in jail_dirs(host)
+    assert len(directory_requests(report)) == len(JAIL_DIRS) + 1
 
     # D3/D4: the tmpfiles config, one systemd-tmpfiles line per device.
     assert host.remote_files[TMPFILES_PATH].decode() == render_tmpfiles(
@@ -500,6 +525,37 @@ async def test_first_pass_builds_the_jail():
     # The handler fan-out: the extra ``/etc`` files landed inside the jail.
     for item in EXTRA_ITEMS:
         assert f"{JAIL}{item}" in host.remote_files, item
+
+
+async def test_the_libns_destination_is_a_directory_the_role_creates():
+    """D18 (issue #123's class 44): the copy's target is asked for, not inherited.
+
+    Upstream's ``copy extra libraries for whoami`` handler only worked because the
+    ``l2chroot`` handler before it happened to ``mkdir -p`` the same path -- which
+    stopped being true on a release whose ``ldd`` prints ``/usr/lib`` instead of
+    ``/lib``, where the ``cp`` destination was never made and the handler aborted.
+    The provisioning wave creates it, so the dependency holds on every release.
+    """
+    inventory = make_inventory()
+    hosts = make_hosts(inventory)
+    report = await run_role(inventory, hosts)
+
+    assert UBUNTU_LIB_DIR == "lib/x86_64-linux-gnu"
+    assert dir_name(JAIL_LIB_DIR) in directory_requests(report)
+    # A provisioning-wave request, i.e. applied with the other nine directories,
+    # long before the handler that copies into it runs.
+    request_waves = {
+        record.log.name: record.wave
+        for record in host_records(report, "ubuntu")
+        if record.log is not None
+    }
+    assert request_waves[dir_name(JAIL_LIB_DIR)] == 0
+    assert request_waves[dir_name(f"{JAIL}/lib")] == 0
+    assert entry_named(report, dir_name(JAIL_LIB_DIR)).changed
+
+    # Converges like the rest of the list: the rerun has nothing to add.
+    second = await run_role(inventory, hosts)
+    assert not entry_named(second, dir_name(JAIL_LIB_DIR)).changed
 
 
 async def test_the_mknod_barrier_creates_exactly_the_missing_devices():
@@ -731,6 +787,10 @@ async def test_the_redhat_branch_takes_the_redhat_profile():
     # ``lib64_path: /usr/lib64`` is the directory the ``libns*`` handler globs.
     assert rocky.ran_shells.count(REDHAT_LIBS_SHELL) == 1
     assert UBUNTU_LIBS_SHELL not in rocky.ran_shells
+    # D18: that path is already an ``ssh_chroot_jail_dirs`` entry, so the RedHat
+    # family gains no directory request -- only Ubuntu's multiarch half is added.
+    assert REDHAT_PROFILE.lib64_path.removeprefix("/") in JAIL_DIRS
+    assert len(directory_requests(report, "rocky")) == len(JAIL_DIRS)
 
     # The distro-shipped ``0600`` survives the transform's install (D5).
     assert sshd_text(rocky).count("Match group ssh_jailed") == 1
@@ -1229,6 +1289,21 @@ def test_a_compound_barrier_shell_rides_a_carrier(command: str) -> None:
     assert f"sudo {command}".count("sh -c ") == 1
 
 
+def test_with_library_dir_adds_only_the_directory_that_is_missing():
+    """D18: the profile's absolute path joins the list in the list's own spelling."""
+    assert with_library_dir(JAIL_DIRS, UBUNTU_PROFILE.lib64_path) == (
+        *JAIL_DIRS,
+        "lib/x86_64-linux-gnu",
+    )
+    # Appended, never inserted: the order the vars file shipped is untouched, so
+    # every existing request keeps its place in the wave.
+    ubuntu_dirs = with_library_dir(JAIL_DIRS, UBUNTU_PROFILE.lib64_path)
+    assert ubuntu_dirs[: len(JAIL_DIRS)] == JAIL_DIRS
+    # ``/usr/lib64`` is already a base entry, so RedHat gets the same tuple back
+    # -- identical object, not a copy that would reorder or duplicate it.
+    assert with_library_dir(JAIL_DIRS, REDHAT_PROFILE.lib64_path) is JAIL_DIRS
+
+
 def test_jail_plan_freezes_every_interpolation():
     hv = SshChrootJailVars(
         jail_path="/srv/jail",
@@ -1242,7 +1317,9 @@ def test_jail_plan_freezes_every_interpolation():
     assert plan.tmpfiles_content.startswith("c /srv/jail/dev/null")
     assert 'BASE="/srv/jail"' in plan.l2chroot_content
     assert plan.sshd_block == default_sshd_block("jailed", "/srv/jail")
-    assert plan.dirs is hv.dirs
+    # D18: the plan closes the ``libns`` copy's gap with the profile's directory,
+    # appended rather than replacing anything the vars list named.
+    assert plan.dirs == (*hv.dirs, UBUNTU_LIB_DIR)
     assert plan.users[0].jail_home is None
     assert plan.users[1].jail_home == "/srv/jail/home/kim"
     assert plan.users[1].request_name == "Ensure jailed user exists. (kim)"
@@ -1252,12 +1329,15 @@ def test_jail_plan_freezes_every_interpolation():
 
 
 def test_jail_plan_selects_the_family_profile():
-    plan = jail_plan(SshChrootJailVars(), "RedHat")
+    hv = SshChrootJailVars()
+    plan = jail_plan(hv, "RedHat")
     assert plan.profile is REDHAT_PROFILE
     assert plan.profile.sshd_config_mode == "0600"
     assert plan.profile.lib64_path == "/usr/lib64"
     # Everything the tasks templated from variables is family-independent.
     assert plan.dirs == JAIL_DIRS
+    # D18: RedHat needs nothing extra, so the plan carries the vars' own tuple.
+    assert plan.dirs is hv.dirs
     assert plan.devs == DEFAULTS.devs
     assert plan.bins == DEFAULTS.bins
 

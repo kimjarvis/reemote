@@ -284,9 +284,10 @@ async def main() -> None:
         deploy = ssh_chroot_jail(vars_set)
 
         # Dry preview: one wave deep. run_waves plans the prerequisite install
-        # and the nine jail directories, parks on the DirectoryEntries barrier
-        # and stops, so nothing here says whether the devices will be created or
-        # sshd restarted.
+        # and the jail directories -- the nine of ssh_chroot_jail_dirs plus, on
+        # Ubuntu, the profile's library directory the libns handler copies into
+        # (D18) -- parks on the DirectoryEntries barrier and stops, so nothing
+        # here says whether the devices will be created or sshd restarted.
         # run_waves owns the hosts it materializes and closes them itself.
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview, one wave deep) ==")
