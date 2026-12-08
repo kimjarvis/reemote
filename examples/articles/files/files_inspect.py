@@ -25,6 +25,9 @@ from files_article_common import (
 
 
 async def collect(hosts):
+    # Every read is a fact: the protected paths are read unprivileged first and
+    # retried with whatever escalation tool the host ships, so a mixed-family
+    # fleet needs no per-host branching here.
     presence = {}
     for path in MANAGED_FILES:
         presence[path] = await gather_fact(hosts, files.FileExists, path)
@@ -70,7 +73,7 @@ async def main(argv=None):
     args = cli.parse_args(argv)
     inventory = load_inventory(args.inventory)
     if not inventory:
-        print("No Ubuntu hosts in the inventory; nothing to do.")
+        print("No hosts in the inventory; nothing to do.")
         return {}
     hosts = [Host.from_inventory(entry) for entry in inventory]
     try:

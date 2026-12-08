@@ -15,9 +15,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from files_article_common import (
     TEMPLATE_FILE,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -34,12 +34,15 @@ def render_config(*, label="files-lab", port=8080, peers=("127.0.0.1", "192.0.2.
 
 def build_deploy(content="[app]\nlabel = files-lab\n"):
     def deploy(host):
+        # The rendered file is root-owned, so both requests elevate; the
+        # rendered content itself is family-independent.
+        become = privilege_kwargs(host.family)
         yield op(files.install, name="Install the locally rendered configuration",
                  content=content, dest=TEMPLATE_FILE, mode="0644",
-                 user="root", group="root", sudo=True, when=is_ubuntu)
+                 user="root", group="root", **become)
         yield op(files.file, name="Converge rendered-file metadata",
                  path=TEMPLATE_FILE, mode="0644", user="root", group="root",
-                 sudo=True, when=is_ubuntu)
+                 **become)
     return deploy
 
 

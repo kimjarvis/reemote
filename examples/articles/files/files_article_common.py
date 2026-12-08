@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Shared paths, SSH inventory selection and preview/apply for the files lab."""
+"""Shared paths, SSH inventory selection, escalation and preview/apply for the files lab."""
 
 import argparse
 import json
@@ -26,6 +26,22 @@ MANAGED_FILES = (
     ROOT_CONFIG, SCRIPT_FILE, TEMPLATE_FILE, RELEASE_FILE, HARD_LINK,
 )
 
+# The escalation tool per OS family: the protected-file requests need root, but a
+# stock Alpine image ships no sudo at all -- only a passwordless doas -- so the
+# sudo-only spelling that works on Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
 
 def parser(description, *, mutating=True):
     cli = argparse.ArgumentParser(description=description)
@@ -38,19 +54,17 @@ def parser(description, *, mutating=True):
 def load_inventory(path):
     inventory = json.loads(path.read_text(encoding="utf-8"))
     validate_inventory(inventory)
-    selected = [entry for entry in inventory if entry["family"] == "Ubuntu"]
-    if any(entry["connection"].get("connector", "ssh") != "ssh" for entry in selected):
+    # Every family the inventory holds takes part -- nothing is filtered out by
+    # family here. Only the connection kind is checked, since the lab writes
+    # root-owned files through a persistent host's privilege policy.
+    if any(entry["connection"].get("connector", "ssh") != "ssh" for entry in inventory):
         raise ValueError("use persistent SSH hosts for the files examples")
-    return selected
-
-
-def is_ubuntu(host):
-    return host.family == "Ubuntu"
+    return inventory
 
 
 async def execute(inventory, deploy, *, apply_changes):
     if not inventory:
-        print("No Ubuntu hosts in the inventory; nothing to do.")
+        print("No hosts in the inventory; nothing to do.")
         return None
     plans, report, _ = await run(inventory, deploy, dry=True)
     print("== Preview ==")

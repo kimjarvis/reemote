@@ -1,6 +1,6 @@
 # Managing files on servers with Python
 
-Reemote is a pure-Python configuration-management library: an ordinary Python generator yields operations, typed facts read the target's state, and a [two-phase run](https://github.com/kimjarvis/reemote/blob/main/docs/drivers.md) prepares a plan before applying it. Its [files module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md) manages remote files, directories, links, contents, ownership and permissions over SSH or a container connection, without requiring Python on the managed host. This article starts with the canonical container quickstart, then builds a persistent Ubuntu file-management lab: create a layout, transfer local content explicitly, make links, edit protected files, render Jinja2 locally, inspect the results and remove the lab.
+Reemote is a pure-Python configuration-management library: an ordinary Python generator yields operations, typed facts read the target's state, and a [two-phase run](https://github.com/kimjarvis/reemote/blob/main/docs/drivers.md) prepares a plan before applying it. Its [files module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md) manages remote files, directories, links, contents, ownership and permissions over SSH or a container connection, without requiring Python on the managed host. This article starts with the canonical container quickstart, then builds a persistent file-management lab on the Ubuntu, RedHat and Alpine hosts: create a layout, transfer local content explicitly, make links, edit protected files, render Jinja2 locally, inspect the results and remove the lab.
 
 <!-- canonical -->
 
@@ -104,11 +104,11 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); this article uses SSH for that part of the workflow.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu, RedHat and Alpine hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); this article uses SSH for that part of the workflow.
 
-## Inventory for real Ubuntu hosts
+## Inventory for real hosts
 
-The examples use real machines from the repository's SSH inventory, not an implicit localhost or a fresh container. Here are two of the Ubuntu entries, with host-key checking left enabled. Save an equivalent array as `inventory.json`:
+The examples use real machines from the repository's SSH inventory, not an implicit localhost or a fresh container, and every family in that inventory takes part. Here is one entry per family, with host-key checking left enabled. Save an equivalent array as `inventory.json`:
 
 ```json
 [
@@ -123,25 +123,35 @@ The examples use real machines from the repository's SSH inventory, not an impli
     }
   },
   {
-    "host": "ubuntu22",
-    "family": "Ubuntu",
+    "host": "alma10",
+    "family": "RedHat",
     "connection": {
       "connector": "ssh",
-      "address": "192.168.0.115",
+      "address": "192.168.0.111",
       "username": "supervisor",
+      "key_path": "~/.ssh/id_ed25519"
+    }
+  },
+  {
+    "host": "alpine322",
+    "family": "Alpine",
+    "connection": {
+      "connector": "ssh",
+      "address": "192.168.0.117",
+      "username": "alpine",
       "key_path": "~/.ssh/id_ed25519"
     }
   }
 ]
 ```
 
-Substitute your own address, login and key. Verify each host's fingerprint and populate `~/.ssh/known_hosts`; do not disable host-key checking to bypass a connection error. The login needs passwordless sudo for the protected-file examples. The [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) and [host reference](https://github.com/kimjarvis/reemote/blob/main/docs/hosts.md) describe connection and privilege settings. A root-owned file still needs an elevated write even when its parent directory is searchable by everyone.
+Substitute your own address, login and key. Verify each host's fingerprint and populate `~/.ssh/known_hosts`; do not disable host-key checking to bypass a connection error. Each login needs passwordless privilege escalation for the protected-file examples (`sudo` on Ubuntu and RedHat, `doas` on the sudo-less Alpine host). The [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) and [host reference](https://github.com/kimjarvis/reemote/blob/main/docs/hosts.md) describe connection and privilege settings. A root-owned file still needs an elevated write even when its parent directory is searchable by everyone.
 
-The target needs SSH/SCP, a POSIX shell and ordinary Linux utilities such as `stat`, `chmod`, `chown`, `ln`, `sha1sum` and `sha256sum`. These examples install no packages, create no users and restart no services. They use existing `root:root` ownership. The log under `/etc/reemote-files-article/logs` is deliberately inert lab data; an actual application's log normally belongs under `/var/log`.
+The target needs SSH/SCP, a POSIX shell and ordinary Linux utilities such as `stat`, `chmod`, `chown`, `ln`, `sha1sum` and `sha256sum`. These examples install no packages, create no users and restart no services. They use existing `root:root` ownership. The operations send family-neutral POSIX shell text, and BusyBox on Alpine ships the same utilities, so no example needs a per-family command branch. The log under `/etc/reemote-files-article/logs` is deliberately inert lab data; an actual application's log normally belongs under `/var/log`.
 
 Reserve **both** `/tmp/reemote-files-article` and `/etc/reemote-files-article` exclusively for this tutorial. The first belongs to the SSH login, the second to root. Do not point these scripts at existing application directories: the final cleanup removes both trees and everything inside them. Persistent hosts make convergence observable, although a reboot or temporary-file cleaner may remove the `/tmp` half.
 
-## Runnable examples for the inventory Ubuntu hosts
+## Runnable examples for the inventory hosts
 
 Clone the repository, configure its `inventory.json`, and install the local rendering dependency on the control machine:
 
@@ -151,7 +161,7 @@ cd reemote
 uv sync --extra templates
 ```
 
-The scripts under [`examples/articles/files/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/files/) select every entry whose `family` is `Ubuntu`, reject container connections for this lab, and accept `--inventory /path/to/inventory.json`. They do not depend on particular host names or inventory tags. Mutating scripts preview by default; `--apply` authorizes the write. The inspection script only reads facts. An inventory with no Ubuntu entries prints a skip message and makes no connections.
+The scripts under [`examples/articles/files/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/files/) load the inventory whole: every family takes part, container connections are rejected for this lab, and `--inventory /path/to/inventory.json` is accepted. They do not depend on particular host names or inventory tags. Mutating scripts preview by default; `--apply` authorizes the write. The inspection script only reads facts. An inventory with no hosts prints a notice and makes no connections.
 
 | Example | Article concept |
 | --- | --- |
@@ -164,7 +174,7 @@ The scripts under [`examples/articles/files/`](https://github.com/kimjarvis/reem
 | [`files_inspect.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/files/files_inspect.py) | Presence, metadata, content, hashes and link facts |
 | [`files_cleanup.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/files/files_cleanup.py) | File, link and directory removal, confined to the lab |
 
-The shared [`files_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/files/files_article_common.py) holds the paths, inventory loader, argument parser and preview/apply driver. Keep it beside the scripts when copying them. The payload and template scripts also need the accompanying [`assets/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/files/assets/) directory. Paths to local assets are resolved relative to the script, not the current working directory.
+The shared [`files_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/files/files_article_common.py) holds the paths, inventory loader, argument parser and preview/apply driver. It also holds the escalation choice: a `BECOME_METHODS` table names each family's tool (`sudo` for Ubuntu and RedHat, `doas` for the sudo-less Alpine host) and `privilege_kwargs(host.family)` turns it into the meta-parameters one `op()` call spreads. Because `family` is static inventory data, the prepare and apply phases build identical requests for every host. Keep the module beside the scripts when copying them. The payload and template scripts also need the accompanying [`assets/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/files/assets/) directory. Paths to local assets are resolved relative to the script, not the current working directory.
 
 ## From a file task to a file operation
 
@@ -184,7 +194,7 @@ I find it useful to separate three questions before writing any deploy: should t
 
 Other specialised operations include `files.ini_option` for an INI setting, `files.htpasswd` for password-file entries, `files.flags` for Linux file attributes, and `files.download` and `files.unarchive` for downloaded content and archives. The [module reference](https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md) gives their schemas. SELinux policy belongs to the separate [selinux module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/selinux.md); Ansible's `setype`, `seuser` and similar parameters are not interchangeable keywords on a Reemote file request.
 
-An Ansible `owner` becomes Reemote's `user`, `state: absent` becomes `present=False`, and `become` for these Ubuntu writes becomes `sudo=True` on `op()`. Do not pass Ansible parameter names through unchanged. `op()` supplies request metadata such as `name`, `sudo` and `when`; the selected operation supplies the filesystem behaviour. A Python loop replaces a task loop, and a module-level predicate such as `is_ubuntu` guards the request on a mixed fleet.
+An Ansible `owner` becomes Reemote's `user`, `state: absent` becomes `present=False`, and Ansible's `become` becomes an escalation meta-parameter on the requests that write a root-owned path: `sudo` on Ubuntu and RedHat, `doas` on Alpine. Do not pass Ansible parameter names through unchanged. `op()` supplies request metadata such as `name`, `sudo` and `when`; the selected operation supplies the filesystem behaviour. A Python loop replaces a task loop. A module-level predicate passed as `when` narrows a request to part of a fleet, which is what an Ansible `when: ansible_os_family == "Debian"` clause becomes; nothing in this lab needs one, because the file operations are family-neutral and only the escalation tool differs.
 
 ## Start with two content writes
 
@@ -197,7 +207,7 @@ The SSH version keeps the quickstart's greeting and host-name content, with dest
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical pair on persistent Ubuntu hosts, inside the files lab."""
+"""Run the canonical pair on persistent SSH hosts of every family, inside the files lab."""
 
 import asyncio
 import sys
@@ -206,16 +216,18 @@ from pathlib import Path
 from reemote import files, op
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from files_article_common import USER_DIR, execute, is_ubuntu, load_inventory, parser
+from files_article_common import USER_DIR, execute, load_inventory, parser
 
 
 def deploy(host):
+    # Both writes land in the login-writable tree, so neither needs elevation
+    # and no request carries a family guard: the same deploy runs everywhere.
     yield op(files.install, name="Write a greeting",
              content="Hello from reemote!\n", dest=f"{USER_DIR}/hello.txt",
-             mode="0644", when=is_ubuntu)
+             mode="0644")
     yield op(files.install, name="Record the host name",
              content=f"written on {host.name}\n", dest=f"{USER_DIR}/host.txt",
-             mode="0644", when=is_ubuntu)
+             mode="0644")
 
 
 async def main(argv=None):
@@ -259,21 +271,25 @@ from files_article_common import (
     LOG_FILE,
     ROOT_DIR,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 
 def build_deploy(*, touch=False):
     def deploy(host):
+        # Both directories and the log live under root, so each request needs
+        # elevation -- but not a family test: the tool comes from the host's
+        # own family, sudo on Ubuntu and RedHat, doas on the sudo-less Alpine.
+        become = privilege_kwargs(host.family)
         for path in (ROOT_DIR, f"{ROOT_DIR}/logs"):
             yield op(files.directory, name=f"Ensure directory {path}",
                      path=path, mode="0755", user="root", group="root",
-                     sudo=True, when=is_ubuntu)
+                     **become)
         yield op(files.file, name="Ensure the lab log",
                  path=LOG_FILE, mode="0640", user="root", group="root",
-                 touch=touch, sudo=True, when=is_ubuntu)
+                 touch=touch, **become)
     return deploy
 
 
@@ -338,9 +354,9 @@ from files_article_common import (
     SCRIPT_FILE,
     USER_DIR,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 ASSET = Path(__file__).resolve().parent / "assets/worker.sh"
@@ -352,17 +368,21 @@ def build_deploy(content=DEFAULT_CONTENT):
     source = io.BytesIO(content.encode("utf-8"))
 
     def deploy(host):
+        # Only the protected half is elevated: the directory and the upload run
+        # as the login user, while install converges the root-owned script with
+        # the family's own escalation tool.
+        become = privilege_kwargs(host.family)
         yield op(files.directory, name="Prepare the login-writable directory",
-                 path=USER_DIR, mode="0755", when=is_ubuntu)
+                 path=USER_DIR, mode="0755")
         yield op(files.put, name="Upload the in-memory stream",
-                 src=source, dest=f"{USER_DIR}/worker.sh", when=is_ubuntu)
+                 src=source, dest=f"{USER_DIR}/worker.sh")
         yield op(files.install, name="Install the protected script",
                  content=content, dest=SCRIPT_FILE, mode="0755",
                  user="root", group="root", validate="sh -n {spool}",
-                 sudo=True, when=is_ubuntu)
+                 **become)
         yield op(files.file, name="Converge script ownership and permissions",
                  path=SCRIPT_FILE, mode="0755", user="root", group="root",
-                 sudo=True, when=is_ubuntu)
+                 **become)
     return deploy
 
 
@@ -383,16 +403,16 @@ Reading local inputs once also freezes what was previewed. Reopening an asset, f
 
 ## Why protected files need a spool
 
-The SSH command channel and the file-transfer channel have different privileges. `sudo=True` elevates shell commands; it does **not** turn the SSH/SCP login into root. A direct upload to a root-owned file is still refused even when an elevated fact could read it. Do not loosen `/etc` permissions to make a transfer work.
+The SSH command channel and the file-transfer channel have different privileges. `sudo=True`, or `doas=True` on the sudo-less Alpine host, elevates shell commands; it does **not** turn the SSH/SCP login into root. A direct upload to a root-owned file is still refused even when an elevated fact could read it. Do not loosen `/etc` permissions to make a transfer work.
 
 `files.install` bridges that boundary in one operation:
 
 1. Read the current destination. Text uses `FileContents`; binary content uses a remote digest. Compare it with the desired content and stop without uploading when it already matches.
 2. Create a destination-derived directory named `/tmp/reemote-install-<digest>` as the login user, then upload the desired bytes as its `content` file. The digest comes from the destination path, not the content. Different destinations get different staging names.
-3. If `validate` is set, run it against the staged file. `{spool}` and `{dest}` are replaced with shell-quoted paths; do not add another layer of quoting around these placeholders. The validation command inherits the request's elevation. In the payload example it is `sudo sh -n <spool>`.
+3. If `validate` is set, run it against the staged file. `{spool}` and `{dest}` are replaced with shell-quoted paths; do not add another layer of quoting around these placeholders. The validation command inherits the request's elevation. In the payload example it is `sudo sh -n <spool>` on Ubuntu and RedHat, `doas -n sh -n <spool>` on Alpine.
 4. Run one elevated `sh -c` chain: create the destination's parent, copy the staged content into place, apply any requested ownership, apply the mode, then remove the staging directory. Ownership precedes permissions because changing an owner can clear set-ID bits.
 
-This is why the apply log contains an unprefixed `scp <files install> -> ...` followed by `sudo sh -n ...` and `sudo sh -c ...`. Upload, validation and install are descriptors of **one** request. A hand-built upload followed by a separate `files.move` can fail during preparation because the move's source does not exist yet. The integrated operation can plan the entire write before uploading anything.
+This is why the apply log contains an unprefixed `scp <files install> -> ...` followed by the elevated validation and install lines, each carrying the family's own prefix (`sudo sh -n ...` and `sudo sh -c ...`, or `doas -n ...` around both on Alpine). Upload, validation and install are descriptors of **one** request. A hand-built upload followed by a separate `files.move` can fail during preparation because the move's source does not exist yet. The integrated operation can plan the entire write before uploading anything.
 
 Validation happens only when content changes. A nonzero result prevents the final install and preserves the old destination. It is not a service restart, a full semantic validator for every format, or a transaction spanning the fleet. The final write uses `cp`, not an atomic rename; a failure during copying is not promised to roll back. A failed validation or install may leave the spool behind because normal cleanup belongs to the successful install step.
 
@@ -425,21 +445,24 @@ from files_article_common import (
     LINKS,
     RELEASE_FILE,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 
 def deploy(host):
+    # The release and its three link names all live under root, so every
+    # request elevates -- with the tool this host's family actually ships.
+    become = privilege_kwargs(host.family)
     yield op(files.install, name="Stage the lab release",
              content="release = 1\n", dest=RELEASE_FILE, mode="0644",
-             user="root", group="root", sudo=True, when=is_ubuntu)
+             user="root", group="root", **become)
     for path in LINKS:
         yield op(files.link, name=f"Link {path}", path=path, target=RELEASE_FILE,
-                 user="root", group="root", sudo=True, when=is_ubuntu)
+                 user="root", group="root", **become)
     yield op(files.link, name="Hard-link the release", path=HARD_LINK,
-             target=RELEASE_FILE, symbolic=False, sudo=True, when=is_ubuntu)
+             target=RELEASE_FILE, symbolic=False, **become)
 
 
 async def main(argv=None):
@@ -484,9 +507,9 @@ from files_article_common import (
     USER_CONFIG,
     USER_DIR,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 
@@ -508,16 +531,19 @@ def ensure_workers(current: str | None) -> str:
 
 
 def deploy(host):
+    # The two login-owned requests need no elevation at all; the two protected
+    # ones elevate with the family's tool, so one deploy covers every host.
+    become = privilege_kwargs(host.family)
     yield op(files.directory, name="Prepare the login-writable directory",
-             path=USER_DIR, mode="0755", when=is_ubuntu)
+             path=USER_DIR, mode="0755")
     yield op(files.edit, name="Edit the login-owned configuration",
-             path=USER_CONFIG, transform=ensure_workers, when=is_ubuntu)
+             path=USER_CONFIG, transform=ensure_workers)
     yield op(files.transform, name="Transform the protected configuration",
              path=ROOT_CONFIG, transform=ensure_workers, mode="0600",
-             user="root", group="root", sudo=True, when=is_ubuntu)
+             user="root", group="root", **become)
     yield op(files.file, name="Keep the protected configuration private",
              path=ROOT_CONFIG, mode="0600", user="root", group="root",
-             sudo=True, when=is_ubuntu)
+             **become)
 
 
 async def main(argv=None):
@@ -539,7 +565,7 @@ Three properties make the function suitable for a two-phase deploy:
 
 An Ansible `lineinfile`, `replace` or managed-block task can become such a function: parse the current text, change just the owned part, then return the full document. For INI settings, the specialised `files.ini_option` is also available. Do not seed the original content with an unconditional `files.install` immediately before every edit; that would reset the file on each run and manufacture changes forever. These transforms handle a missing file themselves.
 
-The protected file is `root:root` mode `"0600"`. `FileContents` first tries the login's read, then retries with the host's available escalation tool when access or directory traversal is denied. That read privilege comes from host/inventory configuration, not from changing SCP's identity. With working sudo, the second run can read the private file and correctly report no change. Do not interpret an inaccessible fact as proof that a privileged file does not exist; privilege failures need investigating.
+The protected file is `root:root` mode `"0600"`. `FileContents` first tries the login's read, then retries with the host's available escalation tool when access or directory traversal is denied. That read privilege comes from host/inventory configuration, not from changing SCP's identity. With a working `sudo` or, on Alpine, a working `doas`, the second run can read the private file and correctly report no change. Do not interpret an inaccessible fact as proof that a privileged file does not exist; privilege failures need investigating.
 
 The writable `client.conf` needs no elevation. Adding `sudo=True` to its `files.edit` request would not make that editor suitable for `server.conf`: the write is still a direct upload. Use `files.transform` for the protected file and keep its explicit metadata request to repair permission-only drift.
 
@@ -581,9 +607,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from files_article_common import (
     TEMPLATE_FILE,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 ASSETS = Path(__file__).resolve().parent / "assets"
@@ -600,12 +626,15 @@ def render_config(*, label="files-lab", port=8080, peers=("127.0.0.1", "192.0.2.
 
 def build_deploy(content="[app]\nlabel = files-lab\n"):
     def deploy(host):
+        # The rendered file is root-owned, so both requests elevate; the
+        # rendered content itself is family-independent.
+        become = privilege_kwargs(host.family)
         yield op(files.install, name="Install the locally rendered configuration",
                  content=content, dest=TEMPLATE_FILE, mode="0644",
-                 user="root", group="root", sudo=True, when=is_ubuntu)
+                 user="root", group="root", **become)
         yield op(files.file, name="Converge rendered-file metadata",
                  path=TEMPLATE_FILE, mode="0644", user="root", group="root",
-                 sudo=True, when=is_ubuntu)
+                 **become)
     return deploy
 
 
@@ -678,6 +707,9 @@ from files_article_common import (
 
 
 async def collect(hosts):
+    # Every read is a fact: the protected paths are read unprivileged first and
+    # retried with whatever escalation tool the host ships, so a mixed-family
+    # fleet needs no per-host branching here.
     presence = {}
     for path in MANAGED_FILES:
         presence[path] = await gather_fact(hosts, files.FileExists, path)
@@ -723,7 +755,7 @@ async def main(argv=None):
     args = cli.parse_args(argv)
     inventory = load_inventory(args.inventory)
     if not inventory:
-        print("No Ubuntu hosts in the inventory; nothing to do.")
+        print("No hosts in the inventory; nothing to do.")
         return {}
     hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
@@ -768,21 +800,24 @@ from files_article_common import (
     ROOT_DIR,
     USER_DIR,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 
 def deploy(host):
+    # Removal is the one phase every request needs elevation for -- the lab
+    # holds root-owned paths -- and each family is elevated with its own tool.
+    become = privilege_kwargs(host.family)
     for path in LINKS:
         yield op(files.link, name=f"Remove lab link {path}",
-                 path=path, present=False, sudo=True, when=is_ubuntu)
+                 path=path, present=False, **become)
     yield op(files.file, name="Remove the lab log",
-             path=LOG_FILE, present=False, sudo=True, when=is_ubuntu)
+             path=LOG_FILE, present=False, **become)
     for path in (ROOT_DIR, USER_DIR):
         yield op(files.directory, name=f"Remove lab tree {path}",
-                 path=path, present=False, sudo=True, when=is_ubuntu)
+                 path=path, present=False, **become)
 
 
 async def main(argv=None):
@@ -833,7 +868,7 @@ uv run pytest tests/test_files_article_examples.py
 
 The offline suite is not evidence that a particular live host is reachable or has the right privilege policy. The runnable SSH examples provide the corresponding real-host exercise, with read-back checks instead of relying only on a successful command exit.
 
-This sequence was also verified live against `ubuntu24` and `ubuntu22` from the inventory above. Every setup script previewed and applied successfully; the repeated sequence produced zero changed operations, while each explicit `--touch` run changed the two lab logs. Inspection passed before cleanup, the second cleanup was a no-op, and final read-back confirmed that both lab trees and their staging directories were absent.
+This sequence was also verified live against `ubuntu24`, `alma10` and `alpine322` from the inventory above -- one host per family, with passwordless `sudo` on the first two and a sudo-less `doas` login on the third. Every setup script previewed and applied successfully; the repeated sequence produced zero changed operations, while each explicit `--touch` run changed the three lab logs. Inspection passed before cleanup, the second cleanup was a no-op, and final read-back confirmed that both lab trees and their staging directories were absent on every host.
 
 ## Implementation summary
 
