@@ -243,7 +243,7 @@ def test_title_intro_and_verbatim_canonical_section():
     canonical = section(alpine, HEADING).strip()
 
     assert text.startswith(
-        "# How to Use systemd_networkd to manage network services in Python\n"
+        "# Use systemd_networkd to manage network services in Python\n"
     )
     intro = text.split("\n## ", 1)[0]
     assert "systemd-networkd" in intro and "Reemote is" in intro
