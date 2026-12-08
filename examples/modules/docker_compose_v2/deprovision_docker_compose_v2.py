@@ -15,23 +15,38 @@ Deprovisioning is the reemote equivalent of::
     docker compose --project-directory /srv/app --project-name app down   # while the files exist
     sudo rm -f /srv/app/compose.yaml /srv/app/compose.prod.yaml /srv/app/manage.py
     sudo rmdir /srv/app                    # only when left empty (the uv suite shares it)
-    sudo apt-get purge -y docker.io docker-compose-v2
+    sudo apt-get purge -y docker.io docker-compose-v2          # Ubuntu
+    sudo dnf -y remove docker-ce docker-ce-cli containerd.io docker-compose-plugin
+    sudo rm -f /etc/yum.repos.d/reemote-docker-ce.repo        # RedHat
     sudo rm -rf /var/lib/docker            # image storage the packages leave
 
-The ``down`` step runs *first*, while the project files are still on disk, and
-is guarded on their existence, so a host that was never seeded sends no daemon
-call at all; it stops and removes the containers of exactly the demo project
-name, never any other stack. The package deploy yields one
-``apt.packages`` request with ``present=False`` and ``purge=True`` (so the
-packages' config trees go with the binaries), idempotent on the same
-installed-packages fact the installer rode: a host that never carried Docker
-plans no change. Purging also stops and disables the socket-activated daemon,
-so no separate service step is needed on the way out. The image storage under
-``/var/lib/docker`` is not package payload -- Docker creates it on its first
-pull -- so one guarded elevated ``Shell`` action removes it last; the ``[ -d ]``
-test keeps the step a no-op where the directory was never made. A busy storage
-mount can fail the ``rm``; that is reported as a ``CommandError`` naming the
-host rather than silently ignored.
+The teardown mirrors :func:`provision_docker_compose_v2.provision_docker_compose_v2`
+family by family: the two shell steps run over every supported host at once, and
+the package step is looked up per family in :data:`DEPROVISIONERS`, keyed exactly
+like the provisioner's table. ``"Alpine"`` appears in neither, so an Alpine entry
+is never connected here either.
+
+The ``down`` step runs *first*, while the project files are still on disk, and is
+guarded on their existence *and* on the ``docker`` binary being present, so a host
+the capability probe blocked -- provisioned with nothing, and with a
+``compose.yaml`` this script never wrote -- sends no daemon call and does not exit
+127. Where it does run it stops and removes the containers of exactly the demo
+project name, never any other stack. The package deploys are the installer's own
+operations reversed: ``apt.packages`` with ``present=False`` and ``purge=True`` (so
+the packages' config trees go with the binaries), and ``dnf.packages`` with
+``present=False`` followed by ``dnf.repo(present=False)``, which deletes this
+example's own ``reemote-docker-ce.repo`` and leaves the vendor's multi-section
+``docker-ce.repo`` alone. Both are idempotent on the same installed-packages
+fact the installer rode: a host that never carried Docker plans no change.
+Removing the packages stops and disables the daemon on both families -- dpkg
+purges the socket-activated units, and the CE rpm's own scriptlet does it on the
+way out -- so no separate service step is needed. The image storage under
+``/var/lib/docker`` is not package payload -- Docker creates it
+on its first pull, and on Enterprise Linux it is a *different* tree from podman's
+``/var/lib/containers`` -- so one guarded elevated ``Shell`` action removes it last;
+the ``[ -d ]`` test keeps the step a no-op where the directory was never made. A
+busy storage mount can fail the ``rm``; that is reported as a ``CommandError``
+naming the host rather than silently ignored.
 
 The unseed removes only the three files provisioning writes and ``rmdir``s
 ``/srv/app`` only when it is left empty -- the uv and go examples keep their
@@ -45,7 +60,7 @@ The module is runnable on its own::
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -58,6 +73,7 @@ from reemote import (
     PrivilegeError,
     Shell,
     apt,
+    dnf,
     gather_action,
     op,
     run,
@@ -67,14 +83,23 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_docker_compose_v2 import DOCKER_PACKAGES, PROJECT_DIRECTORY
+from provision_docker_compose_v2 import (
+    DNF_REPO_ID,
+    PROJECT_DIRECTORY,
+    REDHAT_DOCKER_PACKAGES,
+    UBUNTU_DOCKER_PACKAGES,
+)
 
 # Bring the demo project down while its files still exist, so no orphaned
-# container outlives the teardown. Guarded on the seeded compose.yaml and
-# scoped to the demo project name, so nothing else on the host is touched; the
-# trailing ``true`` keeps the whole step a no-op when the files never existed.
+# container outlives the teardown. Guarded on the seeded compose.yaml, on the
+# ``docker`` binary and scoped to the demo project name, so a host that was
+# never provisioned -- or was set aside by the provisioner's kernel capability
+# probe -- sends no daemon call at all instead of exiting 127; nothing else on
+# the host is touched. The trailing ``true`` keeps the whole step a no-op when
+# the guard fails.
 PROJECT_DOWN_COMMAND = (
-    f"sh -c 'if [ -e {PROJECT_DIRECTORY}/compose.yaml ]; then docker compose "
+    f"sh -c 'if [ -e {PROJECT_DIRECTORY}/compose.yaml ] "
+    "&& command -v docker >/dev/null 2>&1; then docker compose "
     f"--project-directory {PROJECT_DIRECTORY} --project-name app "
     f"-f {PROJECT_DIRECTORY}/compose.yaml -f {PROJECT_DIRECTORY}/compose.prod.yaml down --remove-orphans; "
     "fi; true'"
@@ -99,7 +124,7 @@ STORAGE_CLEANUP_COMMAND = (
 
 
 def remove_docker_apt(host: Host) -> Generator[OperationRequest]:
-    """Purge the Docker engine and Compose plugin with ``apt.packages``.
+    """Ubuntu: purge the Docker engine and Compose plugin with ``apt.packages``.
 
     One branch-free request, ``present=False`` and ``purge=True`` so the config
     trees go with the binaries; idempotent on ``AptPackages``. Elevated: the
@@ -108,11 +133,51 @@ def remove_docker_apt(host: Host) -> Generator[OperationRequest]:
     yield op(
         apt.packages,
         name="Remove Docker Engine and the Compose plugin",
-        packages=DOCKER_PACKAGES,
+        packages=UBUNTU_DOCKER_PACKAGES,
         present=False,
         purge=True,
         sudo=True,
     )
+
+
+def remove_docker_dnf(host: Host) -> Generator[OperationRequest]:
+    """RedHat: remove the CE packages, then the repo file ``dnf.repo`` wrote.
+
+    The mirror of the installer's first two requests, in install order: the four
+    package names are dropped from the rpm database (the CE scriptlets stop the
+    daemon on the way out, so no service request is needed), then
+    ``dnf.repo(present=False)`` deletes the single ``reemote-docker-ce.repo``
+    file the installer wrote -- the example's own channel id, not the vendor's
+    ``docker-ce-stable``, so a host that also carries the docker role's
+    ``docker-ce.repo`` loses only this channel and keeps that one -- and is
+    idempotent on ``DnfRepoFile``, so a host that never got the channel removes
+    nothing. Leaving the file behind would poison every later transaction on a
+    shared host the way a stale third-party channel already does, which is the
+    whole reason the teardown owns it. Both are elevated.
+    """
+    yield op(
+        dnf.packages,
+        name="Remove Docker Engine and the Compose plugin",
+        packages=REDHAT_DOCKER_PACKAGES,
+        present=False,
+        sudo=True,
+    )
+    yield op(
+        dnf.repo,
+        name="Remove the Docker CE repository",
+        src=DNF_REPO_ID,
+        present=False,
+        sudo=True,
+    )
+
+
+# Family teardown deploys, keyed like the provisioner's table -- and, like it,
+# with no ``"Alpine"`` entry, so that family is never contacted on the way out
+# either.
+DEPROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
+    "Ubuntu": remove_docker_apt,
+    "RedHat": remove_docker_dnf,
+}
 
 
 async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
@@ -137,19 +202,25 @@ async def deprovision_docker_compose_v2(inventory: list[dict[str, Any]]) -> None
     """Take the demo project down, then remove Docker and its seeded state.
 
     The mirror of ``provision_docker_compose_v2.provision_docker_compose_v2``:
-    Ubuntu entries only -- every other family is left alone -- project ``down``
-    first, then the unseed, the package purge and the storage cleanup. Same
-    error contract: unreachable hosts and rejected escalations raise
-    ``HostConnectionError`` / ``PrivilegeError``, a failing transaction or
-    shell raises ``CommandError`` naming the host.
+    Ubuntu and RedHat entries only -- every other family is left alone -- project
+    ``down`` and the unseed over both families at once, then each family's own
+    package teardown from :data:`DEPROVISIONERS`, then the shared storage cleanup.
+    Same error contract: unreachable hosts and rejected escalations raise
+    ``HostConnectionError`` / ``PrivilegeError``, a failing transaction or shell
+    raises ``CommandError`` naming the host.
     """
-    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
-    if not entries:
+    supported = [
+        entry for entry in inventory if entry.get("family") in DEPROVISIONERS
+    ]
+    if not supported:
         return
-    await _run_shell(entries, PROJECT_DOWN_COMMAND)
-    await _run_shell(entries, PROJECT_CLEANUP_COMMAND)
-    await run(entries, remove_docker_apt)
-    await _run_shell(entries, STORAGE_CLEANUP_COMMAND)
+    await _run_shell(supported, PROJECT_DOWN_COMMAND)
+    await _run_shell(supported, PROJECT_CLEANUP_COMMAND)
+    for family, deploy in DEPROVISIONERS.items():
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if entries:
+            await run(entries, deploy)
+    await _run_shell(supported, STORAGE_CLEANUP_COMMAND)
 
 
 async def main() -> None:
@@ -166,9 +237,15 @@ async def main() -> None:
     print("== Inventory loaded from inventory.json ==")
     print(", ".join(entry["host"] for entry in inventory))
 
-    hosts = [entry["host"] for entry in inventory if entry.get("family") == "Ubuntu"]
+    hosts = [
+        entry["host"]
+        for entry in inventory
+        if entry.get("family") in DEPROVISIONERS
+    ]
     if not hosts:
-        print("\n== No host in the 'Ubuntu' family; nothing to deprovision ==")
+        print(
+            "\n== No host in the 'Ubuntu' or 'RedHat' family; nothing to deprovision =="
+        )
         return
 
     print(f"== Deprovisioning docker_compose_v2 on: {', '.join(hosts)} ==")
