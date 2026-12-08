@@ -124,7 +124,7 @@ Changing a live PAM stack is riskier than editing most configuration files. Keep
 
 ## The pam_u2f module
 
-The [pam_u2f module reference](../modules/pam_u2f.md) is the complete API. It provides facts that inspect live state — whether the shared library is installed, the parsed active settings in `pam_u2f.conf`, the credential file grouped by username, and whether a given PAM service already has an active `pam_u2f.so` rule — and operations that reconcile the three protected files described above. Package installation picks `apt-get`, `dnf` or `apk` on the target, so a single request works across the supported families. Every file operation compares content and metadata separately, spools the new bytes with an unprivileged transfer, and installs them as `root:root` through an elevated shell; it never rewrites a file that already matches, and never puts credential contents in a plan or a log.
+The [pam_u2f module reference](https://github.com/kimjarvis/reemote/blob/main/docs/modules/pam_u2f.md) is the complete API. It provides facts that inspect live state — whether the shared library is installed, the parsed active settings in `pam_u2f.conf`, the credential file grouped by username, and whether a given PAM service already has an active `pam_u2f.so` rule — and operations that reconcile the three protected files described above. Package installation picks `apt-get`, `dnf` or `apk` on the target, so a single request works across the supported families. Every file operation compares content and metadata separately, spools the new bytes with an unprivileged transfer, and installs them as `root:root` through an elevated shell; it never rewrites a file that already matches, and never puts credential contents in a plan or a log.
 
 This article uses those operations one at a time, then composes them into a single deploy.
 
@@ -161,7 +161,7 @@ The examples use the repository's real Ubuntu SSH host. Save an equivalent inven
 ]
 ```
 
-Replace the address, user, and key path with your own. Verify the host key and populate `~/.ssh/known_hosts` rather than disabling host-key checking. The `supervisor` login needs passwordless sudo for every request below, since each one reads or writes a root-owned PAM or configuration file. See the [SSH connector reference](../connectors/ssh.md) for connection options.
+Replace the address, user, and key path with your own. Verify the host key and populate `~/.ssh/known_hosts` rather than disabling host-key checking. The `supervisor` login needs passwordless sudo for every request below, since each one reads or writes a root-owned PAM or configuration file. See the [SSH connector reference](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) for connection options.
 
 ## Runnable examples for the inventory Ubuntu host
 
@@ -891,7 +891,7 @@ Reemote's `pam_u2f` module pairs whole-file facts with control-side reconciliati
 
 The four operations follow the spool-and-install family. `install_pam_u2f` yields a single command that selects `apt-get`, `dnf` or `apk` on the target, so one request is correct on every supported family without importing their package managers. `configure_pam_u2f` and `sync_u2f_mappings` render the complete desired file from immutable `(name, value)` and user-to-credentials tuples — deliberately tuples, because reemote operation requests must be hashable and deterministic — validate the result, and compare it against the live file and its ownership and mode separately. Matching content with wrong metadata repairs permissions without rewriting a byte; differing content spools the new text with an unprivileged transfer and installs it as `root:root` with the operation's restrictive mode. `enable_pam_u2f_service` appends exactly one validated rule and never rewrites a stack it did not write. Transfer logs redact file contents, including credentials.
 
-What this leaves out is the part that cannot be automated: enrollment. `pamu2fcfg` needs a connected authenticator and a physical touch, so the credential values in `sync_mappings.py` are placeholders you replace by hand. Everything around that step — the package, the config, the authfile, the PAM rule, the sshd options, the exempt group, the restart and the rollback — is ordinary Python you can import, unit-test, preview and await. The [module reference](../modules/pam_u2f.md) contains the complete API, and the [examples index](../examples.md) describes the shared real-host execution contract.
+What this leaves out is the part that cannot be automated: enrollment. `pamu2fcfg` needs a connected authenticator and a physical touch, so the credential values in `sync_mappings.py` are placeholders you replace by hand. Everything around that step — the package, the config, the authfile, the PAM rule, the sshd options, the exempt group, the restart and the rollback — is ordinary Python you can import, unit-test, preview and await. The [module reference](https://github.com/kimjarvis/reemote/blob/main/docs/modules/pam_u2f.md) contains the complete API, and the [examples index](https://github.com/kimjarvis/reemote/blob/main/docs/examples.md) describes the shared real-host execution contract.
 
 ## References
 

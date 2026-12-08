@@ -121,7 +121,7 @@ The fields accept wildcards, numbers, steps, ranges, and comma-separated lists. 
 
 Cron does not provide an interactive login environment. Use absolute paths, redirect output when it matters, and make sure the cron daemon is installed and running. A job scheduled while the machine is off does not automatically catch up unless another scheduler provides that behavior.
 
-The [crontab module](../modules/crontab.md) manages user tables and system cron files. A user-table request follows the connection identity and any privilege flags; a system-file request carries an explicit `user` argument. In both cases, `cron_name` writes a stable `# reemote-name=...` marker, so changing a command or schedule updates the named entry rather than creating a duplicate.
+The [crontab module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/crontab.md) manages user tables and system cron files. A user-table request follows the connection identity and any privilege flags; a system-file request carries an explicit `user` argument. In both cases, `cron_name` writes a stable `# reemote-name=...` marker, so changing a command or schedule updates the named entry rather than creating a duplicate.
 
 ## Inventory for the crontab hosts
 
@@ -144,7 +144,7 @@ The examples use the repository's real Ubuntu SSH host. Save an equivalent inven
 ]
 ```
 
-Replace the address, user, and key path with your own. Verify the host key and populate `~/.ssh/known_hosts` rather than disabling host-key checking. The `supervisor` login needs passwordless sudo for the root-owned script/log and `/etc/cron.d` examples; the user-crontab examples run unprivileged as `supervisor`. See the [SSH connector reference](../connectors/ssh.md) for connection options.
+Replace the address, user, and key path with your own. Verify the host key and populate `~/.ssh/known_hosts` rather than disabling host-key checking. The `supervisor` login needs passwordless sudo for the root-owned script/log and `/etc/cron.d` examples; the user-crontab examples run unprivileged as `supervisor`. See the [SSH connector reference](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) for connection options.
 
 ## Runnable examples for the inventory Ubuntu host
 
@@ -840,7 +840,7 @@ Reemote's crontab implementation combines whole-table facts with control-side ke
 
 System cron management follows the same spool-and-install pattern. `CronFile` and `CronFileEntries` read the complete file and its required user column; `cron_file` preserves unrelated content, installs a changed file as root with mode `0644`, and removes an otherwise empty file when its last entry is deleted. Both operations compare live state before yielding commands, so an entry already in its desired state produces no transfer or install.
 
-The practical result is a workflow with no YAML or template files: Python yields named requests, the prepare phase previews real host state, and the apply phase changes only what differs. Stable cron names provide identity across command changes, privilege flags select the user table, and the explicit `user` column keeps system jobs unambiguous. The [module reference](../modules/crontab.md) contains the complete API, and the [examples index](../examples.md) describes the shared real-host execution contract.
+The practical result is a workflow with no YAML or template files: Python yields named requests, the prepare phase previews real host state, and the apply phase changes only what differs. Stable cron names provide identity across command changes, privilege flags select the user table, and the explicit `user` column keeps system jobs unambiguous. The [module reference](https://github.com/kimjarvis/reemote/blob/main/docs/modules/crontab.md) contains the complete API, and the [examples index](https://github.com/kimjarvis/reemote/blob/main/docs/examples.md) describes the shared real-host execution contract.
 
 ## References
 

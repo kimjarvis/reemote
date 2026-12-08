@@ -1,6 +1,6 @@
 # Managing firewalld with Python
 
-firewalld is a stateful Linux firewall manager: it groups interfaces and source networks into zones, describes allowed traffic through services, ports and richer rules, and keeps separate runtime and permanent configurations. Reemote is a pure-Python configuration-management library whose generators yield operations over SSH or a container connection; its [firewalld module](../modules/firewalld.md) reads typed facts and manages those firewall objects through `firewall-cmd`. Reemote needs no agent or Python interpreter of its own on the target, although firewalld has its own distribution-packaged dependencies. This article starts with the canonical container quickstart, then builds a persistent Ubuntu lab with zones, application services, source-limited access, forwarding, inspection and cleanup.
+firewalld is a stateful Linux firewall manager: it groups interfaces and source networks into zones, describes allowed traffic through services, ports and richer rules, and keeps separate runtime and permanent configurations. Reemote is a pure-Python configuration-management library whose generators yield operations over SSH or a container connection; its [firewalld module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/firewalld.md) reads typed facts and manages those firewall objects through `firewall-cmd`. Reemote needs no agent or Python interpreter of its own on the target, although firewalld has its own distribution-packaged dependencies. This article starts with the canonical container quickstart, then builds a persistent Ubuntu lab with zones, application services, source-limited access, forwarding, inspection and cleanup.
 
 ## Try the canonical example first
 
@@ -102,7 +102,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](../articles/alpine.md); this article uses SSH for that part of the workflow.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); this article uses SSH for that part of the workflow.
 
 ## Inventory for real Ubuntu hosts
 
@@ -133,7 +133,7 @@ These examples use real machines from the repository's SSH inventory, not an imp
 ]
 ```
 
-Replace the addresses, login and key with your own. Verify each fingerprint and populate `~/.ssh/known_hosts`; do not turn off host-key checking to bypass a connection error. The login needs passwordless sudo for firewall and service changes. See the [SSH connector](../connectors/ssh.md) and [host reference](../hosts.md) for transport and privilege settings.
+Replace the addresses, login and key with your own. Verify each fingerprint and populate `~/.ssh/known_hosts`; do not turn off host-key checking to bypass a connection error. The login needs passwordless sudo for firewall and service changes. See the [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) and [host reference](https://github.com/kimjarvis/reemote/blob/main/docs/hosts.md) for transport and privilege settings.
 
 Use a dedicated, console-accessible lab with systemd, D-Bus and kernel netfilter support. Installing firewalld may start it immediately through package scripts, before an explicit service operation runs. Starting it can change reachability for every application, not just SSH. Do not enable it alongside an active UFW configuration or another independently managed firewall; reconcile those policies first. These examples never disable an existing firewall manager for you.
 
@@ -185,11 +185,11 @@ Zone rules primarily describe inbound traffic to the host. They are not a comple
 
 ## The Reemote modules
 
-The [firewalld module](../modules/firewalld.md) separates object definitions from zone membership. `zone` creates or removes a permanent zone and manages its target and display text. `service` creates a permanent service definition; `zone_service` attaches a service to a zone. `port`, `source`, `interface`, `rich_rule`, `icmp_block` and `forward_port` manage individual entries. Boolean operations such as `masquerade`, `forward` and `icmp_block_inversion` manage their corresponding switches. `default_zone` changes the fallback zone immediately and persistently; it is deliberately not used in this SSH lab.
+The [firewalld module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/firewalld.md) separates object definitions from zone membership. `zone` creates or removes a permanent zone and manages its target and display text. `service` creates a permanent service definition; `zone_service` attaches a service to a zone. `port`, `source`, `interface`, `rich_rule`, `icmp_block` and `forward_port` manage individual entries. Boolean operations such as `masquerade`, `forward` and `icmp_block_inversion` manage their corresponding switches. `default_zone` changes the fallback zone immediately and persistently; it is deliberately not used in this SSH lab.
 
 `FirewalldStatus` reports daemon state and version. `FirewalldDefaultZone` returns the fallback zone name. `FirewalldZones` returns structured zone records containing sources, interfaces, services, ports, forwarding and rich rules; its `permanent` argument selects the scope. `FirewalldServices` reads permanent service definitions. The module also exposes IP-set and policy facts. Policy inspection is not a claim that this module offers a policy-writing operation.
 
-The supporting modules have distinct jobs. [apt](../modules/apt.md) installs the Ubuntu package. [systemd](../modules/systemd.md) starts and enables the daemon. [files](../modules/files.md) implements the greeting and removes its lab directory. A firewall service definition and a systemd service are different objects even though both APIs use the word `service`.
+The supporting modules have distinct jobs. [apt](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md) installs the Ubuntu package. [systemd](https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd.md) starts and enables the daemon. [files](https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md) implements the greeting and removes its lab directory. A firewall service definition and a systemd service are different objects even though both APIs use the word `service`.
 
 Requests are built with `op()`: `name`, `sudo=True` and `when=is_ubuntu` are request metadata; the operation supplies the domain parameters. Sequences passed to operations are tuples so arguments remain hashable. Python loops replace task loops, and a shared generator can let each application declare its own firewall requirements without a template directory or an imperative shell probe.
 
@@ -209,7 +209,7 @@ Requests are built with `op()`: `name`, `sudo=True` and `when=is_ubuntu` are req
 
 Ansible's `permanent: true` plus `immediate: true` corresponds to the normal dual-scope membership operation here. Do not copy `state`, `immediate`, `offline` or `timeout` into a Reemote request: they are not the equivalent parameter schema. The membership operations do not offer a permanent-only mode, and `permanent=False` does not promise automatic expiry. Object creation is permanent-only because of firewalld's own CLI contract.
 
-The ordinary [two-phase runner](../drivers.md) previews a deploy before applying it. These SSH examples use `run_waves` where a later step needs an earlier mutation to have completed. A [checkpoint](../stages.md) returns the actual wave report, and a `fact` barrier reads fresh state. **A wave dry run stops at the first barrier and marks later work unknown.** It never simulates a successful package installation or reload to invent a complete preview. Review the later code as well as the visible plan; `--apply` authorizes the full script.
+The ordinary [two-phase runner](https://github.com/kimjarvis/reemote/blob/main/docs/drivers.md) previews a deploy before applying it. These SSH examples use `run_waves` where a later step needs an earlier mutation to have completed. A [checkpoint](https://github.com/kimjarvis/reemote/blob/main/docs/stages.md) returns the actual wave report, and a `fact` barrier reads fresh state. **A wave dry run stops at the first barrier and marks later work unknown.** It never simulates a successful package installation or reload to invent a complete preview. Review the later code as well as the visible plan; `--apply` authorizes the full script.
 
 ## Start with persistent host state
 
@@ -887,7 +887,7 @@ With no intervening drift, the second pass sends no mutating commands, including
 
 The implementation separates three responsibilities: packages and daemon lifecycle, permanent object definitions, and membership rules in each configuration scope. The shared inventory helper selects persistent Ubuntu SSH hosts, requires explicit authorization for mutations and checks prerequisites without silently provisioning them. The zone and application generators use checkpoints and change reports to load definitions before publishing rules; ordinary membership operations update only the scopes that differ.
 
-The result is an additive, inspectable deployment expressed in Python: a common zone layer, an application-owned port bundle, narrowly scoped rules, an explicit temporary experiment and an equally explicit retirement path. Facts provide the read-back for convergence, while the example tests protect the command order and the article-to-script contract. The deployment uses the public module API without a separate firewall abstraction. The [module reference](../modules/firewalld.md), [handlers](../handlers.md) and [barriers](../stages.md) describe the underlying APIs in full.
+The result is an additive, inspectable deployment expressed in Python: a common zone layer, an application-owned port bundle, narrowly scoped rules, an explicit temporary experiment and an equally explicit retirement path. Facts provide the read-back for convergence, while the example tests protect the command order and the article-to-script contract. The deployment uses the public module API without a separate firewall abstraction. The [module reference](https://github.com/kimjarvis/reemote/blob/main/docs/modules/firewalld.md), [handlers](https://github.com/kimjarvis/reemote/blob/main/docs/handlers.md) and [barriers](https://github.com/kimjarvis/reemote/blob/main/docs/stages.md) describe the underlying APIs in full.
 
 ## References
 

@@ -292,7 +292,7 @@ def test_title_intro_and_verbatim_canonical_section():
     intro = text.split("\n## ", 1)[0]
     assert "nftables is the packet-filtering framework" in intro
     assert "Reemote is a pure-Python configuration-management library" in intro
-    assert "[nftables module](../modules/nftables.md)" in intro
+    assert "[nftables module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/nftables.md)" in intro
     assert section(text, HEADING).strip() == f"{canonical}\n\n{BRIDGE}"
     assert text.split("\n## ")[1].startswith("Try the canonical example first")
     for earlier, later in (
@@ -1035,13 +1035,13 @@ def test_article_links_sources_and_omits_upstream_credits():
         "https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/8/html/configuring_and_managing_networking/getting-started-with-nftables_configuring-and-managing-networking",
         "https://wiki.nftables.org/wiki-nftables/index.php/Main_Page",
         "https://github.com/kimjarvis/reemote/tree/main/examples/articles/nftables/",
-        "../modules/nftables.md",
-        "../modules/firewalld.md",
-        "../modules/ufw.md",
-        "../modules/apt.md",
-        "../modules/dnf.md",
-        "../connectors/ssh.md",
-        "../examples.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/nftables.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/firewalld.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/ufw.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/dnf.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/examples.md",
     ):
         assert target in text
     lowered = text.lower()

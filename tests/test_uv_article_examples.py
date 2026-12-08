@@ -36,7 +36,7 @@ BRIDGE = (
     "Unlike the throwaway-container quickstart, the examples below reuse the same "
     "Ubuntu hosts, so repeated runs demonstrate convergence against persistent host "
     "state. The existing-container demonstration mentioned above belongs to the "
-    "[Alpine walkthrough](../articles/alpine.md); here, SSH provides the persistent "
+    "[Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); here, SSH provides the persistent "
     "connection target."
 )
 
@@ -137,7 +137,7 @@ def test_article_contract_links_and_navigation():
     canonical = alpine.split(HEADING, 1)[1].split("\n## ", 1)[0].rstrip()
     section = text.split(HEADING, 1)[1].split("\n## ", 1)[0].rstrip()
     assert section == canonical + "\n\n" + BRIDGE
-    assert text.startswith("# Managing Python on serves using Python\n")
+    assert text.startswith("# Managing Python on servers using Python uv\n")
     intro = text.split("\n## ", 1)[0]
     assert "uv is" in intro and "Reemote is" in intro and "uv module" in intro
     assert text.split("\n## ")[1].startswith("Try the canonical example first")

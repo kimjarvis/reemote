@@ -1,6 +1,6 @@
 # Using the Docker connector with Python
 
-Reemote is a pure-Python configuration-management library. You write an ordinary Python generator that yields operations, gather typed facts from the target, and use a [preview/apply driver](../drivers.md) to compare the desired configuration with the state already there. The [SSH connector](../connectors/ssh.md) reaches real machines through asyncssh; the [Docker connector](../connectors/docker.md) runs the same operations inside containers through the Docker or Podman CLI on your control machine. Neither needs Python or a Reemote agent on the target — only a POSIX shell and the tools used by the operations.
+Reemote is a pure-Python configuration-management library. You write an ordinary Python generator that yields operations, gather typed facts from the target, and use a [preview/apply driver](https://github.com/kimjarvis/reemote/blob/main/docs/drivers.md) to compare the desired configuration with the state already there. The [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) reaches real machines through asyncssh; the [Docker connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/docker.md) runs the same operations inside containers through the Docker or Podman CLI on your control machine. Neither needs Python or a Reemote agent on the target — only a POSIX shell and the tools used by the operations.
 
 This article starts with the canonical two-container quickstart, introduces the real-host inventory for comparison, then keeps two named containers alive across runs to demonstrate convergence. It finishes with an equivalent Ubuntu example and a single-run alternative using the wave driver. All executable examples are printed here: there are no companion scripts under `examples/`, because these demonstrations target containers, not the real SSH hosts.
 
@@ -154,7 +154,7 @@ Keep the distinction between the real-host inventory above and each program's in
 
 ## How the Docker connector chooses its workflow
 
-The [Docker connector](../connectors/docker.md) is a transport, not a package installer or an orchestrator. Install Docker or Podman on the control machine yourself. Docker needs access to a running daemon; rootless Podman can run without one. There is no Docker SDK dependency and no SSH server is needed inside the container. Even with Podman, the connector name is `"docker"`; only `docker_cmd` changes.
+The [Docker connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/docker.md) is a transport, not a package installer or an orchestrator. Install Docker or Podman on the control machine yourself. Docker needs access to a running daemon; rootless Podman can run without one. There is no Docker SDK dependency and no SSH server is needed inside the container. Even with Podman, the connector name is `"docker"`; only `docker_cmd` changes.
 
 On first use, a single `container inspect` decides what `identifier` means. A successful inspect selects an existing container. A failed inspect makes the connector try the identifier as an image, starting it with `run -d <image> tail -f /dev/null`. The result is cached for the rest of that host object's lifetime.
 
@@ -168,7 +168,7 @@ The `hosts` returned by `run()` expose `host.image_id` for a successfully commit
 
 A dry run still needs a container in which to read facts. It sends no mutating **deploy** commands, but can start a stopped container; in image mode it also creates, commits and removes a temporary one. In particular, the canonical program's dry run and apply are separate `run()` calls and use separate fresh containers.
 
-The canonical section is copied unchanged from the [Alpine article](alpine.md), including its historical Podman transcript and short `alpine:3.20` image reference. If Podman has no short-name mapping for that reference, use `docker.io/library/alpine:3.20` in both entries. Fully qualified references avoid interactive registry selection, which this non-interactive connector cannot answer.
+The canonical section is copied unchanged from the [Alpine article](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md), including its historical Podman transcript and short `alpine:3.20` image reference. If Podman has no short-name mapping for that reference, use `docker.io/library/alpine:3.20` in both entries. Fully qualified references avoid interactive registry selection, which this non-interactive connector cannot answer.
 
 ## Create the containers before the run
 
@@ -340,7 +340,7 @@ Image support does not mean a container is a booted virtual machine. Containers 
 
 ## Keep an image identifier with one wave-driver call
 
-There is another useful shape: keep the image identifier, but put the whole sequence inside one `run_waves(INVENTORY, deploy)` call. The [wave driver](../drivers.md) plans and applies each request before pulling the next one, against the same still-open container. A later step can therefore see what an earlier step wrote.
+There is another useful shape: keep the image identifier, but put the whole sequence inside one `run_waves(INVENTORY, deploy)` call. The [wave driver](https://github.com/kimjarvis/reemote/blob/main/docs/drivers.md) plans and applies each request before pulling the next one, against the same still-open container. A later step can therefore see what an earlier step wrote.
 
 Save this as `container_waves.py`. It writes a greeting and immediately asks for the same content again:
 
@@ -421,9 +421,9 @@ Transfers bridge Python streams to runtime `cp` calls through temporary local fi
 
 ### Reemote connectors and modules
 
-- [Docker connector](../connectors/docker.md) and [SSH connector](../connectors/ssh.md)
-- [Files module](../modules/files.md), [drivers](../drivers.md) and [barriers](../stages.md)
-- [Alpine walkthrough](alpine.md) and [Docker connector source](https://github.com/kimjarvis/reemote/blob/main/src/reemote/connectors/docker.py)
+- [Docker connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/docker.md) and [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md)
+- [Files module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md), [drivers](https://github.com/kimjarvis/reemote/blob/main/docs/drivers.md) and [barriers](https://github.com/kimjarvis/reemote/blob/main/docs/stages.md)
+- [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md) and [Docker connector source](https://github.com/kimjarvis/reemote/blob/main/src/reemote/connectors/docker.py)
 
 - Reemote documentation: <https://reemote.org/>
 - Source: <https://github.com/kimjarvis/reemote/tree/main>

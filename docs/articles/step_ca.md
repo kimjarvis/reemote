@@ -174,7 +174,7 @@ this article's shape follows.
 
 ## The Reemote step_ca module
 
-The [step_ca module](../modules/step_ca.md) mirrors the five questions worth
+The [step_ca module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/step_ca.md) mirrors the five questions worth
 asking about an authority and the six changes worth making to one.
 
 The facts read state without ever mutating it. `StepCaVersion` and
@@ -219,10 +219,10 @@ the CA.
 
 The build-out below uses one request per concept:
 
-- Install the download prerequisites: `op(apt.packages, packages=("ca-certificates", "curl"), sudo=True)` — see the [apt module](../modules/apt.md).
+- Install the download prerequisites: `op(apt.packages, packages=("ca-certificates", "curl"), sudo=True)` — see the [apt module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md).
 - Create the service account: `op(step_ca.ensure_user, sudo=True)`.
 - Fetch the pinned binaries: `op(step_ca.install_binaries, version=..., cli_source_url=..., cli_sha256=..., ca_source_url=..., ca_sha256=..., sudo=True)`.
-- Write the CA password: `op(files.install, content=..., dest=..., mode="0400", user="step", group="step", sudo=True)` — see the [files module](../modules/files.md).
+- Write the CA password: `op(files.install, content=..., dest=..., mode="0400", user="step", group="step", sudo=True)` — see the [files module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md).
 - Reconcile the directories: `op(step_ca.ensure_directories, sudo=True)`.
 - Initialize once: `op(step_ca.initialize_ca, ca_name=..., dns_names=(...), address=..., sudo=True)`.
 - Run it at boot: `op(step_ca.configure_service, running=True, enabled=True, sudo=True)`.
@@ -264,7 +264,7 @@ Replace the address, user and key path with your own. Every managed request
 writes under `/etc/step-ca`, owns a systemd unit and reloads the daemon, so
 the login needs passwordless sudo; verify the host key and populate
 `~/.ssh/known_hosts` rather than disabling host-key checking, as the
-[SSH connector reference](../connectors/ssh.md) describes. Check what the
+[SSH connector reference](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) describes. Check what the
 host already has before you start:
 
 ```bash
@@ -372,7 +372,7 @@ Preview only; pass --apply to change the hosts.
 
 ## Install the binaries and the service account
 
-Three requests, in dependency order: the [apt module](../modules/apt.md)
+Three requests, in dependency order: the [apt module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md)
 makes `ca-certificates` and `curl` present — the download legs of the binary
 installer — then `step_ca.ensure_user` reconciles the account and
 `step_ca.install_binaries` fetches the two pinned archives. The version, both
@@ -847,7 +847,7 @@ ca01: Add the CI JWK provisioner [changed: provisioner ci will be added]
 The commands run against the configuration file, but `step-ca` caches
 provisioners at boot: after the first apply, restart the service — an
 `op(systemd.service, service="step-ca", restarted=True, sudo=True)` request
-from the [systemd module](../modules/systemd.md) is the idiomatic way —
+from the [systemd module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd.md) is the idiomatic way —
 before any client enrolls. The operation never overwrites an existing name,
 and requesting the wrong type for a name that exists (say ACME on `ci`)
 raises locally instead of corrupting the trust policy. SCEP inline-challenge
@@ -1189,8 +1189,8 @@ SCEP challenges, unsupported OIDC client secrets. Sequencing lives in the
 deploy: yield the account, the binaries, the password, the directories, the
 initialization, the service and the provisioners, and Reemote runs them in
 that order across the fleet, preview first. The
-[module reference](../modules/step_ca.md) lists the complete API, and the
-[examples index](../examples.md) describes the shared real-host execution
+[module reference](https://github.com/kimjarvis/reemote/blob/main/docs/modules/step_ca.md) lists the complete API, and the
+[examples index](https://github.com/kimjarvis/reemote/blob/main/docs/examples.md) describes the shared real-host execution
 contract.
 
 ## References

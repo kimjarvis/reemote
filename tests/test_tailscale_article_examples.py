@@ -533,8 +533,8 @@ def test_article_links_sources_and_omits_upstream_credits():
         "https://www.kunalganglani.com/blog/tailscale-vs-wireguard",
         "https://www.vpnsmith.com/en/blog/tailscale-vs-wireguard",
         "https://github.com/kimjarvis/reemote/tree/main/examples/articles/tailscale/",
-        "../modules/tailscale.md",
-        "../modules/wireguard.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/tailscale.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/wireguard.md",
     ):
         assert target in text
     lowered = text.lower()

@@ -172,7 +172,7 @@ def test_article_structure_canonical_inventory_navigation_and_references():
     text = ARTICLE.read_text()
     alpine = (ROOT / "docs/articles/alpine.md").read_text()
     canonical = HEADING + alpine.split(HEADING, 1)[1].split("\n## ", 1)[0].rstrip()
-    assert text.startswith("# Managing files with Python\n")
+    assert text.startswith("# Managing files on servers with Python\n")
     intro = text.split("\n## ", 1)[0]
     assert "Reemote is" in intro and "files module" in intro
     assert text.split("\n## ")[1].startswith("Try the canonical example first")

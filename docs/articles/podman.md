@@ -102,7 +102,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](../articles/alpine.md); this article uses SSH for that part of the workflow.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); this article uses SSH for that part of the workflow.
 
 ## Inventory for persistent Ubuntu hosts
 
@@ -187,7 +187,7 @@ Much of the Docker command vocabulary carries over: building an image, pulling a
 
 Rootless Podman runs under the login account and uses user namespaces. Container root is not unrestricted host root, although a container can still access data and capabilities deliberately granted to it. Rootful and rootless storage are separate: running a command with sudo may report an entirely different collection of images and containers. Reemote's fact-backed Podman operations forward their privilege flags to both reads and writes so those identities agree.
 
-The quickstart's `docker` connector and the [podman module](../modules/podman.md) serve different purposes. The connector executes Reemote operations *inside* a container through the chosen CLI. The module in this article executes `podman` *on the SSH host* to manage its containers. No Docker socket, Podman API service or Python installation on the managed host is needed for this CLI workflow.
+The quickstart's `docker` connector and the [podman module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/podman.md) serve different purposes. The connector executes Reemote operations *inside* a container through the chosen CLI. The module in this article executes `podman` *on the SSH host* to manage its containers. No Docker socket, Podman API service or Python installation on the managed host is needed for this CLI workflow.
 
 ### Main facts and operations
 
@@ -357,7 +357,7 @@ Quadlet is a Podman-supplied systemd generator. Instead of maintaining a hand-wr
 
 Rootful sources normally live under `/etc/containers/systemd`. This article uses `$XDG_CONFIG_HOME/containers/systemd`, falling back to `~/.config/containers/systemd`, for the login's rootless sources. User sources need `systemctl --user`; sudo would select a different identity and usually the wrong manager. Quadlet needs systemd and cgroup v2, and its supported keys and source types depend on the installed Podman version.
 
-The [quadlet module](../modules/quadlet.md) handles that declarative layer:
+The [quadlet module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/quadlet.md) handles that declarative layer:
 
 | Fact or operation | Purpose |
 | --- | --- |
@@ -555,8 +555,8 @@ The resulting lab progresses from two file writes to a rootless CLI container, a
 - [Podman 6.1 Quadlet reference](https://docs.podman.io/en/v6.1.0/markdown/podman-quadlet-basic-usage.7.html)
 - [Rootless API activation with systemd](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/10/deploy-enabling_the_podman_api_using_systemd_in_rootless_mode)
 - [Podman API service and security](https://docs.podman.io/en/v6.1.0/markdown/podman-system-service.1.html)
-- [Reemote Podman module](../modules/podman.md)
-- [Reemote Quadlet module](../modules/quadlet.md)
+- [Reemote Podman module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/podman.md)
+- [Reemote Quadlet module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/quadlet.md)
 
 - Reemote documentation: <https://reemote.org/>
 - Source: <https://github.com/kimjarvis/reemote/tree/main>

@@ -579,7 +579,7 @@ def test_article_links_point_to_existing_docs_paths():
 
 def test_article_describes_the_module():
     text = ARTICLE.read_text(encoding="utf-8")
-    assert "[pam_u2f module reference](../modules/pam_u2f.md)" in text
+    assert "[pam_u2f module reference](https://github.com/kimjarvis/reemote/blob/main/docs/modules/pam_u2f.md)" in text
     assert "https://github.com/kimjarvis/reemote/tree/main/examples/articles/pam_u2f/" in text
     for row in (
         "install_pam_u2f",

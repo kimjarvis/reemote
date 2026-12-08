@@ -144,7 +144,7 @@ Save this inventory as `crowdsec-inventory.json` in your checkout. Replace the d
 ]
 ```
 
-The scripts load inventory only in `main()`, select the entries tagged `crowdsec`, and reject non-Ubuntu or non-SSH entries in that fleet. They require exactly one hub and at least one spoke. Custom fields such as `crowdsec_role` belong at the top level of each inventory entry; Reemote exposes them through `host.extra`. The scripts do not alter the repository's inventory. Without `--inventory`, they read the repository's `inventory.json`; the explicit path below prevents accidental targeting. See [hosts](../hosts.md) and the [SSH connector](../connectors/ssh.md) for inventory and host-key verification.
+The scripts load inventory only in `main()`, select the entries tagged `crowdsec`, and reject non-Ubuntu or non-SSH entries in that fleet. They require exactly one hub and at least one spoke. Custom fields such as `crowdsec_role` belong at the top level of each inventory entry; Reemote exposes them through `host.extra`. The scripts do not alter the repository's inventory. Without `--inventory`, they read the repository's `inventory.json`; the explicit path below prevents accidental targeting. See [hosts](https://github.com/kimjarvis/reemote/blob/main/docs/hosts.md) and the [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) for inventory and host-key verification.
 
 Before applying, configure your existing host firewall and cloud security groups:
 
@@ -171,7 +171,7 @@ Clone [the repository](https://github.com/kimjarvis/reemote), use a revision con
 
 The shared [`crowdsec_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_article_common.py) contains inventory validation, the runner, and the detection configuration shared by hub and spokes.
 
-Every mutating script previews by default and requires `--apply`. Unlike the canonical `run()` example, these scripts use [wave-based deploys](../stages.md): a checkpoint can inspect actual changes, and an action can validate the resulting configuration before a restart. **A dry wave run stops at the first barrier. It does not preview later waves or execute enrollment, validation, or secret preflight actions.** Read the complete script before applying. Preview still connects over SSH to read state; it is not an offline command. The [drivers](../drivers.md), [operations](../core.md), and [guide](../guide.md) explain these contracts.
+Every mutating script previews by default and requires `--apply`. Unlike the canonical `run()` example, these scripts use [wave-based deploys](https://github.com/kimjarvis/reemote/blob/main/docs/stages.md): a checkpoint can inspect actual changes, and an action can validate the resulting configuration before a restart. **A dry wave run stops at the first barrier. It does not preview later waves or execute enrollment, validation, or secret preflight actions.** Read the complete script before applying. Preview still connects over SSH to read state; it is not an offline command. The [drivers](https://github.com/kimjarvis/reemote/blob/main/docs/drivers.md), [operations](https://github.com/kimjarvis/reemote/blob/main/docs/core.md), and [guide](https://github.com/kimjarvis/reemote/blob/main/docs/guide.md) explain these contracts.
 
 ## Start with a harmless persistent-host change
 
@@ -184,11 +184,11 @@ This counterpart writes the same greeting and host-name files as the canonical e
 
 ## What the modules provide
 
-The [WireGuard module](../modules/wireguard.md) groups its capabilities around installation and identity, persistent interface/peer configuration, runtime peer reconciliation, service lifecycle, and observation. We use the persistent configuration path because addresses and routes belong to `wg-quick`; a peer-only live sync is not a substitute for applying address or route changes.
+The [WireGuard module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/wireguard.md) groups its capabilities around installation and identity, persistent interface/peer configuration, runtime peer reconciliation, service lifecycle, and observation. We use the persistent configuration path because addresses and routes belong to `wg-quick`; a peer-only live sync is not a substitute for applying address or route changes.
 
-The [CrowdSec module](../modules/crowdsec.md) covers detection content and acquisitions, machine and bouncer registrations, decision lifecycle, Hub maintenance, and inventory/health facts. Registration is not installation of a remote agent or bouncer. Its machine operation writes credentials on the host running `cscli`, and its bouncer operation needs a caller-supplied key. This article uses native target-side agent registration so no machine password needs to be uploaded or returned to the controller.
+The [CrowdSec module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/crowdsec.md) covers detection content and acquisitions, machine and bouncer registrations, decision lifecycle, Hub maintenance, and inventory/health facts. Registration is not installation of a remote agent or bouncer. Its machine operation writes credentials on the host running `cscli`, and its bouncer operation needs a caller-supplied key. This article uses native target-side agent registration so no machine password needs to be uploaded or returned to the controller.
 
-Supporting [APT](../modules/apt.md), [files](../modules/files.md), [systemd](../modules/systemd.md), [actions](../actions/actions.md), and [handlers](../handlers.md) handle the surrounding operating-system work. There is no interpreter hidden behind the Python: an operation yields commands and transfers, while facts decide whether work is needed.
+Supporting [APT](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md), [files](https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md), [systemd](https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd.md), [actions](https://github.com/kimjarvis/reemote/blob/main/docs/actions/actions.md), and [handlers](https://github.com/kimjarvis/reemote/blob/main/docs/handlers.md) handle the surrounding operating-system work. There is no interpreter hidden behind the Python: an operation yields commands and transfers, while facts decide whether work is needed.
 
 ## Bootstrap packages and identities
 
@@ -230,7 +230,7 @@ After the hub is running, the agent script performs three ordered phases:
 2. On the hub, the script reads machine registrations, matches only inventory-derived names, verifies that each source IP matches that peer's pinned WireGuard `/32`, and validates only unvalidated matching registrations. It does not approve every pending machine. There is no NAT between peers to obscure that address.
 3. On the spokes, it disables their LAPI servers, selects the new credentials file, installs the SSH acquisition and collections, validates configuration, and starts the log processors against the hub.
 
-Native registration and validation are explicit [Shell actions](../actions/actions.md), because the public operations do not expose this remote, target-generated enrollment flow. All compound shell syntax stays inside `sh -c`, including when sudo is used. Action output is not printed; failures report the step and exit status, leaving detailed diagnostics on the target.
+Native registration and validation are explicit [Shell actions](https://github.com/kimjarvis/reemote/blob/main/docs/actions/actions.md), because the public operations do not expose this remote, target-generated enrollment flow. All compound shell syntax stays inside `sh -c`, including when sudo is used. Action output is not printed; failures report the step and exit status, leaving detailed diagnostics on the target.
 
 This is enrollment, not automatic credential rotation or disaster recovery. If a hub database is lost, a registration succeeds but credential publication fails, or stored credentials no longer authenticate, investigate and reconcile that particular machine deliberately. The script fails rather than using `--force` and silently replacing an identity. A peer with control of a trusted host is still trusted by this model; the IP check does not protect against compromise of that host.
 

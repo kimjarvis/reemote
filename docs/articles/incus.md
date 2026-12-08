@@ -102,7 +102,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](../articles/alpine.md); here we use SSH throughout.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); here we use SSH throughout.
 
 ## Inventory for a real Incus host
 
@@ -130,7 +130,7 @@ Save this as `inventory.json`, replacing the address, username and key path with
 
 This is the lab inventory from the repository root, and it is what every example below loads by default. The `"known_hosts": null` entry disables host-key checking and exists only because the lab hosts were provisioned ad hoc. On a real network, obtain the host's fingerprint through a trusted console, populate `~/.ssh/known_hosts` and delete the `known_hosts` key instead; never disable verification to bypass a mismatch. Add further Incus servers with the same shape and they are managed in lockstep.
 
-The [SSH connector](../connectors/ssh.md) handles transport; `family` selects eligible hosts. All scripts load the inventory only when invoked, select its `Ubuntu` entries and reject container connections. Omitting `--inventory` uses the repository's root `inventory.json`.
+The [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) handles transport; `family` selects eligible hosts. All scripts load the inventory only when invoked, select its `Ubuntu` entries and reject container connections. Omitting `--inventory` uses the repository's root `inventory.json`.
 
 ## Runnable example index
 
@@ -166,7 +166,7 @@ uv run python examples/articles/incus/incus_hello.py --apply
 
 Incus automation splits into two uses that are worth keeping apart. The first provisions the Incus server itself: packages, storage pools, networks, profiles and instances. The second reaches inside already-running instances, so commands execute in the guest.
 
-This article covers the first use: the Incus server is an ordinary SSH host in the inventory, and its resources are declared with the [`incus` module](../modules/incus.md). Reemote never connects into the instances — guest configuration belongs to the instance itself or to a separate inventory entry for it.
+This article covers the first use: the Incus server is an ordinary SSH host in the inventory, and its resources are declared with the [`incus` module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/incus.md). Reemote never connects into the instances — guest configuration belongs to the instance itself or to a separate inventory entry for it.
 
 The properties that shape every example below are Reemote's own: the daemon is reached over SSH and elevated per request with `sudo=True`; trust material is just the operator's SSH public key, so no daemon trust is configured; the `incus.ensure_*` operations read facts and emit only drift commands instead of running guarded shell; preview is the default and `--apply` performs the changes; and convergence is built in, so a second run sends no commands at all.
 
@@ -174,7 +174,7 @@ The examples use Reemote's lockstep runner: every host finishes an operation bef
 
 ### The Reemote Incus module
 
-The [`incus` module](../modules/incus.md) manages the daemon's own resources. Its four facts — `IncusInstances`, `IncusStoragePools`, `IncusNetworks` and `IncusProfiles` — run the `incus` CLI with `--format json` and return name-keyed mappings of the raw records, so a deploy reasons about live state rather than assumptions. Its four operations — `ensure_storage_pool`, `ensure_network`, `ensure_profile` and `ensure_instance` — compare the requested configuration against those facts and yield commands only for drift.
+The [`incus` module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/incus.md) manages the daemon's own resources. Its four facts — `IncusInstances`, `IncusStoragePools`, `IncusNetworks` and `IncusProfiles` — run the `incus` CLI with `--format json` and return name-keyed mappings of the raw records, so a deploy reasons about live state rather than assumptions. Its four operations — `ensure_storage_pool`, `ensure_network`, `ensure_profile` and `ensure_instance` — compare the requested configuration against those facts and yield commands only for drift.
 
 Three safety properties matter on a shared server. Requests are additive: stale configuration keys and devices are reported as unchanged rather than deleted. Creation-only properties are never rewritten: an existing pool keeps its driver, an existing network keeps its type, and an existing instance keeps its image and profile list. And because instance records feed the facts, a stopped instance is a visible state, not a failure. Configuration is passed as hashable tuples — `(("limits.cpu", "2"),)` for keys and `(("eth0", (("type", "nic"), ("network", "labbr0"))),)` for devices — which keeps requests previewable in the plan.
 
@@ -318,7 +318,7 @@ Simulation does not run a real Incus daemon or prove image availability. The ind
 - The [Incus introduction](https://linuxcontainers.org/incus/introduction/) describes the project's scope and release model.
 - The [announcement post](https://stgraber.org/2023-10-11/introducing-incus/) explains where Incus came from and how it is governed.
 - The [first-steps tutorial](https://linuxcontainers.org/incus/docs/main/tutorial/first_steps/) covers the interactive equivalent of everything this article automates.
-- Reemote's own references: the [incus module](../modules/incus.md), the [SSH connector](../connectors/ssh.md) and the [Alpine walkthrough](../articles/alpine.md) for the canonical example's origin.
+- Reemote's own references: the [incus module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/incus.md), the [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) and the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md) for the canonical example's origin.
 
 ## References
 

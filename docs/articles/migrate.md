@@ -775,7 +775,7 @@ if __name__ == "__main__":
 
 `ApacheVars` is a frozen pydantic model. `resolve_vars` applies model defaults, then the inventory's `roles.apache` mapping, then call-site overrides. Unknown keys and invalid values fail before a host is contacted. Sequences become tuples, so the resolved configuration is hashable.
 
-On Ubuntu, the role's stream is installation, the version-probe barrier, configuration and then the checkpoint-driven handler. Each configured SSL virtual host adds a certificate-existence barrier before configuration. On RedHat, it selects `httpd`, writes module stubs into `conf.modules.d`, places the vhosts file in `conf.d`, and performs the RHEL 8+ localhost-certificate checks. The [Apache role reference](../roles/apache.md) documents the complete coverage and deliberate deviations.
+On Ubuntu, the role's stream is installation, the version-probe barrier, configuration and then the checkpoint-driven handler. Each configured SSL virtual host adds a certificate-existence barrier before configuration. On RedHat, it selects `httpd`, writes module stubs into `conf.modules.d`, places the vhosts file in `conf.d`, and performs the RHEL 8+ localhost-certificate checks. The [Apache role reference](https://github.com/kimjarvis/reemote/blob/main/docs/roles/apache.md) documents the complete coverage and deliberate deviations.
 
 ## Test every intermediate step
 

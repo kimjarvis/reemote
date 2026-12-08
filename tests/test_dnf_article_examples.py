@@ -48,7 +48,7 @@ BRIDGE = (
     "Unlike the throwaway-container quickstart, the migration examples below reuse "
     "the same RedHat-family hosts, so repeated runs demonstrate convergence against "
     "persistent host state. The existing-container demonstration mentioned above "
-    "belongs to the [Alpine walkthrough](alpine.md); here we use SSH throughout."
+    "belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); here we use SSH throughout."
 )
 RPM_DATA = b"\xed\xab\xee\xdb\x00offline RPM fixture\xff"
 RPM_DIGEST = hashlib.sha256(RPM_DATA).hexdigest()

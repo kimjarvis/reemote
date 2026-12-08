@@ -112,7 +112,7 @@ Rust has three pieces worth distinguishing. `rustc` compiles source code. Cargo 
 
 That last distinction matters here. The examples install command-line crates globally, then compile a small Rust program that invokes those installed binaries. They do not pretend that a global `cargo install` makes library crates available to an unrelated `rustc` command.
 
-The [`rustup` role](../roles/rustup.md) provisions Rust from the distribution's own repositories. On Ubuntu it installs the `rustup` package, selects the `stable` toolchain and can install Cargo crates. On RedHat it installs the AppStream `rust`, `cargo`, `rustfmt` and `clippy` packages instead, because Enterprise Linux does not provide a rustup RPM. Alpine is outside this role's supported family set.
+The [`rustup` role](https://github.com/kimjarvis/reemote/blob/main/docs/roles/rustup.md) provisions Rust from the distribution's own repositories. On Ubuntu it installs the `rustup` package, selects the `stable` toolchain and can install Cargo crates. On RedHat it installs the AppStream `rust`, `cargo`, `rustfmt` and `clippy` packages instead, because Enterprise Linux does not provide a rustup RPM. Alpine is outside this role's supported family set.
 
 The role is barrier-aware. Reemote plans an entire wave before applying it, so toolchain and crate requests cannot be planned before the package install has provided `rustup` or `cargo`. A `FileExists` fact closes the package wave; only when that binary exists does the next wave plan the toolchain and crate operations. The role therefore runs with `run_waves`, not the request-only `run` driver.
 
@@ -234,7 +234,7 @@ The final run is the convergence check: installed packages, the Ubuntu default t
 
 ## Extend the toolchain with the rustup module
 
-The [`rustup` module](../modules/rustup.md) controls an existing rustup installation. Its facts report installed toolchains, the default, targets and components. Its operations reconcile those states: install or remove toolchains, choose a default, and add or remove targets or components.
+The [`rustup` module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/rustup.md) controls an existing rustup installation. Its facts report installed toolchains, the default, targets and components. Its operations reconcile those states: install or remove toolchains, choose a default, and add or remove targets or components.
 
 The next example adds the `wasm32-unknown-unknown` target to Ubuntu's `stable` toolchain. The target is useful when the same source will also be compiled for WebAssembly. The family guard is deliberate: the RedHat hosts in this inventory have Cargo and `rustc` from AppStream, but no rustup binary to query. Because the read-only preview gathers `rustup +stable target list --installed` over SSH, the script first awaits the rustup namespace's own prerequisite helper, `examples/modules/rustup/provision_rustup.py`, on the Ubuntu half of the selection: a freshly reprovisioned Ubuntu host that ships no `rustup` would otherwise exit 127 in the plan, before any `--apply`. The guard means the RedHat hosts are neither deployed to nor provisioned.
 
@@ -300,7 +300,7 @@ uv run python examples/articles/rust/extend_rustup.py --apply
 
 ## Install command-line crates with the cargo module
 
-The [`cargo` module](../modules/cargo.md) manages crates installed globally with `cargo install`. Its package fact parses Cargo's installed-crate listing, and `cargo.packages` compares that state with the requested crates before installing, upgrading or removing anything. Bare names are accepted, as are Reemote's `<crate>=<version>` pins and wildcard pins.
+The [`cargo` module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/cargo.md) manages crates installed globally with `cargo install`. Its package fact parses Cargo's installed-crate listing, and `cargo.packages` compares that state with the requested crates before installing, upgrading or removing anything. Bare names are accepted, as are Reemote's `<crate>=<version>` pins and wildcard pins.
 
 This example installs two more command-line crates: `fd-find`, whose Cargo-installed binary is named `fd`, and `bat`, a syntax-aware file viewer. Together with `ripgrep` from the role, they give the final program three real tools to invoke. Because `cargo.packages` plans against `cargo install --list`, the script also awaits the `cargo` namespace's own prerequisite helper, `examples/modules/cargo/provision_cargo.py`: the plan phase reads that fact over SSH, so a host that is handed over without a client fails before any `--apply`.
 

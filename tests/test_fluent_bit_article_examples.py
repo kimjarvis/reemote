@@ -163,7 +163,7 @@ def test_canonical_copy_structure_and_navigation():
         "Unlike the throwaway-container quickstart, the migration examples below reuse "
         "the same RedHat-family hosts, so repeated runs demonstrate convergence "
         "against persistent host state. The existing-container demonstration mentioned "
-        "above belongs to the [Alpine walkthrough](../articles/alpine.md); here we use "
+        "above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); here we use "
         "SSH throughout."
     )
     assert copied == canonical + "\n\n" + bridge
@@ -250,7 +250,7 @@ def test_article_links_and_sources():
         "betterstack.com",
         "docs.fluentbit.io/manual",
         "coralogix.com",
-        "../modules/fluent_bit.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/fluent_bit.md",
     ):
         assert domain in text
 

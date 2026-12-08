@@ -1,6 +1,6 @@
 # Managing iptables with Python
 
-iptables configures Linux kernel packet filtering and network address translation: rules decide which packets to accept, drop, log or redirect, while connection tracking lets a firewall recognise related traffic. Reemote is a pure-Python configuration-management library that previews and applies operations over SSH or a container connection; its [iptables module](../modules/iptables.md) reads firewall facts and manages chains, rules and saved rulesets without installing an agent or Python on the target. This article starts with the canonical container quickstart, then builds a persistent Ubuntu lab covering service access, source restrictions, rate limiting, NAT, IPv6, snapshots and a rendered firewall configuration.
+iptables configures Linux kernel packet filtering and network address translation: rules decide which packets to accept, drop, log or redirect, while connection tracking lets a firewall recognise related traffic. Reemote is a pure-Python configuration-management library that previews and applies operations over SSH or a container connection; its [iptables module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/iptables.md) reads firewall facts and manages chains, rules and saved rulesets without installing an agent or Python on the target. This article starts with the canonical container quickstart, then builds a persistent Ubuntu lab covering service access, source restrictions, rate limiting, NAT, IPv6, snapshots and a rendered firewall configuration.
 
 ## Try the canonical example first
 
@@ -102,7 +102,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](../articles/alpine.md); this article uses SSH for that part of the workflow.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); this article uses SSH for that part of the workflow.
 
 ## Inventory for real Ubuntu hosts
 
@@ -133,7 +133,7 @@ The lab uses real machines reached over SSH. These two entries correspond to Ubu
 ]
 ```
 
-Replace the addresses, login and key path with your own. Verify the SSH fingerprints and populate `~/.ssh/known_hosts`; do not disable host-key checking to work around an unknown key. The login needs passwordless sudo for firewall reads and writes. See the [SSH connector](../connectors/ssh.md) and [host reference](../hosts.md) for connection and privilege settings.
+Replace the addresses, login and key path with your own. Verify the SSH fingerprints and populate `~/.ssh/known_hosts`; do not disable host-key checking to work around an unknown key. The login needs passwordless sudo for firewall reads and writes. See the [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) and [host reference](https://github.com/kimjarvis/reemote/blob/main/docs/hosts.md) for connection and privilege settings.
 
 Use console-accessible lab machines with working IPv4 and IPv6 netfilter support. A userspace package does not supply missing kernel functionality. Rule operations can require connection-tracking, comment, limit, logging and NAT extensions. A missing binary, denied privilege or unsupported kernel is a failure, not evidence of an empty firewall.
 
@@ -181,11 +181,11 @@ Changes take effect immediately; there is no iptables daemon to restart. Saving 
 
 ## The Reemote modules
 
-The [iptables module](../modules/iptables.md) provides operations for chain lifecycle, built-in policies, individual rules, scoped flushing, counters, snapshots, restoration and IP sets. Its facts answer complementary questions: what chains and policies exist, what rule definitions and ordered counters are present, which backend is selected, which extensions are loaded, and whether a saved ruleset matches the live one. IPv6 uses the same operations with `version=6` and its own fact classes. The API reference documents the complete surface.
+The [iptables module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/iptables.md) provides operations for chain lifecycle, built-in policies, individual rules, scoped flushing, counters, snapshots, restoration and IP sets. Its facts answer complementary questions: what chains and policies exist, what rule definitions and ordered counters are present, which backend is selected, which extensions are loaded, and whether a saved ruleset matches the live one. IPv6 uses the same operations with `version=6` and its own fact classes. The API reference documents the complete surface.
 
-The supporting modules each have one job here. [apt](../modules/apt.md) installs Ubuntu tooling. [files](../modules/files.md) writes the greeting and rendered candidate, protects the snapshot directory and removes owned files. [sysctl](../modules/sysctl.md) supplies the optional runtime routing switch. For a production boot loader, [systemd](../modules/systemd.md) can manage the distribution's persistence service separately from rule updates.
+The supporting modules each have one job here. [apt](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md) installs Ubuntu tooling. [files](https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md) writes the greeting and rendered candidate, protects the snapshot directory and removes owned files. [sysctl](https://github.com/kimjarvis/reemote/blob/main/docs/modules/sysctl.md) supplies the optional runtime routing switch. For a production boot loader, [systemd](https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd.md) can manage the distribution's persistence service separately from rule updates.
 
-Requests use `op()`. `name`, `sudo=True` and `when=is_ubuntu` are [request metadata](../core.md), while the rule arguments describe the desired state. Tuples keep sequence arguments hashable. Ordinary Python loops replace task loops, and `yield from` composes the baseline with application rules.
+Requests use `op()`. `name`, `sudo=True` and `when=is_ubuntu` are [request metadata](https://github.com/kimjarvis/reemote/blob/main/docs/core.md), while the rule arguments describe the desired state. Tuples keep sequence arguments hashable. Ordinary Python loops replace task loops, and `yield from` composes the baseline with application rules.
 
 | Task-based intent | Reemote spelling | Important distinction |
 | --- | --- | --- |
@@ -200,7 +200,7 @@ Requests use `op()`. `name`, `sudo=True` and `when=is_ubuntu` are [request metad
 
 Do not paste Ansible's `state`, `action`, `rule_num` or `ip_version` arguments into an `op()` call. Similar intent does not imply an identical parameter schema. A comment is an audit label, **not a unique replacement key**: changing a port while keeping its comment can add another rule. Remove the old full definition explicitly. Rule management ensures membership; it does not remove unexpected rules, deduplicate existing copies or repair an existing rule's position.
 
-These examples use the [wave runner](../stages.md) where later work needs earlier changes to be real. A checkpoint completes the preceding operations; an action barrier runs validation after file staging. **A wave dry run stops at the first barrier and marks later work unknown.** It does not pretend a chain or file was created. Read the full script as well as the visible preview; `--apply` authorizes its later waves too. Ordinary [two-phase execution](../drivers.md) remains the model within each wave.
+These examples use the [wave runner](https://github.com/kimjarvis/reemote/blob/main/docs/stages.md) where later work needs earlier changes to be real. A checkpoint completes the preceding operations; an action barrier runs validation after file staging. **A wave dry run stops at the first barrier and marks later work unknown.** It does not pretend a chain or file was created. Read the full script as well as the visible preview; `--apply` authorizes its later waves too. Ordinary [two-phase execution](https://github.com/kimjarvis/reemote/blob/main/docs/drivers.md) remains the model within each wave.
 
 ## Start with persistent host state
 
@@ -969,7 +969,7 @@ The second cleanup should be a no-op. Unrelated rules and policies should remain
 
 The implementation separates membership, ordering, activation and persistence. Typed facts drive the rule and chain operations; a repeated request needs no mutation when its full definition already exists. Checkpoints make dependency boundaries explicit, and the shared preflight protects the unattached-chain lab from accidental use as an active policy. The examples compose service rules with normal Python, keep IPv4 and IPv6 distinct, and show that NAT, forwarding and filter permission are different responsibilities.
 
-For whole-policy management, a Python renderer supplies deterministic text to the files module, a checked action validates the staged candidate, and a separately authorized restore replaces its named table. Snapshot saving and boot-time loading remain separate decisions. The result is a preview-first workflow with offline regression coverage and runnable SSH counterparts for every example, while host-wide changes remain visible and deliberate. The [iptables API reference](../modules/iptables.md) and [examples guide](../examples.md) provide the wider module and execution contracts.
+For whole-policy management, a Python renderer supplies deterministic text to the files module, a checked action validates the staged candidate, and a separately authorized restore replaces its named table. Snapshot saving and boot-time loading remain separate decisions. The result is a preview-first workflow with offline regression coverage and runnable SSH counterparts for every example, while host-wide changes remain visible and deliberate. The [iptables API reference](https://github.com/kimjarvis/reemote/blob/main/docs/modules/iptables.md) and [examples guide](https://github.com/kimjarvis/reemote/blob/main/docs/examples.md) provide the wider module and execution contracts.
 
 ## References
 

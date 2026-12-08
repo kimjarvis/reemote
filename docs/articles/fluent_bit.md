@@ -102,7 +102,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same RedHat-family hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](../articles/alpine.md); here we use SSH throughout.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same RedHat-family hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); here we use SSH throughout.
 
 ## Inventory for real RedHat-family hosts
 
@@ -139,7 +139,7 @@ Save this as `fluent-bit-inventory.json`, replacing the private addresses, usern
 
 Keep SSH host-key verification enabled. Obtain each host's fingerprint through a trusted console or administrator, compare it during the first SSH connection, and populate `~/.ssh/known_hosts` before automation. Do not disable verification to bypass a mismatch. Confirm that `sudo -n true` succeeds for the deployment account.
 
-The [SSH connector](../connectors/ssh.md) handles transport; `family` selects eligible hosts. All scripts load the inventory only when invoked, select its `RedHat` entries and reject container connections. Use a dedicated inventory to avoid selecting unrelated servers. Omitting `--inventory` uses the repository's root `inventory.json`.
+The [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) handles transport; `family` selects eligible hosts. All scripts load the inventory only when invoked, select its `RedHat` entries and reject container connections. Use a dedicated inventory to avoid selecting unrelated servers. Omitting `--inventory` uses the repository's root `inventory.json`.
 
 ## Runnable example index
 
@@ -192,7 +192,7 @@ The CPU example uses input and output. The log example adds parsing, filtering a
 
 ### The Reemote Fluent Bit module
 
-The [`fluent_bit` module](../modules/fluent_bit.md) covers package lifecycle, classic configuration files and fragments, and daemon runtime/boot state. Its facts inspect the installed binary, configuration validity, compiled plugins and local buffer metrics. Package installation selects the native manager from distribution facts; service control selects systemd or OpenRC from the init-system fact. Here those choices are DNF and systemd.
+The [`fluent_bit` module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/fluent_bit.md) covers package lifecycle, classic configuration files and fragments, and daemon runtime/boot state. Its facts inspect the installed binary, configuration validity, compiled plugins and local buffer metrics. Package installation selects the native manager from distribution facts; service control selects systemd or OpenRC from the init-system fact. Here those choices are DNF and systemd.
 
 Repository provisioning is separate: the module does not add vendor repositories or execute downloaded installers. Configuration is content-driven and takes seekable IO streams, not local path strings. A changed main configuration is uploaded to a spool, checked with Fluent Bit's `--dry-run`, and installed only after the check succeeds. Changed configuration starts a stopped daemon or restarts an active one; unchanged content does neither. A separate service operation still starts a daemon that someone has stopped.
 

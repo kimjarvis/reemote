@@ -1,6 +1,6 @@
-# Managing Python on serves using Python
+# Managing Python on servers using Python uv
 
-uv is a fast Python package and project manager: it installs interpreters, creates virtual environments, resolves dependencies and keeps command-line tools in isolated environments. Reemote is a pure-Python configuration-management library whose [uv module](../modules/uv.md) manages those interpreters, environments, packages and tools on remote hosts. Its [two-phase run](../drivers.md) reads facts, previews the work and then applies operations over [SSH](../connectors/ssh.md) or a [container connection](../connectors/docker.md). We will start with the canonical container example, then build a Python environment on persistent Ubuntu servers, inspect it, repeat the deploy to check convergence and remove the tutorial's state.
+uv is a fast Python package and project manager: it installs interpreters, creates virtual environments, resolves dependencies and keeps command-line tools in isolated environments. Reemote is a pure-Python configuration-management library whose [uv module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/uv.md) manages those interpreters, environments, packages and tools on remote hosts. Its [two-phase run](https://github.com/kimjarvis/reemote/blob/main/docs/drivers.md) reads facts, previews the work and then applies operations over [SSH](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) or a [container connection](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/docker.md). We will start with the canonical container example, then build a Python environment on persistent Ubuntu servers, inspect it, repeat the deploy to check convergence and remove the tutorial's state.
 
 ## Try the canonical example first
 
@@ -102,7 +102,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](../articles/alpine.md); here, SSH provides the persistent connection target.
+Unlike the throwaway-container quickstart, the examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); here, SSH provides the persistent connection target.
 
 ## Inventory for real Ubuntu hosts
 
@@ -133,7 +133,7 @@ The examples use real servers from `inventory.json`, not an implicit localhost o
 ]
 ```
 
-Verify the host fingerprints and populate `~/.ssh/known_hosts`; leave host-key checking enabled. The [host reference](../hosts.md) describes the connection schema. The examples select **every** entry with `family: Ubuntu`, regardless of its name, and reject container connections. An empty Ubuntu selection is a successful no-op.
+Verify the host fingerprints and populate `~/.ssh/known_hosts`; leave host-key checking enabled. The [host reference](https://github.com/kimjarvis/reemote/blob/main/docs/hosts.md) describes the connection schema. The examples select **every** entry with `family: Ubuntu`, regardless of its name, and reject container connections. An empty Ubuntu selection is a successful no-op.
 
 Use systemd-based Ubuntu servers with working apt repositories, passwordless sudo and outbound HTTPS to the Ubuntu repositories, Snap Store, Python download servers and PyPI. The bootstrap installs `snapd`, CA certificates and the `astral-uv` classic snap. `/snap/bin` must be on the SSH login's non-interactive `PATH`; the uv facts and commands invoke `uv` by name. This tutorial deliberately uses one installation method: it ensures the snap even if some other uv installation already exists. Avoid mixing installations whose binaries shadow one another.
 
@@ -177,7 +177,7 @@ A uv-managed Python is a downloaded distribution, independent of the operating s
 
 uv also supports `pyproject.toml` projects, `uv.lock`, workspaces, script dependency metadata and project synchronisation. **The current Reemote uv module does not wrap `uv init`, `uv add`, `uv lock`, `uv sync` or `uv run`.** Its package operation uses the pip-compatible interface. Installing a tuple of packages is not a lockfile deployment and does not remove unrelated packages already installed in that environment.
 
-The [module reference](../modules/uv.md) provides the full schemas. Its main facts answer these questions:
+The [module reference](https://github.com/kimjarvis/reemote/blob/main/docs/modules/uv.md) provides the full schemas. Its main facts answer these questions:
 
 | Fact | Answer |
 | --- | --- |
@@ -189,7 +189,7 @@ The [module reference](../modules/uv.md) provides the full schemas. Its main fac
 
 `Info` returns a record; the other four return lists of records. `AvailablePythons` is not a list of installed interpreters and does not promise that every future Python release is known to an old uv binary. A missing `uv` executable is an error, not an empty inventory.
 
-The operations mirror those boundaries: `uv.pythons` ensures or removes interpreters, `uv.venv` creates or removes environments, `uv.packages` manages libraries, and `uv.tools` manages isolated executables. `uv.tools_update_shell` exposes the tool-bin directory to future shells; `uv.tools_upgrade_all` requests an account-wide upgrade. The examples also use [apt](../modules/apt.md), [systemd](../modules/systemd.md) and [snap](../modules/snap.md) for bootstrap, and [files](../modules/files.md) for directories and content. `op()` supplies labels, privilege settings and family guards; tuples keep operation arguments hashable and stable between preview and apply.
+The operations mirror those boundaries: `uv.pythons` ensures or removes interpreters, `uv.venv` creates or removes environments, `uv.packages` manages libraries, and `uv.tools` manages isolated executables. `uv.tools_update_shell` exposes the tool-bin directory to future shells; `uv.tools_upgrade_all` requests an account-wide upgrade. The examples also use [apt](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md), [systemd](https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd.md) and [snap](https://github.com/kimjarvis/reemote/blob/main/docs/modules/snap.md) for bootstrap, and [files](https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md) for directories and content. `op()` supplies labels, privilege settings and family guards; tuples keep operation arguments hashable and stable between preview and apply.
 
 ## Keep the canonical writes, change the connection
 
@@ -280,7 +280,7 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-The [snap module](../modules/snap.md) ensures `astral-uv` is installed with classic confinement. That gives the tool access to ordinary user directories; it is not a sandbox for untrusted dependencies. The presence request is not an exact uv version pin, and Snap's own refresh policy remains in effect.
+The [snap module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/snap.md) ensures `astral-uv` is installed with classic confinement. That gives the tool access to ordinary user directories; it is not a sandbox for untrusted dependencies. The presence request is not an exact uv version pin, and Snap's own refresh policy remains in effect.
 
 ## Choose a managed Python
 
@@ -740,7 +740,7 @@ Live verification on the inventory's `ubuntu26`, `ubuntu24` and `ubuntu22` SSH h
 
 The implementation keeps the control program ordinary Python and the remote work explicit. Five uv facts describe the installation, installed interpreters, downloadable interpreters, environment packages and isolated tools. Six operations manage presence, versions, environments and maintenance. Companion apt, systemd and snap operations bootstrap the executable; file operations own the tutorial directory and requirements text. All uv work uses the SSH login's identity, and all package operations name the application environment.
 
-Convergence has a precise boundary: pinned package and tool requests, a Python-series presence request and an existing virtual environment can all settle to zero commands. Requirements-file installs and account-wide upgrades deliberately do not. Stages make dependencies real before facts query them, inspection verifies the intended state, and cleanup removes only the reserved tutorial resources. The [uv module reference](../modules/uv.md) supplies the remaining parameter details; the runnable files and their tests keep this article tied to the actual API.
+Convergence has a precise boundary: pinned package and tool requests, a Python-series presence request and an existing virtual environment can all settle to zero commands. Requirements-file installs and account-wide upgrades deliberately do not. Stages make dependencies real before facts query them, inspection verifies the intended state, and cleanup removes only the reserved tutorial resources. The [uv module reference](https://github.com/kimjarvis/reemote/blob/main/docs/modules/uv.md) supplies the remaining parameter details; the runnable files and their tests keep this article tied to the actual API.
 
 ## References
 

@@ -1,6 +1,6 @@
 # Managing DNF packages with Python
 
-DNF is the package manager used by RHEL, CentOS Stream, AlmaLinux, Rocky Linux and Fedora to resolve dependencies, install RPM packages and maintain repositories. Reemote is a pure-Python configuration-management library: ordinary Python generators describe the wanted state, typed facts read the target, and a [two-phase run](../drivers.md) previews operations before applying them over [SSH](../connectors/ssh.md) or a [container connection](../connectors/docker.md). This article starts with the canonical container quickstart, then builds real-host examples for packages, versions, groups, repositories, RPM artifacts, application streams and a small web-server baseline.
+DNF is the package manager used by RHEL, CentOS Stream, AlmaLinux, Rocky Linux and Fedora to resolve dependencies, install RPM packages and maintain repositories. Reemote is a pure-Python configuration-management library: ordinary Python generators describe the wanted state, typed facts read the target, and a [two-phase run](https://github.com/kimjarvis/reemote/blob/main/docs/drivers.md) previews operations before applying them over [SSH](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) or a [container connection](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/docker.md). This article starts with the canonical container quickstart, then builds real-host examples for packages, versions, groups, repositories, RPM artifacts, application streams and a small web-server baseline.
 
 ## Try the canonical example first
 
@@ -102,7 +102,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same RedHat-family hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](alpine.md); here we use SSH throughout.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same RedHat-family hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); here we use SSH throughout.
 
 ## Inventory for real DNF hosts
 
@@ -133,7 +133,7 @@ The package examples target real SSH machines, not disposable containers. The re
 ]
 ```
 
-Use dedicated test hosts with working DNF repositories, RPM, a POSIX shell, public-key SSH and passwordless sudo for the deployment account. Reemote does not install or require a target-side Python agent; DNF may itself depend on Python supplied by the distribution. Verify host fingerprints and populate `~/.ssh/known_hosts` rather than disabling verification. The [inventory guide](../hosts.md) describes the fields.
+Use dedicated test hosts with working DNF repositories, RPM, a POSIX shell, public-key SSH and passwordless sudo for the deployment account. Reemote does not install or require a target-side Python agent; DNF may itself depend on Python supplied by the distribution. Verify host fingerprints and populate `~/.ssh/known_hosts` rather than disabling verification. The [inventory guide](https://github.com/kimjarvis/reemote/blob/main/docs/hosts.md) describes the fields.
 
 `RedHat` is a family selector, not a promise that every member ships the same packages. The repository IDs `baseos`, `appstream`, `crb` and the `epel-release` bootstrap below are for the documented AlmaLinux/CentOS hosts. RHEL requires its own subscription and CodeReady Builder setup. Fedora has different repository IDs and newer releases use DNF5; do not assume its commands, output formats or modularity match DNF4 on Enterprise Linux. EL10 does not provide the application-module streams used on EL8/EL9.
 
@@ -172,9 +172,9 @@ The greeting script is the canonical deploy adapted to SSH, so it provides a rea
 
 ## The modules and the migration model
 
-The [DNF module](../modules/dnf.md) covers package presence and versions, repository files, RPM keys and artifacts, package groups and application streams. Its facts describe installed versions, pending upgrades, repository configuration and runtime status, and group/module membership. An operation reads the appropriate state before deciding whether it has any work to do. DNF still owns dependency resolution and repository policy for normal package transactions.
+The [DNF module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/dnf.md) covers package presence and versions, repository files, RPM keys and artifacts, package groups and application streams. Its facts describe installed versions, pending upgrades, repository configuration and runtime status, and group/module membership. An operation reads the appropriate state before deciding whether it has any work to do. DNF still owns dependency resolution and repository policy for normal package transactions.
 
-The [files module](../modules/files.md) handles the greeting and binary artifact staging. The [systemd module](../modules/systemd.md) manages running and boot-enabled services independently of package installation. The [server module](../modules/server.md) supplies distribution facts for the stream eligibility check. These are composable Python operations, not a monolithic server-setup command.
+The [files module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md) handles the greeting and binary artifact staging. The [systemd module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd.md) manages running and boot-enabled services independently of package installation. The [server module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/server.md) supplies distribution facts for the stream eligibility check. These are composable Python operations, not a monolithic server-setup command.
 
 The translation from an Ansible package task is mostly a change in how desired state is expressed:
 
@@ -501,7 +501,7 @@ If a package operation fails, preserve its stderr and check repository reachabil
 
 The implementation is a set of small Python deployments sharing one SSH inventory and preview/apply runner. Package state comes from RPM facts; named-package upgrades consult pending updates; group and stream operations use their own state records. Repository files are content-managed, artifacts are staged and verified separately from installation, and service activation follows package work. Static family guards and a pre-run distribution snapshot keep release eligibility explicit.
 
-The useful distinction is between a convergent state request and a scheduled maintenance action. Repeating package, group, file and service requests leaves an already-correct host alone. Cache refresh, cache cleaning and whole-system updates intentionally run again. Python controls composition and policy while DNF remains responsible for package transactions. The [module reference](../modules/dnf.md) documents the full API and the [guide](../guide.md) explains the execution model.
+The useful distinction is between a convergent state request and a scheduled maintenance action. Repeating package, group, file and service requests leaves an already-correct host alone. Cache refresh, cache cleaning and whole-system updates intentionally run again. Python controls composition and policy while DNF remains responsible for package transactions. The [module reference](https://github.com/kimjarvis/reemote/blob/main/docs/modules/dnf.md) documents the full API and the [guide](https://github.com/kimjarvis/reemote/blob/main/docs/guide.md) explains the execution model.
 
 ## References
 

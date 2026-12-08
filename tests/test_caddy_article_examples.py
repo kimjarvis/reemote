@@ -245,16 +245,16 @@ def test_article_covers_requested_caddy_references():
 def test_article_links_reemote_apis_and_omits_peripheral_caddy_references():
     text = ARTICLE.read_text(encoding="utf-8")
     required = (
-        "../guide.md",
-        "../drivers.md",
-        "../core.md",
-        "../hosts.md",
-        "../modules/caddy.md",
-        "../modules/files.md",
-        "../modules/systemd.md",
-        "../modules/apt.md",
-        "../connectors/ssh.md",
-        "../connectors/docker.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/guide.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/drivers.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/core.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/hosts.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/caddy.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md",
+        "https://github.com/kimjarvis/reemote/blob/main/docs/connectors/docker.md",
     )
     for link in required:
         assert link in text, link
