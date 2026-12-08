@@ -30,6 +30,7 @@ from reemote import (
     FactCache,
     Host,
     OpContext,
+    OperationError,
     OperationRequest,
     op,
     run,
@@ -474,11 +475,11 @@ async def test_provisioners_land_in_ca_json_and_conflicts_raise(examples, fleet)
         ca_config=fleet.common.CONFIG_PATH,
         sudo=True,
     )
-    with pytest.raises(ValueError, match="different type"):
+    with pytest.raises(OperationError, match="different type"):
         await materialize(host, clash)
 
     fresh = SimulatedHost(name="empty", family="Ubuntu")
-    with pytest.raises(ValueError, match="initialized"):
+    with pytest.raises(OperationError, match="initialized"):
         await materialize(fresh, clash)
 
 

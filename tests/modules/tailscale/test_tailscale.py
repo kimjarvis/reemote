@@ -98,10 +98,11 @@ INVENTORY = [
 class CannedHost(Host):
     """Answer one or both transport tiers with canned JSON and exit status."""
 
-    def __init__(self, stdout: str = STATUS, exit_status: int = 0):
+    def __init__(self, stdout: str = STATUS, exit_status: int = 0, stderr: str = ""):
         super().__init__(name="canned")
         self.stdout = stdout
         self.exit_status = exit_status
+        self.stderr = stderr
         self.shells: list[str] = []
         self.privileged: list[tuple[str, dict[str, bool]]] = []
 
@@ -114,7 +115,7 @@ class CannedHost(Host):
     ) -> SimpleNamespace:
         self.privileged.append((shell, {"sudo": sudo, "su": su, "doas": doas}))
         return SimpleNamespace(
-            stdout=self.stdout, stderr="", exit_status=self.exit_status
+            stdout=self.stdout, stderr=self.stderr, exit_status=self.exit_status
         )
 
 
@@ -315,6 +316,33 @@ async def test_elevated_read_maps_missing_command_to_not_found():
     assert host.privileged == [
         ("tailscale debug prefs --json", {"sudo": True, "su": False, "doas": False})
     ]
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "sudo: 'tailscale': command not found",
+        "sudo: tailscale: command not found",
+        "doas: tailscale: not found",
+    ],
+)
+async def test_elevated_read_maps_wrapper_exit_one_absence_to_not_found(stderr):
+    # sudo and doas resolve the wrapped command themselves and exit 1, not the
+    # shell's 127. Treating only 127 as absence let an uninstalled CLI arrive as
+    # an empty document, which parses to backend_state "Unknown" and made
+    # ensure_authenticated ask for an auth key on a host with no tailscale.
+    host = CannedHost("", exit_status=1, stderr=stderr)
+    with pytest.raises(CommandNotFoundError, match=stderr):
+        await TailscaleStatus.process(host, sudo=True)
+
+
+async def test_elevated_read_does_not_blame_tailscale_for_a_missing_sudo():
+    # A host that ships no sudo is an escalation problem, not proof that the
+    # CLI is absent: only the wrapper's own diagnostic is present, so the read
+    # stays on the tolerant tier instead of raising CommandNotFoundError.
+    host = CannedHost("", exit_status=1, stderr="sudo: command not found")
+    status = await TailscaleStatus.process(host, sudo=True)
+    assert status["backend_state"] == "Unknown"
 
 
 async def test_real_transport_preserves_json_line_separators():

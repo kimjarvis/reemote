@@ -142,6 +142,21 @@
 #   itself, so the other sources keep the exact ``src`` upstream named. The
 #   extra items ride the same barrier (issue #120): AlmaLinux 10 ships
 #   ``/etc/nsswitch.conf`` as an authselect symlink, and one aborted the sweep.
+# * D18: the plan appends the family profile's library directory -- its
+#   ``lib64_path`` relative to the jail root -- to ``ssh_chroot_jail_dirs`` when
+#   the list does not already carry it. Upstream created no such directory: the
+#   ``copy extra libraries for whoami`` handler runs
+#   ``cp <lib64>/libns* <jail>/<lib64>/`` and relied on the ``l2chroot`` handler
+#   before it having ``mkdir -p``'d every library directory it copied into. That
+#   cover is release-dependent: ``ldd`` names ``/lib/x86_64-linux-gnu`` on Ubuntu
+#   22.04 and 24.04 but ``/usr/lib/x86_64-linux-gnu`` on 26.04 -- verified live on
+#   all three -- and the script ``mkdir -p``s the ``ldd`` spelling, so on the
+#   newer release the ``cp`` destination is never made and the handler aborts
+#   with ``No such file or directory`` (issue #123's class 44). Asking for the
+#   directory as a ``dirs`` request makes the dependency explicit and converges
+#   it in the provisioning wave instead of inheriting it from an unrelated
+#   handler. The RedHat profile's ``/usr/lib64`` is already in the list, so that
+#   family's request set is untouched.
 # """
 
 import shlex
@@ -185,7 +200,9 @@ DEFAULT_TMPFILES_CONF_PATH = "/etc/tmpfiles.d/ssh-chroot.conf"
 DEFAULT_L2CHROOT_PATH = "/usr/local/bin/l2chroot"
 DEFAULT_L2CHROOT_TEMPLATE = "l2chroot.j2"
 
-#: ``ssh_chroot_jail_dirs``: the base directories every jail needs.
+#: ``ssh_chroot_jail_dirs``: the base directories every jail needs. The Debian
+#: family's multiarch library directory is *not* among them -- the plan adds it
+#: from the family profile, which is what the ``libns`` copy writes into (D18).
 JAIL_DIRS: tuple[str, ...] = (
     "bin",
     "dev",
@@ -825,8 +842,10 @@ def extra_libs_command(jail_path: str, lib64_path: str) -> str:
 
     Unquoted, because the ``libns*`` glob has to reach the shell -- and the
     doubled slash is what upstream's ``{{ jail }}/{{ lib64_path }}`` renders, so
-    the command text matches. The directory exists by then: the preceding
-    ``l2chroot`` handler ``mkdir -p``s every library directory it copies into.
+    the command text matches. Upstream assumed the destination was already there,
+    created by the ``l2chroot`` handler's ``mkdir -p``; that only holds on a
+    release whose ``ldd`` prints the ``/lib`` spelling, so the role asks for the
+    directory itself instead -- see :func:`with_library_dir` (D18).
 
     This one needs no :func:`_carrier`: it is a single command, so ``sudo``
     already covers all of it, and the glob expands in the login user's shell --
@@ -892,6 +911,25 @@ def resolved_sources(bins: tuple[str, ...], output: str) -> tuple[str, ...]:
     )
 
 
+def with_library_dir(
+    dirs: tuple[str, ...], lib64_path: str
+) -> tuple[str, ...]:
+    """``ssh_chroot_jail_dirs`` plus the jail directory the ``libns`` copy needs.
+
+    The handler writes into ``<jail>/<lib64_path>/`` while the vars list names its
+    entries relative to the jail root, so the profile's absolute path is trimmed
+    to the same spelling and appended only when the list lacks it -- the RedHat
+    profile's ``/usr/lib64`` is already a ``JAIL_DIRS`` entry, and the same tuple
+    comes back. Upstream left the directory to the ``l2chroot`` handler's
+    ``mkdir -p``, which stopped covering it once ``ldd`` moved to ``/usr/lib`` on
+    Ubuntu 26.04 (D18).
+    """
+    relative = lib64_path.removeprefix("/")
+    if relative in dirs:
+        return dirs
+    return (*dirs, relative)
+
+
 def jail_plan(hv: SshChrootJailVars, family: str) -> SshChrootJailPlan:
     """Freeze one host's whole task list from its vars and its family.
 
@@ -918,7 +956,7 @@ def jail_plan(hv: SshChrootJailVars, family: str) -> SshChrootJailPlan:
         profile=profile,
         jail_path=hv.jail_path,
         group_name=hv.group_name,
-        dirs=hv.dirs,
+        dirs=with_library_dir(hv.dirs, profile.lib64_path),
         devs=hv.devs,
         bins=hv.bins,
         extra_items=hv.copy_extra_items,

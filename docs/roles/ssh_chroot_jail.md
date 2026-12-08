@@ -104,7 +104,7 @@ mapping.
 | `jail_path` | `str` | `/var/jail` | `ssh_chroot_jail_path` |
 | `group_name` | `str` | `ssh_jailed` | `ssh_chroot_jail_group_name` |
 | `users` | `tuple[JailUserSpec, ...]` | `()` | `ssh_chroot_jail_users` |
-| `dirs` | `tuple[str, ...]` | the nine jail directories | `ssh_chroot_jail_dirs` |
+| `dirs` | `tuple[str, ...]` | the nine jail directories (the profile's library directory is added at plan time, D18) | `ssh_chroot_jail_dirs` |
 | `devs` | `tuple[JailDeviceSpec, ...]` | `null`, `random`, `urandom`, `zero` | `ssh_chroot_jail_devs` |
 | `bins` | `tuple[JailBinSpec, ...]` | the 33 binaries of `defaults/main.yml` | `ssh_chroot_bins` |
 | `tmpfiles_conf_path` | `str` | `/etc/tmpfiles.d/ssh-chroot.conf` | `ssh_chroot_tmpfiles_conf_path` |
@@ -218,7 +218,9 @@ uv run python examples/roles/ssh_chroot_jail.py
 ```
 
 The `dry=True` pass is **one wave deep**: `run_waves` plans the prerequisite
-install and the nine directories, parks on the `DirectoryEntries` barrier
+install and the jail directories — the nine of `ssh_chroot_jail_dirs`, plus on
+Ubuntu the profile's library directory the `libns` handler copies into (D18) —
+parks on the `DirectoryEntries` barrier
 (`barrier: DirectoryEntries → unknown until run`) and stops. Nothing in a preview
 can say whether the devices will be created or sshd restarted, because both
 answers are reads the body has not performed yet.
@@ -241,7 +243,7 @@ One deploy, up to seven waves:
 
 | Wave | Item | Why |
 | --- | --- | --- |
-| 0 | the prerequisite package install + one `files.directory` per jail dir, closed by `fact(DirectoryEntries)` on `<jail>/dev` | the role's first two task groups; the listing answers all four `creates:` gates in one read (D2) |
+| 0 | the prerequisite package install + one `files.directory` per jail dir, closed by `fact(DirectoryEntries)` on `<jail>/dev` | the role's first two task groups; the listing answers all four `creates:` gates in one read (D2). The list is the nine vars directories plus the family profile's library directory, so the `libns` copy has a destination (D18) — ten requests on Ubuntu, nine on RedHat |
 | 1 | `act(Shell)` — `mknod … && mknod …` for the missing devices only | a command task whose `register`ed result the body needs; **absent when every device is there** |
 | 2 | `act(Shell)` — one `readlink -f` per copy source (bins and extra items), on an `sh -c` carrier | `files.copy` takes a regular file as its source and five of the default 33 binaries are distro symlinks — AlmaLinux 10 additionally ships `/etc/nsswitch.conf` as an authselect link — so the names have to be read before the copies can be planned; **runs on every pass, converged included** (D17) |
 | 3 | `files.install` × 2 (tmpfiles, `l2chroot`), `files.copy` × 33, `server.group`, `files.transform`, then the accounts and their in-jail homes | the rest of `tasks/main.yml` in task order — one wave, since a wave applies its requests one per step against a fresh fact cache and so sees each other's effects |
@@ -278,7 +280,9 @@ is `/home/foo`. The Alpine host appears in no tree below. `rocky` mirrors every
         $ sudo DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install ed nano vim coreutils openssh-server openssh-client
     ubuntu: Ensure jail directories exist. (/var/jail/bin) [changed: /var/jail/bin missing, will create]
         $ sudo mkdir -p /var/jail/bin
-    …one request per jail directory, nine in all…
+    …one request per jail directory, ten in all…
+    ubuntu: Ensure jail directories exist. (/var/jail/lib/x86_64-linux-gnu) [changed: /var/jail/lib/x86_64-linux-gnu missing, will create]
+        $ sudo mkdir -p /var/jail/lib/x86_64-linux-gnu
     barrier: DirectoryEntries → []
   wave 1
     barrier: Ensure jail devices exist. → {'exit_status': 0, 'stdout': '', 'stderr': ''}
@@ -339,7 +343,9 @@ The double slash on the last line is upstream's own
 `{{ ssh_chroot_jail_path }}/{{ lib64_path }}/` (D16), and that line carries no
 carrier because it is a single command — `sudo` already covers all of it, and its
 `libns*` glob expands in the login user's shell, which is enough for a
-world-readable library directory. The rerun — three waves, every line `no change`,
+world-readable library directory. The destination it writes into is the jail's own
+library directory, created in the wave above rather than left to the `l2chroot`
+script's `mkdir -p` (D18). The rerun — three waves, every line `no change`,
 and one shell: the resolver read, which the copies need whatever changed next.
 
 ```text
@@ -347,7 +353,7 @@ and one shell: the resolver read, which the copies need whatever changed next.
   wave 0
     ubuntu: Install the packages the jail's binary list needs. [no change: apt update skipped, cache is fresh; all packages present]
     ubuntu: Ensure jail directories exist. (/var/jail/bin) [no change: directory /var/jail/bin already exists]
-    …the other eight directories…
+    …the other nine directories…
     barrier: DirectoryEntries → [{'name': 'null', 'type': 'character'}, {'name': 'random', 'type': 'character'}, {'name': 'urandom', 'type': 'character'}, {'name': 'zero', 'type': 'character'}]
   wave 1
     barrier: Resolve the jail's symlinked sources. → {'exit_status': 0, 'stdout': '/bin/cp\n/bin/sh\n…one line per source…\n', 'stderr': ''}
@@ -398,6 +404,7 @@ plans wave 0 and parks:
 | D15 | `ssh_chroot_jail_group_users_defaults` and `ssh_chroot_jail_group_local` are not modelled | neither reaches a task; they appear only in `defaults/main.yml` and its own comments. Carrying them would mean accepting a variable that silently does nothing, so the `extra="forbid"` model rejects the key and `resolve_vars` names every valid one instead |
 | D16 | Upstream's `shell: "cp {{ lib64_path }}/libns* {{ jail }}/{{ lib64_path }}/"` keeps its double slash | the string is reproduced verbatim, `mkdir -p`-style redundant separators and all: `cp` resolves `/var/jail//lib/x86_64-linux-gnu/` exactly as it does the tidier form, and "fixing" it would make the emitted command differ from the role's for no gain |
 | D17 | Both copy lists — the binaries and the handler's extra items — are preceded by one `act(Shell)` barrier that runs `readlink -f` over them and hands each `files.copy` the path behind the link | Ansible's `copy: remote_src: true` follows a symlinked `src`, and so does `cp` — but `files.copy` validates its source as a *file*, and a symlink reads as neither a file nor a directory, so `/bin/sh` (→ `dash`), `/usr/bin/awk` (→ `gawk`), `/usr/bin/vim`, `/usr/bin/vi` and `/usr/bin/which` (→ `debianutils`) would each abort the run on a Debian-family host. AlmaLinux 10 additionally ships `/etc/nsswitch.conf` as an authselect symlink, which aborted the December sweep's run (issue #120) — the extra items now ride the same barrier. Reading the targets once, in one barrier, keeps the copies themselves unchanged; the cost is one wave on every pass, since the names are needed before the requests can be planned |
+| D18 | The plan appends the family profile's `lib64_path`, relative to the jail root, to `ssh_chroot_jail_dirs`, so the `copy extra libraries for whoami` destination is a convergent `files.directory` request of the provisioning wave | upstream never created that directory: the handler relied on the `l2chroot` handler before it having `mkdir -p`'d every library directory it copied into, and that cover is release-dependent. `ldd` names `/lib/x86_64-linux-gnu` on Ubuntu 22.04 and 24.04 but `/usr/lib/x86_64-linux-gnu` on 26.04 — verified live on all three — so on the newer release the script builds the `usr` half of the jail's library tree, the `cp` target is never made and the handler aborts with `No such file or directory` (issue #123's class 44). Asking for the directory explicitly costs one extra request on Ubuntu only — `/usr/lib64` is already a `ssh_chroot_jail_dirs` entry, so the RedHat request set is unchanged, and the wave count is the same seven |
 
 ## 9. Scoped out
 

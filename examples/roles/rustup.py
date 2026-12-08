@@ -57,6 +57,17 @@ compile with. The connecting user must be able to ``sudo`` -- both package
 requests are elevated, while the rustup/cargo requests run unprivileged against
 the user's own ``~/.rustup``/``~/.cargo``.
 
+Before the deploy, ``main`` runs a read-only capability gate: the ``rustup`` deb
+ships only from Ubuntu 24.04 noble onward (role deviation D8), so on an older
+Ubuntu the package request exits 100 with ``Unable to locate package rustup``
+while every other family and release succeeds. ``apt-cache policy rustup`` spells
+"no candidate" in more than one way -- noble prints ``Candidate:
+1.26.0-5ubuntu0.1``, jammy prints no stanza at all -- so the gate parses the
+value through :func:`rustup_candidate` instead of matching one literal, and keeps
+an Ubuntu entry only when a version is named. RedHat is always kept, since the
+AppStream set needs no ``rustup`` candidate, and an inventory holding no
+Ubuntu/RedHat host at all skips the gate so the no-op deploy still runs.
+
 ``main`` drives the deploy twice: a ``dry=True`` preview first, then the real
 apply. The dry pass previews wave 0 (the two package installs) and parks at the
 ``FileExists`` barrier -- it reads no Rust state, so on a host that does not yet
@@ -214,9 +225,36 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
 
 
 #: The ``apt-cache policy`` probe the capability gate below runs on each Ubuntu
-#: host. Read-only, non-mutating, exits 0 whether or not the package is known;
-#: the gate parses ``Candidate:`` from the stdout rather than the exit status.
+#: host. Read-only, non-mutating, exits 0 whether or not the package is known, so
+#: the gate parses the ``Candidate:`` value out of the stdout and never the exit
+#: status. Measured live on the three demo Ubuntus: noble (24.04) prints
+#: ``Candidate: 1.26.0-5ubuntu0.1`` and resolute (26.04) ``Candidate: 1.27.1-8``,
+#: while jammy (22.04) prints **nothing at all** -- an unknown package name gets no
+#: stanza, not a ``Candidate: (none)`` one (issue #123's class 43).
 RUSTUP_PROBE = "apt-cache policy rustup"
+
+#: The ``Candidate:`` values that name no installable version: ``(none)`` and
+#: ``N/A`` are ``apt-cache``'s own spellings for a known package with no
+#: candidate, an empty string is a truncated line. The fourth case -- jammy's --
+#: is the line being absent entirely, which :func:`rustup_candidate` reports as
+#: ``None``.
+UNUSABLE_CANDIDATES = ("", "(none)", "N/A")
+
+
+def rustup_candidate(stdout: str) -> str | None:
+    """The candidate ``apt-cache policy`` named in *stdout*, else ``None``.
+
+    One ``Candidate:`` line is the whole question -- the first one belongs to the
+    named package itself -- and any value outside :data:`UNUSABLE_CANDIDATES` is a
+    version the archive can install. ``None`` means the probe printed no stanza at
+    all, which is the uninstallable case a plain ``"Candidate: (none)" in stdout``
+    test misses.
+    """
+    for line in stdout.splitlines():
+        stripped = line.strip()
+        if stripped.startswith("Candidate:"):
+            return stripped.split(":", 1)[1].strip()
+    return None
 
 
 async def rustup_capable(
@@ -224,16 +262,18 @@ async def rustup_capable(
 ) -> list[dict[str, Any]] | None:
     """The ``TARGET_FAMILIES`` entries the Rust packages can install on.
 
-    Ubuntu hosts are kept only when ``apt-cache policy rustup`` shows a real
-    ``Candidate:`` (jammy has none -- the deb only ships from noble onward);
-    RedHat hosts are always kept, since they install the AppStream
-    ``rust``/``cargo`` set from ``baseos``/``appstream`` and no ``rustup``
-    candidate is needed there. Returns ``None`` when the inventory holds no
-    Ubuntu/RedHat entry at all (nothing to gate and ``main`` runs its no-op
-    deploy unchanged); otherwise the capable subset in inventory order. An
-    empty subset is the blocked case the demo skips. Connection handling
-    mirrors :func:`undo_demo`: fresh hosts, one unprivileged ``Shell`` action
-    per Ubuntu entry, every connection closed in the ``finally``.
+    Ubuntu hosts are kept only when ``apt-cache policy rustup`` names a real
+    ``Candidate:`` version -- the deb ships from noble (24.04) onward, and every
+    other spelling of "no candidate", the empty answer included, is the apt exit
+    100 the gate exists to avoid (issue #123's class 43). RedHat hosts are always
+    kept, since they install the AppStream ``rust``/``cargo`` set from
+    ``baseos``/``appstream`` and no ``rustup`` candidate is needed there. Returns
+    ``None`` when the inventory holds no Ubuntu/RedHat entry at all (nothing to
+    gate and ``main`` runs its no-op deploy unchanged); otherwise the capable
+    subset in inventory order. An empty subset is the blocked case the demo skips.
+    Connection handling mirrors :func:`undo_demo`: fresh hosts, one unprivileged
+    ``Shell`` action per Ubuntu entry, every connection closed in the
+    ``finally``.
     """
     supported = [entry for entry in entries if entry.get("family") in TARGET_FAMILIES]
     if not supported:
@@ -248,11 +288,14 @@ async def rustup_capable(
             await asyncio.gather(*(host.aclose() for host in hosts))
         for entry in ubuntu:
             result = results[entry["host"]]
-            stdout = result["stdout"] if result else ""
-            # ``Candidate: (none)`` is jammy's answer; every later Ubuntu names
-            # a version. A missing probe result (host unreachable) is treated
-            # as capable so the underlying deploy surfaces the real error.
-            if result and "Candidate: (none)" in stdout:
+            # A missing probe result (host unreachable) is treated as capable so
+            # the underlying deploy surfaces the real error.
+            if not result:
+                continue
+            candidate = rustup_candidate(result["stdout"])
+            # Jammy's answer is the empty case: no ``Candidate:`` line, because
+            # the name is unknown to the cache rather than merely candidate-less.
+            if candidate is None or candidate in UNUSABLE_CANDIDATES:
                 blocked.add(entry["host"])
     return [entry for entry in supported if entry["host"] not in blocked]
 
@@ -270,25 +313,31 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in entries))
 
-        # Capability gate (issue #120 section 4): Ubuntu 22.04 jammy's archive
-        # carries no ``rustup`` deb -- the package only starts shipping in noble
-        # (24.04), so an ``apt.packages(("rustup",))`` install exits 100 with
-        # ``Unable to locate package rustup`` on jammy while the other target
-        # families and Ubuntu releases succeed unchanged. Read-only
-        # ``apt-cache policy rustup`` answers ``Candidate: (none)`` on jammy and
-        # a version on every later Ubuntu, and it is safe on the shared demo
-        # host. RedHat is always kept (installs the AppStream ``rust`` set) and
-        # so are the other Ubuntus; only an Ubuntu entry whose ``rustup`` deb
-        # has no candidate is dropped. Returns ``None`` when the inventory
-        # holds no Ubuntu/RedHat host at all -- nothing to gate, the no-op
-        # deploy runs unchanged.
+        # Capability gate (issue #120 section 4, repaired for issue #123's class
+        # 43): Ubuntu 22.04 jammy's archive carries no ``rustup`` deb -- the
+        # package only starts shipping in noble (24.04), so an
+        # ``apt.packages(("rustup",))`` install exits 100 with ``Unable to locate
+        # package rustup`` on jammy while the other target families and Ubuntu
+        # releases succeed unchanged. Read-only ``apt-cache policy rustup`` is the
+        # safe probe on the shared demo host, but it answers in *two* spellings:
+        # noble prints ``Candidate: 1.26.0-5ubuntu0.1`` and resolute
+        # ``Candidate: 1.27.1-8``, while jammy prints nothing at all -- measured
+        # live, an empty stdout with exit 0, because an unknown package name gets
+        # no stanza. Both are "no candidate"; the gate parses the value instead of
+        # grepping for ``Candidate: (none)``, which never matched jammy and so let
+        # the abort through. RedHat is always kept (installs the AppStream ``rust``
+        # set) and so are the other Ubuntus; only an Ubuntu entry whose ``rustup``
+        # deb has no candidate is dropped. Returns ``None`` when the inventory
+        # holds no Ubuntu/RedHat host at all -- nothing to gate, the no-op deploy
+        # runs unchanged.
         capable = await rustup_capable(entries)
         if capable is not None:
             if not capable:
                 print(
                     "\n== Skipped: no Ubuntu/RedHat host in this inventory can install "
-                    "the Rust packages -- jammy has no ``rustup`` deb and RedHat needs "
-                    "the AppStream ``rust`` set, both unreachable here =="
+                    "the Rust packages -- an Ubuntu older than noble has no ``rustup`` "
+                    "deb candidate and RedHat needs the AppStream ``rust`` set, both "
+                    "unreachable here =="
                 )
                 return
             entries = capable

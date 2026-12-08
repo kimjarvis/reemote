@@ -16,6 +16,7 @@ from reemote import (
     FactCache,
     Host,
     OpContext,
+    OperationError,
     OperationRequest,
     PrivilegeUnavailableError,
     format_log,
@@ -472,7 +473,7 @@ async def test_ensure_provisioner_adds_only_missing_and_rejects_type_collision()
         host, op(step_ca.ensure_provisioner, provisioner_name="acme", sudo=True)
     )
     assert not ctx.changed and commands == []
-    with pytest.raises(ValueError, match="different type"):
+    with pytest.raises(OperationError, match="different type"):
         await materialize(
             host,
             op(
@@ -538,7 +539,7 @@ async def test_ensure_provisioner_adds_only_missing_and_rejects_type_collision()
                 challenge="secret",
             ),
         )
-    with pytest.raises(ValueError, match="initialized"):
+    with pytest.raises(OperationError, match="initialized"):
         await materialize(
             host,
             op(
@@ -547,6 +548,9 @@ async def test_ensure_provisioner_adds_only_missing_and_rejects_type_collision()
                 ca_config="/missing",
             ),
         )
+    # A host-state precondition is never a ValueError: argument validation and
+    # an uninitialized CA must stay distinguishable to callers.
+    assert not issubclass(OperationError, ValueError)
 
 
 async def test_provisioner_flags_and_unknown_kwargs():

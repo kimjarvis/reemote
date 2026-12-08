@@ -46,6 +46,42 @@ def _flag(value: Any) -> bool:
     return value if isinstance(value, bool) else False
 
 
+#: Diagnostics naming the *escalation tool* itself as uninstalled. A host that
+#: ships no sudo must stay a privilege problem, so those lines are removed before
+#: asking whether the wrapped CLI is what is missing.
+_WRAPPER_ABSENT_MARKERS: tuple[str, ...] = (
+    "sudo: command not found",
+    "sudo: not found",
+    "doas: command not found",
+    "doas: not found",
+    "su: command not found",
+    "su: not found",
+)
+
+
+def _missing_command(result: Any) -> bool:
+    """Whether an elevated read failed because the Tailscale CLI is not installed.
+
+    ``Host.run_shell`` turns the shell's exit 127 into ``CommandNotFoundError``
+    on every path, and an unprivileged ``tailscale status --json`` on a host
+    where the package was removed does report 127. The elevated tier does not:
+    ``sudo`` resolves the command itself and exits **1** with ``sudo: 'tailscale'
+    command not found``, so a status-only test lets an uninstalled CLI arrive as
+    an empty document -- which parses to ``backend_state == "Unknown"`` and makes
+    ``ensure_authenticated`` ask the operator for an auth key on a host with
+    nothing to authenticate with. Same shape as ``netplan``/``nftables``.
+    """
+    if result.exit_status == 127:
+        return True
+    combined = f"{result.stdout or ''}\n{result.stderr or ''}".lower()
+    target = "\n".join(
+        line
+        for line in combined.splitlines()
+        if not any(marker in line for marker in _WRAPPER_ABSENT_MARKERS)
+    )
+    return "command not found" in target or ": not found" in target
+
+
 class TailscaleStatusInfo(TypedDict):
     """
 
@@ -110,7 +146,7 @@ class _TailscaleFact:
             result = await host.run_shell_privileged_result(
                 cls.COMMAND, sudo=sudo, su=su, doas=doas
             )
-            if result.exit_status == 127:
+            if _missing_command(result):
                 raise CommandNotFoundError(
                     host.name, cls.COMMAND, result.exit_status, result.stderr
                 )
@@ -155,7 +191,9 @@ class TailscaleStatus(_TailscaleFact):
     # Maps the CLI's BackendState, Self.DNSName, Self.TailscaleIPs,
     # Self.Online and CurrentTailnet.Name fields to the proposed API. Empty or
     # malformed JSON reads as the empty dict; pyinfra's requires_command gate is
-    # deliberately dropped so a missing binary raises CommandNotFoundError.
+    # deliberately dropped so a missing binary raises CommandNotFoundError --
+    # including behind ``sudo``/``doas``, whose own lookup failure exits 1 rather
+    # than 127 and is recognised by ``_missing_command``.
     SEAM = "tailscale_status"
     COMMAND = "tailscale status --json"
 

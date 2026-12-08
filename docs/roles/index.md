@@ -93,7 +93,7 @@ and outputs.
 | [daemonize](daemonize.md) | daemonize — the `build-essential` toolchain, the release tarball extracted behind a `creates:` gate, and the `configure`/`make`/`make install` build gated on a `PATH` probe |
 | [go](go.md) | Go — the `go version` probe that gates everything, the checksum-pinned release tarball staged in `download_dest` and unpacked into `/usr/local`, and the one unconditional `/etc/profile.d` `$PATH` line |
 | [exim](exim.md) | Exim — the family's package and unit (`exim4` via apt, `exim` via dnf from EPEL), the Debian-only `dc_*` pair plus the optional `primary_hostname` line in that family's config file with their `0644` mode companion, the started and enabled unit, and one restart handler |
-| [rustup](rustup.md) | rustup — the build-toolchain requirement packages and the family's Rust packages through apt or dnf (the `rustup` deb on Ubuntu, the AppStream `rust`/`cargo`/`rustfmt`/`clippy` set on RedHat), gated by a `FileExists` barrier ahead of the `cargo install` crate list and, on Ubuntu only, the default toolchain |
+| [rustup](rustup.md) | rustup — the build-toolchain requirement packages and the family's Rust packages through apt or dnf (the `rustup` deb on Ubuntu, from 24.04 onward (D8), the AppStream `rust`/`cargo`/`rustfmt`/`clippy` set on RedHat), gated by a `FileExists` barrier ahead of the `cargo install` crate list and, on Ubuntu only, the default toolchain |
 
 ### Vendor repositories and platforms
 
@@ -133,7 +133,7 @@ and outputs.
 | Role | Purpose |
 | --- | --- |
 | [security](security.md) | SSH and host hardening — the `sshd_config` directives and access lists, the sudoers loops, Fail2Ban (from EPEL on RedHat) and the family's automatic-update path: unattended-upgrades, or `dnf-automatic` with its `automatic.conf` edits and timers |
-| [ssh_chroot_jail](ssh_chroot_jail.md) | SSH chroot jail — the nine jail directories, the four device nodes behind a `DirectoryEntries` gate and one `mknod` act, the tmpfiles config, the `l2chroot` script, the 33 binaries and their shared libraries, the jailed group and accounts, the fenced `Match group` block, and one restart handler |
+| [ssh_chroot_jail](ssh_chroot_jail.md) | SSH chroot jail — the jail directories (the nine base ones plus Ubuntu's multiarch library directory, D18), the four device nodes behind a `DirectoryEntries` gate and one `mknod` act, the tmpfiles config, the `l2chroot` script, the 33 binaries and their shared libraries, the jailed group and accounts, the fenced `Match group` block, and one restart handler |
 | [clamav](clamav.md) | ClamAV — the family's packages (apt trio or dnf quartet), the install-gated `freshclam` run, the daemon-config edits, both units, RedHat's `clamd-freshclam.service` unit with its gated reload, and one restart handler |
 | [firewall](firewall.md) | iptables firewall — the once-per-machine flush gate, the rendered `/etc/firewall.bash` script and its unit, service state, one restart handler |
 | [certbot](certbot.md) | Certbot — the family's package install (apt by release, or dnf behind the RedHat `crb` setup), the configured certificates (standalone or webroot) and the renewal cron entry |
@@ -638,8 +638,10 @@ role: one barrier, one request wave, no checkpoint.
   report record, so the body unions the host's own name into the notified set
   (D7). Alpine is the family the upstream role never supported, and the guard
   says so.
-- **[ssh_chroot_jail](ssh_chroot_jail.md)** — the jail's nine base directories and
-  the packages its binary list needs, the four device nodes (one
+- **[ssh_chroot_jail](ssh_chroot_jail.md)** — the jail's base directories and
+  the packages its binary list needs: the nine `ssh_chroot_jail_dirs` entries
+  plus, on Ubuntu, the profile's library directory the `libns` handler copies
+  into, which upstream left to the `l2chroot` script's `mkdir -p` (D18), the four device nodes (one
   `fact(DirectoryEntries)` answers all four `creates:` gates, one `act(Shell)`
   `&&`-chain makes what is missing), the tmpfiles config and the `l2chroot`
   script, the 33 binary copies — their sources read through one `act(Shell)`
@@ -873,7 +875,10 @@ role: one barrier, one request wave, no checkpoint.
   one request name (the java/firewall precedent) — the `rustup` deb on Ubuntu,
   the AppStream `rust`/`cargo`/`rustfmt`/`clippy` set on RedHat, because no
   Enterprise Linux 9 repository ships a `rustup` RPM at all (D2, proven live with
-  `dnf repoquery --enablerepo='*'`). Then — behind a
+  `dnf repoquery --enablerepo='*'`). Ubuntu carries no floor of its own in the
+  role: the deb only ships from 24.04 noble onward, and since D4 pins the stream
+  to one barrier the role reads no release — an older Ubuntu is the caller's gate
+  (D8). Then — behind a
   `fact(FileExists, TOOLCHAIN_BINS[family])` barrier, `/usr/bin/rustup` on
   Ubuntu and `/usr/bin/cargo` on RedHat — the crate list through
   `cargo.packages`, and on Ubuntu only the default toolchain through

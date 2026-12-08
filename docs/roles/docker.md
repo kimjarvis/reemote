@@ -21,9 +21,9 @@ migration): the obsolete-package purge, the GPG key and `.repo` file fetched
 control-side, the nightly/test section management, and the RHEL 8 containerd
 block. Both families then share the rest of the task list: the edition-derived
 packages plus the compose plugin (through `apt` or `dnf`), the optional
-`/etc/docker/daemon.json` and `docker.service` ExecStart override, the service's
-running/enabled state, the `restart docker` handler, and the `docker_users`
-group memberships.
+`/etc/docker/daemon.json` and `docker.service` ExecStart override, the socket's
+and service's running/enabled state, the `restart docker` handler, and the
+`docker_users` group memberships.
 
 It is a **library role**, not a script: one factory that returns a resumable
 deploy, so a program composes it with `yield from scoped("docker", docker(v))(host)`
@@ -44,7 +44,7 @@ yield from setup(plan)(host) if plan.family != "RedHat" else redhat_setup(plan, 
                                                   # wave — cleanup/deps/repo, or
 yield from packages(plan)(host)                   #        purge/key/repo/ini; then packages
 packages_report = yield checkpoint("packages done")
-yield from configure(plan)(host)                  # daemon.json, dropin, service (family-agnostic)
+yield from configure(plan, restart_socket)(host)  # daemon.json, dropin, socket+service
 configure_report = yield checkpoint("configure done")
 notified = changed_hosts(packages_report, names) | changed_hosts(configure_report, names)
 if host.name in notified and plan.service_manage:  # restart docker
@@ -82,6 +82,7 @@ The role's tasks map onto reemote operations and barriers:
 | `copy: content={{ docker_daemon_options \| to_nice_json }} dest=/etc/docker/daemon.json` | `render_daemon_json` (stdlib `json.dumps(indent=4, sort_keys=True)`) → `files.install` | covered |
 | `replace`/`lineinfile` ExecStart patch of the packaged unit | `systemd.dropin(unit="docker", filename="reemote-exec-start", daemon_reload=True)` | deviation (D2) |
 | `systemd: name=docker state={{...}} enabled={{...}}` | `systemd.service(running/restarted/reloaded, enabled)` | covered |
+| *(no upstream task — the unit's own `Requires=`)* | a second `systemd.service(service="docker.socket")` request, yielded ahead of the service one | deviation (D11) |
 | `handlers/main.yml`: `restart docker` (`when: docker_service_manage`) | in-body `service_handler(frozenset({host.name}), ("docker",), action=...)`, gated on the union + flag | deviation (§18.11) |
 | `getent: ansible_facts getent.docker` gate before users | `yield fact(Groups)` + the role's own `ValueError` on a missing group | barrier (D4) |
 | `user: name={{ item }} groups=docker append=yes` (`loop: docker_users`) | one `server.user(groups=("docker",), append=True, ensure_home=False)` per user | covered (D5) |
@@ -160,7 +161,7 @@ Precedence is
 
 | Field | Type | Default | Upstream var |
 | --- | --- | --- | --- |
-| `service_manage` | `bool` | `true` — gates the service task **and** the handler | `docker_service_manage` |
+| `service_manage` | `bool` | `true` — gates the socket task, the service task **and** the handler | `docker_service_manage` |
 | `service_state` | `Literal["started","stopped","restarted","reloaded"]` | `started` | `docker_service_state` |
 | `service_enabled` | `bool` | `true` | `docker_service_enabled` |
 | `service_start_command` | `str` | `""` — when set, the ExecStart drop-in (D2) | `docker_service_start_command` |
@@ -229,10 +230,10 @@ LinuxDistribution → unknown until run`), reads no state and applies nothing.
 
 **Run the program twice.** The second run must report no change and fire no
 handler: the legacy artifacts are gone, the repo and keyring are in place, the
-packages are installed, `daemon.json` is byte-identical, the service is running
-and enabled, and the user is already in the group — so neither checkpoint
-notifies and the handler wave is empty. That is the migration's idempotence
-claim, and the offline suite asserts it.
+packages are installed, `daemon.json` is byte-identical, the socket and the
+service are running and enabled, and the user is already in the group — so
+neither checkpoint notifies and the handler wave is empty. That is the
+migration's idempotence claim, and the offline suite asserts it.
 
 ## 6. What it does
 
@@ -243,7 +244,7 @@ appended — so the shape below is what the test pins:
 | --- | --- | --- |
 | 0 | `fact(LinuxDistribution)` | `release_meta.VERSION_CODENAME` feeds the repository's `Suites`; the whole setup wave is a pure function of it |
 | 1 | `setup` (three legacy removals, obsolete purge, dependencies, the deb822 repo with its URL-signed keyring) **then** `packages` (edition five + compose plugin) — closed by `checkpoint("packages done")` | no read sits between the two deploys, so they share one wave in yield order; the role ran them as separate plays' tasks, which was a two-phase artifact, not a dependency |
-| 2 | `configure`: `/etc/docker` + `daemon.json` (when options set), the ExecStart drop-in (when a command is set), the service state — closed by `checkpoint("configure done")` | the daemon.json and drop-in writes both notify the handler |
+| 2 | `configure`: `/etc/docker` + `daemon.json` (when options set), the ExecStart drop-in (when a command is set), the socket and service state — closed by `checkpoint("configure done")` | the daemon.json and drop-in writes both notify the handler; the socket is converged before the service that reads its fd, and restarted on any pass whose package transaction changed (D11) |
 | 3 | `service_handler("Restart docker (handler)")` — only where **this host** sits in the union of the two reports and `service_manage` is on; then `fact(Groups)` (only with users) | the role's second `flush_handlers`, which runs *before* the user tasks; the getent gate closes the handler wave |
 | 4 | `users`: one `server.user(append=True, ensure_home=False)` per listed user | only after the gate passed; a missing `docker` group raises instead |
 
@@ -264,7 +265,8 @@ Four rules are load-bearing:
   changed_hosts(configure_report, names)`. Folding both stages under one
   checkpoint is fine here; folding the *reads* into only the second report is
   not — a packages-only change (the test rigs exactly that case) would notify
-  nobody and silently skip the restart.
+  nobody and silently skip the restart. The packages read is taken once and
+  doubles as the socket restart trigger (D11).
 * **The per-host body deletes two artifacts.** The old example needed a
   whole-inventory `names` union (one `compose`d handler deploy served every
   host) and a `by_action` partition (hosts could want different restart verbs);
@@ -316,6 +318,7 @@ pass:
   wave 2
     ubuntu: Ensure /etc/docker directory exists
     ubuntu: Configure Docker daemon options [changed: content /etc/docker/daemon.json is absent, will install]
+    ubuntu: Ensure the Docker socket is listening [changed: docker.socket not running, will start; will enable]
     ubuntu: Ensure Docker is started and enabled at boot [changed: docker.service not running, will start; will enable]
     barrier: configure done → 1 host notified
   wave 3
@@ -374,6 +377,7 @@ import and every write spool through `/tmp`, the test section already
   wave 4
     rocky: Ensure /etc/docker directory exists [changed: /etc/docker missing, will create]
     rocky: Configure Docker daemon options [changed: content /etc/docker/daemon.json is absent, will install]
+    rocky: Ensure the Docker socket is listening [changed: docker.socket not running (None), will start; docker.socket not enabled, will enable]
     rocky: Ensure Docker is started and enabled at boot [changed: docker.service not running (None), will start; docker.service not enabled, will enable]
     barrier: configure done → 1 host notified
   wave 5
@@ -386,6 +390,17 @@ import and every write spool through `/tmp`, the test section already
 On the rerun `FileExists → True` and **wave 2's fetch is gone** — neither the
 key nor the repo file is downloaded again (D9) — leaving the ini pair and the
 package installs to no-op by content, exactly like the Ubuntu rerun above.
+
+The last scenario is the sweep's failure mode, rigged on the Ubuntu host by
+uninstalling only the Docker packages from a converged machine: the package
+transaction rewrites the socket unit under a running socket, so the request
+carries the one verb that works on a unit systemd still counts active — and the
+pass after it is quiet again.
+
+```text
+    ubuntu: Ensure the Docker socket is listening [changed: docker.socket already running; docker.socket will restart; docker.socket already enabled]
+    ubuntu: Ensure Docker is started and enabled at boot [no change: docker.service already running; already enabled]
+```
 
 ## 8. Deliberate deviations from the Ansible role
 
@@ -401,6 +416,7 @@ package installs to no-op by content, exactly like the Ubuntu rerun above.
 | D8 | The family guard is the **body's opening `if`**; variable gates become **pydantic validation** | off-target hosts emit nothing at all (the old example logged every request as skipped); bad values — including the old `TypeError` gates — all raise `ValidationError` before any host is contacted |
 | D9 | RedHat's `rpm_key`/`get_url` read **control-side**, guarded by `fact(FileExists)` | `files.fetch_url` feeds the armored key to `dnf.key` as a stream (with the `621E9F35` gate on `RpmGpgKeys`) and `files.download` installs the `.repo`; a converged host fetches nothing where upstream re-downloads every pass. `add_repo: false` installs nothing **and removes nothing** — upstream's RedHat branch has no repo-removal task, unlike Debian's |
 | D10 | The `ini_file` nightly-section removal becomes `files.transform(drop_ini_section(...))` | `files.ini_option` deliberately ships no section removal; the pure closure drops the header and its lines byte-for-byte and is a fixpoint once the section is gone. The test-section toggle stays faithful: `files.ini_option(no_extra_spaces=True)` |
+| D11 | `configure` converges **`docker.socket`** beside the service, with the same `service_manage`/`service_state`/`service_enabled` values — and restarts it on a pass whose package transaction changed | the packaged `ExecStart` passes `-H fd://`, so a socket that is not listening makes dockerd exit `no sockets found via socket activation` and the service fail into its start limit. Upstream names only the service and trusts the unit's `Requires=` — which does not restart a socket systemd still counts as active after its fragment was replaced under it. The sweep hit exactly that on a live demo host and had to `systemctl restart docker.socket docker.service` by hand |
 
 ## 9. Scoped out
 
@@ -411,8 +427,9 @@ package installs to no-op by content, exactly like the Ubuntu rerun above.
   is the opt-in standalone-binary path the upstream defaults turn off and the
   compose **plugin** package (the default) supersedes; this migration scopes it
   out, and a truthy value raises rather than being silently dropped.
-* **Rootless Docker and docker.socket management.** The role's defaults do not
-  manage them; neither does this migration.
+* **Rootless Docker.** The role's defaults do not manage it; neither does this
+  migration. The socket-activation unit the packaged service reads its listening
+  fd from *is* managed (D11).
 * **Mid-run group membership.** No `reset_connection` analogue exists under one
   `run_waves` pass (D7); needing the membership within the same program means
   two passes, which is a caller-side decision this role documents rather than
