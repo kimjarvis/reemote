@@ -1,7 +1,12 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Start or stop the lab web instance as a deliberate maintenance action."""
+"""Start or stop the lab web instance as a deliberate maintenance action.
+
+``incus start`` and ``incus stop`` drive the daemon, not the host's package
+manager, so the power action is family-neutral: the same request converges on
+``Ubuntu``, ``RedHat`` and ``Alpine``, differing only in the escalation tool.
+"""
 
 import asyncio
 import sys
@@ -10,7 +15,7 @@ from pathlib import Path
 from reemote import incus, op
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from incus_article_common import execute, is_ubuntu, load_inventory, parser
+from incus_article_common import execute, load_inventory, parser, privilege_kwargs
 
 IMAGE = "images:ubuntu/24.04"
 WEB = "web01"
@@ -22,14 +27,14 @@ def build_deploy(action="start"):
     running = action == "start"
 
     def deploy(host):
+        become = privilege_kwargs(host.family)
         yield op(
             incus.ensure_instance,
             name=f"Ensure web01 {'running' if running else 'stopped'}",
             instance_name=WEB,
             image=IMAGE,
             running=running,
-            sudo=True,
-            when=is_ubuntu,
+            **become,
         )
 
     return deploy

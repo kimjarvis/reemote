@@ -1,7 +1,13 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read the Incus inventory facts from the lab hosts; never deploy."""
+"""Read the Incus inventory facts from the lab hosts; never deploy.
+
+The four facts run the ``incus`` CLI, which behaves identically on every
+supported family, so the only per-host difference is how root is reached: the
+reads are issued once per family group. Nothing here mutates a host, which is why
+the script takes no ``--apply`` and provisions nothing.
+"""
 
 import asyncio
 import json
@@ -17,18 +23,32 @@ from reemote.modules.incus import (
 )
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from incus_article_common import load_inventory, parser
+from incus_article_common import load_inventory, parser, privilege_kwargs
 
 LAB = {"pool": "fast", "network": "labbr0", "profile": "web", "instance": "web01"}
 
 
 async def inspect_hosts(inventory):
+    """Gather the four Incus fact groups per family and shape one row per host.
+
+    A fact gather takes a single escalation spelling for its whole host list, so
+    the fleet is grouped by ``host.family`` -- static inventory data -- and each
+    group's four reads go out with its own tool: ``sudo`` on Ubuntu and RedHat,
+    ``doas`` on the sudo-less Alpine host. Results are keyed by host name either
+    way, so the rows below look the same whatever the inventory holds.
+    """
     hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
-        instances = await gather_fact(hosts, IncusInstances, sudo=True)
-        pools = await gather_fact(hosts, IncusStoragePools, sudo=True)
-        networks = await gather_fact(hosts, IncusNetworks, sudo=True)
-        profiles = await gather_fact(hosts, IncusProfiles, sudo=True)
+        groups = {}
+        for host in hosts:
+            groups.setdefault(host.family, []).append(host)
+        instances, pools, networks, profiles = {}, {}, {}, {}
+        for family, group in groups.items():
+            become = privilege_kwargs(family)
+            instances.update(await gather_fact(group, IncusInstances, **become))
+            pools.update(await gather_fact(group, IncusStoragePools, **become))
+            networks.update(await gather_fact(group, IncusNetworks, **become))
+            profiles.update(await gather_fact(group, IncusProfiles, **become))
         return {
             host.name: {
                 "instances": {

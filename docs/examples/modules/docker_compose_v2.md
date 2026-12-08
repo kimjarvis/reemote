@@ -14,6 +14,18 @@ These examples provision their own prerequisites: each one awaits
 `provision_docker_compose_v2`, which installs the Ubuntu archive Docker engine
 and Compose plugin and seeds the demo project under `/srv/app` only where its
 files are still absent, so an operator's own project there is never replaced.
+The helper is keyed by family: `Ubuntu` takes the archive pair, `RedHat` lays
+down the vendor's CE stable channel with `dnf.repo` -- under this example's own
+repository id rather than the vendor's `docker-ce-stable`, which the docker
+role's downloaded repo file already declares on a host that ran its demo -- and
+installs the CE package set, but only after that host answers a read-only
+`modprobe xt_addrtype` capability probe, the netfilter module dockerd needs to
+program its NAT rules and no package installs (the EL10 altarch kernel gap the
+[docker role example](../../roles/docker.md) gates on the same way). Its
+`deprovision_docker_compose_v2` twin reverses the same table, repo file included.
+`Alpine` has no entry in either table: its Docker needs `doas` and an OpenRC
+unit, and neither demo Alpine kernel can load a module until it reboots. Every
+example still filters its inventory to `Ubuntu`, so today only that arm runs.
 Elevated examples use `sudo=True`; remove it for rootless Docker. The pytest
 suite never runs them against the network.
 

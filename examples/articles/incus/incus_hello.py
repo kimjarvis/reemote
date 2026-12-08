@@ -1,7 +1,12 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical two operations against persistent Ubuntu SSH hosts."""
+"""Run the canonical two operations against persistent SSH hosts.
+
+The two requests write into ``/tmp`` and run no Incus command, so this script
+needs no daemon and provisions nothing: it runs on every inventory family
+exactly as written, and ``privilege_kwargs`` never enters its deploy.
+"""
 
 import asyncio
 import sys
@@ -10,7 +15,7 @@ from pathlib import Path
 from reemote import files, op
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from incus_article_common import execute, is_ubuntu, load_inventory, parser
+from incus_article_common import execute, load_inventory, parser
 
 
 def deploy(host):
@@ -20,7 +25,6 @@ def deploy(host):
         content="Hello from reemote!\n",
         dest="/tmp/reemote-hello.txt",
         mode="0644",
-        when=is_ubuntu,
     )
     yield op(
         files.install,
@@ -28,13 +32,13 @@ def deploy(host):
         content=f"written on {host.name}\n",
         dest="/tmp/reemote-host.txt",
         mode="0644",
-        when=is_ubuntu,
     )
 
 
 async def main(argv=None):
     args = parser(__doc__).parse_args(argv)
-    await execute(load_inventory(args.inventory), deploy, apply_changes=args.apply)
+    inventory = load_inventory(args.inventory)
+    await execute(inventory, deploy, apply_changes=args.apply, provision=False)
 
 
 if __name__ == "__main__":
