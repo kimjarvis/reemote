@@ -99,6 +99,20 @@
 #   ``<name>=<version>`` specs), and :attr:`RustupVars.default_version` is not
 #   consulted on that family. The crate install runs on both families, since it
 #   needs only ``cargo``.
+# * D8 -- the Ubuntu package list is **not** release-gated. The ``rustup`` deb
+#   only ships from Ubuntu 24.04 noble onward: jammy (22.04) carries no such
+#   package at all -- measured live, ``apt-cache policy rustup`` there prints
+#   nothing -- so the family's wave 0 ``apt`` request exits 100 with ``Unable to
+#   locate package rustup`` on that release (issue #123's class 43). Upstream had
+#   no such floor because it installs through ``sh.rustup.rs`` (D2), which runs
+#   on every release. The role deliberately takes no
+#   :class:`~reemote.modules.server.LinuxDistribution` read to route around it:
+#   D4 pins the stream to the one ``FileExists`` barrier, and a release read
+#   would add a second barrier to a shape every caller plans against. Narrowing
+#   the inventory is the caller's job -- the ``examples/roles/rustup.py`` gate
+#   does exactly that, and ``UBUNTU_RUSTUP_DEB_MAJOR`` in
+#   ``examples/modules/rustup/provision_rustup.py`` shows the static-download
+#   route for an older Ubuntu.
 # * Upstream's empty ``handlers/main.yml`` needs no reemote counterpart -- there
 #   is nothing to notify, so no checkpoint closes the wave (design doc §4.3).
 # """
@@ -128,6 +142,8 @@ UBUNTU_REQUIREMENTS = ("curl", "gcc", "make", "acl")
 REDHAT_REQUIREMENTS = ("curl", "gcc", "make")
 
 #: Ubuntu's ``rustup`` deb installs ``/usr/bin/rustup`` and the ``cargo`` shim.
+#: The deb only exists from 24.04 noble onward, so an older Ubuntu cannot install
+#: this list at all -- deviation D8.
 UBUNTU_PACKAGES = ("rustup",)
 
 #: No EL9 repository ships a ``rustup`` RPM (D2), so RedHat installs the AppStream

@@ -4,7 +4,7 @@ Installs the Rust toolchain from system packages and manages Cargo crates.
 
 Adapted from Ansible role: [`hurricanehrndz.rustup`](https://github.com/hurricanehrndz/ansible-rustup)
 
-Supported OSs: Ubuntu, RedHat
+Supported OSs: Ubuntu (the `rustup` deb ships from 24.04 onward — D8), RedHat
 
 <!---
 | Waves | `2` on a target host (wave 0 the packages, a `fact(FileExists)` barrier, wave 1 the crates — plus the toolchain on Ubuntu); `1` while the family's binary is absent |
@@ -15,7 +15,8 @@ Supported OSs: Ubuntu, RedHat
 
 `rustup` installs the Rust toolchain on Ubuntu and RedHat hosts: the
 build-prerequisite packages from the role's per-OS vars files, the family's Rust
-packages (the `rustup` deb on Ubuntu, the AppStream `rust`, `cargo`, `rustfmt`
+packages (the `rustup` deb on Ubuntu, from 24.04 noble onward — D8; the
+AppStream `rust`, `cargo`, `rustfmt`
 and `clippy` RPMs on RedHat — D2), the default toolchain (`rustup toolchain
 install` + `rustup default`, Ubuntu only — D7) and a list of `cargo install`
 crates. It is a **library role**, not a script: one factory that returns a
@@ -148,6 +149,13 @@ the `FileExists` barrier** (`barrier: FileExists → unknown until run`), so the
 toolchain and crate reads are never issued against a host that might not have
 the binary yet. Nothing is mutated.
 
+Both passes sit behind a read-only pre-deploy gate: `main` runs `apt-cache policy
+rustup` on each Ubuntu host and drops any entry whose `Candidate:` names no
+version — the deb ships only from 24.04 noble onward (D8), and jammy answers with
+no stanza at all, so an ungated jammy host is the `apt` exit 100 the sweep hit as
+class 43. RedHat is always kept, and a fleet with no target family at all still
+runs its no-op deploy.
+
 **Run the program twice.** The second run must report no change: the packages
 are installed, the `RustupToolchains` read already answers "stable is the
 default" (Ubuntu), and the crates are in `cargo install --list`. That is the
@@ -252,6 +260,7 @@ clippy` and the `cargo install` crate wave were run live against a CentOS Stream
 | D5 | The requirement list keeps `curl`/`gcc`/`make` (+ `acl` on Debian-family) but the curl-install's own prerequisites are the package's dependency problem | the distro deb/rpm declares what it needs to run; what it does *not* declare is the compiler toolchain `cargo install` needs to build crates, so that part stays |
 | D6 | Every elevated request carries `sudo=True` explicitly; the rustup/cargo requests stay unprivileged | the role relies on play-level `become` for packages and `become_user` for the rest; reemote has neither, and the per-user-home model (D3) means the toolchain requests must *not* elevate |
 | D7 | The default-toolchain request is **Ubuntu-only**; `default_version` is not consulted on RedHat | upstream's `rustup_default_version` selects a rustup alias such as `stable`, and EL packaging has no equivalent mechanism — AppStream ships one compiler version at a time and installs no `rustup` binary, so `rustup.toolchains` would exit 127 there. A RedHat host pins its toolchain version through `packages` instead (`packages=("rust=1.98.1", "cargo=1.98.1")`; `dnf.packages` accepts `<name>=<version>` specs). The crate install runs on both families, since it needs only `cargo` |
+| D8 | The Ubuntu package list is **not** release-gated: `UBUNTU_PACKAGES` asks for the `rustup` deb on every Ubuntu host, and the role takes no `LinuxDistribution` read to route around releases that lack it | the deb only ships from Ubuntu 24.04 noble onward — measured live, noble prints `Candidate: 1.26.0-5ubuntu0.1`, resolute `Candidate: 1.27.1-8`, and jammy (22.04) prints **nothing at all**, because an unknown package name gets no `apt-cache policy` stanza. On jammy the wave 0 `apt` request therefore exits 100 with `Unable to locate package rustup` (issue #123's class 43). Upstream had no such floor, since `curl https://sh.rustup.rs \| sh` (D2) runs on any release. Adding a release read would break the role's own shape claim — §18.9's *one* `FileExists` barrier (D4) — so the caller narrows the inventory instead: `examples/roles/rustup.py` probes `apt-cache policy rustup` and skips the blocked hosts, and `UBUNTU_RUSTUP_DEB_MAJOR` in `examples/modules/rustup/provision_rustup.py` shows the static-download route for an older Ubuntu |
 
 ## 9. Scoped out
 

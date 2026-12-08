@@ -93,7 +93,7 @@ and outputs.
 | [daemonize](daemonize.md) | daemonize — the `build-essential` toolchain, the release tarball extracted behind a `creates:` gate, and the `configure`/`make`/`make install` build gated on a `PATH` probe |
 | [go](go.md) | Go — the `go version` probe that gates everything, the checksum-pinned release tarball staged in `download_dest` and unpacked into `/usr/local`, and the one unconditional `/etc/profile.d` `$PATH` line |
 | [exim](exim.md) | Exim — the family's package and unit (`exim4` via apt, `exim` via dnf from EPEL), the Debian-only `dc_*` pair plus the optional `primary_hostname` line in that family's config file with their `0644` mode companion, the started and enabled unit, and one restart handler |
-| [rustup](rustup.md) | rustup — the build-toolchain requirement packages and the family's Rust packages through apt or dnf (the `rustup` deb on Ubuntu, the AppStream `rust`/`cargo`/`rustfmt`/`clippy` set on RedHat), gated by a `FileExists` barrier ahead of the `cargo install` crate list and, on Ubuntu only, the default toolchain |
+| [rustup](rustup.md) | rustup — the build-toolchain requirement packages and the family's Rust packages through apt or dnf (the `rustup` deb on Ubuntu, from 24.04 onward (D8), the AppStream `rust`/`cargo`/`rustfmt`/`clippy` set on RedHat), gated by a `FileExists` barrier ahead of the `cargo install` crate list and, on Ubuntu only, the default toolchain |
 
 ### Vendor repositories and platforms
 
@@ -875,7 +875,10 @@ role: one barrier, one request wave, no checkpoint.
   one request name (the java/firewall precedent) — the `rustup` deb on Ubuntu,
   the AppStream `rust`/`cargo`/`rustfmt`/`clippy` set on RedHat, because no
   Enterprise Linux 9 repository ships a `rustup` RPM at all (D2, proven live with
-  `dnf repoquery --enablerepo='*'`). Then — behind a
+  `dnf repoquery --enablerepo='*'`). Ubuntu carries no floor of its own in the
+  role: the deb only ships from 24.04 noble onward, and since D4 pins the stream
+  to one barrier the role reads no release — an older Ubuntu is the caller's gate
+  (D8). Then — behind a
   `fact(FileExists, TOOLCHAIN_BINS[family])` barrier, `/usr/bin/rustup` on
   Ubuntu and `/usr/bin/cargo` on RedHat — the crate list through
   `cargo.packages`, and on Ubuntu only the default toolchain through
