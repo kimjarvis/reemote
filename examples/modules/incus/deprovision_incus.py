@@ -7,7 +7,7 @@ This is a *usage* example, not part of the library. It is the teardown twin of
 ``provision_incus.py``, walking its four family barriers back in the opposite
 order::
 
-    sudo/gp doas sh -c 'usermod -rG incus-admin <login user>'  # the grant
+    sudo/gp doas sh -c 'gpasswd -d <login user> incus-admin'  # the grant
     sudo systemctl disable --now incus            # Ubuntu and RedHat units
     doas rc-service incusd stop && doas rc-update del incusd    # Alpine
     sudo dnf -y remove incus incus-client epel-release          # RedHat
@@ -172,9 +172,15 @@ STOPPERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
 async def _revoke_group(entries: list[dict[str, Any]], family: str) -> None:
     """Drop each host's SSH login user out of ``incus-admin`` again.
 
-    The mirror of ``_grant_group``: grouped by login user so one ``usermod -rG``
-    serves every host sharing it, escalated the family's own way, and guarded
-    with ``getent`` so a host that never gained the group changes nothing.
+    The mirror of ``_grant_group``: grouped by login user so one revoke serves
+    every host sharing it, escalated the family's own way. The command is
+    ``gpasswd -d`` rather than ``usermod -rG``, the form ``examples/roles/docker.py``
+    already uses, because shadow-utils only grew ``-r`` after 4.8.1 -- Ubuntu
+    22.04's ``usermod`` answers ``invalid option -- 'r'`` and exits 2, the same
+    usage failure that is indistinguishable from "not a member". The guard
+    therefore tests *membership* (``id -nG``) instead of the group's existence,
+    so a host whose user was never granted sends nothing and a host that was
+    gets a real removal.
     """
     escalate = ESCALATORS[family]
     by_user: dict[str, list[dict[str, Any]]] = {}
@@ -182,8 +188,9 @@ async def _revoke_group(entries: list[dict[str, Any]], family: str) -> None:
         by_user.setdefault(_login_user(entry), []).append(entry)
     for username, owned in by_user.items():
         command = (
-            f"sh -c 'if getent group {ADMIN_GROUP} >/dev/null; then "
-            f"usermod -rG {ADMIN_GROUP} {shlex.quote(username)}; fi'"
+            f"sh -c 'if id -nG {shlex.quote(username)} 2>/dev/null "
+            f"| grep -qw {ADMIN_GROUP}; then "
+            f"gpasswd -d {shlex.quote(username)} {ADMIN_GROUP}; fi'"
         )
         hosts = [Host.from_inventory(entry) for entry in owned]
         try:
