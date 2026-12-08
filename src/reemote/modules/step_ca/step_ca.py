@@ -19,7 +19,7 @@ from pathlib import PurePosixPath
 from typing import Any, TypedDict
 
 from ...commands import Command
-from ...core import OpContext
+from ...core import OpContext, OperationError
 from ...hosts import CommandError, Host, PrivilegeUnavailableError
 
 _ABSENT = "__REEMOTE_STEP_CA_ABSENT_7f29b1__"
@@ -1099,7 +1099,8 @@ async def ensure_provisioner(
     **Raises:**
 
     ```python
-    CommandError, HostConnectionError, JSONDecodeError, TypeError, ValueError
+    CommandError, HostConnectionError, JSONDecodeError, OperationError, TypeError,
+    ValueError
     ```
 
     Examples:
@@ -1108,6 +1109,14 @@ async def ensure_provisioner(
 
     # Existing names are never overwritten. OIDC client secrets are deliberately
     # unsupported: passing them in argv would expose them in plans and logs.
+    #
+    # The taxonomy separates the two failure sources: ``ValueError`` means the
+    # caller passed something unusable, ``OperationError`` means the *host* is not
+    # in a shape this operation can act on -- an uninitialized CA, or a name
+    # already taken by another type. Both are discovered from the ``StepCaConfig``
+    # read, so a program catching only ``ValueError`` would previously mistake a
+    # torn-down CA for a bad argument (the sweep's class 29 report did exactly
+    # that), and a retry loop would repeat a failure no argument can fix.
     kind = provisioner_type.upper()
     if kind not in ("ACME", "JWK", "OIDC", "SCEP", "X5C"):
         raise ValueError("provisioner_type must be ACME, JWK, OIDC, SCEP or X5C")
@@ -1117,11 +1126,14 @@ async def ensure_provisioner(
         raise ValueError("JWK provisioner creation requires create=True")
     config = await ctx.facts.get(StepCaConfig, config_path=ca_config)
     if config is None:
-        raise ValueError("CA must be initialized before adding a provisioner")
+        raise OperationError(
+            "CA must be initialized before adding a provisioner: "
+            f"no configuration readable at {ca_config!r}"
+        )
     for existing in config.get("provisioners", []):
         if existing.get("name") == provisioner_name:
             if str(existing.get("type", "")).upper() != kind:
-                raise ValueError(
+                raise OperationError(
                     f"provisioner {provisioner_name!r} already exists with a different type"
                 )
             ctx.reason = f"provisioner {provisioner_name} already exists"

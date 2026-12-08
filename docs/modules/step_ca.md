@@ -79,7 +79,9 @@ than running the daemon as root.
 
 `ensure_provisioner` supports ACME, JWK, OIDC, SCEP and X5C. An existing
 same-name/same-type provisioner is a no-op; a same-name/different-type collision
-raises `ValueError`. JWK creation requires `create=True` and an existing
+and an unreadable `ca.json` are host-state preconditions, so both raise
+`OperationError` rather than the `ValueError` used for unusable arguments. JWK
+creation requires `create=True` and an existing
 `password_file`. OIDC requires a client ID and configuration endpoint; X5C
 requires root certificates. OIDC client secrets and inline SCEP challenge
 secrets are deliberately unsupported because they would expose them in process

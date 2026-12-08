@@ -5,8 +5,11 @@
 
 The inventory is read from ``inventory.json``. ``step_ca.ensure_provisioner``
 reads ``ca.json`` and adds the named provisioner only when absent. An existing
-name with a different type is an error, never an overwrite. OIDC client secrets
-are intentionally not accepted because they would leak through argv and logs.
+name with a different type is an error, never an overwrite. Both host-state
+failures -- an unreadable ``ca.json`` and a type collision -- arrive as
+``OperationError``, which names what is wrong with the host rather than the
+arguments. OIDC client secrets are intentionally not accepted because they
+would leak through argv and logs.
 The demo hosts may ship no Smallstep binaries, so the harness first awaits
 ``provision_step_ca`` from the sibling ``provision_step_ca.py``, which installs
 the pinned ``step`` and ``step-ca`` release assets before the dry run.
@@ -27,6 +30,7 @@ from reemote import (
     Host,
     HostConnectionError,
     InventoryError,
+    OperationError,
     OperationRequest,
     PrivilegeError,
     format_log,
@@ -67,7 +71,7 @@ async def main() -> None:
     except (OSError, json.JSONDecodeError, InventoryError, ValueError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    except (CommandError, HostConnectionError, PrivilegeError) as exc:
+    except (CommandError, HostConnectionError, OperationError, PrivilegeError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
