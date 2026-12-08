@@ -388,8 +388,9 @@ everything except the held packages upgrades.
 
 The repository operation: `apt.ppa` mirrors the baseline's `apt.ppa`, adding (or
 with `present=False` removing) an Ubuntu PPA via `apt-add-repository`. `src`
-is the full `ppa:user/repo` name — here the Bitcoin PPA, the baseline's documented
-example — and the operation runs `apt-add-repository -y <src>` (`--remove`
+is the full `ppa:user/repo` name — here the deadsnakes Python PPA, chosen because
+it publishes a `Release` for every supported Ubuntu codename (`jammy`, `noble`,
+`resolute`) — and the operation runs `apt-add-repository -y <src>` (`--remove`
 for `present=False`), which requires `software-properties-common` on the
 target host. The operation is **idempotent** on
 [`AptSources`][reemote.modules.apt.apt.AptSources]: it resolves `ppa:user/repo`
@@ -401,10 +402,13 @@ pattern an Ansible `apt_repository` migration relies on. The add rides under
 — the second a guaranteed no-op in the apply phase, since the first add is
 visible to it through the fresh per-step fact cache (both plan as changes in the
 prepare phase, where nothing is sent) — then a `present=False` remove, so the
-example is *self-restoring*: it leaves the host's sources as found. The Bitcoin
-PPA publishes no `noble` Release file, so a lingering entry would make the later
-`apt_update.py` step fail (`apt-get update` exits 100 on a repository with no
-Release); the add-then-remove cycle keeps the shared-host sweep clean.
+example is *self-restoring*: it leaves the host's sources as found. Targeting a
+PPA that publishes a `Release` for every supported codename is what keeps the
+shared `run_examples.py` sweep safe — the baseline's Bitcoin PPA ships no `noble`
+Release, so an add stranded mid-run made every later `apt-get update` exit 100 on
+a repository with no Release (issue #123); a deadsnakes entry is always fetchable,
+so even an interrupted add cannot poison a later apt transaction, and the
+add-then-remove cycle still restores the sources.
 
 ::: apt_ppa
     options:

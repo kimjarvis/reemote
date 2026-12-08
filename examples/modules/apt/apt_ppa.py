@@ -30,9 +30,11 @@ driven by ``asyncio.run``.
 
 ``apt.ppa`` adds (or with ``present=False`` removes) an Ubuntu PPA repository,
 mirroring the baseline's ``apt.ppa``. ``src`` is the full ``ppa:user/repo`` name --
-here the Bitcoin PPA, the baseline's documented example. The operation runs
-``apt-add-repository -y <src>`` (``--remove`` for ``present=False``), which
-requires ``software-properties-common`` on the target host.
+here the deadsnakes Python PPA, chosen because it publishes a ``Release`` for
+every supported Ubuntu codename (``jammy``, ``noble``, ``resolute``). The
+operation runs ``apt-add-repository -y <src>`` (``--remove`` for
+``present=False``), which requires ``software-properties-common`` on the target
+host.
 
 The operation is **idempotent**: it reads the ``AptSources`` fact, resolves
 ``ppa:user/repo`` to its Launchpad archive and reports a change only when the
@@ -44,11 +46,14 @@ therefore yields the add twice -- the second is a guaranteed no-op in the apply
 phase, because the first add is visible to it through the fresh per-step fact
 cache (in the prepare phase, where nothing is sent, both plan as changes) --
 then a ``present=False`` remove, so the example is *self-restoring*: it leaves
-the host's apt sources exactly as it found them. That matters because
-``run_examples.py`` sweeps every example over the same shared hosts -- the
-Bitcoin PPA publishes no ``noble`` Release file, so leaving it configured would
-make the later ``apt_update.py`` example fail (``apt-get update`` exits 100 on a
-repository with no Release). The add-then-remove cycle keeps the sweep clean.
+the host's apt sources exactly as it found them. Choosing a PPA that publishes a
+``Release`` for every supported codename is what keeps the sweep safe --
+``run_examples.py`` runs every example over the same shared hosts, and the
+baseline's Bitcoin PPA ships no ``noble`` Release, so an add stranded mid-run
+made every later ``apt-get update`` exit 100 on a repository with no Release
+(issue #123). A deadsnakes entry is always fetchable, so even an interrupted add
+cannot poison a later apt transaction; the add-then-remove cycle still restores
+the sources.
 
 Adding a repository writes to the root-owned apt sources, so the request is
 flagged ``sudo=True`` and the driver elevates its command over SSH.
@@ -89,9 +94,12 @@ from reemote import (
     validate_inventory,
 )
 
-# The PPA to add, in full ``ppa:user/repo`` format (the baseline's documented
-# example). Assumes software-properties-common is installed on the host.
-BITCOIN_PPA = "ppa:bitcoin/bitcoin"
+# The PPA to add, in full ``ppa:user/repo`` format. The deadsnakes Python PPA
+# publishes a ``Release`` for every supported Ubuntu codename (jammy/noble/
+# resolute), so a stranded entry never breaks a later ``apt-get update`` -- the
+# reason it replaces the baseline's Bitcoin PPA (issue #123). Assumes
+# software-properties-common is installed on the host.
+DEADSNAKES_PPA = "ppa:deadsnakes/ppa"
 
 
 
@@ -110,7 +118,7 @@ def is_ubuntu(host: Host) -> bool:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Add the Bitcoin PPA twice, then remove it again (self-restoring).
+    """Add the deadsnakes PPA twice, then remove it again (self-restoring).
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError).
@@ -118,30 +126,32 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     guaranteed no-op in the apply phase -- the first add's source is visible
     to it through the fresh per-step fact cache -- while both plan as changes
     in the prepare phase, where nothing is sent. The closing remove leaves the
-    host's sources as found -- the Bitcoin PPA has no ``noble`` Release, so a
-    lingering entry would break the later ``apt_update.py`` sweep step.
-    Adding or removing a repository writes to the root-owned apt sources, so
-    every request is flagged ``sudo=True`` and the driver elevates its
-    commands over SSH.
+    host's sources as found. The deadsnakes PPA publishes a ``Release`` for
+    every supported Ubuntu codename, so even a stranded add leaves a fetchable
+    source -- unlike the Bitcoin PPA this example used to target, whose missing
+    ``noble`` Release broke every later ``apt-get update`` in the sweep
+    (issue #123). Adding or removing a repository writes to the root-owned apt
+    sources, so every request is flagged ``sudo=True`` and the driver elevates
+    its commands over SSH.
     """
     yield op(
         apt.ppa,
-        name="Add the Bitcoin ppa",
-        src=BITCOIN_PPA,
+        name="Add the deadsnakes ppa",
+        src=DEADSNAKES_PPA,
         sudo=True,
         when=is_ubuntu,
     )
     yield op(
         apt.ppa,
-        name="Add the Bitcoin ppa again",
-        src=BITCOIN_PPA,
+        name="Add the deadsnakes ppa again",
+        src=DEADSNAKES_PPA,
         sudo=True,
         when=is_ubuntu,
     )
     yield op(
         apt.ppa,
-        name="Remove the Bitcoin ppa",
-        src=BITCOIN_PPA,
+        name="Remove the deadsnakes ppa",
+        src=DEADSNAKES_PPA,
         present=False,
         sudo=True,
         when=is_ubuntu,

@@ -5842,12 +5842,13 @@ async def test_apt_upgrade_dry_run_sends_nothing():
 # --- apt.ppa operation (idempotent on AptSources) ------------------------------
 
 # The baseline's apt.ppa/add.json renders ``apt-add-repository -y ppa:some-repo``;
-# the Bitcoin PPA is the baseline's documented example. ``shlex.quote`` leaves the
-# safe ``ppa:bitcoin/bitcoin`` token unquoted.
-PPA_SRC = "ppa:bitcoin/bitcoin"
-PPA_URL = "http://ppa.launchpad.net/bitcoin/bitcoin/ubuntu"
-PPA_ADD_SHELL = "apt-add-repository -y ppa:bitcoin/bitcoin"
-PPA_REMOVE_SHELL = "apt-add-repository -y --remove ppa:bitcoin/bitcoin"
+# the deadsnakes PPA is what the example targets (a ``ppa:user/repo`` name whose
+# Launchpad archive publishes a Release for every supported Ubuntu codename).
+# ``shlex.quote`` leaves the safe ``ppa:deadsnakes/ppa`` token unquoted.
+PPA_SRC = "ppa:deadsnakes/ppa"
+PPA_URL = "http://ppa.launchpad.net/deadsnakes/ppa/ubuntu"
+PPA_ADD_SHELL = "apt-add-repository -y ppa:deadsnakes/ppa"
+PPA_REMOVE_SHELL = "apt-add-repository -y --remove ppa:deadsnakes/ppa"
 # The AptSource the simulated add appends (codename from the lsb_release seam,
 # filename the .list file apt-add-repository would write).
 PPA_SOURCE = {
@@ -5856,7 +5857,7 @@ PPA_SOURCE = {
     "distribution": "noble",
     "components": ["main"],
     "options": {},
-    "filename": "/etc/apt/sources.list.d/bitcoin-ubuntu-bitcoin-noble.list",
+    "filename": "/etc/apt/sources.list.d/deadsnakes-ubuntu-ppa-noble.list",
 }
 
 
@@ -5927,7 +5928,7 @@ async def test_apt_ppa_matches_modern_launchpad_url():
     host over https -- is recognized and makes the add a no-op."""
     modern = {
         **PPA_SOURCE,
-        "url": "https://ppa.launchpadcontent.net/bitcoin/bitcoin/ubuntu",
+        "url": "https://ppa.launchpadcontent.net/deadsnakes/ppa/ubuntu",
     }
     host = SimulatedHost(name="h", apt_sources=[modern])
     ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
@@ -5944,9 +5945,9 @@ async def test_apt_ppa_unresolvable_src_always_changes():
     host = SimulatedHost(name="h", apt_sources=[dict(PPA_SOURCE)])
     for present in (True, False):
         ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
-        commands = [c async for c in apt.ppa(ctx, src="bitcoin/bitcoin", present=present)]
+        commands = [c async for c in apt.ppa(ctx, src="deadsnakes/ppa", present=present)]
         assert ctx.changed
-        assert commands == [AptPpaCommand(src="bitcoin/bitcoin", present=present)]
+        assert commands == [AptPpaCommand(src="deadsnakes/ppa", present=present)]
 
 
 async def test_apt_ppa_absorbs_unknown_kwargs():
@@ -5984,7 +5985,7 @@ async def test_apt_ppa_seam_default_codename():
         {
             **PPA_SOURCE,
             "distribution": "",
-            "filename": "/etc/apt/sources.list.d/bitcoin-ubuntu-bitcoin-.list",
+            "filename": "/etc/apt/sources.list.d/deadsnakes-ubuntu-ppa-.list",
         }
     ]
 
@@ -5994,7 +5995,7 @@ async def test_apt_ppa_end_to_end_over_run():
     simulated sources; being idempotent, a second run reports no change."""
 
     def ppa_deploy(host):
-        yield op(apt.ppa, name="Add the Bitcoin ppa", src=PPA_SRC, sudo=True)
+        yield op(apt.ppa, name="Add the deadsnakes ppa", src=PPA_SRC, sudo=True)
 
     host = SimulatedHost(name="h", lsb_release={"Codename": "noble"})
 
@@ -6029,7 +6030,7 @@ async def test_apt_ppa_dry_run_sends_nothing():
     simulated state."""
 
     def ppa_deploy(host):
-        yield op(apt.ppa, name="Add the Bitcoin ppa", src=PPA_SRC, sudo=True)
+        yield op(apt.ppa, name="Add the deadsnakes ppa", src=PPA_SRC, sudo=True)
 
     host = SimulatedHost(name="h")
     plans, report, _hosts = await run(
