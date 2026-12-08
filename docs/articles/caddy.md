@@ -104,7 +104,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the Caddy examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state.
+Unlike the throwaway-container quickstart, the Caddy examples below reuse the same Ubuntu and RedHat hosts, so repeated runs demonstrate convergence against persistent host state.
 
 ## Caddy in brief
 
@@ -126,7 +126,7 @@ For a public name such as `www.example.com`, Caddy attempts automatic HTTPS by d
 
 ## Inventory for the Caddy hosts
 
-The [Caddy module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/caddy.md) manages Debian/Ubuntu (apt) and RedHat (dnf) packages and systemd services. Save an SSH inventory for an Ubuntu host as `inventory.json`:
+The [Caddy module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/caddy.md) manages Debian/Ubuntu (apt) and RedHat (dnf) packages and systemd services. Save an SSH inventory for an Ubuntu or RedHat host as `inventory.json`:
 
 ```json
 [
@@ -147,9 +147,9 @@ The [Caddy module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/c
 
 Replace the address, user, and key path with your own. The login user needs passwordless sudo for the elevated operations, or sudo credentials supplied through the [inventory's `privilege` mapping](https://github.com/kimjarvis/reemote/blob/main/docs/hosts.md). Verify the SSH host key and populate `~/.ssh/known_hosts` rather than disabling host-key checking. See the [SSH connector reference](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) for connection options; the canonical example above uses the [Docker connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/docker.md).
 
-[`family` is required](https://github.com/kimjarvis/reemote/blob/main/docs/hosts.md). It is also the right eligibility test when a deploy is reused across a mixed inventory: the runnable examples select Ubuntu entries from the repository inventory and attach `when=is_ubuntu` as an [eligibility guard](https://github.com/kimjarvis/reemote/blob/main/docs/core.md) to their requests.
+[`family` is required](https://github.com/kimjarvis/reemote/blob/main/docs/hosts.md). It is also the right eligibility test when a deploy is reused across a mixed inventory: the runnable examples select Ubuntu and RedHat entries from the repository inventory and attach `when=is_ubuntu_or_redhat` as an [eligibility guard](https://github.com/kimjarvis/reemote/blob/main/docs/core.md) to their family-neutral requests, with the apt-only and dnf-only steps guarded by `when=is_ubuntu` and `when=is_redhat` respectively. Alpine is left out entirely: upstream ships no Alpine Caddy package, so `caddy.packages` raises for that family.
 
-## Runnable examples for the inventory Ubuntu host
+## Runnable examples for the inventory Ubuntu and RedHat hosts
 
 The examples live in the Reemote Git repository: <https://github.com/kimjarvis/reemote/tree/main>. Clone it after configuring your SSH inventory:
 
@@ -158,7 +158,7 @@ git clone https://github.com/kimjarvis/reemote.git
 cd reemote
 ```
 
-Replace the cloned repository's `inventory.json` with the inventory above, or edit its Ubuntu entry. The scripts under [`examples/articles/caddy/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/caddy/) load that file, select only Ubuntu hosts, and use `sudo` for root-owned state. Mutating scripts preview by default; add `--apply` only after reviewing the plan.
+Replace the cloned repository's `inventory.json` with the inventory above, or edit its Ubuntu and RedHat entries. The scripts under [`examples/articles/caddy/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/caddy/) load that file, select only Ubuntu and RedHat hosts, and use `sudo` for root-owned state. Mutating scripts preview by default; add `--apply` only after reviewing the plan.
 
 | Example | Article concept |
 | --- | --- |
@@ -179,20 +179,27 @@ uv run python examples/articles/caddy/install.py
 
 ## Install Caddy
 
-The first deploy contains one state operation:
+The first deploy installs the package, enabling EPEL first on Enterprise Linux:
 
 ```python
 def deploy(host):
+    yield op(
+        dnf.packages,
+        name="Install EPEL repository",
+        packages=("epel-release",),
+        sudo=True,
+        when=is_redhat,
+    )
     yield op(
         caddy.packages,
         name="Install Caddy",
         update=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 ```
 
-[`caddy.packages`](https://github.com/kimjarvis/reemote/blob/main/docs/modules/caddy.md) is a focused package operation for the `caddy` package. It dispatches on the distribution family — apt on Debian/Ubuntu, dnf on RedHat — and reads that manager's installed-package fact, emitting an install only when the package is absent. `update=True` refreshes the package indexes first (`apt-get update` on Debian/Ubuntu, `dnf makecache` on RedHat); that refresh is intentionally stateless, so it reports a change on every run even after the package itself has converged.
+[`caddy.packages`](https://github.com/kimjarvis/reemote/blob/main/docs/modules/caddy.md) is a focused package operation for the `caddy` package. It dispatches on the distribution family — apt on Debian/Ubuntu, dnf on RedHat — and reads that manager's installed-package fact, emitting an install only when the package is absent. `update=True` refreshes the package indexes first (`apt-get update` on Debian/Ubuntu, `dnf makecache` on RedHat); that refresh is intentionally stateless, so it reports a change on every run even after the package itself has converged. On Enterprise Linux the package lives in EPEL rather than the base repositories, so a leading `dnf.packages` request installs `epel-release` first — guarded to `is_redhat`, and skipped on Ubuntu. The two ordered requests rather than one transaction mirror `examples/modules/caddy/provision_caddy.py`, because one dnf transaction cannot see the repository file another request of the same run writes.
 
 Run the real-host example after reviewing its preview:
 
@@ -200,7 +207,7 @@ Run the real-host example after reviewing its preview:
 uv run python examples/articles/caddy/install.py --apply
 ```
 
-Ubuntu's configured repositories may carry an older Caddy than upstream. When that matters, use `vendor_repo.py` instead. It installs the repository prerequisites, embeds a snapshot of Caddy's Cloudsmith signing key as a controller-side stream for [`apt.key`](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md), binds the stable APT source to that keyring with `signed-by` using [`apt.repo`](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md), and then calls the same `caddy.packages` operation. Package installation and repository configuration remain separate, inspectable steps. Update the embedded key snapshot if Caddy rotates its signing key.
+Ubuntu's configured repositories may carry an older Caddy than upstream. When that matters, use `vendor_repo.py` instead — the one example that stays Ubuntu-only, because it configures the Debian-family Cloudsmith APT repository. It installs the repository prerequisites, embeds a snapshot of Caddy's Cloudsmith signing key as a controller-side stream for [`apt.key`](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md), binds the stable APT source to that keyring with `signed-by` using [`apt.repo`](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md), and then calls the same `caddy.packages` operation. Its requests are guarded to `is_ubuntu`, so a RedHat host is skipped cleanly (Enterprise Linux reaches Caddy through EPEL instead). Package installation and repository configuration remain separate, inspectable steps. Update the embedded key snapshot if Caddy rotates its signing key.
 
 ## Serve a first response
 
@@ -264,7 +271,7 @@ Previewing before applying is useful here because the example intentionally repl
 
 ## Reverse-proxy an application
 
-A reverse proxy keeps the application on an internal port and lets Caddy own the public listener. The runnable example makes that concrete: it installs Python, writes a tiny HTTP server, installs a systemd unit for it, starts the backend, and publishes this Caddyfile:
+A reverse proxy keeps the application on an internal port and lets Caddy own the public listener. The runnable example makes that concrete: it installs Python (the `python3` deb through `apt.packages` on Ubuntu, guarded to `is_ubuntu`, or the `python3` RPM through `dnf.packages` on RedHat, guarded to `is_redhat`), writes a tiny HTTP server, installs a systemd unit for it, starts the backend, and publishes this Caddyfile:
 
 ```text
 :80 {
@@ -318,7 +325,7 @@ If a platform such as Railway terminates TLS before traffic reaches Caddy, Caddy
 
 ## Inspect and validate Caddy
 
-[Reemote's Caddy facts](https://github.com/kimjarvis/reemote/blob/main/docs/modules/caddy.md) answer the read-only questions that surround a deploy: which version is installed, whether the current Caddyfile validates, whether the service is active, and whether it is enabled at boot. `inspect_caddy.py` gathers each fact across hosts concurrently, one fact type at a time, and prints one JSON record per host. Every fact is read over SSH, so a freshly reprovisioned Ubuntu host that ships no `caddy` would exit 127 in the read-only gather; the script therefore first awaits `examples/modules/caddy/provision_caddy.py`, the caddy namespace's own idempotent installer, before connecting:
+[Reemote's Caddy facts](https://github.com/kimjarvis/reemote/blob/main/docs/modules/caddy.md) answer the read-only questions that surround a deploy: which version is installed, whether the current Caddyfile validates, whether the service is active, and whether it is enabled at boot. `inspect_caddy.py` gathers each fact across hosts concurrently, one fact type at a time, and prints one JSON record per host. Every fact is read over SSH, so a freshly reprovisioned Ubuntu or RedHat host that ships no `caddy` would exit 127 in the read-only gather; the script therefore first awaits `examples/modules/caddy/provision_caddy.py`, the caddy namespace's own idempotent installer (apt or dnf by family, EPEL first on Enterprise Linux), before connecting:
 
 ```bash
 uv run python examples/articles/caddy/inspect_caddy.py
@@ -332,7 +339,7 @@ def deploy(host):
         caddy.validate,
         name="Validate the live Caddyfile",
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 ```
 
@@ -352,7 +359,7 @@ It exposes the steps as Python [`OperationRequest`](https://github.com/kimjarvis
 
 ## Test the examples and check convergence
 
-The canonical container example is copied verbatim from the Alpine article and exercised offline with simulated Docker hosts. The SSH examples select the repository's Ubuntu inventory entry, but pytest substitutes `SimulatedHost`; the regular suite opens no network connection.
+The canonical container example is copied verbatim from the Alpine article and exercised offline with simulated Docker hosts. The SSH examples select the repository's Ubuntu and RedHat inventory entries, but pytest substitutes `SimulatedHost`; the regular suite opens no network connection.
 
 ```bash
 uv run pytest tests/test_caddy_article_examples.py
@@ -367,7 +374,7 @@ uv run python examples/articles/caddy/hello.py --apply
 uv run python examples/articles/caddy/hello.py --apply
 ```
 
-On the second run, the Caddyfile and service report no change. The apt index refresh still reports a change because `update=True` is deliberately stateless. Do not run the reverse-proxy or HTTPS examples on a production host merely to test the article.
+On the second run, the Caddyfile and service report no change. The apt index refresh still reports a change because `update=True` is deliberately stateless, exactly as the dnf `makecache` refresh does on RedHat. Do not run the reverse-proxy or HTTPS examples on a production host merely to test the article.
 
 ## Implementation summary
 

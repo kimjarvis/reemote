@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run Caddy's explicit, read-only Caddyfile validation on the Ubuntu hosts."""
+"""Run Caddy's explicit, read-only Caddyfile validation on Ubuntu/RedHat hosts."""
 
 import asyncio
 import sys
@@ -13,7 +13,12 @@ from reemote import Host, OperationRequest, caddy, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from caddy_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from caddy_article_common import (
+    INVENTORY,
+    execute,
+    is_ubuntu_or_redhat,
+    parse_apply_flag,
+)
 
 __all__ = ["INVENTORY", "deploy", "main"]
 
@@ -24,7 +29,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         caddy.validate,
         name="Validate the live Caddyfile",
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 

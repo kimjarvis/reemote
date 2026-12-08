@@ -1,19 +1,27 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run a small backend and reverse-proxy it through Caddy on Ubuntu hosts."""
+"""Run a small backend and reverse-proxy it through Caddy on Ubuntu/RedHat hosts."""
 
 import asyncio
 import sys
 from collections.abc import Generator
 from pathlib import Path
 
-from reemote import Host, OperationRequest, apt, caddy, files, op, systemd
+from reemote import Host, OperationRequest, apt, caddy, dnf, files, op, systemd
 
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from caddy_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from caddy_article_common import (
+    EPEL_PACKAGES,
+    INVENTORY,
+    execute,
+    is_redhat,
+    is_ubuntu,
+    is_ubuntu_or_redhat,
+    parse_apply_flag,
+)
 
 __all__ = [
     "APP_SOURCE",
@@ -64,11 +72,18 @@ CADDYFILE = """:80 {
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Install the backend, run it under systemd and proxy to it with Caddy."""
     yield op(
+        dnf.packages,
+        name="Install EPEL repository",
+        packages=EPEL_PACKAGES,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
         caddy.packages,
         name="Install Caddy",
         update=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         apt.packages,
@@ -79,6 +94,13 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         when=is_ubuntu,
     )
     yield op(
+        dnf.packages,
+        name="Install Python for the demo backend",
+        packages=("python3",),
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
         files.install,
         name="Publish the backend source",
         content=APP_SOURCE,
@@ -87,7 +109,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         group="root",
         mode="0644",
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         files.install,
@@ -98,7 +120,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         group="root",
         mode="0644",
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         systemd.service,
@@ -108,7 +130,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         enabled=True,
         daemon_reload=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         caddy.config,
@@ -116,13 +138,13 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         content=CADDYFILE,
         reload=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         caddy.service,
         name="Ensure Caddy running and enabled",
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 

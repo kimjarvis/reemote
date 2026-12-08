@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Serve the static website over automatic HTTPS on the Ubuntu inventory hosts."""
+"""Serve the static site over automatic HTTPS on the Ubuntu and RedHat hosts."""
 
 import argparse
 import asyncio
@@ -10,12 +10,18 @@ import sys
 from collections.abc import Generator
 from pathlib import Path
 
-from reemote import Host, OperationRequest, caddy, files, op
+from reemote import Host, OperationRequest, caddy, dnf, files, op
 
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from caddy_article_common import INVENTORY, execute, is_ubuntu
+from caddy_article_common import (
+    EPEL_PACKAGES,
+    INVENTORY,
+    execute,
+    is_redhat,
+    is_ubuntu_or_redhat,
+)
 
 __all__ = [
     "INDEX_HTML",
@@ -51,11 +57,18 @@ def deploy(host: Host, domain: str | None = None) -> Generator[OperationRequest]
     """Publish the static site and let Caddy obtain certificates for its name."""
     site_domain = domain or host.extra.get("site_domain") or "localhost"
     yield op(
+        dnf.packages,
+        name="Install EPEL repository",
+        packages=EPEL_PACKAGES,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
         caddy.packages,
         name="Install Caddy",
         update=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         files.install,
@@ -66,7 +79,7 @@ def deploy(host: Host, domain: str | None = None) -> Generator[OperationRequest]
         group="root",
         mode="0644",
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         caddy.config,
@@ -74,13 +87,13 @@ def deploy(host: Host, domain: str | None = None) -> Generator[OperationRequest]
         content=render_caddyfile(site_domain),
         reload=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         caddy.service,
         name="Ensure Caddy running and enabled",
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 

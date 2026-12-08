@@ -1,19 +1,26 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Serve a static website with Caddy on the Ubuntu inventory hosts."""
+"""Serve a static website with Caddy on the Ubuntu and RedHat hosts."""
 
 import asyncio
 import sys
 from collections.abc import Generator
 from pathlib import Path
 
-from reemote import Host, OperationRequest, caddy, files, op
+from reemote import Host, OperationRequest, caddy, dnf, files, op
 
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from caddy_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from caddy_article_common import (
+    EPEL_PACKAGES,
+    INVENTORY,
+    execute,
+    is_redhat,
+    is_ubuntu_or_redhat,
+    parse_apply_flag,
+)
 
 __all__ = ["CADDYFILE", "INDEX_HTML", "INVENTORY", "deploy", "main"]
 
@@ -34,11 +41,18 @@ CADDYFILE = """:80 {
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Install Caddy, publish the site and serve its document root."""
     yield op(
+        dnf.packages,
+        name="Install EPEL repository",
+        packages=EPEL_PACKAGES,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
         caddy.packages,
         name="Install Caddy",
         update=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         files.install,
@@ -49,7 +63,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         group="root",
         mode="0644",
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         caddy.config,
@@ -57,13 +71,13 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         content=CADDYFILE,
         reload=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         caddy.service,
         name="Ensure Caddy running and enabled",
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 

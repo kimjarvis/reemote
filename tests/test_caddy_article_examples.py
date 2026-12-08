@@ -52,6 +52,18 @@ EXAMPLE_NAMES = (
 # the reader happens to have brought.
 STAND_IN_INVENTORY = [{"host": "ubuntu", "family": "Ubuntu", "connection": {}}]
 
+
+def distro(family: str, name: str | None = None) -> dict:
+    """A ``LinuxDistribution`` seam dict; caddy.packages dispatches on family."""
+    return {
+        "name": name or family,
+        "family": family,
+        "major": "24" if family == "Debian" else "10",
+        "minor": "4" if family == "Debian" else "0",
+        "release_meta": {},
+    }
+
+
 @pytest.fixture(scope="module")
 def examples():
     """Import the real sibling scripts without reusing another article's modules."""
@@ -79,13 +91,19 @@ def host() -> SimulatedHost:
         # caddy.packages dispatches on the LinuxDistribution fact (a Debian
         # family here selects apt); the inventory ``family`` field alone does
         # not drive that read, so the simulated host must carry a distro.
-        linux_distribution={
-            "name": "Ubuntu",
-            "family": "Debian",
-            "major": 24,
-            "minor": 4,
-            "release_meta": {},
-        },
+        linux_distribution=distro("Debian", "Ubuntu"),
+    )
+
+
+@pytest.fixture
+def redhat_host() -> SimulatedHost:
+    return SimulatedHost(
+        name="alma",
+        family="RedHat",
+        extra={"site_domain": "www.example.com"},
+        # The RedHat family routes caddy.packages and the EPEL/Python leads
+        # through dnf; presence reads the ``packages`` store, not apt.
+        linux_distribution=distro("RedHat", "AlmaLinux"),
     )
 
 
@@ -100,6 +118,17 @@ def drain(factory, host: Host, **kwargs) -> list[OperationRequest]:
 
 def names(requests: list[OperationRequest]) -> set[str]:
     return {request.name for request in requests}
+
+
+def applied(report) -> list:
+    """The report's executed entries, dropping the when-guard skipped ones.
+
+    Widening the examples to RedHat means each deploy now also yields a dnf
+    EPEL lead (and, for the reverse proxy, a dnf Python request) that is skipped
+    on an Ubuntu host. Filtering the skips keeps the executed sequence the suite
+    indexes into identical to the pre-widening Ubuntu-only order.
+    """
+    return [entry for entry in report.log if not entry.skipped]
 
 
 def section(text: str, heading: str) -> str:
@@ -126,7 +155,7 @@ def load_article_script(source: str, name: str) -> types.ModuleType:
 
 
 async def apply(host: SimulatedHost, deploy):
-    inventory = [{"host": host.name, "family": "Ubuntu", "connection": {}}]
+    inventory = [{"host": host.name, "family": host.family, "connection": {}}]
     _, report, _ = await run(inventory, deploy, host_factory=lambda _entry: host)
     return report
 
@@ -135,8 +164,8 @@ def test_canonical_section_is_copied_verbatim_from_alpine():
     heading = "## Try the canonical example first"
     bridge = (
         "Unlike the throwaway-container quickstart, the Caddy examples below reuse "
-        "the same Ubuntu hosts, so repeated runs demonstrate convergence against "
-        "persistent host state."
+        "the same Ubuntu and RedHat hosts, so repeated runs demonstrate convergence "
+        "against persistent host state."
     )
     caddy_article = ARTICLE.read_text(encoding="utf-8")
     alpine = ALPINE_ARTICLE.read_text(encoding="utf-8")
@@ -278,22 +307,26 @@ def test_article_relative_links_resolve_to_existing_docs():
         assert (ARTICLE.parent / path).resolve().is_file(), target
 
 
-def test_every_script_selects_only_the_repository_ubuntu_hosts(examples):
+def test_every_script_selects_only_the_repository_supported_hosts(examples):
     inventory = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
-    ubuntu = [entry for entry in inventory if entry["family"] == "Ubuntu"]
-    # An inventory with no Ubuntu host is valid: the examples do nothing.
+    supported = [
+        entry for entry in inventory if entry["family"] in ("Ubuntu", "RedHat")
+    ]
+    # An inventory with no Ubuntu/RedHat host is valid: the examples do nothing.
     for name, module in examples.items():
-        assert module.INVENTORY == ubuntu, name
+        assert module.INVENTORY == supported, name
+    # Alpine is deliberately excluded: caddy.packages raises for that family.
+    assert all(entry["family"] != "Alpine" for entry in examples["install"].INVENTORY)
 
 
 @pytest.mark.parametrize(
     ("example_name", "expected"),
     [
-        ("install", 1),
-        ("hello", 3),
-        ("static_site", 4),
-        ("reverse_proxy", 7),
-        ("https_site", 4),
+        ("install", 2),
+        ("hello", 4),
+        ("static_site", 5),
+        ("reverse_proxy", 9),
+        ("https_site", 5),
         ("validate", 1),
         ("vendor_repo", 4),
     ],
@@ -304,10 +337,30 @@ def test_deploys_build_hashable_elevated_family_guarded_requests(
     requests = drain(examples[example_name].deploy, host)
     assert len(requests) == expected
     assert all(request.sudo.elevates() for request in requests)
-    assert all(
-        request.when == (examples["caddy_article_common"].is_ubuntu,)
-        for request in requests
-    )
+    common = examples["caddy_article_common"]
+    allowed = {
+        (common.is_ubuntu_or_redhat,),
+        (common.is_redhat,),
+        (common.is_ubuntu,),
+    }
+    assert all(request.when in allowed for request in requests)
+
+
+def test_widened_deploys_carry_a_dnf_epel_lead(examples, host):
+    """Every caddy-installing example enables EPEL ahead of the package on EL.
+
+    Caddy ships in EPEL, not the base Enterprise Linux repositories, so each
+    deploy leads with a dnf ``epel-release`` request guarded to RedHat; apt and
+    the family-invariant files/systemd requests run on both families.
+    """
+    common = examples["caddy_article_common"]
+    for name in ("install", "hello", "static_site", "reverse_proxy", "https_site"):
+        requests = drain(examples[name].deploy, host)
+        assert requests[0].func is not None
+        assert requests[0].name == "Install EPEL repository"
+        assert requests[0].when == (common.is_redhat,)
+        assert requests[1].name == "Install Caddy"
+        assert requests[1].when == (common.is_ubuntu_or_redhat,)
 
 
 async def test_common_execute_previews_before_explicit_apply(examples, monkeypatch):
@@ -340,7 +393,7 @@ async def test_install_converges_except_for_the_stateless_apt_refresh(examples, 
     first = await apply(host, deploy)
     second = await apply(host, deploy)
 
-    assert first.log[0].changed and second.log[0].changed
+    assert applied(first)[0].changed and applied(second)[0].changed
     assert "caddy" in host.apt_packages
     assert host.caddy_version.startswith("v2.")
 
@@ -350,10 +403,10 @@ async def test_hello_site_installs_validated_config_and_converges(examples, host
     first = await apply(host, deploy)
     second = await apply(host, deploy)
 
-    assert all(entry.changed for entry in first.log)
-    assert second.log[0].changed  # apt update is intentionally stateless
-    assert not second.log[1].changed
-    assert not second.log[2].changed
+    assert all(entry.changed for entry in applied(first))
+    assert applied(second)[0].changed  # apt update is intentionally stateless
+    assert not applied(second)[1].changed
+    assert not applied(second)[2].changed
     assert (
         host.remote_files["/etc/caddy/Caddyfile"]
         == examples["hello"].CADDYFILE.encode()
@@ -399,10 +452,10 @@ async def test_static_site_installs_content_and_converges(examples, host):
     first = await apply(host, deploy)
     second = await apply(host, deploy)
 
-    assert all(entry.changed for entry in first.log)
-    assert not second.log[1].changed
-    assert not second.log[2].changed
-    assert not second.log[3].changed
+    assert all(entry.changed for entry in applied(first))
+    assert not applied(second)[1].changed
+    assert not applied(second)[2].changed
+    assert not applied(second)[3].changed
     assert host.remote_files["/var/www/reemote-caddy/index.html"] == (
         examples["static_site"].INDEX_HTML.encode()
     )
@@ -428,12 +481,12 @@ async def test_reverse_proxy_deploy_installs_backend_and_converges(examples, hos
     first = await apply(host, deploy)
     second = await apply(host, deploy)
 
-    assert all(entry.changed for entry in first.log)
-    assert not second.log[2].changed
-    assert not second.log[3].changed
-    assert not second.log[4].changed
-    assert not second.log[5].changed
-    assert not second.log[6].changed
+    assert all(entry.changed for entry in applied(first))
+    assert not applied(second)[2].changed
+    assert not applied(second)[3].changed
+    assert not applied(second)[4].changed
+    assert not applied(second)[5].changed
+    assert not applied(second)[6].changed
     assert host.remote_files["/opt/reemote-caddy-backend/app.py"] == (
         examples["reverse_proxy"].APP_SOURCE.encode()
     )
@@ -456,7 +509,8 @@ def test_https_renderer_rejects_metacharacters_and_uses_inventory_domain(
     )
     with pytest.raises(ValueError, match="invalid site domain"):
         module.render_caddyfile("example.com {\n    respond bad")
-    request = drain(module.deploy, host)[2]
+    # Order: EPEL lead, caddy.packages, files.install, caddy.config, service.
+    request = drain(module.deploy, host)[3]
     assert request.kwargs["content"].startswith("www.example.com {")
 
 
@@ -477,10 +531,10 @@ async def test_https_deploy_installs_named_site_and_converges(examples, host):
     first = await apply(host, deploy)
     second = await apply(host, deploy)
 
-    assert all(entry.changed for entry in first.log)
-    assert not second.log[1].changed
-    assert not second.log[2].changed
-    assert not second.log[3].changed
+    assert all(entry.changed for entry in applied(first))
+    assert not applied(second)[1].changed
+    assert not applied(second)[2].changed
+    assert not applied(second)[3].changed
     assert host.remote_files["/etc/caddy/Caddyfile"] == (
         examples["https_site"].render_caddyfile("www.example.com").encode()
     )
@@ -603,3 +657,51 @@ async def test_vendor_repository_deploy_runs_in_simulation(examples, host):
     report = await apply(host, examples["vendor_repo"].deploy)
     assert all(entry.changed for entry in report.log)
     assert "caddy" in host.apt_packages
+
+
+def test_family_predicates_widen_to_redhat_and_exclude_alpine(examples):
+    common = examples["caddy_article_common"]
+    ubuntu = SimulatedHost(name="ubuntu", family="Ubuntu")
+    redhat = SimulatedHost(name="alma", family="RedHat")
+    alpine = SimulatedHost(name="alpine", family="Alpine")
+    assert common.is_ubuntu_or_redhat(ubuntu) and common.is_ubuntu_or_redhat(redhat)
+    assert not common.is_ubuntu_or_redhat(alpine)
+    assert common.is_ubuntu(ubuntu) and not common.is_ubuntu(redhat)
+    assert common.is_redhat(redhat) and not common.is_redhat(ubuntu)
+
+
+async def test_install_enables_epel_and_installs_caddy_via_dnf_on_redhat(
+    examples, redhat_host
+):
+    deploy = examples["install"].deploy
+    first = await apply(redhat_host, deploy)
+    assert [entry.name for entry in first.log] == [
+        "Install EPEL repository",
+        "Install Caddy",
+    ]
+    assert all(entry.changed for entry in first.log)
+    assert "epel-release" in redhat_host.packages
+    assert "caddy" in redhat_host.packages
+    assert redhat_host.apt_packages == {}  # the dnf path never touches apt state
+    second = await apply(redhat_host, deploy)
+    assert not second.log[0].changed  # epel-release is now present
+    assert second.log[1].changed  # the dnf makecache refresh stays stateless
+
+
+async def test_reverse_proxy_installs_python_via_dnf_on_redhat(examples, redhat_host):
+    report = await apply(redhat_host, examples["reverse_proxy"].deploy)
+    # Only the apt Python request is ineligible on a RedHat host; the dnf twin
+    # (and the EPEL lead) run, so exactly one same-named slot is skipped.
+    assert {entry.name for entry in report.log if entry.skipped} == {
+        "Install Python for the demo backend"
+    }
+    assert "python3" in redhat_host.packages
+    assert "python3" not in redhat_host.apt_packages
+    assert redhat_host.services["reemote-caddy-backend.service"] == "active"
+
+
+async def test_vendor_repo_stays_ubuntu_only_on_a_redhat_host(examples, redhat_host):
+    report = await apply(redhat_host, examples["vendor_repo"].deploy)
+    assert report.log
+    assert all(entry.skipped for entry in report.log)
+    assert "caddy" not in redhat_host.packages

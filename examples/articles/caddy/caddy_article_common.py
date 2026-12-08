@@ -3,9 +3,12 @@
 
 """Shared inventory and preview/apply plumbing for the Caddy article examples.
 
-Every script selects the Ubuntu entries from the repository's ``inventory.json``.
-Mutating scripts preview by default and require ``--apply`` before changing a
-real host. The HTTPS example additionally requires an explicit DNS name.
+Every script selects the Ubuntu and RedHat entries from the repository's
+``inventory.json``: the ``caddy`` module installs through apt on Debian/Ubuntu and
+dnf on RedHat, so both families run, while Alpine is left out because upstream
+ships no Alpine Caddy package. Mutating scripts preview by default and require
+``--apply`` before changing a real host. The HTTPS example additionally requires
+an explicit DNS name.
 """
 
 import argparse
@@ -31,21 +34,43 @@ from reemote import (
 INVENTORY_PATH = Path(__file__).resolve().parents[3] / "inventory.json"
 Deploy = Callable[[Host], Generator[OperationRequest]]
 
+# The families the ``caddy`` module installs for (apt on Debian/Ubuntu, dnf on
+# RedHat). Alpine is deliberately absent: Caddy ships no Alpine package, so
+# ``caddy.packages`` raises ``ValueError`` for that family.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
 
-def _load_ubuntu_inventory() -> list[dict]:
+# The repository-release package the examples enable on Enterprise Linux before
+# installing Caddy, whose package lives in EPEL rather than the base EL
+# repositories (the same lead ``examples/modules/caddy/provision_caddy.py``
+# installs). A module-level tuple so the request kwargs stay hashable and
+# identical across the prepare and apply phases.
+EPEL_PACKAGES = ("epel-release",)
+
+
+def _load_supported_inventory() -> list[dict]:
     inventory = json.loads(INVENTORY_PATH.read_text(encoding="utf-8"))
     validate_inventory(inventory)
-    ubuntu = [entry for entry in inventory if entry["family"] == "Ubuntu"]
-    # An inventory with no Ubuntu host is a valid no-op.
-    return ubuntu
+    supported = [entry for entry in inventory if entry["family"] in SUPPORTED_FAMILIES]
+    # An inventory with no supported host is a valid no-op.
+    return supported
 
 
-INVENTORY = _load_ubuntu_inventory()
+INVENTORY = _load_supported_inventory()
 
 
 def is_ubuntu(host: Host) -> bool:
-    """Keep the deploy reusable without targeting another OS family by accident."""
+    """Restrict an apt-only request (the vendor APT repository) to Ubuntu hosts."""
     return host.family == "Ubuntu"
+
+
+def is_redhat(host: Host) -> bool:
+    """Restrict a dnf-only request (enabling EPEL) to RedHat hosts."""
+    return host.family == "RedHat"
+
+
+def is_ubuntu_or_redhat(host: Host) -> bool:
+    """Run a family-invariant request on either supported family, never on Alpine."""
+    return host.family in SUPPORTED_FAMILIES
 
 
 def parse_apply_flag(description: str, argv: list[str] | None = None) -> bool:
@@ -62,11 +87,11 @@ def parse_apply_flag(description: str, argv: list[str] | None = None) -> bool:
 async def execute(deploy: Deploy, *, apply_changes: bool) -> ApplyReport | None:
     """Preview over SSH, then apply only when explicitly requested."""
     try:
-        print("== Ubuntu inventory ==")
+        print("== Ubuntu/RedHat inventory ==")
         print(", ".join(entry["host"] for entry in INVENTORY))
 
         if not INVENTORY:
-            print("\nNo Ubuntu hosts in the inventory; nothing to do.")
+            print("\nNo Ubuntu or RedHat hosts in the inventory; nothing to do.")
             return None
         plans, report, _hosts = await run(INVENTORY, deploy, dry=True)
         print("\n== Plan (prepare phase, read-only) ==")

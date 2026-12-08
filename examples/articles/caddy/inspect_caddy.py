@@ -1,13 +1,14 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Gather Caddy version, validation and service facts from the Ubuntu hosts.
+"""Gather Caddy version, validation and service facts from the Ubuntu/RedHat hosts.
 
 Materialize lazy SSH hosts, gather each fact concurrently and print one JSON
-record per host. A freshly reprovisioned Ubuntu host may ship no ``caddy``, so the
-read-only gather -- not any deploy -- is what fails first; the script first awaits
-``provision_caddy`` from ``examples/modules/caddy/``, which installs the archive
-package idempotently. Missing executables report None; all connections are closed
+record per host. A freshly reprovisioned Ubuntu or RedHat host may ship no
+``caddy``, so the read-only gather -- not any deploy -- is what fails first; the
+script first awaits ``provision_caddy`` from ``examples/modules/caddy/``, which
+installs the archive package idempotently (apt or dnf by family, EPEL first on
+Enterprise Linux). Missing executables report None; all connections are closed
 in a finally block, and pytest never runs this against a real host.
 
 Run it with::
