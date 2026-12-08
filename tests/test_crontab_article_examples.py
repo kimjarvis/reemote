@@ -46,6 +46,14 @@ EXAMPLE_NAMES = (
 # the reader happens to have brought.
 STAND_IN_INVENTORY = [{"host": "ubuntu", "family": "Ubuntu", "connection": {}}]
 
+# One host per family the article claims to run on, for the tests that prove an
+# escalation or provisioning choice per family rather than per runner.
+MIXED_INVENTORY = [
+    {"host": f"host-{family.lower()}", "family": family, "connection": {}}
+    for family in ("Ubuntu", "RedHat", "Alpine")
+]
+
+
 @pytest.fixture(scope="module")
 def examples():
     """Import the real sibling scripts without reusing another article's modules."""
@@ -64,9 +72,18 @@ def examples():
                 sys.modules[name] = module
 
 
-@pytest.fixture
-def host() -> SimulatedHost:
-    return SimulatedHost(name="ubuntu", family="Ubuntu")
+@pytest.fixture(params=("Ubuntu", "RedHat", "Alpine"))
+def host(request) -> SimulatedHost:
+    """One simulated host per supported family, so family-only mistakes fail."""
+    return SimulatedHost(name=f"host-{request.param.lower()}", family=request.param)
+
+
+def escalation(request: OperationRequest) -> str:
+    """The escalation tool a request asks for, or ``""`` when it asks for none."""
+    return next(
+        (tool for tool in ("doas", "sudo", "su") if getattr(request, tool).elevates()),
+        "",
+    )
 
 
 def drain(factory, host: Host, **kwargs) -> list[OperationRequest]:
@@ -116,7 +133,7 @@ def load_article_script(source: str, name: str) -> types.ModuleType:
 
 
 async def apply(host: SimulatedHost, deploy):
-    inventory = [{"host": host.name, "family": "Ubuntu", "connection": {}}]
+    inventory = [{"host": host.name, "family": host.family, "connection": {}}]
     _, report, _ = await run(inventory, deploy, host_factory=lambda _entry: host)
     assert report is not None
     return report
@@ -126,8 +143,8 @@ def test_canonical_section_is_copied_verbatim_from_alpine():
     heading = "## Try the canonical example first"
     bridge = (
         "Unlike the throwaway-container quickstart, the migration examples below reuse "
-        "the same Ubuntu hosts, so repeated runs demonstrate convergence against "
-        "persistent host state."
+        "the same Ubuntu, RedHat and Alpine hosts, so repeated runs demonstrate "
+        "convergence against persistent host state."
     )
     text = ARTICLE.read_text(encoding="utf-8")
     canonical = section(ALPINE_ARTICLE.read_text(encoding="utf-8"), heading).strip()
@@ -216,7 +233,7 @@ def test_real_host_cli_examples_start_without_connecting(examples):
         assert "usage:" in completed.stdout
 
 
-def test_article_inventory_validates_and_selects_real_ubuntu_hosts(examples):
+def test_article_inventory_validates_and_loads_every_host(examples):
     inventory = json.loads(JSON_FENCE.findall(ARTICLE.read_text(encoding="utf-8"))[0])
     validate_inventory(inventory)
     host = Host.from_inventory(inventory[0])
@@ -224,10 +241,15 @@ def test_article_inventory_validates_and_selects_real_ubuntu_hosts(examples):
     assert host.family == "Ubuntu"
 
     repository = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
-    ubuntu = [entry for entry in repository if entry["family"] == "Ubuntu"]
-    # An inventory with no Ubuntu host is valid: the examples do nothing.
+    # Nothing is filtered out by family: every host in the roster takes part.
+    # A roster with no hosts at all is valid: the examples do nothing.
     for name, module in examples.items():
-        assert module.INVENTORY == ubuntu, name
+        assert module.INVENTORY == repository, name
+    assert examples["crontab_article_common"].FAMILIES == (
+        "Ubuntu",
+        "RedHat",
+        "Alpine",
+    )
 
 
 @pytest.mark.parametrize(
@@ -243,16 +265,19 @@ def test_article_inventory_validates_and_selects_real_ubuntu_hosts(examples):
         ("remove_system", 2, True),
     ],
 )
-def test_deploys_build_hashable_family_guarded_requests(
+def test_deploys_build_hashable_unguarded_requests(
     examples, host, example_name, expected_count, elevated
 ):
     requests = drain(examples[example_name].deploy, host)
     assert len(requests) == expected_count
-    assert all(
-        request.when == (examples["crontab_article_common"].is_ubuntu,)
-        for request in requests
+    # No family guard survives the widening: every host takes every request.
+    assert all(request.when == () for request in requests)
+    expected = (
+        examples["crontab_article_common"].BECOME_METHODS[host.family]
+        if elevated
+        else ""
     )
-    assert all(request.sudo.elevates() is elevated for request in requests)
+    assert all(escalation(request) == expected for request in requests)
 
 
 def test_stage_jobs_elevates_only_root_assets(examples, host):
@@ -260,10 +285,7 @@ def test_stage_jobs_elevates_only_root_assets(examples, host):
     requests = drain(stage.deploy, host)
 
     assert len(requests) == 6
-    assert all(
-        request.when == (examples["crontab_article_common"].is_ubuntu,)
-        for request in requests
-    )
+    assert all(request.when == () for request in requests)
     assert [request.name for request in requests] == [
         "Create root-owned system script directory",
         "Install record.sh",
@@ -272,13 +294,14 @@ def test_stage_jobs_elevates_only_root_assets(examples, host):
         "Install root-owned system backup script",
         "Create root-owned system backup log",
     ]
-    assert [request.sudo.elevates() for request in requests] == [
-        True,
-        False,
-        False,
-        False,
-        True,
-        True,
+    expected = examples["crontab_article_common"].BECOME_METHODS[host.family]
+    assert [escalation(request) for request in requests] == [
+        expected,
+        "",
+        "",
+        "",
+        expected,
+        expected,
     ]
     assert requests[0].kwargs == {
         "path": stage.ROOT_DIR,
@@ -300,10 +323,14 @@ async def test_common_execute_previews_before_explicit_apply(examples, monkeypat
     calls = []
     report = object()
 
+    async def fake_provision(inventory):
+        calls.append((inventory, "provision"))
+
     async def fake_run(inventory, deploy, dry=False):
         calls.append((inventory, deploy, dry))
         return ([], None if dry else report, [])
 
+    monkeypatch.setattr(common, "provision_cron", fake_provision)
     monkeypatch.setattr(common, "run", fake_run)
     monkeypatch.setattr(common, "format_plan", lambda plans: "plan")
     monkeypatch.setattr(common, "format_log", lambda result: "log")
@@ -312,11 +339,83 @@ async def test_common_execute_previews_before_explicit_apply(examples, monkeypat
         yield from ()
 
     assert await common.execute(empty_deploy, apply_changes=False) is None
-    assert [call[2] for call in calls] == [True]
+    assert [call[-1] for call in calls] == ["provision", True]
     calls.clear()
     assert await common.execute(empty_deploy, apply_changes=True) is report
-    assert [call[2] for call in calls] == [True, False]
-    assert calls[0][1] is calls[1][1]
+    assert [call[-1] for call in calls] == ["provision", True, False]
+    assert calls[1][1] is calls[2][1]
+
+
+async def test_execute_provisions_then_noops_on_an_empty_inventory(
+    examples, monkeypatch, capsys
+):
+    common = examples["crontab_article_common"]
+    monkeypatch.setattr(common, "INVENTORY", [])
+    run_mock = AsyncMock(side_effect=AssertionError("connected without any hosts"))
+    monkeypatch.setattr(common, "run", run_mock)
+
+    def empty_deploy(host):
+        yield from ()
+
+    assert await common.execute(empty_deploy, apply_changes=True) is None
+    assert "Empty inventory" in capsys.readouterr().out
+    run_mock.assert_not_awaited()
+
+
+def test_privilege_kwargs_picks_the_family_escalation_tool(examples):
+    privilege_kwargs = examples["crontab_article_common"].privilege_kwargs
+    assert privilege_kwargs("Ubuntu") == {"sudo": True}
+    assert privilege_kwargs("RedHat") == {"sudo": True}
+    # A stock Alpine image ships no sudo, so the sudo spelling cannot elevate.
+    assert privilege_kwargs("Alpine") == {"doas": True}
+    # An unknown family falls back to the tool the rest of the fleet has.
+    assert privilege_kwargs("Debian") == {"sudo": True}
+
+
+def test_provisioners_cover_every_family_the_article_runs_on(examples):
+    common = examples["crontab_article_common"]
+    assert set(common.PROVISIONERS) == set(common.FAMILIES)
+    for family, deploy in sorted(common.PROVISIONERS.items()):
+        host = SimulatedHost(name=f"provision-{family.lower()}", family=family)
+        requests = drain(deploy, host)
+        assert len(requests) == 1, family
+        # Provisioning is family-safe by construction: it is only ever run
+        # against its own family group, so the request carries no guard.
+        assert requests[0].when == ()
+        assert escalation(requests[0]) == common.BECOME_METHODS[family], family
+        assert requests[0].kwargs["packages"] == common.CRON_PACKAGES[family], family
+
+
+async def test_provision_cron_runs_one_deploy_per_family_present(examples, monkeypatch):
+    common = examples["crontab_article_common"]
+    calls = []
+
+    async def fake_run(inventory, deploy, dry=False):
+        calls.append((tuple(entry["family"] for entry in inventory), deploy))
+        return ([], None, [])
+
+    monkeypatch.setattr(common, "run", fake_run)
+
+    await common.provision_cron(MIXED_INVENTORY)
+    assert [families for families, _deploy in calls] == [
+        ("Ubuntu",),
+        ("RedHat",),
+        ("Alpine",),
+    ]
+    assert [deploy for _families, deploy in calls] == [
+        common.PROVISIONERS[family] for family in common.FAMILIES
+    ]
+
+    # A reader who only brought Ubuntu hosts provisions Ubuntu and nothing else.
+    calls.clear()
+    await common.provision_cron(MIXED_INVENTORY[:1])
+    assert [families for families, _deploy in calls] == [("Ubuntu",)]
+
+    # An empty roster, or one whose families are unknown, contacts nobody.
+    for roster in ([], [{"host": "other", "family": "Debian", "connection": {}}]):
+        calls.clear()
+        await common.provision_cron(roster)
+        assert calls == []
 
 
 def test_apply_flag_defaults_to_preview(examples):
@@ -539,6 +638,9 @@ async def test_inspect_gathers_both_structured_facts_and_closes_hosts(
     )
     monkeypatch.setattr(examples["inspect_crontab"], "INVENTORY", STAND_IN_INVENTORY)
     monkeypatch.setattr(
+        examples["inspect_crontab"], "provision_cron", AsyncMock(return_value=None)
+    )
+    monkeypatch.setattr(
         examples["inspect_crontab"],
         "Host",
         SimpleNamespace(from_inventory=lambda _entry: inspected),
@@ -555,6 +657,50 @@ async def test_inspect_gathers_both_structured_facts_and_closes_hosts(
     assert '"command": "backup.sh"' in output
     assert '"env": "PATH=/usr/bin:/bin"' in output
     assert aclose.await_count == 1
+
+
+async def test_inspect_gathers_escalated_facts_once_per_family(
+    examples, monkeypatch, capsys
+):
+    # A gather takes one escalation spelling for its whole host list, so the
+    # elevated system-file read must be issued per family group: sudo on Ubuntu
+    # and RedHat, doas on the sudo-less Alpine host.
+    common = examples["crontab_article_common"]
+    module = examples["inspect_crontab"]
+    hosts = {
+        family: SimulatedHost(name=f"host-{family.lower()}", family=family)
+        for family in common.FAMILIES
+    }
+    seen = []
+
+    async def fake_gather_fact(target_hosts, fact, *args, **kwargs):
+        seen.append((fact.__name__, tuple(host.name for host in target_hosts), kwargs))
+        return {host.name: [] for host in target_hosts}
+
+    monkeypatch.setattr(module, "provision_cron", AsyncMock(return_value=None))
+    monkeypatch.setattr(module, "INVENTORY", MIXED_INVENTORY)
+    monkeypatch.setattr(module, "gather_fact", fake_gather_fact)
+    monkeypatch.setattr(
+        module,
+        "Host",
+        SimpleNamespace(from_inventory=lambda entry: hosts[entry["family"]]),
+    )
+
+    await module.main()
+
+    user_reads = [entry for entry in seen if entry[0] == "CrontabEntries"]
+    assert user_reads == [
+        ("CrontabEntries", tuple(entry["host"] for entry in MIXED_INVENTORY), {})
+    ]
+    assert {
+        names: kwargs for _fact, names, kwargs in seen if _fact == "CronFileEntries"
+    } == {
+        ("host-ubuntu",): {"sudo": True},
+        ("host-redhat",): {"sudo": True},
+        ("host-alpine",): {"doas": True},
+    }
+    output = capsys.readouterr().out
+    assert all(host.name in output for host in hosts.values())
 
 
 async def test_remove_deletes_only_named_user_jobs_and_converges(examples, host):
@@ -685,6 +831,10 @@ def test_article_covers_crontab_references():
         "present=False",
         "special_time=\"@daily\"",
         "user=\"root\"",
+        "PROVISIONERS",
+        "privilege_kwargs(host.family)",
+        "`sudo` on Ubuntu and RedHat, `doas` on the sudo-less Alpine host",
+        "Ubuntu, RedHat and Alpine hosts",
         "/usr/local/sbin/reemote-crontab-article",
         "/var/log/reemote-crontab-article-system-backup.log",
         "no root cron job executes from them",
