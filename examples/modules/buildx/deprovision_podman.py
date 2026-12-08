@@ -21,9 +21,12 @@ on the same installed-packages fact the installer rode: a host that never
 carried podman plans no change and sends nothing. The image- and volume storage
 under ``/var/lib/containers`` is not RPM payload -- ``podman`` creates it on its
 first pull -- so one guarded elevated ``Shell`` action removes it afterwards;
-the ``[ -d ]`` test keeps the step a no-op where the directory was never made.
-Buildx itself needs no step: it is a plugin directory the package owns and the
-transaction removes.
+the ``[ -d ]`` test keeps the step a no-op where the directory was never made. A
+package purge leaves the overlay ``merged`` and ``shm`` mounts of a build that
+was still attached when podman went away, and ``rm -rf`` then dies with
+``Device or resource busy``; the action therefore lazily detaches every mount
+under the directory, deepest-first, before deleting it. Buildx itself needs no
+step: it is a plugin directory the package owns and the transaction removes.
 
 The module is runnable on its own::
 
@@ -59,9 +62,18 @@ if str(_HERE) not in sys.path:
 from provision_podman import PODMAN_PACKAGES
 
 # The runtime storage podman creates on its first pull; not package payload, so
-# package removal leaves it behind. The cleanup test guards on its existence.
+# package removal leaves it behind. The cleanup test guards on its existence. A
+# purge does not unmount a still-attached build's overlay ``merged`` and ``shm``
+# mounts, so a bare ``rm -rf`` fails with "Device or resource busy"; the step
+# first lazily (``umount -l``) detaches every mount rooted under the directory,
+# deepest-first so children go before their parent, and only then removes it.
+# ``findmnt``/``grep`` no-ops when nothing is mounted, so the whole thing is
+# still a plain directory removal on a host that never ran a build.
 STORAGE_CLEANUP_COMMAND = (
-    "sh -c 'if [ -d /var/lib/containers ]; then rm -rf /var/lib/containers; fi'"
+    "sh -c 'if [ -d /var/lib/containers ]; then"
+    " findmnt -rno TARGET | grep \"^/var/lib/containers/\""
+    " | sort -r | xargs -r -n1 umount -l 2>/dev/null || true;"
+    " rm -rf /var/lib/containers; fi'"
 )
 
 

@@ -64,10 +64,16 @@ from provision_lxd import EPEL_PACKAGES, LXD_PACKAGES, SNAPD_PACKAGES
 
 # The mirror of provision_lxd's GROUP_COMMAND: same elevated ``sh -c`` carrier
 # so ``$SUDO_USER`` resolves to the same login user, the verb flipped from
-# ``-aG`` to ``-rG``, and a ``getent`` guard so a host whose snap (and therefore
-# its ``lxd`` group) never existed answers exit 0 having changed nothing.
+# ``-aG`` to ``-rG``. The guard is a membership test rather than a bare
+# ``getent group lxd``: the reversal must answer exit 0 whenever there is
+# nothing to undo -- ``$SUDO_USER`` empty (a direct root session), the ``lxd``
+# group already gone with a snap removed out from under this teardown, or the
+# login user never added -- because ``usermod -rG lxd`` exits 2 on a group the
+# user is not in. ``id -nG`` lists the user's groups, so ``grep -qw lxd`` runs
+# the un-grant only when the membership genuinely exists.
 GROUP_UNSET_COMMAND = (
-    """sh -c 'if getent group lxd >/dev/null; then usermod -rG lxd "$SUDO_USER"; fi'"""
+    "sh -c 'if [ -n \"$SUDO_USER\" ] && id -nG \"$SUDO_USER\" 2>/dev/null"
+    " | grep -qw lxd; then usermod -rG lxd \"$SUDO_USER\"; fi'"
 )
 
 # The RedHat bring-up's hand-made side effects, each guarded on existing: the
