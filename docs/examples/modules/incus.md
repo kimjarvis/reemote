@@ -13,7 +13,13 @@ transaction on the host — or the apk pair with `incus-openrc` — starts the
 family's own unit in a second deploy, runs `incus admin init --minimal` only where
 the probe finds an unseeded daemon, and appends the login user to `incus-admin` so
 the facts can reach the admin socket. All three demo families are covered, so no
-family guard filters the inventory and every host is contacted. The helper also
+family guard filters the inventory and every host is contacted. Within that
+coverage Ubuntu is provisioned per release, the way Enterprise Linux is per EL
+major: the archive carries the debs only from 24.04, so a pre-noble host is
+written the `zabbly-incus-stable` repository the Incus project documents for
+those releases — one URI, the host's own codename as the suite, the vendor's
+armored key at a `signed_by` URL, cache refreshed by the same request — before
+the identical install runs. The helper also
 runs on its own with `uv run python examples/modules/incus/provision_incus.py`.
 See the [Examples overview](../../examples.md) for the shared connection warning
 and error-reporting contract.

@@ -13,7 +13,9 @@ before it reads or mutates any Incus state.
 
 Provisioning is the reemote equivalent of these shell commands::
 
-    sudo apt-get install -y incus incus-client          # Ubuntu
+    sudo apt-get install -y incus incus-client          # Ubuntu 24.04 and newer
+    printf 'Enabled: yes\n...' > /etc/apt/sources.list.d/zabbly-incus-stable.sources
+    sudo apt-get install -y incus incus-client          # Ubuntu older than 24.04
     sudo dnf -y install epel-release                    # RedHat only
     printf '[neelc_incus]\\n...' > /etc/yum.repos.d/neelc_incus.repo
     sudo dnf -y install incus incus-client              # RedHat only
@@ -45,6 +47,22 @@ import to dnf itself, which fetches ``pubkey.gpg`` during the transaction that
 first needs it. Each request is idempotent on its own fact -- the installs on
 the installed-packages fact, the repo file on ``DnfRepoFile``, the service on
 the unit facts -- so a converged host plans no change and a re-run sends nothing.
+
+Ubuntu is not single-lane either. Its archive never packaged Incus for jammy
+(``apt-cache policy incus`` answers ``Candidate: (none)`` there, where noble and
+resolute publish 6.0 and 7.0), so a pre-noble host gets the Zabbly repository the
+Incus project documents for the releases the archive does not cover. One URI
+serves every supported codename because the release is the *suite*, read from the
+host's own ``server.LinuxDistribution``, and the ``signed_by`` URL is fetched
+control-side and written as the armored keyring that file references, with
+``update_cache=True`` riding the write -- so the pair needs no separate
+``apt.update`` request, exactly like the ``fluent_bit`` vendor repository. That
+codename is runtime data, which is why the pre-noble deploy opens with a
+``fact`` barrier and is driven by :func:`~reemote.run_waves` while the archive
+hosts stay a flat :func:`~reemote.run` list, and why :func:`provision_incus`
+splits the Ubuntu group by release major before building either one: ``host.family``
+reads ``"Ubuntu"`` on all three demo releases, so no ``when`` guard can see the
+difference.
 
 The service step rides a *second* deploy rather than joining the install one,
 for the reason every provisioning helper here learns: a deploy gathers its facts
@@ -117,14 +135,17 @@ from reemote import (
     OperationRequest,
     PrivilegeError,
     Shell,
+    StageItem,
     apk,
     apt,
     dnf,
+    fact,
     gather_action,
     gather_fact,
     op,
     openrc,
     run,
+    run_waves,
     server,
     systemd,
     validate_inventory,
@@ -143,6 +164,24 @@ INCUS_PACKAGES = ("incus", "incus-client")
 # Alpine additionally needs the package that ships ``/etc/init.d/incusd``;
 # without it there is no service for the starter deploy to bring up.
 ALPINE_PACKAGES = ("incus", "incus-client", "incus-openrc")
+
+# The first Ubuntu release whose archive carries the ``incus`` debs. Jammy's
+# archive never packaged Incus, so releases below this major need a repository of
+# their own. The split is read from ``server.LinuxDistribution`` the way the
+# EL9/EL10 split below is, because ``host.family`` reads ``"Ubuntu"`` on every
+# release and a ``when`` guard may only read static inventory data.
+UBUNTU_ARCHIVE_MAJOR = 24
+
+# The Incus project's documented route for Ubuntu releases the archive does not
+# cover. Verified live: the ``jammy``, ``noble`` and ``resolute`` lanes each
+# answer 200 for ``dists/<codename>/Release``, and the key is published
+# ASCII-armored, the only form a URL ``signed_by`` accepts. A repository whose
+# ``Release`` fetches cannot strand a later ``apt-get update`` on the shared demo
+# host, which is the property the ``apt_ppa`` example had to acquire the hard way.
+ZABBLY_FILENAME = "zabbly-incus-stable"
+ZABBLY_URI = "https://pkgs.zabbly.com/incus/stable"
+ZABBLY_COMPONENTS = ("main",)
+ZABBLY_KEY_URL = "https://pkgs.zabbly.com/key.asc"
 
 # The EPEL release package, installed on Enterprise Linux before the Copr
 # repository because the Incus RPMs depend on packages only EPEL carries.
@@ -264,6 +303,69 @@ def install_incus_apt(host: Host) -> Generator[OperationRequest]:
     ``AptPackages`` fact: a host that already carries both debs plans no change.
     The transaction writes the root-owned dpkg database, hence ``sudo=True``.
     """
+    yield op(
+        apt.packages,
+        name="Install Incus",
+        packages=INCUS_PACKAGES,
+        sudo=True,
+        when=is_ubuntu,
+    )
+
+
+def ubuntu_codename(info: dict[str, Any], host_name: str) -> str:
+    """The release codename a host's ``LinuxDistribution`` read reports.
+
+    Ubuntu keys its vendor repositories by codename rather than by number:
+    ``server.LinuxDistribution`` parses ``/etc/os-release`` into ``release_meta``,
+    where Ubuntu carries ``VERSION_CODENAME`` (``jammy`` on 22.04, ``noble`` on
+    24.04). A missing codename is raised instead of passed on as the empty suite it
+    would become, because apt rejects a source file with no suite and the install
+    then fails several requests later with a resolver message that names neither
+    the repository nor the codename.
+    """
+    codename = (info.get("release_meta") or {}).get("VERSION_CODENAME")
+    if not codename:
+        raise ValueError(
+            f"{host_name}: no VERSION_CODENAME in the distribution facts "
+            f"(release_meta={info.get('release_meta')!r}); the Incus repository for "
+            "pre-24.04 Ubuntu is keyed by Ubuntu release codename"
+        )
+    return str(codename)
+
+
+def install_incus_apt_pre_noble(host: Host) -> Generator[StageItem, Any]:
+    """Add the Zabbly Incus repository, then install both debs (pre-24.04 Ubuntu).
+
+    The Ubuntu half the archive cannot serve: ``incus`` was never packaged for
+    jammy, so :func:`install_incus_apt` has no candidate to resolve there. Two
+    requests behind one barrier. The ``server.LinuxDistribution`` ``fact`` yields
+    the codename that :data:`ZABBLY_URI` needs as its suite -- runtime data, which
+    is why this deploy is driven by :func:`~reemote.run_waves` rather than
+    :func:`~reemote.run` -- and ``apt.sources_file`` then writes
+    ``/etc/apt/sources.list.d/zabbly-incus-stable.sources`` with its armored
+    keyring at the URL ``signed_by``, refreshing the cache as it writes.
+
+    Both requests stay ``when=is_ubuntu`` guards and both are idempotent on their
+    own facts, so a host that already carries the repository and the debs -- which
+    is every host once this has run -- plans no change. The suite is the host's own
+    codename, and the three supported lanes publish a fetchable ``Release``, so an
+    entry left on the host cannot break a later apt transaction.
+    """
+    info = yield fact(server.LinuxDistribution)
+    codename = ubuntu_codename(info, host.name)
+    yield op(
+        apt.sources_file,
+        name="Add the Incus repository",
+        filename=ZABBLY_FILENAME,
+        types=("deb",),
+        uris=(ZABBLY_URI,),
+        suites=(codename,),
+        components=ZABBLY_COMPONENTS,
+        signed_by=ZABBLY_KEY_URL,
+        update_cache=True,
+        sudo=True,
+        when=is_ubuntu,
+    )
     yield op(
         apt.packages,
         name="Install Incus",
@@ -417,7 +519,9 @@ def start_incus_openrc(host: Host) -> Generator[OperationRequest]:
 # escalator its shell steps use. A family with no entry here is left alone
 # entirely, which is what keeps an unsupported host from ever being connected.
 # The RedHat entry is the EL9 install; EL10 hosts are routed to
-# :func:`install_incus_dnf_el10` by the major-version split below.
+# :func:`install_incus_dnf_el10` by the major-version split below. The Ubuntu entry
+# is the 24.04-and-newer archive install; pre-noble hosts are routed to
+# :func:`install_incus_apt_pre_noble` by the same kind of split.
 PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
     "Ubuntu": install_incus_apt,
     "RedHat": install_incus_dnf,
@@ -541,6 +645,39 @@ async def _ensure_idmap(entries: list[dict[str, Any]], family: str) -> None:
     await _run_shell(entries, _idmap_command(family), ESCALATORS[family])
 
 
+async def _split_ubuntu_by_major(
+    entries: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
+    """Split Ubuntu inventory entries into ``(pre_noble, archive)`` by release major.
+
+    The sibling of :func:`_split_redhat_by_major` for the other family whose lane
+    depends on a release number: the Ubuntu archive carries ``incus`` only from
+    :data:`UBUNTU_ARCHIVE_MAJOR`, and ``host.family`` reads ``"Ubuntu"`` on every
+    release, so the choice cannot live in a ``when`` guard or in one request.
+    ``server.LinuxDistribution`` is gathered once across the entries -- the hosts
+    are built and closed here, since :func:`provision_incus` runs its own passes
+    against the inventory afterwards -- and every entry whose ``major`` parses
+    below :data:`UBUNTU_ARCHIVE_MAJOR` lands in the first list. A host whose major
+    is missing or unparseable falls into the archive list, the lane the supported
+    demo releases are all on.
+    """
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        distros = await gather_fact(hosts, server.LinuxDistribution)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    pre_noble: list[dict[str, Any]] = []
+    archive: list[dict[str, Any]] = []
+    for entry in entries:
+        major = (distros.get(entry["host"]) or {}).get("major")
+        try:
+            is_pre_noble = major is not None and int(major) < UBUNTU_ARCHIVE_MAJOR
+        except (TypeError, ValueError):
+            is_pre_noble = False
+        (pre_noble if is_pre_noble else archive).append(entry)
+    return pre_noble, archive
+
+
 async def _split_redhat_by_major(
     entries: list[dict[str, Any]],
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -613,6 +750,15 @@ async def provision_incus(inventory: list[dict[str, Any]]) -> None:
                 await run(el9, install_incus_dnf)
             if el10:
                 await run(el10, install_incus_dnf_el10)
+        elif family == "Ubuntu":
+            # The archive stops carrying the debs below 24.04, so the pre-noble
+            # hosts need the vendor repository instead -- and that deploy reads its
+            # suite from a barrier, which a flat ``run`` cannot drive.
+            pre_noble, archive = await _split_ubuntu_by_major(entries)
+            if archive:
+                await run(archive, install_incus_apt)
+            if pre_noble:
+                await run_waves(pre_noble, install_incus_apt_pre_noble)
         else:
             await run(entries, deploy)
         await run(entries, STARTERS[family])
