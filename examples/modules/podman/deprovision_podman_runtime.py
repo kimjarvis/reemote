@@ -30,9 +30,10 @@ survives untouched. The image- and
 volume storage under ``/var/lib/containers`` is not package payload -- podman
 creates it on its first pull -- so one guarded elevated ``Shell`` action removes
 it afterwards; the ``[ -d ]`` test keeps the step a no-op where the directory
-was never made. A busy storage mount (a container still running) can fail the
-``rm``; that is reported as a ``CommandError`` naming the host rather than
-silently ignored.
+was never made. A package purge leaves a still-attached container's overlay
+``merged`` and ``shm`` mounts behind, so the action lazily detaches every mount
+under the directory, deepest-first, before deleting it; without that a bare
+``rm -rf`` would fail with ``Device or resource busy``.
 
 The module is runnable on its own::
 
@@ -82,9 +83,16 @@ CONTEXT_CLEANUP_COMMAND = (
 )
 
 # The runtime storage podman creates on its first pull; not package payload, so
-# package removal leaves it behind. The cleanup test guards on its existence.
+# package removal leaves it behind. The cleanup test guards on its existence. A
+# purge does not unmount a still-attached container's overlay ``merged`` and
+# ``shm`` mounts, so a bare ``rm -rf`` fails with "Device or resource busy"; the
+# step first lazily (``umount -l``) detaches every mount rooted under the
+# directory, deepest-first, and only then removes it.
 STORAGE_CLEANUP_COMMAND = (
-    "sh -c 'if [ -d /var/lib/containers ]; then rm -rf /var/lib/containers; fi'"
+    "sh -c 'if [ -d /var/lib/containers ]; then"
+    " findmnt -rno TARGET | grep \"^/var/lib/containers/\""
+    " | sort -r | xargs -r -n1 umount -l 2>/dev/null || true;"
+    " rm -rf /var/lib/containers; fi'"
 )
 
 
