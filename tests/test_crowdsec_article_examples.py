@@ -20,6 +20,7 @@ from types import SimpleNamespace
 import pytest
 
 from reemote import Host, Shell, run, run_waves, validate_inventory
+from reemote.modules.dnf.dnf import DnfInstallCommand
 from reemote.modules.systemd.systemd import SystemctlCommand
 from tests.simulated_host import SimulatedHost
 
@@ -62,8 +63,8 @@ def inventory():
     )
 
 
-@pytest.fixture
-def fleet(examples, inventory, monkeypatch, tmp_path):
+def build_fleet(examples, entries, monkeypatch, tmp_path):
+    """Wire the article's scripts to simulated hosts for one fleet roster."""
     common = examples["crowdsec_article_common"]
     commands = []
 
@@ -82,8 +83,8 @@ def fleet(examples, inventory, monkeypatch, tmp_path):
                 hashlib.sha256(private).digest()
             ).decode()
 
-    hosts = {entry["host"]: FleetHost.from_inventory(entry) for entry in inventory}
-    hub = hosts[common.hub_entry(inventory)["host"]]
+    hosts = {entry["host"]: FleetHost.from_inventory(entry) for entry in entries}
+    hub = hosts[common.hub_entry(entries)["host"]]
     reports = []
     actions = []
     enrollments = []
@@ -153,7 +154,7 @@ def fleet(examples, inventory, monkeypatch, tmp_path):
     monkeypatch.setattr(examples["crowdsec_tunnel"], "Host", factory)
     monkeypatch.setattr(examples["crowdsec_inspect"], "Host", factory)
     inventory_path = tmp_path / "fleet.json"
-    inventory_path.write_text(json.dumps(inventory))
+    inventory_path.write_text(json.dumps(entries))
     key_path = tmp_path / "public.asc"
     key_path.write_text(
         "-----BEGIN PGP PUBLIC KEY BLOCK-----\noffline-public-key-fixture\n"
@@ -168,11 +169,23 @@ def fleet(examples, inventory, monkeypatch, tmp_path):
         validations=validations,
         failures=failures,
         closes=closes,
-        inventory=inventory,
+        inventory=entries,
         inventory_path=inventory_path,
         key_path=key_path,
         common=common,
     )
+
+
+@pytest.fixture
+def fleet(examples, inventory, monkeypatch, tmp_path):
+    return build_fleet(examples, inventory, monkeypatch, tmp_path)
+
+
+@pytest.fixture
+def redhat_fleet(examples, inventory, monkeypatch, tmp_path):
+    """The same two-host fleet, re-rostered as the other supported family."""
+    entries = [{**entry, "family": "RedHat"} for entry in inventory]
+    return build_fleet(examples, entries, monkeypatch, tmp_path)
 
 
 def workflow(marker):
@@ -199,8 +212,9 @@ def test_canonical_section_verbatim_and_structure():
     section = article.split(heading, 1)[1].split("\n## ", 1)[0].strip()
     bridge = (
         "Unlike the throwaway-container quickstart, the following examples target "
-        "persistent Ubuntu hosts over SSH. They reuse host state, so reruns demonstrate "
-        "convergence; applying them changes real networking and security services."
+        "persistent Ubuntu and RedHat hosts over SSH. They reuse host state, so reruns "
+        "demonstrate convergence; applying them changes real networking and security "
+        "services."
     )
     assert section == canonical + "\n\n" + bridge
     assert article.startswith(
@@ -532,20 +546,97 @@ async def test_bouncer_and_decision_lifecycle(examples, fleet):
     assert not fleet.hub.elevated_crowdsec_decisions
 
 
-def test_off_family_factories_emit_no_stages(examples, inventory):
-    host = Host(name="foreign", family="RedHat")
+@pytest.mark.parametrize(("family", "emits"), [("Alpine", False), ("RedHat", True)])
+def test_family_gate_in_the_deploy_factories(examples, inventory, family, emits):
+    """Every factory guards on the loader's two supported families, and nothing else.
+
+    The host here keeps the article's ``crowdsec`` tag, so the guard is asked about
+    the family alone: a tagless host would short-circuit on tags and prove nothing.
+    """
     common = examples["crowdsec_article_common"]
     hub = common.hub_entry(inventory)
+    host = Host.from_inventory({**inventory[1], "family": family})
     deploys = [
         examples["crowdsec_bootstrap"].build_deploy(inventory, b"public"),
-        examples["crowdsec_tunnel"].build_deploy(inventory, {}),
+        examples["crowdsec_tunnel"].build_deploy(
+            inventory, {entry["host"]: "AAA=" for entry in inventory}
+        ),
         examples["crowdsec_bouncers"].build_deploy(hub, False),
-        examples["crowdsec_decisions"].build_deploy(hub, True),
         lambda host: common.detection_config(host, hub),
         lambda host: examples["crowdsec_agents"].registration(host, hub),
-        lambda host: examples["crowdsec_agents"].validation(host, inventory[1:]),
     ]
-    assert all(list(deploy(host)) == [] for deploy in deploys)
+    # ``next`` rather than ``list``: past the first request each body waits on a
+    # checkpoint or action result that only the wave driver can hand back.
+    assert [next(deploy(host), None) is not None for deploy in deploys] == (
+        [emits] * len(deploys)
+    )
+
+
+def test_both_supported_families_are_selected(examples, inventory, tmp_path):
+    """A mixed Ubuntu/RedHat fleet loads whole; an Alpine entry is refused."""
+    common = examples["crowdsec_article_common"]
+    mixed = [inventory[0], {**inventory[1], "family": "RedHat"}]
+    path = tmp_path / "mixed.json"
+    path.write_text(json.dumps(mixed))
+    assert common.load_inventory(path) == mixed
+    for family in common.SUPPORTED_FAMILIES:
+        host = Host.from_inventory({**inventory[1], "family": family})
+        assert common.eligible(host), family
+        assert common.acquis_text(family)
+    assert not common.eligible(
+        Host.from_inventory({**inventory[1], "family": "Alpine"})
+    )
+
+
+async def test_redhat_fleet_installs_with_dnf_and_converges(
+    examples, redhat_fleet, capsys
+):
+    """The documented workflow on the other supported family, end to end."""
+    await replay(examples, redhat_fleet, "crowdsec-initial-workflow")
+    fleet = redhat_fleet
+    bootstrap = examples["crowdsec_bootstrap"]
+    assert len(fleet.enrollments) == len(fleet.inventory) - 1
+    for host in fleet.hosts.values():
+        repo = host.remote_files[f"/etc/yum.repos.d/{bootstrap.REPO_NAME}.repo"]
+        for url in (bootstrap.REPO_KEY_URL, *bootstrap.PACKAGE_KEY_URLS):
+            assert url.encode() in repo, url
+        assert b"repo_gpgcheck = 1" in repo or b"repo_gpgcheck=1" in repo
+        # The deb half of the dispatch is never reached: no keyring, no sources.
+        assert bootstrap.KEYRING not in host.remote_files
+        assert not any(
+            path.startswith("/etc/apt/sources.list.d/") for path in host.remote_files
+        )
+        assert b"_SYSTEMD_UNIT=sshd.service" in host.remote_files[fleet.common.ACQUIS]
+        assert bootstrap.EPEL_PACKAGES[0] in host.packages
+    # Enterprise Linux ships wireguard-tools from EPEL, and one dnf transaction
+    # cannot see a repository file that same transaction installs: the enable has
+    # to be its own earlier request.
+    installs = [
+        cmd.packages
+        for _name, cmd in fleet.commands
+        if isinstance(cmd, DnfInstallCommand)
+    ]
+    enabled = next(i for i, names in enumerate(installs) if "epel-release" in names)
+    tools = next(i for i, names in enumerate(installs) if "wireguard-tools" in names)
+    assert enabled < tools
+    output = capsys.readouterr().out
+    assert "secret-on-target" not in output
+    fleet.reports.clear()
+    await replay(examples, fleet, "crowdsec-rerun-workflow")
+    assert all(
+        not entry.changed
+        for dry, report in fleet.reports
+        if not dry
+        for entry in report.merged().log
+    )
+
+
+def test_unsupported_family_is_rejected_by_the_loader(examples, inventory, tmp_path):
+    """Alpine never reaches a deploy body: the loader refuses the entry."""
+    path = tmp_path / "alpine.json"
+    path.write_text(json.dumps([*inventory[:1], {**inventory[1], "family": "Alpine"}]))
+    with pytest.raises(ValueError, match="Ubuntu or RedHat"):
+        examples["crowdsec_article_common"].load_inventory(path)
 
 
 @pytest.fixture

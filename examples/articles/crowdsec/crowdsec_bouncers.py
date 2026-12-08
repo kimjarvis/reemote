@@ -1,14 +1,20 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Opt-in nftables enforcement; requires a secret-store-provisioned per-host key."""
+"""Opt-in nftables enforcement; requires a secret-store-provisioned per-host key.
+
+Both supported families install the same two packages, each through its own
+manager: the deb on Ubuntu, the vendor's RPM plus the distro ``nftables`` package
+on RedHat. Everything after that -- the drop-in, the unit, the preflight -- is
+family-neutral, because the bouncer binary and its configuration layout are.
+"""
 
 import asyncio
 import shlex
 import sys
 from pathlib import Path
 
-from reemote import Shell, act, apt, checkpoint, files, op, systemd
+from reemote import Shell, act, checkpoint, files, op, systemd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from crowdsec_article_common import (
@@ -19,12 +25,17 @@ from crowdsec_article_common import (
     hub_entry,
     lapi_url,
     load_inventory,
+    package_manager,
     parser,
     require_success,
     shell_command,
 )
 
 OVERRIDE = "/etc/crowdsec/bouncers/crowdsec-firewall-bouncer.yaml.local"
+
+# The bouncer and the enforcement backend it drives, named identically in the
+# vendor's deb and RPM repositories; ``nftables`` is the distro's own package.
+ENFORCEMENT = ("nftables", "crowdsec-firewall-bouncer-nftables")
 
 
 def preflight_command(url, path=OVERRIDE):
@@ -45,9 +56,9 @@ def build_deploy(hub, restart):
         result = yield act(Shell, command=preflight_command(lapi_url(hub)), sudo=True)
         require_success(result, f"Bouncer secret preflight on {host.name}")
         yield op(
-            apt.packages,
+            package_manager(host),
             name="Install nftables remediation component",
-            packages=("nftables", "crowdsec-firewall-bouncer-nftables"),
+            packages=ENFORCEMENT,
             sudo=True,
         )
         yield op(
@@ -76,7 +87,7 @@ def build_deploy(hub, restart):
 
 
 async def main(argv=None):
-    cli = parser(__doc__)
+    cli = parser(__doc__.splitlines()[0])
     cli.add_argument(
         "--ack-firewall",
         action="store_true",

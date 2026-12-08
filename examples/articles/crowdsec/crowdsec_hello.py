@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Preview/apply the canonical greeting against persistent Ubuntu SSH hosts."""
+"""Preview/apply the canonical greeting against the fleet's SSH hosts."""
 
 import asyncio
 import sys

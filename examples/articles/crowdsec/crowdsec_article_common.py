@@ -14,8 +14,10 @@ from pathlib import Path
 from reemote import (
     Shell,
     act,
+    apt,
     checkpoint,
     crowdsec,
+    dnf,
     files,
     op,
     run_waves,
@@ -29,12 +31,40 @@ NO_FLEET = "No CrowdSec fleet hosts in the inventory; nothing to do."
 CREDENTIALS = "/etc/crowdsec/reemote-agent.yaml"
 ACQUIS = "/etc/crowdsec/reemote-acquis.yaml"
 ACQUIS_DIR = "/etc/crowdsec/reemote-acquis.d"
-ACQUIS_TEXT = """source: journalctl
-journalctl_filter:
-  - _SYSTEMD_UNIT=ssh.service
-labels:
-  type: syslog
-"""
+
+# The fleet's supported inventory families. Both get the same vendor engine from
+# packagecloud, the same root-owned ``/etc/crowdsec`` layout and the same
+# ``wg-quick@`` systemd unit the drop-ins below order CrowdSec after. ``Alpine``
+# is excluded because it fails all three: CrowdSec publishes no Alpine package
+# (the distro carries one in its ``testing`` repository only), a default install
+# runs OpenRC rather than the systemd unit this tunnel needs, and there is no
+# journald for the acquisition source below to read.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
+
+# The unit journald tags the SSH daemon's messages with, which is the one detail
+# the acquisition source cannot share: Debian and Ubuntu ship ``ssh.service``,
+# Enterprise Linux ships ``sshd.service``. Label the journal the same way in both
+# because a wrong unit name filters the log dry and CrowdSec then detects nothing.
+SSH_UNITS = {"Ubuntu": "ssh.service", "RedHat": "sshd.service"}
+
+
+def acquis_text(family):
+    """The SSH-only journal source carrying the labels the engine insists on."""
+    return (
+        "source: journalctl\n"
+        f"journalctl_filter:\n  - _SYSTEMD_UNIT={SSH_UNITS[family]}\n"
+        "labels:\n  type: syslog\n"
+    )
+
+
+def package_manager(host):
+    """The family's own package operation, so one request name installs on both.
+
+    ``apt.packages`` on Ubuntu and ``dnf.packages`` on RedHat both take the same
+    ``packages`` tuple and both are idempotent on their installed-packages fact,
+    which keeps the plan's request names identical across the fleet.
+    """
+    return apt.packages if host.family == "Ubuntu" else dnf.packages
 
 
 def parser(description, *, mutating=True):
@@ -58,10 +88,12 @@ def load_inventory(path):
     names = set()
     for entry in selected:
         if (
-            entry["family"] != "Ubuntu"
+            entry["family"] not in SUPPORTED_FAMILIES
             or entry["connection"].get("connector", "ssh") != "ssh"
         ):
-            raise ValueError("the CrowdSec fleet requires persistent Ubuntu SSH hosts")
+            raise ValueError(
+                "the CrowdSec fleet requires persistent Ubuntu or RedHat SSH hosts"
+            )
         name = entry["host"]
         if not re.fullmatch(r"[a-z][a-z0-9-]{0,40}", name) or name in names:
             raise ValueError("fleet host names must be unique lowercase DNS labels")
@@ -100,7 +132,7 @@ def lapi_url(hub):
 
 
 def eligible(host):
-    return host.family == "Ubuntu" and "crowdsec" in host.tags
+    return host.family in SUPPORTED_FAMILIES and "crowdsec" in host.tags
 
 
 def shell_command(inner):
@@ -184,7 +216,7 @@ def detection_config(host, hub):
     yield op(
         crowdsec.acquis_config,
         name="Read SSH journal",
-        content=io.StringIO(ACQUIS_TEXT),
+        content=io.StringIO(acquis_text(host.family)),
         path=ACQUIS,
         reload=False,
         sudo=True,
