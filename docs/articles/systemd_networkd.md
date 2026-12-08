@@ -1,4 +1,4 @@
-# How to Use systemd_networkd to manage network services in Python
+# Use systemd_networkd to manage network services in Python
 
 systemd-networkd is the network manager that ships inside systemd. It reads plain-text INI unit files from `/etc/systemd/network`: a `.network` file decides what happens to the links it matches — addresses, routes, DHCP behaviour, enslavement to a master — a `.netdev` file creates a virtual device such as a bond, a VLAN or a bridge, and a `.link` file, applied by systemd-udevd rather than by the daemon, renames or reconfigures the device itself before any of that. The `networkctl` command exposes the running state: reload the files, reconfigure a link, bring one up or down, renew a lease. On Ubuntu server it is the backend netplan renders into, which means even hosts that "use netplan" end their configuration journey in exactly these unit files.
 

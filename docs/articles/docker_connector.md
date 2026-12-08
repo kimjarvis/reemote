@@ -1,4 +1,4 @@
-# Using the Docker connector with Python
+# Using the Reemote Docker connector
 
 Reemote is a pure-Python configuration-management library. You write an ordinary Python generator that yields operations, gather typed facts from the target, and use a [preview/apply driver](https://github.com/kimjarvis/reemote/blob/main/docs/drivers.md) to compare the desired configuration with the state already there. The [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) reaches real machines through asyncssh; the [Docker connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/docker.md) runs the same operations inside containers through the Docker or Podman CLI on your control machine. Neither needs Python or a Reemote agent on the target — only a POSIX shell and the tools used by the operations.
 
