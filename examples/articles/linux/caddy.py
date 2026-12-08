@@ -12,7 +12,6 @@ from pathlib import Path
 from reemote import (
     Host,
     OperationRequest,
-    apt,
     files,
     format_log,
     op,
@@ -23,7 +22,14 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from linux_article_common import INVENTORY, execute, parse_apply_flag
+from linux_article_common import (
+    INVENTORY,
+    PACKAGE_OPERATIONS,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+    static_family,
+)
 
 __all__ = [
     "INVENTORY",
@@ -55,11 +61,12 @@ def build_caddy(configs: dict[str, str]):
     def deploy(host: Host) -> Generator[OperationRequest]:
         if host.name not in configs:
             return
+        become = privilege_kwargs(static_family(host))
         yield op(
-            apt.packages,
+            PACKAGE_OPERATIONS[static_family(host)],
             name="Install Caddy",
             packages=("caddy",),
-            sudo=True,
+            **become,
         )
         yield op(
             files.install,
@@ -67,7 +74,7 @@ def build_caddy(configs: dict[str, str]):
             content=configs[host.name],
             dest="/etc/caddy/Caddyfile",
             mode="0644",
-            sudo=True,
+            **become,
         )
 
     return deploy
@@ -83,7 +90,7 @@ def build_restart(changed: frozenset[str], *, daemon_reload: bool = False):
                 service="caddy",
                 restarted=True,
                 daemon_reload=daemon_reload,
-                sudo=True,
+                **privilege_kwargs(static_family(host)),
             )
 
     return restart

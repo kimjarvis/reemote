@@ -110,7 +110,7 @@ An image identifier creates a throwaway container for each host. On close, Reemo
 
 ## Creating an Inventory File
 
-For a real fleet, a separate `inventory.py` makes the targets and their metadata easier to reuse. The file is ordinary Python, so a tag's hosts can be kept in a list that is combined into the final inventory. The repository examples use the Ubuntu entries in `inventory.json` instead, keeping the article's scripts directly runnable against real hosts:
+For a real fleet, a separate `inventory.py` makes the targets and their metadata easier to reuse. The file is ordinary Python, so a tag's hosts can be kept in a list that is combined into the final inventory. The repository examples use the real SSH entries in `inventory.json` instead, across all three OS families, keeping the article's scripts directly runnable against real hosts:
 
 ```json
 [
@@ -131,9 +131,9 @@ For a real fleet, a separate `inventory.py` makes the targets and their metadata
 
 Replace the documentation address, user and key path with your own. `family` is required and lets the deploy choose `apt` rather than `dnf` or `apk`. `connector` may be omitted for SSH because SSH is the default, but spelling it out makes the distinction clear. Verify the host key and populate `~/.ssh/known_hosts` rather than disabling host-key checking on a production inventory.
 
-Every entry supplies `host`, `family`, and `connection`; current Reemote requires all three. The `tags` field is an optional classifier that deployment code can inspect. Additional keys are preserved in `host.extra`, which provides a simple place for host-specific data. The connecting user needs passwordless sudo for the elevated examples, or sudo credentials supplied through the inventory's `privilege` mapping.
+Every entry supplies `host`, `family`, and `connection`; current Reemote requires all three. The `tags` field is an optional classifier that deployment code can inspect. Additional keys are preserved in `host.extra`, which provides a simple place for host-specific data. The connecting user needs passwordless sudo — or, on the sudo-less Alpine image, passwordless doas — for the elevated examples, or credentials supplied through the inventory's `privilege` mapping.
 
-## Runnable examples for the inventory Ubuntu host
+## Runnable examples for every inventory host
 
 The examples live in the Reemote Git repository: <https://github.com/kimjarvis/reemote/tree/main>. Clone it after configuring your SSH inventory:
 
@@ -142,7 +142,7 @@ git clone https://github.com/kimjarvis/reemote.git
 cd reemote
 ```
 
-Replace the cloned repository's `inventory.json` with your inventory, or edit its Ubuntu entry to match your host. The scripts under [`examples/articles/linux/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/linux/) load that file, select only entries whose `family` is `Ubuntu`, and use `sudo` for root-owned state. Mutating scripts preview by default; add `--apply` only after reviewing the plan. The reboot example additionally requires `--confirm-reboot`.
+Replace the cloned repository's `inventory.json` with your inventory, or edit its entries to match your hosts. The scripts under [`examples/articles/linux/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/linux/) load that file, take every SSH entry regardless of OS family, and use that host's own escalation tool for root-owned state — `sudo` on Ubuntu and RedHat, `doas` on Alpine. The package and fact examples pick `apt`, `dnf`, or `apk` from each host's `family`. Mutating scripts preview by default; add `--apply` only after reviewing the plan. The reboot example additionally requires `--confirm-reboot`.
 
 | Example | Article concept |
 | --- | --- |
@@ -182,7 +182,7 @@ The distinction is practical. A shell command is appropriate for a one-off query
 
 The `hello.py` script used a state operation. For an immediate command, Reemote provides actions such as `Shell`. The `gather_action` helper runs an action concurrently across a list of hosts and returns a dictionary keyed by host name.
 
-[`commands.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/commands.py) loads the inventory introduced above and gathers `uname -r`, `uptime`, and `journalctl --no-pager -n 1`. It assumes that `journalctl` is installed on every selected host:
+[`commands.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/commands.py) loads the inventory introduced above and gathers `uname -r`, `uptime`, and `journalctl --no-pager -n 1`. The first two run on any POSIX host; `journalctl` needs systemd, so on an OpenRC/Alpine host it simply returns a non-zero exit, which is data rather than a failure:
 
 ```bash
 uv run python examples/articles/linux/commands.py
@@ -207,7 +207,7 @@ uv run python examples/articles/linux/reboot.py --apply --confirm-reboot
 
 `WaitForConnection` polls until the host is reachable or the timeout expires. The boot-ID loop then waits for every host to complete its reboot, and each final uptime reports the time since that host's new boot.
 
-The reboot and package examples use `sudo=True`; the connecting user must therefore have passwordless sudo, or sudo credentials must be supplied through the inventory's `privilege` mapping. Keep an out-of-band recovery path when rebooting a fleet.
+The reboot and package examples escalate with the host's own family tool — `sudo` on Ubuntu and RedHat, `doas` on the sudo-less Alpine image; the connecting user must therefore have passwordless sudo or doas, or credentials supplied through the inventory's `privilege` mapping. Keep an out-of-band recovery path when rebooting a fleet.
 
 ## Installing Packages Idempotently
 
@@ -222,7 +222,7 @@ uv run python examples/articles/linux/packages.py --apply
 
 The first run installs any missing packages. The second reports `[no change: all packages present]`.
 
-Reemote also provides package operations for DNF and APK. The same script's `install_packages` deploy chooses the operation from static inventory data. Its small `host_family` helper works with published Reemote 0.1.4, which preserves `family` in `host.extra`, and with current source, which exposes `host.family`:
+Reemote also provides package operations for DNF and APK. The same script's `install_packages` deploy chooses both the operation and the escalation tool from static inventory data. Its small `host_family` helper works with published Reemote 0.1.4, which preserves `family` in `host.extra`, and with current source, which exposes `host.family`:
 
 ```python
 def host_family(host):
@@ -230,22 +230,24 @@ def host_family(host):
 
 
 def install_packages(host):
+    family = host_family(host)
     installer = {
         "Ubuntu": apt.packages,
         "RedHat": dnf.packages,
         "Alpine": apk.packages,
-    }[host_family(host)]
+    }[family]
+    become = "doas" if family == "Alpine" else "sudo"
     yield op(installer,
              name="Install tmux and vim",
              packages=("tmux", "vim"),
-             sudo=True)
+             **{become: True})
 ```
 
 This branch is safe because the family value is fixed for both execution phases. It does not depend on a fact that could change while the deploy is running.
 
 ## Getting Facts from Your Servers
 
-The package operation already used facts internally, but you can gather the same read-only information directly. [`facts.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/facts.py) compares the installed Vim version, kernel release, and distribution across the Ubuntu inventory. It calls `gather_fact` for `apt.DebPackage`, `server.KernelVersion`, and `server.LinuxName`:
+The package operation already used facts internally, but you can gather the same read-only information directly. [`facts.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/facts.py) compares the installed Vim version, kernel release, and distribution across every inventory host. It groups hosts by family and calls `gather_fact` for the matching package fact — `apt.DebPackage`, `dnf.RpmPackage`, or `apk.ApkPackage` — plus the family-neutral `server.KernelVersion` and `server.LinuxName`:
 
 ```bash
 uv run python examples/articles/linux/facts.py
@@ -253,7 +255,7 @@ uv run python examples/articles/linux/facts.py
 
 `gather_fact` returns one value per host and runs the reads concurrently. Unlike `gather_action`, it does not close the connections it opens, so the script closes them in a `finally` block.
 
-Reemote does not currently provide a distribution-neutral `RebootRequired` fact. The same script queries the Ubuntu/Debian `/var/run/reboot-required` marker with a `Shell` action:
+Reemote does not currently provide a distribution-neutral `RebootRequired` fact. The same script queries the Debian/Ubuntu `/var/run/reboot-required` marker with a `Shell` action; on families that keep no such marker the check simply reports `no`:
 
 ```python
 results = await gather_action(
@@ -263,20 +265,27 @@ results = await gather_action(
 )
 ```
 
-Treat that marker as an operating-system-specific convention, not as a portable fact. The module documentation lists the facts that are available for each subsystem.
+Treat that marker as an operating-system-specific convention, not as a portable fact. Because a single `gather_fact` call takes one fact spelling for its whole host list, the script groups hosts by family and gathers each family's package fact over its own group. The module documentation lists the facts that are available for each subsystem.
 
 ## Using Host Data
 
 A single package list is rarely ideal for every machine. Reemote preserves additional inventory keys in `host.extra`, so the inventory can carry a package list for each host and the deploy can remain generic.
 
-[`inventory_data.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/inventory_data.py) defines `host_with_packages`, `SERVERS`, `WORKSTATIONS`, and `INVENTORY`. Each entry carries its package tuple alongside the usual connection and tag fields. The deploy then reads that tuple instead of embedding it in the operation:
+[`inventory_data.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/inventory_data.py) defines `host_with_packages`, `SERVERS`, `WORKSTATIONS`, and `INVENTORY`. Each entry carries its package tuple alongside the usual connection and tag fields. The deploy then reads that tuple, chooses the package manager from the host's `family`, and escalates with the family tool instead of embedding it in the operation:
 
 ```python
 def host_packages(host):
-    yield op(apt.packages,
+    family = host.family
+    installer = {
+        "Ubuntu": apt.packages,
+        "RedHat": dnf.packages,
+        "Alpine": apk.packages,
+    }[family]
+    become = "doas" if family == "Alpine" else "sudo"
+    yield op(installer,
              name="Install host packages",
              packages=host.extra["packages"],
-             sudo=True)
+             **{become: True})
 ```
 
 The inventory remains data, while the deploy remains reusable. Because the package tuple is fixed before the run starts, both execution phases see the same value.
@@ -425,7 +434,7 @@ This integration has no privileged plugin API. SOPS handles encryption and decry
 
 ## Test the Examples and Check Convergence
 
-The canonical container example is copied verbatim from the Alpine article and is exercised offline with simulated Docker hosts. The SSH examples select the repository's real Ubuntu inventory entry but pytest substitutes `SimulatedHost`, so the regular suite opens no network connection.
+The canonical container example is copied verbatim from the Alpine article and is exercised offline with simulated Docker hosts. The SSH examples select the repository's real SSH inventory entries across all three OS families, but pytest substitutes `SimulatedHost`, so the regular suite opens no network connection.
 
 Run the focused offline checks with:
 

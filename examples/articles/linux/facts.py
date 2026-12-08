@@ -7,12 +7,12 @@ import asyncio
 import sys
 from pathlib import Path
 
-from reemote import Host, Shell, apt, gather_action, gather_fact, server
+from reemote import Host, Shell, gather_action, gather_fact, server
 
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from linux_article_common import INVENTORY
+from linux_article_common import INVENTORY, PACKAGE_FACTS, static_family
 
 __all__ = ["INVENTORY", "REBOOT_REQUIRED_COMMAND", "main"]
 
@@ -22,10 +22,21 @@ REBOOT_REQUIRED_COMMAND = (
 )
 
 
+async def gather_vim_versions(hosts: list[Host]) -> dict:
+    """Gather the package fact once per family group; a gather takes one spelling."""
+    groups: dict[str, list[Host]] = {}
+    for host in hosts:
+        groups.setdefault(static_family(host), []).append(host)
+    versions: dict = {}
+    for family, group in groups.items():
+        versions.update(await gather_fact(group, PACKAGE_FACTS[family], "vim"))
+    return versions
+
+
 async def main() -> None:
     hosts = [Host.from_inventory(entry) for entry in INVENTORY]
     try:
-        vim = await gather_fact(hosts, apt.DebPackage, "vim")
+        vim = await gather_vim_versions(hosts)
         kernels = await gather_fact(hosts, server.KernelVersion)
         distributions = await gather_fact(hosts, server.LinuxName)
     finally:

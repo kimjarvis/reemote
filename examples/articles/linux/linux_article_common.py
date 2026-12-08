@@ -3,9 +3,10 @@
 
 """Shared inventory and preview/apply plumbing for the Linux article examples.
 
-Every script selects the Ubuntu entries from the repository's ``inventory.json``.
-Mutating scripts preview by default and require ``--apply`` before changing a
-real host. Reboot is additionally guarded by its own ``--confirm-reboot`` flag.
+Every script selects the repository's real SSH inventory entries across all three
+OS families (Ubuntu, RedHat and Alpine). Mutating scripts preview by default and
+require ``--apply`` before changing a real host. Reboot is additionally guarded by
+its own ``--confirm-reboot`` flag.
 """
 
 import argparse
@@ -22,6 +23,9 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    apk,
+    apt,
+    dnf,
     format_log,
     format_plan,
     run,
@@ -31,16 +35,47 @@ from reemote import (
 INVENTORY_PATH = Path(__file__).resolve().parents[3] / "inventory.json"
 Deploy = Callable[[Host], Generator[OperationRequest]]
 
+# The escalation tool per OS family: root-owned state needs elevation, but a stock
+# Alpine image ships no sudo at all -- only a passwordless doas -- so the sudo-only
+# spelling that works on Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 
-def _load_ubuntu_inventory() -> list[dict]:
+# The package-install operation and the single-package info fact per family, so a
+# deploy or gather picks apt/dnf/apk from static inventory data, never a live fact.
+PACKAGE_OPERATIONS = {
+    "Ubuntu": apt.packages,
+    "RedHat": dnf.packages,
+    "Alpine": apk.packages,
+}
+PACKAGE_FACTS = {
+    "Ubuntu": apt.DebPackage,
+    "RedHat": dnf.RpmPackage,
+    "Alpine": apk.ApkPackage,
+}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameter for this family's tool (sudo or doas)."""
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
+
+def static_family(host: Host) -> str:
+    """Read the static family from current Reemote or published 0.1.4."""
+    return getattr(host, "family", None) or host.extra["family"]
+
+
+def _load_inventory() -> list[dict]:
     inventory = json.loads(INVENTORY_PATH.read_text(encoding="utf-8"))
     validate_inventory(inventory)
-    ubuntu = [entry for entry in inventory if entry["family"] == "Ubuntu"]
-    # An inventory with no Ubuntu host is a valid no-op.
-    return ubuntu
+    # Every OS family the inventory holds takes part; only the connection kind is
+    # checked, since the scripts elevate root-owned state through a persistent host.
+    if any(entry["connection"].get("connector", "ssh") != "ssh" for entry in inventory):
+        raise ValueError("use persistent SSH hosts for the Linux article examples")
+    # An empty inventory is a valid no-op.
+    return inventory
 
 
-INVENTORY = _load_ubuntu_inventory()
+INVENTORY = _load_inventory()
 
 
 def parse_apply_flag(description: str, argv: list[str] | None = None) -> bool:
@@ -57,11 +92,11 @@ def parse_apply_flag(description: str, argv: list[str] | None = None) -> bool:
 async def execute(deploy: Deploy, *, apply_changes: bool) -> ApplyReport | None:
     """Preview over SSH, then apply only when explicitly requested."""
     try:
-        print("== Ubuntu inventory ==")
+        print("== Inventory ==")
         print(", ".join(entry["host"] for entry in INVENTORY))
 
         if not INVENTORY:
-            print("\nNo Ubuntu hosts in the inventory; nothing to do.")
+            print("\nNo hosts in the inventory; nothing to do.")
             return None
         plans, report, _hosts = await run(INVENTORY, deploy, dry=True)
         print("\n== Plan (prepare phase, read-only) ==")
