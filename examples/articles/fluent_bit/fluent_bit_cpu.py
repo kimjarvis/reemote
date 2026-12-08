@@ -11,7 +11,12 @@ from pathlib import Path
 from reemote import fluent_bit, op
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fluent_bit_article_common import execute, is_redhat, load_inventory, parser
+from fluent_bit_article_common import (
+    execute,
+    is_ubuntu_or_redhat,
+    load_inventory,
+    parser,
+)
 
 CONFIG = io.StringIO("""[SERVICE]
     Flush 1
@@ -44,7 +49,7 @@ def deploy(host):
         group="root",
         mode="0644",
         sudo=True,
-        when=is_redhat,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         fluent_bit.service,
@@ -52,7 +57,7 @@ def deploy(host):
         running=True,
         enabled=True,
         sudo=True,
-        when=is_redhat,
+        when=is_ubuntu_or_redhat,
     )
 
 

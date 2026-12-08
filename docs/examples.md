@@ -311,7 +311,9 @@ sub-directory. Pick a page from the navigation, or start from this table:
     Buildx: target only hosts where both are installed and usable by the inventory
     user. The operation examples apply for real after the dry plan, so review the
     plan before running them), and the
-    `fluent_bit` examples also carry no family guard and read the shared
+    `fluent_bit` examples guard their hosts with `is_fluent_bit_host` — the
+    `Ubuntu` and `RedHat` families only, since no `apk` index carries the
+    `fluent-bit` package and the vendor ships no Alpine build — and read the shared
     `inventory.json`: the `configure` and `service` examples await a
     `provision_fluent_bit.py` helper that installs the `fluent-bit` package —
     leading with `epel-release` on Enterprise Linux, where the base repositories
@@ -319,8 +321,9 @@ sub-directory. Pick a page from the navigation, or start from this table:
     whose archives carry no `fluent-bit` at all — so the dry-run validator and the
     service unit resolve against a real engine (the EPEL RPM's `/usr/bin/fluent-bit`
     on Enterprise Linux, the vendor deb's `/opt/fluent-bit/bin/fluent-bit` on
-    Ubuntu) rather than a binary that is nowhere, while the `install` example still
-    needs repositories that provide the package. The operation examples apply for
+    Ubuntu) rather than a binary that is nowhere; the read-only fact examples
+    filter their host list through the same guard and never connect an Alpine
+    host. The operation examples apply for
     real after the dry plan, so review the plan before running them), the
     `tailscale` examples carry no family guard at all (their shared
     `provision_tailscale.py` installs the family's own `tailscale` package — on

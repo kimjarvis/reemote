@@ -12,7 +12,12 @@ from pathlib import Path
 from reemote import files, fluent_bit, op
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from fluent_bit_article_common import execute, is_redhat, load_inventory, parser
+from fluent_bit_article_common import (
+    execute,
+    is_ubuntu_or_redhat,
+    load_inventory,
+    parser,
+)
 
 PARSER_TEXT = """[PARSER]
     Name article_json
@@ -82,7 +87,7 @@ def deploy(host):
             group="root",
             mode="0755",
             sudo=True,
-            when=is_redhat,
+            when=is_ubuntu_or_redhat,
         )
     yield op(
         files.install,
@@ -93,7 +98,7 @@ def deploy(host):
         user="root",
         group="root",
         sudo=True,
-        when=is_redhat,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         files.install,
@@ -104,7 +109,7 @@ def deploy(host):
         user="root",
         group="root",
         sudo=True,
-        when=is_redhat,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         fluent_bit.configure,
@@ -116,7 +121,7 @@ def deploy(host):
         user="root",
         group="root",
         sudo=True,
-        when=is_redhat,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         fluent_bit.service,
@@ -124,7 +129,7 @@ def deploy(host):
         running=True,
         enabled=True,
         sudo=True,
-        when=is_redhat,
+        when=is_ubuntu_or_redhat,
     )
 
 

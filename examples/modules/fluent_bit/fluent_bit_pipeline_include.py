@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: manage one modular Fluent Bit pipeline include on real hosts.
+"""Example: manage one Fluent Bit pipeline include on real Ubuntu and RedHat hosts.
 
 ``fluent_bit.pipeline_include`` installs a classic-format fragment by content or
 removes it with ``present=False``. Validation is deliberately disabled by
@@ -9,12 +9,13 @@ default because an include fragment is not normally a complete Fluent Bit
 pipeline; set ``validate=True`` only for a standalone-valid configuration.
 
 The module-level stream keeps its identity stable across reemote's prepare and
-apply phases. This example prints a dry-run plan and then applies it. The
-elevation is family-aware, with no ``when`` guard: a stock Alpine image ships no
-``sudo`` at all -- only a passwordless ``doas`` -- so the request spreads
-``privilege_kwargs(host.family)`` from the table below, the spelling
-``files_download.py`` establishes. Review the plan before running it against real
-hosts; ``run`` closes its SSH connections.
+apply phases. This example prints a dry-run plan and then applies it. Every
+request carries ``when=is_fluent_bit_host``: the directory's examples install
+Fluent Bit from the vendor's apt and Enterprise Linux repositories, and apk
+carries no ``fluent-bit`` package on any Alpine branch, so an Alpine host has no
+Fluent Bit installation to hold an include directory -- the driver renders its
+slot as ``[skipped: when guard is_fluent_bit_host]`` and writes nothing. Review
+the plan before running it against real hosts; ``run`` closes its SSH connections.
 
 Run it with::
 
@@ -50,21 +51,18 @@ PIPELINE_INCLUDE = io.StringIO(
 """
 )
 
-# The escalation tool per OS family: the fragment lands under /etc, but a stock
-# Alpine image ships no sudo at all, only a passwordless doas, so the sudo-only
-# spelling that works on Ubuntu and RedHat cannot elevate there.
-BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 
+def is_fluent_bit_host(host: Host) -> bool:
+    """``when`` guard: the host is in the ``"Ubuntu"`` or ``"RedHat"`` family.
 
-def privilege_kwargs(family: str) -> dict[str, bool]:
-    """The escalation meta-parameters for this family's tool.
-
-    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
-    order doas then sudo then su, so exactly one is ever set here. An unknown
-    family falls back to ``sudo``; the run-as user and any password stay in the
-    inventory ``privilege`` section, never in the request.
+    Reads only static inventory data (``host.family``, set by the ``"family"``
+    key of the inventory entry), never a mutable fact, and stays a stable
+    module-level function -- the two rules every ``when`` predicate follows
+    so both deploy phases reach the same eligibility decision. The package
+    whose ``conf.d`` directory this fragment lands in is only installable on
+    those two families, so the ``"Alpine"`` family is skipped on purpose.
     """
-    return {BECOME_METHODS.get(family, "sudo"): True}
+    return host.family in ("Ubuntu", "RedHat")
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -76,7 +74,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         dest="/etc/fluent-bit/conf.d/inputs-auth.conf",
         present=True,
         validate=False,
-        **privilege_kwargs(host.family),
+        sudo=True,
+        when=is_fluent_bit_host,
     )
 
 

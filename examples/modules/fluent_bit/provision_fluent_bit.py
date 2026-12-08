@@ -31,11 +31,10 @@ Provisioning is the reemote equivalent of these shell commands::
     printf 'Types: deb\nURIs: .../ubuntu/noble\n...' \
         > /etc/apt/sources.list.d/fluentbit.sources        # Ubuntu
     sudo apt-get install -y fluent-bit                     # Ubuntu
-    doas apk add fluent-bit                                # Alpine (apk has no sudo)
 
-``fluent_bit.install`` selects apt, dnf or apk from the host's Linux family and is
+``fluent_bit.install`` selects apt or dnf from the host's Linux family and is
 idempotent on that manager's installed-packages fact, so a converged host sends
-nothing; it covers all three families (unlike ``caddy.packages``), so no family
+nothing; it covers both target families (unlike ``caddy.packages``), so neither
 needs a bespoke package request. On Enterprise Linux the package lives in EPEL,
 not the base repositories, so the RedHat deploy installs ``epel-release`` as a
 leading request in the same generator before the Fluent Bit install -- one ``dnf``
@@ -58,12 +57,20 @@ host: the pair lands, the install resolves ``fluent-bit 5.2.1`` from the vendor
 lane, and `configure` and `service` apply against that engine; the directory's
 deprovisioner takes package, key and source file off again.
 
-The install writes the root-owned package database, so each request carries the
-family's escalator (``sudo`` on Ubuntu and RedHat, ``doas`` on Alpine, which ships
-no ``sudo``). ``provision_fluent_bit`` groups the inventory by ``family`` and runs
-each family's deploy from :data:`PROVISIONERS` -- ``run_waves`` for the Ubuntu
-barrier, ``run`` for the other two -- so no host is contacted by a package manager
-it does not have; an entry of an unknown family is left alone.
+The ``"Alpine"`` family stays absent from :data:`PROVISIONERS` because the package
+does not exist there: the apk indexes answer ``No matching packages found`` for
+``fluent-bit`` on every current branch -- main, community and testing -- and the
+vendor publishes no Alpine repository lane, so ``apk add`` has nothing to resolve
+and enabling ``testing`` is not a route to it. The directory's examples guard
+themselves to the two installable families (``is_fluent_bit_host``), so an Alpine
+entry is never asked to run a ``fluent-bit`` command and needs no package installed.
+
+Both remaining families escalate through ``sudo`` and own a systemd unit, so the
+install writes the root-owned package database behind a ``sudo=True`` request.
+``provision_fluent_bit`` groups the inventory by ``family`` and runs each family's
+deploy from :data:`PROVISIONERS` -- ``run_waves`` for the Ubuntu barrier, ``run``
+for the RedHat one -- so no host is contacted by a package manager it does not
+have; an Alpine entry, or one of any other family, is left alone.
 
 The module is importable (``from provision_fluent_bit import provision_fluent_bit``)
 and also runnable on its own to provision the hosts without running an example::
@@ -206,29 +213,15 @@ def install_fluent_bit_ubuntu(host: Host) -> Generator[StageItem, Any]:
     )
 
 
-def install_fluent_bit_alpine(host: Host) -> Generator[OperationRequest]:
-    """Install Fluent Bit with ``fluent_bit.install`` (Alpine, which has no ``sudo``).
-
-    ``fluent_bit.install`` renders ``apk add fluent-bit`` for the Alpine family; the
-    request is flagged ``doas=True`` because the demo Alpine host escalates through
-    passwordless ``doas`` rather than ``sudo``.
-    """
-    yield op(
-        fluent_bit.install,
-        name="Install Fluent Bit",
-        present=True,
-        doas=True,
-    )
-
-
 # Each inventory family's provisioning deploy -- its package manager and its
-# escalator. All three go through ``fluent_bit.install`` (which picks apt, dnf or
-# apk itself); RedHat leads with the EPEL enablement the package needs and Ubuntu
-# with the vendor repository its codename names.
+# repository lane. Both go through ``fluent_bit.install`` (which picks apt or dnf
+# itself); RedHat leads with the EPEL enablement the package needs and Ubuntu
+# with the vendor repository its codename names. Alpine has no entry because apk
+# carries no ``fluent-bit`` package on any branch, so there is nothing there to
+# install and no Alpine host is contacted.
 PROVISIONERS: dict[str, Callable[[Host], Generator[StageItem, Any]]] = {
     "Ubuntu": install_fluent_bit_ubuntu,
     "RedHat": install_fluent_bit_redhat,
-    "Alpine": install_fluent_bit_alpine,
 }
 
 # The families whose deploy yields a barrier and so must be driven by
@@ -237,7 +230,7 @@ WAVE_FAMILIES = frozenset({"Ubuntu"})
 
 
 async def provision_fluent_bit(inventory: list[dict[str, Any]]) -> None:
-    """Install the ``fluent-bit`` binary on every host of the three supported families.
+    """Install the ``fluent-bit`` binary on every Ubuntu and RedHat host.
 
     The shared prerequisite the configure/service examples await before their own
     logic. The inventory is grouped by ``family`` and each family runs only its own
@@ -289,8 +282,7 @@ async def main() -> None:
         )
     if not provisioned:
         print(
-            "\n== No host in the 'Ubuntu', 'RedHat' or 'Alpine' family; "
-            "nothing to provision =="
+            "\n== No host in the 'Ubuntu' or 'RedHat' family; nothing to provision =="
         )
         return
 
