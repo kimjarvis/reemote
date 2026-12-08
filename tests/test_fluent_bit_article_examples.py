@@ -20,7 +20,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from reemote import CommandError, Host, Shell, run, validate_inventory
+from reemote import CommandError, Host, Shell, fluent_bit, run, validate_inventory
+from reemote.modules.apt.apt import AptUpdateCommand
 from reemote.modules.files.files import InstallCommand, InstallValidateCommand
 from reemote.modules.fluent_bit.fluent_bit import FluentBitPackageCommand
 from reemote.modules.systemd.systemd import SystemctlCommand
@@ -50,6 +51,19 @@ def distro(distro_id="rocky", major=9):
         "major": major,
         "minor": 0,
         "release_meta": {"ID": distro_id},
+    }
+
+
+def ubuntu_distro(codename="noble"):
+    # ``server.LinuxDistribution`` reports the Ansible-style family, so an
+    # Ubuntu host reads as ``Debian`` with its codename in ``release_meta`` --
+    # the value the vendor apt lane is named after.
+    return {
+        "name": "Ubuntu",
+        "family": "Debian",
+        "major": 24,
+        "minor": 4,
+        "release_meta": {"ID": "ubuntu", "VERSION_CODENAME": codename},
     }
 
 
@@ -95,8 +109,14 @@ def fleet(examples, inventory, monkeypatch, tmp_path):
             return super().execute_command(cmd, **kwargs)
 
     hosts = {entry["host"]: FleetHost.from_inventory(entry) for entry in inventory}
-    for index, host in enumerate(hosts.values()):
-        host.linux_distribution = distro("rocky" if index == 0 else "almalinux")
+    for entry in inventory:
+        host = hosts[entry["host"]]
+        # The inventory ``family`` field does not drive the distribution read:
+        # seed each host with its own facts so a mixed fleet dispatches the
+        # vendor lane its family actually uses.
+        host.linux_distribution = (
+            ubuntu_distro() if entry["family"] == "Ubuntu" else distro("almalinux")
+        )
         host.services[UNIT] = "inactive"
         monkeypatch.setattr(host, "aclose", AsyncMock())
     calls = []
@@ -161,7 +181,7 @@ def test_canonical_copy_structure_and_navigation():
     copied = text.split(heading, 1)[1].split("\n## ", 1)[0].strip()
     bridge = (
         "Unlike the throwaway-container quickstart, the migration examples below reuse "
-        "the same RedHat-family hosts, so repeated runs demonstrate convergence "
+        "the same Ubuntu and RedHat-family hosts, so repeated runs demonstrate convergence "
         "against persistent host state. The existing-container demonstration mentioned "
         "above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); here we use "
         "SSH throughout."
@@ -255,24 +275,27 @@ def test_article_links_and_sources():
         assert domain in text
 
 
-def test_inventory_selection_uses_redhat_family(examples, inventory, tmp_path):
+def test_inventory_selection_covers_both_supported_families(examples, inventory, tmp_path):
     validate_inventory(inventory)
-    assert all(entry["family"] == "RedHat" for entry in inventory)
+    assert {entry["family"] for entry in inventory} == {"Ubuntu", "RedHat"}
     assert all(entry["connection"]["connector"] == "ssh" for entry in inventory)
     assert all("known_hosts" not in entry["connection"] for entry in inventory)
     common = examples[NAMES[0]]
+    assert common.SUPPORTED_FAMILIES == ("Ubuntu", "RedHat")
     path = tmp_path / "inventory.json"
-    other = {"host": "not-selected", "family": "Ubuntu", "connection": {}}
+    # Alpine is outside the suite: apk ships no fluent-bit package at all.
+    other = {"host": "not-selected", "family": "Alpine", "connection": {}}
     path.write_text(json.dumps([*inventory, other]))
     assert common.load_inventory(path) == inventory
-    assert common.is_redhat(Host(name="h", family="RedHat"))
-    assert not common.is_redhat(Host(name="h", family="Ubuntu"))
-    # An inventory with no RedHat host is a valid no-op, not an error.
+    assert common.is_ubuntu_or_redhat(Host(name="h", family="RedHat"))
+    assert common.is_ubuntu_or_redhat(Host(name="h", family="Ubuntu"))
+    assert not common.is_ubuntu_or_redhat(Host(name="h", family="Alpine"))
+    # An inventory with no supported host is a valid no-op, not an error.
     path.write_text(json.dumps([other]))
     assert common.load_inventory(path) == []
     inventory[0]["connection"] = {
         "connector": "docker",
-        "identifier": "rockylinux:9",
+        "identifier": "ubuntu:24.04",
         "docker_cmd": "podman",
     }
     path.write_text(json.dumps(inventory))
@@ -290,7 +313,7 @@ async def test_deploys_preview_apply_and_converge(examples, fleet, name):
     assert requests == list(module.deploy(host))
     for request in requests:
         hash(request)
-        assert request.when == (fleet.common.is_redhat,)
+        assert request.when == (fleet.common.is_ubuntu_or_redhat,)
         assert request.sudo.elevates() is (name != "fluent_bit_hello")
     await invoke(examples, fleet, name)
     assert not fleet.commands
@@ -314,9 +337,9 @@ async def test_deploys_preview_apply_and_converge(examples, fleet, name):
     "name", ("fluent_bit_hello", "fluent_bit_cpu", "fluent_bit_logs")
 )
 async def test_off_family_hosts_are_not_mutated(examples, name):
-    host = SimulatedHost(name="off", family="Ubuntu")
+    host = SimulatedHost(name="off", family="Alpine")
     _, report, _ = await run(
-        [{"host": "off", "family": "Ubuntu", "connection": {}}],
+        [{"host": "off", "family": "Alpine", "connection": {}}],
         examples[name].deploy,
         host_factory=lambda _: host,
     )
@@ -325,23 +348,46 @@ async def test_off_family_hosts_are_not_mutated(examples, name):
     assert not any(entry.changed for entry in report.log)
 
 
-async def test_bootstrap_orders_signed_dnf_repository_before_package(examples, fleet):
+async def test_bootstrap_orders_signed_vendor_repository_before_package(
+    examples, fleet
+):
     await invoke(examples, fleet, "fluent_bit_bootstrap")
     assert not fleet.commands
     await invoke(examples, fleet, "fluent_bit_bootstrap", "--apply")
-    for index, host in enumerate(fleet.hosts.values()):
-        assert "fluent-bit" in host.packages
-        assert not host.apt_packages
-        source = host.remote_files["/etc/yum.repos.d/reemote-fluent-bit.repo"].decode()
-        assert "gpgcheck=1" in source and "repo_gpgcheck=1" in source
-        assert "file:///etc/pki/rpm-gpg/RPM-GPG-KEY-reemote-fluent-bit" in source
-        assert ("rockylinux/9/" if index == 0 else "almalinux/9/") in source
-        sent = [cmd for name, cmd in fleet.commands if name == host.name]
+    bootstrap = examples["fluent_bit_bootstrap"]
+    key = fleet.key_path.read_text(encoding="ascii")
+    families = {entry["host"]: entry["family"] for entry in fleet.inventory}
+    assert set(families) == set(fleet.hosts)
+    for name, family in families.items():
+        host = fleet.hosts[name]
+        sent = [cmd for host_name, cmd in fleet.commands if host_name == name]
         package_index = next(
             i for i, cmd in enumerate(sent) if isinstance(cmd, FluentBitPackageCommand)
         )
-        assert sent[package_index].manager == "dnf"
-        assert any("repo" in type(cmd).__name__.lower() for cmd in sent[:package_index])
+        assert sent[package_index].manager == ("apt" if family == "Ubuntu" else "dnf")
+        marker = "sources" if family == "Ubuntu" else "repo"
+        assert any(marker in type(cmd).__name__.lower() for cmd in sent[:package_index])
+        if family == "Ubuntu":
+            assert any(isinstance(cmd, AptUpdateCommand) for cmd in sent[:package_index])
+            assert "fluent-bit" in host.apt_packages
+            assert not host.packages
+            assert host.remote_files[bootstrap.APT_KEY_PATH].decode() == key
+            source = host.remote_files[
+                f"/etc/apt/sources.list.d/{bootstrap.REPO_ID}.sources"
+            ].decode()
+            assert "URIs: https://packages.fluentbit.io/ubuntu/noble" in source
+            assert "Suites: noble" in source
+            assert f"Signed-By: {bootstrap.APT_KEY_PATH}" in source
+        else:
+            assert not host.apt_packages
+            assert "fluent-bit" in host.packages
+            assert host.remote_files[bootstrap.EL_KEY_PATH].decode() == key
+            source = host.remote_files[
+                f"/etc/yum.repos.d/{bootstrap.REPO_ID}.repo"
+            ].decode()
+            assert "gpgcheck=1" in source and "repo_gpgcheck=1" in source
+            assert f"file://{bootstrap.EL_KEY_PATH}" in source
+            assert "almalinux/9/" in source
     fleet.commands.clear()
     await invoke(examples, fleet, "fluent_bit_bootstrap", "--apply")
     assert not fleet.commands
@@ -370,11 +416,40 @@ def test_distribution_specific_repository(examples, distro_id, repository):
     assert list(deploy(Host(name="other", family="Alpine"))) == []
 
 
+def test_ubuntu_lane_signs_by_the_reviewed_keyring(examples):
+    bootstrap = examples["fluent_bit_bootstrap"]
+    deploy = bootstrap.installer({"h": ubuntu_distro("resolute")}, "public-key")
+    requests = list(deploy(Host(name="h", family="Ubuntu")))
+    for request in requests:
+        hash(request)
+        assert request.sudo.elevates()
+    kwargs = dict(requests[2].kwargs)
+    assert kwargs["filename"] == bootstrap.REPO_ID
+    assert kwargs["uris"] == ("https://packages.fluentbit.io/ubuntu/resolute",)
+    assert kwargs["suites"] == ("resolute",)
+    assert kwargs["signed_by"] == bootstrap.APT_KEY_PATH
+    assert kwargs["update_cache"] is True
+    # The install request rides the cache the source write just refreshed, and
+    # leaves ``present`` at its default -- name and sudo are meta-parameters, so
+    # no operation argument is needed to ask for the package.
+    assert requests[3].func is fluent_bit.install
+    assert requests[3].kwargs == {}
+
+
 @pytest.mark.parametrize(
-    "distribution", [distro("fedora", 39), distro("rocky", 8), distro("ubuntu", 24), {}]
+    ("distribution", "expected"),
+    [
+        (distro("fedora", 39), "Stream 9 or 10"),
+        (distro("rocky", 8), "Stream 9 or 10"),
+        (ubuntu_distro(""), "VERSION_CODENAME"),
+        ({"family": "Alpine", "release_meta": {"ID": "alpine"}}, "Ubuntu and RedHat"),
+        ({}, "Ubuntu and RedHat"),
+    ],
 )
-def test_bootstrap_rejects_unsupported_releases_before_deploy(examples, distribution):
-    with pytest.raises(ValueError, match="Stream 9"):
+def test_bootstrap_rejects_unsupported_releases_before_deploy(
+    examples, distribution, expected
+):
+    with pytest.raises(ValueError, match=expected):
         examples["fluent_bit_bootstrap"].installer({"h": distribution}, "key")
 
 
