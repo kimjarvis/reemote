@@ -8,12 +8,19 @@ import sys
 from collections.abc import Generator
 from pathlib import Path
 
-from reemote import Host, OperationRequest, apt, op
+from reemote import Host, OperationRequest, op
 
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from linux_article_common import INVENTORY, execute, parse_apply_flag
+from linux_article_common import (
+    INVENTORY,
+    PACKAGE_OPERATIONS,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+    static_family,
+)
 
 __all__ = ["INVENTORY", "deploy", "host_packages", "is_server", "main", "server_packages"]
 
@@ -24,33 +31,36 @@ def is_server(host: Host) -> bool:
 
 
 def server_packages(host: Host) -> Generator[OperationRequest]:
-    """Install packages only on hosts tagged ``servers``."""
+    """Install packages only on hosts tagged ``servers``, with the family tool."""
+    family = static_family(host)
     yield op(
-        apt.packages,
+        PACKAGE_OPERATIONS[family],
         name="Install tmux and vim",
         packages=("tmux", "vim"),
-        sudo=True,
         when=is_server,
+        **privilege_kwargs(family),
     )
 
 
 def host_packages(host: Host) -> Generator[OperationRequest]:
     """Install the immutable package tuple carried by this host."""
+    family = static_family(host)
     yield op(
-        apt.packages,
+        PACKAGE_OPERATIONS[family],
         name="Install host packages",
         packages=host.extra["packages"],
-        sudo=True,
+        **privilege_kwargs(family),
     )
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """The basic package deploy, identical in prepare and apply."""
+    """The basic family-aware package deploy, identical in prepare and apply."""
+    family = static_family(host)
     yield op(
-        apt.packages,
+        PACKAGE_OPERATIONS[family],
         name="Install packages",
         packages=("tmux", "vim"),
-        sudo=True,
+        **privilege_kwargs(family),
     )
 
 

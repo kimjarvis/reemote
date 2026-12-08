@@ -13,7 +13,12 @@ from reemote import Host, OperationRequest, crontab, files, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from crontab_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from crontab_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 from stage_jobs import SYSTEM_COMMAND
 from system_cron import CRON_PATH
 
@@ -21,6 +26,7 @@ __all__ = ["CRON_PATH", "INVENTORY", "deploy", "main"]
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     yield op(
         crontab.cron_file,
         name="Remove root system job",
@@ -29,16 +35,14 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user="root",
         cron_name="article-system-backup",
         present=False,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         files.file,
         name="Remove dedicated system cron environment",
         path=CRON_PATH,
         present=False,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 

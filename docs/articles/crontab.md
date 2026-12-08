@@ -102,7 +102,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu, RedHat and Alpine hosts, so repeated runs demonstrate convergence against persistent host state.
 
 ## Crontab in brief
 
@@ -125,7 +125,7 @@ The [crontab module](https://github.com/kimjarvis/reemote/blob/main/docs/modules
 
 ## Inventory for the crontab hosts
 
-The examples use the repository's real Ubuntu SSH host. Save an equivalent inventory as `inventory.json`:
+The examples use every SSH host in the repository's inventory, whatever its `family`. Save an equivalent inventory as `inventory.json`:
 
 ```json
 [
@@ -144,9 +144,9 @@ The examples use the repository's real Ubuntu SSH host. Save an equivalent inven
 ]
 ```
 
-Replace the address, user, and key path with your own. Verify the host key and populate `~/.ssh/known_hosts` rather than disabling host-key checking. The `supervisor` login needs passwordless sudo for the root-owned script/log and `/etc/cron.d` examples; the user-crontab examples run unprivileged as `supervisor`. See the [SSH connector reference](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) for connection options.
+Replace the address, user, and key path with your own. Verify the host key and populate `~/.ssh/known_hosts` rather than disabling host-key checking. Each login needs passwordless privilege escalation for the root-owned script/log and `/etc/cron.d` examples — `sudo` on Ubuntu and RedHat, `doas` on the sudo-less Alpine host — while the user-crontab examples run unprivileged as that same login. See the [SSH connector reference](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) for connection options.
 
-## Runnable examples for the inventory Ubuntu host
+## Runnable examples for every inventory host
 
 Clone the repository and edit its `inventory.json`, or replace that file with the inventory above:
 
@@ -155,7 +155,9 @@ git clone https://github.com/kimjarvis/reemote.git
 cd reemote
 ```
 
-The scripts under [`examples/articles/crontab/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/crontab/) load that inventory and select only entries whose `family` is `Ubuntu`. Mutating scripts preview by default and require `--apply`.
+The scripts under [`examples/articles/crontab/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/crontab/) load that inventory whole: every family takes part, and an inventory that happens to hold no hosts is a clean no-op rather than an error. Mutating scripts preview by default and require `--apply`.
+
+The shared module [`crontab_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/crontab_article_common.py) provisions each family before any example reads or writes it. A `PROVISIONERS` table picks the cron provider per family — `cron` through `apt.packages` on Ubuntu, `cronie` through `dnf.packages` on RedHat, and the BusyBox `crontab` applet through `apk.packages` on Alpine — and installs it with that family's escalation tool. Provisioning installs the provider package only; it never starts, stops or swaps a cron daemon on the demo hosts. Everywhere else, an elevated request spells escalation as `**privilege_kwargs(host.family)`, which yields `sudo=True` on Ubuntu and RedHat and `doas=True` on Alpine, so the same deploy body works on all three. Because `family` is static inventory data, the plan and the apply see identical requests.
 
 | Example | Article concept |
 | --- | --- |
@@ -172,7 +174,7 @@ The scripts under [`examples/articles/crontab/`](https://github.com/kimjarvis/re
 
 ## Stage the scripts first
 
-The user jobs below write timestamps to files under `/tmp/reemote-crontab-article`; they do not delete logs, modify backups, or require production credentials. The root system job is deliberately kept out of `/tmp`: its script lives in the root-owned `/usr/local/sbin/reemote-crontab-article` directory, and its log lives at `/var/log/reemote-crontab-article-system-backup.log`. The staging example creates the directory and log with elevated `root:root` ownership, and installs the root script with `sudo=True`, `user="root"`, and `group="root"`. User jobs and the root system job use separate scripts and log files so ownership cannot prevent either identity from appending. Install everything before scheduling:
+The user jobs below write timestamps to files under `/tmp/reemote-crontab-article`; they do not delete logs, modify backups, or require production credentials. The root system job is deliberately kept out of `/tmp`: its script lives in the root-owned `/usr/local/sbin/reemote-crontab-article` directory, and its log lives at `/var/log/reemote-crontab-article-system-backup.log`. The staging example creates the directory and log with elevated `root:root` ownership, and installs the root script with the family's escalation flag, `user="root"`, and `group="root"`. User jobs and the root system job use separate scripts and log files so ownership cannot prevent either identity from appending. Install everything before scheduling:
 
 ```python
 # stage_jobs.py
@@ -191,7 +193,12 @@ from reemote import Host, OperationRequest, files, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from crontab_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from crontab_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
 __all__ = [
     "ARTICLE_DIR",
@@ -236,6 +243,7 @@ SYSTEM_SCRIPT = (
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     yield op(
         files.directory,
         name="Create root-owned system script directory",
@@ -243,8 +251,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user="root",
         group="root",
         mode="0755",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     for path, content in SCRIPTS.items():
         yield op(
@@ -253,7 +260,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
             content=content,
             dest=path,
             mode="0755",
-            when=is_ubuntu,
         )
     yield op(
         files.install,
@@ -263,8 +269,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         mode="0755",
         user="root",
         group="root",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         files.file,
@@ -273,8 +278,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user="root",
         group="root",
         mode="0644",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 
@@ -297,7 +301,7 @@ The recurring jobs are three requests in one deploy. The first runs every ten mi
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Schedule recurring jobs in the connected Ubuntu user's crontab."""
+"""Schedule recurring jobs in the connected user's crontab."""
 
 import asyncio
 import sys
@@ -309,7 +313,7 @@ from reemote import Host, OperationRequest, crontab, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from crontab_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from crontab_article_common import INVENTORY, execute, parse_apply_flag
 
 __all__ = ["INVENTORY", "deploy", "main"]
 
@@ -321,7 +325,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         command="/tmp/reemote-crontab-article/record.sh",
         cron_name="article-record",
         minute="*/10",
-        when=is_ubuntu,
     )
     yield op(
         crontab.crontab,
@@ -330,7 +333,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         cron_name="article-backup",
         minute=0,
         hour=2,
-        when=is_ubuntu,
     )
     yield op(
         crontab.crontab,
@@ -339,7 +341,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         cron_name="article-weekday",
         minute=(0, 30),
         day_of_week=(1, 2, 3, 4, 5),
-        when=is_ubuntu,
     )
 
 
@@ -374,7 +375,7 @@ from reemote import Host, OperationRequest, crontab, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from crontab_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from crontab_article_common import INVENTORY, execute, parse_apply_flag
 
 __all__ = ["INVENTORY", "deploy", "main"]
 
@@ -386,7 +387,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         command="/tmp/reemote-crontab-article/record.sh",
         cron_name="article-daily",
         special_time="@daily",
-        when=is_ubuntu,
     )
     yield op(
         crontab.crontab,
@@ -394,7 +394,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         command="/tmp/reemote-crontab-article/startup.sh",
         cron_name="article-startup",
         special_time="@reboot",
-        when=is_ubuntu,
     )
 
 
@@ -429,7 +428,7 @@ from reemote import Host, OperationRequest, crontab, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from crontab_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from crontab_article_common import INVENTORY, execute, parse_apply_flag
 
 __all__ = ["INVENTORY", "deploy", "main"]
 
@@ -442,7 +441,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         cron_name="article-maintenance",
         minute=0,
         hour=3,
-        when=is_ubuntu,
     )
 
 
@@ -477,7 +475,7 @@ from reemote import Host, OperationRequest, crontab, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from crontab_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from crontab_article_common import INVENTORY, execute, parse_apply_flag
 
 __all__ = ["INVENTORY", "deploy", "main"]
 
@@ -490,7 +488,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         cron_name="article-maintenance",
         minute=15,
         hour=4,
-        when=is_ubuntu,
     )
 
 
@@ -525,7 +522,12 @@ from reemote import Host, OperationRequest, files, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from crontab_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from crontab_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 from stage_jobs import SYSTEM_COMMAND
 
 __all__ = ["CRON_ENV", "CRON_PATH", "INVENTORY", "deploy", "main"]
@@ -542,14 +544,14 @@ CRON_ENV = (
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     yield op(
         files.install,
         name="Install complete system cron file",
         content=CRON_ENV,
         dest=CRON_PATH,
         mode="0644",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 
@@ -561,11 +563,11 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-The filename contains only letters and hyphens, as `/etc/cron.d` conventions recommend. `MAILTO=""` suppresses mail for this demonstration. The redirection captures both standard output and errors in the root-owned `/var/log` file. The command executes the root-owned script installed by `stage_jobs.py`, never a user-writable `/tmp` path. Because this operation owns the whole file, do not point it at `/etc/crontab` or a file that other tooling edits.
+The filename contains only letters and hyphens, as `/etc/cron.d` conventions recommend. `MAILTO=""` suppresses mail for this demonstration. The redirection captures both standard output and errors in the root-owned `/var/log` file. The command executes the root-owned script installed by `stage_jobs.py`, never a user-writable `/tmp` path. The elevated install creates the destination directory first, so a minimal image that ships no `/etc/cron.d` yet still converges. Because this operation owns the whole file, do not point it at `/etc/crontab` or a file that other tooling edits.
 
 ## Add a keyed system job
 
-The alternative is `crontab.cron_file`, which reads one system file and changes one entry. This is useful when environment lines or other jobs already exist. The `user="root"` argument supplies the required system-cron user column; `sudo=True` authorizes the root-owned file write:
+The alternative is `crontab.cron_file`, which reads one system file and changes one entry. This is useful when environment lines or other jobs already exist. The `user="root"` argument supplies the required system-cron user column; the escalation meta-parameter authorizes the root-owned file write — `sudo=True` on Ubuntu and RedHat, `doas=True` on Alpine:
 
 ```python
 # system_cron.py
@@ -584,7 +586,12 @@ from reemote import Host, OperationRequest, crontab, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from crontab_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from crontab_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 from stage_jobs import SYSTEM_COMMAND
 
 __all__ = ["CRON_PATH", "INVENTORY", "deploy", "main"]
@@ -593,6 +600,7 @@ CRON_PATH = "/etc/cron.d/reemote-crontab-article"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     yield op(
         crontab.cron_file,
         name="Schedule root system job",
@@ -602,8 +610,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         cron_name="article-system-backup",
         minute=30,
         hour=3,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 
@@ -619,7 +626,7 @@ if __name__ == "__main__":
 
 ## Inspect the result
 
-`CrontabEntries` parses the connected user's table into dictionaries, including schedule fields, special times, environment assignments, and attached comments. `CronFileEntries` does the same for one system cron file and includes its `user` column. The read-only example gathers both facts and closes its connections explicitly:
+`CrontabEntries` parses the connected user's table into dictionaries, including schedule fields, special times, environment assignments, and attached comments. `CronFileEntries` does the same for one system cron file and includes its `user` column. The read-only example provisions cron, then gathers both facts and closes its connections explicitly:
 
 ```python
 # inspect_crontab.py
@@ -638,7 +645,7 @@ from reemote import CronFileEntries, CrontabEntries, Host, gather_fact
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from crontab_article_common import INVENTORY
+from crontab_article_common import INVENTORY, privilege_kwargs, provision_cron
 
 __all__ = ["CRON_PATH", "INVENTORY", "main"]
 
@@ -646,12 +653,23 @@ CRON_PATH = "/etc/cron.d/reemote-crontab-article"
 
 
 async def main() -> None:
+    await provision_cron(INVENTORY)
     hosts = [Host.from_inventory(entry) for entry in INVENTORY]
     try:
         user_tables = await gather_fact(hosts, CrontabEntries)
-        system_files = await gather_fact(
-            hosts, CronFileEntries, CRON_PATH, sudo=True
-        )
+        # A fact gather takes one escalation spelling for its whole host list,
+        # so the elevated system-file read is issued once per family group:
+        # sudo on Ubuntu and RedHat, doas on the sudo-less Alpine host.
+        groups: dict[str, list[Host]] = {}
+        for host in hosts:
+            groups.setdefault(host.family, []).append(host)
+        system_files: dict[str, object] = {}
+        for family, group in groups.items():
+            system_files.update(
+                await gather_fact(
+                    group, CronFileEntries, CRON_PATH, **privilege_kwargs(family)
+                )
+            )
         for host in hosts:
             print(f"== {host.name}: user crontab ==")
             print(json.dumps(user_tables[host.name], indent=2))
@@ -665,7 +683,7 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-Run it with `python examples/articles/crontab/inspect_crontab.py`. Unlike `run()`, `gather_fact()` does not own the hosts passed to it, which is why the `finally` block closes them.
+Run it with `python examples/articles/crontab/inspect_crontab.py`. Unlike `run()`, `gather_fact()` does not own the hosts passed to it, which is why the `finally` block closes them. The unprivileged user-table read goes to every host in one call, while the elevated file read is issued once per family group, because a single gather carries one escalation spelling for its whole host list.
 
 ## Remove user jobs
 
@@ -676,7 +694,7 @@ Removal is `present=False`. Removing by the stable marker also removes its marke
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove named jobs from the connected Ubuntu user's crontab."""
+"""Remove named jobs from the connected user's crontab."""
 
 import asyncio
 import sys
@@ -688,7 +706,7 @@ from reemote import Host, OperationRequest, crontab, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from crontab_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from crontab_article_common import INVENTORY, execute, parse_apply_flag
 
 __all__ = ["INVENTORY", "deploy", "main"]
 
@@ -708,7 +726,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
             command=command,
             cron_name=name,
             present=False,
-            when=is_ubuntu,
         )
 
 
@@ -743,7 +760,12 @@ from reemote import Host, OperationRequest, crontab, files, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from crontab_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from crontab_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 from stage_jobs import SYSTEM_COMMAND
 from system_cron import CRON_PATH
 
@@ -751,6 +773,7 @@ __all__ = ["CRON_PATH", "INVENTORY", "deploy", "main"]
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     yield op(
         crontab.cron_file,
         name="Remove root system job",
@@ -759,16 +782,14 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user="root",
         cron_name="article-system-backup",
         present=False,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         files.file,
         name="Remove dedicated system cron environment",
         path=CRON_PATH,
         present=False,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 
@@ -790,7 +811,7 @@ The focused pytest suite imports every script, validates its inventory and reque
 .venv/bin/python -m pytest -q tests/test_crontab_article_examples.py
 ```
 
-For the real Ubuntu host, preview every script first, then apply the user-table examples in this order:
+For the real hosts, preview every script first, then apply the user-table examples in this order:
 
 ```bash
 python examples/articles/crontab/stage_jobs.py --apply

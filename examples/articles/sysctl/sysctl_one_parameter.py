@@ -15,7 +15,8 @@ it ``0644`` and a scoped ``sysctl -p`` follows.
 Because the file edit is keyed rather than appended, re-running the deploy
 converges: the line is replaced in place, duplicate assignments collapse, and a
 third pass sends no commands at all. Both halves write or apply root-owned
-state, so the request elevates with ``sudo=True``.
+state, so the request elevates -- ``sudo`` on the apt/dnf families, ``doas`` on
+Alpine, chosen from the host's family.
 
 Run it with::
 
@@ -33,9 +34,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sysctl_article_common import (
     SWAPPINESS_KEY,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 SWAPPINESS_VALUE = 10
@@ -47,8 +48,7 @@ def deploy(host):
         name="Set vm.swappiness to 10",
         key=SWAPPINESS_KEY,
         value=SWAPPINESS_VALUE,
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
     )
 
 

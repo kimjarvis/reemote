@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Shared inventory and preview/apply plumbing for the logrotate article examples."""
+"""Shared inventory, escalation and preview/apply plumbing for the logrotate article examples."""
 
 import argparse
 import json
@@ -26,21 +26,45 @@ from reemote import (
 INVENTORY_PATH = Path(__file__).resolve().parents[3] / "inventory.json"
 Deploy = Callable[[Host], Generator[OperationRequest]]
 
+# The escalation tool per OS family: every managed write lands under root-owned
+# /etc, /var/log or /usr/local/sbin, but a stock Alpine image ships no sudo at
+# all -- only a passwordless doas -- so the sudo-only spelling that works on
+# Ubuntu and RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 
-def _load_ubuntu_inventory() -> list[dict]:
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
+
+def _load_inventory() -> list[dict]:
     inventory = json.loads(INVENTORY_PATH.read_text(encoding="utf-8"))
     validate_inventory(inventory)
-    ubuntu = [entry for entry in inventory if entry["family"] == "Ubuntu"]
-    # An inventory with no Ubuntu host is a valid no-op.
-    return ubuntu
+    # Every family takes part -- nothing is filtered out by family here.
+    # An empty inventory is a valid no-op.
+    return inventory
 
 
-INVENTORY = _load_ubuntu_inventory()
+INVENTORY = _load_inventory()
 
 
-def is_ubuntu(host: Host) -> bool:
-    """Keep the examples reusable without targeting another family by accident."""
-    return host.family == "Ubuntu"
+def is_systemd_host(host: Host) -> bool:
+    """Keep the timer example off hosts that have no ``logrotate.timer`` unit.
+
+    ``logrotate.service`` reconciles a systemd timer; the Alpine demo hosts boot
+    OpenRC and schedule logrotate from cron, so they carry no ``systemctl`` and
+    cannot run this operation. It is a capability block, not a missing package,
+    so provisioning cannot lift it -- every other example in the suite runs on
+    all three families.
+    """
+    return host.family != "Alpine"
 
 
 def parse_apply_flag(description: str, argv: list[str] | None = None) -> bool:
@@ -57,11 +81,11 @@ def parse_apply_flag(description: str, argv: list[str] | None = None) -> bool:
 async def execute(deploy: Deploy, *, apply_changes: bool) -> ApplyReport | None:
     """Preview over SSH, then apply only when explicitly requested."""
     try:
-        print("== Ubuntu inventory ==")
-        print(", ".join(entry["host"] for entry in INVENTORY))
+        print("== Inventory (Ubuntu, RedHat and Alpine hosts) ==")
+        print(", ".join(f"{entry['host']} ({entry['family']})" for entry in INVENTORY))
 
         if not INVENTORY:
-            print("\nNo Ubuntu hosts in the inventory; nothing to do.")
+            print("\nEmpty inventory; nothing to do.")
             return None
         plans, report, _hosts = await run(INVENTORY, deploy, dry=True)
         print("\n== Plan (prepare phase, read-only) ==")

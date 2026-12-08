@@ -36,7 +36,12 @@ from pathlib import Path
 from reemote import op, tailscale
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from tailscale_article_common import execute, is_ubuntu, load_inventory, parser
+from tailscale_article_common import (
+    execute,
+    is_ubuntu_or_redhat,
+    load_inventory,
+    parser,
+)
 
 
 def deploy(host):
@@ -46,14 +51,14 @@ def deploy(host):
         auth_key=os.environ.get("TAILSCALE_AUTH_KEY"),
         hostname=host.name,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         tailscale.ensure_connection_state,
         name="Connect the Tailscale node",
         present=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 

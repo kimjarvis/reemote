@@ -35,7 +35,7 @@ from step_ca_article_common import (
     CONFIG_PATH,
     PASSWORD_FILE,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -50,7 +50,7 @@ def deploy(host):
         ca_config=CONFIG_PATH,
         ca_url=CA_URL_BASE,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         step_ca.ensure_provisioner,
@@ -62,7 +62,7 @@ def deploy(host):
         ca_config=CONFIG_PATH,
         ca_url=CA_URL_BASE,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 

@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from iptables_article_common import (
     INPUT_CHAIN,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -21,18 +21,18 @@ from iptables_article_common import (
 
 def deploy(host):
     yield op(iptables.chain, name="Create the isolated input chain", chain=INPUT_CHAIN,
-             wait=5, sudo=True, when=is_ubuntu)
+             wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield checkpoint(name="Input chain exists")
     yield op(iptables.rule, name="Allow loopback", chain=INPUT_CHAIN, jump="ACCEPT",
-             in_interface="lo", comment="rma:loopback", wait=5, sudo=True, when=is_ubuntu)
+             in_interface="lo", comment="rma:loopback", wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Accept return traffic", chain=INPUT_CHAIN, jump="ACCEPT",
              ctstate=("ESTABLISHED", "RELATED"), comment="rma:established",
-             wait=5, sudo=True, when=is_ubuntu)
+             wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Drop invalid packets", chain=INPUT_CHAIN, jump="DROP",
-             ctstate=("INVALID",), comment="rma:invalid", wait=5, sudo=True, when=is_ubuntu)
+             ctstate=("INVALID",), comment="rma:invalid", wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Allow IPv4 ping", chain=INPUT_CHAIN, jump="ACCEPT",
              protocol="icmp", icmp_type="echo-request", comment="rma:ping",
-             wait=5, sudo=True, when=is_ubuntu)
+             wait=5, sudo=True, when=is_ubuntu_or_redhat)
 
 
 async def main(argv=None):

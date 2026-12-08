@@ -32,12 +32,13 @@ async def main() -> None:
     hosts = [Host.from_inventory(entry) for entry in INVENTORY]
     try:
         installed = await gather_fact(hosts, PamU2fInstalled)
-        configs = await gather_fact(hosts, PamU2fConfig, sudo=True)
-        mappings = await gather_fact(hosts, PamU2fMappings, AUTHFILE, sudo=True)
+        # No explicit escalation flag: each fact reads unprivileged first and,
+        # only on a denial, re-reads through the host's own tool -- sudo on
+        # Ubuntu/RedHat, doas on Alpine -- so one call covers every family.
+        configs = await gather_fact(hosts, PamU2fConfig)
+        mappings = await gather_fact(hosts, PamU2fMappings, AUTHFILE)
         rules = {
-            service: await gather_fact(
-                hosts, PamServiceU2fRule, service, sudo=True
-            )
+            service: await gather_fact(hosts, PamServiceU2fRule, service)
             for service in SERVICES
         }
         for host in hosts:

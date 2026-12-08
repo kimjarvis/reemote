@@ -14,7 +14,12 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from app_rule import APP_DROPIN
-from logrotate_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from logrotate_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 from multi_app import DROPIN_DIR, RULES
 from size_based import LARGE_DROPIN
 from stage_logs import LOG_DIR, RELOAD_SCRIPT
@@ -29,6 +34,7 @@ ALL_DROPINS = (
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     for config_file in ALL_DROPINS:
         yield op(
             logrotate.rule,
@@ -36,24 +42,21 @@ def deploy(host: Host) -> Generator[OperationRequest]:
             paths=(),
             config_file=config_file,
             present=False,
-            sudo=True,
-            when=is_ubuntu,
+            **become,
         )
     yield op(
         files.directory,
         name="Remove fixture log directory",
         path=LOG_DIR,
         present=False,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         files.file,
         name="Remove reload script",
         path=RELOAD_SCRIPT,
         present=False,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 

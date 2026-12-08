@@ -15,9 +15,9 @@ from files_article_common import (
     SCRIPT_FILE,
     USER_DIR,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 ASSET = Path(__file__).resolve().parent / "assets/worker.sh"
@@ -29,17 +29,21 @@ def build_deploy(content=DEFAULT_CONTENT):
     source = io.BytesIO(content.encode("utf-8"))
 
     def deploy(host):
+        # Only the protected half is elevated: the directory and the upload run
+        # as the login user, while install converges the root-owned script with
+        # the family's own escalation tool.
+        become = privilege_kwargs(host.family)
         yield op(files.directory, name="Prepare the login-writable directory",
-                 path=USER_DIR, mode="0755", when=is_ubuntu)
+                 path=USER_DIR, mode="0755")
         yield op(files.put, name="Upload the in-memory stream",
-                 src=source, dest=f"{USER_DIR}/worker.sh", when=is_ubuntu)
+                 src=source, dest=f"{USER_DIR}/worker.sh")
         yield op(files.install, name="Install the protected script",
                  content=content, dest=SCRIPT_FILE, mode="0755",
                  user="root", group="root", validate="sh -n {spool}",
-                 sudo=True, when=is_ubuntu)
+                 **become)
         yield op(files.file, name="Converge script ownership and permissions",
                  path=SCRIPT_FILE, mode="0755", user="root", group="root",
-                 sudo=True, when=is_ubuntu)
+                 **become)
     return deploy
 
 

@@ -15,9 +15,9 @@ from files_article_common import (
     USER_CONFIG,
     USER_DIR,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 
@@ -39,16 +39,19 @@ def ensure_workers(current: str | None) -> str:
 
 
 def deploy(host):
+    # The two login-owned requests need no elevation at all; the two protected
+    # ones elevate with the family's tool, so one deploy covers every host.
+    become = privilege_kwargs(host.family)
     yield op(files.directory, name="Prepare the login-writable directory",
-             path=USER_DIR, mode="0755", when=is_ubuntu)
+             path=USER_DIR, mode="0755")
     yield op(files.edit, name="Edit the login-owned configuration",
-             path=USER_CONFIG, transform=ensure_workers, when=is_ubuntu)
+             path=USER_CONFIG, transform=ensure_workers)
     yield op(files.transform, name="Transform the protected configuration",
              path=ROOT_CONFIG, transform=ensure_workers, mode="0600",
-             user="root", group="root", sudo=True, when=is_ubuntu)
+             user="root", group="root", **become)
     yield op(files.file, name="Keep the protected configuration private",
              path=ROOT_CONFIG, mode="0600", user="root", group="root",
-             sudo=True, when=is_ubuntu)
+             **become)
 
 
 async def main(argv=None):

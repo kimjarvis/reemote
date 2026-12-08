@@ -212,13 +212,31 @@ def test_configuration_fences_parse_and_inventory_validates():
     assert rules["creation_rules"][0]["age"].startswith("age1")
 
 
-def test_every_script_selects_only_the_repository_ubuntu_hosts(examples):
+def escalation(request: OperationRequest) -> str:
+    """The escalation tool a request asks for, or ``""`` when it asks for none."""
+    return next(
+        (tool for tool in ("doas", "sudo", "su") if getattr(request, tool).elevates()),
+        "",
+    )
+
+
+def test_every_script_selects_the_real_ssh_inventory(examples):
     inventory = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
-    ubuntu = [entry for entry in inventory if entry["family"] == "Ubuntu"]
-    # An inventory with no Ubuntu host is valid: the examples do nothing.
+    # The repository inventory spans all three OS families over real SSH hosts,
+    # and the harness loads every one of them -- nothing is filtered by family.
+    assert {entry["family"] for entry in inventory} == {"Ubuntu", "RedHat", "Alpine"}
     for name, module in examples.items():
         if name not in {"inventory_data", "app_secrets"}:
-            assert module.INVENTORY == ubuntu, name
+            assert module.INVENTORY == inventory, name
+
+
+def test_privilege_kwargs_picks_the_family_escalation_tool(examples):
+    common = examples["linux_article_common"]
+    assert common.privilege_kwargs("Ubuntu") == {"sudo": True}
+    assert common.privilege_kwargs("RedHat") == {"sudo": True}
+    assert common.privilege_kwargs("Alpine") == {"doas": True}
+    # An unknown family falls back to the sudo spelling.
+    assert common.privilege_kwargs("Debian") == {"sudo": True}
 
 
 async def test_hello_remains_unprivileged_and_converges(examples, host):
@@ -378,16 +396,33 @@ async def test_reboot_main_runs_wait_after_expected_disconnect(
 
 
 @pytest.mark.parametrize(
-    ("family", "operation"),
-    (("Ubuntu", apt.packages), ("RedHat", dnf.packages), ("Alpine", apk.packages)),
+    ("family", "operation", "tool"),
+    (
+        ("Ubuntu", apt.packages, "sudo"),
+        ("RedHat", dnf.packages, "sudo"),
+        ("Alpine", apk.packages, "doas"),
+    ),
 )
-def test_package_selection_uses_static_family(examples, family, operation):
+def test_package_selection_uses_static_family(examples, family, operation, tool):
     module = examples["packages"]
     host = SimulatedHost(name="host", family=family)
     request = drain(module.install_packages, host)[0]
     assert request.func is operation
     assert request.kwargs["packages"] == ("tmux", "vim")
-    assert request.sudo.elevates()
+    assert escalation(request) == tool
+
+
+@pytest.mark.parametrize(
+    ("family", "tool"), (("Ubuntu", "sudo"), ("RedHat", "sudo"), ("Alpine", "doas"))
+)
+def test_mutating_requests_escalate_with_the_family_tool(examples, family, tool):
+    host = SimulatedHost(name="host", family=family, extra={"packages": ("tmux",)})
+    deploy = examples["deploy"].deploy(host)
+    assert escalation(next(deploy)) == tool
+    caddy = examples["caddy"].build_caddy({host.name: ":80 {}"})(host)
+    assert [escalation(request) for request in caddy] == [tool, tool]
+    smtp = examples["smtp"].build_deploy(host, secrets={"smtp_user": "u", "smtp_password": "p"})
+    assert [escalation(request) for request in smtp] == [tool, tool]
 
 
 def test_host_family_supports_published_014_extra_fallback(examples):
@@ -444,6 +479,34 @@ async def test_facts_gather_typed_values_and_close_hosts(
     output = capsys.readouterr().out
     assert "ubuntu: Ubuntu, kernel 6.8.0, vim 9.1" in output
     assert "reboot required: yes" in output
+
+
+async def test_facts_gather_the_package_fact_per_family(examples, monkeypatch):
+    module = examples["facts"]
+    inventory = [
+        {"host": "u", "family": "Ubuntu", "connection": {}},
+        {"host": "r", "family": "RedHat", "connection": {}},
+        {"host": "a", "family": "Alpine", "connection": {}},
+    ]
+    hosts = [SimulatedHost.from_inventory(entry) for entry in inventory]
+    calls = []
+
+    async def fake_gather_fact(selected, fact, *args):
+        calls.append((tuple(host.name for host in selected), fact, args))
+        return {host.name: {"version": "9.1"} for host in selected}
+
+    monkeypatch.setattr(module, "gather_fact", fake_gather_fact)
+    versions = await module.gather_vim_versions(hosts)
+
+    # One package-fact call per family group, and the family's own fact class.
+    assert sorted(calls) == sorted(
+        [
+            (("u",), apt.DebPackage, ("vim",)),
+            (("r",), dnf.RpmPackage, ("vim",)),
+            (("a",), apk.ApkPackage, ("vim",)),
+        ]
+    )
+    assert set(versions) == {"u", "r", "a"}
 
 
 def test_inventory_data_preserves_tuples_and_tag_precedence(examples):
@@ -630,9 +693,9 @@ async def test_smtp_converges_and_repairs_permissions_without_logging_secrets(
 def test_article_index_follows_inventory_and_nav_links_linux():
     text = ARTICLE.read_text(encoding="utf-8")
     assert text.index("## Creating an Inventory File") < text.index(
-        "## Runnable examples for the inventory Ubuntu host"
+        "## Runnable examples for every inventory host"
     )
-    index = section(text, "## Runnable examples for the inventory Ubuntu host")
+    index = section(text, "## Runnable examples for every inventory host")
     assert "git clone https://github.com/kimjarvis/reemote.git" in index
     assert "--apply" in index
     assert "--confirm-reboot" in index

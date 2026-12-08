@@ -13,7 +13,12 @@ from reemote import Host, OperationRequest, files, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from logrotate_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from logrotate_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
 __all__ = [
     "API_LOG",
@@ -63,6 +68,7 @@ LOG_FILES = {
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     yield op(
         files.directory,
         name="Create fixture log directory",
@@ -70,8 +76,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user="root",
         group="adm",
         mode="0755",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     for path, content in LOG_FILES.items():
         yield op(
@@ -82,8 +87,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
             user="root",
             group="adm",
             mode="0640",
-            sudo=True,
-            when=is_ubuntu,
+            **become,
         )
     yield op(
         files.install,
@@ -93,8 +97,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user="root",
         group="root",
         mode="0755",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 

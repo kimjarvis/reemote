@@ -16,6 +16,13 @@ ship, so the script first awaits ``provision_fluent_bit`` from the sibling
 deploying, so ``fluent-bit --dry-run`` resolves the distribution executable instead
 of falling through to the absent upstream tarball path.
 
+Every request carries ``when=is_fluent_bit_host``: no apk index carries
+``fluent-bit`` on any current Alpine branch and the vendor publishes no Alpine lane,
+so the collector cannot be installed there and no configuration can be validated
+against it. Such a host renders as ``[skipped: when guard is_fluent_bit_host]`` in
+plan and log, and the provisioner's family table has no Alpine entry either, so it
+is never contacted.
+
 The example prints a dry-run plan and then applies it. Review the plan before
 running it against real hosts. ``run`` closes its SSH connections.
 
@@ -54,6 +61,20 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from provision_fluent_bit import provision_fluent_bit
 
+
+def is_fluent_bit_host(host: Host) -> bool:
+    """``when`` guard: the host is in the ``"Ubuntu"`` or ``"RedHat"`` family.
+
+    Reads only static inventory data (``host.family``, set by the ``"family"``
+    key of the inventory entry), never a mutable fact, and stays a stable
+    module-level function -- the two rules every ``when`` predicate follows
+    so both deploy phases reach the same eligibility decision. The package
+    whose configuration is validated here is installable on those two families
+    only, so the ``"Alpine"`` family is skipped on purpose.
+    """
+    return host.family in ("Ubuntu", "RedHat")
+
+
 CONFIG = io.StringIO(
     """[SERVICE]
     Flush 1
@@ -91,6 +112,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         validate=True,
         restart_on_change=True,
         sudo=True,
+        when=is_fluent_bit_host,
     )
 
 

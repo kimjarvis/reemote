@@ -16,7 +16,7 @@ from iptables_article_common import (
     CANDIDATE,
     LAB_DIR,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -51,18 +51,18 @@ def build_deploy(*, ssh_source="192.0.2.0/24", ssh_port=22, activate=False):
 
     def deploy(host):
         yield op(files.directory, name="Protect the candidate directory", path=LAB_DIR,
-                 user="root", group="root", mode="0700", sudo=True, when=is_ubuntu)
+                 user="root", group="root", mode="0700", sudo=True, when=is_ubuntu_or_redhat)
         yield op(files.install, name="Stage the candidate filter table", content=content,
                  dest=CANDIDATE, user="root", group="root", mode="0600",
-                 sudo=True, when=is_ubuntu)
-        if not is_ubuntu(host):
+                 sudo=True, when=is_ubuntu_or_redhat)
+        if not is_ubuntu_or_redhat(host):
             return
         result = yield act(Shell, name="Validate without committing rules", command=VALIDATE, sudo=True)
         if result["exit_status"] != 0:
             raise RuntimeError(f"{host.name}: candidate validation failed: {result['stderr']}")
         if activate:
             yield op(iptables.restore, name="Replace the live IPv4 filter table",
-                     path=CANDIDATE, wait=5, sudo=True, when=is_ubuntu)
+                     path=CANDIDATE, wait=5, sudo=True, when=is_ubuntu_or_redhat)
     return deploy
 
 

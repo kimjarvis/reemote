@@ -39,7 +39,7 @@ from reemote import op, systemd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from systemd_networkd_article_common import (
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -53,7 +53,7 @@ def deploy(host):
         running=True,
         enabled=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         systemd.service,
@@ -62,7 +62,7 @@ def deploy(host):
         running=None,
         enabled=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 

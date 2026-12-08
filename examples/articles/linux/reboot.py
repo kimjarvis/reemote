@@ -17,7 +17,7 @@ from reemote import Host, HostConnectionError, Shell, WaitForConnection, gather_
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from linux_article_common import INVENTORY
+from linux_article_common import INVENTORY, privilege_kwargs, static_family
 
 __all__ = ["INVENTORY", "main", "parse_args", "wait_for_new_boot"]
 
@@ -76,10 +76,17 @@ async def main() -> None:
     if not args.confirm_reboot:
         raise SystemExit("Refusing to reboot without --confirm-reboot")
 
-    try:
-        await gather_action(hosts, Shell, command="reboot", sudo=True)
-    except HostConnectionError as exc:
-        print(f"Reboot disconnected a host: {exc}")
+    groups: dict[str, list] = {}
+    for host in hosts:
+        groups.setdefault(static_family(host), []).append(host)
+    for family, group in groups.items():
+        # Rebooting drops the SSH connection before the command returns, so the
+        # expected disconnect is caught per family group; the escalation tool is
+        # the group's own (sudo on Ubuntu/RedHat, doas on the sudo-less Alpine).
+        try:
+            await gather_action(group, Shell, command="reboot", **privilege_kwargs(family))
+        except HostConnectionError as exc:
+            print(f"Reboot disconnected a host: {exc}")
 
     hosts = [Host.from_inventory(entry) for entry in INVENTORY]
     await gather_action(hosts, WaitForConnection, timeout=300, retry=5)

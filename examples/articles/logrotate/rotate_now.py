@@ -20,7 +20,12 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from app_rule import APP_DROPIN
-from logrotate_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from logrotate_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
 __all__ = ["APP_DROPIN", "INVENTORY", "deploy", "main"]
 
@@ -30,8 +35,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         logrotate.rotate,
         name="Force rotation of the app log",
         config_file=APP_DROPIN,
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
     )
 
 

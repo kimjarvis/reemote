@@ -6,7 +6,7 @@ Tailscale builds a full mesh of WireGuard peers on top of that primitive and rem
 
 Reemote is a pure-Python configuration-management library. Instead of a domain-specific language you write an ordinary Python generator that yields operations against a host, gather typed facts from the target, and await a two-phase run that previews the whole plan before it changes anything. The [tailscale](https://github.com/kimjarvis/reemote/blob/main/docs/modules/tailscale.md) and [wireguard](https://github.com/kimjarvis/reemote/blob/main/docs/modules/wireguard.md) modules are written in that spirit: they read node state, reconcile it against what you asked for, and issue the smallest command that closes the gap. Neither needs an agent, an interpreter or a template file on the managed machine — only the VPN tooling the host already has, plus a POSIX shell and an SSH connection.
 
-This article builds a set of examples that install Tailscale, join a tailnet, turn a node into a subnet router, read the whole fleet's state back, and stand up a raw WireGuard interface, and runs each of them against a persistent Ubuntu host.
+This article builds a set of examples that install Tailscale, join a tailnet, turn a node into a subnet router, read the whole fleet's state back, and stand up a raw WireGuard interface, and runs each of them against a persistent Ubuntu or RedHat host.
 
 ## Try the canonical example first
 
@@ -108,7 +108,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu and RedHat hosts, so repeated runs demonstrate convergence against persistent host state.
 
 ## How Tailscale and WireGuard relate
 
@@ -166,7 +166,7 @@ Replace the address, user and key path with your own. Every managed request touc
 ssh supervisor@192.168.0.251 'tailscale status; ls -l /etc/wireguard 2>/dev/null; sysctl net.ipv4.ip_forward'
 ```
 
-## Runnable examples for the inventory Ubuntu host
+## Runnable examples for the inventory hosts
 
 Clone the repository and edit its `inventory.json`, or replace that file with the inventory above:
 
@@ -175,7 +175,7 @@ git clone https://github.com/kimjarvis/reemote.git
 cd reemote
 ```
 
-The scripts under [`examples/articles/tailscale/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/tailscale/) load that inventory, select only entries whose `family` is `Ubuntu`, and use `sudo` for the root-owned state. Mutating scripts preview by default and require `--apply`; the inspection script is read-only. They share one helper, [`tailscale_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_article_common.py), which holds the package, unit and path constants and the preview/apply driver.
+The scripts under [`examples/articles/tailscale/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/tailscale/) load that inventory, select only entries whose `family` is `Ubuntu` or `RedHat` — Alpine is left out because it boots OpenRC rather than systemd, so the `tailscaled` and `wg-quick@` units have nothing to reconcile — and use `sudo` for the root-owned state. Mutating scripts preview by default and require `--apply`; the inspection script is read-only. They share one helper, [`tailscale_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_article_common.py), which holds the package, unit and path constants, the family selection and package-manager dispatch, and the preview/apply driver.
 
 | Example | Article concept |
 | --- | --- |
@@ -194,14 +194,14 @@ uv run python examples/articles/tailscale/tailscale_install.py
 
 ## Run the canonical pair on a real host
 
-The first script is the quickstart's two `files.install` operations, kept as the article's baseline against a persistent host: same requests, same preview-then-apply shape, SSH instead of a container, and a family guard so a RedHat host in the same inventory is skipped rather than failing.
+The first script is the quickstart's two `files.install` operations, kept as the article's baseline against a persistent host: same requests, same preview-then-apply shape, SSH instead of a container, and a family guard so an unsupported host such as Alpine in the same inventory is skipped rather than failing.
 
 ```python
 # tailscale_hello.py
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical two operations against persistent Ubuntu SSH hosts."""
+"""Run the canonical two operations against persistent Ubuntu and RedHat SSH hosts."""
 
 import asyncio
 import sys
@@ -210,7 +210,12 @@ from pathlib import Path
 from reemote import files, op
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from tailscale_article_common import execute, is_ubuntu, load_inventory, parser
+from tailscale_article_common import (
+    execute,
+    is_ubuntu_or_redhat,
+    load_inventory,
+    parser,
+)
 
 
 def deploy(host):
@@ -220,7 +225,7 @@ def deploy(host):
         content="Hello from reemote!\n",
         dest="/tmp/reemote-hello.txt",
         mode="0644",
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         files.install,
@@ -228,7 +233,7 @@ def deploy(host):
         content=f"written on {host.name}\n",
         dest="/tmp/reemote-host.txt",
         mode="0644",
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 
@@ -252,26 +257,29 @@ Preview only; pass --apply to change the hosts.
 
 ## Install Tailscale and bring up its daemon
 
-Installing a daemon is ordinary package and service work, so it is composed from the modules that already own those jobs rather than a dedicated installer: the [apt](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md) module installs the `tailscale` package and the [systemd](https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd.md) module starts and enables its `tailscaled` unit. When the host's default sources do not carry `tailscale`, add the vendor signing key (`apt.key`) and repository (`apt.repo`) as two requests ahead of `apt.packages`; that fetch touches the network, so it is shown by the module reference rather than run by the offline suite. The two requests below are the whole install, and everything the later examples depend on rests on them: an installed package and a running, enabled daemon.
+Installing a daemon is ordinary package and service work, so it is composed from the modules that already own those jobs rather than a dedicated installer: the family's own package manager — [`apt`](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md) on Ubuntu, `dnf` on RedHat — installs the `tailscale` package and the [systemd](https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd.md) module starts and enables its `tailscaled` unit. When the host's default sources do not carry `tailscale`, add the vendor signing key and repository as two requests ahead of the package — `apt.key`/`apt.repo` on Ubuntu, a `dnf.repo` on RedHat; that fetch touches the network, so it is shown by the module reference rather than run by the offline suite. The two requests below are the whole install, and everything the later examples depend on rests on them: an installed package and a running, enabled daemon.
 
 ```python
 # tailscale_install.py
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install the Tailscale package and start its daemon on Ubuntu hosts.
+"""Install the Tailscale package and start its daemon on Ubuntu and RedHat hosts.
 
 Installing a daemon is ordinary package and service work, so it is composed
 from the modules that already own those jobs rather than a dedicated installer.
-The ``apt`` module installs the ``tailscale`` package and the ``systemd`` module
+The family's own package manager -- ``apt.packages`` on Ubuntu, ``dnf.packages``
+on RedHat -- installs the ``tailscale`` package and the ``systemd`` module
 brings up its ``tailscaled`` unit and enables it at boot. This example keeps the
 two requests that carry the state the article's later examples depend on: the
 installed package and a running, enabled daemon.
 
 When the host's default sources do not carry ``tailscale``, add the vendor
-signing key and repository ahead of the package; the composition is two extra
-requests before ``apt.packages``, shown here rather than run because a
-repository fetch touches the network the offline test suite must avoid::
+signing key and repository ahead of the package; on Ubuntu the composition is two
+extra ``apt.key``/``apt.repo`` requests before the package, and on RedHat the
+``dnf`` module's ``dnf.repo`` takes the vendor repository. Both are shown here
+rather than run because a repository fetch touches the network the offline test
+suite must avoid::
 
     yield op(apt.key, name="Add the Tailscale signing key", src=KEY_URL, sudo=True)
     yield op(
@@ -296,26 +304,27 @@ import asyncio
 import sys
 from pathlib import Path
 
-from reemote import apt, op, systemd
+from reemote import op, systemd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from tailscale_article_common import (
     TAILSCALE_PACKAGE,
     TAILSCALED_UNIT,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
+    package_manager,
     parser,
 )
 
 
 def deploy(host):
     yield op(
-        apt.packages,
+        package_manager(host),
         name="Install the Tailscale package",
         packages=(TAILSCALE_PACKAGE,),
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         systemd.service,
@@ -324,7 +333,7 @@ def deploy(host):
         running=True,
         enabled=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 
@@ -418,7 +427,12 @@ from pathlib import Path
 from reemote import op, tailscale
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from tailscale_article_common import execute, is_ubuntu, load_inventory, parser
+from tailscale_article_common import (
+    execute,
+    is_ubuntu_or_redhat,
+    load_inventory,
+    parser,
+)
 
 
 def deploy(host):
@@ -428,14 +442,14 @@ def deploy(host):
         auth_key=os.environ.get("TAILSCALE_AUTH_KEY"),
         hostname=host.name,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         tailscale.ensure_connection_state,
         name="Connect the Tailscale node",
         present=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 
@@ -521,7 +535,12 @@ from pathlib import Path
 from reemote import op, tailscale
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from tailscale_article_common import execute, is_ubuntu, load_inventory, parser
+from tailscale_article_common import (
+    execute,
+    is_ubuntu_or_redhat,
+    load_inventory,
+    parser,
+)
 
 # The subnet this node advertises to the rest of the tailnet.
 ADVERTISED_ROUTES = ("192.0.2.0/24",)
@@ -534,7 +553,7 @@ def deploy(host):
         advertise_routes=ADVERTISED_ROUTES,
         accept_routes=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         tailscale.configure_ip_forwarding,
@@ -542,7 +561,7 @@ def deploy(host):
         advertise_routes=ADVERTISED_ROUTES,
         ipv6=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 
@@ -625,7 +644,7 @@ from tailscale_article_common import (
     WG_INTERFACE,
     WG_KEY_DIR,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -650,7 +669,7 @@ def deploy(host):
         wireguard.install_wireguard,
         name="Install the WireGuard tools",
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         wireguard.ensure_keypair,
@@ -658,7 +677,7 @@ def deploy(host):
         interface=WG_INTERFACE,
         key_dir=WG_KEY_DIR,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         wireguard.configure_interface,
@@ -669,7 +688,7 @@ def deploy(host):
         peers=WG_PEERS,
         key_dir=WG_KEY_DIR,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         wireguard.manage_service,
@@ -678,7 +697,7 @@ def deploy(host):
         enabled=True,
         running=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 

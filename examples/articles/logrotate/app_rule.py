@@ -13,7 +13,12 @@ from reemote import Host, OperationRequest, logrotate, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from logrotate_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from logrotate_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 from stage_logs import APP_LOG, RELOAD_SCRIPT
 
 __all__ = ["APP_DROPIN", "INVENTORY", "deploy", "main"]
@@ -36,8 +41,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         create=("0640", "root", "adm"),
         sharedscripts=True,
         postrotate=RELOAD_SCRIPT,
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
     )
 
 

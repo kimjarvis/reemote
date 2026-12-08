@@ -40,7 +40,7 @@ from step_ca_article_common import (
     SECRETS_DIR,
     STEPPATH,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -56,7 +56,7 @@ def deploy(host):
         user="step",
         group="step",
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         step_ca.ensure_directories,
@@ -66,7 +66,7 @@ def deploy(host):
         data_dir=DATA_DIR,
         password_file=PASSWORD_FILE,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         step_ca.initialize_ca,
@@ -78,7 +78,7 @@ def deploy(host):
         password_file=PASSWORD_FILE,
         config_path=CONFIG_PATH,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 

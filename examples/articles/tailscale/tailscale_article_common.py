@@ -1,15 +1,30 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Explicit SSH inventory loading and preview/apply for the tailscale article."""
+"""Explicit SSH inventory loading and preview/apply for the tailscale article.
+
+Every script selects the Ubuntu and RedHat entries of the inventory: both install
+the ``tailscale`` package from their own manager and run ``tailscaled`` under a
+systemd unit, so both families build the same tailnet, while Alpine is excluded
+for want of systemd. See ``SUPPORTED_FAMILIES`` for the full rationale.
+"""
 
 import argparse
 import json
 from pathlib import Path
 
-from reemote import format_log, format_plan, run, validate_inventory
+from reemote import apt, dnf, format_log, format_plan, run, validate_inventory
 
 INVENTORY_PATH = Path(__file__).resolve().parents[3] / "inventory.json"
+
+# The families the examples run on. Both install ``tailscale`` from their own
+# repository (apt on Ubuntu, dnf on RedHat, adding the vendor repo when the base
+# sources do not carry it), and both drive the ``tailscaled`` daemon and the
+# ``wg-quick@`` interface through systemd units. ``Alpine`` is left out because it
+# boots OpenRC rather than systemd, so ``systemd.service`` and
+# ``wireguard.manage_service`` have no unit manager to reconcile there -- a
+# genuine capability boundary, not a missing package.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
 
 # The paths the article's examples manage. Tailscale is installed as an ordinary
 # ``tailscale`` package whose daemon unit is ``tailscaled.service``; the subnet
@@ -34,8 +49,10 @@ def parser(description, *, mutating=True):
 def load_inventory(path):
     inventory = json.loads(path.read_text(encoding="utf-8"))
     validate_inventory(inventory)
-    selected = [entry for entry in inventory if entry["family"] == "Ubuntu"]
-    # An inventory with no Ubuntu host is a valid no-op.
+    selected = [
+        entry for entry in inventory if entry["family"] in SUPPORTED_FAMILIES
+    ]
+    # An inventory with no supported host is a valid no-op.
     if any(
         entry["connection"].get("connector", "ssh") != "ssh" for entry in selected
     ):
@@ -43,13 +60,24 @@ def load_inventory(path):
     return selected
 
 
-def is_ubuntu(host):
-    return host.family == "Ubuntu"
+def is_ubuntu_or_redhat(host):
+    """Run a family-neutral request on either supported family, never on Alpine."""
+    return host.family in SUPPORTED_FAMILIES
+
+
+def package_manager(host):
+    """The family's own package operation, so one request name installs on both.
+
+    ``apt.packages`` on Ubuntu and ``dnf.packages`` on RedHat both take the same
+    ``packages`` tuple and both are idempotent on their installed-packages fact,
+    which keeps the plan's request names identical across the fleet.
+    """
+    return apt.packages if host.family == "Ubuntu" else dnf.packages
 
 
 async def execute(inventory, deploy, *, apply_changes):
     if not inventory:
-        print("No Ubuntu hosts in the inventory; nothing to do.")
+        print("No Ubuntu or RedHat hosts in the inventory; nothing to do.")
         return None
     plans, report, _ = await run(inventory, deploy, dry=True)
     print("== Preview ==")

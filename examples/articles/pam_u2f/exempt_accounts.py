@@ -14,7 +14,12 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from enable_sshd import SSHD_RULE
-from pam_u2f_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from pam_u2f_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
 __all__ = ["EXEMPT_GROUP", "INVENTORY", "PAM_SSHD_PATH", "deploy", "main", "skip_exempt_group"]
 
@@ -42,12 +47,12 @@ def skip_exempt_group(current: str | None) -> str:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     yield op(
         server.group,
         name="Ensure the U2F exempt group",
         group=EXEMPT_GROUP,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         server.user,
@@ -55,8 +60,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user=EXEMPT_SERVICE_ACCOUNT,
         groups=(EXEMPT_GROUP,),
         append=True,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         files.transform,
@@ -64,8 +68,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         path=PAM_SSHD_PATH,
         transform=skip_exempt_group,
         mode="0644",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 

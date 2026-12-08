@@ -3,12 +3,13 @@
 
 """Install the Smallstep binaries and service account on the lab hosts.
 
-Three operations, in dependency order: ``apt.packages`` makes the download
+Three operations, in dependency order: the family's package manager --
+``apt.packages`` on Ubuntu, ``dnf.packages`` on RedHat -- makes the download
 prerequisites present, ``step_ca.ensure_user`` reconciles the ``step`` system
 group and user, and ``step_ca.install_binaries`` fetches the two pinned,
 checksum-verified release archives. Rerunning against converged hosts yields
-no changes: apt sees the packages installed, the account exists with the
-``nologin`` shell, and both binaries already report the pinned version.
+no changes: the package manager sees the packages installed, the account exists
+with the ``nologin`` shell, and both binaries already report the pinned version.
 
 Run it with::
 
@@ -20,7 +21,7 @@ import asyncio
 import sys
 from pathlib import Path
 
-from reemote import apt, op, step_ca
+from reemote import op, step_ca
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from step_ca_article_common import (
@@ -30,25 +31,26 @@ from step_ca_article_common import (
     CLI_URL,
     STEP_VERSION,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
+    package_manager,
     parser,
 )
 
 
 def deploy(host):
     yield op(
-        apt.packages,
+        package_manager(host),
         name="Install download prerequisites",
         packages=("ca-certificates", "curl"),
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         step_ca.ensure_user,
         name="Create the step service account",
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         step_ca.install_binaries,
@@ -59,7 +61,7 @@ def deploy(host):
         ca_source_url=CA_URL,
         ca_sha256=CA_SHA256,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 

@@ -13,7 +13,7 @@ from reemote import Host, OperationRequest, crontab, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from crontab_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from crontab_article_common import INVENTORY, execute, parse_apply_flag
 
 __all__ = ["INVENTORY", "deploy", "main"]
 
@@ -25,7 +25,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         command="/tmp/reemote-crontab-article/record.sh",
         cron_name="article-daily",
         special_time="@daily",
-        when=is_ubuntu,
     )
     yield op(
         crontab.crontab,
@@ -33,7 +32,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         command="/tmp/reemote-crontab-article/startup.sh",
         cron_name="article-startup",
         special_time="@reboot",
-        when=is_ubuntu,
     )
 
 

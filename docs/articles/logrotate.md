@@ -1,6 +1,6 @@
 # Configure log rotation with Python
 
-Logrotate is the mechanism that stops application logs from filling the disk: on a schedule it renames the current log file, compresses the older ones, deletes everything beyond the retention count, and can signal the application to reopen its files. Its policy lives in `/etc/logrotate.conf` plus one small drop-in file per application under `/etc/logrotate.d`, and it runs from a cron job or — on Ubuntu — a systemd timer. Reemote is a pure-Python configuration-management library that manages that policy as ordinary Python: it reads the installed version, the parsed rules and the last-rotation state from the target, renders each drop-in on the control side from typed arguments, and previews every change before applying it. This article starts with the canonical Reemote quickstart, then builds persistent, real-host examples for installing logrotate, deploying typed and whole-file drop-ins, keeping the timer convergent, inspecting rotation state, forcing a rotation and cleaning up.
+Logrotate is the mechanism that stops application logs from filling the disk: on a schedule it renames the current log file, compresses the older ones, deletes everything beyond the retention count, and can signal the application to reopen its files. Its policy lives in `/etc/logrotate.conf` plus one small drop-in file per application under `/etc/logrotate.d`, and it runs from a cron job or — on Ubuntu and RedHat — a systemd timer. Reemote is a pure-Python configuration-management library that manages that policy as ordinary Python: it reads the installed version, the parsed rules and the last-rotation state from the target, renders each drop-in on the control side from typed arguments, and previews every change before applying it. This article starts with the canonical Reemote quickstart, then builds persistent, real-host examples for installing logrotate, deploying typed and whole-file drop-ins, keeping the timer convergent, inspecting rotation state, forcing a rotation and cleaning up.
 
 ## Try the canonical example first
 
@@ -102,7 +102,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu, RedHat and Alpine hosts, so repeated runs demonstrate convergence against persistent host state.
 
 ## How logrotate works
 
@@ -123,7 +123,7 @@ The directives fall into a few groups, and each group has a direct Reemote expre
 - **Retention and compression** — `rotate N` keeps N old copies, `compress` gzips rotated logs and `delaycompress` leaves the newest rotated file plain for one more cycle so it stays easy to grep.
 - **File handling** — `create mode owner group` writes a fresh log with those attributes after rotation; `copytruncate` instead copies and empties the file in place for applications that cannot be told to reopen it. `missingok` and `notifempty` skip absent and empty logs rather than failing the run. Size triggers such as `maxsize` rotate between scheduled runs once a file grows past the limit.
 - **Scripts** — `prerotate` and `postrotate` blocks, each terminated by `endscript`, run shell commands around the rotation; `sharedscripts` runs them once for the whole stanza instead of once per matched file.
-- **The trigger itself** — Ubuntu ships a `logrotate.timer` systemd unit; other systems call logrotate from cron. Either way, logrotate itself is a plain command, so the same configuration is verifiable by hand at any time.
+- **The trigger itself** — Ubuntu and RedHat ship a `logrotate.timer` systemd unit; Alpine and other cron-based systems call logrotate from a cron job. Either way, logrotate itself is a plain command, so the same configuration is verifiable by hand at any time.
 
 For the wider picture — the create-versus-copytruncate trade-off, size-based policies and disk-capacity thinking — the [Better Stack logrotate guide](https://betterstack.com/community/guides/logging/how-to-manage-log-files-with-logrotate-on-ubuntu-20-04/), the [Dash0 log-rotation guide](https://www.dash0.com/guides/log-rotation-linux-logrotate), [Datadog's log-file control post](https://www.datadoghq.com/blog/log-file-control-with-logrotate/) and [Red Hat's setting-logrotate note](https://www.redhat.com/en/blog/setting-logrotate) are worth reading before writing production policies.
 
@@ -139,7 +139,7 @@ Three boundaries matter when composing it. The module does not install distribut
 
 A rotation policy needs a small set of distinct jobs, and each one is a plain Reemote expression — no template files, because the drop-in text is rendered on the control side from typed arguments:
 
-- Ensuring the `logrotate` binary exists: `op(apt.packages, packages=("logrotate",), sudo=True)`.
+- Ensuring the `logrotate` binary exists: `op(apt.packages, packages=("logrotate",), ...)` on Ubuntu, `dnf.packages` on RedHat, `apk.packages` on Alpine.
 - Managing one `/etc/logrotate.d` drop-in: `op(logrotate.rule, paths=(...), config_file=..., ...)`.
 - Managing a fleet of policies: an ordinary Python loop yielding one `logrotate.rule` request per row.
 - Validating candidate bytes with `logrotate -d`: built into `logrotate.rule` (`validate=True`), or `op(logrotate.validate, ...)`.
@@ -149,11 +149,11 @@ A rotation policy needs a small set of distinct jobs, and each one is a plain Re
 - Managing the trigger: `op(logrotate.service, ...)` on systemd hosts.
 - Removing a managed drop-in: `present=False` on the same rule request.
 
-Sequence-valued arguments are tuples (`paths=(...)`, `create=("0640", "root", "adm")`) because every operation request must remain hashable between the preview and the apply. The privilege flags come from the request (`sudo=True`), and the run-as user is a property of the inventory, never of the operation.
+Sequence-valued arguments are tuples (`paths=(...)`, `create=("0640", "root", "adm")`) because every operation request must remain hashable between the preview and the apply. The privilege flags come from the request, spelled `**privilege_kwargs(host.family)` so the same deploy elevates with `sudo` on Ubuntu and RedHat and with `doas` on the sudo-less Alpine host; the run-as user is a property of the inventory, never of the operation.
 
-## Inventory for the logrotate host
+## Inventory for the logrotate hosts
 
-The examples use the repository's real Ubuntu SSH host. Save an equivalent inventory as `inventory.json`:
+The examples use the repository's real SSH hosts across every family. Save an equivalent inventory as `inventory.json` — add your RedHat and Alpine entries alongside the Ubuntu one:
 
 ```json
 [
@@ -172,9 +172,9 @@ The examples use the repository's real Ubuntu SSH host. Save an equivalent inven
 ]
 ```
 
-Replace the address, user and key path with your own. Every mutating request writes under `/etc/logrotate.d`, `/var/log/reemote-logrotate-article` or `/usr/local/sbin`, so the `supervisor` login needs passwordless sudo. Verify the host key and populate `~/.ssh/known_hosts` rather than disabling host-key checking; see the [SSH connector reference](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) for the connection options.
+Replace the address, user and key path with your own. Every mutating request writes under `/etc/logrotate.d`, `/var/log/reemote-logrotate-article` or `/usr/local/sbin`, so each login needs passwordless privilege escalation — `sudo` on Ubuntu and RedHat, `doas` on the sudo-less Alpine host. Verify the host key and populate `~/.ssh/known_hosts` rather than disabling host-key checking; see the [SSH connector reference](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) for the connection options.
 
-## Runnable examples for the inventory Ubuntu host
+## Runnable examples for every inventory host
 
 Clone the repository and edit its `inventory.json`, or replace that file with the inventory above:
 
@@ -183,12 +183,12 @@ git clone https://github.com/kimjarvis/reemote.git
 cd reemote
 ```
 
-The scripts under [`examples/articles/logrotate/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/logrotate/) load that inventory, select only entries whose `family` is `Ubuntu`, and use `sudo` for the root-owned state. Mutating scripts preview by default and require `--apply`; the inspection script is read-only.
+The scripts under [`examples/articles/logrotate/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/logrotate/) load that inventory whole: every family takes part, and an inventory that happens to hold no hosts is a clean no-op rather than an error. Elevated requests pick the escalation tool per family through `**privilege_kwargs(host.family)`, and the package-install example picks `apt`/`dnf`/`apk` from `host.family`, so the same deploy body runs on all three. Mutating scripts preview by default and require `--apply`; the inspection script is read-only. The one exception is the `logrotate.timer` example, which skips the OpenRC Alpine hosts because they carry no systemd — a capability block, not a missing package.
 
 | Example | Article concept |
 | --- | --- |
 | [`stage_logs.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/stage_logs.py) | Stage the fixture logs and the reload script the rules signal |
-| [`install_package.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/install_package.py) | `apt.packages` ensures the logrotate binary exists |
+| [`install_package.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/install_package.py) | `apt`/`dnf`/`apk.packages` ensures the logrotate binary exists |
 | [`app_rule.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/app_rule.py) | Manage one drop-in from typed arguments |
 | [`multi_app.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/multi_app.py) | An ordinary Python loop over a rule table |
 | [`size_based.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/size_based.py) | Own a drop-in with untyped directives wholesale, then validate it |
@@ -224,7 +224,12 @@ from reemote import Host, OperationRequest, files, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from logrotate_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from logrotate_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
 __all__ = [
     "API_LOG",
@@ -274,6 +279,7 @@ LOG_FILES = {
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     yield op(
         files.directory,
         name="Create fixture log directory",
@@ -281,8 +287,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user="root",
         group="adm",
         mode="0755",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     for path, content in LOG_FILES.items():
         yield op(
@@ -293,8 +298,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
             user="root",
             group="adm",
             mode="0640",
-            sudo=True,
-            when=is_ubuntu,
+            **become,
         )
     yield op(
         files.install,
@@ -304,8 +308,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user="root",
         group="root",
         mode="0755",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 
@@ -321,39 +324,53 @@ Run `python examples/articles/logrotate/stage_logs.py`, review the plan, then re
 
 ## Ensure the package is installed
 
-Ubuntu ships logrotate, but a configuration deploy should not assume it: the module deliberately leaves installation to the package modules. One `apt.packages` request guarantees the binary that every later fact read and every `logrotate -d` validation depends on:
+Ubuntu, RedHat and Alpine all ship logrotate in a default repository, but a configuration deploy should not assume it: the module deliberately leaves installation to the package modules. One request per family — `apt.packages`, `dnf.packages` or `apk.packages`, selected from `host.family` — guarantees the binary that every later fact read and every `logrotate -d` validation depends on:
 
 ```python
 # install_package.py
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Ensure the logrotate package is installed on the inventory Ubuntu hosts."""
+"""Ensure the logrotate package is installed on every inventory host, via its family's manager."""
 
 import asyncio
 import sys
 from collections.abc import Generator
 from pathlib import Path
 
-from reemote import Host, OperationRequest, apt, op
+from reemote import Host, OperationRequest, apk, apt, dnf, op
 
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from logrotate_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from logrotate_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
-__all__ = ["INVENTORY", "PACKAGES", "deploy", "main"]
+__all__ = ["INVENTORY", "PACKAGES", "PACKAGE_MODULES", "deploy", "main"]
 
 PACKAGES = ("logrotate",)
+
+# The package manager per OS family: logrotate is in every family's default
+# repository, only the manager differs. Selecting it from ``host.family`` is
+# what lets one request run across the whole fleet without a ``when`` guard --
+# a host is never addressed by a package manager it does not have.
+PACKAGE_MODULES = {
+    "Ubuntu": apt.packages,
+    "RedHat": dnf.packages,
+    "Alpine": apk.packages,
+}
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     yield op(
-        apt.packages,
+        PACKAGE_MODULES[host.family],
         name="Install logrotate",
         packages=PACKAGES,
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
     )
 
 
@@ -388,7 +405,12 @@ from reemote import Host, OperationRequest, logrotate, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from logrotate_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from logrotate_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 from stage_logs import APP_LOG, RELOAD_SCRIPT
 
 __all__ = ["APP_DROPIN", "INVENTORY", "deploy", "main"]
@@ -411,8 +433,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         create=("0640", "root", "adm"),
         sharedscripts=True,
         postrotate=RELOAD_SCRIPT,
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
     )
 
 
@@ -465,7 +486,12 @@ from reemote import Host, OperationRequest, logrotate, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from logrotate_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from logrotate_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 from stage_logs import API_LOG, PROXY_LOG, RELOAD_SCRIPT, WORKER_LOG
 
 __all__ = ["DROPIN_DIR", "INVENTORY", "RULES", "deploy", "main"]
@@ -481,6 +507,7 @@ RULES = (
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     for basename, path, frequency, rotate, mode in RULES:
         yield op(
             logrotate.rule,
@@ -496,8 +523,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
             create=(mode, "root", "adm"),
             sharedscripts=True,
             postrotate=RELOAD_SCRIPT,
-            sudo=True,
-            when=is_ubuntu,
+            **become,
         )
 
 
@@ -532,7 +558,12 @@ from reemote import Host, OperationRequest, files, logrotate, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from logrotate_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from logrotate_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 from stage_logs import LARGE_LOG
 
 __all__ = ["INVENTORY", "LARGE_DROPIN", "LARGE_DROPIN_CONTENT", "deploy", "main"]
@@ -555,6 +586,7 @@ LARGE_DROPIN_CONTENT = f"""# Managed by Reemote; this file is exclusively owned 
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     yield op(
         files.install,
         name="Install size-based drop-in",
@@ -563,15 +595,13 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user="root",
         group="root",
         mode="0644",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         logrotate.validate,
         name="Validate size-based drop-in",
         config_file=LARGE_DROPIN,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 
@@ -587,7 +617,7 @@ if __name__ == "__main__":
 
 ## Keep the timer running
 
-On Ubuntu the rotation schedule is driven by `logrotate.timer`. The `logrotate.service` operation converges both axes of that unit — active now and enabled at boot — using the same read-then-act discipline as the rest of the module:
+On Ubuntu and RedHat the rotation schedule is driven by `logrotate.timer`. The `logrotate.service` operation converges both axes of that unit — active now and enabled at boot — using the same read-then-act discipline as the rest of the module:
 
 ```python
 # timer_state.py
@@ -606,7 +636,13 @@ from reemote import Host, OperationRequest, logrotate, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from logrotate_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from logrotate_article_common import (
+    INVENTORY,
+    execute,
+    is_systemd_host,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
 __all__ = ["INVENTORY", "deploy", "main"]
 
@@ -617,8 +653,11 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Ensure logrotate timer runs at boot",
         running=True,
         enabled=True,
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
+        # logrotate.timer is a systemd unit; the OpenRC Alpine hosts schedule
+        # through cron and carry no systemctl, so this one operation cannot run
+        # there -- a capability block, not a missing package.
+        when=is_systemd_host,
     )
 
 
@@ -630,11 +669,11 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-On a stock Ubuntu host the timer is usually already active and enabled, so this request typically plans no change. Stop or mask the timer by hand and the same script starts and enables it again. The operation is systemd-only by design; on Alpine, schedule through `crontab` or the OpenRC anacron service instead.
+On a stock Ubuntu or RedHat host the timer is usually already active and enabled, so this request typically plans no change. Stop or mask the timer by hand and the same script starts and enables it again. The operation is systemd-only by design, so it carries a `when=is_systemd_host` guard that skips the OpenRC Alpine hosts — schedule through `crontab` or the OpenRC anacron service there instead.
 
 ## Inspect the result
 
-Facts answer the three operational questions about logrotate without parsing human output: is the binary there and what release is it, which rules does the host actually have parsed, and when was each log last rotated? This read-only script answers all three across every Ubuntu host and prints structured data:
+Facts answer the three operational questions about logrotate without parsing human output: is the binary there and what release is it, which rules does the host actually have parsed, and when was each log last rotated? This read-only script answers all three across every inventory host and prints structured data:
 
 ```python
 # inspect_logrotate.py
@@ -664,9 +703,10 @@ from logrotate_article_common import INVENTORY
 
 __all__ = ["INVENTORY", "STATUS_SHELL", "main"]
 
-# Ubuntu ships /var/lib/logrotate/status root-owned and mode 0640, so the
-# unprivileged fact read comes back empty for a sudo login. The script runs
-# the fact's own guarded command elevated and reuses the fact's parser.
+# The status file is root-owned (mode 0640 on Ubuntu and RedHat, and Alpine
+# keeps it off-limits too), so the unprivileged fact read comes back empty.
+# The script runs the fact's own guarded command elevated and reuses the
+# fact's parser; run_shell_privileged_auto picks sudo or doas per host.
 STATUS_SHELL = f"sh -c {shlex.quote(LogrotateStatus.COMMAND)}"
 
 
@@ -677,7 +717,7 @@ async def main() -> None:
         configs = await gather_fact(hosts, LogrotateConfig)
         statuses = {}
         for host in hosts:
-            stdout = await host.run_shell_sudo(STATUS_SHELL)
+            stdout = await host.run_shell_privileged_auto(STATUS_SHELL)
             statuses[host.name] = LogrotateStatus.parse(stdout.splitlines())
     finally:
         await asyncio.gather(*(host.aclose() for host in hosts))
@@ -694,7 +734,7 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-`LogrotateVersion` returns the release string or `None` when the binary is absent, and `LogrotateConfig` returns one record per parsed stanza with its source file, path patterns, frequency, retention and scripts — both are ordinary unprivileged `gather_fact` reads. The last-rotation state needs one concession: Ubuntu keeps `/var/lib/logrotate/status` root-owned mode `0640`, so the script runs the `LogrotateStatus` fact's own guarded command through `host.run_shell_sudo` and feeds the output to the fact's `parse` classmethod, reusing the parser instead of duplicating it. Like `gather_action` but unlike `run`, `gather_fact` does not own the hosts, hence the explicit `aclose()` in the `finally` block. Run it with `python examples/articles/logrotate/inspect_logrotate.py` after applying the rules above, and the parsed-rules section should include the drop-ins this article created.
+`LogrotateVersion` returns the release string or `None` when the binary is absent, and `LogrotateConfig` returns one record per parsed stanza with its source file, path patterns, frequency, retention and scripts — both are ordinary unprivileged `gather_fact` reads. The last-rotation state needs one concession: the status file is root-owned, so the script runs the `LogrotateStatus` fact's own guarded command through `host.run_shell_privileged_auto` — which picks `sudo` or `doas` per host — and feeds the output to the fact's `parse` classmethod, reusing the parser instead of duplicating it. Like `gather_action` but unlike `run`, `gather_fact` does not own the hosts, hence the explicit `aclose()` in the `finally` block. Run it with `python examples/articles/logrotate/inspect_logrotate.py` after applying the rules above, and the parsed-rules section should include the drop-ins this article created.
 
 ## Force a rotation
 
@@ -724,7 +764,12 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from app_rule import APP_DROPIN
-from logrotate_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from logrotate_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
 __all__ = ["APP_DROPIN", "INVENTORY", "deploy", "main"]
 
@@ -734,8 +779,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         logrotate.rotate,
         name="Force rotation of the app log",
         config_file=APP_DROPIN,
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
     )
 
 
@@ -771,7 +815,12 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from app_rule import APP_DROPIN
-from logrotate_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from logrotate_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 from multi_app import DROPIN_DIR, RULES
 from size_based import LARGE_DROPIN
 from stage_logs import LOG_DIR, RELOAD_SCRIPT
@@ -786,6 +835,7 @@ ALL_DROPINS = (
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     for config_file in ALL_DROPINS:
         yield op(
             logrotate.rule,
@@ -793,24 +843,21 @@ def deploy(host: Host) -> Generator[OperationRequest]:
             paths=(),
             config_file=config_file,
             present=False,
-            sudo=True,
-            when=is_ubuntu,
+            **become,
         )
     yield op(
         files.directory,
         name="Remove fixture log directory",
         path=LOG_DIR,
         present=False,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         files.file,
         name="Remove reload script",
         path=RELOAD_SCRIPT,
         present=False,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 
@@ -832,7 +879,7 @@ The focused pytest suite imports every script, validates its inventory and reque
 .venv/bin/python -m pytest -q tests/test_logrotate_article_examples.py
 ```
 
-For the real Ubuntu host, preview every script first, then apply the configuration examples in this order:
+For the real hosts, preview every script first, then apply the configuration examples in this order:
 
 ```bash
 python examples/articles/logrotate/stage_logs.py --apply

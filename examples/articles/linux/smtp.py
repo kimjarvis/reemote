@@ -16,7 +16,13 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from app_secrets import load_secrets
-from linux_article_common import INVENTORY, execute, parse_apply_flag
+from linux_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+    static_family,
+)
 
 __all__ = ["INVENTORY", "build_deploy", "environment_content", "main"]
 
@@ -32,27 +38,28 @@ def environment_content(secrets: dict[str, str]) -> str:
 def build_deploy(host: Host, secrets: dict[str, str]) -> Generator[OperationRequest]:
     """Install secret content, then enforce its mode even when already current."""
     content = environment_content(secrets)
+    become = privilege_kwargs(static_family(host))
     yield op(
         files.install,
         name="Install SMTP environment",
         content=content,
         dest="/etc/reemote-smtp.env",
         mode="0600",
-        sudo=True,
+        **become,
     )
     yield op(
         files.file,
         name="Protect SMTP environment",
         path="/etc/reemote-smtp.env",
         mode="0600",
-        sudo=True,
+        **become,
     )
 
 
 async def main() -> None:
     apply_changes = parse_apply_flag(__doc__)
     if not INVENTORY:
-        print("No Ubuntu hosts in the inventory; nothing to do.")
+        print("No hosts in the inventory; nothing to do.")
         return
     try:
         secrets = load_secrets()

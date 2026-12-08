@@ -13,7 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from iptables_article_common import (
     RATE_CHAIN,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -21,24 +21,24 @@ from iptables_article_common import (
 
 def deploy(host):
     yield op(iptables.chain, name="Create the isolated rate-limit chain", chain=RATE_CHAIN,
-             wait=5, sudo=True, when=is_ubuntu)
+             wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield checkpoint(name="Rate-limit chain exists")
     yield op(iptables.rule, name="Preserve established sessions", chain=RATE_CHAIN,
              jump="ACCEPT", ctstate=("ESTABLISHED", "RELATED"), comment="rma:rate-established",
-             wait=5, sudo=True, when=is_ubuntu)
+             wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Limit new SSH packets", chain=RATE_CHAIN, jump="ACCEPT",
              protocol="tcp", destination_port=22, ctstate=("NEW",), limit="3/min",
-             limit_burst=3, comment="rma:ssh-limit", wait=5, sudo=True, when=is_ubuntu)
+             limit_burst=3, comment="rma:ssh-limit", wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Log excess SSH packets", chain=RATE_CHAIN, jump="LOG",
              protocol="tcp", destination_port=22, ctstate=("NEW",), limit="6/min",
              limit_burst=10, log_prefix="RMA SSH: ", log_level=6, comment="rma:ssh-log",
-             wait=5, sudo=True, when=is_ubuntu)
+             wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Drop excess SSH packets", chain=RATE_CHAIN, jump="DROP",
              protocol="tcp", destination_port=22, ctstate=("NEW",), comment="rma:ssh-excess",
-             wait=5, sudo=True, when=is_ubuntu)
+             wait=5, sudo=True, when=is_ubuntu_or_redhat)
     yield op(iptables.rule, name="Insert a trusted-source exception", chain=RATE_CHAIN,
              jump="ACCEPT", protocol="tcp", destination_port=22, source="192.0.2.50",
-             position=1, comment="rma:ssh-exception", wait=5, sudo=True, when=is_ubuntu)
+             position=1, comment="rma:ssh-exception", wait=5, sudo=True, when=is_ubuntu_or_redhat)
 
 
 async def main(argv=None):

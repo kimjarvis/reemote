@@ -34,9 +34,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sysctl_article_common import (
     NETWORK_DROPIN,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 NETWORK_PROFILE = (
@@ -57,8 +57,7 @@ def deploy(host):
         name="Apply the network tuning profile",
         settings=NETWORK_PROFILE,
         sysctl_file=NETWORK_DROPIN,
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
     )
 
 

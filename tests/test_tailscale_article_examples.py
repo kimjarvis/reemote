@@ -27,9 +27,17 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from reemote import Host, OperationRequest, run, validate_inventory
+from reemote import (
+    Host,
+    OperationRequest,
+    apt,
+    dnf,
+    run,
+    validate_inventory,
+)
 from reemote.core import OperationError
 from reemote.modules.apt.apt import AptInstallCommand
+from reemote.modules.dnf.dnf import DnfInstallCommand
 from reemote.modules.files.files import InstallCommand, InstallSpoolCommand
 from reemote.modules.sysctl.sysctl import SysctlSetCommand
 from reemote.modules.systemd.systemd import SystemctlCommand
@@ -66,8 +74,8 @@ TEXT_FENCE = re.compile(r"```text\n(.*?)\n```", re.DOTALL)
 HEADING = "## Try the canonical example first"
 BRIDGE = (
     "Unlike the throwaway-container quickstart, the migration examples below reuse "
-    "the same Ubuntu hosts, so repeated runs demonstrate convergence against "
-    "persistent host state."
+    "the same Ubuntu and RedHat hosts, so repeated runs demonstrate convergence "
+    "against persistent host state."
 )
 AUTH_KEY = "tskey-auth-0123456789abcdef"
 
@@ -310,27 +318,38 @@ def test_every_example_is_indexed_and_runs_its_own_help(name, tmp_path):
     assert "--inventory" in result.stdout
 
 
-def test_inventory_selection_uses_ubuntu_family(examples, inventory, tmp_path):
+def test_inventory_selection_keeps_supported_families(examples, inventory, tmp_path):
     validate_inventory(inventory)
     assert [entry["host"] for entry in inventory] == ["ubuntu"]
     assert all(entry["family"] == "Ubuntu" for entry in inventory)
     assert all(entry["connection"]["connector"] == "ssh" for entry in inventory)
     common = examples[NAMES[0]]
+    assert common.SUPPORTED_FAMILIES == ("Ubuntu", "RedHat")
     path = tmp_path / "inventory.json"
-    other = {"host": "not-selected", "family": "RedHat", "connection": {}}
-    path.write_text(json.dumps([*inventory, other]))
-    assert common.load_inventory(path) == inventory
-    assert common.is_ubuntu(Host(name="h", family="Ubuntu"))
-    assert not common.is_ubuntu(Host(name="h", family="RedHat"))
-    # An inventory with no Ubuntu host is a valid no-op, not an error.
-    path.write_text(json.dumps([other]))
+    ubuntu = {"host": "ubuntu", "family": "Ubuntu", "connection": {"connector": "ssh"}}
+    redhat = {"host": "rh", "family": "RedHat", "connection": {"connector": "ssh"}}
+    alpine = {"host": "alp", "family": "Alpine", "connection": {"connector": "ssh"}}
+    path.write_text(json.dumps([ubuntu, redhat, alpine]))
+    # Both systemd families load; the OpenRC family is dropped, not failed on.
+    assert [entry["host"] for entry in common.load_inventory(path)] == ["ubuntu", "rh"]
+    assert common.is_ubuntu_or_redhat(Host(name="h", family="Ubuntu"))
+    assert common.is_ubuntu_or_redhat(Host(name="h", family="RedHat"))
+    assert not common.is_ubuntu_or_redhat(Host(name="h", family="Alpine"))
+    # One package operation per family keeps a single request name across the fleet.
+    assert common.package_manager(Host(name="h", family="Ubuntu")) is apt.packages
+    assert common.package_manager(Host(name="h", family="RedHat")) is dnf.packages
+    # An inventory with no supported host is a valid no-op, not an error.
+    path.write_text(json.dumps([alpine]))
     assert common.load_inventory(path) == []
-    inventory[0]["connection"] = {
-        "connector": "docker",
-        "identifier": "ubuntu:24.04",
-        "docker_cmd": "podman",
-    }
-    path.write_text(json.dumps(inventory))
+    docker = dict(
+        ubuntu,
+        connection={
+            "connector": "docker",
+            "identifier": "ubuntu:24.04",
+            "docker_cmd": "podman",
+        },
+    )
+    path.write_text(json.dumps([docker]))
     with pytest.raises(ValueError, match="persistent SSH"):
         common.load_inventory(path)
 
@@ -371,7 +390,7 @@ async def test_deploys_preview_apply_and_converge(examples, fleet, name):
     for request in requests:
         assert isinstance(request, OperationRequest)
         hash(request)
-        assert request.when == (fleet.common.is_ubuntu,)
+        assert request.when == (fleet.common.is_ubuntu_or_redhat,)
         assert request.sudo.elevates() is (name != "tailscale_hello")
     await invoke(examples, fleet, name)
     assert not fleet.commands
@@ -408,7 +427,7 @@ async def test_subnet_router_needs_an_authenticated_node_and_converges(examples,
     requests = list(module.deploy(host))
     assert requests == list(module.deploy(host))
     for request in requests:
-        assert request.when == (fleet.common.is_ubuntu,)
+        assert request.when == (fleet.common.is_ubuntu_or_redhat,)
         assert request.sudo.elevates()
     seed_running(host)
     await invoke(examples, fleet, "tailscale_subnet_router", "--apply")
@@ -463,14 +482,38 @@ async def test_wireguard_config_uploads_a_secret_free_template(examples, fleet):
     ("tailscale_hello", "tailscale_install", "tailscale_connect", "wireguard_tunnel"),
 )
 async def test_off_family_hosts_are_not_mutated(examples, name):
-    host = SimulatedHost(name="off", family="RedHat")
+    # Alpine boots OpenRC and has no systemd unit manager, so it stays excluded
+    # from the supported families; its requests are skipped, never applied.
+    host = SimulatedHost(name="off", family="Alpine")
     _plans, report, _hosts = await run(
-        [{"host": "off", "family": "RedHat", "connection": {}}],
+        [{"host": "off", "family": "Alpine", "connection": {}}],
         examples[name].deploy,
         host_factory=lambda _entry: host,
     )
     assert not host.remote_files
     assert not any(entry.changed for entry in report.log)
+
+
+async def test_install_runs_on_redhat_through_dnf(examples):
+    # RedHat is a supported family: the package installs through dnf, never apt,
+    # and the systemd daemon request is issued exactly as it is on Ubuntu.
+    commands = []
+
+    class RhHost(SimulatedHost):
+        def execute_command(self, cmd, **kwargs):
+            commands.append(cmd)
+            return super().execute_command(cmd, **kwargs)
+
+    host = RhHost(name="rh", family="RedHat")
+    _plans, report, _hosts = await run(
+        [{"host": "rh", "family": "RedHat", "connection": {}}],
+        examples["tailscale_install"].deploy,
+        host_factory=lambda _entry: host,
+    )
+    assert any(isinstance(cmd, DnfInstallCommand) for cmd in commands)
+    assert not any(isinstance(cmd, AptInstallCommand) for cmd in commands)
+    assert any(isinstance(cmd, SystemctlCommand) for cmd in commands)
+    assert any(entry.changed for entry in report.log)
 
 
 async def test_article_transcripts_reproduce_the_simulated_runs(examples, fleet):

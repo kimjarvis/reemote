@@ -102,11 +102,13 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same RedHat-family hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); here we use SSH throughout.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu and RedHat-family hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); here we use SSH throughout.
 
-## Inventory for real RedHat-family hosts
+## Inventory for real Ubuntu and RedHat hosts
 
-Use dedicated Enterprise Linux 9 lab machines or VMs with DNF, systemd, SSH public-key login and passwordless `sudo` for the deployment account. The examples target Reemote's `RedHat` OS family, with repository selection for CentOS Stream 9, Rocky Linux 9, AlmaLinux 9 and RHEL 9. Fedora is not a target of this walkthrough.
+Use dedicated lab machines or VMs with APT or DNF, systemd, SSH public-key login and passwordless `sudo` for the deployment account. The examples target Reemote's `Ubuntu` and `RedHat` OS families, with repository selection for the Ubuntu LTS releases and for CentOS Stream, Rocky Linux, AlmaLinux and RHEL 9 or 10. Fedora is not a target of this walkthrough.
+
+Alpine is not a target either, and not as an environment caveat: the apk indexes carry no `fluent-bit` package on any current branch -- main, community and testing all answer `No matching packages found` -- and the vendor publishes no Alpine repository lane, so the collector cannot be installed there at all. Every script therefore selects the two supported families from the inventory and leaves an Alpine entry untouched.
 
 These are persistent hosts, not containers created by the examples. The configuration scripts replace `/etc/fluent-bit/fluent-bit.conf` and can restart the collector. Back up and review any existing logging configuration before applying them; a dedicated lab avoids interrupting production collection.
 
@@ -116,7 +118,7 @@ Save this as `fluent-bit-inventory.json`, replacing the private addresses, usern
 [
   {
     "host": "logs01",
-    "family": "RedHat",
+    "family": "Ubuntu",
     "connection": {
       "connector": "ssh",
       "address": "192.168.0.121",
@@ -139,7 +141,7 @@ Save this as `fluent-bit-inventory.json`, replacing the private addresses, usern
 
 Keep SSH host-key verification enabled. Obtain each host's fingerprint through a trusted console or administrator, compare it during the first SSH connection, and populate `~/.ssh/known_hosts` before automation. Do not disable verification to bypass a mismatch. Confirm that `sudo -n true` succeeds for the deployment account.
 
-The [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) handles transport; `family` selects eligible hosts. All scripts load the inventory only when invoked, select its `RedHat` entries and reject container connections. Use a dedicated inventory to avoid selecting unrelated servers. Omitting `--inventory` uses the repository's root `inventory.json`.
+The [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) handles transport; `family` selects eligible hosts. All scripts load the inventory only when invoked, select its `Ubuntu` and `RedHat` entries and reject container connections. Use a dedicated inventory to avoid selecting unrelated servers. Omitting `--inventory` uses the repository's root `inventory.json`.
 
 ## Runnable example index
 
@@ -156,7 +158,7 @@ The complete scripts are in [`examples/articles/fluent_bit/`](https://github.com
 | Example | What it demonstrates |
 | --- | --- |
 | [`fluent_bit_hello.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_hello.py) | The canonical two operations over persistent SSH connections |
-| [`fluent_bit_bootstrap.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_bootstrap.py) | Distribution facts, reviewed signing key, DNF repository and package installation |
+| [`fluent_bit_bootstrap.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_bootstrap.py) | Distribution facts, reviewed signing key, vendor repository and package installation |
 | [`fluent_bit_cpu.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_cpu.py) | Validated CPU-to-stdout configuration and boot-enabled service |
 | [`fluent_bit_service.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_service.py) | Explicit start, stop and restart maintenance actions |
 | [`fluent_bit_logs.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_logs.py) | JSON parsing, filtering, enrichment, tail offsets and filesystem buffering |
@@ -171,12 +173,12 @@ uv run python examples/articles/fluent_bit/fluent_bit_hello.py --inventory fluen
 
 ## A Fluent Bit deployment in Python
 
-The classic first look at Fluent Bit on a RedHat-family machine installs the package, copies a configuration file, exercises start/stop/restart, and watches CPU records in the journal. Reemote expresses the same progression as ordinary Python against its `RedHat` family and Enterprise Linux repositories, separating deliberate maintenance actions from convergent configuration:
+The classic first look at Fluent Bit on an Ubuntu or RedHat machine installs the package, copies a configuration file, exercises start/stop/restart, and watches CPU records in the journal. Reemote expresses the same progression as ordinary Python against its `Ubuntu` and `RedHat` families and the vendor repository each one needs, separating deliberate maintenance actions from convergent configuration:
 
 | Responsibility | Reemote expression used here |
 | --- | --- |
 | Inventory and connectivity check | SSH inventory and greeting or read-only fact script |
-| Repository and package installation | `dnf.repo` followed by `fluent_bit.install` |
+| Repository and package installation | `dnf.repo` or `apt.sources_file`, then `fluent_bit.install` |
 | Configuration copied as root | A stable `StringIO` passed to `fluent_bit.configure` |
 | Started/enabled service | `fluent_bit.service` with runtime and boot state |
 | Stop/restart maintenance | Explicit service CLI actions requiring `--apply` |
@@ -192,19 +194,21 @@ The CPU example uses input and output. The log example adds parsing, filtering a
 
 ### The Reemote Fluent Bit module
 
-The [`fluent_bit` module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/fluent_bit.md) covers package lifecycle, classic configuration files and fragments, and daemon runtime/boot state. Its facts inspect the installed binary, configuration validity, compiled plugins and local buffer metrics. Package installation selects the native manager from distribution facts; service control selects systemd or OpenRC from the init-system fact. Here those choices are DNF and systemd.
+The [`fluent_bit` module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/fluent_bit.md) covers package lifecycle, classic configuration files and fragments, and daemon runtime/boot state. Its facts inspect the installed binary, configuration validity, compiled plugins and local buffer metrics. Package installation selects the native manager from distribution facts; service control selects systemd or OpenRC from the init-system fact. Here those choices are DNF on Enterprise Linux, apt on Ubuntu, and systemd on both.
 
 Repository provisioning is separate: the module does not add vendor repositories or execute downloaded installers. Configuration is content-driven and takes seekable IO streams, not local path strings. A changed main configuration is uploaded to a spool, checked with Fluent Bit's `--dry-run`, and installed only after the check succeeds. Changed configuration starts a stopped daemon or restarts an active one; unchanged content does neither. A separate service operation still starts a daemon that someone has stopped.
 
 These examples use classic `.conf` files, the format the module validates. The official [classic-mode documentation](https://docs.fluentbit.io/manual/administration/configuring-fluent-bit/classic-mode) announces deprecation at the end of 2026; consult the [current manual](https://docs.fluentbit.io/manual) when choosing a format for a new long-lived deployment. This article does not implement a YAML migration or claim YAML-only features.
 
-## Install the RedHat-family package
+## Install the package from the vendor repository
 
-A default-repository assumption is not carried into this deployment. `fluent_bit_bootstrap.py` reads each host's distribution before preparing changes. It requires major release 9 and a recognized Enterprise Linux distribution ID. Its repository mapping uses `centos`, `rockylinux` or `almalinux` under `https://packages.fluentbit.io/`, followed by `/9/`. For RHEL 9 it selects the Rocky Linux build, following the vendor's guidance that CentOS Stream dependencies can be newer than downstream RHEL dependencies. Validate that choice against your RHEL package policy; it is not a vendor-provided native RHEL build.
+A default-repository assumption is not carried into this deployment. `fluent_bit_bootstrap.py` reads each host's distribution before preparing changes and freezes one repository lane per host. An Enterprise Linux host maps to a recognized distribution ID -- `centos`, `rockylinux` or `almalinux` under `https://packages.fluentbit.io/`, followed by its major release (`/9/` or `/10/`). For RHEL 9 it selects the Rocky Linux build, following the vendor's guidance that CentOS Stream dependencies can be newer than downstream RHEL dependencies. Validate that choice against your RHEL package policy; it is not a vendor-provided native RHEL build.
 
-Download the vendor's ASCII-armored public signing key from <https://packages.fluentbit.io/fluentbit.key> to the controller as `fluentbit.key`. Review its fingerprint against current vendor signing-key information through a trusted channel before proceeding. The script checks the armor header, not authenticity. The official [Red Hat and CentOS instructions](https://docs.fluentbit.io/manual/installation/downloads/linux/redhat-centos) explain the repositories, dependency differences and key updates.
+An Ubuntu host instead maps to `https://packages.fluentbit.io/ubuntu/<codename>`, because the vendor keys one tree per Ubuntu LTS release: `noble` on 24.04, `resolute` on 26.04. A codename is per-host runtime data, so the script reads it from that host's own `server.LinuxDistribution` facts rather than asking you to supply it. A host of any other distribution or release raises before any request is sent, and an Alpine host is never read at all.
 
-The script installs CA certificates and `curl`, copies the reviewed key to `/etc/pki/rpm-gpg/RPM-GPG-KEY-reemote-fluent-bit`, and creates `/etc/yum.repos.d/reemote-fluent-bit.repo` with a local `file://` key URL. Both package and repository-metadata signature checking remain enabled. DNF consumes that key when it needs to establish trust; it can refresh repository metadata as part of installation. Existing base repositories remain enabled for dependencies. No unconditional full-system upgrade or cache-refresh operation is added.
+Download the vendor's ASCII-armored public signing key from <https://packages.fluentbit.io/fluentbit.key> to the controller as `fluentbit.key`. Review its fingerprint against current vendor signing-key information through a trusted channel before proceeding. The script checks the armor header, not authenticity. The official [Red Hat and CentOS instructions](https://docs.fluentbit.io/manual/installation/downloads/linux/redhat-centos) and [Ubuntu instructions](https://docs.fluentbit.io/manual/installation/downloads/linux/ubuntu) explain the repositories, dependency differences and key updates.
+
+Both lanes carry that same reviewed key to the host and point the repository at it, so nothing is fetched from a keyserver. On Enterprise Linux the script installs CA certificates and `curl`, copies the key to `/etc/pki/rpm-gpg/RPM-GPG-KEY-reemote-fluent-bit`, and creates `/etc/yum.repos.d/reemote-fluent-bit.repo` with a local `file://` key URL; both package and repository-metadata signature checking remain enabled. On Ubuntu it installs `ca-certificates`, copies the same armored text to `/etc/apt/keyrings/reemote-fluent-bit.asc`, and writes `/etc/apt/sources.list.d/reemote-fluent-bit.sources` whose `Signed-By` names that keyring -- the path form of `apt.sources_file`, which references the keyring verbatim instead of downloading a key, and whose `update_cache=True` rides the source write so no separate refresh request is needed. DNF and apt each consume that key when they need to establish trust; either can refresh repository metadata as part of installation. Existing base repositories remain enabled for dependencies. No unconditional full-system upgrade or cache-refresh operation is added.
 
 ```bash
 uv run python examples/articles/fluent_bit/fluent_bit_bootstrap.py --inventory fluent-bit-inventory.json --repo-key fluentbit.key
@@ -215,7 +219,7 @@ An unpinned `fluent_bit.install` ensures presence, not a continuous upgrade to t
 
 ## Configure CPU collection and start the service
 
-With the package installed, set up the classic CPU-to-stdout pipeline. The CPU script creates a module-level `CONFIG = io.StringIO(...)` containing this exact configuration:
+With the package installed, set up the classic CPU-to-stdout pipeline. Both families need no family branch here: `fluent_bit.configure` and `fluent_bit.service` are family-invariant requests, guarded only by the `is_ubuntu_or_redhat` eligibility test that keeps an Alpine host out of the deploy. The CPU script creates a module-level `CONFIG = io.StringIO(...)` containing this exact configuration:
 
 ```ini
 [SERVICE]
@@ -252,7 +256,7 @@ def deploy(host):
         group="root",
         mode="0644",
         sudo=True,
-        when=is_redhat,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         fluent_bit.service,
@@ -260,7 +264,7 @@ def deploy(host):
         running=True,
         enabled=True,
         sudo=True,
-        when=is_redhat,
+        when=is_ubuntu_or_redhat,
     )
 ```
 
@@ -319,7 +323,7 @@ uv run python examples/articles/fluent_bit/fluent_bit_logs.py --inventory fluent
 uv run python examples/articles/fluent_bit/fluent_bit_inspect.py --inventory fluent-bit-inventory.json --check --journal
 ```
 
-The packaged service is expected to run as root for these root-owned state directories. If you have hardened its systemd user, configure the corresponding directory permissions and log access before applying. Keep SELinux enforcing: investigate denied file access or binding in the journal and audit log instead of disabling policy. The examples do not alter SELinux or firewall rules.
+The packaged service is expected to run as root for these root-owned state directories. If you have hardened its systemd user, configure the corresponding directory permissions and log access before applying. On Enterprise Linux, keep SELinux enforcing: investigate denied file access or binding in the journal and audit log instead of disabling policy. The examples do not alter SELinux or firewall rules.
 
 An unchanged rerun preserves the tail database and does not replay the fixture just to produce another demonstration message. It also does not restart Fluent Bit. CPU and log scripts are alternative owners of the same main configuration: alternating them changes the pipeline each time. Choose one for steady-state operation.
 
@@ -354,7 +358,7 @@ uv run python examples/articles/fluent_bit/fluent_bit_logs.py --inventory fluent
 
 With unchanged inputs and host state, this repeat should send no mutating deployment commands. It is configuration convergence, not a promise that telemetry records, buffer counters or journal timestamps stop changing.
 
-The offline suite executes the canonical snippet, every indexed example and these exact workflow sequences on persistent simulated hosts. It covers preview safety, family selection, DNF repository mapping, configuration-validation failure, service semantics, inspection cleanup and second-pass convergence:
+The offline suite executes the canonical snippet, every indexed example and these exact workflow sequences on persistent simulated hosts. It covers preview safety, family selection, the per-family vendor repository lanes, configuration-validation failure, service semantics, inspection cleanup and second-pass convergence:
 
 ```bash
 uv run pytest tests/test_fluent_bit_article_examples.py
@@ -372,4 +376,4 @@ Simulation does not run a real Fluent Bit parser or prove vendor package availab
 
 ## Implementation summary
 
-The installation/configuration/service workflow is now a set of ordinary Python programs targeting the `RedHat` OS family. DNF provisions the vendor repository and Fluent Bit package; configuration streams provide CPU collection or parsed and filtered log collection; validated content changes drive service restarts; systemd state and monitoring facts make the outcome inspectable. The same SSH hosts retain files, package state and tail offsets across runs, and the article's pytest suite checks that the final deployment converges without unnecessary writes or restarts.
+The installation/configuration/service workflow is now a set of ordinary Python programs targeting the `Ubuntu` and `RedHat` OS families. Each family's vendor repository is provisioned from its own distribution facts -- DNF on Enterprise Linux, an apt deb822 source on Ubuntu -- and the same `fluent_bit.install`, configuration streams and service operations drive both; configuration streams provide CPU collection or parsed and filtered log collection, validated content changes drive service restarts, and systemd state and monitoring facts make the outcome inspectable. The same SSH hosts retain files, package state and tail offsets across runs, and the article's pytest suite checks that the final deployment converges on each family without unnecessary writes or restarts. Alpine stays out because no apk package exists to install.

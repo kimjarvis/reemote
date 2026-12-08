@@ -51,9 +51,13 @@ PYTHON_FENCE = re.compile(r"```python\n(.*?)\n```", re.DOTALL)
 HEADING = "## Try the canonical example first"
 BRIDGE = (
     "Unlike the throwaway-container quickstart, the migration examples below reuse "
-    "the same Ubuntu hosts, so repeated runs demonstrate convergence against "
-    "persistent host state."
+    "the same Ubuntu, RedHat and Alpine hosts, so repeated runs demonstrate "
+    "convergence against persistent host state."
 )
+
+# Every family the article claims to run on, so an escalation choice that only
+# works on one of them fails here rather than on a reader's host.
+FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 
 
 @pytest.fixture(scope="module")
@@ -96,7 +100,16 @@ def fleet(examples, inventory, monkeypatch, tmp_path):
                 self.existing_files.add(cmd.dest)
             return result
 
-    hosts = {entry["host"]: FleetHost.from_inventory(entry) for entry in inventory}
+    hosts = {}
+    for entry in inventory:
+        host = FleetHost.from_inventory(entry)
+        # The Alpine demo host ships no sudo at all, only a passwordless doas.
+        # Seeding the probe seam per family is what makes an elevated fact read
+        # ride the tool this suite picks for that family.
+        host.privilege_tools = (
+            {"doas": "usable"} if entry["family"] == "Alpine" else {"sudo": "usable"}
+        )
+        hosts[entry["host"]] = host
     for host in hosts.values():
         monkeypatch.setattr(host, "aclose", AsyncMock())
     calls = []
@@ -129,6 +142,14 @@ def fleet(examples, inventory, monkeypatch, tmp_path):
 
 async def invoke(examples, fleet, name, *args):
     return await examples[name].main(["--inventory", str(fleet.path), *args])
+
+
+def escalation(request: OperationRequest) -> str:
+    """The escalation tool a request asks for, or ``""`` when it asks for none."""
+    return next(
+        (tool for tool in ("doas", "sudo", "su") if getattr(request, tool).elevates()),
+        "",
+    )
 
 
 def deploy_for(module):
@@ -263,22 +284,27 @@ def test_example_index_and_independent_cli_help(name, tmp_path):
     assert ("--check" if name == "files_inspect" else "--apply") in result.stdout
 
 
-def test_inventory_is_real_ssh_and_selected_by_family(examples, inventory, tmp_path):
+def test_inventory_is_real_ssh_and_loads_every_family(examples, inventory, tmp_path):
     validate_inventory(inventory)
-    assert len(inventory) == 2
+    assert len(inventory) == 3
+    assert [entry["family"] for entry in inventory] == list(FAMILIES)
     for entry in inventory:
-        assert entry["family"] == "Ubuntu"
         connection = entry["connection"]
         assert connection["connector"] == "ssh"
         assert connection["address"] not in ("localhost", "127.0.0.1")
         assert "known_hosts" not in connection
     common = examples[NAMES[0]]
     assert common.INVENTORY_PATH == ROOT / "inventory.json"
+    assert set(common.BECOME_METHODS) == {entry["family"] for entry in inventory}
+    # Nothing is filtered out by family: a mixed roster loads whole, in order.
     other = {"host": "other", "family": "RedHat", "connection": {}}
     another = {**inventory[0], "host": "another-ubuntu"}
     path = tmp_path / "inventory.json"
     path.write_text(json.dumps([other, *inventory, another]))
-    assert common.load_inventory(path) == [*inventory, another]
+    assert common.load_inventory(path) == [other, *inventory, another]
+    # An empty roster is a valid no-op rather than an error.
+    path.write_text("[]")
+    assert common.load_inventory(path) == []
     container = {
         "host": "container",
         "family": "Ubuntu",
@@ -294,41 +320,48 @@ def test_inventory_is_real_ssh_and_selected_by_family(examples, inventory, tmp_p
 
 
 @pytest.mark.parametrize("name", SCRIPTS)
-async def test_empty_ubuntu_selection_makes_no_connections(
-    name, examples, fleet, capsys
-):
-    fleet.path.write_text(
-        json.dumps([{"host": "other", "family": "Alpine", "connection": {}}])
-    )
+async def test_empty_inventory_makes_no_connections(name, examples, fleet, capsys):
+    fleet.path.write_text("[]")
     await invoke(examples, fleet, name)
-    assert "No Ubuntu hosts" in capsys.readouterr().out
+    assert "No hosts in the inventory" in capsys.readouterr().out
     assert not fleet.calls and not fleet.commands
     assert all(host.aclose.await_count == 0 for host in fleet.hosts.values())
 
 
+def test_privilege_kwargs_picks_the_family_escalation_tool(examples):
+    common = examples[NAMES[0]]
+    assert common.BECOME_METHODS == {
+        "Ubuntu": "sudo",
+        "RedHat": "sudo",
+        "Alpine": "doas",
+    }
+    privilege_kwargs = common.privilege_kwargs
+    assert privilege_kwargs("Ubuntu") == {"sudo": True}
+    assert privilege_kwargs("RedHat") == {"sudo": True}
+    # A stock Alpine image ships no sudo, so the sudo spelling cannot elevate.
+    assert privilege_kwargs("Alpine") == {"doas": True}
+    # An unknown family falls back to the tool the rest of the fleet has.
+    assert privilege_kwargs("Debian") == {"sudo": True}
+
+
 @pytest.mark.parametrize("name", (*BUILDERS, "files_cleanup"))
-async def test_requests_are_stable_hashable_and_guarded(name, examples):
+def test_requests_are_stable_unguarded_and_escalate_per_family(name, examples):
+    common = examples[NAMES[0]]
     deploy = deploy_for(examples[name])
-    host = Host(name="example", family="Ubuntu")
-    first, second = list(deploy(host)), list(deploy(host))
-    assert first and first == second
-    for request in first:
-        assert isinstance(request, OperationRequest)
-        hash(request)
-        assert request.when == (examples[NAMES[0]].is_ubuntu,)
-        assert request.when_failure(host) is None
-        assert request.when_failure(Host(name="other", family="Alpine")) is not None
-        path = request.kwargs.get("path", request.kwargs.get("dest", ""))
-        assert request.sudo.elevates() == (
-            path.startswith("/etc/") or name == "files_cleanup"
-        )
-    _, report, hosts = await run(
-        [{"host": "other", "family": "RedHat", "connection": {}}],
-        deploy,
-        host_factory=SimulatedHost.from_inventory,
-    )
-    assert not changed(report)
-    assert not hosts[0].remote_files
+    for family in FAMILIES:
+        host = Host(name=f"host-{family.lower()}", family=family)
+        first, second = list(deploy(host)), list(deploy(host))
+        assert first and first == second
+        for request in first:
+            assert isinstance(request, OperationRequest)
+            hash(request)
+            # No family guard survives the widening: every host takes every request.
+            assert request.when == ()
+            assert request.when_failure(host) is None
+            path = request.kwargs.get("path", request.kwargs.get("dest", ""))
+            elevated = path.startswith("/etc/") or name == "files_cleanup"
+            expected = common.BECOME_METHODS[family] if elevated else ""
+            assert escalation(request) == expected, (family, request.name)
 
 
 @pytest.mark.parametrize("name", (*BUILDERS, "files_cleanup"))
@@ -418,10 +451,16 @@ async def test_payload_spool_validation_install_order_and_elevation(examples, fl
             InstallCommand,
         ]
         spool, validate, install = entry.commands
-        assert command_shell(spool, sudo=True).startswith("scp ")
-        assert command_shell(validate, sudo=True) == f"sudo sh -n {spool.dest}"
-        assert command_shell(install, sudo=True).startswith("sudo sh -c ")
-        assert install.dest == fleet.common.SCRIPT_FILE
+        # The transfer rides the login user whatever the family, while the two
+        # shell steps carry that family's own escalation prefix on the wire.
+        common = fleet.common
+        family = fleet.hosts[entry.host].family
+        become = common.privilege_kwargs(family)
+        prefix = "sudo" if common.BECOME_METHODS[family] == "sudo" else "doas -n"
+        assert command_shell(spool, **become).startswith("scp ")
+        assert command_shell(validate, **become) == f"{prefix} sh -n {spool.dest}"
+        assert command_shell(install, **become).startswith(f"{prefix} sh -c '")
+        assert install.dest == common.SCRIPT_FILE
     assert all(
         not any("reemote-install-" in path for path in host.remote_files)
         for host in fleet.hosts.values()

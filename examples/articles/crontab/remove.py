@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove named jobs from the connected Ubuntu user's crontab."""
+"""Remove named jobs from the connected user's crontab."""
 
 import asyncio
 import sys
@@ -13,7 +13,7 @@ from reemote import Host, OperationRequest, crontab, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from crontab_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from crontab_article_common import INVENTORY, execute, parse_apply_flag
 
 __all__ = ["INVENTORY", "deploy", "main"]
 
@@ -33,7 +33,6 @@ def deploy(host: Host) -> Generator[OperationRequest]:
             command=command,
             cron_name=name,
             present=False,
-            when=is_ubuntu,
         )
 
 

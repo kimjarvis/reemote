@@ -35,9 +35,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sysctl_article_common import (
     IO_DROPIN,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 IO_PROFILE = (
@@ -50,21 +50,20 @@ def build_deploy(reload_system=False):
     """Stage the drop-in; optionally follow it with an explicit system reload."""
 
     def deploy(host):
+        become = privilege_kwargs(host.family)
         yield op(
             sysctl_d.file,
             name="Stage the VM writeback profile",
             path=IO_DROPIN,
             settings=IO_PROFILE,
             apply=False,
-            sudo=True,
-            when=is_ubuntu,
+            **become,
         )
         if reload_system:
             yield op(
                 sysctl_d.reload,
                 name="Activate every sysctl configuration",
-                sudo=True,
-                when=is_ubuntu,
+                **become,
             )
 
     return deploy

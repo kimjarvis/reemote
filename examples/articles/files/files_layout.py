@@ -14,21 +14,25 @@ from files_article_common import (
     LOG_FILE,
     ROOT_DIR,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 
 def build_deploy(*, touch=False):
     def deploy(host):
+        # Both directories and the log live under root, so each request needs
+        # elevation -- but not a family test: the tool comes from the host's
+        # own family, sudo on Ubuntu and RedHat, doas on the sudo-less Alpine.
+        become = privilege_kwargs(host.family)
         for path in (ROOT_DIR, f"{ROOT_DIR}/logs"):
             yield op(files.directory, name=f"Ensure directory {path}",
                      path=path, mode="0755", user="root", group="root",
-                     sudo=True, when=is_ubuntu)
+                     **become)
         yield op(files.file, name="Ensure the lab log",
                  path=LOG_FILE, mode="0640", user="root", group="root",
-                 touch=touch, sudo=True, when=is_ubuntu)
+                 touch=touch, **become)
     return deploy
 
 

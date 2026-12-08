@@ -13,7 +13,7 @@ from reemote import Host, OperationRequest, apk, apt, dnf, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from linux_article_common import INVENTORY, execute, parse_apply_flag
+from linux_article_common import INVENTORY, execute, parse_apply_flag, privilege_kwargs
 
 __all__ = ["INVENTORY", "PACKAGES", "deploy", "host_family", "install_packages", "main"]
 
@@ -27,13 +27,13 @@ def host_family(host: Host) -> str:
 
 
 def install_packages(host: Host) -> Generator[OperationRequest]:
-    """Select the package manager from static inventory data, never a live fact."""
-    installer = INSTALLERS[host_family(host)]
+    """Select the package manager and escalator from static inventory data, never a live fact."""
+    family = host_family(host)
     yield op(
-        installer,
+        INSTALLERS[family],
         name="Install tmux and vim",
         packages=PACKAGES,
-        sudo=True,
+        **privilege_kwargs(family),
     )
 
 

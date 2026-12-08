@@ -16,7 +16,12 @@ if str(_HERE) not in sys.path:
 from enable_sshd import SSHD_CONFIG_PATH, SSHD_RULE, set_ssh_option
 from enable_sudo import SUDO_RULE
 from exempt_accounts import SKIP_LINE
-from pam_u2f_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from pam_u2f_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
 __all__ = ["INVENTORY", "PAM_SSHD_PATH", "PAM_SUDO_PATH", "deploy", "main", "strip_u2f_rules"]
 
@@ -37,14 +42,14 @@ def restore_sshd_options(current: str | None) -> str:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     yield op(
         files.transform,
         name="Strip U2F rule from sshd PAM stack",
         path=PAM_SSHD_PATH,
         transform=strip_u2f_rules,
         mode="0644",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         files.transform,
@@ -52,8 +57,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         path=PAM_SUDO_PATH,
         transform=strip_u2f_rules,
         mode="0644",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         files.transform,
@@ -61,8 +65,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         path=SSHD_CONFIG_PATH,
         transform=restore_sshd_options,
         mode="0644",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 

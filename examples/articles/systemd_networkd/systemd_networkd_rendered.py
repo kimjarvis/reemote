@@ -39,7 +39,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from systemd_networkd_article_common import (
     LAB_UNITS,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -110,7 +110,7 @@ def deploy(host):
             content=content,
             reload=index == last,
             sudo=True,
-            when=is_ubuntu,
+            when=is_ubuntu_or_redhat,
         )
 
 

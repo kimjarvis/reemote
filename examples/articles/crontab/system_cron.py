@@ -13,7 +13,12 @@ from reemote import Host, OperationRequest, crontab, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from crontab_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from crontab_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 from stage_jobs import SYSTEM_COMMAND
 
 __all__ = ["CRON_PATH", "INVENTORY", "deploy", "main"]
@@ -22,6 +27,7 @@ CRON_PATH = "/etc/cron.d/reemote-crontab-article"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     yield op(
         crontab.cron_file,
         name="Schedule root system job",
@@ -31,8 +37,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         cron_name="article-system-backup",
         minute=30,
         hour=3,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 

@@ -1,32 +1,46 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Ensure the logrotate package is installed on the inventory Ubuntu hosts."""
+"""Ensure the logrotate package is installed on every inventory host, via its family's manager."""
 
 import asyncio
 import sys
 from collections.abc import Generator
 from pathlib import Path
 
-from reemote import Host, OperationRequest, apt, op
+from reemote import Host, OperationRequest, apk, apt, dnf, op
 
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from logrotate_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from logrotate_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
-__all__ = ["INVENTORY", "PACKAGES", "deploy", "main"]
+__all__ = ["INVENTORY", "PACKAGES", "PACKAGE_MODULES", "deploy", "main"]
 
 PACKAGES = ("logrotate",)
+
+# The package manager per OS family: logrotate is in every family's default
+# repository, only the manager differs. Selecting it from ``host.family`` is
+# what lets one request run across the whole fleet without a ``when`` guard --
+# a host is never addressed by a package manager it does not have.
+PACKAGE_MODULES = {
+    "Ubuntu": apt.packages,
+    "RedHat": dnf.packages,
+    "Alpine": apk.packages,
+}
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     yield op(
-        apt.packages,
+        PACKAGE_MODULES[host.family],
         name="Install logrotate",
         packages=PACKAGES,
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
     )
 
 
