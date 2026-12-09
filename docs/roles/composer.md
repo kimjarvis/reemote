@@ -174,14 +174,23 @@ barrier. The converged rerun below is the real preview, and it is cheap.
 dies with `php: command not found` before its first artifact lands — issue #120
 item 3 on Ubuntu 26.04. The example therefore leads the Ubuntu branch with one
 `apt.packages` request for the CLI and the extensions the demonstrated global
-package needs, the `nodejs` example's `npm` lead shape, and its undo pass ends
+package and Composer's own downloader need, the `nodejs` example's `npm` lead
+shape, and its undo pass ends
 with the paired removal. `phpunit/phpunit` requires `ext-dom`, `ext-xmlwriter`
-and `ext-mbstring`, while `php<series>-cli` depends on nothing but
-`php<series>-common` — whose ini set ships none of the three — so on a host that
+and `ext-mbstring`, and the require action's dist download goes through
+`ZipDownloader`, which wants `ext-zip` or an external `unzip`/`7z` — and
+reported `The zip extension and unzip/7z commands are both missing` on ubuntu26
+even with `/usr/bin/unzip` installed, because Composer resolves that fallback
+through the PHP process's own environment rather than a shell (issue #125
+finding 19). `php<series>-cli` depends on nothing but
+`php<series>-common` — whose ini set ships none of the four — so on a host that
 got only the CLI the install and the installer run succeed and the require action
 then fails: `phpunit/phpunit … require ext-dom * -> it is missing from your
-system`. `php_prerequisite_packages` therefore returns the CLI plus
-`php<series>-xml` and `php<series>-mbstring`. The names are *versioned*:
+system`, or at the download without `zip`. `php_prerequisite_packages`
+therefore returns the CLI plus `php<series>-xml`, `php<series>-mbstring` and
+`php<series>-zip` — the Composer docs likewise recommend the extension over the
+shell fallback, and all three are in the archive for every release the table
+carries. The names are *versioned*:
 `select_php_clis` reads each host's `LinuxDistribution` and takes the series from
 the `php` role's `UBUNTU_PHP_VERSIONS` table, naming `php8.1-cli` on 22.04,
 `php8.3-cli` on 24.04 and `php8.5-cli` on 26.04 — every one of them in the archive.
@@ -190,7 +199,7 @@ host's repositories advertise, and a third-party PHP repository on the demo host
 resolves it to a pre-release 8.6 build. The name rides the inventory entry as a
 top-level key beside the role's own raw `php_executable` — `host.extra`, which is
 what that key already uses — because it names no `ComposerVars` field, and a
-release the table does not carry keeps the metapackage spelling, and the two
+release the table does not carry keeps the metapackage spelling, and the three
 extension names are derived from whichever value won. `git` gets no
 such lead: every Ubuntu host in the corpus ships it in its base install (measured
 December 2026), and an undo that purged a general-purpose tool the demo never owned

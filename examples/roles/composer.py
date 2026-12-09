@@ -66,23 +66,31 @@ The PHP half is the one prerequisite a bare host does not already carry (issue
 #120 item 3: a fresh Ubuntu 26.04 has no ``php`` on the path, and the role's
 installer run dies with ``php: command not found``), so ``deploy`` leads the
 Ubuntu branch with an ``apt.packages`` request for the CLI plus the extensions
-the demonstrated global package needs, exactly like the ``nodejs`` example leads
-with ``npm``. ``phpunit/phpunit`` requires ``ext-dom``, ``ext-xmlwriter`` and
-``ext-mbstring``, and ``php<series>-cli`` pulls only ``php<series>-common`` --
-whose ini set ships none of the three -- so the require action dies on
-``phpunit/phpunit ... require ext-dom * -> it is missing from your system``
-unless ``php<series>-xml`` and ``php<series>-mbstring`` land beside the CLI. The
-package names are *versioned*: the unversioned ``php-cli`` metapackage tracks
-whatever newest series the host's
-repositories advertise (a third-party PHP repository on the demo hosts resolves
-it to a pre-release 8.6 build), while ``select_php_clis`` reads the release's own
+the demonstrated global package and Composer's own downloader need, exactly
+like the ``nodejs`` example leads with ``npm``. ``phpunit/phpunit`` requires
+``ext-dom``, ``ext-xmlwriter`` and ``ext-mbstring``, and the require action's
+dist download goes through ``ZipDownloader``, which wants ``ext-zip`` or an
+external ``unzip``/``7z`` -- and reports ``The zip extension and unzip/7z
+commands are both missing`` even where ``unzip`` is installed, because it
+resolves the fallback through the PHP process's own environment (issue #125
+finding 19). ``php<series>-cli`` pulls only ``php<series>-common`` -- whose
+ini set ships none of the four -- so the require action dies on
+``phpunit/phpunit ... require ext-dom * -> it is missing from your system``,
+or on the download above, unless
+``php<series>-xml``, ``php<series>-mbstring`` and ``php<series>-zip`` land
+beside the CLI; ``-zip`` is likewise in the archive for every release the php
+role's table carries, and the Composer docs recommend it over the shell
+fallback. The package names are *versioned*: the unversioned ``php-cli``
+metapackage tracks whatever newest series the host's repositories advertise (a
+third-party PHP repository on the demo hosts resolves it to a pre-release 8.6
+build), while ``select_php_clis`` reads the release's own
 series from the php role's Ubuntu table and names that -- ``php8.1-cli`` on
 22.04, ``php8.3-cli`` on 24.04, ``php8.5-cli`` on 26.04, every one of them in the
 archive. The name rides the entry as a top-level key beside the role's own raw
 ``php_executable``, which is what ``host.extra`` is for; a release the table does
-not carry keeps the metapackage spelling, and the two extension names are derived
-from whichever value won. Installing them is idempotent, so the request plans no
-change on a converged host. ``git`` needs no such lead: every
+not carry keeps the metapackage spelling, and the three extension names are
+derived from whichever value won. Installing them is idempotent, so the request
+plans no change on a converged host. ``git`` needs no such lead: every
 Ubuntu host in the corpus ships it in its base install (measured December 2026),
 and purging a general-purpose tool the demo did not own would leave the host
 worse than it was found.
@@ -120,7 +128,7 @@ and then removes the whole directory with ``files.directory(present=False)``
 (``rm -rf``) -- the directory the role created, holding ``composer.json``, the
 ``vendor`` tree the ``global require`` action downloaded and ``auth.json``. Every
 request is fact-gated, so a host the demo never touched plans nothing. The last
-request pairs the prerequisite lead: the release's PHP CLI package and the two
+request pairs the prerequisite lead: the release's PHP CLI package and the three
 extensions go back with the phar that needed them, under the same names the lead
 installed -- a host whose PHP came from the ``php`` role's example instead is
 that example's own business, and its teardown reinstalls nothing this pass can
@@ -180,12 +188,16 @@ _UNDO_VARS = ComposerVars(**COMPOSER_OVERRIDES)
 PHP_CLI_KEY = "php_cli_package"
 PHP_CLI_FALLBACK = "php-cli"
 
-#: The extensions :data:`COMPOSER_OVERRIDES`' global package needs besides the CLI,
-#: as suffixes of the release's own package series. ``phpunit/phpunit`` requires
-#: ``ext-dom`` and ``ext-xmlwriter``, both shipped by ``php<series>-xml``, and
-#: ``ext-mbstring``, shipped by ``php<series>-mbstring``; neither rides the CLI
+#: The extensions the demonstrated global package *and Composer's own dist
+#: download* need besides the CLI, as suffixes of the release's own package
+#: series. ``phpunit/phpunit`` requires ``ext-dom`` and ``ext-xmlwriter``, both
+#: shipped by ``php<series>-xml``, and ``ext-mbstring``, shipped by
+#: ``php<series>-mbstring``; the ``global require`` step fetches each dist
+#: through ``ZipDownloader``, which without ``ext-zip`` falls back to an
+#: external ``unzip``/``7z`` and aborts on a PHP process whose own environment
+#: does not resolve it (issue #125 finding 19). None of them ride the CLI
 #: package, whose only PHP dependency is ``php<series>-common``.
-PHP_EXTENSION_SUFFIXES = ("-xml", "-mbstring")
+PHP_EXTENSION_SUFFIXES = ("-xml", "-mbstring", "-zip")
 
 
 def php_cli_package(host: Host) -> str:
@@ -202,11 +214,12 @@ def php_prerequisite_packages(host: Host) -> tuple[str, ...]:
     """The PHP packages this demo's prerequisite lead installs and hands back.
 
     The CLI composer runs on, followed by the extensions the demonstrated global
-    package requires. The extension names are derived from the same armed value
-    :func:`php_cli_package` reads -- ``php8.3-cli`` gives ``php8.3-xml`` and
-    ``php8.3-mbstring`` -- so they always name the interpreter series the release
-    resolved to, and a release the php role's table does not carry keeps the
-    metapackage spelling (``php-xml``, ``php-mbstring``).
+    package and Composer's own dist download require. The extension names are
+    derived from the same armed value :func:`php_cli_package` reads --
+    ``php8.3-cli`` gives ``php8.3-xml``, ``php8.3-mbstring`` and ``php8.3-zip`` --
+    so they always name the interpreter series the release resolved to, and a
+    release the php role's table does not carry keeps the metapackage spelling
+    (``php-xml``, ``php-mbstring``, ``php-zip``).
     """
     cli = php_cli_package(host)
     stem = cli.removesuffix("-cli")
@@ -357,9 +370,10 @@ async def main() -> None:
 
         # The role's whole task list, embedded in a per-host generator that leads
         # the Ubuntu branch with the PHP CLI composer runs on plus the extensions
-        # its demonstrated global package requires: a bare host has no ``php`` on
-        # the path, so the role's installer command fails before its first artifact
-        # lands, and one with only the CLI fails later, at the require action. The
+        # its demonstrated global package and its dist downloader require: a
+        # bare host has no ``php`` on the path, so the role's installer command
+        # fails before its first artifact lands, and one with only the CLI (or
+        # no ``zip``) fails later, at the require action. The
         # names are the release's own series (see the docstring), already-installed
         # on a converged host, and the undo pass pairs them.
         def deploy(host: Host):
