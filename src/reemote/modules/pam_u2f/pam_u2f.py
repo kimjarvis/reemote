@@ -18,7 +18,7 @@ from pathlib import PurePosixPath
 from typing import Any
 
 from ...commands import Command, TransferCommand
-from ...core import OpContext
+from ...core import OpContext, OperationError
 from ...hosts import Host, PrivilegeUnavailableError
 
 _CONFIG_PATH = "/etc/security/pam_u2f.conf"
@@ -740,7 +740,7 @@ async def enable_pam_u2f_service(
     **Raises:**
 
     ```python
-    CommandError, CommandNotFoundError, HostConnectionError, PrivilegeError, ValueError
+    CommandError, CommandNotFoundError, HostConnectionError, OperationError, PrivilegeError, ValueError
     ```
 
     Examples:
@@ -762,7 +762,11 @@ async def enable_pam_u2f_service(
     # pyinfra has no pam_u2f operation; this implements the supplied proposal.
     # Any active pam_u2f rule satisfies presence; existing controls/options are
     # never rewritten. Append preserves the rest of the stack and comments. A
-    # missing service file is rejected rather than creating a broken PAM stack.
+    # missing service file is rejected rather than creating a broken PAM stack --
+    # and as ``OperationError`` naming the host, because the absence is host state
+    # rather than a bad argument: a stock Alpine image ships no sudo package and so
+    # no /etc/pam.d/sudo at all, and the caller's deploy, not the library, decides
+    # whether that host is a skip.
     _validate_service(service)
     _validate_rule(rule)
     path = _service_path(service, pam_dir)
@@ -770,7 +774,9 @@ async def enable_pam_u2f_service(
         ctx.host, path, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
     )
     if current is None:
-        raise ValueError(f"PAM service file does not exist: {path}")
+        raise OperationError(
+            f"PAM service file does not exist on {ctx.host.name}: {path}"
+        )
     metadata = await _PamU2fMetadata.process(
         ctx.host, path, sudo=ctx.sudo, su=ctx.su, doas=ctx.doas
     )

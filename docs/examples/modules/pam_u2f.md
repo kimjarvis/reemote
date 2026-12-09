@@ -61,7 +61,18 @@ authfile and keeps credential contents out of plans and logs.
 ## Protecting a PAM service
 
 `pam_u2f.enable_pam_u2f_service` appends a rule only when no active pam-u2f auth
-rule exists. It never rewrites existing controls or options.
+rule exists. It never rewrites existing controls or options. Two pieces of host state have
+to be there first, so the script probes both with read-only gathers before the deploy and
+gates the request on the snapshots with `when=can_protect`: the service file must exist
+(the operation refuses to invent a PAM stack, and reports a missing one as `OperationError`
+naming the host), and `pam_u2f.so` must be installed, because PAM treats a module it
+cannot load as a failure and an `auth required` line naming an absent module denies sudo
+to everyone. Measured on the demo fleet, `/etc/pam.d/sudo` is absent on both Alpine hosts
+— a stock image ships no `sudo` package at all — and `pam_u2f.so` is absent on ubuntu26,
+so those three columns plan a skip instead of aborting the fan-out or locking a host out.
+The appended rule carries `nouserok` for the same reason: without it, a user with no entry
+in the authfile fails the required line. The `main` handler prints the typed error as the
+documented `ERROR:` line rather than a traceback.
 
 ::: pam_u2f_enable_service
     options:

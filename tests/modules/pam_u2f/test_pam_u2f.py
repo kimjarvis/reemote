@@ -13,6 +13,7 @@ from reemote import (
     FactCache,
     Host,
     OpContext,
+    OperationError,
     OperationRequest,
     PamServiceU2fRule,
     PamU2fConfig,
@@ -394,7 +395,7 @@ async def test_operation_arguments_must_be_hashable_and_modes_restrictive():
 async def test_enable_service_appends_once_and_preserves_existing_rule():
     path = "/etc/pam.d/sudo"
     host = SimulatedHost(name="h")
-    with pytest.raises(ValueError, match="does not exist"):
+    with pytest.raises(OperationError, match="does not exist on h"):
         await materialize(host, op(pam_u2f.enable_pam_u2f_service))
     seed_file(host, path, PAM_STACK, 644)
     request = op(pam_u2f.enable_pam_u2f_service)
