@@ -4,7 +4,7 @@
 # """The node_exporter role (migrated from ``geerlingguy.node_exporter``).
 #
 # Installs `node_exporter <https://github.com/prometheus/node_exporter>`_,
-# Prometheus' hardware and OS metric exporter, on Ubuntu hosts: the release
+# Prometheus' hardware and OS metric exporter, on Ubuntu and RedHat hosts: the release
 # tarball unpacked in ``/tmp``, the binary moved to ``/usr/local/bin``, the
 # ``node_exporter`` group/user (with the optional fixed uid/gid), the rendered
 # ``node_exporter.service`` unit, the running/enabled unit and the metrics
@@ -12,7 +12,8 @@
 # :class:`NodeExporterVars` is ``defaults/main.yml``, bound from the inventory's
 # ``node_exporter`` role mapping by :func:`~reemote.rolevars.resolve_vars`.
 #
-# Target: hosts in the ``"Ubuntu"`` OS family. A host outside the target family
+# Target: hosts in the ``"Ubuntu"`` or ``"RedHat"`` OS family (both carry
+# systemd). A host outside the target family (Alpine's OpenRC)
 # returns before its first ``yield`` and emits no requests, no barriers and no
 # log lines at all.
 #
@@ -32,7 +33,9 @@
 # Deviations from the Ansible role, all deliberate:
 #
 # * **D1** the ``meta/main.yml`` platform list (Ubuntu, Debian, Fedora, SLES,
-#   FreeBSD, ...) freezes to the ``"Ubuntu"`` family guard. The role ships no OS
+#   FreeBSD, ...) freezes to the ``("Ubuntu", "RedHat")`` family guard (Fedora
+#   maps to reemote's RedHat; the remaining entries carry no reemote inventory
+#   family). The role ships no OS
 #   dispatch at all -- ``defaults/main.yml`` is its only variable file -- so the
 #   defaults are simply the frozen module constants.
 # * **D2** ``run_once: true`` + ``delegate_to: localhost`` becomes a per-host
@@ -100,7 +103,12 @@ from ..modules import files, server, systemd
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, act, checkpoint, control, fact
 
-# --- role constants (defaults/main.yml, Ubuntu only) --------------------------
+# --- role constants (defaults/main.yml, Ubuntu + RedHat) ----------------------
+
+#: OS families this role can target. Alpine is excluded because it uses OpenRC
+#: rather than systemd; the role's stream is binary + systemd + files, all
+#: family-agnostic on the two systemd-bearing families.
+TARGET_FAMILIES: tuple[str, ...] = ("Ubuntu", "RedHat")
 
 #: The version keyword that triggers the GitHub release lookup.
 LATEST = "latest"
@@ -485,7 +493,7 @@ def configure(hv: NodeExporterVars) -> Deploy:
 
 
 def node_exporter(v: VarsSet[NodeExporterVars]) -> Deploy:
-    """Install and run Prometheus' node_exporter on Ubuntu hosts.
+    """Install and run Prometheus' node_exporter on Ubuntu and RedHat hosts.
 
     Args:
         v: The role's resolved variables, one :class:`NodeExporterVars` per host
@@ -508,7 +516,7 @@ def node_exporter(v: VarsSet[NodeExporterVars]) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        if host.family not in TARGET_FAMILIES:
             return
 
         # The role's ``command: --version`` with ``failed_when: false``: the

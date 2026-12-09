@@ -3,7 +3,7 @@
 
 # """The MinIO role (migrated from ``wezhai/minio``).
 #
-# Installs and runs MinIO on Ubuntu hosts from the bundled release tarball
+# Installs and runs MinIO on Ubuntu and RedHat hosts from the bundled release tarball
 # (``minio`` + ``mc``): the ``minio`` group and user, the five managed
 # directories, the unpacked binaries, the rendered ``/etc/default/minio`` and
 # ``/etc/systemd/system/minio.service``, the started unit with its restart
@@ -13,9 +13,10 @@
 # :class:`MinioVars` is ``defaults/main.yml``, bound from the inventory entry's
 # ``minio`` role mapping by :func:`~reemote.rolevars.resolve_vars`.
 #
-# Target: hosts in the ``"Ubuntu"`` OS family. The role ships no OS dispatch at
-# all (its ``vars/main.yml`` is empty), so its defaults are the frozen constants
-# below and an off-target host is the family guard's early return.
+# Target: hosts in the ``"Ubuntu"`` or ``"RedHat"`` OS family (both carry
+# systemd). The role ships no OS dispatch at all (its ``vars/main.yml`` is
+# empty), so its defaults are the frozen constants below and an off-target host
+# (Alpine's OpenRC) is the family guard's early return.
 #
 # The stream carries the install waves plus one wave per ``mc`` command (design
 # doc section 5.7); the wave count is host-dependent because every feature is
@@ -32,8 +33,9 @@
 #
 # Deviations from the Ansible role, all deliberate:
 #
-# * **D1** the family guard is the body's opening ``if``; a non-Ubuntu host
-#   emits no requests, no barriers and no log lines at all.
+# * **D1** the family guard is the body's opening ``if``; a host outside
+#   ``("Ubuntu", "RedHat")`` emits no requests, no barriers and no log lines at
+#   all.
 # * **D2** the role's ``tags: never`` opt-ins become vars gates: ``buckets``,
 #   ``users`` and ``sync`` default to empty, so a plain deploy is exactly the
 #   role's default ``install`` + ``start`` path. The ``uninstall``/``stop``/
@@ -90,7 +92,13 @@ from ..modules import files, server, systemd
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, act, checkpoint
 
-# --- role constants (defaults/main.yml, frozen to the Ubuntu target) ---
+# --- role constants (defaults/main.yml, frozen to the target families) ---
+
+#: The systemd-bearing families the role targets. Every command it emits
+#: (unarchive, ``useradd``, unit write, ``systemctl``, ``mc`` via
+#: ``sudo -u minio -H``) is family-agnostic on the two; a host outside them
+#: (Alpine's OpenRC) is skipped by the family guard.
+TARGET_FAMILIES: tuple[str, ...] = ("Ubuntu", "RedHat")
 
 #: The systemd unit the role manages, and the handler's service name.
 SERVICE = "minio"
@@ -985,7 +993,7 @@ def _noop(host: Host) -> Generator[StageItem, Any]:
 
 
 def minio(v: VarsSet[MinioVars]) -> Deploy:
-    """Install and run MinIO on Ubuntu hosts, with opt-in object provisioning.
+    """Install and run MinIO on Ubuntu and RedHat hosts, with opt-in object provisioning.
 
     Args:
         v: The role's resolved variables, one :class:`MinioVars` per host
@@ -1005,7 +1013,7 @@ def minio(v: VarsSet[MinioVars]) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any, MinioOutputs]:
         hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        if host.family not in TARGET_FAMILIES:
             return MinioOutputs(service="", install_dir="", endpoint="")
 
         plan = build_plan(v, hv, host)

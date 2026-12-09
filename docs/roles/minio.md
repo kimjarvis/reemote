@@ -4,7 +4,7 @@ Installs and runs MinIO object storage.
 
 Adapted from Ansible role: [`wezhai/minio`](https://github.com/wezhai/ansible-minio)
 
-Supported OSs: Ubuntu
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 8 changed / 8 converged on the full feature set (`1 + H + one per `mc` act + trailing sync wave`) |
@@ -12,7 +12,7 @@ Supported OSs: Ubuntu
 | Extra deps | **`reemote[templates]`** (jinja2 renders the env file, the unit, the sync units) |
 | Offline test | [`tests/roles/test_minio.py`](https://github.com/kimjarvis/reemote/blob/main/tests/roles/test_minio.py) |
 
-`minio` installs and runs MinIO on Ubuntu hosts from the release tarball
+`minio` installs and runs MinIO on Ubuntu and RedHat hosts from the release tarball
 (`minio` + `mc`): the service group and user, the five managed directories,
 the unpacked binaries, the rendered `/etc/default/minio` and
 `/etc/systemd/system/minio.service`, the started unit with its restart →
@@ -88,7 +88,7 @@ pip install "reemote[templates]"     # or: uv add "reemote[templates]"
 `reemote/roles/_render.py`, imported *inside* each render function, so
 `import reemote.roles` stays clean without the extra.
 
-SSH access to each Ubuntu host with the key named in its `connection`, and
+SSH access to each target-family host with the key named in its `connection`, and
 passwordless sudo (or a `privilege` section in the inventory): every request
 carries `sudo=True`, because reemote has no play-level `become`. The `mc`
 shells additionally embed `sudo -u minio -H` (D6) — the run-as user the role
@@ -283,14 +283,16 @@ Three ordering rules are load-bearing:
   units all dial `localhost:9000` — the port the restart handler was just
   waiting for. The barrier order *is* the dependency order; no `when=` needed.
 
-A host whose `host.family` is not `"Ubuntu"` returns before its first `yield`,
-so it emits no requests, no barriers and no report lines at all — and still
-returns `MinioOutputs`, with empty strings (D1).
+A host whose `host.family` sits outside `TARGET_FAMILIES` (`"Ubuntu"`,
+`"RedHat"`) returns before its first `yield`, so it emits no requests, no
+barriers and no report lines at all — and still returns `MinioOutputs`, with
+empty strings (D1). Alpine's OpenRC has no `systemctl`, so it is the one
+inventory family the guard excludes.
 
 ## 7. Transcript
 
 From `tests/roles/test_minio.py::test_tree_snapshot`, against two simulated
-Ubuntu hosts (`ubuntu` the primary, `node2` `primary: False`) plus a RedHat
+Ubuntu hosts (`ubuntu` the primary, `node2` `primary: False`) plus an Alpine
 host the role never touches, with buckets, users and one sync pair configured
 in cluster mode. The `node2` duplicates of each request line and the
 content-addressed spool directories are elided as `…` here; the test pins both
@@ -380,13 +382,13 @@ nobody, and **the handler wave disappears**; the six `mc` acts still run:
     ubuntu: Start synchronize service minio_sh_bucket01_to_wx_bucket03.service [no change: … already running]
 ```
 
-The RedHat host appears in no tree: no barrier record, no request line.
+The Alpine host appears in no tree: no barrier record, no request line.
 
 ## 8. Deliberate deviations from the Ansible role
 
 | # | Deviation | Why |
 | --- | --- | --- |
-| D1 | A host outside the `"Ubuntu"` family emits **nothing at all** | the family guard is the body's opening `if`, not a `when=` on each request; the guard still returns `MinioOutputs` (empty strings), because a composing role reads a return value, not a log |
+| D1 | A host outside the `("Ubuntu", "RedHat")` family emits **nothing at all** | the family guard is the body's opening `if`, not a `when=` on each request; every command the role emits (unarchive, `useradd`, unit write, `systemctl`, `mc` via `sudo -u minio -H`) is family-agnostic on the two systemd-bearing families, and the guard still returns `MinioOutputs` (empty strings), because a composing role reads a return value, not a log |
 | D2 | `tags: never` opt-ins become **vars gates** | `buckets`, `users` and `sync` default to empty, so a plain deploy is exactly the role's default install + start path; the `uninstall`/`stop`/`restart` tag branches are scoped out |
 | D3 | `play_hosts` / `hostvars[host].ansible_host` become **`node_address`** | a per-host body has no play to enumerate; the env template's endpoint loop walks the `VarsSet`'s `node_address` values in sorted order, falling back to each host's `connection` address |
 | D4 | `run_once` becomes the per-host **`primary`** variable | bucket ops run only on the primary in cluster mode (and per host standalone, as the role branches); user and sync ops always only on the primary — a non-primary host runs waves 0–1 and nothing else |
@@ -401,10 +403,12 @@ The RedHat host appears in no tree: no barrier record, no request line.
 
 ## 9. Scoped out
 
-* **Non-Ubuntu families.** The role ships no OS dispatch at all (its
+* **Non-target families.** The role ships no OS dispatch at all (its
   `vars/main.yml` is empty), so its defaults are simply the frozen constants —
-  but SUSE/RHEL installs would be a different role's job, and a RedHat host is
-  skipped, not mapped.
+  and every command is family-agnostic on the two systemd-bearing families the
+  guard admits. Alpine's OpenRC has no `systemctl`, and SUSE/Debian
+  (non-Ubuntu) / FreeBSD carry no reemote inventory family at all, so those
+  hosts are skipped rather than mapped.
 * **The `uninstall`, `stop` and `restart` tag branches.** `tasks/main.yml`
   hangs them on `tags: never` beside the three features; only the feature
   halves are migrated (D2). Stopping and removing MinIO is a caller's own

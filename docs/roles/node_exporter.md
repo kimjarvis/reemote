@@ -4,7 +4,7 @@ Installs and runs the Prometheus node_exporter metrics agent.
 
 Adapted from Ansible role: [`geerlingguy.node_exporter`](https://github.com/geerlingguy/ansible-role-node_exporter)
 
-Supported OSs: Ubuntu
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 3 fresh / 3 converged (4 fresh when `version: "latest"` resolves) — `act` probe, request wave + checkpoint, handler + metrics fact |
@@ -14,7 +14,7 @@ Supported OSs: Ubuntu
 | Factory | plain (non-`async`) — the runner calls `node_exporter(v)`; the two control-side fetches (the releases API, the tarball inside `files.unarchive`) ride barriers and the operation's own seam |
 
 `node_exporter` installs [node_exporter](https://github.com/prometheus/node_exporter),
-Prometheus' hardware-and-OS metric exporter, on Ubuntu hosts: the release
+Prometheus' hardware-and-OS metric exporter, on Ubuntu and RedHat hosts: the release
 tarball unpacked in `/tmp`, the binary moved to `/usr/local/bin`, the
 `node_exporter` group and user (with the optional fixed uid/gid), the rendered
 `node_exporter.service` unit, the running and enabled unit, and a check that
@@ -51,7 +51,7 @@ map onto reemote operations and barriers:
 | `service: name=node_exporter state={{ … }} enabled={{ … }}` | `systemd.service(service="node_exporter", enabled=hv.enabled, daemon_reload=True, **STATE_KEYWORDS[hv.state])` | covered |
 | `handlers/main.yml`: `service: state: restarted` | `changed_hosts(yield checkpoint("configure done"), NOTIFYING)` → `service_handler(notified, ("node_exporter",), action="restarted")` | barrier + recipe |
 | `uri: url=http://<host or localhost>:<port>/ return_content: true` + `failed_when: "'Metrics' not in …"` | `yield fact(server.HttpEndpoint, url=metrics_url(hv))` + the body's own `ValueError` | deviation (D8, D9) |
-| `meta/main.yml`'s nine platforms (Ubuntu, Debian, Fedora, SLES, openSUSE, FreeBSD, …) | the `"Ubuntu"` family guard's early return | deviation (D1) |
+| `meta/main.yml`'s nine platforms (Ubuntu, Debian, Fedora, SLES, openSUSE, FreeBSD, …) | the `("Ubuntu", "RedHat")` family guard's early return (Fedora maps to reemote's RedHat; the remaining entries carry no reemote inventory family) | deviation (D1) |
 | `molecule/default/converge.yml` | `tests/roles/test_node_exporter.py`, offline | scoped out |
 
 The migration surfaced **no new library gaps**: `files.unarchive`'s URL route
@@ -71,16 +71,16 @@ No `reemote[templates]` — the unit template is pure substitution, so
 The tarball is fetched **control-side** by `files.unarchive`, and the `latest`
 lookup is a control-side `files.fetch_url`, so the controller needs outbound
 HTTPS to `api.github.com` and `github.com` (or to whatever `download_url`
-names); the host downloads nothing (D5). SSH access to each Ubuntu host with
-passwordless sudo (or a `privilege` section in the inventory): every request
-carries `sudo=True`, because reemote has no play-level `become`.
+names); the host downloads nothing (D5). SSH access to each target-family host
+with passwordless sudo (or a `privilege` section in the inventory): every
+request carries `sudo=True`, because reemote has no play-level `become`.
 
 Two host prerequisites the role assumed and does not check. The parent of
 `bin_path` (default `/usr/local/bin`) must exist — the migration issues no
 `file: state=directory` task because the upstream role issues none either, and
-it is on every Ubuntu image. And the verification runs `curl` **on the target**
-against `localhost` when `host` is empty, so the metrics port (default `9100`)
-must be reachable from the host itself.
+it is on every Ubuntu and RedHat image. And the verification runs `curl`
+**on the target** against `localhost` when `host` is empty, so the metrics port
+(default `9100`) must be reachable from the host itself.
 
 ## 3. Variables
 
@@ -147,8 +147,8 @@ from reemote.roles import NodeExporterVars, node_exporter
 
 NODE_EXPORTER_OVERRIDES = {"version": "1.8.2"}
 
-def is_ubuntu(host):                             # static: only host.family
-    return host.family == "Ubuntu"
+def is_target(host):                             # static: only host.family
+    return host.family in TARGET_FAMILIES        # ("Ubuntu", "RedHat")
 
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
@@ -160,7 +160,7 @@ async def main() -> None:
     def deploy(host):
         yield op(server.user, name="Create the node_exporter service account",
                  user="node_exporter", shell="/sbin/nologin",
-                 ensure_home=False, busybox=False, sudo=True, when=is_ubuntu)
+                 ensure_home=False, busybox=False, sudo=True, when=is_target)
         yield from scoped("node_exporter", deploy_role)(host)
 
     report, _hosts = await run_waves(inventory, deploy, dry=True)      # parks at the probe
@@ -178,17 +178,17 @@ uv run python examples/roles/node_exporter.py
 ```
 
 The runner stages its own service account, one request ahead of the role. The
-role's `server.user` request does create that account on every Ubuntu host now
-that the operation chooses its spelling by resolving the `addgroup` applet to
-the `busybox` binary (issue #89): on a host that has a `/usr/bin/busybox`
-binary *and* Debian's Perl `/usr/sbin/adduser` it answers the shadow `useradd`
-rather than the applets. Passing `busybox=False` names the backend instead of
-probing for it, so the request is the `useradd -d … -s /sbin/nologin -M` form
-without a fact round-trip; the role's own request then reports the account as
-already requested. Before issue #89 the pin was load-bearing — the BusyBox
-option set (`adduser -D … -H …`) reached the Perl script, which rejected `-d` as
-an ambiguous flag *while still exiting 0*, so the account never appeared and
-systemd failed the unit with `status=217/USER`.
+role's `server.user` request does create that account on every target-family
+host now that the operation chooses its spelling by resolving the `addgroup`
+applet to the `busybox` binary (issue #89): on a host that has a
+`/usr/bin/busybox` binary *and* Debian's Perl `/usr/sbin/adduser` it answers
+the shadow `useradd` rather than the applets. Passing `busybox=False` names the
+backend instead of probing for it, so the request is the `useradd -d …
+-s /sbin/nologin -M` form without a fact round-trip; the role's own request
+then reports the account as already requested. Before issue #89 the pin was
+load-bearing — the BusyBox option set (`adduser -D … -H …`) reached the Perl
+script, which rejected `-d` as an ambiguous flag *while still exiting 0*, so the
+account never appeared and systemd failed the unit with `status=217/USER`.
 
 The `dry=True` pass plans that one request and no more: the body's next item is
 the `--version` probe, and a dry run cannot answer it, so it parks there
@@ -242,15 +242,17 @@ Five rules are load-bearing:
   pass, with nobody notified, stops it for good. The offline test pins all
   three passes.
 
-A host whose `host.family` is not `"Ubuntu"` returns before its first `yield`,
-so it emits no requests, no barriers and no report lines at all — the
-`meta/main.yml` platform list is a guard, not a dispatch (D1).
+A host whose `host.family` sits outside `TARGET_FAMILIES` (`"Ubuntu"`,
+`"RedHat"`) returns before its first `yield`, so it emits no requests, no
+barriers and no report lines at all — the `meta/main.yml` platform list is a
+guard, not a dispatch (D1). Alpine's OpenRC has no `systemctl`, so it is the
+one inventory family the guard excludes.
 
 ## 7. Transcript
 
 Captured from `tests/roles/test_node_exporter.py`'s harness, against the
 simulated Ubuntu host (`version` pinned to `1.8.2`, so no releases lookup) plus
-a RedHat host the role never touches. The fetches are stubbed at the
+an Alpine host the role never touches. The fetches are stubbed at the
 control-side seam and the metrics endpoint is seeded — the simulation never
 starts a daemon; only the landing-page body in the two `Verify …` barrier lines
 is elided to `…`. Fresh host, first pass:
@@ -323,13 +325,13 @@ list follows in wave 2 (the rest of that pass matches the first transcript,
     ubuntu: Download and unarchive node_exporter into temporary location. [changed: will extract https://github.com/prometheus/node_exporter/releases/download/v1.8.2/node_exporter-1.8.2.linux-amd64.tar.gz into /tmp]
 ```
 
-The RedHat host appears in no tree: no barrier record, no request line.
+The Alpine host appears in no tree: no barrier record, no request line.
 
 ## 8. Deliberate deviations from the Ansible role
 
 | # | Deviation | Why |
 | --- | --- | --- |
-| D1 | The `meta/main.yml` platform list (Ubuntu, Debian, Fedora, openSUSE, SLES, FreeBSD, Generic\*) freezes to the `"Ubuntu"` family guard; there is no OS dispatch to replace | reemote drives Linux hosts only, and the role ships no `vars/<OS>.yml` — `defaults/main.yml` is its only variable file, so the defaults *are* the frozen constants |
+| D1 | The `meta/main.yml` platform list (Ubuntu, Debian, Fedora, openSUSE, SLES, FreeBSD, Generic\*) freezes to the `("Ubuntu", "RedHat")` family guard (Fedora maps to reemote's RedHat; the remaining entries carry no reemote inventory family); there is no OS dispatch to replace | reemote drives Linux hosts only, and the role ships no `vars/<OS>.yml` — `defaults/main.yml` is its only variable file, so the defaults *are* the frozen constants, and every command (unarchive, `useradd`, unit write, `systemctl`) is family-agnostic on the two systemd-bearing families |
 | D2 | `run_once: true` + `delegate_to: localhost` becomes a per-host `control` barrier, and the `until: status == 200` / `retries: 5` loop is dropped | the barrier model has no play-wide run_once; an unreachable API raises `OSError` out of the deploy instead of retrying five times |
 | D3 | The `include_tasks: config-version.yaml` + `set_fact` pair disappears — the resolved version and URL are local names in the body | no inventory host variable is ever rewritten, so nothing needs a second pass to see the first pass's fact; a converged `latest` host re-asks the API, because a version is an input, not remembered state |
 | D4 | The `unarchive` task's `mode: 0755` is **not** carried over; the executable bit is set by the `files.copy` instead | `files.unarchive`'s `mode` is a recursive `chmod -R` of `dest`, and the role's `dest` is the shared world-writable `/tmp` — applying it there would re-mode every other user's files |
@@ -344,10 +346,12 @@ The RedHat host appears in no tree: no barrier record, no request line.
 
 ## 9. Scoped out
 
-* **Non-Ubuntu targets.** See D1 — the role advertises Debian, Fedora, SLES,
-  openSUSE and FreeBSD; the migration fixes Ubuntu, so an off-target host is
-  skipped silently rather than mapped. FreeBSD has no systemd unit to install
-  in the first place, which is why it is a scope decision rather than a gap.
+* **Non-target families.** See D1 — the role advertises Debian, Fedora, SLES,
+  openSUSE and FreeBSD; the migration fixes `("Ubuntu", "RedHat")` (Fedora
+  resolves to reemote's RedHat), so an off-target host is skipped silently
+  rather than mapped. Alpine's OpenRC has no `systemctl`, and FreeBSD has no
+  systemd unit to install in the first place, which is why neither is a scope
+  decision the guard could reverse.
 * **The releases-API retry loop** (`until`/`retries: 5`, D2). A program that
   wants it wraps the deploy in its own retry; the role body fails loudly.
 * **Remembering the resolved version.** A converged `latest` host queries the

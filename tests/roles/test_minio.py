@@ -13,7 +13,7 @@ migration's claims, as in ``test_apache.py``:
   exactly like the role's non-idempotent ``shell`` tasks), which is why the
   convergence claim is about the apply log, not about the barrier count.
 * **placement** -- the D4 gates: bucket ops run per host only in standalone
-  mode, user and sync ops only on the primary, and the RedHat host emits
+  mode, user and sync ops only on the primary, and the Alpine host emits
   nothing at all.
 
 Seeding notes:
@@ -189,7 +189,8 @@ def make_inventory(package_path: str, **overrides: Any) -> list[dict[str, Any]]:
 
     ``ubuntu`` is the play's primary and carries every feature; ``node2``
     carries the same feature lists but ``primary: False``, so the D4 gates are
-    what silence it; ``web1`` is RedHat material for the family guard.
+    what silence it; ``web1`` is Alpine material for the family guard (OpenRC,
+    not systemd -- the one inventory family outside ``TARGET_FAMILIES``).
     """
     return [
         {
@@ -214,14 +215,18 @@ def make_inventory(package_path: str, **overrides: Any) -> list[dict[str, Any]]:
         },
         {
             "host": "web1",
-            "family": "RedHat",
+            "family": "Alpine",
             "connection": {"address": "192.0.2.11", "username": "admin"},
         },
     ]
 
 
 def seed(host: SimulatedHost, *, shells: bool = True, address: str = "192.0.2.10") -> None:
-    """Pre-state: a stock Ubuntu machine with nothing minio-related installed.
+    """Pre-state: a stock target-family machine with nothing minio-related installed.
+
+    Family-agnostic: every command the role emits (``groupadd``, ``useradd``,
+    ``mkdir``, ``tar``, ``systemctl``, ``mc`` via ``sudo -u minio -H``) is
+    identical on Ubuntu and RedHat, so the same seed drives both.
 
     The package members, the open console port and every seeded ``mc`` script
     (under its elevated rendering: ``sudo `` + the verbatim script) are the
@@ -488,7 +493,7 @@ async def test_already_in_effect_is_tolerated(tmp_path):
 # --- the family guard and outputs -----------------------------------------------
 
 
-async def test_non_ubuntu_host_emits_nothing(tmp_path):
+async def test_off_family_host_emits_nothing(tmp_path):
     inventory = make_inventory(str(tmp_path / "minio.tar.gz"))
     (tmp_path / "minio.tar.gz").write_bytes(b"fake-tarball")
     hosts = make_hosts(inventory)
@@ -505,12 +510,61 @@ def test_guard_returns_empty_outputs(tmp_path):
     """The family guard's early return still publishes ``MinioOutputs``."""
     inventory = make_inventory(str(tmp_path / "minio.tar.gz"))
     v = resolve_vars(MinioVars, "minio", inventory)
-    host = SimulatedHost.from_inventory(inventory[2])  # the RedHat entry
+    host = SimulatedHost.from_inventory(inventory[2])  # the Alpine entry
 
     generator = minio(v)(host)
     with pytest.raises(StopIteration) as stop:
         next(generator)
     assert stop.value.value == MinioOutputs(service="", install_dir="", endpoint="")
+
+
+async def test_redhat_host_deploys_the_same_standalone_stream(tmp_path):
+    """A one-host RedHat inventory converges through the identical Ubuntu stream.
+
+    Every command the role emits is family-agnostic; only the D1 guard decides
+    whether the host is served, so the RedHat first pass produces the same
+    request names, the same feature acts and the same no-change rerun as the
+    Ubuntu primary -- in standalone mode so the six ``mc`` barriers all fire.
+    """
+    package_path = tmp_path / "minio.tar.gz"
+    package_path.write_bytes(b"fake-tarball")
+    inventory = [
+        {
+            "host": "rhel1",
+            "family": "RedHat",
+            "connection": {
+                "address": "192.0.2.30",
+                "username": "supervisor",
+                "key_path": "~/.ssh/id_ed25519",
+            },
+            "tags": ["dnf_package_manager"],
+            "roles": {
+                "minio": minio_entry_vars(
+                    str(package_path), "192.0.2.30", cluster_mode=False
+                )
+            },
+        },
+    ]
+    hosts = {"rhel1": SimulatedHost.from_inventory(inventory[0])}
+    seed(hosts["rhel1"], address="192.0.2.30")
+
+    first = await run_role(inventory, hosts)
+    host = hosts["rhel1"]
+    assert [e.name for e in changed_entries(first) if e.host == "rhel1"] == [
+        *INSTALL_NAMES,
+        *CONFIGURE_NAMES,
+        *HANDLER_NAMES,
+        *FEATURE_NAMES,
+    ]
+    assert host.remote_files[PACKAGE_SPOOL] == b"fake-tarball"
+    assert f"{INSTALL_DIR}/minio" in host.existing_files
+    assert host.services["minio.service"] == "active"
+    assert host.services[SYNC_UNIT] == "active"
+
+    second = await run_role(inventory, hosts)
+    assert changed_entries(second) == []
+    # D9: the mc shells re-run; everything else reports no change.
+    assert len(barriers(second, "rhel1")) == len(ACT_NAMES) + 1
 
 
 async def test_missing_package_source_raises_before_any_request(tmp_path):
@@ -594,7 +648,7 @@ async def test_dry_preview_parks_at_the_checkpoint(tmp_path):
 # content-addressed, so the hashes are stable; each ``mc`` barrier line carries
 # the raw ``Result`` dict, which is why they are long single lines. Both
 # Ubuntu hosts share every install wave; only ``web1``'s silence is invisible
-# here -- an off-family host contributes no rows at all.
+# here -- the off-family Alpine entry contributes no rows at all.
 FIRST_PASS_TREE = """(root)
   wave 0
     ubuntu: Create group if not exists [changed: group minio absent, will create]

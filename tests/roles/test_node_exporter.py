@@ -139,12 +139,15 @@ def refresh_probe(host: SimulatedHost, version: str = VERSION) -> None:
 
 
 def seed(host: SimulatedHost, tarball_url: str = TARBALL_URL) -> None:
-    """Pre-state: a stock Ubuntu machine with neither binary nor accounts.
+    """Pre-state: a stock target-family machine with neither binary nor accounts.
 
-    ``/tmp`` (the extraction target, mode 1777 as on the real machine) and
-    ``/usr/local/bin`` (the copy's rename parent, which must pre-exist) are
-    the only directories; the tarball member listing is keyed by the spool
-    path the URL derives; the metrics endpoint answers the landing page.
+    Family-agnostic: everything the role needs (``/usr/local/bin``, ``/tmp``,
+    systemd, ``useradd``) exists identically on Ubuntu and RedHat, so the same
+    seed drives both. ``/tmp`` (the extraction target, mode 1777 as on the real
+    machine) and ``/usr/local/bin`` (the copy's rename parent, which must
+    pre-exist) are the only directories; the tarball member listing is keyed by
+    the spool path the URL derives; the metrics endpoint answers the landing
+    page.
     """
     host.remote_files = {}
     host.existing_files = set()
@@ -165,11 +168,12 @@ def seed(host: SimulatedHost, tarball_url: str = TARBALL_URL) -> None:
 
 
 def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
-    """A two-host inventory: one Ubuntu target, one CentOS host that must be skipped.
+    """A two-host inventory: one Ubuntu target, one Alpine host that must be skipped.
 
     The role variables ride the entry's ``roles`` mapping under
     ``"node_exporter"``, written with the model's bare field names; the
-    default pins the version so a plain run resolves no ``latest``.
+    default pins the version so a plain run resolves no ``latest``. The Alpine
+    entry sits outside the role's ``TARGET_FAMILIES`` (OpenRC, not systemd).
     """
     entry: dict[str, Any] = {
         "host": "ubuntu",
@@ -191,7 +195,7 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
         entry,
         {
             "host": "web1",
-            "family": "RedHat",
+            "family": "Alpine",
             "connection": {"address": "192.0.2.11", "username": "admin"},
         },
     ]
@@ -295,7 +299,7 @@ async def test_first_pass_installs_and_runs(canned_fetch):
     ]
 
 
-async def test_non_ubuntu_host_is_never_touched(canned_fetch):
+async def test_off_family_host_is_never_touched(canned_fetch):
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
@@ -307,6 +311,59 @@ async def test_non_ubuntu_host_is_never_touched(canned_fetch):
     # The family guard returns before the first yield: not even the probe ran.
     assert skipped.ran_shells == []
     assert not any(entry.host == "web1" for entry in report.merged().log)
+
+
+# --- the RedHat family converges through the identical stream -------------------
+
+
+async def test_redhat_host_deploys_the_same_stream(canned_fetch):
+    """A one-host RedHat inventory deploys exactly the Ubuntu request shape.
+
+    Every command the role emits is family-agnostic (unarchive, copy,
+    ``useradd``, unit write, ``systemctl``), so the RedHat pass -- and its
+    no-change rerun -- mirror the Ubuntu pass byte-for-byte at the level of
+    request names, state and idempotence.
+    """
+    inventory = [
+        {
+            "host": "rhel1",
+            "family": "RedHat",
+            "connection": {
+                "address": "192.0.2.20",
+                "username": "supervisor",
+                "key_path": "~/.ssh/id_ed25519",
+            },
+            "tags": ["dnf_package_manager"],
+            "roles": {"node_exporter": {"version": VERSION}},
+        },
+    ]
+    hosts = {
+        "rhel1": SimulatedHost.from_inventory(inventory[0]),
+    }
+    seed(hosts["rhel1"])
+
+    first = await run_role(inventory, hosts)
+    assert canned_fetch == [TARBALL_URL]
+    host = hosts["rhel1"]
+    assert BIN_PATH in host.existing_files
+    assert host.file_stats[BIN_PATH]["mode"] == 755
+    assert host.os_users["node_exporter"]["shell"] == "/sbin/nologin"
+    assert f"ExecStart={BIN_PATH} --web.listen-address=:9100\n" in (
+        host.remote_files[UNIT_PATH].decode()
+    )
+    assert host.services["node_exporter.service"] == "active"
+    assert "node_exporter.service" in host.enabled_services
+    assert [entry.name for entry in changed_entries(first)] == [
+        UNARCHIVE_NAME,
+        MOVE_NAME,
+        USER_NAME,
+        UNIT_NAME,
+        SERVICE_NAME,
+        HANDLER_NAME,
+    ]
+
+    second = await run_role(inventory, hosts)
+    assert changed_entries(second) == []
 
 
 # --- the second pass is a no-op --------------------------------------------------

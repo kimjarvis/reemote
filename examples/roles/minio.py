@@ -100,9 +100,10 @@ request reports no change -- the binaries are unpacked, the rendered files are
 byte-identical, the unit is running -- so the restart handler does not fire.
 The ``mc`` shells still re-run: their results are data, not state (D9).
 
-Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's family
-guard is its body's opening ``if``, so such a host returns before its first
-``yield`` and appears in no wave.
+Hosts outside the role's ``TARGET_FAMILIES`` (`"Ubuntu"`, `"RedHat"` -- the two
+systemd-bearing inventory families) emit nothing at all -- the role's family
+guard is its body's opening ``if``, so such a host (Alpine's OpenRC) returns
+before its first ``yield`` and appears in no wave.
 
 Undoing the demo
 ----------------
@@ -160,6 +161,7 @@ from reemote.roles.minio import (
     PACKAGE_SPOOL,
     POLICY_SPOOL_DIR,
     SERVICE,
+    TARGET_FAMILIES,
     UNIT_PATH,
     resolve_dirs,
 )
@@ -236,7 +238,7 @@ def undo_minio(host: Host) -> Generator[OperationRequest]:
     baseline form, which is what a plan built before any apply needs in order
     to reload at all; every other request gates itself on host state.
     """
-    if host.family != "Ubuntu":
+    if host.family not in TARGET_FAMILIES:
         return
     yield op(
         systemd.service,
@@ -322,10 +324,10 @@ def undo_minio(host: Host) -> Generator[OperationRequest]:
 
 
 async def undo_demo(inventory: list[dict[str, Any]]) -> None:
-    """Run the undo deploy over the Ubuntu hosts the role actually served."""
-    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    """Run the undo deploy over the target-family hosts the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
     if not entries:
-        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        print("\n== Undo pass: no target-family entries, nothing to hand back ==")
         return
     await run(entries, undo_minio)
     print(

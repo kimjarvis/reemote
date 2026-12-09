@@ -9,7 +9,8 @@ Run it with::
 
 Demonstrates the ``node_exporter`` role -- the migration of
 ``geerlingguy.node_exporter`` -- against every host in ``inventory.json`` that
-lives in the ``"Ubuntu"`` OS family. The role unpacks the release tarball in
+lives in the ``"Ubuntu"`` or ``"RedHat"`` OS family (both carry systemd). The
+role unpacks the release tarball in
 ``/tmp``, moves the binary to ``/usr/local/bin``, creates the
 ``node_exporter`` service account, installs the ``node_exporter.service``
 unit, ensures the unit is running and enabled, and verifies the metrics
@@ -73,7 +74,7 @@ so the vanished unit stops being listed; the installed ``bin_path`` binary; the
 one ``/tmp`` staging tree the tarball unpacked into, named through the role's own
 :data:`~reemote.roles.node_exporter.archive_dir` formula; then the
 ``node_exporter`` account and its group -- the example's own prerequisite request
-created the account, and on Ubuntu ``useradd`` made the same-named primary group
+created the account, and ``useradd`` made the same-named primary group
 with it, so both come back out, user first.
 
 Two things the pass does not name. There is no package to remove: the role ships a
@@ -84,8 +85,8 @@ inventory's ``options`` point ``ExecStart`` at, is never created by anything her
 (the role only writes the unit line), and the shipped ``inventory.json`` carries no
 ``node_exporter`` mapping at all, so on a live run even that argument is absent.
 Every request but the reload is fact-gated, so a host the demo never installed on
-sends only that reload, and the RedHat entry of the sample -- outside the role's
-one family -- is dropped by the same guard the undo pass opens with.
+sends only that reload, and the Alpine entry of the sample -- outside the role's
+target families -- is dropped by the same guard the undo pass opens with.
 """
 
 import asyncio
@@ -113,7 +114,7 @@ from reemote import (
 )
 from reemote.modules import server
 from reemote.roles import NodeExporterVars, node_exporter
-from reemote.roles.node_exporter import SERVICE, UNIT_PATH, archive_dir
+from reemote.roles.node_exporter import SERVICE, TARGET_FAMILIES, UNIT_PATH, archive_dir
 
 #: The account the unit's ``User=`` line names, and the shell the role gives it.
 #: Both are the role's own constants -- the prerequisite has to produce exactly
@@ -122,17 +123,17 @@ SERVICE_USER = "node_exporter"
 NOLOGIN_SHELL = "/sbin/nologin"
 
 
-def is_ubuntu(host: Host) -> bool:
-    """Whether the host belongs to the ``"Ubuntu"`` family.
+def is_target(host: Host) -> bool:
+    """Whether the host belongs to one of the role's target families.
 
     Reads only the static inventory entry (``host.family``), never a fact, so the
     prerequisite request takes the same branch in the plan and the apply phase --
     and it is the same guard the role's body opens with.
     """
-    return host.family == "Ubuntu"
+    return host.family in TARGET_FAMILIES
 
 
-# A second Ubuntu host so the fan-out is visible in the report tree.
+# A second target-family host so the fan-out is visible in the report tree.
 INVENTORY: list[dict[str, Any]] = [
     {
         "host": "monitor1",
@@ -169,11 +170,11 @@ INVENTORY: list[dict[str, Any]] = [
         "roles": {"node_exporter": {"version": "1.8.2", "uid": 940, "gid": 940}},
     },
     {
-        # Outside the target family: the role's opening guard returns before
+        # Outside the target families: the role's opening guard returns before
         # its first yield, so this host emits no request, no barrier and no
-        # log line at all.
+        # log line at all (Alpine has OpenRC, not systemd).
         "host": "legacy-db",
-        "family": "RedHat",
+        "family": "Alpine",
         "connection": {
             "address": "192.0.2.12",
             "username": "admin",
@@ -217,7 +218,7 @@ def undo_node_exporter(host: Host) -> Generator[OperationRequest]:
     the baseline form, and the only reload that lands when the whole plan is
     materialized before anything is applied.
     """
-    if not is_ubuntu(host):
+    if not is_target(host):
         return
     yield op(
         systemd.service,
@@ -274,10 +275,10 @@ def undo_node_exporter(host: Host) -> Generator[OperationRequest]:
 
 
 async def undo_demo(inventory: list[dict[str, Any]]) -> None:
-    """Run the undo deploy over the one family the role served."""
-    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    """Run the undo deploy over the target families the role served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
     if not entries:
-        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        print("\n== Undo pass: no target-family entries, nothing to hand back ==")
         return
     await run(entries, undo_node_exporter)
     print(
@@ -330,7 +331,7 @@ async def main() -> None:
             ensure_home=False,
             busybox=False,
             sudo=True,
-            when=is_ubuntu,
+            when=is_target,
         )
         yield from scoped("node_exporter", deploy_role)(host)
 
