@@ -97,7 +97,11 @@ above. The prerequisite here is the tool itself, and each family ships it
 under its own name: the `python3-virtualenv` deb on Ubuntu, the EPEL
 `python3-virtualenv` RPM on Enterprise Linux (whose `python3-wheel-wheel`
 dependency lives in the configured-but-disabled `crb` repo, so the request
-enables that repo additively), and the `py3-virtualenv` apk on Alpine. So the
+enables that repo additively), and the `py3-virtualenv` apk on Alpine — asked for
+alongside `py3-packaging`, which that apk imports while its dependency list
+omits it, so the one-name install leaves an unrunnable binary (an upstream apk
+bug, not a reemote one; the companion name can go when Alpine declares the
+dependency). So the
 script drives its own idempotent prerequisite deploy first — one `*.packages`
 request per host, with the manager, package and escalator (`sudo` on
 Ubuntu/RedHat, `doas` on Alpine) picked from the host's static `family` inside

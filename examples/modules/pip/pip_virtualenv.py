@@ -66,7 +66,10 @@ The tool itself is the prerequisite, and each family ships it under its own
 name: Ubuntu has ``python3-virtualenv`` in the deb suite, Enterprise Linux has
 the same name in EPEL (whose build needs ``python3-wheel-wheel`` from the
 configured-but-disabled ``crb`` repo, so the request enables that repo
-additively), and Alpine calls the apk ``py3-virtualenv``. So ``main`` first
+additively), and Alpine calls the apk ``py3-virtualenv`` -- plus ``py3-packaging``,
+which that apk imports but does not declare, so the one-name tuple installs an
+unrunnable binary (see the note on :data:`ALPINE_VIRTUALENV_PACKAGES`). So
+``main`` first
 drives its own idempotent prerequisite deploy -- one ``*.packages`` request,
 picked per family from the host's static ``family`` inside the deploy body
 (the same shape the sibling ``provision_pip.py`` uses for the stdlib wheel),
@@ -130,7 +133,13 @@ REDHAT_EPEL_PACKAGES = ("epel-release",)
 
 # The Alpine apk that owns ``/usr/bin/virtualenv`` -- the ``py3-`` name the
 # distro gives Python 3 site packages, not the deb/RPM spelling.
-ALPINE_VIRTUALENV_PACKAGES = ("py3-virtualenv",)
+# ``py3-packaging`` joins the tuple as a workaround for an upstream apk bug:
+# py3-virtualenv 21.14.13 imports ``packaging.specifiers`` while seeding wheels
+# but declares only platformdirs/distlib/filelock/python-discovery, so the tool
+# dies with ``ModuleNotFoundError: No module named 'packaging'`` on the first
+# create. Measured identical on Alpine 3.25.0 (Python 3.14) and 3.22.8 (3.12);
+# once the apk grows the dependency, the second name can be dropped again.
+ALPINE_VIRTUALENV_PACKAGES = ("py3-virtualenv", "py3-packaging")
 
 
 def install_virtualenv(host: Host) -> Generator[OperationRequest]:
@@ -138,8 +147,9 @@ def install_virtualenv(host: Host) -> Generator[OperationRequest]:
 
     One request per host (two on RedHat), chosen from the host's static
     ``family`` -- ``apt.packages`` (``python3-virtualenv``, ``sudo=True``) on
-    Ubuntu, and ``apk.packages`` (``py3-virtualenv`` under ``doas=True``, since
-    that host ships no ``sudo``) on Alpine. On RedHat the tool is the EPEL
+    Ubuntu, and ``apk.packages`` (``py3-virtualenv`` and its undeclared
+    ``py3-packaging`` import under ``doas=True``, since that host ships no
+    ``sudo``) on Alpine. On RedHat the tool is the EPEL
     ``python3-virtualenv`` RPM, so the deploy first yields a ``dnf.packages``
     request for ``epel-release`` (EPEL is undefined on a bare EL9/EL10 host) and
     only then the tool itself, with the ``crb`` repo enabled additively through
