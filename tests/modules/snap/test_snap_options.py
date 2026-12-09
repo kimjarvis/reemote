@@ -9,6 +9,7 @@ from types import SimpleNamespace
 
 import pytest
 
+import examples.modules.snap.snap_options as example_module
 from examples.modules.snap.snap_options import deploy as example_deploy
 from reemote.core import FactCache, OpContext, op
 from reemote.drivers import (
@@ -485,14 +486,46 @@ async def test_options_end_to_end_mixed_namespaces():
 
 
 async def test_options_example_deploy_converges_offline():
+    # ``main()`` fills this control-side, from the ``SnapPackage`` fact, before either
+    # deploy runs; seed the same shape so the example's ``has_lxd`` guard passes here.
+    example_module.INSTALLED["h"] = True
+    try:
+        host = SimulatedHost(name="h", family="Ubuntu")
+        runtimes, plans = await run_prepare([host], example_deploy)
+        report = await run_apply(runtimes, plans=plans)
+        assert [entry.changed for entry in report.log] == [True, True, False, False]
+        assert host.snap_options == {
+            "lxd": {"daemon.user.group": "lxd"},
+            "system": {
+                "proxy.http": "http://proxy.example.com:3128/",
+                "proxy.https": "http://proxy.example.com:3128/",
+            },
+        }
+    finally:
+        example_module.INSTALLED.pop("h", None)
+
+
+async def test_options_example_skips_a_host_without_the_snap():
+    """Snapd but no lxd snap is a skip, not a failed row.
+
+    ``snap set -s lxd`` answers ``error: snap "lxd" not found`` on such a host, so the
+    example guards the per-snap request on the presence snapshot while the ``system``
+    namespace -- snapd's own, needing no snap -- still converges.
+    """
+    assert "h" not in example_module.INSTALLED
     host = SimulatedHost(name="h", family="Ubuntu")
     runtimes, plans = await run_prepare([host], example_deploy)
     report = await run_apply(runtimes, plans=plans)
-    assert [entry.changed for entry in report.log] == [True, True, False, False]
+    assert [entry.changed for entry in report.log] == [False, True, False, False]
+    assert [entry.reason for entry in report.log] == [
+        "when guard has_lxd",
+        "2 option(s) to set for system",
+        "when guard has_lxd",
+        "snap options already configured",
+    ]
     assert host.snap_options == {
-        "lxd": {"daemon.user.group": "lxd"},
         "system": {
             "proxy.http": "http://proxy.example.com:3128/",
             "proxy.https": "http://proxy.example.com:3128/",
-        },
+        }
     }

@@ -64,9 +64,16 @@ with the host-selected escalation tool, so an already-configured host converges.
 
 The script yields a snap configuration request and a system proxy request, then
 repeats both. The second request in each pair is a no-op during apply because
-the first write is visible through the next step's fresh fact cache. Like the
-package example, it is offline-tested rather than run against the shared demo
-inventory.
+the first write is visible through the next step's fresh fact cache. The two are
+guarded differently: `system` is snapd's own namespace and needs no snap
+installed, so only `is_ubuntu_or_redhat` applies, while the `lxd` request also
+carries `has_lxd` — `snap set -s lxd …` on a host that has snapd but no lxd snap
+answers `error: snap "lxd" not found`. `has_lxd` reads a `SnapPackage` presence
+snapshot that `main()` gathers after provisioning, so configuring a snap the host
+never installed is skipped exactly as removing one there is a no-op. On the demo
+fleet no host currently ships the lxd snap, so that half renders
+`[skipped: when guard has_lxd]` and the system half acts. Like the package
+example, the script is offline-tested as well as swept.
 
 ::: snap_options
     options:
