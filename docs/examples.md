@@ -273,7 +273,7 @@ sub-directory. Pick a page from the navigation, or start from this table:
     missing chroot cannot poison the host's other `dnf` transactions), or the apk
     pair with `incus-openrc` — starts the family's own unit in a second deploy,
     seeds a daemon the probe finds unseeded with `incus admin init --minimal`, and
-    appends the login user to `incus-admin`, so all three families run and no slot
+    appends the login user to the admin group, so all three families run and no slot
     logs a skipped line. Their operation examples create or update pools, networks,
     profiles and instances for real after the dry plan, so review the plan before
     running them), and the
@@ -319,7 +319,9 @@ sub-directory. Pick a page from the navigation, or start from this table:
     `provision_step_ca.py`, which installs the pinned Smallstep release assets —
     the `step` CLI and the `step-ca` binary, digest-verified into `/usr/local/bin`
     through the module's own `install_binaries` operation — on every family,
-    because the binaries are family-independent; every example except the
+    because the binaries are family-independent (the operation downloads with
+    `curl`, which the stock Alpine image lacks, so the Alpine branch of the
+    helper prepends one idempotent `apk` install of it); every example except the
     installation demo itself awaits it first, so that demo still shows the
     install as its subject. The service account, the CA directories and an
     initialized PKI are deliberately not provisioned — each is another
