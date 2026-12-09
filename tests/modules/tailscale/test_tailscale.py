@@ -7,6 +7,7 @@ import asyncio
 import json
 import os
 import re
+import runpy
 import shlex
 import stat
 import subprocess
@@ -92,6 +93,16 @@ INVENTORY = [
         "family": "Ubuntu",
         "connection": {"key_path": "~/.ssh/id_ed25519"},
     }
+]
+# The two scripts the connection-state example's preflight gate lives across:
+# the gate itself and the shared harness that awaits it. ``runpy`` reads them the
+# way a reader runs them -- by path -- and neither opens a connection on import.
+EXAMPLES_TAILSCALE = Path(__file__).resolve().parents[3] / "examples/modules/tailscale"
+CONNECTION_STATE_EXAMPLE = EXAMPLES_TAILSCALE / "tailscale_ensure_connection_state.py"
+EXAMPLE_COMMON = EXAMPLES_TAILSCALE / "tailscale_example_common.py"
+TWO_HOSTS_INVENTORY = [
+    {"host": "node", "family": "Ubuntu", "connection": {}},
+    {"host": "peer", "family": "Ubuntu", "connection": {}},
 ]
 
 
@@ -775,6 +786,111 @@ async def test_connection_state_apply_converges():
     assert report is not None
     assert [entry.changed for entry in report.log] == [True, False, True]
     assert host.elevated_tailscale_status["backend_state"] == "Running"
+
+
+# --- example: the connection-state preflight gate -----------------------------
+
+
+def loaded_globals(entrypoint) -> dict:
+    """The globals a ``runpy``-loaded script's function actually reads.
+
+    ``runpy.run_path`` returns a *snapshot* of the module namespace, so
+    patching that dict leaves the functions reading their own globals; the
+    corpus' example tests (see ``wireguard_config.py``) go through the
+    entrypoint instead, which is what this helper returns.
+    """
+    return entrypoint.__globals__
+
+
+async def test_preflight_refuses_a_node_that_never_enrolled(monkeypatch):
+    """A logged-out node stops the example before ``tailscale up`` can block.
+
+    Finding 15 of the #125 sweep: on a ``NeedsLogin`` node the CLI prints a
+    login URL and waits for a browser, so the row waited out its whole budget
+    instead of naming the absent enrolment. The gate is what turns that stall
+    back into an attributable, sub-second failure, so the test pins the three
+    things a reader needs from it: the state it reads, the hosts it names, and
+    the script it points at.
+    """
+    program = runpy.run_path(str(CONNECTION_STATE_EXAMPLE))
+    gathered: list[list[str]] = []
+
+    async def fake_gather(hosts, fact, *args, **kwargs):
+        assert fact is tailscale.TailscaleStatus
+        gathered.append([host.name for host in hosts])
+        return {
+            "node": {"backend_state": "NeedsLogin"},
+            "peer": {"backend_state": "Running"},
+        }
+
+    monkeypatch.setitem(
+        loaded_globals(program["refuse_interactive_login"]), "gather_fact", fake_gather
+    )
+    with pytest.raises(SystemExit) as refusal:
+        await program["refuse_interactive_login"](TWO_HOSTS_INVENTORY)
+
+    assert gathered == [["node", "peer"]]
+    message = str(refusal.value)
+    assert "NeedsLogin" in message
+    assert "node" in message
+    assert "peer" not in message
+    assert "tailscale_ensure_authenticated.py" in message
+
+
+@pytest.mark.parametrize("state", ["Running", "Stopped", "Unknown"])
+async def test_preflight_passes_a_node_that_can_reconnect(monkeypatch, state):
+    """Only the interactive-login state is refused, and the gate returns quietly."""
+    program = runpy.run_path(str(CONNECTION_STATE_EXAMPLE))
+
+    async def fake_gather(hosts, fact, *args, **kwargs):
+        return {host.name: {"backend_state": state} for host in hosts}
+
+    monkeypatch.setitem(
+        loaded_globals(program["refuse_interactive_login"]), "gather_fact", fake_gather
+    )
+    assert await program["refuse_interactive_login"](INVENTORY) is None
+
+
+async def test_example_hands_the_gate_to_the_harness(monkeypatch):
+    """The wiring is part of the fix: without it, nothing calls the gate."""
+    program = runpy.run_path(str(CONNECTION_STATE_EXAMPLE))
+    passed: dict[str, object] = {}
+
+    async def fake_run_example(deploy, **kwargs):
+        passed.update(kwargs)
+
+    monkeypatch.setitem(
+        loaded_globals(program["main"]), "run_example", fake_run_example
+    )
+    await program["main"]()
+    assert passed["preflight"] is program["refuse_interactive_login"]
+    assert passed["provision"] is program["provision_tailscale"]
+
+
+async def test_harness_awaits_the_gate_before_the_deploy(monkeypatch):
+    """The gate runs after provisioning (so the CLI exists) and before any phase."""
+    common = runpy.run_path(str(EXAMPLE_COMMON))
+    calls: list[str] = []
+
+    async def provision(inventory):
+        calls.append("provision")
+
+    async def preflight(inventory):
+        assert inventory == INVENTORY
+        calls.append("preflight")
+        raise SystemExit("gated")
+
+    async def never_run(*args, **kwargs):
+        raise AssertionError("the deploy must not start once the gate refuses")
+
+    namespace = loaded_globals(common["run_example"])
+    monkeypatch.setitem(namespace, "load_inventory", lambda: INVENTORY)
+    monkeypatch.setitem(namespace, "run", never_run)
+    with pytest.raises(SystemExit, match="gated"):
+        await common["run_example"](
+            lambda host: iter(()), provision=provision, preflight=preflight
+        )
+    assert calls == ["provision", "preflight"]
 
 
 # --- configure_ip_forwarding --------------------------------------------------
