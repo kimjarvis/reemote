@@ -42,7 +42,10 @@ The example requests the same state twice to demonstrate apply-phase idempotence
 `tailscale.ensure_connection_state` connects only nodes that are not already
 running. Installing the client and starting the daemon is the provisioning
 helper's job, and authenticating a fresh node stays the
-`tailscale_ensure_authenticated.py` example's own.
+`tailscale_ensure_authenticated.py` example's own. Because `tailscale up` on a
+node that has never enrolled prints a login URL and waits for a browser, that
+example reads `TailscaleStatus` first and exits naming the logged-out hosts
+instead of sending a command nothing would unblock.
 
 ::: tailscale_ensure_connection_state
     options:
