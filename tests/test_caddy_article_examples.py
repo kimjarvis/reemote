@@ -274,16 +274,16 @@ def test_article_covers_requested_caddy_references():
 def test_article_links_reemote_apis_and_omits_peripheral_caddy_references():
     text = ARTICLE.read_text(encoding="utf-8")
     required = (
-        "https://github.com/kimjarvis/reemote/blob/main/docs/guide.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/drivers.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/core.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/hosts.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/caddy.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/connectors/docker.md",
+        "https://reemote.org/guide/",
+        "https://reemote.org/drivers/",
+        "https://reemote.org/core/",
+        "https://reemote.org/hosts/",
+        "https://reemote.org/modules/caddy/",
+        "https://reemote.org/modules/files/",
+        "https://reemote.org/modules/systemd/",
+        "https://reemote.org/modules/apt/",
+        "https://reemote.org/connectors/ssh/",
+        "https://reemote.org/connectors/docker/",
     )
     for link in required:
         assert link in text, link

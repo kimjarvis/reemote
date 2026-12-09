@@ -36,7 +36,7 @@ BRIDGE = (
     "Unlike the throwaway-container quickstart, the examples below reuse the same "
     "Ubuntu hosts, so repeated runs demonstrate convergence against persistent host "
     "state. The existing-container demonstration mentioned above belongs to the "
-    "[Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); here, SSH provides the persistent "
+    "[Alpine walkthrough](https://reemote.org/articles/alpine/); here, SSH provides the persistent "
     "connection target."
 )
 

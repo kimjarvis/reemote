@@ -707,8 +707,8 @@ def test_article_links_sources_and_omits_upstream_credits():
         "https://nhimg.org/linux-kernel-hardening-sysctl-guide",
         "https://linuxgd.medium.com/expert-guide-to-sysctl-performance-tuning-in-linux-658366c6fdeb",
         "https://github.com/kimjarvis/reemote/tree/main/examples/articles/sysctl/",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/sysctl.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/sysctl_d.md",
+        "https://reemote.org/modules/sysctl/",
+        "https://reemote.org/modules/sysctl_d/",
     ):
         assert target in text
     lowered = text.lower()

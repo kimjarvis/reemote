@@ -102,7 +102,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); this article continues over SSH.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://reemote.org/articles/alpine/); this article continues over SSH.
 
 ## Inventory for real Ubuntu hosts
 
@@ -124,7 +124,7 @@ The remaining examples target booted Ubuntu servers with systemd, SSH key access
 ]
 ```
 
-That private address is a lab machine, not a public test service. Replace it, the login and the key path with your own real server's values. Add more Ubuntu entries with distinct host names to manage several machines. Verify each SSH host fingerprint and populate `~/.ssh/known_hosts`; do not disable host-key checking to make the first connection pass. The [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) and [host inventory](https://github.com/kimjarvis/reemote/blob/main/docs/hosts.md) documentation explain connection and privilege settings.
+That private address is a lab machine, not a public test service. Replace it, the login and the key path with your own real server's values. Add more Ubuntu entries with distinct host names to manage several machines. Verify each SSH host fingerprint and populate `~/.ssh/known_hosts`; do not disable host-key checking to make the first connection pass. The [SSH connector](https://reemote.org/connectors/ssh/) and [host inventory](https://reemote.org/hosts/) documentation explain connection and privilege settings.
 
 Keep a working console or another out-of-band recovery route. Know the **source address seen by the server**, including any NAT, VPN and IPv6 path, before supplying the management allowlist. Do not whitelist all private networks merely because a stock jail template does so. Ubuntu's package scripts may start Fail2ban during installation, before your custom allowlist exists. Use a tested key login and keep console access throughout that first installation.
 
@@ -175,7 +175,7 @@ This workflow combines package installation, default variables, per-service jail
 | Status reporting | Typed jail facts returned as Python data |
 | Preview without mutation | `run(..., dry=True)` |
 
-The [Fail2ban module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/fail2ban.md) handles runtime inspection and targeted ban or reload requests. Installation, root-owned configuration and boot-time service state remain the jobs of the [APT](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md), [files](https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md) and [systemd](https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd.md) modules. This separation matters: a ban operation cannot configure a missing jail or install a missing daemon.
+The [Fail2ban module](https://reemote.org/modules/fail2ban/) handles runtime inspection and targeted ban or reload requests. Installation, root-owned configuration and boot-time service state remain the jobs of the [APT](https://reemote.org/modules/apt/), [files](https://reemote.org/modules/files/) and [systemd](https://reemote.org/modules/systemd/) modules. This separation matters: a ban operation cannot configure a missing jail or install a missing daemon.
 
 ## Understand the policy before installing it
 
@@ -293,7 +293,7 @@ def reload_changed(host, notified=frozenset()):
         )
 ```
 
-The caller obtains `notified` from `changed_hosts(report, CONFIG_NAMES)` after apply, not from the speculative preview. A global reload includes newly enabled jails. `reload_config` is stateless: it always changes when requested. The notification set supplies convergence by requesting it only when necessary. See [handlers](https://github.com/kimjarvis/reemote/blob/main/docs/handlers.md), [actions](https://github.com/kimjarvis/reemote/blob/main/docs/actions/actions.md) and the [two-phase driver](https://github.com/kimjarvis/reemote/blob/main/docs/drivers.md).
+The caller obtains `notified` from `changed_hosts(report, CONFIG_NAMES)` after apply, not from the speculative preview. A global reload includes newly enabled jails. `reload_config` is stateless: it always changes when requested. The notification set supplies convergence by requesting it only when necessary. See [handlers](https://reemote.org/handlers/), [actions](https://reemote.org/actions/actions/) and the [two-phase driver](https://reemote.org/drivers/).
 
 Validation happens **after installing the files but before activating them**. Fail2ban validates a configuration directory tree, not a single spooled jail fragment. This is not a transactional deployment: invalid files remain on disk, and an already-running daemon keeps its previously loaded policy. Do not reboot or independently restart it while repairing the configuration. Fix the input or conflicting local file, then rerun example 3 with the same desired options plus `--apply --reload`. The explicit reload also recovers after an interrupted or failed handler when file contents already match. A preview prints the file plan and explains the later validation/service steps; it cannot certify uninstalled configuration.
 

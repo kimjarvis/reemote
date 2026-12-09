@@ -266,7 +266,7 @@ def test_canonical_copy_structure_and_navigation():
         "Unlike the throwaway-container quickstart, the migration examples below reuse "
         "the same Ubuntu, RedHat and Alpine hosts, so repeated runs demonstrate "
         "convergence against persistent host state. The existing-container demonstration "
-        "mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); "
+        "mentioned above belongs to the [Alpine walkthrough](https://reemote.org/articles/alpine/); "
         "here we use SSH throughout."
     )
     assert copied == canonical + "\n\n" + bridge
@@ -349,9 +349,9 @@ def test_article_links_and_sources():
         "linuxcontainers.org/incus/introduction/",
         "stgraber.org/2023-10-11/introducing-incus/",
         "linuxcontainers.org/incus/docs/main/tutorial/first_steps/",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/incus.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md",
+        "https://reemote.org/modules/incus/",
+        "https://reemote.org/connectors/ssh/",
+        "https://reemote.org/articles/alpine/",
     ):
         assert target in text
     lowered = text.lower()

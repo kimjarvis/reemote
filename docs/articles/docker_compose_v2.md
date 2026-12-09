@@ -125,7 +125,7 @@ The repository's Ubuntu inventory host is shown below. Replace the address, acco
 ]
 ```
 
-Verify the server fingerprint and populate `~/.ssh/known_hosts` before automation. Do not copy `"known_hosts": null` from a disposable lab inventory into production. The [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) uses host-key verification by default.
+Verify the server fingerprint and populate `~/.ssh/known_hosts` before automation. Do not copy `"known_hosts": null` from a disposable lab inventory into production. The [SSH connector](https://reemote.org/connectors/ssh/) uses host-key verification by default.
 
 Clone the repository to obtain the complete scripts, assets and tests:
 
@@ -190,7 +190,7 @@ The [Docker quickstart](https://docs.docker.com/compose/gettingstarted/) uses a 
 
 Ownership is the organising principle. Reemote holds the validated inventory and the family predicate that selects hosts; `apt` and `systemd` operations own the package and service state; frozen asset text goes to `files.install`; `docker_compose_v2.compose` carries explicit project identity; a host-local `server.wait_url` operation performs readiness; `service_exec` creates a temporary container for one-off commands; and each inventory entry gets one awaited deployment.
 
-The [module reference](https://github.com/kimjarvis/reemote/blob/main/docs/modules/docker_compose_v2.md) groups the API into project facts, lifecycle/image operations, one-off commands and readiness polling. It does not install Docker. The available arguments are the documented Python ones — options such as `state="restarted"`, `profiles` or `env_files` do not exist here, and extra keyword arguments are not a guarantee of support.
+The [module reference](https://reemote.org/modules/docker_compose_v2/) groups the API into project facts, lifecycle/image operations, one-off commands and readiness polling. It does not install Docker. The available arguments are the documented Python ones — options such as `state="restarted"`, `profiles` or `env_files` do not exist here, and extra keyword arguments are not a guarantee of support.
 
 Keep the identity constant across staging, deployment, inspection and removal: directory `/opt/reemote-compose-article`, project name `reemote-compose-article`, and the ordered base/production Compose files. The scripts pass absolute target filenames so their behavior does not depend on an SSH login directory. Sequence arguments are tuples because operation requests must be hashable.
 
@@ -202,7 +202,7 @@ That fix does **not** make the start path a predicted container diff. `compose(p
 
 ## Install Docker before planning the application
 
-`bootstrap.py` uses Ubuntu's `docker.io` and `docker-compose-v2` packages. It assumes the Ubuntu repositories containing those packages are enabled. Use it on a dedicated machine without an existing Docker CE/vendor installation; do not mix package families or replace a production Docker installation without a migration plan. The [Docker role](https://github.com/kimjarvis/reemote/blob/main/docs/roles/docker.md) is an alternative for managing vendor repositories and packages.
+`bootstrap.py` uses Ubuntu's `docker.io` and `docker-compose-v2` packages. It assumes the Ubuntu repositories containing those packages are enabled. Use it on a dedicated machine without an existing Docker CE/vendor installation; do not mix package families or replace a production Docker installation without a migration plan. The [Docker role](https://reemote.org/roles/docker/) is an alternative for managing vendor repositories and packages.
 
 ```python
 # bootstrap.py: packages, service
@@ -607,7 +607,7 @@ For failures, separate the layers: verify SSH and sudo first; check package avai
 
 - [Docker: Compose application model](https://docs.docker.com/compose/intro/compose-application-model/) and [getting started](https://docs.docker.com/compose/gettingstarted/): application resources, project identity and the Python/Redis example.
 - [Dokploy: What is Docker Compose?](https://dokploy.com/blog/what-is-docker-compose): single-host Compose concepts and production considerations.
-- [Reemote Compose API](https://github.com/kimjarvis/reemote/blob/main/docs/modules/docker_compose_v2.md), [file operations](https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md) and [server readiness](https://github.com/kimjarvis/reemote/blob/main/docs/modules/server.md): the actual Python contracts used by the examples.
+- [Reemote Compose API](https://reemote.org/modules/docker_compose_v2/), [file operations](https://reemote.org/modules/files/) and [server readiness](https://reemote.org/modules/server/): the actual Python contracts used by the examples.
 
 ## References
 

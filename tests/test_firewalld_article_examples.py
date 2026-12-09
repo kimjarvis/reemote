@@ -39,7 +39,7 @@ BRIDGE = (
     "Unlike the throwaway-container quickstart, the migration examples below reuse "
     "the same Ubuntu hosts, so repeated runs demonstrate convergence against "
     "persistent host state. The existing-container demonstration mentioned above "
-    "belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); this article uses "
+    "belongs to the [Alpine walkthrough](https://reemote.org/articles/alpine/); this article uses "
     "SSH for that part of the workflow."
 )
 

@@ -591,8 +591,8 @@ def test_article_links_sources_and_omits_upstream_credits():
         "https://linuxize.com/post/netplan-configuration-on-ubuntu/",
         "https://wiki.debian.org/Netplan",
         "https://github.com/kimjarvis/reemote/tree/main/examples/articles/netplan/",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/netplan.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd_networkd.md",
+        "https://reemote.org/modules/netplan/",
+        "https://reemote.org/modules/systemd_networkd/",
     ):
         assert target in text
     lowered = text.lower()

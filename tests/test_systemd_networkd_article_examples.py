@@ -751,10 +751,10 @@ def test_article_links_sources_and_omits_upstream_credits():
         "https://wiki.archlinux.org/title/Systemd-networkd",
         "https://gist.github.com/17twenty/465b813e6219a363a80a",
         "https://github.com/kimjarvis/reemote/tree/main/examples/articles/systemd_networkd/",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd_networkd.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/netplan.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md",
+        "https://reemote.org/modules/systemd_networkd/",
+        "https://reemote.org/modules/systemd/",
+        "https://reemote.org/modules/netplan/",
+        "https://reemote.org/connectors/ssh/",
     ):
         assert target in text
     lowered = text.lower()
