@@ -368,9 +368,15 @@ sub-directory. Pick a page from the navigation, or start from this table:
     [`composition` demonstrations](examples/demonstrations/composition.md)
     (whose `is_redhat` guard keeps the `dnf` work on the RedHat hosts), the
     [`privilege` demonstrations](examples/demonstrations/privilege.md)
-    (whose `is_redhat` guard likewise keeps the `dnf` work on the RedHat
-    hosts, each attaching its own `privilege` section — a plain-text password
-    for sudo and su, passwordless doas — to the loaded RedHat entries) and
+    (the sudo one running on every family, after its `provision_privilege.py`
+    installs sudo on the Alpine hosts whose image omits the binary — the
+    passwordless rule it elevates under is cloud-init's own, present on all three
+    families — the doas one guarded on `supports_doas`
+    because no Enterprise Linux repository carries the package, and the su one
+    still RedHat-only because `su` authenticates the target account's own
+    password — each attaching its `privilege` section, a plain-text password for
+    sudo and su and only a run-as user for doas, to the loaded entries it
+    elevates on) and
     the [`action` examples](examples/actions.md) (whose `is_redhat` guard is
     composed onto the deploys and filters the host list before each action
     fan-out) follow the same convention — so running one opens

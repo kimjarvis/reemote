@@ -1,17 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: install httpd and remove its welcome page using a sudo password.
+"""Example: install a package and remove its configuration using a sudo password.
 
-This is a *usage* example, not part of the library. It builds on
-``dnf_packages.py`` -- same deploy, same two-phase ``run`` flow over the real
-asyncssh transport -- and adds the one thing that example assumes away: a
+This is a *usage* example, not part of the library. It is the sudo counterpart of
+the ``apt``/``dnf``/``apk`` ``packages`` examples -- same two-phase ``run`` flow
+over the real asyncssh transport -- and it adds the one thing they assume away: a
 sudo **password**.
 
 The difference lives entirely in the inventory. An entry may carry a
 ``privilege`` section, and here it supplies the run-as user and the password:
 
-- The deploy script is unchanged: every operation still only *asks* to
+- The deploy script is unchanged in shape: every operation still only *asks* to
   elevate with ``sudo=True``. It never names a user or a password -- those
   are privilege parameters, and letting a deploy script choose them is a
   security risk, so they come from the inventory alone.
@@ -20,20 +20,33 @@ The difference lives entirely in the inventory. An entry may carry a
   password is supplied without a TTY (asyncssh channels are non-interactive).
   Without one, elevation would assume passwordless sudo.
 
+The vehicle is a package all three families ship: ``nano``, plus the root-owned
+``/etc/nanorc`` that package owns. Installing one package and removing one
+root-owned file is the two command shapes an escalation flag is visible in -- a
+transaction and a removal -- and neither starts a service, so the demo cannot take
+port ``80`` away from the web-server examples. Each host is addressed by its own
+family's package manager, read from ``PACKAGE_MODULES``, which is why the deploy
+carries **no** family guard: every host in the inventory is contacted and none
+logs a skipped line. ``sudo`` sits in all three repositories, but a stock Alpine
+image does not install it -- it ships only ``doas`` -- so ``main`` awaits
+:func:`provision_privilege.provision_sudo`, which puts that one missing binary on
+the Alpine hosts. No grant file comes with it: cloud-init has already written the
+login user's passwordless sudoers rule on every family in the fleet.
+
 The hosts come from ``inventory.json`` in the current working directory, parsed as
-JSON and validated with ``validate_inventory``. ``is_redhat``
-(``host.family == "RedHat"``) is composed onto the deploy with
-``sub_deploy(..., when=is_redhat)``, so the ``dnf`` work runs only on the RedHat hosts
-and is skipped -- facts included -- on the rest; the inner operations carry no ``when``
-of their own. The ``privilege`` section this demo needs is not in the shared file, so
-``main`` attaches it to the loaded RedHat entries: privilege stays an *inventory*
-parameter, never a deploy-script one.
+JSON and validated with ``validate_inventory``. The ``privilege`` section this demo
+needs is not in the shared file, so ``main`` attaches it to every loaded entry:
+privilege stays an *inventory* parameter, never a deploy-script one.
 
 The password is plain text in the inventory -- the only supported form -- and
 is shell-quoted into the command sent over the encrypted channel. It never
 reaches the rendered log: ``format_log`` shows the credential-free
-``$ sudo dnf install -y httpd``, because the log renders command descriptors
-through ``command_shell``, which is deliberately password-free.
+``$ sudo dnf install -y nano`` (``apt`` and ``apk`` on the other two families),
+because the log renders command descriptors through ``command_shell``, which is
+deliberately password-free. The rule on the demo hosts is passwordless, so sudo
+never has to prompt there; the ``-A`` wrapper is still what carries the request,
+and on a host whose sudoers does ask it is what supplies the password without a
+TTY.
 
 A wrong password is reported once, not three times. reemote invokes ``sudo -A``
 exactly once, but sudo re-runs the askpass helper up to its own ``passwd_tries``
@@ -66,70 +79,58 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
-    dnf,
     files,
     format_log,
     format_plan,
     op,
     run,
-    sub_deploy,
     validate_inventory,
 )
 
-HTTPD_WELCOME_CONF = "/etc/httpd/conf.d/welcome.conf"
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_privilege import (
+    NANO_PACKAGES,
+    NANORC,
+    PACKAGE_MODULES,
+    provision_sudo,
+)
 
-# The privilege section this demo attaches to the loaded RedHat inventory
-# entries (the shared file carries none). ``sudo_user`` is the run-AS target --
-# ``root`` here, because installing packages needs superuser (``sudo -u kim dnf
-# install`` fails: kim is not root). ``root`` is ``sudo``'s own default target,
-# so the command sent is a bare ``sudo dnf install ...`` with no ``-u root``.
-# ``sudo_password`` authenticates the elevation through the askpass helper. The
-# deploy script supplies neither user nor password -- it only asks for
-# ``sudo=True``.
+# The privilege section this demo attaches to every loaded inventory entry (the
+# shared file carries none). ``sudo_user`` is the run-AS target -- ``root`` here,
+# because installing a package needs superuser (``sudo -u kim dnf install`` fails:
+# kim is not root). ``root`` is ``sudo``'s own default target, so the command sent
+# is a bare ``sudo dnf install ...`` with no ``-u root``. ``sudo_password``
+# authenticates the elevation through the askpass helper. The deploy script
+# supplies neither user nor password -- it only asks for ``sudo=True``.
 PRIVILEGE = {"sudo_user": "root", "sudo_password": "qsefth*4"}
 
 
-
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only the host's static ``family`` field, so it is deterministic across
-    the prepare and apply phases.
-    """
-    return host.family == "RedHat"
-
-
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Install httpd, then remove its default welcome configuration.
+    """Install nano, then remove the configuration file that package owns.
 
-    Unchanged from ``dnf_packages.py``: branch-free, so the request sequence is
-    identical in the prepare and apply phases, and both operations are flagged
-    ``sudo=True``. Neither names a run-as user or a password -- the inventory's
-    ``privilege`` section does. Neither carries a ``when``: the ``is_redhat``
-    family guard is composed onto the whole deploy below, so it need not be
-    repeated on the inner operations.
+    Branch-free, so the request sequence is identical in the prepare and apply
+    phases, and both operations are flagged ``sudo=True``. Neither names a run-as
+    user or a password -- the inventory's ``privilege`` section does -- and
+    neither carries a ``when``: the only per-host variation is the package
+    manager, picked from the host's static ``family``, and every family in the
+    inventory can elevate with sudo once
+    :func:`provision_privilege.provision_sudo` has run.
     """
     yield op(
-        dnf.packages,
-        name="Install httpd",
-        packages=("httpd",),
-        present=False,
+        PACKAGE_MODULES[host.family],
+        name="Install nano",
+        packages=NANO_PACKAGES,
         sudo=True,
     )
     yield op(
         files.file,
-        name="Remove welcome configuration",
-        path=HTTPD_WELCOME_CONF,
+        name="Remove the nano configuration",
+        path=NANORC,
         present=False,
         sudo=True,
     )
-
-
-# The family guard, composed once at the outermost level: every request above
-# runs only on a RedHat host, and a skipped request is never materialized,
-# so its facts (``DnfPackages``, the welcome file's ``FilesInfo``) are never
-# read on the other hosts either.
-deploy = sub_deploy(deploy, when=is_redhat)
 
 
 async def main() -> None:
@@ -145,14 +146,22 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    # The shared inventory carries no privilege section; attach this demo's to
-    # the RedHat entries, so elevation stays an inventory parameter and the
-    # credential is scoped to the group that actually elevates.
-    for entry in inventory:
-        if entry.get("family") == "RedHat":
-            entry["privilege"] = dict(PRIVILEGE)
-
     print("== Inventory loaded from inventory.json ==")
+    # Provision first, on the inventory as the shared file has it: the helper
+    # elevates with whatever each host already has, and a ``sudo_password`` in its
+    # privilege section would make reemote assume the sudo that a stock Alpine
+    # image does not ship -- the very binary this step is there to install. The
+    # step is fact-gated, so it is a silent no-op on the six hosts that already
+    # have sudo, and it installs the binary on the two that do not.
+    await provision_sudo(inventory)
+
+    # The shared inventory carries no privilege section; attach this demo's to
+    # every entry now that the tool is in place, so elevation stays an inventory
+    # parameter. Nothing is scoped to one family any more -- every host elevates,
+    # and every host needs the credential the demo is named after.
+    for entry in inventory:
+        entry["privilege"] = dict(PRIVILEGE)
+
     try:
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects the host's real pre-deployment state; no command

@@ -1,12 +1,12 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: install httpd and remove its welcome page using ``doas``.
+"""Example: install a package and remove its configuration using ``doas``.
 
-This is a *usage* example, not part of the library. It is the ``doas``
-counterpart of ``privilege_su.py`` -- same deploy shape, same two-phase ``run``
+This is a *usage* example, not part of the library. It is the ``doas`` counterpart
+of ``privilege_sudo_pw.py`` -- the same two operations, the same two-phase ``run``
 flow over the real asyncssh transport -- but the operations ask to elevate with
-``doas=True`` instead of ``su=True``.
+``doas=True`` instead of ``sudo=True``.
 
 doas is passwordless here. ``doas`` (OpenBSD's ``doas``; ``opendoas`` on Linux)
 has no ``-A`` askpass mechanism like sudo and reads a password only from a TTY,
@@ -32,16 +32,28 @@ Combining escalations. An operation may be flagged ``doas=True`` together with
 and ``su`` the innermost (``doas -n ... sudo ... su <user> -c ...``). This
 example uses ``doas`` alone.
 
-The hosts come from ``inventory.json`` in the current working directory, parsed as
-JSON and validated with ``validate_inventory``. ``is_redhat``
-(``host.family == "RedHat"``) is composed onto the deploy with
-``sub_deploy(..., when=is_redhat)``, so the ``dnf`` work runs only on the RedHat hosts
-and is skipped -- facts included -- on the rest; the inner operations carry no ``when``
-of their own. The ``privilege`` section this demo needs is not in the shared file, so
-``main`` attaches it to the loaded RedHat entries: privilege stays an *inventory*
-parameter, never a deploy-script one.
+The vehicle is the same one the sudo demo uses -- install ``nano``, then remove
+the root-owned ``/etc/nanorc`` the package owns -- chosen because all three
+families ship it, it owns a file that needs elevation to delete, and it starts no
+service. The eligibility boundary is where the two demos differ. doas is native to
+Alpine, sits in Ubuntu's universe, and exists in **no** Enterprise Linux
+repository -- neither the EL 10 base set nor AppStream, CRB or EPEL carries it
+under any name or provides ``*/bin/doas`` -- so this demo composes the named guard
+:func:`supports_doas` (``host.family in ("Alpine", "Ubuntu")``) onto its deploy
+instead of running everywhere. That is the one place in the directory where a
+family is skipped, and it is skipped for a reason provisioning cannot fix: building
+the tool from source is not a step an example may take. On Ubuntu
+:func:`provision_privilege.provision_doas`, which ``main`` awaits first, installs
+the package and writes the ``permit nopass`` line the deb does not ship; Alpine
+needs neither step, and RedHat is never contacted by the requests below.
 
-The rendered log shows the credential-free ``$ doas -n dnf install -y httpd``:
+The hosts come from ``inventory.json`` in the current working directory, parsed as
+JSON and validated with ``validate_inventory``. The ``privilege`` section this demo
+needs is not in the shared file, so ``main`` attaches it to the loaded entries whose
+family :data:`DOAS_FAMILIES` covers: privilege stays an *inventory* parameter,
+never a deploy-script one.
+
+The rendered log shows the credential-free ``$ doas -n apt install -y nano``:
 ``format_log`` renders command descriptors through ``command_shell``, which never
 carries a credential -- and for doas there is none to carry anyway.
 
@@ -73,7 +85,6 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
-    dnf,
     files,
     format_log,
     format_plan,
@@ -83,56 +94,76 @@ from reemote import (
     validate_inventory,
 )
 
-HTTPD_WELCOME_CONF = "/etc/httpd/conf.d/welcome.conf"
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_privilege import (
+    NANO_PACKAGES,
+    NANORC,
+    PACKAGE_MODULES,
+    provision_doas,
+)
 
-# The privilege section this demo attaches to the loaded RedHat inventory
-# entries (the shared file carries none). ``doas_user`` is the ``doas`` target
-# -- ``root`` here, because installing packages needs superuser. ``root`` is
-# ``doas``'s own default target, so the command sent is a bare
-# ``doas -n dnf install ...`` with no explicit user. There is NO password: doas
-# is passwordless in reemote, so the host must grant the login user a
-# ``permit nopass`` rule in ``/etc/doas.conf`` -- e.g. ``permit nopass kim``.
-# The deploy script supplies neither the user nor a credential -- it only asks
-# for ``doas=True``.
+# The privilege section this demo attaches to the loaded inventory entries of the
+# two families that can use it (the shared file carries none). ``doas_user`` is the
+# ``doas`` target -- ``root`` here, because installing a package needs superuser.
+# ``root`` is ``doas``'s own default target, so the command sent is a bare
+# ``doas -n apt install ...`` with no explicit user. There is NO password: doas is
+# passwordless in reemote, so the host must grant the login user a
+# ``permit nopass`` rule in ``/etc/doas.conf`` -- e.g. ``permit nopass kim``, which
+# is exactly what the provisioning step writes on Ubuntu. The deploy script
+# supplies neither the user nor a credential -- it only asks for ``doas=True``.
 PRIVILEGE = {"doas_user": "root"}
 
+# The families with a doas to elevate with: Alpine ships it in its base image and
+# Ubuntu's repository carries it; Enterprise Linux has no package for it at all.
+# :func:`provision_privilege.provision_doas` covers the Ubuntu half of that list,
+# and needs no Alpine step.
+DOAS_FAMILIES = ("Alpine", "Ubuntu")
 
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def supports_doas(host: Host) -> bool:
+    """``when`` guard: the host runs a family that has a ``doas`` binary.
 
     Reads only the host's static ``family`` field, so it is deterministic across
-    the prepare and apply phases.
+    the prepare and apply phases. This is the directory's single documented
+    exclusion -- the one vehicle the fleet cannot be given -- and it is what makes
+    the two RedHat hosts render as skipped rather than as a ``command not found``.
     """
-    return host.family == "RedHat"
+    return host.family in DOAS_FAMILIES
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """Install httpd, then remove its default welcome configuration.
+    """Install nano, then remove the configuration file that package owns.
 
     Branch-free, so the request sequence is identical in the prepare and apply
     phases, and both operations are flagged ``doas=True``. Neither names a target
     user -- the inventory's ``privilege`` section does. Neither carries a
-    ``when``: the ``is_redhat`` family guard is composed onto the whole deploy
-    below, so it need not be repeated on the inner operations.
+    ``when``: the :func:`supports_doas` family guard is composed onto the whole
+    deploy below, so it need not be repeated on the inner operations. The package
+    manager comes from the host's static ``family``, so the two eligible families
+    are addressed by their own tool.
     """
     yield op(
-        dnf.packages, name="Install httpd", packages=("httpd",), present=True, doas=True
+        PACKAGE_MODULES[host.family],
+        name="Install nano",
+        packages=NANO_PACKAGES,
+        doas=True,
     )
     yield op(
         files.file,
-        name="Remove welcome configuration",
-        path=HTTPD_WELCOME_CONF,
+        name="Remove the nano configuration",
+        path=NANORC,
         present=False,
         doas=True,
     )
 
 
-# The family guard, composed once at the outermost level: every request above
-# runs only on a RedHat host, and a skipped request is never materialized,
-# so its facts (``DnfPackages``, the welcome file's ``FilesInfo``) are never
-# read on the other hosts either.
-deploy = sub_deploy(deploy, when=is_redhat)
+# The family guard, composed once at the outermost level: every request above runs
+# only where a doas exists, and a skipped request is never materialized, so its
+# facts (the family's installed-packages fact, ``NANORC``'s ``FilesInfo``) are
+# never read on the RedHat hosts either.
+deploy = sub_deploy(deploy, when=supports_doas)
 
 
 async def main() -> None:
@@ -148,14 +179,20 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    # The shared inventory carries no privilege section; attach this demo's to
-    # the RedHat entries, so elevation stays an inventory parameter and the
-    # credential is scoped to the group that actually elevates.
+    print("== Inventory loaded from inventory.json ==")
+    # Provision first, on the inventory as the shared file has it: install doas and
+    # write its grant file on Ubuntu, where the repository carries the package but
+    # the deb ships no ``/etc/doas.conf``. Alpine needs no step at all, so the
+    # helper sends nothing there and the two RedHat hosts are never contacted.
+    await provision_doas(inventory)
+
+    # The shared inventory carries no privilege section; attach this demo's to the
+    # entries whose family the guard above admits, so elevation stays an inventory
+    # parameter and the grant is scoped to the hosts that can use it.
     for entry in inventory:
-        if entry.get("family") == "RedHat":
+        if entry.get("family") in DOAS_FAMILIES:
             entry["privilege"] = dict(PRIVILEGE)
 
-    print("== Inventory loaded from inventory.json ==")
     try:
         # --dry: prepare phase only. Facts are still gathered over SSH
         # (read-only) so the plan reflects the host's real pre-deployment state;
