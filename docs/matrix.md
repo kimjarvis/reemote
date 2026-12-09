@@ -1434,7 +1434,7 @@
 | [**backup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/backup.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**certbot.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/certbot.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**clamav.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/clamav.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**composer.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/composer.py) |  |  |  |  |  |  | ❌ |
+| [**composer.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/composer.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**composing_roles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/composing_roles.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**containerd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/containerd.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**daemonize.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/daemonize.py) |  |  |  |  | ✅ | ✅ |  |
