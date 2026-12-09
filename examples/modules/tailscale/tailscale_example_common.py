@@ -35,6 +35,7 @@ async def run_example(
     deploy: Callable[..., object],
     *args: object,
     provision: Callable[[list[dict[str, Any]]], Awaitable[None]] | None = None,
+    preflight: Callable[[list[dict[str, Any]]], Awaitable[None]] | None = None,
     **kwargs: object,
 ) -> None:
     """Read inventory.json, dry-run the deploy, then apply it.
@@ -43,12 +44,22 @@ async def run_example(
     pass (``provision_tailscale``): awaited with the loaded inventory right
     after validation, before the deploy runs, so the ``tailscale`` binary and
     its daemon exist on every host instead of the command exiting 127.
+
+    ``preflight`` is the optional state gate a mutating example passes
+    (``refuse_interactive_login`` in the connection-state example): awaited
+    with the loaded inventory once the hosts are provisioned and before either
+    deploy phase, so a request whose command would block on host state the
+    example cannot set refuses there and then instead of waiting out the
+    caller's timeout. A gate reports by raising ``SystemExit``, which the
+    handlers below deliberately do not catch.
     """
     try:
         inventory = load_inventory()
         if provision is not None:
             print("\n== Provisioning tailscale (provision_tailscale.py) ==")
             await provision(inventory)
+        if preflight is not None:
+            await preflight(inventory)
 
         def requests(host: Host):
             return deploy(host, *args, **kwargs)
