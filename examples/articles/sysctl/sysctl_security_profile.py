@@ -15,7 +15,8 @@ exactly this file.
 Anti-spoofing and ICMP-hardening parameters are safe to set on a host you are
 logged into: none of them changes routing, disables a protocol, or touches the
 address carrying the session. Writing under ``/etc`` and reloading need root, so
-the request carries ``sudo=True``.
+the request elevates -- ``sudo`` on the apt/dnf families, ``doas`` on Alpine,
+chosen from the host's family.
 
 Run it with::
 
@@ -33,9 +34,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sysctl_article_common import (
     SECURITY_DROPIN,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 # (key, value) pairs for the hardening drop-in; ``sysctl_d.file`` sorts them and
@@ -63,8 +64,7 @@ def deploy(host):
         name="Apply the security hardening drop-in",
         path=SECURITY_DROPIN,
         settings=HARDENING,
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
     )
 
 

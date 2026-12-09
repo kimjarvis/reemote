@@ -11,7 +11,7 @@ operations, typed facts are gathered from the target, and a two-phase run
 previews the plan before applying it over plain SSH, with no agent and no
 interpreter installed on the managed host.
 
-This article builds a lab CA on persistent Ubuntu hosts in the order a real
+This article builds a lab CA on persistent Ubuntu and RedHat hosts in the order a real
 deployment happens: install the binaries, write the password file and
 initialize the PKI, bring the service up, add ACME and JWK provisioners, read
 the whole state back through the module's facts, and stand the lab down. Every
@@ -120,7 +120,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu and RedHat hosts, so repeated runs demonstrate convergence against persistent host state.
 
 ## How a private step-ca issues certificates
 
@@ -219,7 +219,7 @@ the CA.
 
 The build-out below uses one request per concept:
 
-- Install the download prerequisites: `op(apt.packages, packages=("ca-certificates", "curl"), sudo=True)` — see the [apt module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md).
+- Install the download prerequisites: `op(package_manager(host), packages=("ca-certificates", "curl"), sudo=True)` — `apt.packages` on Ubuntu, `dnf.packages` on RedHat — see the [apt module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md) and the [dnf module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/dnf.md).
 - Create the service account: `op(step_ca.ensure_user, sudo=True)`.
 - Fetch the pinned binaries: `op(step_ca.install_binaries, version=..., cli_source_url=..., cli_sha256=..., ca_source_url=..., ca_sha256=..., sudo=True)`.
 - Write the CA password: `op(files.install, content=..., dest=..., mode="0400", user="step", group="step", sudo=True)` — see the [files module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md).
@@ -234,14 +234,15 @@ Two conventions carry through every example. Arguments passed to `op()`
 must stay hashable, so `dns_names` is a tuple and the password content a
 plain string; and the escalation flag belongs to the request (`sudo=True`)
 while the login user stays a property of the inventory. Every request also
-carries `when=is_ubuntu`, so a mixed fleet skips non-Ubuntu hosts instead of
-failing on them.
+carries `when=is_ubuntu_or_redhat`, so a host outside those two families —
+Alpine, which boots OpenRC and has no systemd unit manager for
+`step_ca.configure_service` — is skipped instead of failing.
 
 ## Inventory for the step_ca host
 
-The examples use the repository's real Ubuntu SSH host, trimmed to the single
-machine that will run the authority. Save an equivalent inventory as
-`inventory.json`:
+The examples use the repository's real Ubuntu SSH host — a RedHat host is
+configured identically — trimmed to the single machine that will run the
+authority. Save an equivalent inventory as `inventory.json`:
 
 ```json
 [
@@ -271,7 +272,7 @@ host already has before you start:
 ssh supervisor@192.168.0.251 'command -v step step-ca; systemctl status step-ca.service --no-pager || true'
 ```
 
-## Runnable examples for the inventory Ubuntu host
+## Runnable examples for the inventory hosts
 
 Clone the repository and edit its `inventory.json`, or replace that file with
 the inventory above:
@@ -283,7 +284,7 @@ cd reemote
 
 The scripts under
 [`examples/articles/step_ca/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/step_ca/) load that inventory, select only
-entries whose `family` is `Ubuntu`, and use `sudo` for the root-owned state.
+entries whose `family` is `Ubuntu` or `RedHat`, and use `sudo` for the root-owned state.
 Mutating scripts preview by default and require `--apply`; the inspection
 script is read-only. They share one helper,
 [`step_ca_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_article_common.py), which pins
@@ -312,15 +313,16 @@ uv run python examples/articles/step_ca/step_ca_install.py
 
 The first script is the quickstart's two `files.install` operations, kept as
 the article's baseline against a persistent host: same requests, same
-preview-then-apply shape, SSH instead of a container, and a family guard so a
-RedHat host in the same inventory is skipped rather than failing.
+preview-then-apply shape, SSH instead of a container, and the same
+`when=is_ubuntu_or_redhat` guard the other scripts carry, so the pair runs on
+every host the loader selects.
 
 ```python
 # step_ca_hello.py
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical two operations against persistent Ubuntu SSH hosts."""
+"""Run the canonical two operations against persistent Ubuntu and RedHat SSH hosts."""
 
 import asyncio
 import sys
@@ -329,7 +331,12 @@ from pathlib import Path
 from reemote import files, op
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from step_ca_article_common import execute, is_ubuntu, load_inventory, parser
+from step_ca_article_common import (
+    execute,
+    is_ubuntu_or_redhat,
+    load_inventory,
+    parser,
+)
 
 
 def deploy(host):
@@ -339,7 +346,7 @@ def deploy(host):
         content="Hello from reemote!\n",
         dest="/tmp/reemote-hello.txt",
         mode="0644",
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         files.install,
@@ -347,7 +354,7 @@ def deploy(host):
         content=f"written on {host.name}\n",
         dest="/tmp/reemote-host.txt",
         mode="0644",
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 
@@ -372,8 +379,10 @@ Preview only; pass --apply to change the hosts.
 
 ## Install the binaries and the service account
 
-Three requests, in dependency order: the [apt module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md)
-makes `ca-certificates` and `curl` present — the download legs of the binary
+Three requests, in dependency order: the family's package manager — the
+[apt module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md) on Ubuntu or the
+[dnf module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/dnf.md) on RedHat — makes
+`ca-certificates` and `curl` present — the download legs of the binary
 installer — then `step_ca.ensure_user` reconciles the account and
 `step_ca.install_binaries` fetches the two pinned archives. The version, both
 URLs and both digests are constants shared by every script, so an upgrade is
@@ -386,12 +395,13 @@ a four-line edit.
 
 """Install the Smallstep binaries and service account on the lab hosts.
 
-Three operations, in dependency order: ``apt.packages`` makes the download
+Three operations, in dependency order: the family's package manager --
+``apt.packages`` on Ubuntu, ``dnf.packages`` on RedHat -- makes the download
 prerequisites present, ``step_ca.ensure_user`` reconciles the ``step`` system
 group and user, and ``step_ca.install_binaries`` fetches the two pinned,
 checksum-verified release archives. Rerunning against converged hosts yields
-no changes: apt sees the packages installed, the account exists with the
-``nologin`` shell, and both binaries already report the pinned version.
+no changes: the package manager sees the packages installed, the account exists
+with the ``nologin`` shell, and both binaries already report the pinned version.
 
 Run it with::
 
@@ -403,7 +413,7 @@ import asyncio
 import sys
 from pathlib import Path
 
-from reemote import apt, op, step_ca
+from reemote import op, step_ca
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from step_ca_article_common import (
@@ -413,25 +423,26 @@ from step_ca_article_common import (
     CLI_URL,
     STEP_VERSION,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
+    package_manager,
     parser,
 )
 
 
 def deploy(host):
     yield op(
-        apt.packages,
+        package_manager(host),
         name="Install download prerequisites",
         packages=("ca-certificates", "curl"),
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         step_ca.ensure_user,
         name="Create the step service account",
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         step_ca.install_binaries,
@@ -442,7 +453,7 @@ def deploy(host):
         ca_source_url=CA_URL,
         ca_sha256=CA_SHA256,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 
@@ -531,7 +542,7 @@ from step_ca_article_common import (
     SECRETS_DIR,
     STEPPATH,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -547,7 +558,7 @@ def deploy(host):
         user="step",
         group="step",
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         step_ca.ensure_directories,
@@ -557,7 +568,7 @@ def deploy(host):
         data_dir=DATA_DIR,
         password_file=PASSWORD_FILE,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         step_ca.initialize_ca,
@@ -569,7 +580,7 @@ def deploy(host):
         password_file=PASSWORD_FILE,
         config_path=CONFIG_PATH,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 
@@ -674,7 +685,7 @@ from step_ca_article_common import (
     SERVICE,
     UNIT_PATH,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -693,7 +704,7 @@ def deploy(host):
         running=True,
         enabled=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 
@@ -790,7 +801,7 @@ from step_ca_article_common import (
     CONFIG_PATH,
     PASSWORD_FILE,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -805,7 +816,7 @@ def deploy(host):
         ca_config=CONFIG_PATH,
         ca_url=CA_URL_BASE,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         step_ca.ensure_provisioner,
@@ -817,7 +828,7 @@ def deploy(host):
         ca_config=CONFIG_PATH,
         ca_url=CA_URL_BASE,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 
@@ -1060,7 +1071,7 @@ from step_ca_article_common import (
     SERVICE,
     UNIT_PATH,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -1079,7 +1090,7 @@ def deploy(host):
         running=False,
         enabled=False,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 

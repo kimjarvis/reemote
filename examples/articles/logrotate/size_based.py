@@ -13,7 +13,12 @@ from reemote import Host, OperationRequest, files, logrotate, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from logrotate_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from logrotate_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 from stage_logs import LARGE_LOG
 
 __all__ = ["INVENTORY", "LARGE_DROPIN", "LARGE_DROPIN_CONTENT", "deploy", "main"]
@@ -36,6 +41,7 @@ LARGE_DROPIN_CONTENT = f"""# Managed by Reemote; this file is exclusively owned 
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     yield op(
         files.install,
         name="Install size-based drop-in",
@@ -44,15 +50,13 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user="root",
         group="root",
         mode="0644",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         logrotate.validate,
         name="Validate size-based drop-in",
         config_file=LARGE_DROPIN,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 

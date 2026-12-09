@@ -24,9 +24,10 @@ from logrotate_article_common import INVENTORY
 
 __all__ = ["INVENTORY", "STATUS_SHELL", "main"]
 
-# Ubuntu ships /var/lib/logrotate/status root-owned and mode 0640, so the
-# unprivileged fact read comes back empty for a sudo login. The script runs
-# the fact's own guarded command elevated and reuses the fact's parser.
+# The status file is root-owned (mode 0640 on Ubuntu and RedHat, and Alpine
+# keeps it off-limits too), so the unprivileged fact read comes back empty.
+# The script runs the fact's own guarded command elevated and reuses the
+# fact's parser; run_shell_privileged_auto picks sudo or doas per host.
 STATUS_SHELL = f"sh -c {shlex.quote(LogrotateStatus.COMMAND)}"
 
 
@@ -37,7 +38,7 @@ async def main() -> None:
         configs = await gather_fact(hosts, LogrotateConfig)
         statuses = {}
         for host in hosts:
-            stdout = await host.run_shell_sudo(STATUS_SHELL)
+            stdout = await host.run_shell_privileged_auto(STATUS_SHELL)
             statuses[host.name] = LogrotateStatus.parse(stdout.splitlines())
     finally:
         await asyncio.gather(*(host.aclose() for host in hosts))

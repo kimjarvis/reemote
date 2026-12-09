@@ -43,7 +43,12 @@ from pathlib import Path
 from reemote import op, systemd_networkd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from systemd_networkd_article_common import execute, is_ubuntu, load_inventory, parser
+from systemd_networkd_article_common import (
+    execute,
+    is_ubuntu_or_redhat,
+    load_inventory,
+    parser,
+)
 
 DEFAULT_INTERFACE = "lo"
 
@@ -59,7 +64,7 @@ def build_deploy(interface=DEFAULT_INTERFACE, renew=False):
             name=f"Keep {interface} up",
             interface=interface,
             sudo=True,
-            when=is_ubuntu,
+            when=is_ubuntu_or_redhat,
         )
         if renew:
             yield op(
@@ -68,14 +73,14 @@ def build_deploy(interface=DEFAULT_INTERFACE, renew=False):
                 interfaces=(interface,),
                 renew=True,
                 sudo=True,
-                when=is_ubuntu,
+                when=is_ubuntu_or_redhat,
             )
         else:
             yield op(
                 systemd_networkd.reload,
                 name="Re-read networkd unit files",
                 sudo=True,
-                when=is_ubuntu,
+                when=is_ubuntu_or_redhat,
             )
 
     return deploy

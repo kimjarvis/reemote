@@ -1,10 +1,10 @@
 # Use systemd_networkd to manage network services in Python
 
-systemd-networkd is the network manager that ships inside systemd. It reads plain-text INI unit files from `/etc/systemd/network`: a `.network` file decides what happens to the links it matches — addresses, routes, DHCP behaviour, enslavement to a master — a `.netdev` file creates a virtual device such as a bond, a VLAN or a bridge, and a `.link` file, applied by systemd-udevd rather than by the daemon, renames or reconfigures the device itself before any of that. The `networkctl` command exposes the running state: reload the files, reconfigure a link, bring one up or down, renew a lease. On Ubuntu server it is the backend netplan renders into, which means even hosts that "use netplan" end their configuration journey in exactly these unit files.
+systemd-networkd is the network manager that ships inside systemd. It reads plain-text INI unit files from `/etc/systemd/network`: a `.network` file decides what happens to the links it matches — addresses, routes, DHCP behaviour, enslavement to a master — a `.netdev` file creates a virtual device such as a bond, a VLAN or a bridge, and a `.link` file, applied by systemd-udevd rather than by the daemon, renames or reconfigures the device itself before any of that. The `networkctl` command exposes the running state: reload the files, reconfigure a link, bring one up or down, renew a lease. On Ubuntu server it is the backend netplan renders into, which means even hosts that "use netplan" end their configuration journey in exactly these unit files; Enterprise Linux ships the same daemon inside systemd, though a default install leaves it disabled in favour of NetworkManager.
 
 Reemote is a pure-Python configuration-management library. Instead of a domain-specific language, you write an ordinary Python generator that yields operations against a host, gather typed facts from the target, and await a two-phase run that previews the whole plan before it changes anything. The [systemd_networkd module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd_networkd.md) is written in that spirit: it owns the unit files under `/etc/systemd/network` and the `networkctl` calls that act on them, and nothing else. It needs no agent, no interpreter and no template file on the managed machine — only the systemd every Linux distribution already ships, plus a POSIX shell and an SSH connection.
 
-This article builds a set of examples that write static units, pin down DHCP lease behaviour, stage a `.link` file and layer a bond, a VLAN and a bridge over them, then read the daemon back, drive it directly and clean up — and runs every one of them against a persistent Ubuntu host.
+This article builds a set of examples that write static units, pin down DHCP lease behaviour, stage a `.link` file and layer a bond, a VLAN and a bridge over them, then read the daemon back, drive it directly and clean up — and runs every one of them against persistent Ubuntu and RedHat hosts.
 
 ## Try the canonical example first
 
@@ -106,7 +106,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu and RedHat hosts, so repeated runs demonstrate convergence against persistent host state.
 
 ## How systemd-networkd configures a link
 
@@ -152,14 +152,14 @@ A playbook that manages these units has a fixed shape: render a template, notify
 - Enabling the daemon itself: `op(systemd.service, service="systemd-networkd", running=True, enabled=True, sudo=True)`.
 - Bringing a link up, re-reading units, renewing a lease: `link_state`, `reload`, `reconfigure_links(renew=True)`.
 - Reading what a host holds: the four facts, with `gather_fact` across the fleet.
-- Skipping hosts of another family: `when=is_ubuntu` on the request.
+- Skipping hosts outside the supported families: `when=is_ubuntu_or_redhat` on the request.
 - Checking what would change before touching the network: that is what the `dry=True` phase of every run already is.
 
-Two conventions carry through every example below. Arguments passed to `op()` must stay hashable, so tables are tuples of tuples and unit bodies are plain strings; and the escalation flag belongs to the request (`sudo=True`) while the run-as user stays a property of the inventory. The `when=is_ubuntu` guard means a mixed fleet skips non-Ubuntu hosts instead of failing on them.
+Two conventions carry through every example below. Arguments passed to `op()` must stay hashable, so tables are tuples of tuples and unit bodies are plain strings; and the escalation flag belongs to the request (`sudo=True`) while the run-as user stays a property of the inventory. The `when=is_ubuntu_or_redhat` guard means a host outside those two families — Alpine, which boots OpenRC and runs no systemd-networkd to drive — is skipped instead of failing.
 
 ## Inventory for the systemd_networkd host
 
-The examples use the repository's real Ubuntu SSH host. Save an equivalent inventory as `inventory.json`:
+The examples use the repository's real Ubuntu SSH host — a RedHat host is configured identically — trimmed to the single machine the daemon runs on. Save an equivalent inventory as `inventory.json`:
 
 ```json
 [
@@ -184,7 +184,7 @@ Replace the address, user and key path with your own. Every managed write lands 
 ssh supervisor@192.168.0.251 'ls -l /etc/systemd/network; networkctl list'
 ```
 
-## Runnable examples for the inventory Ubuntu host
+## Runnable examples for the inventory hosts
 
 Clone the repository and edit its `inventory.json`, or replace that file with the inventory above:
 
@@ -193,7 +193,7 @@ git clone https://github.com/kimjarvis/reemote.git
 cd reemote
 ```
 
-The scripts under [`examples/articles/systemd_networkd/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/systemd_networkd/) load that inventory, select only entries whose `family` is `Ubuntu`, and use `sudo` for the root-owned state. Mutating scripts preview by default and require `--apply`; the inspection script is read-only. They share one helper, [`systemd_networkd_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_article_common.py), which holds the managed-unit list and the preview/apply driver.
+The scripts under [`examples/articles/systemd_networkd/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/systemd_networkd/) load that inventory, select only entries whose `family` is `Ubuntu` or `RedHat`, and use `sudo` for the root-owned state. Mutating scripts preview by default and require `--apply`; the inspection script is read-only. They share one helper, [`systemd_networkd_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_article_common.py), which holds the managed-unit list and the preview/apply driver.
 
 | Example | Article concept |
 | --- | --- |
@@ -217,14 +217,14 @@ uv run python examples/articles/systemd_networkd/systemd_networkd_static.py
 
 ## Run the canonical pair on a real host
 
-The first script is the quickstart's two `files.install` operations, kept as the article's baseline against a persistent host: same requests, same preview-then-apply shape, SSH instead of a container, and a family guard so a RedHat host in the same inventory is skipped rather than failing.
+The first script is the quickstart's two `files.install` operations, kept as the article's baseline against a persistent host: same requests, same preview-then-apply shape, SSH instead of a container, and the same `when=is_ubuntu_or_redhat` guard the other scripts carry, so the pair runs on every host the loader selects.
 
 ```python
 # systemd_networkd_hello.py
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical two operations against persistent Ubuntu SSH hosts."""
+"""Run the canonical two operations against persistent Ubuntu and RedHat SSH hosts."""
 
 import asyncio
 import sys
@@ -235,7 +235,7 @@ from reemote import files, op
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from systemd_networkd_article_common import (
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -248,7 +248,7 @@ def deploy(host):
         content="Hello from reemote!\n",
         dest="/tmp/reemote-hello.txt",
         mode="0644",
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         files.install,
@@ -256,7 +256,7 @@ def deploy(host):
         content=f"written on {host.name}\n",
         dest="/tmp/reemote-host.txt",
         mode="0644",
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 
@@ -325,7 +325,7 @@ from reemote import op, systemd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from systemd_networkd_article_common import (
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -339,7 +339,7 @@ def deploy(host):
         running=True,
         enabled=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         systemd.service,
@@ -348,7 +348,7 @@ def deploy(host):
         running=None,
         enabled=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 
@@ -437,7 +437,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from systemd_networkd_article_common import (
     STATIC_UNIT,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -466,7 +466,7 @@ def deploy(host):
         filename=STATIC_UNIT,
         content=STATIC_CONTENT,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 
@@ -572,7 +572,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from systemd_networkd_article_common import (
     LAB_UNITS,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -643,7 +643,7 @@ def deploy(host):
             content=content,
             reload=index == last,
             sudo=True,
-            when=is_ubuntu,
+            when=is_ubuntu_or_redhat,
         )
 
 
@@ -746,7 +746,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from systemd_networkd_article_common import (
     DHCP_UNITS,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -790,7 +790,7 @@ def deploy(host):
         filename=DHCP_UNITS[0],
         content=DHCP_CONTENT,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     # A .link write chains no reload: the daemon never reads these files, so
     # the operation deliberately yields only the write for this unit.
@@ -800,7 +800,7 @@ def deploy(host):
         filename=DHCP_UNITS[1],
         content=LINK_CONTENT,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 
@@ -887,7 +887,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from systemd_networkd_article_common import (
     BOND_UNITS,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -898,8 +898,10 @@ from systemd_networkd_article_common import (
 BOND_TREE = (
     (
         BOND_UNITS[0],
-        "[NetDev]\nName=rmbond0\nKind=bond\n\n[Bond]\nMode=802.3ad\n"
-        "TransmitHashPolicy=layer3+4\nLACPTransmitRate=fast\nMIIMonitorSec=1s\n",
+        (
+            "[NetDev]\nName=rmbond0\nKind=bond\n\n[Bond]\nMode=802.3ad\n"
+            "TransmitHashPolicy=layer3+4\nLACPTransmitRate=fast\nMIIMonitorSec=1s\n"
+        ),
     ),
     (
         BOND_UNITS[1],
@@ -907,34 +909,46 @@ BOND_TREE = (
     ),
     (
         BOND_UNITS[2],
-        "[NetDev]\nName=rmbr0\nKind=bridge\n\n[Bridge]\nForwardDelay=15\n"
-        "HelloTime=2\nMaxAge=20\n",
+        (
+            "[NetDev]\nName=rmbr0\nKind=bridge\n\n[Bridge]\nForwardDelay=15\n"
+            "HelloTime=2\nMaxAge=20\n"
+        ),
     ),
     (
         BOND_UNITS[3],
-        "[Match]\nName=eth3\n\n[Network]\nBond=rmbond0\n\n"
-        "[Link]\nMTUBytes=9000\n",
+        (
+            "[Match]\nName=eth3\n\n[Network]\nBond=rmbond0\n\n"
+            "[Link]\nMTUBytes=9000\n"
+        ),
     ),
     (
         BOND_UNITS[4],
-        "[Match]\nName=eth4\n\n[Network]\nBond=rmbond0\n\n"
-        "[Link]\nMTUBytes=9000\n",
+        (
+            "[Match]\nName=eth4\n\n[Network]\nBond=rmbond0\n\n"
+            "[Link]\nMTUBytes=9000\n"
+        ),
     ),
     (
         BOND_UNITS[5],
-        "[Match]\nName=rmbond0\n\n[Network]\nVLAN=rmvlan110\n\n"
-        "[Link]\nMTUBytes=9000\n",
+        (
+            "[Match]\nName=rmbond0\n\n[Network]\nVLAN=rmvlan110\n\n"
+            "[Link]\nMTUBytes=9000\n"
+        ),
     ),
     (
         BOND_UNITS[6],
-        "[Match]\nName=rmvlan110\n\n[Network]\nBridge=rmbr0\n\n"
-        "[Link]\nMTUBytes=9000\n",
+        (
+            "[Match]\nName=rmvlan110\n\n[Network]\nBridge=rmbr0\n\n"
+            "[Link]\nMTUBytes=9000\n"
+        ),
     ),
     (
         BOND_UNITS[7],
-        "[Match]\nName=rmbr0\n\n[Network]\nAddress=172.30.110.10/24\n"
-        "DNS=1.1.1.1\n\n[Route]\nDestination=10.100.0.0/16\n"
-        "Gateway=172.30.110.1\n",
+        (
+            "[Match]\nName=rmbr0\n\n[Network]\nAddress=172.30.110.10/24\n"
+            "DNS=1.1.1.1\n\n[Route]\nDestination=10.100.0.0/16\n"
+            "Gateway=172.30.110.1\n"
+        ),
     ),
 )
 
@@ -949,7 +963,7 @@ def deploy(host):
             content=content,
             reload=index == last,
             sudo=True,
-            when=is_ubuntu,
+            when=is_ubuntu_or_redhat,
         )
 
 
@@ -1222,7 +1236,12 @@ from pathlib import Path
 from reemote import op, systemd_networkd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from systemd_networkd_article_common import execute, is_ubuntu, load_inventory, parser
+from systemd_networkd_article_common import (
+    execute,
+    is_ubuntu_or_redhat,
+    load_inventory,
+    parser,
+)
 
 DEFAULT_INTERFACE = "lo"
 
@@ -1238,7 +1257,7 @@ def build_deploy(interface=DEFAULT_INTERFACE, renew=False):
             name=f"Keep {interface} up",
             interface=interface,
             sudo=True,
-            when=is_ubuntu,
+            when=is_ubuntu_or_redhat,
         )
         if renew:
             yield op(
@@ -1247,14 +1266,14 @@ def build_deploy(interface=DEFAULT_INTERFACE, renew=False):
                 interfaces=(interface,),
                 renew=True,
                 sudo=True,
-                when=is_ubuntu,
+                when=is_ubuntu_or_redhat,
             )
         else:
             yield op(
                 systemd_networkd.reload,
                 name="Re-read networkd unit files",
                 sudo=True,
-                when=is_ubuntu,
+                when=is_ubuntu_or_redhat,
             )
 
     return deploy
@@ -1328,7 +1347,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from systemd_networkd_article_common import (
     MANAGED_UNITS,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -1342,7 +1361,7 @@ def deploy(host):
             filename=filename,
             present=False,
             sudo=True,
-            when=is_ubuntu,
+            when=is_ubuntu_or_redhat,
         )
 
 

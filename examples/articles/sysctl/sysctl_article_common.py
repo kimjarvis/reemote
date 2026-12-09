@@ -36,22 +36,37 @@ def parser(description, *, mutating=True):
 def load_inventory(path):
     inventory = json.loads(path.read_text(encoding="utf-8"))
     validate_inventory(inventory)
-    selected = [entry for entry in inventory if entry["family"] == "Ubuntu"]
-    # An inventory with no Ubuntu host is a valid no-op.
+    # Every family in the inventory takes part: sysctl is core Linux -- procps on
+    # Ubuntu/RedHat and busybox on Alpine all speak ``-w``, ``-p`` and
+    # ``--system`` -- so nothing is filtered out by family here. An inventory
+    # with no host is a valid no-op.
     if any(
-        entry["connection"].get("connector", "ssh") != "ssh" for entry in selected
+        entry["connection"].get("connector", "ssh") != "ssh" for entry in inventory
     ):
         raise ValueError("use persistent SSH hosts for the sysctl examples")
-    return selected
+    return inventory
 
 
-def is_ubuntu(host):
-    return host.family == "Ubuntu"
+# The escalation tool per OS family: every request writes a root-owned file
+# under ``/etc`` and re-loads the kernel, so it must elevate. A stock Alpine
+# image ships no ``sudo`` -- only a passwordless ``doas`` -- so the sudo-only
+# spelling is not portable across the three families the examples target.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameters for this family's tool.
+
+    ``op`` combines ``sudo``, ``su`` and ``doas`` in the fixed order doas then
+    sudo then su, so exactly one is ever set here; an unknown family falls back
+    to ``sudo``. The run-as user and any password stay in the inventory.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
 
 
 async def execute(inventory, deploy, *, apply_changes):
     if not inventory:
-        print("No Ubuntu hosts in the inventory; nothing to do.")
+        print("No hosts in the inventory; nothing to do.")
         return None
     plans, report, _ = await run(inventory, deploy, dry=True)
     print("== Preview ==")

@@ -61,6 +61,14 @@ APP_DROPIN_TEXT = """\
 # the reader happens to have brought.
 STAND_IN_INVENTORY = [{"host": "ubuntu", "family": "Ubuntu", "connection": {}}]
 
+# One host per family the article runs on, for the tests that prove an
+# escalation or package-manager choice per family rather than per runner.
+MIXED_INVENTORY = [
+    {"host": f"host-{family.lower()}", "family": family, "connection": {}}
+    for family in ("Ubuntu", "RedHat", "Alpine")
+]
+
+
 @pytest.fixture(scope="module")
 def examples():
     """Import the real sibling scripts without reusing another article's modules."""
@@ -79,9 +87,24 @@ def examples():
                 sys.modules[name] = module
 
 
+@pytest.fixture(params=("Ubuntu", "RedHat", "Alpine"))
+def host(request) -> SimulatedHost:
+    """One simulated host per supported family, so family-only mistakes fail."""
+    return SimulatedHost(name=f"host-{request.param.lower()}", family=request.param)
+
+
 @pytest.fixture
-def host() -> SimulatedHost:
+def ubuntu_host() -> SimulatedHost:
+    """A systemd host, for the timer example that skips the OpenRC Alpine fleet."""
     return SimulatedHost(name="ubuntu", family="Ubuntu")
+
+
+def escalation(request: OperationRequest) -> str:
+    """The escalation tool a request asks for, or ``""`` when it asks for none."""
+    return next(
+        (tool for tool in ("doas", "sudo", "su") if getattr(request, tool).elevates()),
+        "",
+    )
 
 
 def drain(factory, host: Host, **kwargs) -> list[OperationRequest]:
@@ -143,8 +166,8 @@ def test_canonical_section_is_copied_verbatim_from_alpine():
     heading = "## Try the canonical example first"
     bridge = (
         "Unlike the throwaway-container quickstart, the migration examples below reuse "
-        "the same Ubuntu hosts, so repeated runs demonstrate convergence against "
-        "persistent host state."
+        "the same Ubuntu, RedHat and Alpine hosts, so repeated runs demonstrate "
+        "convergence against persistent host state."
     )
     text = ARTICLE.read_text(encoding="utf-8")
     canonical = section(ALPINE_ARTICLE.read_text(encoding="utf-8"), heading).strip()
@@ -233,7 +256,7 @@ def test_real_host_cli_examples_start_without_connecting(examples):
         assert "usage:" in completed.stdout
 
 
-def test_article_inventory_validates_and_selects_real_ubuntu_hosts(examples):
+def test_article_inventory_validates_and_loads_every_host(examples):
     inventory = json.loads(JSON_FENCE.findall(ARTICLE.read_text(encoding="utf-8"))[0])
     validate_inventory(inventory)
     host = Host.from_inventory(inventory[0])
@@ -241,33 +264,44 @@ def test_article_inventory_validates_and_selects_real_ubuntu_hosts(examples):
     assert host.family == "Ubuntu"
 
     repository = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
-    ubuntu = [entry for entry in repository if entry["family"] == "Ubuntu"]
-    # An inventory with no Ubuntu host is valid: the examples do nothing.
+    # Nothing is filtered out by family: every host in the roster takes part.
+    # A roster with no hosts at all is valid: the examples do nothing.
     for name, module in examples.items():
-        assert module.INVENTORY == ubuntu, name
+        assert module.INVENTORY == repository, name
+    assert examples["logrotate_article_common"].BECOME_METHODS == {
+        "Ubuntu": "sudo",
+        "RedHat": "sudo",
+        "Alpine": "doas",
+    }
 
 
 @pytest.mark.parametrize(
-    ("example_name", "expected_count"),
+    ("example_name", "expected_count", "guarded"),
     [
-        ("stage_logs", 7),
-        ("install_package", 1),
-        ("app_rule", 1),
-        ("multi_app", 3),
-        ("size_based", 2),
-        ("timer_state", 1),
-        ("rotate_now", 1),
-        ("remove_rules", 7),
+        ("stage_logs", 7, False),
+        ("install_package", 1, False),
+        ("app_rule", 1, False),
+        ("multi_app", 3, False),
+        ("size_based", 2, False),
+        ("timer_state", 1, True),
+        ("rotate_now", 1, False),
+        ("remove_rules", 7, False),
     ],
 )
-def test_deploys_build_hashable_family_guarded_requests(examples, host, example_name, expected_count):
+def test_deploys_build_hashable_requests_that_elevate_per_family(
+    examples, host, example_name, expected_count, guarded
+):
     requests = drain(examples[example_name].deploy, host)
     assert len(requests) == expected_count
-    assert all(
-        request.when == (examples["logrotate_article_common"].is_ubuntu,)
-        for request in requests
-    )
-    assert all(request.sudo.elevates() is True for request in requests)
+    common = examples["logrotate_article_common"]
+    if guarded:
+        # Only the systemd timer keeps a family guard: the OpenRC Alpine hosts
+        # have no logrotate.timer, so the operation is skipped rather than run.
+        assert all(request.when == (common.is_systemd_host,) for request in requests)
+    else:
+        assert all(request.when == () for request in requests)
+    expected = common.BECOME_METHODS[host.family]
+    assert all(escalation(request) == expected for request in requests)
 
 
 def test_stage_logs_names_and_owns_every_fixture(examples, host):
@@ -316,7 +350,7 @@ async def test_stage_logs_installs_root_owned_fixtures_and_converges(examples, h
     assert stage.RELOAD_LOG.startswith(stage.LOG_DIR)
 
 
-async def test_install_package_converges_on_the_simulated_apt_store(examples, host):
+async def test_install_package_converges_on_the_family_package_store(examples, host):
     install = examples["install_package"]
     assert install.PACKAGES == ("logrotate",)
 
@@ -325,7 +359,13 @@ async def test_install_package_converges_on_the_simulated_apt_store(examples, ho
 
     assert first.log[0].changed
     assert not second.log[0].changed
-    assert "logrotate" in host.apt_packages
+    # Each family installs through its own manager into its own seam store.
+    store = {
+        "Ubuntu": host.apt_packages,
+        "RedHat": host.packages,
+        "Alpine": host.apk_packages,
+    }[host.family]
+    assert "logrotate" in store
 
 
 async def test_app_rule_installs_the_rendered_dropin_and_converges(examples, host):
@@ -403,8 +443,11 @@ async def test_size_based_owns_whole_file_and_revalidates_every_pass(examples, h
     assert host.file_stats[size.LARGE_DROPIN]["mode"] == 644
 
 
-async def test_timer_state_converges_and_repairs_manual_stop(examples, host):
+async def test_timer_state_converges_and_repairs_manual_stop(examples, ubuntu_host):
+    # The timer example is guarded to systemd hosts, so drive it on Ubuntu; a
+    # separate test below proves the request is skipped on the Alpine fleet.
     timer = examples["timer_state"]
+    host = ubuntu_host
     first = await apply(host, timer.deploy)
     second = await apply(host, timer.deploy)
 
@@ -422,6 +465,16 @@ async def test_timer_state_converges_and_repairs_manual_stop(examples, host):
     assert not fourth.log[0].changed
     assert host.services["logrotate.timer"] == "active"
     assert "logrotate.timer" in host.enabled_services
+
+
+def test_timer_state_skips_the_openrc_alpine_hosts(examples):
+    common = examples["logrotate_article_common"]
+    alpine = SimulatedHost(name="alpine", family="Alpine")
+    (request,) = drain(examples["timer_state"].deploy, alpine)
+    assert request.when == (common.is_systemd_host,)
+    # The guard's whole purpose: an OpenRC host is filtered out before run.
+    assert common.is_systemd_host(alpine) is False
+    assert common.is_systemd_host(SimulatedHost(name="alma", family="RedHat")) is True
 
 
 async def test_inspect_gathers_three_structured_facts_and_closes_hosts(

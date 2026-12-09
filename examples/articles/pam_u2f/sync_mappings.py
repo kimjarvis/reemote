@@ -13,7 +13,12 @@ from reemote import Host, OperationRequest, op, pam_u2f
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from pam_u2f_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from pam_u2f_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
 __all__ = ["AUTHFILE", "INVENTORY", "MAPPINGS", "deploy", "main"]
 
@@ -33,8 +38,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user_mappings=MAPPINGS,
         authfile=AUTHFILE,
         mode="0600",
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
     )
 
 

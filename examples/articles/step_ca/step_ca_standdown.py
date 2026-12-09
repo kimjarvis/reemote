@@ -30,7 +30,7 @@ from step_ca_article_common import (
     SERVICE,
     UNIT_PATH,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -49,7 +49,7 @@ def deploy(host):
         running=False,
         enabled=False,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 

@@ -40,7 +40,7 @@ from tailscale_article_common import (
     WG_INTERFACE,
     WG_KEY_DIR,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -65,7 +65,7 @@ def deploy(host):
         wireguard.install_wireguard,
         name="Install the WireGuard tools",
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         wireguard.ensure_keypair,
@@ -73,7 +73,7 @@ def deploy(host):
         interface=WG_INTERFACE,
         key_dir=WG_KEY_DIR,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         wireguard.configure_interface,
@@ -84,7 +84,7 @@ def deploy(host):
         peers=WG_PEERS,
         key_dir=WG_KEY_DIR,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         wireguard.manage_service,
@@ -93,7 +93,7 @@ def deploy(host):
         enabled=True,
         running=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 

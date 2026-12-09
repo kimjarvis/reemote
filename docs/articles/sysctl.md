@@ -106,7 +106,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu, RedHat and Alpine hosts, so repeated runs demonstrate convergence against persistent host state.
 
 ## How sysctl configures the kernel
 
@@ -124,7 +124,7 @@ The [sysctl module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/
 
 The [sysctl_d module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/sysctl_d.md) manages the drop-in itself as the resource. Its facts are directory-shaped: `SysctlDropInFiles` lists the `*.conf` files in a directory in merge order, `SysctlDropInConfig` parses the assignments of one named file, and `SysctlEffective` is the runtime dump kept as raw strings so it can be compared with file content without coercion games. `sysctl_d.file` writes a whole drop-in deterministically — a `# Managed by reemote` header plus one `key = value` line per setting, sorted by key — and, because it compares *parsed* assignments, a changed comment or reordered line never provokes a rewrite; `sysctl_d.setting` edits one key inside a file while preserving comments and foreign lines; `sysctl_d.reload` applies one file (`sysctl -p`) or the whole system configuration (`sysctl --system`) as a stateless request that always reports a change; and `sysctl_d.prune` removes every drop-in in a directory outside an explicit allowlist. The `apply=False` flag on the write operations is what makes staging possible: the file lands, and activation happens when *you* schedule the reload.
 
-The split to keep in mind: `sysctl` keys a request on a parameter name, `sysctl_d` keys it on a file path. Neither module installs `procps`, neither manages the kernel itself, and neither writes to `/run` or the vendor directories — pair them with the [apt](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md) module for packages, and use `when=is_ubuntu` so a mixed inventory skips hosts the family guard excludes rather than failing on them.
+The split to keep in mind: `sysctl` keys a request on a parameter name, `sysctl_d` keys it on a file path. Neither module installs `procps`, neither manages the kernel itself, and neither writes to `/run` or the vendor directories — pair them with the [apt](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md), [dnf](https://github.com/kimjarvis/reemote/blob/main/docs/modules/dnf.md) or [apk](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apk.md) module for packages. The sysctl tool itself is core Linux, so every example runs unchanged on the apt, dnf and busybox families; each request simply elevates with the tool that family ships.
 
 ## Managing kernel parameters in Python
 
@@ -143,7 +143,7 @@ Two conventions carry through every example below. Arguments passed to `op()` mu
 
 ## Inventory for the sysctl hosts
 
-The examples use the repository's real Ubuntu SSH host. Save an equivalent inventory as `inventory.json`:
+The examples load every persistent SSH host in the inventory: the `sysctl` tool is core Linux, so nothing is filtered out by `family`. The repository's real Ubuntu SSH host stands in below; save an equivalent inventory as `inventory.json`:
 
 ```json
 [
@@ -162,13 +162,13 @@ The examples use the repository's real Ubuntu SSH host. Save an equivalent inven
 ]
 ```
 
-Replace the address, user and key path with your own. Every managed request writes under `/etc`, so the login needs passwordless sudo; verify the host key and populate `~/.ssh/known_hosts` rather than disabling host-key checking, as the [SSH connector reference](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) describes. Check what the host already has before you start, because the existing drop-ins are not yours to overwrite:
+Replace the address, user and key path with your own. Every managed request writes under `/etc` and reloads the kernel, so the login needs passwordless elevation — `sudo` on an Ubuntu or RedHat host, `doas` on a stock Alpine image — and each request picks the tool from its host's family; verify the host key and populate `~/.ssh/known_hosts` rather than disabling host-key checking, as the [SSH connector reference](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) describes. Check what the host already has before you start, because the existing drop-ins are not yours to overwrite:
 
 ```bash
 ssh supervisor@192.168.0.251 'sysctl vm.swappiness; ls -l /etc/sysctl.conf /etc/sysctl.d'
 ```
 
-## Runnable examples for the inventory Ubuntu host
+## Runnable examples for the inventory hosts
 
 Clone the repository and edit its `inventory.json`, or replace that file with the inventory above:
 
@@ -177,7 +177,7 @@ git clone https://github.com/kimjarvis/reemote.git
 cd reemote
 ```
 
-The scripts under [`examples/articles/sysctl/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/sysctl/) load that inventory, select only entries whose `family` is `Ubuntu`, and use `sudo` for the root-owned state. Mutating scripts preview by default and require `--apply`; the inspection script is read-only. They share one helper, [`sysctl_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_article_common.py), which holds the managed paths and the preview/apply driver.
+The scripts under [`examples/articles/sysctl/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/sysctl/) load that inventory — every family in it — and elevate each root-owned request with the tool the host's family ships (`sudo` on Ubuntu and RedHat, `doas` on Alpine). Mutating scripts preview by default and require `--apply`; the inspection script is read-only. They share one helper, [`sysctl_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_article_common.py), which holds the managed paths, the per-family escalation table and the preview/apply driver.
 
 | Example | Article concept |
 | --- | --- |
@@ -198,14 +198,14 @@ uv run python examples/articles/sysctl/sysctl_one_parameter.py
 
 ## Run the canonical pair on a real host
 
-The first script is the quickstart's two `files.install` operations, kept as the article's baseline against a persistent host: same requests, same preview-then-apply shape, SSH instead of a container, and a family guard so a RedHat host in the same inventory is skipped rather than failing.
+The first script is the quickstart's two `files.install` operations, kept as the article's baseline against a persistent host: same requests, same preview-then-apply shape, SSH instead of a container. Both writes land in the world-writable `/tmp`, so neither needs elevation and neither carries a family guard — the example runs the same way on every host in the inventory.
 
 ```python
 # sysctl_hello.py
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical two operations against persistent Ubuntu SSH hosts."""
+"""Run the canonical two operations against persistent SSH hosts."""
 
 import asyncio
 import sys
@@ -214,7 +214,7 @@ from pathlib import Path
 from reemote import files, op
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from sysctl_article_common import execute, is_ubuntu, load_inventory, parser
+from sysctl_article_common import execute, load_inventory, parser
 
 
 def deploy(host):
@@ -224,7 +224,6 @@ def deploy(host):
         content="Hello from reemote!\n",
         dest="/tmp/reemote-hello.txt",
         mode="0644",
-        when=is_ubuntu,
     )
     yield op(
         files.install,
@@ -232,7 +231,6 @@ def deploy(host):
         content=f"written on {host.name}\n",
         dest="/tmp/reemote-host.txt",
         mode="0644",
-        when=is_ubuntu,
     )
 
 
@@ -279,7 +277,8 @@ it ``0644`` and a scoped ``sysctl -p`` follows.
 Because the file edit is keyed rather than appended, re-running the deploy
 converges: the line is replaced in place, duplicate assignments collapse, and a
 third pass sends no commands at all. Both halves write or apply root-owned
-state, so the request elevates with ``sudo=True``.
+state, so the request elevates -- ``sudo`` on the apt/dnf families, ``doas`` on
+Alpine, chosen from the host's family.
 
 Run it with::
 
@@ -297,9 +296,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sysctl_article_common import (
     SWAPPINESS_KEY,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 SWAPPINESS_VALUE = 10
@@ -311,8 +310,7 @@ def deploy(host):
         name="Set vm.swappiness to 10",
         key=SWAPPINESS_KEY,
         value=SWAPPINESS_VALUE,
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
     )
 
 
@@ -397,9 +395,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sysctl_article_common import (
     NETWORK_DROPIN,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 NETWORK_PROFILE = (
@@ -420,8 +418,7 @@ def deploy(host):
         name="Apply the network tuning profile",
         settings=NETWORK_PROFILE,
         sysctl_file=NETWORK_DROPIN,
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
     )
 
 
@@ -482,7 +479,8 @@ exactly this file.
 Anti-spoofing and ICMP-hardening parameters are safe to set on a host you are
 logged into: none of them changes routing, disables a protocol, or touches the
 address carrying the session. Writing under ``/etc`` and reloading need root, so
-the request carries ``sudo=True``.
+the request elevates -- ``sudo`` on the apt/dnf families, ``doas`` on Alpine,
+chosen from the host's family.
 
 Run it with::
 
@@ -500,9 +498,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sysctl_article_common import (
     SECURITY_DROPIN,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 # (key, value) pairs for the hardening drop-in; ``sysctl_d.file`` sorts them and
@@ -530,8 +528,7 @@ def deploy(host):
         name="Apply the security hardening drop-in",
         path=SECURITY_DROPIN,
         settings=HARDENING,
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
     )
 
 
@@ -617,9 +614,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sysctl_article_common import (
     FS_DROPIN,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 INOTIFY_LIMITS = (
@@ -629,6 +626,7 @@ INOTIFY_LIMITS = (
 
 
 def deploy(host):
+    become = privilege_kwargs(host.family)
     for key, value in INOTIFY_LIMITS:
         yield op(
             sysctl_d.setting,
@@ -636,8 +634,7 @@ def deploy(host):
             file=FS_DROPIN,
             key=key,
             value=value,
-            sudo=True,
-            when=is_ubuntu,
+            **become,
         )
 
 
@@ -718,9 +715,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sysctl_article_common import (
     IO_DROPIN,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 IO_PROFILE = (
@@ -733,21 +730,20 @@ def build_deploy(reload_system=False):
     """Stage the drop-in; optionally follow it with an explicit system reload."""
 
     def deploy(host):
+        become = privilege_kwargs(host.family)
         yield op(
             sysctl_d.file,
             name="Stage the VM writeback profile",
             path=IO_DROPIN,
             settings=IO_PROFILE,
             apply=False,
-            sudo=True,
-            when=is_ubuntu,
+            **become,
         )
         if reload_system:
             yield op(
                 sysctl_d.reload,
                 name="Activate every sysctl configuration",
-                sudo=True,
-                when=is_ubuntu,
+                **become,
             )
 
     return deploy
@@ -1008,9 +1004,9 @@ from sysctl_article_common import (
     LEGACY_CONF,
     SWAPPINESS_KEY,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 SYSCTL_D_DROPINS = (
@@ -1021,6 +1017,7 @@ SYSCTL_D_DROPINS = (
 
 
 def deploy(host):
+    become = privilege_kwargs(host.family)
     # Drop the one keyed line, leaving /etc/sysctl.conf and its comments in place.
     yield op(
         sysctl.setting,
@@ -1030,8 +1027,7 @@ def deploy(host):
         present=False,
         sysctl_file=LEGACY_CONF,
         reload=False,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     # Uninstall the whole-file drop-ins this article wrote.
     yield op(
@@ -1040,8 +1036,7 @@ def deploy(host):
         settings=(),
         sysctl_file="/etc/sysctl.d/99-reemote-network.conf",
         present=False,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     for path in SYSCTL_D_DROPINS:
         yield op(
@@ -1051,8 +1046,7 @@ def deploy(host):
             settings=(),
             present=False,
             apply=False,
-            sudo=True,
-            when=is_ubuntu,
+            **become,
         )
 
 
@@ -1090,7 +1084,7 @@ The focused pytest suite imports every script, validates the inventory it reads,
 .venv/bin/python -m pytest -q tests/test_sysctl_article_examples.py
 ```
 
-For the real Ubuntu host, preview every script first, then apply the configuration examples in this order:
+For the inventory hosts, preview every script first, then apply the configuration examples in this order:
 
 <!-- initial-workflow -->
 

@@ -35,7 +35,12 @@ from pathlib import Path
 from reemote import op, tailscale
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from tailscale_article_common import execute, is_ubuntu, load_inventory, parser
+from tailscale_article_common import (
+    execute,
+    is_ubuntu_or_redhat,
+    load_inventory,
+    parser,
+)
 
 # The subnet this node advertises to the rest of the tailnet.
 ADVERTISED_ROUTES = ("192.0.2.0/24",)
@@ -48,7 +53,7 @@ def deploy(host):
         advertise_routes=ADVERTISED_ROUTES,
         accept_routes=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         tailscale.configure_ip_forwarding,
@@ -56,7 +61,7 @@ def deploy(host):
         advertise_routes=ADVERTISED_ROUTES,
         ipv6=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 

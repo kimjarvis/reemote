@@ -70,9 +70,22 @@ def examples():
                 sys.modules[name] = module
 
 
+@pytest.fixture(params=("Ubuntu", "RedHat", "Alpine"))
+def host(request) -> SimulatedHost:
+    return SimulatedHost(name=f"host-{request.param.lower()}", family=request.param)
+
+
 @pytest.fixture
-def host() -> SimulatedHost:
+def ubuntu_host() -> SimulatedHost:
     return SimulatedHost(name="ubuntu", family="Ubuntu")
+
+
+def escalation(request) -> str:
+    """The escalation tool a built request carries, in privilege_kwargs order."""
+    return next(
+        (tool for tool in ("doas", "sudo", "su") if getattr(request, tool).elevates()),
+        "",
+    )
 
 
 def drain(factory, host: Host, **kwargs) -> list[OperationRequest]:
@@ -122,7 +135,7 @@ def load_article_script(source: str, name: str) -> types.ModuleType:
 
 
 async def apply(host: SimulatedHost, deploy, **kwargs):
-    inventory = [{"host": host.name, "family": "Ubuntu", "connection": {}}]
+    inventory = [{"host": host.name, "family": host.family, "connection": {}}]
     _, report, _ = await run(
         inventory, deploy, host_factory=lambda _entry: host, **kwargs
     )
@@ -145,8 +158,8 @@ def test_canonical_section_is_copied_verbatim_from_alpine():
     heading = "## Try the canonical example first"
     bridge = (
         "Unlike the throwaway-container quickstart, the migration examples below reuse "
-        "the same Ubuntu hosts, so repeated runs demonstrate convergence against "
-        "persistent host state."
+        "the same Ubuntu, RedHat and Alpine hosts, so repeated runs demonstrate "
+        "convergence against persistent host state."
     )
     text = ARTICLE.read_text(encoding="utf-8")
     canonical = section(ALPINE_ARTICLE.read_text(encoding="utf-8"), heading).strip()
@@ -224,7 +237,7 @@ def test_real_host_cli_examples_start_without_connecting(examples):
         assert "usage:" in completed.stdout
 
 
-def test_article_inventory_validates_and_selects_real_ubuntu_hosts(examples):
+def test_article_inventory_validates_and_loads_every_host(examples):
     inventory = json.loads(JSON_FENCE.findall(ARTICLE.read_text(encoding="utf-8"))[0])
     validate_inventory(inventory)
     host = Host.from_inventory(inventory[0])
@@ -232,11 +245,17 @@ def test_article_inventory_validates_and_selects_real_ubuntu_hosts(examples):
     assert host.family == "Ubuntu"
 
     repository = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
-    ubuntu = [entry for entry in repository if entry["family"] == "Ubuntu"]
-    # An inventory with no Ubuntu host is valid: the examples do nothing.
+    # The loader keeps every family -- nothing is filtered out, and an inventory
+    # with no supported host is a valid no-op the runners short-circuit.
     for name, module in examples.items():
         if hasattr(module, "INVENTORY"):
-            assert module.INVENTORY == ubuntu, name
+            assert module.INVENTORY == repository, name
+    common = examples["pam_u2f_article_common"]
+    assert common.BECOME_METHODS == {
+        "Ubuntu": "sudo",
+        "RedHat": "sudo",
+        "Alpine": "doas",
+    }
 
 
 @pytest.mark.parametrize(
@@ -252,13 +271,13 @@ def test_article_inventory_validates_and_selects_real_ubuntu_hosts(examples):
         "deploy_2fa",
     ],
 )
-def test_deploys_build_hashable_family_guarded_requests(examples, host, example_name):
+def test_deploys_build_hashable_family_escalating_requests(examples, host, example_name):
     requests = drain(examples[example_name].deploy, host)
+    common = examples["pam_u2f_article_common"]
+    assert all(request.when == () for request in requests)
     assert all(
-        request.when == (examples["pam_u2f_article_common"].is_ubuntu,)
-        for request in requests
+        escalation(request) == common.BECOME_METHODS[host.family] for request in requests
     )
-    assert all(request.sudo.elevates() is True for request in requests)
 
 
 def test_install_builds_a_single_request(examples, host):
@@ -379,7 +398,10 @@ async def test_exempt_accounts_converges_after_sshd_rule_is_in_place(examples, h
     assert text.splitlines()[-1] == sshd.SSHD_RULE
 
 
-async def test_restart_sshd_uses_changed_hosts_and_only_restarts_changed(examples, host):
+async def test_restart_sshd_uses_changed_hosts_and_only_restarts_changed(
+    examples, ubuntu_host
+):
+    host = ubuntu_host
     sshd = examples["enable_sshd"]
     restart = examples["restart_sshd"]
     seed_file(host, "/etc/pam.d/sshd", PAM_STACK, 644)
@@ -504,7 +526,7 @@ async def test_documented_order_replays_converged_state_without_changes(examples
 def test_converged_deploy_plans_no_changes(examples, host):
     async def scenario():
         await apply(host, examples["install_u2f"].deploy)
-        inventory = [{"host": host.name, "family": "Ubuntu", "connection": {}}]
+        inventory = [{"host": host.name, "family": host.family, "connection": {}}]
         plans, report, _ = await run(
             inventory, examples["install_u2f"].deploy, dry=True, host_factory=lambda _entry: host
         )
@@ -514,25 +536,27 @@ def test_converged_deploy_plans_no_changes(examples, host):
     asyncio.run(scenario())
 
 
-async def test_family_guard_skips_non_ubuntu_hosts(examples):
-    centos = SimulatedHost(name="centos", family="RedHat")
-    for name in (
-        "install_u2f",
-        "configure_global",
-        "sync_mappings",
-        "enable_sudo",
-        "enable_sshd",
-        "exempt_accounts",
-        "rollback",
-        "deploy_2fa",
-    ):
-        inventory = [{"host": centos.name, "family": centos.family, "connection": {}}]
-        _, report, _ = await run(
-            inventory, examples[name].deploy, host_factory=lambda _entry: centos
-        )
-        assert report is not None
-        assert not any(entry.changed for entry in report.log), name
-    assert centos.pam_u2f_installed is False
+async def test_widened_examples_run_on_every_supported_family(examples):
+    # The Ubuntu-only ``when`` guard is gone: a RedHat and an Alpine host now
+    # converge the same PAM requests rather than skipping them outright.
+    for family in ("RedHat", "Alpine"):
+        host = SimulatedHost(name=f"host-{family.lower()}", family=family)
+        seed_file(host, "/etc/pam.d/sudo", PAM_STACK, 644)
+        first = await apply(host, examples["enable_sudo"].deploy)
+        assert first.log[0].changed, family
+        second = await apply(host, examples["enable_sudo"].deploy)
+        assert not second.log[0].changed, family
+
+
+def test_restart_sshd_skips_the_openrc_alpine_hosts(examples):
+    common = examples["pam_u2f_article_common"]
+    alpine = SimulatedHost(name="alpine", family="Alpine")
+    (request,) = drain(
+        examples["restart_sshd"].restart, alpine, notified=frozenset({alpine.name})
+    )
+    assert request.when == (common.is_systemd_host,)
+    assert common.is_systemd_host(alpine) is False
+    assert common.is_systemd_host(SimulatedHost(name="alma", family="RedHat")) is True
 
 
 async def test_inspect_gathers_facts_and_closes_connections(examples, monkeypatch, capsys):

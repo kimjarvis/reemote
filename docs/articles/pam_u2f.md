@@ -106,7 +106,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu hosts, so repeated runs demonstrate convergence against persistent host state.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu, RedHat and Alpine hosts, so repeated runs demonstrate convergence against persistent host state.
 
 ## pam-u2f in brief
 
@@ -142,7 +142,7 @@ Appending a rule to a live PAM stack is where a naive implementation goes wrong:
 
 ## Inventory for the two-factor hosts
 
-The examples use the repository's real Ubuntu SSH host. Save an equivalent inventory as `inventory.json`:
+The examples use the repository's real SSH hosts across every family. Save an equivalent inventory as `inventory.json` — add your RedHat and Alpine entries alongside the Ubuntu one:
 
 ```json
 [
@@ -161,9 +161,9 @@ The examples use the repository's real Ubuntu SSH host. Save an equivalent inven
 ]
 ```
 
-Replace the address, user, and key path with your own. Verify the host key and populate `~/.ssh/known_hosts` rather than disabling host-key checking. The `supervisor` login needs passwordless sudo for every request below, since each one reads or writes a root-owned PAM or configuration file. See the [SSH connector reference](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) for connection options.
+Replace the address, user, and key path with your own. Verify the host key and populate `~/.ssh/known_hosts` rather than disabling host-key checking. Every managed file is root-owned, so each login needs passwordless privilege escalation — `sudo` on Ubuntu and RedHat, `doas` on the sudo-less Alpine host. The requests spell this as `**privilege_kwargs(host.family)` rather than a bare `sudo=True`, so the same deploy elevates correctly on all three. See the [SSH connector reference](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) for connection options.
 
-## Runnable examples for the inventory Ubuntu host
+## Runnable examples for every inventory host
 
 Clone the repository and edit its `inventory.json`, or replace that file with the inventory above:
 
@@ -172,7 +172,7 @@ git clone https://github.com/kimjarvis/reemote.git
 cd reemote
 ```
 
-The scripts under [`examples/articles/pam_u2f/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/pam_u2f/) load that inventory and select only entries whose `family` is `Ubuntu`. Mutating scripts preview by default and require `--apply`.
+The scripts under [`examples/articles/pam_u2f/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/pam_u2f/) load that inventory whole: every family takes part, and an inventory that happens to hold no hosts is a clean no-op rather than an error. Elevated requests pick the escalation tool per family through `**privilege_kwargs(host.family)`, and the module's own install operation already selects `apt-get`/`dnf`/`apk` on the target, so the same deploy body runs on all three. Mutating scripts preview by default and require `--apply`. The one exception is the `restart_sshd.py` example, whose `systemd.service` request carries a `when=is_systemd_host` guard so it skips the OpenRC Alpine hosts — a capability block, not a missing package.
 
 | Example | Article concept |
 | --- | --- |
@@ -208,7 +208,12 @@ from reemote import Host, OperationRequest, op, pam_u2f
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from pam_u2f_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from pam_u2f_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
 __all__ = ["INVENTORY", "deploy", "main"]
 
@@ -217,8 +222,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     yield op(
         pam_u2f.install_pam_u2f,
         name="Install pam-u2f",
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
     )
 
 
@@ -253,7 +257,12 @@ from reemote import Host, OperationRequest, op, pam_u2f
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from pam_u2f_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from pam_u2f_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
 __all__ = ["INVENTORY", "SETTINGS", "deploy", "main"]
 
@@ -269,8 +278,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         pam_u2f.configure_pam_u2f,
         name="Configure pam-u2f globally",
         settings=SETTINGS,
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
     )
 
 
@@ -305,7 +313,12 @@ from reemote import Host, OperationRequest, op, pam_u2f
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from pam_u2f_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from pam_u2f_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
 __all__ = ["AUTHFILE", "INVENTORY", "MAPPINGS", "deploy", "main"]
 
@@ -325,8 +338,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user_mappings=MAPPINGS,
         authfile=AUTHFILE,
         mode="0600",
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
     )
 
 
@@ -361,7 +373,12 @@ from reemote import Host, OperationRequest, op, pam_u2f
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from pam_u2f_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from pam_u2f_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 from sync_mappings import AUTHFILE
 
 __all__ = ["INVENTORY", "SUDO_RULE", "deploy", "main"]
@@ -375,8 +392,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Require U2F for sudo",
         service="sudo",
         rule=SUDO_RULE,
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
     )
 
 
@@ -412,7 +428,12 @@ from reemote import Host, OperationRequest, files, op, pam_u2f
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from pam_u2f_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from pam_u2f_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 from sync_mappings import AUTHFILE
 
 __all__ = [
@@ -453,13 +474,13 @@ def require_key_and_second_factor(current: str | None) -> str:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     yield op(
         pam_u2f.enable_pam_u2f_service,
         name="Require U2F for sshd",
         service="sshd",
         rule=SSHD_RULE,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         files.transform,
@@ -467,8 +488,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         path=SSHD_CONFIG_PATH,
         transform=require_key_and_second_factor,
         mode="0644",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 
@@ -504,7 +524,12 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from enable_sshd import SSHD_RULE
-from pam_u2f_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from pam_u2f_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
 __all__ = ["EXEMPT_GROUP", "INVENTORY", "PAM_SSHD_PATH", "deploy", "main", "skip_exempt_group"]
 
@@ -532,12 +557,12 @@ def skip_exempt_group(current: str | None) -> str:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     yield op(
         server.group,
         name="Ensure the U2F exempt group",
         group=EXEMPT_GROUP,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         server.user,
@@ -545,8 +570,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         user=EXEMPT_SERVICE_ACCOUNT,
         groups=(EXEMPT_GROUP,),
         append=True,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         files.transform,
@@ -554,8 +578,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         path=PAM_SSHD_PATH,
         transform=skip_exempt_group,
         mode="0644",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 
@@ -601,7 +624,7 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from enable_sshd import INVENTORY
 from enable_sshd import deploy as enable_sshd_deploy
-from pam_u2f_article_common import parse_apply_flag
+from pam_u2f_article_common import is_systemd_host, parse_apply_flag, privilege_kwargs
 
 __all__ = ["CHANGED_NAMES", "INVENTORY", "main", "restart"]
 
@@ -619,7 +642,10 @@ def restart(host: Host, notified: frozenset[str]) -> Generator[OperationRequest]
             service="sshd",
             running=None,
             restarted=True,
-            sudo=True,
+            **privilege_kwargs(host.family),
+            # OpenRC Alpine hosts carry no systemd unit to restart -- a
+            # capability block, not a missing package.
+            when=is_systemd_host,
         )
 
 
@@ -651,7 +677,7 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-`running=None` asks for a restart without a start/stop assertion first; `restarted=True` acts only on a unit the state fact already reports running. A lambda used **outside** a yielded request, like the one passed to `run()` above, is fine; a lambda stored inside an operation argument would break the determinism guard.
+`running=None` asks for a restart without a start/stop assertion first; `restarted=True` acts only on a unit the state fact already reports running. The request carries `when=is_systemd_host` so it plans nothing on the OpenRC Alpine hosts, which have no systemd unit for sshd — manage that trigger through the [openrc](https://github.com/kimjarvis/reemote/blob/main/docs/modules/openrc.md) module instead. A lambda used **outside** a yielded request, like the one passed to `run()` above, is fine; a lambda stored inside an operation argument would break the determinism guard.
 
 ## Inspect the result
 
@@ -693,12 +719,13 @@ async def main() -> None:
     hosts = [Host.from_inventory(entry) for entry in INVENTORY]
     try:
         installed = await gather_fact(hosts, PamU2fInstalled)
-        configs = await gather_fact(hosts, PamU2fConfig, sudo=True)
-        mappings = await gather_fact(hosts, PamU2fMappings, AUTHFILE, sudo=True)
+        # No explicit escalation flag: each fact reads unprivileged first and,
+        # only on a denial, re-reads through the host's own tool -- sudo on
+        # Ubuntu/RedHat, doas on Alpine -- so one call covers every family.
+        configs = await gather_fact(hosts, PamU2fConfig)
+        mappings = await gather_fact(hosts, PamU2fMappings, AUTHFILE)
         rules = {
-            service: await gather_fact(
-                hosts, PamServiceU2fRule, service, sudo=True
-            )
+            service: await gather_fact(hosts, PamServiceU2fRule, service)
             for service in SERVICES
         }
         for host in hosts:
@@ -742,7 +769,12 @@ if str(_HERE) not in sys.path:
 from enable_sshd import SSHD_CONFIG_PATH, SSHD_RULE, set_ssh_option
 from enable_sudo import SUDO_RULE
 from exempt_accounts import SKIP_LINE
-from pam_u2f_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from pam_u2f_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
 __all__ = ["INVENTORY", "PAM_SSHD_PATH", "PAM_SUDO_PATH", "deploy", "main", "strip_u2f_rules"]
 
@@ -763,14 +795,14 @@ def restore_sshd_options(current: str | None) -> str:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     yield op(
         files.transform,
         name="Strip U2F rule from sshd PAM stack",
         path=PAM_SSHD_PATH,
         transform=strip_u2f_rules,
         mode="0644",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         files.transform,
@@ -778,8 +810,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         path=PAM_SUDO_PATH,
         transform=strip_u2f_rules,
         mode="0644",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         files.transform,
@@ -787,8 +818,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         path=SSHD_CONFIG_PATH,
         transform=restore_sshd_options,
         mode="0644",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 

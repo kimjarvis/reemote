@@ -13,7 +13,12 @@ from reemote import Host, OperationRequest, files, op, pam_u2f
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from pam_u2f_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from pam_u2f_article_common import (
+    INVENTORY,
+    execute,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 from sync_mappings import AUTHFILE
 
 __all__ = [
@@ -54,13 +59,13 @@ def require_key_and_second_factor(current: str | None) -> str:
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
+    become = privilege_kwargs(host.family)
     yield op(
         pam_u2f.enable_pam_u2f_service,
         name="Require U2F for sshd",
         service="sshd",
         rule=SSHD_RULE,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     yield op(
         files.transform,
@@ -68,8 +73,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         path=SSHD_CONFIG_PATH,
         transform=require_key_and_second_factor,
         mode="0644",
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
 
 

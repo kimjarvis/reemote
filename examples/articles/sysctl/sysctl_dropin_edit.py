@@ -34,9 +34,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from sysctl_article_common import (
     FS_DROPIN,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 INOTIFY_LIMITS = (
@@ -46,6 +46,7 @@ INOTIFY_LIMITS = (
 
 
 def deploy(host):
+    become = privilege_kwargs(host.family)
     for key, value in INOTIFY_LIMITS:
         yield op(
             sysctl_d.setting,
@@ -53,8 +54,7 @@ def deploy(host):
             file=FS_DROPIN,
             key=key,
             value=value,
-            sudo=True,
-            when=is_ubuntu,
+            **become,
         )
 
 

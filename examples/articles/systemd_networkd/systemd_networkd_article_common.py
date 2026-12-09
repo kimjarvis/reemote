@@ -1,7 +1,14 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Explicit SSH inventory loading and preview/apply for the systemd_networkd article."""
+"""Explicit SSH inventory loading and preview/apply for the systemd_networkd article.
+
+Every script selects the Ubuntu and RedHat entries of the inventory: the article
+writes ``.network``/``.netdev``/``.link`` files under ``/etc/systemd/network`` and
+reconciles the ``systemd-networkd.service`` unit, both of which ship with systemd
+on each family, while Alpine is excluded because it runs OpenRC and has no
+networkd to drive.
+"""
 
 import argparse
 import json
@@ -10,6 +17,13 @@ from pathlib import Path
 from reemote import format_log, format_plan, run, validate_inventory
 
 INVENTORY_PATH = Path(__file__).resolve().parents[3] / "inventory.json"
+
+# The families the lab runs on: both carry ``systemd-networkd`` as part of
+# systemd and manage it through the same units, so the article's requests are
+# family-neutral. ``Alpine`` boots OpenRC rather than systemd, so there is no
+# networkd daemon for ``systemd.service`` or ``networkctl`` to reconcile -- a
+# genuine capability boundary, not a missing package.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
 
 # The directory ``systemd_networkd`` manages, and every bare unit filename the
 # article writes. ``network_unit`` takes the bare name and always writes under
@@ -46,8 +60,8 @@ def parser(description, *, mutating=True):
 def load_inventory(path):
     inventory = json.loads(path.read_text(encoding="utf-8"))
     validate_inventory(inventory)
-    selected = [entry for entry in inventory if entry["family"] == "Ubuntu"]
-    # An inventory with no Ubuntu host is a valid no-op.
+    selected = [entry for entry in inventory if entry["family"] in SUPPORTED_FAMILIES]
+    # An inventory with no supported host is a valid no-op.
     if any(
         entry["connection"].get("connector", "ssh") != "ssh" for entry in selected
     ):
@@ -55,13 +69,14 @@ def load_inventory(path):
     return selected
 
 
-def is_ubuntu(host):
-    return host.family == "Ubuntu"
+def is_ubuntu_or_redhat(host):
+    """Run a family-neutral request on either supported family, never on Alpine."""
+    return host.family in SUPPORTED_FAMILIES
 
 
 async def execute(inventory, deploy, *, apply_changes):
     if not inventory:
-        print("No Ubuntu hosts in the inventory; nothing to do.")
+        print("No Ubuntu or RedHat hosts in the inventory; nothing to do.")
         return None
     plans, report, _ = await run(inventory, deploy, dry=True)
     print("== Preview ==")

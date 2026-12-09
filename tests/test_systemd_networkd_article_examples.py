@@ -73,8 +73,8 @@ INI_FENCE = re.compile(r"```ini\n(.*?)\n```", re.DOTALL)
 HEADING = "## Try the canonical example first"
 BRIDGE = (
     "Unlike the throwaway-container quickstart, the migration examples below reuse "
-    "the same Ubuntu hosts, so repeated runs demonstrate convergence against "
-    "persistent host state."
+    "the same Ubuntu and RedHat hosts, so repeated runs demonstrate convergence "
+    "against persistent host state."
 )
 HEADINGS = (
     "Try the canonical example first",
@@ -82,7 +82,7 @@ HEADINGS = (
     "The Reemote systemd_networkd module",
     "Managing network services from Python",
     "Inventory for the systemd_networkd host",
-    "Runnable examples for the inventory Ubuntu host",
+    "Runnable examples for the inventory hosts",
     "Run the canonical pair on a real host",
     "Keep the daemon running and enabled",
     "Write one static IPv4 unit",
@@ -327,27 +327,28 @@ def test_every_example_is_indexed_and_runs_its_own_help(name, tmp_path):
     assert "--inventory" in result.stdout
 
 
-def test_inventory_selection_uses_ubuntu_family(examples, inventory, tmp_path):
+def test_inventory_selection_keeps_supported_families(examples, inventory, tmp_path):
     validate_inventory(inventory)
     assert [entry["host"] for entry in inventory] == ["ubuntu"]
     assert all(entry["family"] == "Ubuntu" for entry in inventory)
     assert all(entry["connection"]["connector"] == "ssh" for entry in inventory)
     common = examples[NAMES[0]]
+    assert common.SUPPORTED_FAMILIES == ("Ubuntu", "RedHat")
     path = tmp_path / "inventory.json"
-    other = {"host": "not-selected", "family": "RedHat", "connection": {}}
-    path.write_text(json.dumps([*inventory, other]))
-    assert common.load_inventory(path) == inventory
-    assert common.is_ubuntu(Host(name="h", family="Ubuntu"))
-    assert not common.is_ubuntu(Host(name="h", family="RedHat"))
-    # An inventory with no Ubuntu host is a valid no-op, not an error.
-    path.write_text(json.dumps([other]))
+    ubuntu = {"host": "ubuntu", "family": "Ubuntu", "connection": {"connector": "ssh"}}
+    redhat = {"host": "rh", "family": "RedHat", "connection": {"connector": "ssh"}}
+    alpine = {"host": "alpine", "family": "Alpine", "connection": {"connector": "ssh"}}
+    path.write_text(json.dumps([ubuntu, redhat, alpine]))
+    # Both systemd families load; the OpenRC family is dropped, not failed on.
+    assert [entry["host"] for entry in common.load_inventory(path)] == ["ubuntu", "rh"]
+    assert common.is_ubuntu_or_redhat(Host(name="h", family="Ubuntu"))
+    assert common.is_ubuntu_or_redhat(Host(name="h", family="RedHat"))
+    assert not common.is_ubuntu_or_redhat(Host(name="h", family="Alpine"))
+    # An inventory with no supported host is a valid no-op, not an error.
+    path.write_text(json.dumps([alpine]))
     assert common.load_inventory(path) == []
-    inventory[0]["connection"] = {
-        "connector": "docker",
-        "identifier": "ubuntu:24.04",
-        "docker_cmd": "podman",
-    }
-    path.write_text(json.dumps(inventory))
+    docker = dict(redhat, connection={"connector": "docker", "identifier": "rockylinux:9"})
+    path.write_text(json.dumps([docker]))
     with pytest.raises(ValueError, match="persistent SSH"):
         common.load_inventory(path)
 
@@ -379,7 +380,7 @@ async def test_deploys_preview_apply_and_converge(examples, fleet, name):
     for request in requests:
         assert isinstance(request, OperationRequest)
         hash(request)
-        assert request.when == (fleet.common.is_ubuntu,)
+        assert request.when == (fleet.common.is_ubuntu_or_redhat,)
         assert request.sudo.elevates() is (name != "systemd_networkd_hello")
     await invoke(examples, fleet, name)
     assert not fleet.commands
@@ -599,9 +600,11 @@ async def test_inspection_reads_the_four_facts(examples, fleet):
              "systemd_networkd_cleanup")
 )
 async def test_off_family_hosts_are_not_mutated(examples, name):
-    host = SimulatedHost(name="off", family="RedHat")
+    # Alpine boots OpenRC and runs no systemd-networkd, so it stays excluded from
+    # the supported families; its requests are skipped, never applied.
+    host = SimulatedHost(name="off", family="Alpine")
     _plans, report, _hosts = await run(
-        [{"host": "off", "family": "RedHat", "connection": {}}],
+        [{"host": "off", "family": "Alpine", "connection": {}}],
         examples[name].deploy,
         host_factory=lambda _entry: host,
     )
@@ -618,14 +621,41 @@ async def test_off_family_hosts_send_no_apply_command(examples):
             seen.append(cmd)
             return super().execute_command(cmd, **kwargs)
 
-    target = Recording(name="off", family="RedHat")
+    target = Recording(name="off", family="Alpine")
     _plans, report, _hosts = await run(
-        [{"host": "off", "family": "RedHat", "connection": {}}],
+        [{"host": "off", "family": "Alpine", "connection": {}}],
         examples["systemd_networkd_activate"].build_deploy(),
         host_factory=lambda _entry: target,
     )
     assert not seen
     assert not any(entry.changed for entry in report.log)
+
+
+async def test_static_unit_lands_on_redhat(examples):
+    # RedHat is now a supported family: the same networkd unit write and chained
+    # reload that converge on Ubuntu also run (and mutate) on a RedHat host.
+    common = examples[NAMES[0]]
+    module = examples["systemd_networkd_static"]
+    commands = []
+
+    class RhHost(SimulatedHost):
+        def execute_command(self, cmd, **kwargs):
+            commands.append(cmd)
+            return super().execute_command(cmd, **kwargs)
+
+    host = RhHost(name="rh", family="RedHat")
+    seed_links(host)
+    _plans, report, _hosts = await run(
+        [{"host": "rh", "family": "RedHat", "connection": {}}],
+        module.deploy,
+        host_factory=lambda _entry: host,
+    )
+    path = f"{common.NETWORK_DIR}/{common.STATIC_UNIT}"
+    assert host.remote_files[path] == module.STATIC_CONTENT.encode()
+    assert any(entry.changed for entry in report.log)
+    assert [cmd.shell() for cmd in commands if isinstance(cmd, NetworkctlCommand)] == [
+        "networkctl reload"
+    ]
 
 
 async def test_article_transcripts_reproduce_the_simulated_runs(examples, fleet):

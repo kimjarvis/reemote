@@ -40,7 +40,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from systemd_networkd_article_common import (
     DHCP_UNITS,
     execute,
-    is_ubuntu,
+    is_ubuntu_or_redhat,
     load_inventory,
     parser,
 )
@@ -84,7 +84,7 @@ def deploy(host):
         filename=DHCP_UNITS[0],
         content=DHCP_CONTENT,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
     # A .link write chains no reload: the daemon never reads these files, so
     # the operation deliberately yields only the write for this unit.
@@ -94,7 +94,7 @@ def deploy(host):
         filename=DHCP_UNITS[1],
         content=LINK_CONTENT,
         sudo=True,
-        when=is_ubuntu,
+        when=is_ubuntu_or_redhat,
     )
 
 

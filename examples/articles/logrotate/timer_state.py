@@ -13,7 +13,13 @@ from reemote import Host, OperationRequest, logrotate, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from logrotate_article_common import INVENTORY, execute, is_ubuntu, parse_apply_flag
+from logrotate_article_common import (
+    INVENTORY,
+    execute,
+    is_systemd_host,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
 __all__ = ["INVENTORY", "deploy", "main"]
 
@@ -24,8 +30,11 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Ensure logrotate timer runs at boot",
         running=True,
         enabled=True,
-        sudo=True,
-        when=is_ubuntu,
+        **privilege_kwargs(host.family),
+        # logrotate.timer is a systemd unit; the OpenRC Alpine hosts schedule
+        # through cron and carry no systemctl, so this one operation cannot run
+        # there -- a capability block, not a missing package.
+        when=is_systemd_host,
     )
 
 

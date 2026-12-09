@@ -25,7 +25,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 
-from reemote import Host, OperationRequest, run, sysctl, sysctl_d, validate_inventory
+from reemote import OperationRequest, run, sysctl, sysctl_d, validate_inventory
 from reemote.modules.files.files import InstallCommand, InstallSpoolCommand
 from reemote.modules.sysctl.sysctl import (
     SysctlFileInstallCommand,
@@ -63,8 +63,8 @@ TEXT_FENCE = re.compile(r"```text\n(.*?)\n```", re.DOTALL)
 HEADING = "## Try the canonical example first"
 BRIDGE = (
     "Unlike the throwaway-container quickstart, the migration examples below reuse "
-    "the same Ubuntu hosts, so repeated runs demonstrate convergence against "
-    "persistent host state."
+    "the same Ubuntu, RedHat and Alpine hosts, so repeated runs demonstrate "
+    "convergence against persistent host state."
 )
 WRITE_EXAMPLES = (
     "sysctl_one_parameter",
@@ -153,6 +153,14 @@ def without_module_docstring(source: str) -> ast.Module:
 def deploy_fn(examples, name):
     module = examples[name]
     return getattr(module, "deploy", None) or module.build_deploy()
+
+
+def escalation(request) -> str:
+    """The escalation tool a built request carries, in privilege_kwargs order."""
+    return next(
+        (tool for tool in ("doas", "sudo", "su") if getattr(request, tool).elevates()),
+        "",
+    )
 
 
 async def invoke(examples, fleet, name, *args):
@@ -298,21 +306,37 @@ def test_every_example_is_indexed_and_runs_its_own_help(name, tmp_path):
     assert "--inventory" in result.stdout
 
 
-def test_inventory_selection_uses_ubuntu_family(examples, inventory, tmp_path):
+def test_inventory_loader_keeps_every_family(examples, inventory, tmp_path):
     validate_inventory(inventory)
     assert [entry["host"] for entry in inventory] == ["ubuntu"]
-    assert all(entry["family"] == "Ubuntu" for entry in inventory)
     assert all(entry["connection"]["connector"] == "ssh" for entry in inventory)
     common = examples[NAMES[0]]
+    # Nothing is filtered out by family any more -- every persistent host loads.
+    mixed = [
+        {"host": "ubuntu", "family": "Ubuntu", "connection": {}},
+        {"host": "alma", "family": "RedHat", "connection": {}},
+        {"host": "alpine", "family": "Alpine", "connection": {}},
+    ]
     path = tmp_path / "inventory.json"
-    other = {"host": "not-selected", "family": "RedHat", "connection": {}}
-    path.write_text(json.dumps([*inventory, other]))
-    assert common.load_inventory(path) == inventory
-    assert common.is_ubuntu(Host(name="h", family="Ubuntu"))
-    assert not common.is_ubuntu(Host(name="h", family="RedHat"))
-    # An inventory with no Ubuntu host is a valid no-op, not an error.
-    path.write_text(json.dumps([other]))
+    path.write_text(json.dumps(mixed))
+    assert [entry["host"] for entry in common.load_inventory(path)] == [
+        "ubuntu",
+        "alma",
+        "alpine",
+    ]
+    # Each family elevates with the tool it actually ships.
+    assert common.BECOME_METHODS == {
+        "Ubuntu": "sudo",
+        "RedHat": "sudo",
+        "Alpine": "doas",
+    }
+    assert common.privilege_kwargs("Ubuntu") == {"sudo": True}
+    assert common.privilege_kwargs("RedHat") == {"sudo": True}
+    assert common.privilege_kwargs("Alpine") == {"doas": True}
+    # An inventory with no host is a valid no-op, not an error.
+    path.write_text(json.dumps([]))
     assert common.load_inventory(path) == []
+    # A non-SSH connector is still rejected, whatever the family.
     inventory[0]["connection"] = {
         "connector": "docker",
         "identifier": "ubuntu:24.04",
@@ -367,11 +391,12 @@ async def test_deploys_preview_apply_and_converge(examples, fleet, name):
     deploy = deploy_fn(examples, name)
     requests = list(deploy(host))
     assert requests == list(deploy(host))
+    expected = "" if name == "sysctl_hello" else fleet.common.BECOME_METHODS[host.family]
     for request in requests:
         assert isinstance(request, OperationRequest)
         hash(request)
-        assert request.when == (fleet.common.is_ubuntu,)
-        assert request.sudo.elevates() is (name != "sysctl_hello")
+        assert request.when == ()
+        assert escalation(request) == expected
     await invoke(examples, fleet, name)
     assert not fleet.commands
     assert not host.remote_files
@@ -516,22 +541,41 @@ async def test_inspection_normalises_tab_separated_runtime_values(examples, flee
     assert exc.value.code == 1
 
 
-@pytest.mark.parametrize(
-    "name", ("sysctl_hello", *WRITE_EXAMPLES, "sysctl_cleanup")
-)
-async def test_off_family_hosts_are_not_mutated(examples, name):
-    host = SimulatedHost(name="off", family="RedHat")
+@pytest.mark.parametrize("family", ("RedHat", "Alpine"))
+@pytest.mark.parametrize("name", tuple(EXPECTED_FIRST))
+def test_requests_elevate_with_the_family_tool(examples, family, name):
+    # No host is filtered out by family any more: the same deploy builds an
+    # unguarded request that escalates with the tool that family ships.
+    host = SimulatedHost(name=f"host-{family.lower()}", family=family)
+    common = examples[NAMES[0]]
+    requests = list(deploy_fn(examples, name)(host))
+    assert requests
+    expected = "" if name == "sysctl_hello" else common.BECOME_METHODS[family]
+    for request in requests:
+        assert request.when == ()
+        assert escalation(request) == expected
+
+
+@pytest.mark.parametrize("family", ("RedHat", "Alpine"))
+async def test_write_example_converges_on_every_family(examples, family):
+    # The widening is behavioural, not cosmetic: a RedHat or Alpine host now
+    # takes the sysctl change rather than being skipped by a family guard.
+    host = SimulatedHost(name=f"host-{family.lower()}", family=family)
+    inventory = [{"host": host.name, "family": family, "connection": {}}]
+    deploy = examples["sysctl_one_parameter"].deploy
     _plans, report, _hosts = await run(
-        [{"host": "off", "family": "RedHat", "connection": {}}],
-        deploy_fn(examples, name),
-        host_factory=lambda _entry: host,
+        inventory, deploy, host_factory=lambda _entry: host
     )
-    assert not host.remote_files
-    assert not host.sysctls
-    assert not any(entry.changed for entry in report.log)
+    assert any(entry.changed for entry in report.log), family
+    assert host.sysctls["vm.swappiness"] == 10
+    _plans, second, _hosts = await run(
+        inventory, deploy, host_factory=lambda _entry: host
+    )
+    assert not any(entry.changed for entry in second.log), family
 
 
-async def test_off_family_hosts_send_no_reload_command(examples):
+@pytest.mark.parametrize("family", ("Ubuntu", "RedHat", "Alpine"))
+async def test_staged_reload_reaches_every_family(examples, family):
     seen = []
 
     class Recording(SimulatedHost):
@@ -539,14 +583,14 @@ async def test_off_family_hosts_send_no_reload_command(examples):
             seen.append(cmd)
             return super().execute_command(cmd, **kwargs)
 
-    target = Recording(name="off", family="RedHat")
+    host = Recording(name=f"host-{family.lower()}", family=family)
     _plans, report, _hosts = await run(
-        [{"host": "off", "family": "RedHat", "connection": {}}],
+        [{"host": host.name, "family": family, "connection": {}}],
         examples["sysctl_staged_apply"].build_deploy(reload_system=True),
-        host_factory=lambda _entry: target,
+        host_factory=lambda _entry: host,
     )
-    assert not seen
-    assert not any(entry.changed for entry in report.log)
+    assert any(isinstance(cmd, SysctlDReloadCommand) for cmd in seen), family
+    assert any(entry.changed for entry in report.log), family
 
 
 async def test_cleanup_removes_only_the_managed_state(examples, fleet):

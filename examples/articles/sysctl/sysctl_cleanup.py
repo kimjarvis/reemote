@@ -34,9 +34,9 @@ from sysctl_article_common import (
     LEGACY_CONF,
     SWAPPINESS_KEY,
     execute,
-    is_ubuntu,
     load_inventory,
     parser,
+    privilege_kwargs,
 )
 
 SYSCTL_D_DROPINS = (
@@ -47,6 +47,7 @@ SYSCTL_D_DROPINS = (
 
 
 def deploy(host):
+    become = privilege_kwargs(host.family)
     # Drop the one keyed line, leaving /etc/sysctl.conf and its comments in place.
     yield op(
         sysctl.setting,
@@ -56,8 +57,7 @@ def deploy(host):
         present=False,
         sysctl_file=LEGACY_CONF,
         reload=False,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     # Uninstall the whole-file drop-ins this article wrote.
     yield op(
@@ -66,8 +66,7 @@ def deploy(host):
         settings=(),
         sysctl_file="/etc/sysctl.d/99-reemote-network.conf",
         present=False,
-        sudo=True,
-        when=is_ubuntu,
+        **become,
     )
     for path in SYSCTL_D_DROPINS:
         yield op(
@@ -77,8 +76,7 @@ def deploy(host):
             settings=(),
             present=False,
             apply=False,
-            sudo=True,
-            when=is_ubuntu,
+            **become,
         )
 
 
