@@ -13,6 +13,7 @@
 | Mid-sweep edits | commit `aca63c4` retargeted `examples/modules/apt/apt_ppa.py` from the dead Bitcoin PPA to the deadsnakes PPA at 10:52, inside the sweep window, so that row's cell and its log name different repositories |
 | Post-sweep widening | `examples/articles/files` dropped its Ubuntu-only inventory filter and `when=is_ubuntu` guards for a per-family escalator (`sudo` on Ubuntu and RedHat, `doas` on the sudo-less Alpine hosts). All eight runnable scripts were re-verified live on all seven hosts on 2026-12-08, so its cells and the totals below carry that re-run rather than the sweep window |
 | Failing-subset re-run | the rows the capture did not pass were re-run live against the same seven hosts: the 2026-12-08 pass (`.cache/failrerun-1215/`) plus a 600-second solo pass (`.cache/solo-1215/`), then on 2026-12-09 a failing-subset sweep (`.cache/failrerun-131/`, 108 rows) that self-inflicted a dpkg-lock cascade from three 60/300-second budget kills, followed by a lock-gated re-run of the 35 lock victims (`.cache/lockvict-131/`) that turned 25 of them green; every green row folds its newest verdict, the rest stand |
+| Pin-lane widening | `examples/roles/zabbix_agent.py` wrote one pinned Ubuntu suite (`noble`) for every apt host and dropped the two that disagreed, so its row carried a single Ubuntu cell. That constant is now a `(family, release)` lane table measured against `repo.zabbix.com` in December 2026 — `jammy`, `noble` and `resolute` each publish the trio as `1:7.0.32-2+ubuntu<release>`, `rhel/9` and `rhel/10` as `0:7.0.32-release2` — and all five lanes ran live on 2026-12-09: installed, reconfigured, undone and read back clean. Alma 10.3 needed one more prerequisite first: the role's SELinux stage reads `semanage`, which upstream never installs past EL8 (its D20), so the example installs `policycoreutils-python-utils` itself. The two Alpine cells stay blank because the gate drops the other families before the deploy |
 | Un-parked row | `examples/roles/gitlab.py` parked its `__main__` when the capture ran (issue #120), so its row was blank on every host; it has since been un-parked behind a per-release pin gate and run live on 2026-12-09, which installed, reconfigured and undid on `centos9` and `ubuntu24` -- those two cells carry that pass, and the rest of the row stays blank because the release gate skipped Alma 10.3 and Ubuntu 26.04 and the family guard ignored the Alpine entry of the roster that pass was offered, while Ubuntu 22.04 and Alpine 3.25 were not in it; each lane host is still a full omnibus install, so a sweep of this row that reaches a lane pays the better part of an hour for it and reads 🕒 under the 300-second budget rather than a regression |
 
 ## Legend
@@ -44,15 +45,15 @@
 | Alma 10.3 | 728 | 3 | 1 | 326 |
 | Alpine 3.22 | 339 | 8 | 0 | 711 |
 | Alpine 3.25 | 340 | 0 | 0 | 718 |
-| Ubuntu 22.04 | 796 | 8 | 2 | 252 |
+| Ubuntu 22.04 | 797 | 8 | 2 | 251 |
 | Ubuntu 24.04 | 798 | 8 | 1 | 251 |
-| Ubuntu 26.04 | 793 | 10 | 1 | 254 |
+| Ubuntu 26.04 | 794 | 10 | 1 | 253 |
 
 | Family | hosts | ✅ | ❌ | 🕒 | guarded |
 | --- | --- | --- | --- | --- | --- |
 | RedHat | 2 | 1445 | 4 | 2 | 665 |
 | Alpine | 2 | 679 | 8 | 0 | 1429 |
-| Ubuntu | 3 | 2387 | 26 | 4 | 757 |
+| Ubuntu | 3 | 2389 | 26 | 4 | 755 |
 
 ## Matrix
 
@@ -1532,7 +1533,7 @@
 | [**systemd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/systemd.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**users.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/users.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**varnish.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/varnish.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**zabbix_agent.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/zabbix_agent.py) | ✅ | ✅ |  |  |  | ✅ |  |
+| [**zabbix_agent.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/zabbix_agent.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 
 | Cause | Examples | Hosts |
 | --- | --- | --- |
@@ -2002,4 +2003,4 @@
 | [`examples/roles/systemd.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/systemd.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/users.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/users.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/varnish.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/varnish.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
-| [`examples/roles/zabbix_agent.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/zabbix_agent.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 24.04 |
+| [`examples/roles/zabbix_agent.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/zabbix_agent.py) | ✅ | the five green cells are three runs on 2026-12-09, not one sweep: a full-roster pass (which aborted on Alma 10.3's missing `semanage` after the lane gate had already named all five hosts), then an Ubuntu-only pass naming `ubuntu22`, `ubuntu24` and `ubuntu26` on their own suites, then EL passes on `centos9` and `alma10` after the tooling prerequisite was added. The Alpine cells are blank by the gate, not by the role's family guard alone |

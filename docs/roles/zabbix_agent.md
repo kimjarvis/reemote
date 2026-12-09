@@ -118,7 +118,11 @@ same host for its own manager, `apt` or `dnf`. SSH access with passwordless sudo
 (or a `privilege` section): every request carries `sudo=True`, because reemote has
 no play-level `become`. A RedHat host that asks for the SELinux tasks needs
 `semanage` and `setsebool`, which is what the three SELinux package tasks install
-before the two SELinux operations run.
+before the two SELinux operations run — on EL8 and older. Past that the dispatch has
+no branch at all (D20), so a current Enterprise Linux host reads
+`semanage permissive -l` with whatever the image happens to ship — CentOS Stream 9
+carries the binary, AlmaLinux 10.3 does not; `examples/roles/zabbix_agent.py` installs
+`policycoreutils-python-utils` itself for that reason (§5).
 
 ## 3. Variables
 
@@ -227,16 +231,27 @@ artifact — a standalone program with its own `main()`, no shared runner. It
 loads and validates `inventory.json`, resolves the role's variables (overlaid
 with the `repo: "other"`/`version: "7.0"` pair the demo hosts need), **awaits**
 the async factory, and drives the deploy with `run_waves` — a `dry=True`
-one-wave preview, then the real apply. The four repository/prerequisite requests
-lead the deploy, ahead of the composed role stage:
+one-wave preview, then the real apply. The repository/prerequisite requests
+lead the deploy, ahead of the composed role stage — one `apt.repo` per Ubuntu suite the
+inventory's lanes name, so how many there are depends on the roster:
 
 ```python
-from reemote import op, resolve_vars, run_waves, scoped, validate_inventory
+from reemote import (gather_fact, op, resolve_vars, run_waves, scoped,
+                     server, validate_inventory)
 from reemote.modules import apt, dnf, files
 from reemote.roles import ZabbixAgentVars, zabbix_agent
 
+# (family, release) -> the Ubuntu suite the deb line names; None on RedHat, whose
+# baseurl leaves $releasever for dnf. Measured on repo.zabbix.com, December 2026.
+ZABBIX_LANES = {("Ubuntu", "jammy"): "jammy", ("Ubuntu", "noble"): "noble",
+                ("Ubuntu", "resolute"): "resolute",
+                ("RedHat", "9"): None, ("RedHat", "10"): None}
+
 ZABBIX_OVERRIDES = {"version": "7.0", "repo": "other",
                     "server": "192.168.1.10", "serveractive": "192.168.1.10"}
+
+def zabbix_apt_line(suite):
+    return f"deb http://repo.zabbix.com/zabbix/7.0/ubuntu {suite} main"
 
 def is_ubuntu(host):                             # static: only host.family
     return host.family == "Ubuntu"
@@ -247,6 +262,18 @@ def is_redhat(host):
 async def main() -> None:
     inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
     validate_inventory(inventory)
+    # select_zabbix_lanes: one server.LinuxDistribution read per Ubuntu/RedHat
+    # host, keyed into ZABBIX_LANES (codename on apt, major on dnf), returning
+    # (armed, lanes, skipped). `inventory` — and so the undo pass — is armed from
+    # the gate's output, so a host with no proven archive is contacted by neither.
+    inventory, lanes, skipped = await select_zabbix_lanes(inventory)
+    if not inventory:
+        return                                   # nothing proven: nothing contacted
+    # ZABBIX_UBUNTU_SUITES is derived from the table, so the two cannot drift; a
+    # suite only gets a request when some armed host actually runs it.
+    lane_requests = tuple(
+        (suite, frozenset(n for n, _label, s in lanes if s == suite))
+        for suite in ZABBIX_UBUNTU_SUITES if any(s == suite for _n, _l, s in lanes))
     vars_set = resolve_vars(ZabbixAgentVars, "zabbix_agent", inventory,
                             overrides=ZABBIX_OVERRIDES)
     key_text = await files.fetch_url("http://repo.zabbix.com/zabbix-official-repo.key")
@@ -257,10 +284,14 @@ async def main() -> None:
                  src=io.BytesIO(key_text.encode("utf-8")),
                  dest="/etc/apt/trusted.gpg.d/zabbix-official-repo.gpg",
                  keyid="A14FE591", sudo=True, when=is_ubuntu)
-        yield op(apt.repo, name="Add the Zabbix Ubuntu repository",
-                 src="deb http://repo.zabbix.com/zabbix/7.0/ubuntu noble main",
-                 filename="repo_zabbix_com_zabbix_7_0_ubuntu", update_cache=True,
-                 sudo=True, when=is_ubuntu)
+        for suite, names in lane_requests:
+            yield op(apt.repo, name=f"Add the Zabbix Ubuntu repository ({suite})",
+                     src=zabbix_apt_line(suite),
+                     filename="repo_zabbix_com_zabbix_7_0_ubuntu", update_cache=True,
+                     sudo=True, when=hosts_in_lane(names))  # host.name in names
+        yield op(dnf.packages,                # the role's SELinux stage reads semanage
+                 name="Install the SELinux policy tooling the role's read needs",
+                 packages=("policycoreutils-python-utils",), sudo=True, when=is_redhat)
         yield op(dnf.repo, name="Add the Zabbix RHEL repository", src="zabbix",
                  description="Zabbix Official Repository - $basearch",
                  baseurl="http://repo.zabbix.com/zabbix/7.0/rhel/$releasever/$basearch/",
@@ -276,7 +307,7 @@ async def main() -> None:
     print(report.tree())
 ```
 
-The last of those four is not decoration, and EPEL's own Zabbix is the reason on
+The last of them is not decoration, and EPEL's own Zabbix is the reason on
 either major — in two different shapes. On EPEL 9 `zabbix-agent` is a Zabbix 6.0
 (`1:6.0.48-1.el9`) whose epoch outranks the vendor's un-epochled `7.0.32`, so the
 role's own unscoped request resolves the agent to EPEL — which requires EPEL's
@@ -291,6 +322,36 @@ settles both without consulting either: it renders `--disablerepo='*'
 --enablerepo=zabbix`, installs the three vendor packages, and the role's request then
 reads them as present.
 
+**The lane table is what widened this row.** A single `ZABBIX_CODENAME = "noble"`
+constant used to write 24.04's suite for every apt host, and the guard that kept the
+example honest contacted each host, read its codename and dropped the two that
+disagreed — so `jammy` and `resolute` never ran and this row carried one Ubuntu cell.
+`select_zabbix_lanes` decides the same question control-side from a frozen
+`(family, release)` table instead: three Ubuntu suites and two EL majors, each measured
+against `repo.zabbix.com` in December 2026 (`jammy`/`noble`/`resolute` publish the trio
+as `1:7.0.32-2+ubuntu<release>`, `rhel/9` and `rhel/10` as `0:7.0.32-release2`, whose
+`baseurl` needs no literal because dnf expands `$releasever`). A pair with no row is
+skipped by name rather than handed another release's line, where the trio resolves and
+then dies on `E: Unable to correct problems, you have held broken packages`. The
+2026-12-09 pass ran every lane the table names: `ubuntu22`, `ubuntu24` and `ubuntu26`
+each planned exactly their own `deb` line and took
+`Debian | Installing zabbix-agent [changed: 3 package(s) to install]`, and `centos9`
+and `alma10` resolved the trio through `--disablerepo='*' --enablerepo=zabbix`. All
+five then undid themselves, repo file, keyring, packages, rendered conf and permissive
+domain included, and were read back clean.
+
+**The tooling request exists because the role stops short of it.** Upstream has no
+policycoreutils branch past EL8 (D20, §9), so a current Enterprise Linux host reads
+`semanage permissive -l` with whatever the image happens to ship — CentOS Stream 9
+carries the binary, AlmaLinux 10.3 does not, and there the read reported no refusal at
+all: it exited 127 and took the deploy down with a `CommandError`. The example installs
+the tool itself, unscoped and before the vendor repo file is written, so the name
+resolves from the release's own archives:
+`policycoreutils-python-utils` (`3.6-9.el9` on CentOS Stream 9, `3.11-1.el10` from
+AlmaLinux 10.3's appstream). Presence is fact-based, so the host that already carries
+it plans `no change: all packages present`. It is the one thing installed here that the
+undo pass does not hand back: the package belongs to the release, not to Zabbix.
+
 From the repository root:
 
 ```bash
@@ -303,9 +364,10 @@ for a preview (D19). The `dry=True` pass then parks on each host's first barrier
 unknown until run` on RedHat — and plans nothing further.
 
 **Run the program twice.** The second pass must report no package, repository or
-configuration change and queue no restart: on Ubuntu the keyring and both
-repository lines exist, on RedHat the `/etc/yum.repos.d` file is byte-identical
-and the vendor trio is installed, the rendered conf is byte-identical, the unit is
+configuration change and queue no restart: on Ubuntu the keyring and the lane's
+one repository line exist — the suites that host was not given plan as no-ops — and on
+RedHat the `/etc/yum.repos.d` file is byte-identical and the vendor trio is installed,
+the rendered conf is byte-identical, the unit is
 running and enabled — and the handler wave is simply *gone*, the checkpoint's
 notification read proving itself. One line is the documented exception: on an
 enforcing RedHat host `Allow zabbix_agent to start (SELinux)` reports a change on
@@ -488,9 +550,17 @@ EL8 host gains `python3-policycoreutils` and `selinux-policy-targeted`, and an E
 one the legacy `policycoreutils-python` instead (D20). And `Allow zabbix to run sudo
 commands (SELinux)` is absent because its knob defaults to false (D16).
 
-The **RedHat family is verified offline only** — these are the simulated host's
-lines, not a live Rocky run. The Alpine host appears in no tree: no barrier record,
-no request line.
+The **lines above are the simulated host's**, not a live run: the snapshot test is
+what carries the role's own RedHat wave shape, `repo: "zabbix"` included. On the live
+hosts the example overrides that knob to `"other"`, so the repository wave disappears
+outright — no two `.repo` writes, no `repository setup done` checkpoint and no
+`Do a yum clean` at all (D15) — and the role's stage runs one wave shorter: its release
+read in wave 0, install and enable in wave 1, the SELinux exemption and the configure
+tasks in wave 2, the handler in wave 3, with the example's own `dnf.repo` and trio
+install ahead of it in the `(root)` wave. Verified on `centos9` and `alma10` on
+2026-12-09. The Alpine host appears in no tree: no barrier record, no request line —
+and since the release gate drops the other families before the deploy, in no plan tree
+of the example either.
 
 ## 8. Deliberate deviations from the Ansible role
 

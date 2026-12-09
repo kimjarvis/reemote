@@ -39,7 +39,9 @@ The control machine needs outbound HTTP to ``repo.zabbix.com`` (the signing key,
 which this script fetches once before the first wave) and each target needs egress
 to the same host for its own manager: the apt archive on Ubuntu, the
 ``rhel/<major>`` one on RedHat. Hosts outside the ``"Ubuntu"`` and ``"RedHat"``
-families are skipped silently by the role's guard.
+families never reach the deploy at all -- the release gate drops them, exactly as the
+role's own family guard would -- and so does a target-family host whose release the
+vendor has no 7.0 archive for (§"The lane table" below).
 
 Prerequisite -- the vendor repository
 -------------------------------------
@@ -52,15 +54,18 @@ install will read:
 
 * ``apt.key`` places the armored vendor key in ``/etc/apt/trusted.gpg.d/``, gated on
   its key id so a converged host reports no change;
-* ``apt.repo`` writes the ``deb`` line and refreshes the index (``update_cache``);
+* ``apt.repo`` writes the ``deb`` line for the suite the host's lane names and
+  refreshes the index (``update_cache``);
+* ``dnf.packages`` installs the SELinux policy tooling the role's exemption read
+  needs, unscoped, from the release's own archives;
 * ``dnf.repo`` writes the ``[zabbix]`` file, whose ``$releasever`` dnf expands;
 * ``dnf.packages`` installs the trio on the RedHat side, scoped to that one
   repository with ``repos=("zabbix",)``.
 
-Each carries a ``when`` guard, so an Alpine host sees four skipped lines and the
-role's own silence, and every one of them lands in the wave ahead of the role's
-package requests -- the driver applies each request before pulling the next out of
-a wave.
+Each carries a ``when`` guard, so a host is offered the other family's lines as
+skips, and an Ubuntu host is offered every suite's ``deb`` line and runs only the
+one its lane chose. Every one of them lands in the wave ahead of the role's package
+requests -- the driver applies each request before pulling the next out of a wave.
 
 The scoped install is needed because EPEL carries Zabbix packages of its own on
 both supported majors, and none of them is spelled the way the role asks. On EPEL 9
@@ -83,6 +88,19 @@ Nothing on this path is the role's own EPEL lane: ``repo`` is overridden to
 ``"other"``, so the ``epel_packages`` rename never runs -- the role's D17 note
 carries the names EPEL really publishes.
 
+The tooling request answers for the role's own SELinux stage. That stage
+exempts ``zabbix_agent_t`` from enforcement, and to decide whether it must it reads
+``semanage permissive -l``, unprivileged -- a binary from
+``policycoreutils-python-utils``, which the role never installs past EL8 (D20) and
+which the two images ship differently: CentOS Stream 9 carries it, AlmaLinux 10.3
+does not, and there the read did not even reach a refusal -- it exited 127 and took
+the whole deploy down with a ``CommandError``. Guarding the family away would have
+kept the example honest only by leaving that lane untested, so the prerequisite
+installs the package instead. The
+vendor archive carries no such name, and the request is deliberately unscoped for the
+same reason -- the tool belongs to the release. It stays on the host afterwards, see
+§"The undo pass".
+
 The repository cannot come from the role's own stage on these hosts.
 :attr:`~reemote.roles.zabbix_agent.ZabbixAgentVars.repo` ``= "zabbix"`` looks the
 (``version``, codename) pair up in the role's ``sign_keys`` table, which is upstream's
@@ -94,11 +112,41 @@ no ``rhel/9`` directory either). ``server`` and ``serveractive`` are overridden 
 placeholder Zabbix server, so the rendered configuration names a source instead of
 reproducing upstream's empty ``Server=`` line.
 
+The lane table
+--------------
+
+Which suite the ``deb`` line names is decided control-side, from
+:data:`ZABBIX_LANES`: five ``(family, release)`` pairs measured against the vendor
+index in December 2026, not a probe of what some host's package cache happens to
+offer. ``repo.zabbix.com`` keys its Ubuntu archive by suite, and all three suites the
+demo fleet runs -- ``jammy``, ``noble``, ``resolute`` -- publish the trio the role
+installs, each as ``1:7.0.32-2+ubuntu<release>``; ``rhel/9`` and ``rhel/10`` publish
+the same trio as ``0:7.0.32-release2``, and their ``baseurl`` needs no literal at all
+because dnf expands ``$releasever`` to the major the host reports.
+
+:func:`select_zabbix_lanes` reads each target-family host's
+``server.LinuxDistribution`` once, keys the table with that host's codename or major,
+and keeps only the rows. The kept Ubuntu hosts are grouped by suite and the deploy
+yields one ``apt.repo`` request per group, ``when``-guarded on the group's host names,
+so every Ubuntu host is offered the line its own release was built against and the
+plan tree prints the suite it chose. A pair the table has no row for is dropped with a
+printed skip line: an EL major the vendor has no tree for would otherwise aim dnf at a
+missing directory, and an Ubuntu host would otherwise be handed another release's
+suite, where the trio resolves and then dies on "E: Unable to correct problems, you
+have held broken packages".
+
+That refusal used to be the whole gate. A single ``ZABBIX_CODENAME = "noble"``
+constant wrote 24.04's suite for every Ubuntu host, so the guard that kept the
+example honest contacted each host, read its codename and dropped the two that
+disagreed: jammy and resolute were never installed, which is why this row of the
+matrix carried one Ubuntu cell. The table is what lets those hosts run instead of
+being refused -- the vendor serves them, the example simply had no line for them.
+
 ``main`` drives the deploy twice: a ``dry=True`` preview first, then the real
 apply. The signing key is fetched in ``main``, before either pass, and the dry pass
 parks at each host's release read -- ``fact(LsbRelease)`` on Ubuntu,
-``fact(LinuxDistribution)`` on RedHat -- so it plans one wave deep: the four
-prerequisite requests, then that barrier on every supported host. A
+``fact(LinuxDistribution)`` on RedHat -- so it plans one wave deep: every
+prerequisite request, then that barrier on every supported host. A
 converged rerun is the honest preview: run the whole program a second time and
 every package, repository and configuration line reports no change, and the
 restart-handler wave disappears -- the checkpoint's notification set holds none
@@ -107,10 +155,13 @@ SELinux exemption: ``Allow zabbix_agent to start (SELinux)`` re-plans
 ``semanage permissive -a`` on every pass, because its ``PermissiveDomains`` read
 is the unprivileged ``semanage permissive -l``, which an enforcing host refuses
 (``ValueError: SELinux policy is not managed or store cannot be accessed``), so
-the request never sees the exemption it made. It is a no-op command and its name
-sits outside the role's notifying set, so it changes nothing downstream. On
-RedHat one stage disappears outright: with
-``repo: "other"`` the role never reaches its own ``.repo`` writes, so
+the request never sees the exemption it made. The tooling above is the difference
+between that re-planned line and a hard stop: where the image ships no ``semanage``
+the read is a ``CommandError`` (exit 127) and the deploy never reaches the exemption.
+The re-plan is upstream's own behaviour, not this example's -- the request is a no-op
+command and its name sits outside the role's notifying set, so nothing downstream
+changes. On RedHat one stage disappears outright: with ``repo: "other"`` the role
+never reaches its own ``.repo`` writes, so
 ``Do a yum clean`` is not issued at all (D15) and the example's ``dnf.repo`` request
 stands in for that whole wave.
 
@@ -122,18 +173,22 @@ back -- a plain ``run`` of the removal directions for everything this script
 and the role together placed: ``systemd.service`` down-and-disables
 ``zabbix-agent``; a guarded elevated ``semanage permissive -d`` drops the SELinux
 exemption the role re-applies every pass; the three packages come out
-(``purge=True`` on apt); the artifacts go (Ubuntu the ``ZABBIX_APT_FILENAME``
-drop-in line and the global-trust keyring, RedHat the ``[zabbix]`` repo file --
-issue #107's ``zabbix`` residue); and ``files.directory`` clears ``/etc/zabbix``
-of the rendered ``zabbix_agentd.conf`` an RPM would otherwise leave as a
-``.rpmsave``. Fact-gated throughout, so an untouched host plans nothing.
+(``purge=True`` on apt); the artifacts go (Ubuntu one ``apt.repo`` removal per
+suite the lane table can name -- the line this host's lane wrote is the one that
+matches, the others plan as no-ops -- plus the global-trust keyring, RedHat the
+``[zabbix]`` repo file -- issue #107's ``zabbix`` residue); and ``files.directory``
+clears ``/etc/zabbix`` of the rendered ``zabbix_agentd.conf`` an RPM would otherwise
+leave as a ``.rpmsave``. Fact-gated throughout, so an untouched host plans nothing.
+The one thing the example installs and does not hand back is ``SELINUX_TOOLING``: it
+belongs to the release rather than to Zabbix, and removing it would only re-break the
+next run.
 """
 
 import asyncio
 import io
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -146,11 +201,13 @@ from reemote import (
     PrivilegeError,
     Shell,
     gather_action,
+    gather_fact,
     op,
     resolve_vars,
     run,
     run_waves,
     scoped,
+    server,
     systemd,
     validate_inventory,
 )
@@ -158,13 +215,31 @@ from reemote.modules import apt, dnf, files
 from reemote.roles import ZabbixAgentVars, zabbix_agent
 
 #: The Zabbix release the example installs. 4.4 -- the role's default -- has no
-#: ``rhel/9`` directory and no ``noble`` suite on ``repo.zabbix.com``; this one serves
-#: both supported families on the demo hosts.
+#: ``rhel/9`` directory and no suite for any current Ubuntu release on
+#: ``repo.zabbix.com``; this one serves both supported families on the demo hosts.
 ZABBIX_VERSION = "7.0"
 
-#: The Ubuntu suite named in the apt line. ``apt.repo`` writes a literal line, so the
-#: example pins the release it verified; another suite needs its own name here.
-ZABBIX_CODENAME = "noble"
+#: The ``(family, release)`` pairs the Zabbix 7.0 archive really serves, measured
+#: against ``repo.zabbix.com`` in December 2026: ``zabbix/7.0/ubuntu/dists`` has a
+#: ``main`` index for ``jammy``, ``noble`` and ``resolute``, and each of the three
+#: publishes ``zabbix-agent``, ``zabbix-sender`` and ``zabbix-get`` as
+#: ``1:7.0.32-2+ubuntu<release>``; ``zabbix/7.0/rhel/9`` and ``zabbix/7.0/rhel/10``
+#: each publish the same trio as ``0:7.0.32-release2``. A release outside those five
+#: pairs is absent from the table -- ``bookworm`` 404s, and no older Ubuntu suite
+#: carries a 7.0 build -- so the table is the claim and its provenance is its date.
+#:
+#: The value is the Ubuntu suite the ``deb`` line names, or ``None`` for RedHat, whose
+#: baseurl leaves ``$releasever`` for dnf to expand and so needs no literal. Presence
+#: of the key is therefore what gates a host: :func:`select_zabbix_lanes` keeps the
+#: rows and drops everything else, rather than installing an Ubuntu host against
+#: another release's suite or pointing dnf at a directory the vendor never made.
+ZABBIX_LANES: dict[tuple[str, str], str | None] = {
+    ("Ubuntu", "jammy"): "jammy",
+    ("Ubuntu", "noble"): "noble",
+    ("Ubuntu", "resolute"): "resolute",
+    ("RedHat", "9"): None,
+    ("RedHat", "10"): None,
+}
 
 #: The Zabbix server the rendered configuration allows for passive checks and reports
 #: active checks to. Upstream leaves both variables empty; the example names a
@@ -178,21 +253,52 @@ ZABBIX_KEY_URL = "http://repo.zabbix.com/zabbix-official-repo.key"
 ZABBIX_KEY_ID = "A14FE591"
 ZABBIX_KEYRING = "/etc/apt/trusted.gpg.d/zabbix-official-repo.gpg"
 
-#: The two repository lines, both served from :data:`ZABBIX_REPO_BASE`. The apt file
+#: The two repositories, both served from :data:`ZABBIX_REPO_BASE`. The apt file
 #: keeps the name the role gives its own (``repo_zabbix_com_zabbix_<version>_ubuntu``)
 #: and the dnf file the vendor's ``[zabbix]`` id, with ``$releasever`` left for dnf to
 #: expand. Neither copies the role's second, non-supported repository: one archive is
 #: enough for the three packages.
 ZABBIX_REPO_BASE = f"http://repo.zabbix.com/zabbix/{ZABBIX_VERSION}"
 ZABBIX_VERSION_FILED = ZABBIX_VERSION.replace(".", "_")
-ZABBIX_APT_LINE = f"deb {ZABBIX_REPO_BASE}/ubuntu {ZABBIX_CODENAME} main"
 ZABBIX_APT_FILENAME = f"repo_zabbix_com_zabbix_{ZABBIX_VERSION_FILED}_ubuntu"
 ZABBIX_DNF_BASEURL = f"{ZABBIX_REPO_BASE}/rhel/$releasever/$basearch/"
+
+
+def zabbix_apt_line(suite: str) -> str:
+    """The ``deb`` line naming one proven Ubuntu lane's suite.
+
+    ``apt.repo`` writes a literal line and matches it on its parsed identity, so the
+    suite is the only thing the Ubuntu lanes differ in -- and the one thing that
+    cannot be guessed: a host handed another release's suite resolves the trio against
+    builds compiled against that release's libraries and dies on "E: Unable to correct
+    problems, you have held broken packages".
+    """
+    return f"deb {ZABBIX_REPO_BASE}/ubuntu {suite} main"
+
+
+#: The Ubuntu suites :data:`ZABBIX_LANES` proves, oldest first, derived from the table
+#: so the two cannot drift: the deploy writes one ``apt.repo`` request per suite some
+#: armed host actually runs, and the undo names every one of them.
+ZABBIX_UBUNTU_SUITES: tuple[str, ...] = tuple(
+    suite
+    for (family, _release), suite in ZABBIX_LANES.items()
+    if family == "Ubuntu" and suite is not None
+)
 
 #: The trio the role installs, restated here for the repository-scoped RedHat
 #: prerequisite. Same names as the role's default
 #: :attr:`~reemote.roles.zabbix_agent.ZabbixAgentVars.packages`.
 ZABBIX_PACKAGES = ("zabbix-agent", "zabbix-sender", "zabbix-get")
+
+#: The package owning ``/usr/sbin/semanage``, which the role's SELinux stage reads
+#: (``semanage permissive -l``) before it exempts ``zabbix_agent_t``. The role stops
+#: installing it at EL8 (D20) and the demo images differ: CentOS Stream 9 already
+#: carries ``3.6-9.el9``, while the read on AlmaLinux 10.3 answered exit 127 -- its
+#: appstream publishes ``3.11-1.el10`` -- so the example installs the package itself
+#: rather than gating the lane away. Unscoped and written ahead of the ``dnf.repo``
+#: request, so the name resolves from the release and never from the vendor archive;
+#: presence is fact-based, so the host that already carries it plans no change.
+SELINUX_TOOLING: tuple[str, ...] = ("policycoreutils-python-utils",)
 
 #: The id of the repository file ``dnf.repo`` writes below, and the scope of the
 #: scoped install -- the id dnf's ``--enablerepo`` takes.
@@ -255,14 +361,20 @@ def undo_zabbix_agent(host: Host) -> Generator[OperationRequest]:
         sudo=True,
     )
     if host.family == "Ubuntu":
-        yield op(
-            apt.repo,
-            name="Remove the Zabbix Ubuntu repository",
-            src=ZABBIX_APT_LINE,
-            filename=ZABBIX_APT_FILENAME,
-            present=False,
-            sudo=True,
-        )
+        # One removal per suite the lane table can name: this pass reads only
+        # ``host.family``, while the managed file holds whichever line the host's own
+        # lane wrote, and a filename-scoped ``apt.repo`` removal matches a *line*. The
+        # suites this host did not get therefore plan as no-ops, and the one it did get
+        # is the one that empties the file, which apt then unlinks.
+        for suite in ZABBIX_UBUNTU_SUITES:
+            yield op(
+                apt.repo,
+                name=f"Remove the Zabbix Ubuntu repository ({suite})",
+                src=zabbix_apt_line(suite),
+                filename=ZABBIX_APT_FILENAME,
+                present=False,
+                sudo=True,
+            )
         yield op(
             files.file,
             name=f"Remove {ZABBIX_KEYRING}",
@@ -325,44 +437,80 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
     print("\n== Undo pass: zabbix-agent removed, repo/key/config handed back ==")
 
 
-#: The shell command the capability gate runs on each Ubuntu host to learn its
-#: codename. Sourcing ``/etc/os-release`` is the standard idiom; the variable
-#: is already set and the echo prints it.
-ZABBIX_CODENAME_PROBE = '. /etc/os-release && echo "$VERSION_CODENAME"'
+def release_key(family: str, info: dict[str, Any]) -> str | None:
+    """The :data:`ZABBIX_LANES` key for one host's distribution read.
 
-
-async def zabbix_capable(
-    entries: list[dict[str, Any]],
-) -> list[dict[str, Any]] | None:
-    """Ubuntu/RedHat entries whose codename can install from the pinned suite.
-
-    The example writes a literal ``deb …/noble main`` line (ZABBIX_CODENAME);
-    a Ubuntu host whose codename is not noble -- jammy's archive carries
-    ``1:5.0.17`` which conflicts with the 7.0 suite -- fails with "E: Unable
-    to correct problems, you have held broken packages". RedHat uses
-    ``$releasever`` and is always kept. Returns ``None`` when no Ubuntu/RedHat
-    entry exists (nothing to gate); otherwise the capable subset.
+    Ubuntu keys on its codename, since that is what the vendor's ``dists`` directory
+    is named; Enterprise Linux on the numeric major, since that is what dnf expands
+    ``$releasever`` to. ``None`` -- a release file with no codename, a major that is
+    missing or unparseable -- means the table cannot be consulted, so the host is
+    skipped rather than installed against a guess.
     """
-    supported = [e for e in entries if e.get("family") in ("Ubuntu", "RedHat")]
-    if not supported:
+    if family == "Ubuntu":
+        release_meta = info.get("release_meta") or {}
+        return (release_meta.get("VERSION_CODENAME") or "").strip() or None
+    try:
+        return str(int(info.get("major")))
+    except (TypeError, ValueError):
         return None
-    ubuntu = [e for e in supported if e.get("family") == "Ubuntu"]
-    blocked: set[str] = set()
-    if ubuntu:
-        hosts = [Host.from_inventory(e) for e in ubuntu]
-        try:
-            results = await gather_action(hosts, Shell, command=ZABBIX_CODENAME_PROBE)
-        finally:
-            await asyncio.gather(*(h.aclose() for h in hosts))
-        for e in ubuntu:
-            result = results[e["host"]]
-            stdout = (result["stdout"] if result else "").strip()
-            # Keep the host only when its codename matches the pinned suite.
-            # A missing probe result (host unreachable) is kept so the deploy
-            # surfaces the real connection error.
-            if result and stdout != ZABBIX_CODENAME:
-                blocked.add(e["host"])
-    return [e for e in supported if e["host"] not in blocked]
+
+
+async def select_zabbix_lanes(
+    entries: list[dict[str, Any]],
+) -> tuple[
+    list[dict[str, Any]],
+    list[tuple[str, str, str | None]],
+    list[tuple[str, str]],
+]:
+    """Inventory entries with a proven repository, plus what runs and what does not.
+
+    Returns ``(armed, lanes, skipped)``. ``armed`` holds the target-family entries whose
+    ``(family, release)`` pair :data:`ZABBIX_LANES` carries -- the only entries the
+    deploy and the undo pass may contact. Nothing is written into them: the lane moves
+    the ``deb`` line this script writes, not a role variable, so ``version`` and
+    ``repo`` stay at the uniform call-site ``overrides``. ``lanes`` triples each armed
+    host's name with the release label ``main`` prints and the suite the table
+    chose, ``None`` on RedHat, where ``$releasever`` names the directory itself. A
+    target-family host with no row (an Ubuntu the vendor has no 7.0 suite for, an EL
+    major with no ``rhel/<major>`` tree, a release the read could not name) is dropped
+    and named in ``skipped``, so it is never handed another release's line and never
+    armed for a teardown either. Entries of another family are dropped in silence, as
+    before: the role's own family guard ignores them. The hosts this read builds are
+    closed here -- the deploy runs its own passes afterwards, and a pre-run fact read
+    must not leave an idle SSH session behind.
+    """
+    target = [entry for entry in entries if entry.get("family") in ("Ubuntu", "RedHat")]
+    hosts = [Host.from_inventory(entry) for entry in target]
+    try:
+        distros = await gather_fact(hosts, server.LinuxDistribution)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    armed: list[dict[str, Any]] = []
+    lanes: list[tuple[str, str, str | None]] = []
+    skipped: list[tuple[str, str]] = []
+    for entry in target:
+        family = entry["family"]
+        info = distros.get(entry["host"]) or {}
+        key = release_key(family, info)
+        name = info.get("name") or family
+        major = info.get("major")
+        label = f"{name} {major}" if major else name
+        if key is None or (family, key) not in ZABBIX_LANES:
+            skipped.append((entry["host"], label))
+            continue
+        armed.append(entry)
+        lanes.append((entry["host"], label, ZABBIX_LANES[(family, key)]))
+    return armed, lanes, skipped
+
+
+def hosts_in_lane(names: frozenset[str]) -> Callable[[Host], bool]:
+    """A ``when`` predicate for one Ubuntu lane: is this host one of its names?
+
+    The lane was chosen control-side from the release read, so the host's name is all
+    the predicate needs: each suite's request is planned on every Ubuntu host and runs
+    only on the hosts that suite was written for.
+    """
+    return lambda host: host.name in names
 
 
 def _key_stream(key_text: str) -> io.BytesIO:
@@ -386,20 +534,35 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in entries))
 
-        # Capability gate (issue #120 section 4): the example pins
-        # ZABBIX_CODENAME="noble" in the apt line; a jammy host whose codename
-        # differs cannot satisfy the versioned packages from that suite.
-        capable = await zabbix_capable(entries)
-        if capable is not None:
-            if not capable:
-                print(
-                    "\n== Skipped: no Ubuntu/RedHat host in this inventory can "
-                    "install from the pinned Zabbix suite =="
-                )
-                return
-            entries = capable
+        # The release lane gate: one distribution read per target-family host, looked
+        # up in the frozen ZABBIX_LANES table -- not probed against the host's own
+        # package cache, because which suite the vendor publishes is the vendor's
+        # business. ``inventory`` is armed from the gate's output, so the undo finally
+        # below is never handed a host the gate refused.
+        armed, lanes, skipped = await select_zabbix_lanes(entries)
+        if skipped:
+            print("\n== Skipped: no Zabbix 7.0 repository for this release ==")
+            for host_name, release in skipped:
+                print(f"{host_name}: {release}")
+        if not armed:
+            print(
+                "\n== Skipped (no pin lane): no Ubuntu/RedHat host with a proven "
+                "7.0 archive =="
+            )
+            return
+        inventory = armed
+        print("\n== Pin lane: the Zabbix 7.0 repository per host ==")
+        for host_name, release, suite in lanes:
+            print(f"{host_name}: {release} -> {suite or '$releasever'}")
 
-        inventory = entries
+        # The apt requests the deploy writes, grouped once here: a suite gets a request
+        # only if some armed host actually runs it, so a single-lane inventory still
+        # plans the one line it planned before.
+        lane_requests = tuple(
+            (suite, frozenset(name for name, _label, s in lanes if s == suite))
+            for suite in ZABBIX_UBUNTU_SUITES
+            if any(s == suite for _name, _label, s in lanes)
+        )
 
         # Resolve the role's variables before any host is contacted. The overrides sit
         # above the inventory's mapping, so the example needs no inventory edit.
@@ -429,14 +592,27 @@ async def main() -> None:
                 sudo=True,
                 when=is_ubuntu,
             )
+            # One request per suite in play, each ``when``-guarded on the hosts that
+            # suite was chosen for: this is where the lane table reaches the host.
+            for suite, names in lane_requests:
+                yield op(
+                    apt.repo,
+                    name=f"Add the Zabbix Ubuntu repository ({suite})",
+                    src=zabbix_apt_line(suite),
+                    filename=ZABBIX_APT_FILENAME,
+                    update_cache=True,
+                    sudo=True,
+                    when=hosts_in_lane(names),
+                )
+            # The tool behind the role's SELinux read, from the release's own
+            # repositories and before the vendor repo file exists, so nothing here can
+            # shadow it. On a host that has it the request plans no change.
             yield op(
-                apt.repo,
-                name="Add the Zabbix Ubuntu repository",
-                src=ZABBIX_APT_LINE,
-                filename=ZABBIX_APT_FILENAME,
-                update_cache=True,
+                dnf.packages,
+                name="Install the SELinux policy tooling the role's read needs",
+                packages=SELINUX_TOOLING,
                 sudo=True,
-                when=is_ubuntu,
+                when=is_redhat,
             )
             yield op(
                 dnf.repo,
