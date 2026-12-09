@@ -713,7 +713,7 @@ A second cleanup sends no commands. An unrelated tool is not a removal target. T
 The offline suite executes the article's canonical fence and every real-host script through persistent simulated hosts. It checks the embedded code against its source files, dependency ordering, family guards, non-mutating previews, two-pass convergence, explicit maintenance behaviour, missing-environment inspection and cleanup boundaries:
 
 ```bash
-.venv/bin/python -m pytest -q tests/test_uv_article_examples.py
+uv run pytest -q tests/test_uv_article_examples.py
 ```
 
 First preview a complete package setup. On a bare host this will stop at the first missing prerequisite; it cannot yet show the whole future deployment:

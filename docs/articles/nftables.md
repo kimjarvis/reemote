@@ -1712,7 +1712,7 @@ Because the examples never shared a table with anything else, no request here ca
 The focused pytest suite imports every script, validates the inventory it reads, runs each deploy twice against a persistent simulated fleet, replays the sequences above and checks that the article's Python fences match the runnable files:
 
 ```bash
-.venv/bin/python -m pytest -q tests/test_nftables_article_examples.py
+uv run pytest -q tests/test_nftables_article_examples.py
 ```
 
 For the real hosts, preview every script first, then apply the configuration examples in this order:

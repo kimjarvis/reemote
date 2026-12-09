@@ -808,7 +808,7 @@ If the file contains only environment lines and comments, the keyed removal leav
 The focused pytest suite imports every script, validates its inventory and requests, runs the canonical example against `SimulatedHost`, and applies the user and system cron examples twice. It also verifies root ownership for the system script, directory, and log; checks that root cron commands do not reference `/tmp`; proves that updates preserve unrelated lines; and confirms that the article's Python fences match the runnable files:
 
 ```bash
-.venv/bin/python -m pytest -q tests/test_crontab_article_examples.py
+uv run pytest -q tests/test_crontab_article_examples.py
 ```
 
 For the real hosts, preview every script first, then apply the user-table examples in this order:

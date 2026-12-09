@@ -1149,7 +1149,7 @@ Every managed file is present, so every request changes and each one is a single
 The focused pytest suite imports every script, validates the inventory it reads, runs each deploy twice against a persistent simulated host, replays the sequences below and checks that the article's Python fences match the runnable files:
 
 ```bash
-.venv/bin/python -m pytest -q tests/test_netplan_article_examples.py
+uv run pytest -q tests/test_netplan_article_examples.py
 ```
 
 For the real Ubuntu host, preview every script first, then apply the configuration examples in this order:

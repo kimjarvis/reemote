@@ -476,7 +476,7 @@ asyncio.run(run(INVENTORY, stage))
 
 `asyncio.run(run(...))` discards the returned tuple but still waits for completion and surfaces any exception. In application code, keep and inspect that tuple as `main()` does above.
 
-Now run `python configure.py`. Network interface and DNS replacement are disabled by default. Use `python configure.py --network` only when the host should use the shown `eth0` DHCP configuration, and `python configure.py --dns` only for an SSH host that should use the shown public resolvers. The flags can be combined. Its ordering is deliberate:
+Now run `uv run python examples/articles/alpine/configure.py`. Network interface and DNS replacement are disabled by default. Use `uv run python examples/articles/alpine/configure.py --network` only when the host should use the shown `eth0` DHCP configuration, and `uv run python examples/articles/alpine/configure.py --dns` only for an SSH host that should use the shown public resolvers. The flags can be combined. Its ordering is deliberate:
 
 - `apk.update` and `apk.upgrade` are separate operations; passing `update=True` or `upgrade=True` to `apk.packages` would silently do nothing because those options are intentionally not part of that operation.
 - Packages are installed before OpenRC service operations read their facts. The earlier bootstrap made OpenRC available during planning.
@@ -616,15 +616,15 @@ The weekly compliance job in `configure.py` uses `crontab.crontab`; the script i
 The scripts in this article were exercised against Alpine 3.20 with Podman. The sequence was:
 
 ```bash
-python hello.py
-python bootstrap.py
+uv run python examples/articles/alpine/hello.py
+uv run python examples/articles/alpine/bootstrap.py
 # Create alpine-lab with --cap-add=NET_ADMIN from the printed image ID.
-python stage_scan.py
-python configure.py
-python configure.py
-python restart_ssh.py
-python inventory_summary.py
-python fallback.py
+uv run python examples/articles/alpine/stage_scan.py
+uv run python examples/articles/alpine/configure.py
+uv run python examples/articles/alpine/configure.py
+uv run python examples/articles/alpine/restart_ssh.py
+uv run python examples/articles/alpine/inventory_summary.py
+uv run python examples/articles/alpine/fallback.py
 ```
 
 The first configuration run reports changes. On the second, the stateful rule, package, file and OpenRC operations converge. Two changes are expected in this lab even on a converged target. `apk.update` is a stateless index refresh, so it reports a change every time. `iptables.save` compares the complete `iptables-save` output, including chain-policy packet counters; traffic can therefore make it report drift even when every rule is unchanged. The repeated run still proves that the typed rule requests converge — “the command ran” alone is not evidence of idempotence.

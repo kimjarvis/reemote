@@ -949,7 +949,7 @@ The isolation preflight refuses cleanup if another rule references a lab chain. 
 The focused suite executes the canonical fence and each SSH script offline through the real drivers and a persistent simulated fleet. It checks preview safety, source and ordering semantics, repeat application, snapshot drift, explicit activation authorization, validation failure, cleanup, connection closure and equality between the article's Python fences and runnable files. The simulation does not prove kernel-extension support or packet delivery on your hosts.
 
 ```bash
-.venv/bin/python -m pytest -q tests/test_iptables_article_examples.py
+uv run pytest -q tests/test_iptables_article_examples.py
 ```
 
 For real hosts, inspect each script and preview it without `--apply` first. Install the tools before previewing firewall-dependent scripts. After that review, the ordinary lab sequence is:

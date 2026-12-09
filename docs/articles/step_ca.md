@@ -1128,7 +1128,7 @@ workflows below and checks that the article's Python fences match the runnable
 files:
 
 ```bash
-.venv/bin/python -m pytest -q tests/test_step_ca_article_examples.py
+uv run pytest -q tests/test_step_ca_article_examples.py
 ```
 
 For the real Ubuntu host, preview every script first, then apply the

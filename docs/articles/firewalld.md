@@ -876,7 +876,7 @@ The cleanup does not flush the ruleset, reset the default zone, stop firewalld, 
 The offline suite executes the canonical fence and each SSH script against persistent simulated hosts. It checks scope differences, handler ordering, family selection, read-only previews, failure paths, cleanup boundaries and the documented command sequences. It also pins the canonical text to the Alpine article and the Python fences to the runnable files:
 
 ```bash
-.venv/bin/python -m pytest -q tests/test_firewalld_article_examples.py
+uv run pytest -q tests/test_firewalld_article_examples.py
 ```
 
 Run the persistent baseline after reviewing the previews. There is no separate provisioning step to remember: the first script that speaks to the daemon installs and enables it as its own prerequisite pass:

@@ -892,15 +892,79 @@ def uv_gate_files() -> list[pathlib.Path]:
 def test_documented_run_commands_go_through_uv():
     """No documented example run may skip uv.
 
-    Static text, not an import: it catches the docstring literal block and the
-    article's bash fence alike, and it names the offending line so the fix is the
-    one-token prefix rather than a hunt.
+    Static text, not an import: it catches the docstring literal block and any
+    bash fence that spells out the example path, and it names the offending line
+    so the fix is the one-token prefix rather than a hunt.
     """
     offenders = []
     for path in uv_gate_files():
         offenders += documented_run_lines(path)
 
     assert not offenders, "run every example with uv:\n" + "\n".join(offenders)
+
+
+# --- fenced run commands go through uv ---------------------------------------
+
+# The scan above keys on the ``examples/`` prefix, so two spellings of the same
+# instruction slip past it: a command that names the virtualenv's interpreter
+# directly, and a bare filename for a script the repository does hold. Both run
+# whatever environment the reader's shell resolves instead of the locked one.
+# Only shell fences are read; a ``text`` fence carries transcripts and directory
+# listings, where a stray ``python`` is output rather than advice.
+
+SHELL_FENCE_LANGS = {"bash", "sh", "shell", "console"}
+FENCE_RE = re.compile(r"^\s*```(\w*)\s*$")
+INTERPRETER_PATH_RE = re.compile(r"^(?:\S*/)?bin/python\b")
+BARE_INTERPRETER_RE = re.compile(r"^python[0-9.]*\b")
+SCRIPT_NAME_RE = re.compile(r"([A-Za-z0-9_-]+\.py)")
+# A page's own links to its scripts, as used by the articles' example indexes.
+REPO_EXAMPLE_RE = re.compile(r"examples/[^\s`)\"']*?/([A-Za-z0-9_-]+\.py)")
+
+
+def fenced_run_lines(path: pathlib.Path) -> list[str]:
+    """Fenced commands in the markdown *path* that tell a reader to skip uv.
+
+    An interpreter path is always wrong: every command the repository documents
+    reaches its environment through ``uv run``, which is what selects ``uv.lock``.
+    A bare ``python <name>.py`` counts only when the same page also names that
+    file under ``examples/``. That separates a repository example from the
+    reader's own script -- the quickstart pages say to save ``hello.py`` and run it
+    from an activated virtualenv, where a bare ``python`` is the correct advice and
+    ``uv run`` would look for a project that is not there.
+    """
+    text = path.read_text(encoding="utf-8")
+    repo_examples = set(REPO_EXAMPLE_RE.findall(text))
+    offenders = []
+    language = None
+    for number, line in enumerate(text.splitlines(), 1):
+        fence = FENCE_RE.match(line)
+        if fence:
+            language = fence.group(1).lower() if language is None else None
+            continue
+        if language not in SHELL_FENCE_LANGS:
+            continue
+        command = line.strip()
+        named_here = BARE_INTERPRETER_RE.match(command) and (
+            set(SCRIPT_NAME_RE.findall(command)) & repo_examples
+        )
+        if INTERPRETER_PATH_RE.match(command) or named_here:
+            offenders.append(f"{relative(path)}:{number}: {command}")
+    return offenders
+
+
+def test_fenced_run_commands_go_through_uv():
+    """No shell fence may run a repository example outside uv.
+
+    The filename shape is what the article run steps reach for when they are
+    written from memory rather than from the example index, so it needs its own
+    scan of the fenced blocks.
+    """
+    offenders = []
+    for path in uv_gate_files():
+        if path.suffix == ".md":
+            offenders += fenced_run_lines(path)
+
+    assert not offenders, "run every documented example with uv:\n" + "\n".join(offenders)
 
 
 # --- end to end: the scripts that need no connection -------------------------

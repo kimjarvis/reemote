@@ -396,7 +396,7 @@ The focused pytest suite extracts every Python fence directly from this page. It
 From a development checkout with the test dependencies installed:
 
 ```bash
-.venv/bin/python -m pytest -q tests/test_docker_connector_article_examples.py
+uv run pytest -q tests/test_docker_connector_article_examples.py
 ```
 
 These are offline checks, not live certification of every image tag. The copied canonical transcript retains the Alpine article's earlier Podman verification.

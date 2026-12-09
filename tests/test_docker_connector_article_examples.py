@@ -442,7 +442,7 @@ def test_all_shell_fences_have_a_checked_purpose():
     assert commands[5] == [["python", "ubuntu_hello.py"]]
     assert commands[6] == [["python", "container_waves.py"]]
     assert commands[7] == [[
-        ".venv/bin/python", "-m", "pytest", "-q",
+        "uv", "run", "pytest", "-q",
         "tests/test_docker_connector_article_examples.py",
     ]]
 
