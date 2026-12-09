@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical two operations against persistent Ubuntu/RedHat SSH hosts."""
+"""Run the canonical two operations against persistent Ubuntu/RedHat SSH hosts.
+
+The article's baseline pair of ``files.install`` requests writes a greeting and
+the host name under ``/tmp``, each guarded ``when=is_ubuntu_or_redhat``. It
+uses the shared ``execute`` to preview first and apply only on ``--apply``,
+giving the Fluent Bit section the same visible starting point as the other
+articles.
+
+Run it with::
+
+    uv run python examples/articles/fluent_bit/fluent_bit_hello.py
+"""
 
 import asyncio
 import sys

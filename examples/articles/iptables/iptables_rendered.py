@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Render and validate a replacement filter table; activation needs separate consent."""
+"""Render and validate a replacement filter table; activation needs separate consent.
+
+``render_rules`` builds a default-drop ``iptables-restore`` filter table,
+``files.directory``/``files.install`` stage it as ``CANDIDATE`` (mode
+``0600``), and an ``act(Shell)`` runs ``iptables-restore --test`` and raises if
+the candidate is invalid. Only ``--activate`` issues ``iptables.restore`` to
+replace the live table, and applying that further requires ``--confirm-
+firewall-replacement``; all ``sudo``/``when=is_ubuntu_or_redhat``.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_rendered.py
+"""
 
 import asyncio
 import ipaddress

@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove the reserved lab and pycowsay tool; retain uv and managed interpreters."""
+"""Remove the reserved lab and pycowsay tool; retain uv and managed interpreters.
+
+It leads with the idempotent bootstrap stages (so the tool-removal read does
+not fail with exit 127 on a host that never installed uv), then ``uv.tools``
+removes the lab tool and ``uv.venv`` plus ``files.directory`` drop the lab
+environment and reserved directory. uv itself and any managed interpreters are
+deliberately retained, and every request is ``when=is_ubuntu``.
+
+Run it with::
+
+    uv run python examples/articles/uv/uv_cleanup.py
+"""
 
 import asyncio
 import sys

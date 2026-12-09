@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Enroll spokes over WireGuard, validate only inventory identities, then run agents."""
+"""Enroll spokes over WireGuard, validate only inventory identities, then run agents.
+
+Across three ``execute`` waves the script registers each spoke's ``cscli lapi``
+machine (``act(Shell, ...)`` guarded to create a 0600 credential file only
+once), then on the hub reads ``crowdsec.CrowdSecMachines`` and validates only
+names that registered from their pinned WireGuard IP, refusing unknown
+machines. A final wave applies ``detection_config``. It composes ``act``,
+``fact`` and ``op`` in a wave-barrier deploy rather than a plain generator.
+
+Run it with::
+
+    uv run python examples/articles/crowdsec/crowdsec_agents.py
+"""
 
 import asyncio
 import shlex

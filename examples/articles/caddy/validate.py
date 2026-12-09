@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run Caddy's explicit, read-only Caddyfile validation on Ubuntu/RedHat hosts."""
+"""Run Caddy's explicit, read-only Caddyfile validation on Ubuntu/RedHat hosts.
+
+A single ``caddy.validate`` request is the whole deploy. The operation is
+deliberately stateless -- it always yields ``caddy validate`` and never infers
+convergence from a fact -- so it is shown separate from ``caddy.config``, whose
+own reload already validates before swapping. A non-zero validator exit fails
+the apply phase without touching the live configuration.
+
+Run it with::
+
+    uv run python examples/articles/caddy/validate.py
+"""
 
 import asyncio
 import sys

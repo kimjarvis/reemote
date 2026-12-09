@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical two operations against persistent firewall hosts."""
+"""Run the canonical two operations against persistent firewall hosts.
+
+The article's baseline pair of ``files.install`` requests writes a greeting and
+the host name under ``/tmp``, each guarded ``when=is_nftables_host`` so they
+skip the Alpine demo host whose kernel cannot load ``nf_tables`` at all. It
+runs through the shared ``execute``, which previews the plan and applies only
+on ``--apply``.
+
+Run it with::
+
+    uv run python examples/articles/nftables/nftables_hello.py
+"""
 
 import asyncio
 import sys

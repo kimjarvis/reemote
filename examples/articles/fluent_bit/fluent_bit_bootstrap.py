@@ -1,7 +1,20 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install Fluent Bit on Ubuntu and RedHat hosts with a reviewed vendor key."""
+"""Install Fluent Bit on Ubuntu and RedHat hosts with a reviewed vendor key.
+
+Nothing installs without an ASCII-armored ``--repo-key``. The script gathers
+``server.LinuxDistribution`` to choose each host's lane control-side --
+Enterprise Linux via ``dnf.repo`` with a ``file://`` gpgkey and reviewed key,
+Ubuntu via ``apt.sources_file`` with ``signed_by`` -- each first installing
+prerequisites and the reviewed key with ``files.install``, then
+``fluent_bit.install``. Unsupported families, EL majors outside 9/10 or a
+missing codename raise before any change.
+
+Run it with::
+
+    uv run python examples/articles/fluent_bit/fluent_bit_bootstrap.py
+"""
 
 import asyncio
 import sys

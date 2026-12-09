@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install nginx on the real Ubuntu hosts and reload only changed hosts."""
+"""Install nginx on the real Ubuntu hosts and reload only changed hosts.
+
+It runs ``website.nginx_base`` -- an apt index refresh, the nginx package,
+removing the default-site symlink and starting the service -- then, only for
+hosts the report froze as changed via ``nginx_changed``, issues a second
+``run`` that reloads nginx through ``reload_nginx``; otherwise it prints that
+nginx is unchanged.
+
+Run it with::
+
+    uv run python examples/articles/website/nginx.py
+"""
 
 import asyncio
 import sys

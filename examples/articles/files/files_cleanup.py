@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove only this lab's two dedicated trees. Preview before using --apply."""
+"""Remove only this lab's two dedicated trees. Preview before using --apply.
+
+The deploy tears down only the lab: ``files.link`` with ``present=False`` for
+the two symlink names, ``files.file`` for the log, then ``files.directory`` for
+``ROOT_DIR`` and ``USER_DIR``. Removal is the phase that always needs
+elevation, so each request carries ``privilege_kwargs(host.family)`` and no
+family guard, letting one deploy clean every host.
+
+Run it with::
+
+    uv run python examples/articles/files/files_cleanup.py
+"""
 
 import asyncio
 import sys

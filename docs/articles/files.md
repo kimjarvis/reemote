@@ -207,7 +207,17 @@ The SSH version keeps the quickstart's greeting and host-name content, with dest
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical pair on persistent SSH hosts of every family, inside the files lab."""
+"""Run the canonical pair on persistent SSH hosts of every family, inside the files lab.
+
+Two ``files.install`` requests write a greeting and the host name into the
+login-writable ``USER_DIR``. Because both land in a user-owned tree, neither
+request elevates and none carries a family guard, so the same deploy runs
+unchanged on Ubuntu, RedHat and Alpine hosts.
+
+Run it with::
+
+    uv run python examples/articles/files/files_hello.py
+"""
 
 import asyncio
 import sys
@@ -258,7 +268,18 @@ The layout script creates a parent and its log directory, then ensures a log fil
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Create directories and a non-truncating log file; --touch refreshes its mtime."""
+"""Create directories and a non-truncating log file; --touch refreshes its mtime.
+
+``build_deploy`` ensures the root-owned lab directory and its ``logs``
+subdirectory with ``files.directory`` and an ``files.file`` log (mode ``0640``)
+that never truncates, optionally ``touch``-ing its timestamp on each apply. The
+directories live under root, so every request elevates with
+``privilege_kwargs(host.family)`` rather than a family test.
+
+Run it with::
+
+    uv run python examples/articles/files/files_layout.py
+"""
 
 import asyncio
 import sys
@@ -340,7 +361,19 @@ It uploads the same content to a login-owned path and installs a protected copy.
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read a local asset with Python, then upload and install its frozen content."""
+"""Read a local asset with Python, then upload and install its frozen content.
+
+The asset text is read controller-side into one ``io.BytesIO`` (created once,
+not per iteration). ``files.directory`` and ``files.put`` upload it
+unprivileged as the login user, while ``files.install`` converges the root-
+owned script with ``validate="sh -n {spool}"`` and ``files.file`` fixes
+ownership, both elevated with ``privilege_kwargs`` -- so only the protected
+half escalates.
+
+Run it with::
+
+    uv run python examples/articles/files/files_payload.py
+"""
 
 import asyncio
 import io
@@ -431,7 +464,18 @@ A symlink is a pathname pointing to another pathname; a hard link is another nam
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Create a pair of symlinks and a same-filesystem hard link in the lab."""
+"""Create a pair of symlinks and a same-filesystem hard link in the lab.
+
+``files.install`` stages the root-owned release file, then two ``files.link``
+requests create the ``current``/``enabled`` symlinks and a third with
+``symbolic=False`` makes a same-filesystem hard link. All of these paths sit
+under root, so every request elevates with ``privilege_kwargs`` and none needs
+a family guard.
+
+Run it with::
+
+    uv run python examples/articles/files/files_links.py
+"""
 
 import asyncio
 import sys
@@ -493,7 +537,19 @@ Here the same function manages one setting in two files:
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Apply one pure text transform through direct upload and protected install."""
+"""Apply one pure text transform through direct upload and protected install.
+
+A shared ``ensure_workers`` transform sets a single ``workers = 4`` directive
+and drops duplicates. ``files.directory`` and ``files.edit`` run unprivileged
+on the login-owned config, while ``files.transform`` (spool-and-install) and
+``files.file`` converge the root-owned config using ``privilege_kwargs``, so
+one deploy exercises both the unprivileged and elevated write paths without a
+family test.
+
+Run it with::
+
+    uv run python examples/articles/files/files_edits.py
+"""
 
 import asyncio
 import sys
@@ -593,7 +649,19 @@ port = {{ port }}
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Render a local Jinja2 template before Reemote previews or applies anything."""
+"""Render a local Jinja2 template before Reemote previews or applies anything.
+
+reemote has no template operation, so ``render_config`` renders ``app.ini.j2``
+with a control-side Jinja2 ``Environment`` (``StrictUndefined``, no autoescape)
+before the deploy. ``files.install`` writes the rendered content to the root-
+owned ``TEMPLATE_FILE`` and ``files.file`` converges its metadata, both
+elevated with ``privilege_kwargs`` while the rendered text itself is family-
+independent.
+
+Run it with::
+
+    uv run python examples/articles/files/files_templates.py
+"""
 
 import asyncio
 import sys
@@ -683,7 +751,19 @@ The read-only script below gathers presence for all lab files and reports detail
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read typed file facts; --check requires the lab files and protected-file policy."""
+"""Read typed file facts; --check requires the lab files and protected-file policy.
+
+Built with ``mutating=False``, ``collect`` gathers ``files.FileExists`` for
+every managed path plus ``File``, ``FileContents``, ``Directory``,
+``Sha256File``, ``FileLink`` and ``SameFile`` facts, printing the combined rows
+as JSON. Protected paths are read unprivileged first and retried with the
+host's own escalation tool, so a mixed-family fleet needs no branching;
+``--check`` exits non-zero when the lab is incomplete.
+
+Run it with::
+
+    uv run python examples/articles/files/files_inspect.py
+"""
 
 import asyncio
 import json
@@ -785,7 +865,18 @@ File absence, link absence and directory absence use different operations. Remov
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove only this lab's two dedicated trees. Preview before using --apply."""
+"""Remove only this lab's two dedicated trees. Preview before using --apply.
+
+The deploy tears down only the lab: ``files.link`` with ``present=False`` for
+the two symlink names, ``files.file`` for the log, then ``files.directory`` for
+``ROOT_DIR`` and ``USER_DIR``. Removal is the phase that always needs
+elevation, so each request carries ``privilege_kwargs(host.family)`` and no
+family guard, letting one deploy clean every host.
+
+Run it with::
+
+    uv run python examples/articles/files/files_cleanup.py
+"""
 
 import asyncio
 import sys

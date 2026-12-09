@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run a rootless nginx container, publishing only on host loopback."""
+"""Run a rootless nginx container, publishing only on host loopback.
+
+It reuses ``podman_resources`` to cache the image, network and volume, a
+``checkpoint`` gates them, then one ``podman.container`` request runs nginx
+bound to a loopback-only host port on the lab network with the data volume
+mounted and ``start=True``. Nothing is published on a routable interface, and
+all requests are ``when=is_ubuntu``.
+
+Run it with::
+
+    uv run python examples/articles/podman/podman_container.py
+"""
 
 import asyncio
 import sys

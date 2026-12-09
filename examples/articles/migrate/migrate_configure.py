@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Step 4: edit the listen port, render a vhost, enable it, and start Apache."""
+"""Step 4: edit the listen port, render a vhost, enable it, and start Apache.
+
+``build_configure`` closes over immutable content so planning and applying
+agree: a pure ``listen_transform`` rewrites the last ``Listen`` line via
+``files.transform``, ``files.file`` fixes ``ports.conf`` mode,
+``files.install`` writes the rendered ``render_vhost`` config, ``files.link``
+enables the site, and ``systemd.service`` starts and enables apache2. Every
+request is ``sudo``.
+
+Run it with::
+
+    uv run python examples/articles/migrate/migrate_configure.py
+"""
 
 import asyncio
 import re

@@ -1,7 +1,15 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Shared inventory and preview/apply plumbing for the website article examples."""
+"""Shared inventory and preview/apply plumbing for the website article examples.
+
+The helper loads Ubuntu-only persistent SSH inventory from the repo-root
+inventory file (an empty selection is a valid no-op), ``parse_apply_flag`` is
+the mutating opt-in, and ``execute`` prints the plan of a dry ``run`` then
+applies on request, mapping inventory, command, connection and privilege errors
+to a clean exit code. The website scripts import ``INVENTORY`` and ``execute``
+from it.
+"""
 
 import argparse
 import json

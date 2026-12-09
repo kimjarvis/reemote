@@ -6,6 +6,10 @@
 The policy is only demanded by ``--apply``: a bare invocation previews both
 account-wide actions, so a reader sees what each of the two would do rather than
 the script picking a side of its own.
+
+Run it with::
+
+    uv run python examples/articles/uv/uv_maintenance.py
 """
 
 import asyncio

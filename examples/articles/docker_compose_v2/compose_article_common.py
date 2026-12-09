@@ -1,7 +1,15 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Shared SSH inventory, project identity and preview-first article runner."""
+"""Shared SSH inventory, project identity and preview-first article runner.
+
+This helper loads ``inventory.json``, keeps only ``Ubuntu`` entries and raises
+``InventoryError`` for any non-SSH connector, treating an empty selection as a
+valid no-op. It freezes the article's project identity (``PROJECT_DIRECTORY``,
+``PROJECT_NAME``, the two ``COMPOSE_FILES`` overlays and ``HEALTH_URL``),
+offers ``parse_args`` with an optional ``--apply`` and ``--release``, and an
+``execute`` that prints a dry ``run`` plan before applying on request.
+"""
 
 import argparse
 import json

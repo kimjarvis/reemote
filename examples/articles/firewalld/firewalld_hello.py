@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical pair on persistent Ubuntu SSH hosts."""
+"""Run the canonical pair on persistent Ubuntu SSH hosts.
+
+Two ``files.install`` requests write a greeting and the host name into
+``HELLO_DIR``, each guarded ``when=is_ubuntu``. Because it touches no daemon,
+this row runs ``execute`` without a ``provision`` argument, so it previews and
+applies like any other canonical hello.
+
+Run it with::
+
+    uv run python examples/articles/firewalld/firewalld_hello.py
+"""
 
 import asyncio
 import sys

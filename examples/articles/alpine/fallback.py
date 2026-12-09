@@ -1,7 +1,20 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Demonstrate the article's primary/fallback probes without executing tasks."""
+"""Demonstrate the article's primary/fallback probes without executing tasks.
+
+No deploy is sent here. For each inventory host the script runs a ``test -x``
+probe through ``gather_action(hosts, Shell, ...)`` and, only when the primary
+task is missing, a second probe for the fallback, printing the outcome per
+host. It illustrates how immediate ``Shell`` actions replace Ansible
+``assert``/``stat`` conditionals while the
+``CommandError``/``HostConnectionError`` guard keeps a lost host from crashing
+the run.
+
+Run it with::
+
+    uv run python examples/articles/alpine/fallback.py
+"""
 
 import asyncio
 import sys

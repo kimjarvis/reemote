@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Step 3: create a document root and install an idempotent index page."""
+"""Step 3: create a document root and install an idempotent index page.
+
+``files.directory`` builds the ``DOCUMENT_ROOT`` and ``files.install`` writes
+``PAGE`` as explicit Python data (not an implicit controller-side file path) to
+``index.html``, both ``sudo``. It demonstrates the migrate article's rule that
+content is passed in, not read from a template directory.
+
+Run it with::
+
+    uv run python examples/articles/migrate/migrate_page.py
+"""
 
 import asyncio
 import sys

@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Schedule recurring jobs in the connected user's crontab."""
+"""Schedule recurring jobs in the connected user's crontab.
+
+Three ``crontab.crontab`` requests demonstrate the schedule vocabulary: a
+``minute="*/10"`` step, a fixed ``hour=2, minute=0`` nightly job, and a weekday
+job built from ``minute=(0, 30)`` and ``day_of_week=(1..5)`` tuples. Each is
+keyed by ``cron_name`` so re-running updates the entry in place instead of
+appending a duplicate.
+
+Run it with::
+
+    uv run python examples/articles/crontab/schedule.py
+"""
 
 import asyncio
 import sys

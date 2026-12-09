@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Render a local Jinja2 template before Reemote previews or applies anything."""
+"""Render a local Jinja2 template before Reemote previews or applies anything.
+
+reemote has no template operation, so ``render_config`` renders ``app.ini.j2``
+with a control-side Jinja2 ``Environment`` (``StrictUndefined``, no autoescape)
+before the deploy. ``files.install`` writes the rendered content to the root-
+owned ``TEMPLATE_FILE`` and ``files.file`` converges its metadata, both
+elevated with ``privilege_kwargs`` while the rendered text itself is family-
+independent.
+
+Run it with::
+
+    uv run python examples/articles/files/files_templates.py
+"""
 
 import asyncio
 import sys

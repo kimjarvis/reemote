@@ -5,7 +5,14 @@
 
 The inventory Alpine VM currently boots a kernel without netfilter. This script
 probes ``iptables-save`` first and exits successfully with an explanation when
-the kernel cannot support the rules, instead of failing halfway through a deploy.
+the kernel cannot support the rules, instead of failing halfway through a
+deploy. When netfilter is present it yields ``iptables.rule`` requests for
+loopback, established, TCP 22/80/443, ICMP and the final DROP, then
+``iptables.save`` persists them under ``/etc``, all marked ``doas=True``.
+
+Run it with::
+
+    uv run python examples/articles/alpine/firewall.py
 """
 
 import asyncio

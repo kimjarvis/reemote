@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Step 2: probe Apache and select version-specific settings from the result."""
+"""Step 2: probe Apache and select version-specific settings from the result.
+
+After the install stream, ``act(Shell, PROBE)`` runs ``apache2 -v`` (raising if
+it fails), ``parse_version`` reads the version, and ``select_version_settings``
+looks up the frozen ``VERSION_SETTINGS`` table, which ``files.install`` records
+to a state file. It runs through ``execute_waves`` so the act barrier resolves
+before the dependent write.
+
+Run it with::
+
+    uv run python examples/articles/migrate/migrate_probe.py
+"""
 
 import asyncio
 import sys

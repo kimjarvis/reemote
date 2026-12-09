@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Allow named services and ports in the lab; remove obsolete openings."""
+"""Allow named services and ports in the lab; remove obsolete openings.
+
+For each ``ZONES`` entry the deploy permits the ``http``/``https`` services and
+the ``9100/tcp`` and ``5000-5010/udp`` ports with ``firewalld.zone_service``
+and ``firewalld.port``, then retires the obsolete ``ftp`` service and
+``9000/tcp`` port via ``present=False``. All are ``sudo``/``when=is_ubuntu``
+and require both zones before the shared installer converges them.
+
+Run it with::
+
+    uv run python examples/articles/firewalld/firewalld_rules.py
+"""
 
 import asyncio
 import sys

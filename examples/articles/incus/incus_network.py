@@ -6,6 +6,10 @@
 A managed bridge is created by the ``incus`` CLI rather than by a distribution
 networking tool, so the request is family-neutral and carries no guard; the
 provisioner has brought the daemon up on whichever family the host belongs to.
+
+Run it with::
+
+    uv run python examples/articles/incus/incus_network.py
 """
 
 import asyncio

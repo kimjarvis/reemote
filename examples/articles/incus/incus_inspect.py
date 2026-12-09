@@ -7,6 +7,10 @@ The four facts run the ``incus`` CLI, which behaves identically on every
 supported family, so the only per-host difference is how root is reached: the
 reads are issued once per family group. Nothing here mutates a host, which is why
 the script takes no ``--apply`` and provisions nothing.
+
+Run it with::
+
+    uv run python examples/articles/incus/incus_inspect.py
 """
 
 import asyncio

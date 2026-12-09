@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Enable Node.js 20 only on EL8/EL9; refuse implicit stream switches."""
+"""Enable Node.js 20 only on EL8/EL9; refuse implicit stream switches.
+
+The deploy issues ``dnf.module`` for the nodejs ``20`` stream then
+``dnf.packages`` for nodejs, both ``sudo`` and guarded ``when=is_redhat``.
+Before running, it gathers ``server.LinuxDistribution`` to keep only EL8/EL9
+hosts and ``dnf.DnfEnabledModules`` to abort if a different nodejs stream is
+already enabled, so the example never silently switches streams.
+
+Run it with::
+
+    uv run python examples/articles/dnf/dnf_article_streams.py
+"""
 
 import asyncio
 import sys

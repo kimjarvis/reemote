@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install and enable firewalld, the prerequisite every daemon row converges."""
+"""Install and enable firewalld, the prerequisite every daemon row converges.
+
+The deploy is two waves -- ``apt.packages`` for the daemon, a ``checkpoint``
+once the package exists, then ``systemd.service`` to start and enable it -- all
+``sudo``/``when=is_ubuntu``. Its ``provision`` coroutine is handed to every
+other script's ``execute`` so the prerequisite runs (idempotently, planning
+nothing on a converged host) ahead of their previews.
+
+Run it with::
+
+    uv run python examples/articles/firewalld/firewalld_install.py
+"""
 
 import asyncio
 import sys

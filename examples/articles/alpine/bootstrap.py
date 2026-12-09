@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install the article's baseline packages on the real Alpine host with apk."""
+"""Install the article's baseline packages on the real Alpine host with apk.
+
+The deploy refreshes the apk index with ``apk.update`` and then ensures the
+administration set (OpenRC, bash, curl, git, vim, jq, unzip, iptables) through
+``apk.packages``. Every request is marked ``doas=True`` because Alpine package
+management is root-owned, and the shared ``alpine_article_common.execute``
+previews the plan by default so nothing is installed until ``--apply`` is
+given.
+
+Run it with::
+
+    uv run python examples/articles/alpine/bootstrap.py
+"""
 
 import asyncio
 import sys

@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read active jails and their counters on real hosts; never change ban state."""
+"""Read active jails and their counters on real hosts; never change ban state.
+
+After a ``fail2ban-client ping`` precheck it gathers ``fail2ban.Fail2banJails``
+per host and then ``Fail2banJailStatus`` for each jail, printing the counters
+as JSON. It is purely a fact reader -- no operation is deployed -- so it
+reports ban state without altering it, and every host is closed in the
+``finally``.
+
+Run it with::
+
+    uv run python examples/articles/crowdsec/fail2ban_inspect.py
+"""
 
 import argparse
 import asyncio

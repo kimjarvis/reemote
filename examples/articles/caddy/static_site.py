@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Serve a static website with Caddy on the Ubuntu and RedHat hosts."""
+"""Serve a static website with Caddy on the Ubuntu and RedHat hosts.
+
+Between the EPEL and Caddy installs, the deploy writes ``index.html`` to
+``/var/www/reemote-caddy`` with a root-owned ``files.install`` and publishes a
+``root *``/``file_server`` Caddyfile on ``:80``. The config carries
+``reload=True`` so a changed Caddyfile is validated and reloaded, and
+``caddy.service`` keeps the daemon running and enabled.
+
+Run it with::
+
+    uv run python examples/articles/caddy/static_site.py
+"""
 
 import asyncio
 import sys

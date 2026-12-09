@@ -1,7 +1,16 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Inventory loading, per-family Incus provisioning and preview/apply for the article."""
+"""Inventory loading, per-family Incus provisioning and preview/apply for the article.
+
+Incus packages every family, so ``load_inventory`` keeps the whole inventory
+(rejecting only non-SSH connectors) and ``FAMILIES`` lists Ubuntu/RedHat/Alpine
+with a ``BECOME_METHODS`` table and ``privilege_kwargs`` for the sudo-less
+Alpine host. ``ensure_incus`` awaits the shared ``provision_incus`` helper
+ahead of the dry run so the fact-gathering phase has a daemon to talk to, and
+``execute`` then previews/applies the deploy, mapping typed inventory, command,
+connection and privilege errors to a clean exit 1.
+"""
 
 import argparse
 import json

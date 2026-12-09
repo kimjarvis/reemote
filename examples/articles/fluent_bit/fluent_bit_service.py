@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Explicit start, stop or restart; preview unless --apply is supplied."""
+"""Explicit start, stop or restart; preview unless --apply is supplied.
+
+``service_deploy`` rejects any action outside start/stop/restart and issues one
+``fluent_bit.service`` request mapping it to ``running``/``restarted`` with
+``enabled=None`` so the boot state is left untouched. The request is
+``sudo``/``when=is_ubuntu_or_redhat`` and runs through the shared preview-first
+``execute``.
+
+Run it with::
+
+    uv run python examples/articles/fluent_bit/fluent_bit_service.py
+"""
 
 import asyncio
 import sys

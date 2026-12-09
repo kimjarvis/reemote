@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Create two lab zones, reload on change, then classify documentation subnets."""
+"""Create two lab zones, reload on change, then classify documentation subnets.
+
+``firewalld.zone`` defines the two reserved zones targeting ``default``; a
+``checkpoint`` plus a ``FirewalldZones`` fact then issues ``firewalld.reload``
+only when a definition changed or a zone is missing from the runtime, before
+``firewalld.source`` classifies the documentation ``SOURCES`` subnets into
+them. Everything is ``sudo``/``when=is_ubuntu`` and gated through
+``authorize_reload``.
+
+Run it with::
+
+    uv run python examples/articles/firewalld/firewalld_zones.py
+"""
 
 import asyncio
 import sys

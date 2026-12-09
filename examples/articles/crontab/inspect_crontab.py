@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read structured user-crontab and system-cron facts from real hosts."""
+"""Read structured user-crontab and system-cron facts from real hosts.
+
+No deploy is sent. After ``provision_cron`` it gathers the ``CrontabEntries``
+fact for every host and the ``CronFileEntries`` fact for the article's
+``/etc/cron.d`` file, printing each as JSON. Because a fact gather takes one
+escalation spelling per host list, the elevated system-file read is issued once
+per family group so sudo and doas hosts are each addressed correctly.
+
+Run it with::
+
+    uv run python examples/articles/crontab/inspect_crontab.py
+"""
 
 import asyncio
 import json

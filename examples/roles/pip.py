@@ -98,13 +98,25 @@ The program does not leave pip, its packages or the virtualenv behind: like the
 apache example's restore pass, ``main`` ends with an undo pass in a ``finally``,
 so a failed or interrupted run tears the demo down too. The pass is a plain
 ``run`` over the Ubuntu entries that walks the same ``install_packages`` list the
-overrides handed the role and inverts it: one
-``pip.packages(present=False)`` per item -- by bare name, since ``==<version>``
-is the install-direction spelling, and through the same ``pip=`` target the
-install used, so the virtualenv's own ``bin/pip`` runs its own removal -- then one
-``files.directory(present=False)`` per virtualenv the role created, and finally
-the two apt packages (the role's ``python3-pip`` and the example's
-``python-is-python3``/``python3-venv`` prerequisite pair) with ``purge=True``. The PEP 668
+overrides handed the role and inverts it -- but only for the items this run
+actually installed. ``main`` records, per host, the ``(pip executable, spec)``
+pair of every ``PipInstallCommand`` the apply phase really sent, and the undo
+removes an item only when its pair is in that record. The gate matters because
+the ``PipPackages`` fact cannot tell the two origins apart: Ubuntu 24.04 and
+22.04 already ship ``colorama`` as the Debian ``python3-colorama`` wheel, so the
+role's install request no-ops there and hands back something it never added --
+and ``pip uninstall`` refuses a distro wheel, which carries no ``RECORD`` file,
+with exit 1 ("Cannot uninstall colorama ... installed by debian"). Only the
+install direction is recorded: ``state=latest`` and ``state=forcereinstall``
+change a package that was already present instead of creating it. A host the run
+never reported (the apply died before any record) keeps no entry, and its undo
+falls back to the unconditional teardown. Each removal that does run goes by
+bare name, since ``==<version>`` is the install-direction spelling, and through
+the same ``pip=`` target the install used, so the virtualenv's own ``bin/pip``
+runs its own removal -- then one ``files.directory(present=False)`` per
+virtualenv the role created, and finally the two apt packages (the role's
+``python3-pip`` and the example's ``python-is-python3``/``python3-venv``
+prerequisite pair) with ``purge=True``. The PEP 668
 ``EXTERNALLY-MANAGED`` marker is deliberately not restored: the role deletes a
 distro-owned file, and putting it back would mean reinstalling the interpreter
 package itself -- out of scope for handing a demo back. The plan needs no
@@ -121,6 +133,7 @@ from pathlib import Path
 from typing import Any
 
 from reemote import (
+    ApplyReport,
     CommandError,
     Host,
     HostConnectionError,
@@ -141,7 +154,7 @@ from reemote import (
 from reemote import pip as pip_ops
 from reemote.modules import apt
 from reemote.roles import PipVars, pip
-from reemote.roles.pip import derive_executable, pip_executable_for
+from reemote.roles.pip import derive_executable, pip_executable_for, pip_spec
 
 # The ``python`` on PATH that ``pip.venv`` calls ``python -m venv`` with.
 # Ubuntu's ``python3`` package ships no bare alias; this metapackage adds one.
@@ -166,31 +179,68 @@ PIP_OVERRIDES = {
 }
 
 # The variables the undo runs on: the model with this demo's call-site overrides
-# folded in, so it removes exactly the items the role was handed. ``executable``
-# and ``package`` keep their defaults, which is what the deploy resolves too.
+# folded in, so it can remove the items the role was handed. ``executable`` and
+# ``package`` keep their defaults, which is what the deploy resolves too -- and
+# the install record above decides which of the items actually get removed.
 _UNDO_VARS = PipVars(**PIP_OVERRIDES)
+
+
+# Per host, the ``(pip executable, spec)`` pairs whose presence the apply phase
+# created. ``main`` fills this from the finished run just before the undo pass
+# reads it; a host with no entry was never reported -- the apply raised or was
+# interrupted before any record existed -- and its undo falls back to removing
+# every item, since nothing is known about what landed.
+_INSTALLED_BY_DEPLOY: dict[str, frozenset[tuple[str, str]]] = {}
+
+
+def pip_installed_by_deploy(report: ApplyReport) -> dict[str, frozenset[tuple[str, str]]]:
+    """Group the pip installs one finished apply really sent, per host.
+
+    ``LogEntry.commands`` holds only the commands the driver executed, so a
+    request that no-oped contributes nothing, and ``PipInstallCommand`` is the
+    single direction of ``pip.packages`` that creates a package's presence -- an
+    upgrade (``state=latest``) or a force-reinstall (``state=forcereinstall``)
+    acts on a package the host already had. The target executable rides in each
+    pair so one spec installed into two virtualenvs stays two records.
+    """
+    pairs: dict[str, set[tuple[str, str]]] = {}
+    for entry in report.log:
+        installed = pairs.setdefault(entry.host, set())
+        for command in entry.commands:
+            if isinstance(command, pip_ops.PipInstallCommand):
+                installed.update((command.pip, package) for package in command.packages)
+    return {host: frozenset(value) for host, value in pairs.items()}
 
 
 def undo_pip(host: Host) -> Generator[OperationRequest]:
     """Hand everything the role installed back: packages, venv, apt pair.
 
     The pip removals come first, while ``pip`` itself is still installed, and
-    each rides the same ``pip=`` target the install used. The branches read
-    only ``host.family`` -- static inventory data -- and every request is
-    fact-gated: a host the demo never touched plans nothing.
+    each rides the same ``pip=`` target the install used. Only the items named in
+    :data:`_INSTALLED_BY_DEPLOY` for this host are removed: a distro wheel looks
+    installed to the ``PipPackages`` fact but has no pip ``RECORD`` file, so
+    handing one back would fail the pass on a package the demo never added.
+    The branches read only ``host.family`` -- static inventory data -- and every
+    request is fact-gated: a host the demo never touched plans nothing.
     """
     if host.family != "Ubuntu":
         return
     executable = _UNDO_VARS.executable or derive_executable(_UNDO_VARS.package)
+    created = _INSTALLED_BY_DEPLOY.get(host.name)
     for item in _UNDO_VARS.install_packages:
         if item.state == "absent":
             # The role removed that one; there is nothing to hand back.
+            continue
+        target = pip_executable_for(item, executable)
+        if created is not None and (target, pip_spec(item)) not in created:
+            # The install either no-oped (already present) or ran a direction that
+            # does not create presence, so this package is not the demo's to undo.
             continue
         yield op(
             pip_ops.packages,
             name=f"Remove pip package {item.name}",
             packages=(item.name,),
-            pip=pip_executable_for(item, executable),
+            pip=target,
             present=False,
             sudo=True,
         )
@@ -223,7 +273,7 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
         print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
         return
     await run(entries, undo_pip)
-    print("\n== Undo pass: pip packages, virtualenv and apt packages removed ==")
+    print("\n== Undo pass: installed pip packages, virtualenv and apt packages removed ==")
 
 
 def is_ubuntu(host: Host) -> bool:
@@ -284,6 +334,9 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        # Arm the undo pass below with what this run really installed, so it
+        # leaves a pre-existing distro wheel such as Debian's colorama alone.
+        _INSTALLED_BY_DEPLOY.update(pip_installed_by_deploy(report.merged()))
         demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's

@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Create the IPv6 companion without attaching it to the live input hook."""
+"""Create the IPv6 companion without attaching it to the live input hook.
+
+``iptables.chain`` builds ``IPV6_CHAIN`` at ``version=6``, a ``checkpoint``
+precedes the rules, then v6 loopback and ESTABLISHED/RELATED accepts, a lab SSH
+allow from ``2001:db8:1::/64``, and a loop of ``iptables.rule`` permits for the
+required ICMPv6 types. Every request carries ``version=6`` and stays unattached
+to the live hooks, all ``sudo``/``when=is_ubuntu_or_redhat``.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_ipv6.py
+"""
 
 import asyncio
 import sys

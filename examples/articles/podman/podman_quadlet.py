@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Build and supervise a rootless web service with network and volume Quadlets."""
+"""Build and supervise a rootless web service with network and volume Quadlets.
+
+After building the site image it writes the network, volume and container
+Quadlet sources (no per-file daemon reload), a ``checkpoint`` then an ``act``
+runs the generator in dry-run to confirm the expected service is produced and
+reloads the user manager, and a final ``quadlet.service`` request starts -- or
+with ``--restart``, restarts -- the generated web service. Everything is user-
+mode and ``when=is_ubuntu``.
+
+Run it with::
+
+    uv run python examples/articles/podman/podman_quadlet.py
+"""
 
 import asyncio
 import shlex

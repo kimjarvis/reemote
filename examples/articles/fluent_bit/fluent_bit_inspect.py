@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read Fluent Bit facts and optionally the last 30 journal entries; never deploy."""
+"""Read Fluent Bit facts and optionally the last 30 journal entries; never deploy.
+
+A read-only ``inspect_hosts`` (``mutating=False``) gathers
+``FluentBitVersion``, ``FluentBitConfigCheck``, ``FluentBitPlugins`` and
+``FluentBitBufferStats`` plus the ``systemd`` service state and enabled flag,
+and under ``--journal`` runs a ``journalctl`` action. It prints JSON and never
+deploys; ``--check`` exits non-zero for an absent, invalid or inactive install,
+and every host is closed in the ``finally``.
+
+Run it with::
+
+    uv run python examples/articles/fluent_bit/fluent_bit_inspect.py
+"""
 
 import asyncio
 import json

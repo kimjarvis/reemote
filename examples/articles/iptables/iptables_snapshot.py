@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Save both live rulesets to private snapshots without installing a boot loader."""
+"""Save both live rulesets to private snapshots without installing a boot loader.
+
+``files.directory`` protects ``LAB_DIR`` at mode ``0700``, a ``checkpoint``
+precedes the writes, then two ``iptables.save`` requests persist the IPv4 and
+IPv6 rulesets to ``SNAPSHOT4``/``SNAPSHOT6``. It deliberately installs no
+persistence service so the snapshot is just a reviewable file; requests are
+``sudo``/``when=is_ubuntu_or_redhat``.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_snapshot.py
+"""
 
 import asyncio
 import sys

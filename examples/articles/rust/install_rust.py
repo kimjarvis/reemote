@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install Rust and ripgrep with Reemote's barrier-aware rustup role."""
+"""Install Rust and ripgrep with Reemote's barrier-aware rustup role.
+
+Rather than hand-written ops, ``build_deploy`` resolves ``RustupVars`` from the
+inventory with a ripgrep ``cargo_crates`` override before any host is contacted
+and returns the shipped ``rustup`` role's deploy, run through ``execute_waves``
+so the role's fact barriers are honoured. It is the role-form endpoint of the
+Rust article.
+
+Run it with::
+
+    uv run python examples/articles/rust/install_rust.py
+"""
 
 import asyncio
 import sys

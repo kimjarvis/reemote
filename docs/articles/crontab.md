@@ -181,7 +181,19 @@ The user jobs below write timestamps to files under `/tmp/reemote-crontab-articl
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install harmless scripts used by the crontab article jobs."""
+"""Install harmless scripts used by the crontab article jobs.
+
+This prerequisite example creates a root-owned script directory and installs
+the ``record.sh``, ``backup.sh`` and ``startup.sh`` helpers plus a root-owned
+``system_backup.sh`` and its log file. Each script only appends a timestamped
+line to a log, so the article's cron entries run something harmless. It exports
+``SYSTEM_COMMAND`` and the paths the system-cron examples import, and escalates
+the root-owned writes with ``privilege_kwargs``.
+
+Run it with::
+
+    uv run python examples/articles/crontab/stage_jobs.py
+"""
 
 import asyncio
 import sys
@@ -301,7 +313,18 @@ The recurring jobs are three requests in one deploy. The first runs every ten mi
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Schedule recurring jobs in the connected user's crontab."""
+"""Schedule recurring jobs in the connected user's crontab.
+
+Three ``crontab.crontab`` requests demonstrate the schedule vocabulary: a
+``minute="*/10"`` step, a fixed ``hour=2, minute=0`` nightly job, and a weekday
+job built from ``minute=(0, 30)`` and ``day_of_week=(1..5)`` tuples. Each is
+keyed by ``cron_name`` so re-running updates the entry in place instead of
+appending a duplicate.
+
+Run it with::
+
+    uv run python examples/articles/crontab/schedule.py
+"""
 
 import asyncio
 import sys
@@ -363,7 +386,17 @@ Cron nicknames such as `@daily` and `@reboot` are passed as `special_time`. Thes
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Use cron nicknames for daily and reboot jobs."""
+"""Use cron nicknames for daily and reboot jobs.
+
+Instead of a five-field schedule, these two ``crontab.crontab`` requests pass
+``special_time="@daily"`` and ``special_time="@reboot"``. The nickname is the
+whole timing expression, so the operation writes ``@daily`` / ``@reboot`` lines
+keyed by ``cron_name`` and the job still converges idempotently on re-run.
+
+Run it with::
+
+    uv run python examples/articles/crontab/special_time.py
+"""
 
 import asyncio
 import sys
@@ -416,7 +449,17 @@ First create the original `article-maintenance` entry explicitly. The next examp
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Seed the original named job that update.py changes in place."""
+"""Seed the original named job that update.py changes in place.
+
+A single ``crontab.crontab`` request installs the ``article-maintenance`` job
+at 03:00 running ``record.sh``. It exists only so ``update.py`` can be shown
+rewriting the same ``cron_name`` to a new time and command -- proof that keying
+by name updates rather than duplicates an entry.
+
+Run it with::
+
+    uv run python examples/articles/crontab/seed_maintenance.py
+"""
 
 import asyncio
 import sys
@@ -463,7 +506,18 @@ Stable names are what make updates safe. After `seed_maintenance.py` creates `ar
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Update a named job without creating a second entry."""
+"""Update a named job without creating a second entry.
+
+A single ``crontab.crontab`` request reuses the ``article-maintenance`` name
+seeded by ``seed_maintenance.py`` but points it at ``backup.sh`` at 04:15.
+Because the entry is keyed by ``cron_name``, the operation rewrites the
+existing line in place, and running it twice reports no change -- the
+counterpart proof to the seed example.
+
+Run it with::
+
+    uv run python examples/articles/crontab/update.py
+"""
 
 import asyncio
 import sys
@@ -510,7 +564,19 @@ A dedicated system cron file can carry environment settings such as `PATH` and `
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Own a dedicated system cron file containing environment settings and one job."""
+"""Own a dedicated system cron file containing environment settings and one job.
+
+Rather than keying a single line, this example writes the whole
+``/etc/cron.d/reemote-crontab-article`` file with one elevated
+``files.install``: SHELL, PATH, an empty MAILTO and a ``reemote-name`` marker
+line plus a root job at 45 minutes past the hour. Owning the file wholesale
+makes the environment block itself idempotent, and ``privilege_kwargs`` picks
+sudo or doas per host family.
+
+Run it with::
+
+    uv run python examples/articles/crontab/environment.py
+"""
 
 import asyncio
 import sys
@@ -574,7 +640,19 @@ The alternative is `crontab.cron_file`, which reads one system file and changes 
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Manage one keyed job in a root-owned system cron file."""
+"""Manage one keyed job in a root-owned system cron file.
+
+Where ``schedule.py`` edits the user's crontab, this uses ``crontab.cron_file``
+to manage a single entry inside ``/etc/cron.d/reemote-crontab-article``: a
+root-owned job running the staged ``SYSTEM_COMMAND`` at 03:30, keyed by
+``cron_name`` and elevated per family with ``privilege_kwargs``. The file's
+presence and ownership are the operation's concern, not a separate
+``files.install``.
+
+Run it with::
+
+    uv run python examples/articles/crontab/system_cron.py
+"""
 
 import asyncio
 import sys
@@ -633,7 +711,18 @@ if __name__ == "__main__":
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read structured user-crontab and system-cron facts from real hosts."""
+"""Read structured user-crontab and system-cron facts from real hosts.
+
+No deploy is sent. After ``provision_cron`` it gathers the ``CrontabEntries``
+fact for every host and the ``CronFileEntries`` fact for the article's
+``/etc/cron.d`` file, printing each as JSON. Because a fact gather takes one
+escalation spelling per host list, the elevated system-file read is issued once
+per family group so sudo and doas hosts are each addressed correctly.
+
+Run it with::
+
+    uv run python examples/articles/crontab/inspect_crontab.py
+"""
 
 import asyncio
 import json
@@ -694,7 +783,18 @@ Removal is `present=False`. Removing by the stable marker also removes its marke
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove named jobs from the connected user's crontab."""
+"""Remove named jobs from the connected user's crontab.
+
+The deploy yields six ``crontab.crontab`` requests with ``present=False``, one
+per article job name, so each entry is deleted by its ``cron_name`` without
+matching unrelated lines. Jobs that are already absent plan no change, making
+the removal safe to repeat, and it needs no elevation because it edits the
+connected user's own crontab.
+
+Run it with::
+
+    uv run python examples/articles/crontab/remove.py
+"""
 
 import asyncio
 import sys
@@ -748,7 +848,19 @@ Removing the last entry from an otherwise empty system cron file also removes th
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove the article's system job and its dedicated environment file."""
+"""Remove the article's system job and its dedicated environment file.
+
+Two elevated requests retire the system-cron state: a ``crontab.cron_file``
+with ``present=False`` unkeys the root job from ``/etc/cron.d/reemote-crontab-
+article``, then ``files.file`` with ``present=False`` deletes the file itself.
+The shared ``SYSTEM_COMMAND`` and ``CRON_PATH`` are imported from the staging
+examples so removal targets exactly what was written, escalated via
+``privilege_kwargs``.
+
+Run it with::
+
+    uv run python examples/articles/crontab/remove_system.py
+"""
 
 import asyncio
 import sys

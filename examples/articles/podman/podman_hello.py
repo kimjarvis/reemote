@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Repeat the canonical writes on persistent Ubuntu SSH hosts."""
+"""Repeat the canonical writes on persistent Ubuntu SSH hosts.
+
+The baseline trio creates the article workspace at mode ``0700`` then two
+``files.install`` requests write a greeting and the host name at mode ``0600``
+under it, all ``when=is_ubuntu``. It calls ``execute`` with
+``needs_podman=False`` because it runs no Podman command, so rootless preflight
+does not demand the engine first.
+
+Run it with::
+
+    uv run python examples/articles/podman/podman_hello.py
+"""
 
 import asyncio
 import sys

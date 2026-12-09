@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Gather Vim, kernel and distribution facts, plus the reboot-required marker."""
+"""Gather Vim, kernel and distribution facts, plus the reboot-required marker.
+
+The read-only gather groups hosts by family and pulls the vim version from each
+family's ``PACKAGE_FACTS`` entry, then ``server.KernelVersion`` and
+``server.LinuxName``, printing a per-host line. A separate ``gather_action``
+runs a ``test -f /var/run/reboot-required`` shell probe, and every host is
+closed in the ``finally``.
+
+Run it with::
+
+    uv run python examples/articles/linux/facts.py
+"""
 
 import asyncio
 import sys

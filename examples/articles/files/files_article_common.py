@@ -1,7 +1,16 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Shared paths, SSH inventory selection, escalation and preview/apply for the files lab."""
+"""Shared paths, SSH inventory selection, escalation and preview/apply for the files lab.
+
+The helper fixes the lab paths (login-writable ``USER_DIR`` and root-owned
+``ROOT_DIR`` files plus ``MANAGED_FILES``) and a ``BECOME_METHODS`` table that
+maps each family to its escalation tool -- ``sudo`` on Ubuntu/RedHat, ``doas``
+on the sudo-less Alpine -- surfaced through ``privilege_kwargs`` so exactly one
+is ever set. ``load_inventory`` keeps every family but rejects any non-SSH
+connector, and ``execute`` prints a dry plan then applies on ``--apply``,
+treating an empty inventory as a no-op.
+"""
 
 import argparse
 import json

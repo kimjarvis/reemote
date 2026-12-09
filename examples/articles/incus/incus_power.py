@@ -6,6 +6,10 @@
 ``incus start`` and ``incus stop`` drive the daemon, not the host's package
 manager, so the power action is family-neutral: the same request converges on
 ``Ubuntu``, ``RedHat`` and ``Alpine``, differing only in the escalation tool.
+
+Run it with::
+
+    uv run python examples/articles/incus/incus_power.py
 """
 
 import asyncio

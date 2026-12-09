@@ -1,7 +1,15 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Inventory helpers demonstrating host data, tag defaults and web-server data."""
+"""Inventory helpers demonstrating host data, tag defaults and web-server data.
+
+This is a pure data module, not a deploy:
+``host``/``host_with_packages``/``host_with_tag_default`` build Ubuntu
+inventory entries and show how an immutable host-level package tuple overrides
+a ``TAG_PACKAGES`` default, producing the
+``SERVERS``/``WORKSTATIONS``/``WEBSERVERS`` groups the article quotes. It
+defines no ``main`` and runs no command.
+"""
 
 SSH = {
     "username": "your-user",

@@ -231,7 +231,18 @@ The first script is the quickstart's two `files.install` operations, kept as the
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical two operations against persistent Ubuntu SSH hosts."""
+"""Run the canonical two operations against persistent Ubuntu SSH hosts.
+
+The article's baseline pair of ``files.install`` requests writes a greeting and
+the host name under ``/tmp``, each guarded ``when=is_ubuntu``. It runs through
+the shared ``execute``, which previews the plan and applies only on
+``--apply``, giving the netplan section the same visible starting point as the
+other articles.
+
+Run it with::
+
+    uv run python examples/articles/netplan/netplan_hello.py
+"""
 
 import asyncio
 import sys
@@ -1090,7 +1101,17 @@ The article's files are numbered so they can be listed, and listed so they can b
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove every drop-in the netplan article manages."""
+"""Remove every drop-in the netplan article manages.
+
+The deploy loops ``MANAGED_DROPINS`` issuing one ``netplan.absent`` request per
+path, each ``sudo`` and guarded ``when=is_ubuntu``. It removes only the
+article's numbered drop-ins, never the vendor cloud-init file, and runs through
+the shared preview-first ``execute``.
+
+Run it with::
+
+    uv run python examples/articles/netplan/netplan_cleanup.py
+"""
 
 import asyncio
 import sys

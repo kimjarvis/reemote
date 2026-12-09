@@ -6,6 +6,10 @@
 ``--version`` is only demanded by ``--apply``: a bare invocation previews the
 article's own demo pin, ``DEMO_VERSION``, so a sweep that runs the example with
 no arguments still shows the plan instead of stopping in ``argparse``.
+
+Run it with::
+
+    uv run python examples/articles/dnf/dnf_article_versions.py
 """
 
 import asyncio

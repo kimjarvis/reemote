@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Deploy three per-application logrotate drop-ins from one typed rule table."""
+"""Deploy three per-application logrotate drop-ins from one typed rule table.
+
+``RULES`` is a table of ``(basename, log, frequency, rotate, mode)`` entries
+for the api, worker and proxy logs; the deploy loops it, emitting one
+``logrotate.rule`` request per row with the shared
+compress/missingok/postrotate options and that row's schedule and ``create``
+mode. Every request elevates with ``privilege_kwargs``.
+
+Run it with::
+
+    uv run python examples/articles/logrotate/multi_app.py
+"""
 
 import asyncio
 import sys

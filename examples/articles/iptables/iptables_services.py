@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Extend the baseline with source-limited services and an explicit old-rule removal."""
+"""Extend the baseline with source-limited services and an explicit old-rule removal.
+
+The deploy reuses ``iptables_baseline`` then a ``checkpoint``, and adds
+``iptables.rule`` requests for SSH from the lab office, web 80/443, PostgreSQL
+from each ``APP_SERVERS`` address plus a DROP for other clients, and metrics
+from monitoring. It shows convergence in both directions by removing the
+obsolete 8080 opening (``present=False``) and ending with a catch-all DROP, all
+``sudo``/``when=is_ubuntu_or_redhat``.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_services.py
+"""
 
 import asyncio
 import sys

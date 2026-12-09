@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove the article's second-factor rules and restore the sshd options."""
+"""Remove the article's second-factor rules and restore the sshd options.
+
+Three ``files.transform`` requests undo the article: ``strip_u2f_rules`` drops
+the sshd and sudo ``pam_u2f.so`` and exemption lines while keeping everything
+else, and ``restore_sshd_options`` resets the authentication methods back to
+key-only and disables the interactive prompt. Each elevates with
+``privilege_kwargs(host.family)``.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/rollback.py
+"""
 
 import asyncio
 import sys

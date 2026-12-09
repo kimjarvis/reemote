@@ -7,6 +7,10 @@ A freshly reprovisioned host may ship no Docker, so the script first awaits
 ``provision_docker_compose_v2`` from ``examples/modules/docker_compose_v2/``
 -- which installs the Ubuntu archive Docker engine and Compose plugin and
 seeds nothing outside its own demo project -- before inspecting.
+
+Run it with::
+
+    uv run python examples/articles/docker_compose_v2/inspect_stack.py
 """
 
 import asyncio

@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Build a tiny site with a tag derived from every staged build input."""
+"""Build a tiny site with a tag derived from every staged build input.
+
+The deploy makes a ``0700`` build directory, ``files.install``-s the
+Containerfile and page, a ``checkpoint`` ensures they land before the build,
+then ``podman.build`` tags the image with a name embedding a hash of every
+input, so identical inputs yield one stable, idempotent tag. Everything is
+guarded ``when=is_ubuntu`` and runs rootless in the login user's workspace.
+
+Run it with::
+
+    uv run python examples/articles/podman/podman_build.py
+"""
 
 import asyncio
 import hashlib

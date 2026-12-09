@@ -189,6 +189,22 @@ Save this as `install_rust.py`:
 
 ```python
 # install_rust.py
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Install Rust and ripgrep with Reemote's barrier-aware rustup role.
+
+Rather than hand-written ops, ``build_deploy`` resolves ``RustupVars`` from the
+inventory with a ripgrep ``cargo_crates`` override before any host is contacted
+and returns the shipped ``rustup`` role's deploy, run through ``execute_waves``
+so the role's fact barriers are honoured. It is the role-form endpoint of the
+Rust article.
+
+Run it with::
+
+    uv run python examples/articles/rust/install_rust.py
+"""
+
 import asyncio
 import sys
 from pathlib import Path
@@ -242,6 +258,23 @@ Save this as `extend_rustup.py`:
 
 ```python
 # extend_rustup.py
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Add a WebAssembly target to Ubuntu's rustup-managed stable toolchain.
+
+Only Ubuntu carries rustup here (RedHat uses AppStream packages), so the deploy
+issues one ``rustup.targets`` request adding the WebAssembly target to the
+stable toolchain. Because ``rustup.targets`` first reads an installed-targets
+fact over SSH, ``main`` awaits the rustup namespace's idempotent
+``provision_rustup`` helper -- but only for the Ubuntu half of the selection --
+before any preview.
+
+Run it with::
+
+    uv run python examples/articles/rust/extend_rustup.py
+"""
+
 import asyncio
 import sys
 from collections.abc import Generator
@@ -249,6 +282,18 @@ from pathlib import Path
 
 from reemote import Host, OperationRequest, op, rustup
 
+# ``rustup.targets`` first reads ``rustup +stable target list --installed``, and
+# the read-only preview gathers that fact over SSH, so a host handed over without
+# the ``rustup`` binary fails on the plan -- before any ``--apply``. The
+# prerequisite lives with the tool: this awaits the rustup namespace's own
+# ``provision_rustup`` helper, which installs Ubuntu's ``rustup`` deb (the package
+# that owns ``/usr/bin/rustup``) and is idempotent, so a host that already ran the
+# ``install_rust.py`` role sends nothing. The helper lives in the rustup module
+# example directory, so both directories go on sys.path: ``import
+# provision_rustup`` has to resolve whether this script is run by path or imported
+# by the offline example harness. The deploy is guarded to Ubuntu, so the helper
+# receives only the Ubuntu half of the selection: provisioning must not contact the
+# RedHat hosts, which carry AppStream cargo/rustc and no rustup to query.
 _HERE = Path(__file__).resolve().parent
 _RUSTUP_DIR = _HERE.parents[1] / "modules" / "rustup"
 for _dir in (_HERE, _RUSTUP_DIR):
@@ -308,6 +353,22 @@ Save this as `install_crates.py`:
 
 ```python
 # install_crates.py
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Install the fd-find and bat crates globally with Cargo.
+
+One ``cargo.packages`` request installs fd-find and bat into the connecting
+user's Cargo home without elevation. Because ``cargo.packages`` plans against
+``cargo install --list`` read over SSH, ``main`` awaits the cargo namespace's
+idempotent ``provision_cargo`` helper first, so a host lacking a client still
+previews rather than failing on the plan.
+
+Run it with::
+
+    uv run python examples/articles/rust/install_crates.py
+"""
+
 import asyncio
 import sys
 from collections.abc import Generator
@@ -315,6 +376,16 @@ from pathlib import Path
 
 from reemote import Host, OperationRequest, cargo, op
 
+# ``cargo.packages`` plans against ``cargo install --list``, and the read-only
+# preview gathers that fact over SSH, so a host handed over without a client
+# fails on the plan -- before any ``--apply``. The prerequisite lives with the
+# tool: this awaits the cargo namespace's own ``provision_cargo`` helper, which
+# installs Ubuntu's ``rustup`` deb (whose ``/usr/bin/cargo`` is a proxy into a
+# downloaded toolchain) or the AppStream ``cargo`` RPM on Enterprise Linux, and
+# is idempotent, so a host that already ran ``install_rust.py`` sends nothing.
+# The helper lives in the cargo module example directory, so both directories go
+# on sys.path: ``import provision_cargo`` has to resolve whether this script is
+# run by path or imported by the offline example harness.
 _HERE = Path(__file__).resolve().parent
 _CARGO_DIR = _HERE.parents[1] / "modules" / "cargo"
 for _dir in (_HERE, _CARGO_DIR):
@@ -368,6 +439,22 @@ Save this as `run_program.py`:
 
 ```python
 # run_program.py
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Compile and run a Rust program that uses the crates installed earlier.
+
+Two ``files.install`` requests stage a Rust source and an input file under the
+work directory, then a custom ``compile_and_run`` operation -- an async
+generator that always marks itself changed and yields a ``StringCommand`` --
+runs ``rustc`` and the binary, which asserts the earlier fd, rg and bat crates
+behave. It previews and applies through the shared ``execute``.
+
+Run it with::
+
+    uv run python examples/articles/rust/run_program.py
+"""
+
 import asyncio
 import sys
 from collections.abc import AsyncGenerator, Generator

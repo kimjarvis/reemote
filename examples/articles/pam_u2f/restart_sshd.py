@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Restart sshd only on the hosts whose second-factor requests actually changed."""
+"""Restart sshd only on the hosts whose second-factor requests actually changed.
+
+It previews ``enable_sshd``'s deploy, applies it only under ``--apply``, then
+``changed_hosts`` over the two second-factor request names yields exactly the
+hosts that changed, and a second ``run`` restarts sshd for those alone through
+``systemd.service``. The restart is guarded ``when=is_systemd_host`` because
+OpenRC Alpine hosts carry no unit to restart.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/restart_sshd.py
+"""
 
 import asyncio
 import sys

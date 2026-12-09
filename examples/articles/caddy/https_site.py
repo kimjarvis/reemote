@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Serve the static site over automatic HTTPS on the Ubuntu and RedHat hosts."""
+"""Serve the static site over automatic HTTPS on the Ubuntu and RedHat hosts.
+
+``render_caddyfile`` builds a hostname site block after rejecting Caddyfile
+metacharacters, and the deploy installs Caddy, publishes ``index.html`` under
+``/var/www/reemote-caddy`` with ``files.install``, then the config and service
+so Caddy obtains certificates for the name. A DNS name is optional for a
+preview but ``--apply`` requires ``--domain``, since automatic HTTPS needs a
+real address to resolve.
+
+Run it with::
+
+    uv run python examples/articles/caddy/https_site.py
+"""
 
 import argparse
 import asyncio

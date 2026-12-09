@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove every unit the systemd_networkd article manages."""
+"""Remove every unit the systemd_networkd article manages.
+
+The deploy loops ``MANAGED_UNITS`` issuing one
+``systemd_networkd.network_unit`` request per filename with ``present=False``,
+each ``sudo`` and guarded ``when=is_ubuntu_or_redhat``. It removes only the
+article's own unit files and runs through the shared preview-first ``execute``.
+
+Run it with::
+
+    uv run python examples/articles/systemd_networkd/systemd_networkd_cleanup.py
+"""
 
 import asyncio
 import sys

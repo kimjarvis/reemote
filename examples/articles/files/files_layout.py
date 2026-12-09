@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Create directories and a non-truncating log file; --touch refreshes its mtime."""
+"""Create directories and a non-truncating log file; --touch refreshes its mtime.
+
+``build_deploy`` ensures the root-owned lab directory and its ``logs``
+subdirectory with ``files.directory`` and an ``files.file`` log (mode ``0640``)
+that never truncates, optionally ``touch``-ing its timestamp on each apply. The
+directories live under root, so every request elevates with
+``privilege_kwargs(host.family)`` rather than a family test.
+
+Run it with::
+
+    uv run python examples/articles/files/files_layout.py
+"""
 
 import asyncio
 import sys

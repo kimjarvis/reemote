@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Require a registered key for SSH logins, and match sshd's own prompt."""
+"""Require a registered key for SSH logins, and match sshd's own prompt.
+
+Two requests harden sshd: ``pam_u2f.enable_pam_u2f_service`` inserts the
+``pam_u2f.so`` rule into the sshd PAM stack, and a ``files.transform`` rewrites
+``/etc/ssh/sshd_config`` through ``require_key_and_second_factor``, setting the
+authentication methods to key plus keyboard-interactive and enabling that
+prompt while leaving the rest of the file intact. Both elevate with
+``privilege_kwargs``.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/enable_sshd.py
+"""
 
 import asyncio
 import sys

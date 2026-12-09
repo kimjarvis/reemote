@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Shared inventory and reporting helpers for the Tailscale examples."""
+"""Shared inventory and reporting helpers for the Tailscale examples.
+
+This module is imported by the Tailscale example scripts, never run on its own.
+It loads and validates the project-root inventory before any connection,
+``run_example`` dry-runs a deploy then applies it with optional ``provision``
+(install the tailscale binary first so its commands do not exit 127) and
+``preflight`` (a state gate that refuses rather than blocking) steps, and
+``gather_example`` provisions, reads one fact and prints its JSON per host,
+mapping every inventory, command, connection and privilege error to a clean
+exit code.
+"""
 
 import asyncio
 import json

@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install the pam-u2f package with ``pam_u2f.install_pam_u2f``."""
+"""Install the pam-u2f package with ``pam_u2f.install_pam_u2f``.
+
+One ``pam_u2f.install_pam_u2f`` request ensures the distro pam-u2f package is
+present, elevating through ``privilege_kwargs(host.family)`` so the sudo-less
+Alpine image uses doas. It is the first step the other rows depend on and
+converges to a no-op once installed.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/install_u2f.py
+"""
 
 import asyncio
 import sys

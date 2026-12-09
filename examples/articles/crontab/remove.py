@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove named jobs from the connected user's crontab."""
+"""Remove named jobs from the connected user's crontab.
+
+The deploy yields six ``crontab.crontab`` requests with ``present=False``, one
+per article job name, so each entry is deleted by its ``cron_name`` without
+matching unrelated lines. Jobs that are already absent plan no change, making
+the removal safe to repeat, and it needs no elevation because it edits the
+connected user's own crontab.
+
+Run it with::
+
+    uv run python examples/articles/crontab/remove.py
+"""
 
 import asyncio
 import sys

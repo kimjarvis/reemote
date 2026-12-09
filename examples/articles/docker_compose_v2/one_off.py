@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run a read-only Redis connectivity check in a new one-off application container."""
+"""Run a read-only Redis connectivity check in a new one-off application container.
+
+A single ``docker_compose_v2.service_exec`` request runs a short inline Python
+that connects to the ``redis`` service and asserts ``ping()`` succeeds, in a
+fresh ``web`` container with ``no_deps=True`` so nothing is started that is not
+already up. It is ``sudo`` and guarded ``when=is_ubuntu``, and the whole run is
+read-only even under ``--apply``.
+
+Run it with::
+
+    uv run python examples/articles/docker_compose_v2/one_off.py
+"""
 
 import asyncio
 import sys

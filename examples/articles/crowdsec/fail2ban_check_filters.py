@@ -5,6 +5,10 @@
 
 Run install and configure first. --apply writes only these fixture files; it
 never feeds production logs or asks the daemon to ban an address.
+
+Run it with::
+
+    uv run python examples/articles/crowdsec/fail2ban_check_filters.py
 """
 
 import asyncio

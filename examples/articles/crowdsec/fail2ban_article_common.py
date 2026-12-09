@@ -1,7 +1,15 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Shared real-Ubuntu inventory and preview-first article plumbing."""
+"""Shared real-Ubuntu inventory and preview-first article plumbing.
+
+The Fail2ban half of the article shares this helper, which loads only
+persistent Ubuntu SSH hosts (a non-Ubuntu or container connection is rejected)
+and returns an empty list as a valid no-op when none are tagged. It provides
+``argument_parser`` with an ``--apply`` opt-in, an ``execute`` that runs a dry
+plan then applies on request, and ``checked_action`` for read-only host
+commands that must abort the workflow on a non-zero exit.
+"""
 
 import argparse
 import json

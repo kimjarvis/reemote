@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Cache an image and create an article-owned network and persistent volume."""
+"""Cache an image and create an article-owned network and persistent volume.
+
+Three ``podman`` requests cache the tagged nginx image and create the lab
+network and volume, each labelled with the article prefix, all
+``when=is_ubuntu``. The container and Quadlet rows import this deploy so the
+image, network and volume exist before anything runs against them.
+
+Run it with::
+
+    uv run python examples/articles/podman/podman_resources.py
+"""
 
 import asyncio
 import sys

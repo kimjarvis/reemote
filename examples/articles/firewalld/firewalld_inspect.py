@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read daemon, default zone, both rule scopes and optional service definitions."""
+"""Read daemon, default zone, both rule scopes and optional service definitions.
+
+Built ``mutating=False``, ``collect`` provisions the daemon then gathers
+``FirewalldStatus``, ``FirewalldDefaultZone`` and ``FirewalldZones`` for both
+runtime and permanent scopes (and ``FirewalldServices`` under ``--services``),
+printing the mapping as JSON. ``--check`` asserts the full configured baseline
+-- zones, sources, services, ports, the rich rule, forward port and ICMP block
+-- so an incomplete lab surfaces as a raised error rather than silent drift.
+
+Run it with::
+
+    uv run python examples/articles/firewalld/firewalld_inspect.py
+"""
 
 import asyncio
 import json

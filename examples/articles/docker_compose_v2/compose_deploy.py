@@ -1,7 +1,20 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Stage, build, reconcile and health-check the counter application."""
+"""Stage, build, reconcile and health-check the counter application.
+
+The deploy composes ``compose_stage`` (which writes the build context and
+overlays), then ``docker_compose_v2.pull_or_build`` with ``build=True`` to bake
+the image, then ``docker_compose_v2.compose`` with ``pull="missing"`` and
+``remove_orphans=True`` to reconcile the running stack, and finally
+``server.wait_url`` polls ``HEALTH_URL`` for the selected ``"release"`` string.
+All requests are ``sudo``/guarded ``when=is_ubuntu`` and ``--release v1|v2``
+picks the release.
+
+Run it with::
+
+    uv run python examples/articles/docker_compose_v2/compose_deploy.py
+"""
 
 import asyncio
 import sys

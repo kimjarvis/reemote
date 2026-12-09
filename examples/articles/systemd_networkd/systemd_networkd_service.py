@@ -28,6 +28,10 @@ SSH session — stopping the current manager can re-address the interface
 carrying the session. The lab hosts here already run networkd (Ubuntu server
 renders with netplan's networkd backend), so this script only proves the
 daemon is up before the unit-file examples run.
+
+Run it with::
+
+    uv run python examples/articles/systemd_networkd/systemd_networkd_service.py
 """
 
 import asyncio

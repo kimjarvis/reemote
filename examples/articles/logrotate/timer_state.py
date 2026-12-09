@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Converge the logrotate systemd timer to running and boot-enabled state."""
+"""Converge the logrotate systemd timer to running and boot-enabled state.
+
+One ``logrotate.service`` request reconciles the ``logrotate.timer`` unit to
+``running=True``/``enabled=True`` with ``privilege_kwargs`` elevation. It is
+guarded ``when=is_systemd_host`` because that timer is a systemd unit the
+OpenRC Alpine demo hosts lack -- a capability block, not a missing package.
+
+Run it with::
+
+    uv run python examples/articles/logrotate/timer_state.py
+"""
 
 import asyncio
 import sys

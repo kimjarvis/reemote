@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install a Caddyfile and restart Caddy only on hosts whose config changed."""
+"""Install a Caddyfile and restart Caddy only on hosts whose config changed.
+
+``render_configs`` freezes each host's Caddyfile control-side, then
+``build_caddy`` installs Caddy via the family's package operation and
+``files.install`` writes ``/etc/caddy/Caddyfile``. ``main`` inspects the report
+and, only for hosts where those two writes changed, runs a second ``run``
+issuing ``build_restart``'s ``systemd.service`` restart; otherwise it prints
+that Caddy is unchanged. Escalation comes from ``privilege_kwargs`` per family.
+
+Run it with::
+
+    uv run python examples/articles/linux/caddy.py
+"""
 
 import asyncio
 import json

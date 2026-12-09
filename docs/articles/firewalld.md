@@ -224,7 +224,17 @@ The quickstart's two writes now live under the reserved greeting directory. The 
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical pair on persistent Ubuntu SSH hosts."""
+"""Run the canonical pair on persistent Ubuntu SSH hosts.
+
+Two ``files.install`` requests write a greeting and the host name into
+``HELLO_DIR``, each guarded ``when=is_ubuntu``. Because it touches no daemon,
+this row runs ``execute`` without a ``provision`` argument, so it previews and
+applies like any other canonical hello.
+
+Run it with::
+
+    uv run python examples/articles/firewalld/firewalld_hello.py
+"""
 
 import asyncio
 import sys
@@ -277,7 +287,18 @@ The installation example separates the package wave from the service wave. Its p
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install and enable firewalld, the prerequisite every daemon row converges."""
+"""Install and enable firewalld, the prerequisite every daemon row converges.
+
+The deploy is two waves -- ``apt.packages`` for the daemon, a ``checkpoint``
+once the package exists, then ``systemd.service`` to start and enable it -- all
+``sudo``/``when=is_ubuntu``. Its ``provision`` coroutine is handed to every
+other script's ``execute`` so the prerequisite runs (idempotently, planning
+nothing on a converged host) ahead of their previews.
+
+Run it with::
+
+    uv run python examples/articles/firewalld/firewalld_install.py
+"""
 
 import asyncio
 import sys
@@ -346,7 +367,19 @@ The common layer is a table of zone names and source networks. The script create
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Create two lab zones, reload on change, then classify documentation subnets."""
+"""Create two lab zones, reload on change, then classify documentation subnets.
+
+``firewalld.zone`` defines the two reserved zones targeting ``default``; a
+``checkpoint`` plus a ``FirewalldZones`` fact then issues ``firewalld.reload``
+only when a definition changed or a zone is missing from the runtime, before
+``firewalld.source`` classifies the documentation ``SOURCES`` subnets into
+them. Everything is ``sudo``/``when=is_ubuntu`` and gated through
+``authorize_reload``.
+
+Run it with::
+
+    uv run python examples/articles/firewalld/firewalld_zones.py
+"""
 
 import asyncio
 import sys
@@ -422,7 +455,18 @@ Once both zones exist at runtime, membership operations can update each scope in
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Allow named services and ports in the lab; remove obsolete openings."""
+"""Allow named services and ports in the lab; remove obsolete openings.
+
+For each ``ZONES`` entry the deploy permits the ``http``/``https`` services and
+the ``9100/tcp`` and ``5000-5010/udp`` ports with ``firewalld.zone_service``
+and ``firewalld.port``, then retires the obsolete ``ftp`` service and
+``9000/tcp`` port via ``present=False``. All are ``sudo``/``when=is_ubuntu``
+and require both zones before the shared installer converges them.
+
+Run it with::
+
+    uv run python examples/articles/firewalld/firewalld_rules.py
+"""
 
 import asyncio
 import sys
@@ -479,7 +523,19 @@ I prefer to keep the application bundle separate from the zones that publish it.
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Define an application port bundle, reload on change, publish to both zones."""
+"""Define an application port bundle, reload on change, publish to both zones.
+
+``firewalld.service`` defines the ``reemote-app`` bundle exposing
+``APP_PORTS``; a ``checkpoint`` plus ``changed_hosts`` then issues
+``firewalld.reload`` only when the definition actually changed (or under
+``--force-reload``), before ``firewalld.zone_service`` publishes it into both
+``ZONES``. Everything is ``sudo``/``when=is_ubuntu`` and guarded through
+``authorize_reload``, which demands ``--allow-reload`` with ``--apply``.
+
+Run it with::
+
+    uv run python examples/articles/firewalld/firewalld_application.py
+"""
 
 import asyncio
 import sys
@@ -564,7 +620,18 @@ The database rule accepts TCP/5432 only from `192.0.2.10/32` within the developm
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Add source-limited database access, local port forwarding and an ICMP block."""
+"""Add source-limited database access, local port forwarding and an ICMP block.
+
+Three ``firewalld`` requests layer on the baseline zones: ``rich_rule`` accepts
+5432/tcp only from the ``RICH_RULE`` source in ``ZONES[0]``, ``forward_port``
+redirects 18081/tcp to 8080 on the loopback, and ``icmp_block`` drops echo-
+request in ``ZONES[1]``. All are ``sudo``/``when=is_ubuntu`` and run behind the
+shared installer's ``provision`` pass, which requires both zones to exist.
+
+Run it with::
+
+    uv run python examples/articles/firewalld/firewalld_advanced.py
+"""
 
 import asyncio
 import sys
@@ -628,7 +695,17 @@ This example opens TCP/18080 at runtime only. Both applying it twice and removin
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Open a runtime-only lab port, or remove it explicitly with --remove."""
+"""Open a runtime-only lab port, or remove it explicitly with --remove.
+
+A single ``firewalld.port`` request manages ``TEMP_PORT`` in ``ZONES[0]`` with
+``permanent=False`` so the opening lives only in the runtime, and ``--remove``
+flips it to ``present=False`` to withdraw it. It is ``sudo``/``when=is_ubuntu``
+and runs after the installer provisions the required zones.
+
+Run it with::
+
+    uv run python examples/articles/firewalld/firewalld_runtime.py
+"""
 
 import asyncio
 import sys
@@ -689,7 +766,19 @@ The inspection script reads daemon status, the default zone, and every zone in b
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read daemon, default zone, both rule scopes and optional service definitions."""
+"""Read daemon, default zone, both rule scopes and optional service definitions.
+
+Built ``mutating=False``, ``collect`` provisions the daemon then gathers
+``FirewalldStatus``, ``FirewalldDefaultZone`` and ``FirewalldZones`` for both
+runtime and permanent scopes (and ``FirewalldServices`` under ``--services``),
+printing the mapping as JSON. ``--check`` asserts the full configured baseline
+-- zones, sources, services, ports, the rich rule, forward port and ICMP block
+-- so an incomplete lab surfaces as a raised error rather than silent drift.
+
+Run it with::
+
+    uv run python examples/articles/firewalld/firewalld_inspect.py
+"""
 
 import asyncio
 import json
@@ -790,7 +879,18 @@ Cleanup checks for a lab zone used as the default, real interface bindings, unex
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove only reserved lab objects; leave the installed daemon and policy alone."""
+"""Remove only reserved lab objects; leave the installed daemon and policy alone.
+
+The deploy reads the runtime and permanent ``FirewalldZones`` and the default
+zone as facts, then refuses (raises) if a lab zone is the default or any zone
+carries non-lab bindings or reuses ``SERVICE``. Only after those guards pass
+does it unpublish ``zone_service``, remove the zones and service, conditionally
+``reload``, and delete the greeting directory, all ``sudo``/``when=is_ubuntu``.
+
+Run it with::
+
+    uv run python examples/articles/firewalld/firewalld_cleanup.py
+"""
 
 import asyncio
 import sys

@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install Caddy on the real Ubuntu and RedHat inventory hosts."""
+"""Install Caddy on the real Ubuntu and RedHat inventory hosts.
+
+This is the narrowest Caddy example: two requests only. It seeds EPEL on RedHat
+through ``dnf.packages`` and then installs the Caddy package with
+``caddy.packages(update=True)``. Nothing is configured or started, so it
+isolates the install step the later examples build on, previewed by default via
+``parse_apply_flag(__doc__)``.
+
+Run it with::
+
+    uv run python examples/articles/caddy/install.py
+"""
 
 import asyncio
 import sys

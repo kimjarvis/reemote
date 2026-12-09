@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Preview/apply the canonical greeting against the fleet's SSH hosts."""
+"""Preview/apply the canonical greeting against the fleet's SSH hosts.
+
+The article's canonical two-operation pair -- two ``files.install`` requests
+writing a greeting and the host name under ``/tmp`` -- each guarded by
+``when=eligible`` so only the tagged fleet hosts participate. It runs through
+the shared ``execute``, which previews the plan and applies only on
+``--apply``.
+
+Run it with::
+
+    uv run python examples/articles/crowdsec/crowdsec_hello.py
+"""
 
 import asyncio
 import sys

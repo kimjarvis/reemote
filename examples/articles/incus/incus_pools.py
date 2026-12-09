@@ -6,6 +6,10 @@
 The pool is created by the ``incus`` CLI, which the daemon's own package supplies
 on every inventory family, so the request carries no family guard: the shared
 provisioner brings the daemon up first and only the escalation tool differs.
+
+Run it with::
+
+    uv run python examples/articles/incus/incus_pools.py
 """
 
 import asyncio

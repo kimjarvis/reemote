@@ -1,7 +1,16 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Shared inventory, cron provisioning and preview/apply plumbing for the crontab article examples."""
+"""Shared inventory, cron provisioning and preview/apply plumbing for the crontab article examples.
+
+This helper loads and validates the multi-family inventory, exposes
+``privilege_kwargs`` (sudo on Ubuntu/RedHat, doas on the sudo-less Alpine host)
+and ``parse_apply_flag``, and provides ``provision_cron`` plus ``execute``.
+Provisioning runs one package deploy per family (Debian ``cron``, Enterprise
+Linux ``cronie``, Alpine ``busybox``) before any example reads or writes, and
+``execute`` prints the plan, returns None on preview, and applies only when
+``--apply`` is given.
+"""
 
 import argparse
 import json

@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Define an application port bundle, reload on change, publish to both zones."""
+"""Define an application port bundle, reload on change, publish to both zones.
+
+``firewalld.service`` defines the ``reemote-app`` bundle exposing
+``APP_PORTS``; a ``checkpoint`` plus ``changed_hosts`` then issues
+``firewalld.reload`` only when the definition actually changed (or under
+``--force-reload``), before ``firewalld.zone_service`` publishes it into both
+``ZONES``. Everything is ``sudo``/``when=is_ubuntu`` and guarded through
+``authorize_reload``, which demands ``--allow-reload`` with ``--apply``.
+
+Run it with::
+
+    uv run python examples/articles/firewalld/firewalld_application.py
+"""
 
 import asyncio
 import sys

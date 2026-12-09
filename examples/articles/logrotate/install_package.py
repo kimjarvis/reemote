@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Ensure the logrotate package is installed on every inventory host, via its family's manager."""
+"""Ensure the logrotate package is installed on every inventory host, via its family's manager.
+
+Because logrotate sits in every family's default repository, the deploy selects
+the manager from ``PACKAGE_MODULES[host.family]`` and elevates with
+``privilege_kwargs(host.family)``, so a single ``op`` runs across the whole
+fleet without a ``when`` guard -- no host is ever addressed by a package
+manager it lacks.
+
+Run it with::
+
+    uv run python examples/articles/logrotate/install_package.py
+"""
 
 import asyncio
 import sys

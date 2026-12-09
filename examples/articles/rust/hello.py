@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Write the canonical Reemote greeting to the real Rust inventory hosts."""
+"""Write the canonical Reemote greeting to the real Rust inventory hosts.
+
+Two ``files.install`` requests write a greeting and the host name under
+``/tmp`` at mode ``0644``; both land in a world-writable path so no elevation
+is needed. It runs through the shared ``execute``, which previews the plan over
+SSH and applies only under ``--apply``.
+
+Run it with::
+
+    uv run python examples/articles/rust/hello.py
+"""
 
 import asyncio
 import sys

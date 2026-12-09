@@ -6,6 +6,10 @@
 The artifact is operator input, so a run that names no source is a clean skip
 rather than an invented plan; once a source is named, the digest and the provided
 package name stay mandatory.
+
+Run it with::
+
+    uv run python examples/articles/dnf/dnf_article_rpm.py
 """
 
 import asyncio

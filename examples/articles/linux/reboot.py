@@ -5,6 +5,10 @@
 
 This is deliberately destructive. It requires both ``--apply`` and
 ``--confirm-reboot``; the default is a read-only preview of the current boot IDs.
+
+Run it with::
+
+    uv run python examples/articles/linux/reboot.py
 """
 
 import argparse

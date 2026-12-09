@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read typed file facts; --check requires the lab files and protected-file policy."""
+"""Read typed file facts; --check requires the lab files and protected-file policy.
+
+Built with ``mutating=False``, ``collect`` gathers ``files.FileExists`` for
+every managed path plus ``File``, ``FileContents``, ``Directory``,
+``Sha256File``, ``FileLink`` and ``SameFile`` facts, printing the combined rows
+as JSON. Protected paths are read unprivileged first and retried with the
+host's own escalation tool, so a mixed-family fleet needs no branching;
+``--check`` exits non-zero when the lab is incomplete.
+
+Run it with::
+
+    uv run python examples/articles/files/files_inspect.py
+"""
 
 import asyncio
 import json

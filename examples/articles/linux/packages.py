@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install tmux and vim idempotently, with a family-aware package deploy."""
+"""Install tmux and vim idempotently, with a family-aware package deploy.
+
+``install_packages`` reads each host's static family to select the manager from
+``INSTALLERS`` and the escalator from ``privilege_kwargs``, so a single request
+runs fleet-wide without a ``when`` guard, while ``deploy`` is the Ubuntu
+``apt.packages`` spelling used by the introduction. The chosen deploy runs
+through ``execute`` preview/apply.
+
+Run it with::
+
+    uv run python examples/articles/linux/packages.py
+"""
 
 import asyncio
 import sys

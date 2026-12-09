@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Create a pair of symlinks and a same-filesystem hard link in the lab."""
+"""Create a pair of symlinks and a same-filesystem hard link in the lab.
+
+``files.install`` stages the root-owned release file, then two ``files.link``
+requests create the ``current``/``enabled`` symlinks and a third with
+``symbolic=False`` makes a same-filesystem hard link. All of these paths sit
+under root, so every request elevates with ``privilege_kwargs`` and none needs
+a family guard.
+
+Run it with::
+
+    uv run python examples/articles/files/files_links.py
+"""
 
 import asyncio
 import sys

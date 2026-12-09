@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Gather a read-only host summary from the real Alpine inventory host."""
+"""Gather a read-only host summary from the real Alpine inventory host.
+
+This script deploys nothing. It builds a ``Host`` per inventory entry and reads
+three facts with ``gather_fact`` -- ``server.Hostname``,
+``server.LinuxDistribution`` and ``hardware.Memory`` -- printing a one-line
+summary per host. The ``finally`` block closes every host so no connection
+leaks, and the error guard turns an unreachable host into a clean exit rather
+than a traceback.
+
+Run it with::
+
+    uv run python examples/articles/alpine/inventory_summary.py
+"""
 
 import asyncio
 import sys

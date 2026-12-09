@@ -1,7 +1,16 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Shared SSH inventory and preview/apply runner for the DNF article."""
+"""Shared SSH inventory and preview/apply runner for the DNF article.
+
+This helper loads ``inventory.json``, keeps only ``RedHat``-family entries and
+refuses any that is not a persistent SSH host, so the DNF examples never run
+against a container or another distro. It exposes ``parser`` (with an optional
+``--apply`` opt-in and a ``--inventory`` override), ``is_redhat``,
+``read_fact`` for standalone fact gathers that always close their hosts, and an
+``execute`` that prints a dry ``run`` plan and only applies on ``--apply``,
+treating an empty selection as a valid no-op.
+"""
 
 import argparse
 import asyncio

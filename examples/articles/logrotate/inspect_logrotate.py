@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read logrotate's version, parsed rules and last-rotation state from real hosts."""
+"""Read logrotate's version, parsed rules and last-rotation state from real hosts.
+
+A read-only pass gathers ``LogrotateVersion`` and the parsed
+``LogrotateConfig`` facts, then, because the root-owned status file returns
+empty to an unprivileged read, runs the ``LogrotateStatus`` command through
+``host.run_shell_privileged_auto`` and reuses the fact's parser, printing each
+section. Nothing is deployed.
+
+Run it with::
+
+    uv run python examples/articles/logrotate/inspect_logrotate.py
+"""
 
 import asyncio
 import json

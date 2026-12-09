@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read rootless inventories; optionally verify both web endpoints and the generated service."""
+"""Read rootless inventories; optionally verify both web endpoints and the generated service.
+
+Built ``mutating=False``, ``collect`` gathers the Podman system-info, ps,
+images, networks, volumes, pods and container and image inspect facts plus the
+Quadlet generator, source, generated-service and linger state, printing them as
+JSON. ``--check`` additionally requires the generated service active and both
+loopback HTTP ports to return the expected body, and the script never deploys.
+
+Run it with::
+
+    uv run python examples/articles/podman/podman_inspect.py
+"""
 
 import asyncio
 import json

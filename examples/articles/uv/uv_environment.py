@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Create a login-owned virtual environment without changing system Python."""
+"""Create a login-owned virtual environment without changing system Python.
+
+It chains the Python-managed stages first, then ``files.directory`` creates the
+``0700`` lab and ``uv.venv`` builds the application environment on the managed
+interpreter with the managed-python flag -- a venv owned by the login, never a
+system-Python change. Requests run through the stage-aware ``execute`` and are
+``when=is_ubuntu``.
+
+Run it with::
+
+    uv run python examples/articles/uv/uv_environment.py
+"""
 
 import asyncio
 import sys

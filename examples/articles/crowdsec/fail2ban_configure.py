@@ -5,6 +5,10 @@
 
 Run fail2ban_install.py first. Pass every desired option again on subsequent
 runs: omitted optional jails are explicitly disabled, not left behind.
+
+Run it with::
+
+    uv run python examples/articles/crowdsec/fail2ban_configure.py
 """
 
 import asyncio

@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Step 6: replace Ansible notify/restart with checkpoint and service_handler."""
+"""Step 6: replace Ansible notify/restart with checkpoint and service_handler.
+
+The deploy runs the ``migrate_modules`` configure stream, then a ``checkpoint``
+closes that wave so ``changed_hosts`` over the ``NOTIFYING`` request names
+yields exactly the hosts that changed, and ``service_handler(notified,
+("apache2",), action="restarted")`` restarts only those. It runs through
+``execute_waves`` so the barrier is honoured.
+
+Run it with::
+
+    uv run python examples/articles/migrate/migrate_handler.py
+"""
 
 import asyncio
 import sys

@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run a small backend and reverse-proxy it through Caddy on Ubuntu/RedHat hosts."""
+"""Run a small backend and reverse-proxy it through Caddy on Ubuntu/RedHat hosts.
+
+The deploy installs Python per family (``apt.packages`` on Ubuntu,
+``dnf.packages`` on RedHat), publishes the bundled HTTP backend and its systemd
+unit with ``files.install``, starts it with ``systemd.service`` and
+``daemon_reload=True``, then points a ``reverse_proxy 127.0.0.1:8080``
+Caddyfile at it through ``caddy.config`` and ``caddy.service``. It shows two
+services composed in one deploy with family-guarded package steps.
+
+Run it with::
+
+    uv run python examples/articles/caddy/reverse_proxy.py
+"""
 
 import asyncio
 import sys

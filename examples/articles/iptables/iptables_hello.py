@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical two writes on persistent Ubuntu and RedHat SSH hosts."""
+"""Run the canonical two writes on persistent Ubuntu and RedHat SSH hosts.
+
+The pair is ``files.directory`` for the root-owned ``LAB_DIR`` (mode ``0700``)
+then two ``files.install`` requests writing a greeting and the host name at
+mode ``0600``, all ``sudo``/``when=is_ubuntu_or_redhat``. It calls ``execute``
+with ``needs_iptables=False`` because it runs no ``iptables`` command, so no
+firewall prerequisite is converged.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_hello.py
+"""
 
 import asyncio
 import sys

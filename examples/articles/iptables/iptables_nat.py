@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Stage NAT and forwarding rules; changing the host's routing switch is opt-in."""
+"""Stage NAT and forwarding rules; changing the host's routing switch is opt-in.
+
+``build_deploy`` creates the ``PRE``/``POST`` nat and ``FORWARD`` filter
+chains, a ``checkpoint``, then DNAT, REDIRECT, MASQUERADE and SNAT rules plus
+forward-return/forward-http accepts, all commented ``rma:``. Only ``--enable-
+forwarding`` adds a ``sysctl.setting`` for ``net.ipv4.ip_forward`` with
+``persist=False``, so the host-wide runtime routing switch is an explicit opt-
+in; requests are ``sudo``/``when=is_ubuntu_or_redhat``.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_nat.py
+"""
 
 import asyncio
 import sys

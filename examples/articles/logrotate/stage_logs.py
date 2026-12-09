@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Stage the fixture logs and reload script used by the logrotate article rules."""
+"""Stage the fixture logs and reload script used by the logrotate article rules.
+
+The deploy creates ``LOG_DIR`` owned by root:adm, ``files.install``-s a fixed
+number of dated ``_fixture`` lines into the app/api/worker/proxy/large logs,
+and installs the ``RELOAD_SCRIPT`` postrotate helper at mode ``0755``. It sets
+up only the lab's fixture state, elevating per family with
+``privilege_kwargs``; other scripts import its path constants.
+
+Run it with::
+
+    uv run python examples/articles/logrotate/stage_logs.py
+"""
 
 import asyncio
 import sys

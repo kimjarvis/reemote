@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Exchange public keys over SSH and configure a narrow hub-and-spoke tunnel."""
+"""Exchange public keys over SSH and configure a narrow hub-and-spoke tunnel.
+
+First it gathers each host's ``wireguard.WireguardPublicKey`` and refuses
+blank, non-32-byte or duplicate keys, then the deploy writes
+``wireguard.configure_interface`` with a hub that peers to all spokes and
+spokes that peer only to the hub with a keepalive. A ``checkpoint`` feeds
+``changed_hosts`` so ``wireguard.manage_service`` restarts the interface only
+where its configuration actually changed.
+
+Run it with::
+
+    uv run python examples/articles/crowdsec/crowdsec_tunnel.py
+"""
 
 import asyncio
 import base64

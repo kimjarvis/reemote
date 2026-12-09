@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Add source-limited database access, local port forwarding and an ICMP block."""
+"""Add source-limited database access, local port forwarding and an ICMP block.
+
+Three ``firewalld`` requests layer on the baseline zones: ``rich_rule`` accepts
+5432/tcp only from the ``RICH_RULE`` source in ``ZONES[0]``, ``forward_port``
+redirects 18081/tcp to 8080 on the loopback, and ``icmp_block`` drops echo-
+request in ``ZONES[1]``. All are ``sudo``/``when=is_ubuntu`` and run behind the
+shared installer's ``provision`` pass, which requires both zones to exist.
+
+Run it with::
+
+    uv run python examples/articles/firewalld/firewalld_advanced.py
+"""
 
 import asyncio
 import sys

@@ -1,7 +1,15 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Reusable deploy pieces for the website article's real-host examples."""
+"""Reusable deploy pieces for the website article's real-host examples.
+
+This module defines no ``main`` and runs nothing on import; it holds the
+rendered templates and composable deploys -- ``nginx_base``, the static home
+site and deploy, the Flask app site and deploy and ``https_deploy``, plus the
+``reload_nginx`` and ``restart_app`` handlers and the ``nginx_changed`` and
+``app_changed`` report-freezing helpers. The runnable website scripts import
+from it so controller-side rendering stays identical between preview and apply.
+"""
 
 import os
 import re

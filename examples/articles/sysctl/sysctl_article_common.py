@@ -1,7 +1,16 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Explicit SSH inventory loading and preview/apply for the sysctl article."""
+"""Explicit SSH inventory loading and preview/apply for the sysctl article.
+
+The helper fixes the persistent locations the article owns -- the legacy
+``/etc/sysctl.conf`` and the four numbered drop-ins gathered in
+``MANAGED_DROPINS`` -- so a script never rewrites configuration it does not
+own. ``load_inventory`` keeps every family (sysctl is core Linux) but rejects
+non-SSH connectors (an empty set is a valid no-op), ``privilege_kwargs`` maps
+each family to sudo or the sudo-less Alpine's doas, and ``execute`` previews a
+dry plan then applies on ``--apply``.
+"""
 
 import argparse
 import json

@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Exempt a service-account group from the second factor without a custom module."""
+"""Exempt a service-account group from the second factor without a custom module.
+
+Three requests create the exemption: ``server.group`` ensures the exempt group,
+``server.user`` appends the monitoring service account to it, and a
+``files.transform`` inserts a ``pam_succeed_if`` ingroup skip line immediately
+before the article's ``pam_u2f.so`` rule in the sshd PAM stack. No custom PAM
+module is needed, and every request elevates per family.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/exempt_accounts.py
+"""
 
 import asyncio
 import sys

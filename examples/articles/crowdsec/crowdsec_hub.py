@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Bind the native CrowdSec LAPI to the hub's WireGuard address, then validate."""
+"""Bind the native CrowdSec LAPI to the hub's WireGuard address, then validate.
+
+The whole deploy is the shared ``detection_config`` helper run against the hub
+entry only: it points the hub client at the private LAPI, owns the acquisition
+directory and SSH journal source, installs the linux and sshd collections,
+orders CrowdSec after the tunnel, then a ``checkpoint`` gates the ``crowdsec
+-t`` validation and the ``systemd.service`` restart before a final ``cscli lapi
+status`` check.
+
+Run it with::
+
+    uv run python examples/articles/crowdsec/crowdsec_hub.py
+"""
 
 import asyncio
 import sys

@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Synchronize manually enrolled credentials with ``pam_u2f.sync_u2f_mappings``."""
+"""Synchronize manually enrolled credentials with ``pam_u2f.sync_u2f_mappings``.
+
+One ``pam_u2f.sync_u2f_mappings`` request writes the ``MAPPINGS`` table of
+keyhandle, userkey, cosetype and option lines -- the output of running
+``pamu2fcfg`` beside a physical authenticator, never a private key -- into the
+demo ``AUTHFILE`` at mode ``0600``, elevating per family. Multiple credentials
+for one user render colon-joined on a single line.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/sync_mappings.py
+"""
 
 import asyncio
 import sys

@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Serve a plaintext HTTP response with Caddy on the Ubuntu and RedHat hosts."""
+"""Serve a plaintext HTTP response with Caddy on the Ubuntu and RedHat hosts.
+
+The deploy enables EPEL on RedHat, installs Caddy via ``caddy.packages``,
+publishes a ``:80`` respond Caddyfile through ``caddy.config`` with
+``reload=True``, and reconciles the service with ``caddy.service``. Family
+predicates keep the requests on Ubuntu and RedHat only, and
+``parse_apply_flag(__doc__)`` previews the plan unless ``--apply`` is passed.
+
+Run it with::
+
+    uv run python examples/articles/caddy/hello.py
+"""
 
 import asyncio
 import sys

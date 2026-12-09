@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install the Ubuntu and RedHat userspace tools without enabling a firewall service."""
+"""Install the Ubuntu and RedHat userspace tools without enabling a firewall service.
+
+The deploy issues the same ``IPTABLES_PACKAGES`` tuple through ``apt.packages``
+(guarded ``when=is_ubuntu``) and ``dnf.packages`` (guarded ``when=is_redhat``),
+both ``sudo``, so each host is reached only by its own manager. It runs with
+``needs_iptables=False`` and deliberately enables no firewall service, which
+the other rows drive over the running tools.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_install.py
+"""
 
 import asyncio
 import sys

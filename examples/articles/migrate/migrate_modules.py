@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Step 5: turn the role's module loop into typed symlink requests."""
+"""Step 5: turn the role's module loop into typed symlink requests.
+
+Reusing ``migrate_configure.build_configure(mods=MODS)``, the same configure
+stream now emits a ``files.link`` enable request per module in the
+``rewrite``/``ssl`` tuple, showing how an Ansible ``with_items`` module loop
+maps onto a typed argument. Runs through the shared ``execute`` preview/apply.
+
+Run it with::
+
+    uv run python examples/articles/migrate/migrate_modules.py
+"""
 
 import asyncio
 import sys

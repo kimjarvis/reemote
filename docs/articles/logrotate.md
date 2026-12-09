@@ -212,7 +212,18 @@ The rules below manage logs for a synthetic application rather than for whatever
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Stage the fixture logs and reload script used by the logrotate article rules."""
+"""Stage the fixture logs and reload script used by the logrotate article rules.
+
+The deploy creates ``LOG_DIR`` owned by root:adm, ``files.install``-s a fixed
+number of dated ``_fixture`` lines into the app/api/worker/proxy/large logs,
+and installs the ``RELOAD_SCRIPT`` postrotate helper at mode ``0755``. It sets
+up only the lab's fixture state, elevating per family with
+``privilege_kwargs``; other scripts import its path constants.
+
+Run it with::
+
+    uv run python examples/articles/logrotate/stage_logs.py
+"""
 
 import asyncio
 import sys
@@ -331,7 +342,18 @@ Ubuntu, RedHat and Alpine all ship logrotate in a default repository, but a conf
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Ensure the logrotate package is installed on every inventory host, via its family's manager."""
+"""Ensure the logrotate package is installed on every inventory host, via its family's manager.
+
+Because logrotate sits in every family's default repository, the deploy selects
+the manager from ``PACKAGE_MODULES[host.family]`` and elevates with
+``privilege_kwargs(host.family)``, so a single ``op`` runs across the whole
+fleet without a ``when`` guard -- no host is ever addressed by a package
+manager it lacks.
+
+Run it with::
+
+    uv run python examples/articles/logrotate/install_package.py
+"""
 
 import asyncio
 import sys
@@ -393,7 +415,18 @@ The canonical case — an application log rotated daily, kept for two weeks, com
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Manage the article's single application logrotate drop-in from typed arguments."""
+"""Manage the article's single application logrotate drop-in from typed arguments.
+
+One ``logrotate.rule`` request owns ``APP_DROPIN`` for ``APP_LOG``, setting
+daily frequency, ``rotate 14``, compress/delaycompress, missingok/notifempty, a
+``create`` tuple and a ``postrotate`` reload script, all driven from typed
+arguments rather than hand-written config. It elevates with
+``privilege_kwargs(host.family)``.
+
+Run it with::
+
+    uv run python examples/articles/logrotate/app_rule.py
+"""
 
 import asyncio
 import sys
@@ -474,7 +507,18 @@ A fleet of rotation policies is a table of plain Python rows, and the loop yield
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Deploy three per-application logrotate drop-ins from one typed rule table."""
+"""Deploy three per-application logrotate drop-ins from one typed rule table.
+
+``RULES`` is a table of ``(basename, log, frequency, rotate, mode)`` entries
+for the api, worker and proxy logs; the deploy loops it, emitting one
+``logrotate.rule`` request per row with the shared
+compress/missingok/postrotate options and that row's schedule and ``create``
+mode. Every request elevates with ``privilege_kwargs``.
+
+Run it with::
+
+    uv run python examples/articles/logrotate/multi_app.py
+"""
 
 import asyncio
 import sys
@@ -546,7 +590,17 @@ Size-driven rotation depends on directives the typed rule does not model: `maxsi
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Own one size-based drop-in wholesale, then validate it with logrotate -d."""
+"""Own one size-based drop-in wholesale, then validate it with logrotate -d.
+
+``files.install`` writes ``LARGE_DROPIN`` verbatim (a ``maxsize
+5M``/``copytruncate``/``dateext`` stanza the operation does not model) at mode
+``0644``, then ``logrotate.validate`` runs a ``logrotate -d`` dry check on it.
+Both requests elevate with ``privilege_kwargs``.
+
+Run it with::
+
+    uv run python examples/articles/logrotate/size_based.py
+"""
 
 import asyncio
 import sys
@@ -624,7 +678,17 @@ On Ubuntu and RedHat the rotation schedule is driven by `logrotate.timer`. The `
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Converge the logrotate systemd timer to running and boot-enabled state."""
+"""Converge the logrotate systemd timer to running and boot-enabled state.
+
+One ``logrotate.service`` request reconciles the ``logrotate.timer`` unit to
+``running=True``/``enabled=True`` with ``privilege_kwargs`` elevation. It is
+guarded ``when=is_systemd_host`` because that timer is a systemd unit the
+OpenRC Alpine demo hosts lack -- a capability block, not a missing package.
+
+Run it with::
+
+    uv run python examples/articles/logrotate/timer_state.py
+"""
 
 import asyncio
 import sys
@@ -680,7 +744,18 @@ Facts answer the three operational questions about logrotate without parsing hum
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read logrotate's version, parsed rules and last-rotation state from real hosts."""
+"""Read logrotate's version, parsed rules and last-rotation state from real hosts.
+
+A read-only pass gathers ``LogrotateVersion`` and the parsed
+``LogrotateConfig`` facts, then, because the root-owned status file returns
+empty to an unprivileged read, runs the ``LogrotateStatus`` command through
+``host.run_shell_privileged_auto`` and reuses the fact's parser, printing each
+section. Nothing is deployed.
+
+Run it with::
+
+    uv run python examples/articles/logrotate/inspect_logrotate.py
+"""
 
 import asyncio
 import json
@@ -751,6 +826,10 @@ This operation is intentionally non-idempotent: every applied pass rotates the
 matching log files again, regardless of the schedule or the status file. Run it
 only where an immediate rotation is intended, as a manual verification step
 after the rules have converged.
+
+Run it with::
+
+    uv run python examples/articles/logrotate/rotate_now.py
 """
 
 import asyncio
@@ -802,7 +881,17 @@ After applying it, the fixture directory holds a rotated, still-uncompressed `ap
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove every drop-in, fixture log and script the article creates."""
+"""Remove every drop-in, fixture log and script the article creates.
+
+The deploy loops ``ALL_DROPINS`` (the app, size-based and three per-app rules)
+issuing ``logrotate.rule`` with ``present=False``, then ``files.directory``
+removes the fixture log dir and ``files.file`` the reload script. It cleans up
+only what the article owns, all via ``privilege_kwargs``.
+
+Run it with::
+
+    uv run python examples/articles/logrotate/remove_rules.py
+"""
 
 import asyncio
 import sys

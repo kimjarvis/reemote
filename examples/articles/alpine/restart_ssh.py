@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Harden SSH and restart sshd only on hosts whose configuration changed."""
+"""Harden SSH and restart sshd only on hosts whose configuration changed.
+
+The example shows a changed-host handler across two deploys. The first yields
+the same ``files.transform`` hardening as ``configure.py``; the resulting
+report is filtered through ``changed_hosts(report, ("Harden SSH",))`` and the
+second deploy restarts sshd via ``openrc.service`` for exactly those hosts.
+When the transform is a no-op nothing is restarted, so an unchanged host is
+never bounced.
+
+Run it with::
+
+    uv run python examples/articles/alpine/restart_ssh.py
+"""
 
 import asyncio
 import sys

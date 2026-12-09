@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Preview and apply package deploys using static tags and per-host data."""
+"""Preview and apply package deploys using static tags and per-host data.
+
+Three deploys each pick ``PACKAGE_OPERATIONS[family]`` and ``privilege_kwargs``
+from static inventory data so prepare and apply stay identical:
+``server_packages`` installs tmux/vim only where ``when=is_server`` matches the
+``servers`` tag, ``host_packages`` installs the immutable ``host.extra``
+package tuple, and ``deploy`` is the plain tmux/vim form.
+
+Run it with::
+
+    uv run python examples/articles/linux/deploy.py
+"""
 
 import asyncio
 import sys

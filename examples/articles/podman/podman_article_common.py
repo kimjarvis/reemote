@@ -1,7 +1,16 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Shared inventory, rootless preflight and preview-first article runner."""
+"""Shared inventory, rootless preflight and preview-first article runner.
+
+The helper loads Ubuntu-only persistent SSH inventory (an empty selection is a
+valid no-op), and ``preflight`` reads the login identity then drops hosts that
+cannot run rootless Podman: a missing engine, cgroup v2, Quadlet generator,
+user manager or lingering policy is a distribution capability that is reported
+and excluded, while an unreadable home or login identity stays fatal.
+``execute`` previews a ``run_waves`` plan, which stops at the first barrier,
+and applies only under ``--apply``.
+"""
 
 import argparse
 import asyncio

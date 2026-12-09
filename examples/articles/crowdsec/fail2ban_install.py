@@ -5,6 +5,10 @@
 
 Ubuntu packages may start the daemon immediately. Keep console access available
 and configure your management allowlist next. This does not upgrade the OS.
+
+Run it with::
+
+    uv run python examples/articles/crowdsec/fail2ban_install.py
 """
 
 import asyncio

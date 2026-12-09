@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Seed the original named job that update.py changes in place."""
+"""Seed the original named job that update.py changes in place.
+
+A single ``crontab.crontab`` request installs the ``article-maintenance`` job
+at 03:00 running ``record.sh``. It exists only so ``update.py`` can be shown
+rewriting the same ``cron_name`` to a new time and command -- proof that keying
+by name updates rather than duplicates an entry.
+
+Run it with::
+
+    uv run python examples/articles/crontab/seed_maintenance.py
+"""
 
 import asyncio
 import sys
