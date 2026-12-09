@@ -13,6 +13,7 @@
 | Mid-sweep edits | commit `aca63c4` retargeted `examples/modules/apt/apt_ppa.py` from the dead Bitcoin PPA to the deadsnakes PPA at 10:52, inside the sweep window, so that row's cell and its log name different repositories |
 | Post-sweep widening | `examples/articles/files` dropped its Ubuntu-only inventory filter and `when=is_ubuntu` guards for a per-family escalator (`sudo` on Ubuntu and RedHat, `doas` on the sudo-less Alpine hosts). All eight runnable scripts were re-verified live on all seven hosts on 2026-12-08, so its cells and the totals below carry that re-run rather than the sweep window |
 | Failing-subset re-run | the rows the capture did not pass were re-run live against the same seven hosts: the 2026-12-08 pass (`.cache/failrerun-1215/`) plus a 600-second solo pass (`.cache/solo-1215/`), then on 2026-12-09 a failing-subset sweep (`.cache/failrerun-131/`, 108 rows) that self-inflicted a dpkg-lock cascade from three 60/300-second budget kills, followed by a lock-gated re-run of the 35 lock victims (`.cache/lockvict-131/`) that turned 25 of them green; every green row folds its newest verdict, the rest stand |
+| Un-parked row | `examples/roles/gitlab.py` parked its `__main__` when the capture ran (issue #120), so its row was blank on every host; it has since been un-parked behind a per-release pin gate and run live on 2026-12-09, which installed, reconfigured and undid on `centos9` and `ubuntu24` -- those two cells carry that pass, and the rest of the row stays blank because the release gate skipped Alma 10.3 and Ubuntu 26.04 and the family guard ignored the Alpine entry of the roster that pass was offered, while Ubuntu 22.04 and Alpine 3.25 were not in it; each lane host is still a full omnibus install, so a sweep of this row that reaches a lane pays the better part of an hour for it and reads 🕒 under the 300-second budget rather than a regression |
 
 ## Legend
 
@@ -39,19 +40,19 @@
 
 | Column | ✅ | ❌ | 🕒 | guarded |
 | --- | --- | --- | --- | --- |
-| CentOS 9 | 716 | 1 | 1 | 340 |
+| CentOS 9 | 717 | 1 | 1 | 339 |
 | Alma 10.3 | 728 | 3 | 1 | 326 |
 | Alpine 3.22 | 339 | 8 | 0 | 711 |
 | Alpine 3.25 | 340 | 0 | 0 | 718 |
 | Ubuntu 22.04 | 796 | 8 | 2 | 252 |
-| Ubuntu 24.04 | 797 | 8 | 1 | 252 |
+| Ubuntu 24.04 | 798 | 8 | 1 | 251 |
 | Ubuntu 26.04 | 793 | 10 | 1 | 254 |
 
 | Family | hosts | ✅ | ❌ | 🕒 | guarded |
 | --- | --- | --- | --- | --- | --- |
-| RedHat | 2 | 1444 | 4 | 2 | 666 |
+| RedHat | 2 | 1445 | 4 | 2 | 665 |
 | Alpine | 2 | 679 | 8 | 0 | 1429 |
-| Ubuntu | 3 | 2386 | 26 | 4 | 758 |
+| Ubuntu | 3 | 2387 | 26 | 4 | 757 |
 
 ## Matrix
 
@@ -1481,7 +1482,7 @@
 | [**fluentd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/fluentd.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**git.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/git.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**github_users.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/github_users.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**gitlab.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/gitlab.py) |  |  |  |  |  |  |  |
+| [**gitlab.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/gitlab.py) | ✅ |  |  |  |  | ✅ |  |
 | [**glusterfs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/glusterfs.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**go.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/go.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**haproxy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/haproxy.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
@@ -1961,7 +1962,7 @@
 | [`examples/roles/firewall.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/firewall.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/fluentd.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/fluentd.py) | ✅ | the example skips the whole roster; log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/git.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/git.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
-| [`examples/roles/gitlab.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/gitlab.py) | ✅ | the example skips the whole roster |
+| [`examples/roles/gitlab.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/gitlab.py) | ✅ | verdict and the two green cells from the 2026-12-09 live pass of the un-parked example, run over a five-entry roster: CentOS 9 and Ubuntu 24.04 pinned and deployed, Alma 10.3 and Ubuntu 26.04 dropped by the release gate (no GitLab 17.x in their vendor indexes) and the Alpine entry ignored by the role's family guard; Ubuntu 22.04 and Alpine 3.25 were not in that roster |
 | [`examples/roles/glusterfs.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/glusterfs.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/go.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/go.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/haproxy.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/haproxy.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |

@@ -122,7 +122,7 @@ ports 80/443 — stop any existing web server first.
 | `external_url` | `str` | `""` — empty derives `https://{domain}/` | `gitlab_external_url` |
 | `git_data_dir` | `str` | `/var/opt/gitlab/git-data` (the `git_data_dirs` path) | `gitlab_git_data_dir` |
 | `edition` | `str` | `gitlab-ce` — the package name *and* the vendor repo URL segment; must be non-empty | `gitlab_edition` |
-| `version` | `str` | `""` — empty installs the candidate; non-empty pins `gitlab-ce=<version>` (D2). Upstream's template predates GitLab 18, so pin a 17.x release (see §7's live run) | `gitlab_version` |
+| `version` | `str` | `""` — empty installs the candidate; non-empty pins `gitlab-ce=<version>` (D2). Upstream's template predates GitLab 18, so pin a 17.x release (see §7's live runs) | `gitlab_version` |
 | `backup_path` | `str` | `/var/opt/gitlab/backups` | `gitlab_backup_path` |
 | `config_template` | `str` | `gitlab.rb.j2` — the bundled sentinel renders the embedded template; any other value is a controller-side path (D11) | `gitlab_config_template` |
 | `redirect_http_to_https` | `bool` | `True` (`nginx['redirect_http_to_https']`) | `gitlab_redirect_http_to_https` |
@@ -217,23 +217,29 @@ From the repository root:
 uv run python examples/roles/gitlab.py
 ```
 
-The script's `__main__` entrypoint is parked: a live run — the multi-gigabyte
-omnibus install and the first `gitlab-ctl reconfigure` — takes the better part of
-an hour on the demo host, too long to run casually. So `python
-examples/roles/gitlab.py` contacts nothing and prints
-`== Skipped (parked entrypoint): no host contacted ==` — the same eligibility
-line a `when` guard uses, which the example matrix counts as a guard rather than
-a tick, because a silent exit 0 would otherwise read as a verification the
-script never ran (issue #120). The offline harness still imports and drains the
-module; to deploy for real, re-enable the commented `asyncio.run(main())` at
-the bottom of the file.
+The script is live: `__main__` calls `asyncio.run(main())`, and a run on a lane
+host costs the better part of an hour — the multi-gigabyte omnibus install and
+the first `gitlab-ctl reconfigure`. What keeps that from being a careless
+expense is a release gate instead of a parked line. `select_pinned_lanes` reads
+each target host's distribution first and installs the last GitLab 17.x release
+that vendor repository publishes, `GITLAB_LANES` spelled the way that family
+names the build (`17.11.7-ce.0` for apt, `17.11.7-ce.0.el9` for dnf), measured
+against the `packages.gitlab.com` indexes in December 2026. A release whose
+index carries no 17.x build — Ubuntu 26.04 `resolute`, Enterprise Linux 10 —
+is dropped before anything is contacted and printed as `== Skipped: no GitLab
+17.x release for this host ==`; when no lane host is left the program prints
+`== Skipped (no pin lane): no host contacted ==` and exits 0, which is the
+eligibility line the example matrix counts as a guard rather than a tick. The
+offline harness imports and drains the module either way.
 
 The runner passes no call-site `overrides`, so the role's own defaults apply:
 `domain: gitlab` derives the external URL `https://gitlab/`, the certificate
 paths `/etc/gitlab/ssl/gitlab.crt`/`.key` and the subject CN; the cert is
-generated; `version` is empty, so the candidate installs. To pin or rename
-anything, add keys to the inventory entry's `gitlab` role mapping — reemote's
-`host_vars` mechanism:
+generated. The model's empty `version` default — install the candidate — is the
+one value the runner moves, and it moves it *per host*, by writing the lane's
+pin into the inventory copies it hands `resolve_vars`; a `version` an entry
+already states is kept. To pin or rename anything, add keys to the inventory
+entry's `gitlab` role mapping — reemote's `host_vars` mechanism:
 
 ```json
 {
@@ -259,11 +265,19 @@ root:root `0600` — so the checkpoint notifies nobody and the handler wave
 never appears. That is the migration's idempotence claim, and the offline
 suite asserts it.
 
-One caveat the live run below makes concrete: the bundled template is
-upstream's file verbatim, and upstream predates GitLab 18 — so with
-`version: ""` against a modern candidate, the install succeeds and the
-rendered `git_data_dirs` line is *rejected* by `gitlab-ctl reconfigure`. Pin
-a 17.x release to have the role's configuration applied.
+The gate exists because of what the live passes below measured. The bundled
+template is upstream's file verbatim, and upstream predates GitLab 18 — so with
+`version: ""` against a modern candidate, the install succeeds and the rendered
+`git_data_dirs` line is *rejected* by `gitlab-ctl reconfigure`; the role
+tolerates that failure (D7, D8), so an unpinned run prints a complete wave tree,
+exits 0 and has configured nothing. Pin a 17.x release to have the role's
+configuration applied — and spell it the way the family's package manager names
+the build: `gitlab-ce=17.11.7-ce.0` reaches apt as a deb version, while
+`dnf.packages` rewrites it to the NEVRA spec `gitlab-ce-17.11.7-ce.0`, which
+matches no el9 build because the vendor's release field carries the dist tag.
+The RedHat pin is `17.11.7-ce.0.el9`, which is also the string the
+`DnfPackages` fact reports for an installed omnibus, so a rerun converges
+instead of reinstalling.
 
 ## 6. What it does
 
@@ -426,12 +440,48 @@ root:root `0600` and notifies the handler. The config file is root-owned
 `0600`, so its read-back rides the elevated tier (issue #69) — the converged
 pass emits no command at all.
 
-### Live run on a real Ubuntu host
+### Live runs
 
-Both passes were also run for real against the demo host (Ubuntu 24.04, nginx
-stopped for the run), and the wave shapes above are what the live trees
-showed — with real command output where the transcript above elides it; the
-RedHat half is proven by the offline dnf-path tests:
+`uv run python examples/roles/gitlab.py` ran for real on 2026-12-09 against a
+five-entry roster (CentOS 9, AlmaLinux 10, Ubuntu 24.04, Ubuntu 26.04, Alpine
+3.22) and exited `0` after both wave trees and its own undo pass. The gate
+speaks first, and two hosts never join the run:
+
+```text
+== Skipped: no GitLab 17.x release for this host ==
+alma10: AlmaLinux 10
+ubuntu26: Ubuntu 26
+
+== Pin lane: the last GitLab 17.x release per host ==
+centos9: CentOS 9 -> 17.11.7-ce.0.el9
+ubuntu24: Ubuntu 24 -> 17.11.7-ce.0
+```
+
+`alma10` and `ubuntu26` are contacted by neither the deploy nor the undo pass,
+and the Alpine entry appears in no wave at all — the family guard. What runs is
+one fresh eight-wave stream per target family, request waves `{0, 1, 2, 4, 6}`,
+whose package install differs only in spelling:
+
+```text
+  wave 2
+    centos9: Install GitLab           [changed: 1 package(s) to install]
+        $ sudo dnf install -y gitlab-ce-17.11.7-ce.0.el9
+    ubuntu24: Install GitLab           [changed: 1 package(s) to install]
+        $ sudo DEBIAN_FRONTEND=noninteractive apt-get -y … install gitlab-ce=17.11.7-ce.0
+    barrier: Check if GitLab is already configured → False
+    barrier: Check if GitLab is already configured → False
+```
+
+and the two barriers that decide whether the migration means anything came back
+clean on both families: `barrier: Reconfigure GitLab (first run) →
+{'exit_status': 0, ...}`, `barrier: configure done → 2 hosts notified`, then
+`barrier: restart gitlab → {'exit_status': 0, ...}` — the handler's reconfigure
+accepted the rendered `git_data_dirs` line, which is exactly what an unpinned
+run cannot claim.
+
+The earlier migration pass, run by hand against a single Ubuntu 24.04 host
+(nginx stopped for the run) before the gate existed, showed the same shapes —
+with real command output where the transcript above elides it:
 
 * **fresh, pinned pass — eight waves**, request waves `{0, 1, 2, 4, 6}`: the
 dependency install, the vendor `script.deb.sh` downloaded, spooled and run
@@ -466,17 +516,38 @@ D7 leaves that act unchecked, nothing surfaces. `systemctl enable --now
 gitlab-runsvdir` resumes it; a role-managed install from the vendor package's
 own postinst never hits this.
 
-The host was torn down afterwards (package purged, `/etc/gitlab`,
-`/var/opt/gitlab`, `/var/log/gitlab`, `/opt/gitlab`, the vendor apt source and
-its keyring removed, `apt-get update` clean) and nginx restored to
-active+enabled on `:80`.
+The 2026-12-09 pass added two findings of its own, one about the pin and one
+about the purge:
+
+* **A pin is spelled per family, not per release.** The first live attempt of
+the un-parked example died in wave 2 with `Unable to find a match:
+gitlab-ce-17.11.7-ce.0`: the vendor's el9 build carries the dist tag in its
+*release* field, and dnf matches a `name-version-release` spec exactly, while
+apt pins the deb version `17.11.7-ce.0`. The suffixed string is also what the
+`DnfPackages` fact reports for an installed omnibus, so a short RedHat pin
+could not converge either — hence one entry per family in `GITLAB_LANES`.
+* **The undo hands back the state the role created, not the state the omnibus
+created.** After the pass both hosts were `gitlab-ce`-free with
+`gitlab-runsvdir` stopped and off boot, `gitlab.rb`, `/etc/gitlab/ssl` and the
+spooled script gone and `:80`/`:443` released — but a purge only removes what
+the package owns, so the generated `/etc/gitlab/gitlab-secrets.json`,
+`initial_root_password` and `trusted-certs`, a ~3 MB `/opt/gitlab` cookbook
+tree, the 243-byte `gitlab-runsvdir.service` unit and the five omnibus accounts
+(`git`, `gitlab-www`, `gitlab-redis`, `gitlab-psql`, `gitlab-prometheus`)
+stayed. That is the data-directory rule doing its job — an instance's secrets
+are not a demo's to delete — and the two hosts were cleaned by hand afterwards.
+
+The migration host was torn down the same way afterwards (package purged,
+`/etc/gitlab`, `/var/opt/gitlab`, `/var/log/gitlab`, `/opt/gitlab`, the vendor
+apt source and its keyring removed, `apt-get update` clean) and nginx restored
+to active+enabled on `:80`.
 
 ## 8. Deliberate deviations from the Ansible role
 
 | # | Deviation | Why |
 | --- | --- | --- |
 | D1 | The host-family guard is the body's opening `if`, not a `when:` on every task | an off-target host emits no requests, no barriers and no log lines at all — no `[skipped]` noise |
-| D2 | `include_vars` OS dispatch collapses to a frozen per-family table | `REPO_SCRIPT_URLS` carries the `script.deb.sh`/`script.rpm.sh` URLs and the inventory's `family` picks the row, so no `LinuxDistribution` barrier exists; upstream's per-family separator (`=` on Debian, `-` on RedHat) becomes reemote's single `<pkg>=<version>` pin spelling, which `dnf.packages` renders into its own `-` NEVRA |
+| D2 | `include_vars` OS dispatch collapses to a frozen per-family table | `REPO_SCRIPT_URLS` carries the `script.deb.sh`/`script.rpm.sh` URLs and the inventory's `family` picks the row, so no `LinuxDistribution` barrier exists; upstream's per-family separator (`=` on Debian, `-` on RedHat) becomes reemote's single `<pkg>=<version>` pin spelling, which `dnf.packages` renders into its own `-` NEVRA -- and that spec is matched exactly, so a RedHat pin has to carry the dist tag the vendor's release field uses (`17.11.7-ce.0.el9`) or dnf answers `Unable to find a match` |
 | D3 | Task 2's `stat` of `/etc/gitlab/gitlab.rb` is dropped | registered as `gitlab_config_file` and *never referenced* by any later task or handler — dead code in the role itself |
 | D4 | The two dependency tasks become one family-dispatched request, the gated cache refresh folded into the apt half | Ubuntu installs the dependencies plus `gnupg2` through `apt.packages(..., update=True, cache_valid_time=600)` (the nfs/docker precedent; the stamp fact means a converged host runs no `apt-get update`); RedHat runs a plain `dnf.packages(dependencies)` — no `gnupg2`, no metadata refresh, because upstream's RedHat branch does neither |
 | D5 | `async: 300`/`poll: 5` on the package install is dropped | a reemote request runs to completion and reports when done; the 300-second ceiling is a wall Ansible builds routinely exceed for this multi-GB package |
