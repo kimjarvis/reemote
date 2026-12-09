@@ -62,11 +62,37 @@ def checked(result, host_name, purpose):
     return result["stdout"]
 
 
+def _skip(contexts, reasons, name, reason):
+    """Drop one host from the roster and record why it was dropped.
+
+    Used by :func:`preflight` for a capability the *distribution* lacks, not
+    for an inventory problem: a single unsupported release should not decide
+    the outcome for the releases that do support it, the way a ``when=``
+    guard excludes one host at a time during a deploy.
+    """
+    contexts.pop(name, None)
+    reasons[name] = f"{name}: {reason}"
+    print(f"{name}: skipped: {reason}")
+
+
 async def preflight(
     inventory, *, needs_podman=True, needs_quadlet=False, needs_linger=False
 ):
-    """Read the login identity and reject unsupported rootless environments."""
+    """Read the login identity and drop hosts that cannot run rootless Podman.
+
+    A host whose engine, cgroup layout, Quadlet generator, user manager or
+    lingering policy is unsuitable is reported and excluded from the returned
+    contexts, rather than aborting the whole run: one unsupported Ubuntu
+    release in the roster (for example one predating Podman 4.4) should not
+    decide the outcome for the releases that do support it. Only a login
+    identity that cannot be read at all stays fatal, since that is an
+    inventory problem rather than a distribution capability. When no host
+    survives the checks, the run still raises so a preview never reads as a
+    successful no-op; ``execute`` and ``podman_inspect.py`` filter their
+    inventory to the returned contexts before deploying.
+    """
     hosts = [Host.from_inventory(entry) for entry in inventory]
+    reasons = {}
     try:
         homes = await gather_fact(hosts, server.Home)
         users = await gather_fact(hosts, server.User)
@@ -96,30 +122,51 @@ async def preflight(
             for host in hosts:
                 info = infos[host.name].get("host", {})
                 if info.get("security", {}).get("rootless") is not True:
-                    raise RuntimeError(
-                        f"{host.name}: working rootless Podman is required; run the installer first"
+                    _skip(
+                        contexts,
+                        reasons,
+                        host.name,
+                        "working rootless Podman is required; run the installer first",
                     )
-                if needs_quadlet and info.get("cgroupVersion") != "v2":
-                    raise RuntimeError(f"{host.name}: Quadlet requires cgroup v2")
+                elif needs_quadlet and info.get("cgroupVersion") != "v2":
+                    _skip(contexts, reasons, host.name, "Quadlet requires cgroup v2")
         if needs_quadlet:
             generators = await gather_fact(hosts, quadlet.QuadletGeneratorPath)
             for host in hosts:
+                if host.name not in contexts:
+                    continue
                 if not generators[host.name]:
-                    raise RuntimeError(
-                        f"{host.name}: no Quadlet generator; use a distribution with Podman 4.4+"
+                    _skip(
+                        contexts,
+                        reasons,
+                        host.name,
+                        "no Quadlet generator; use a distribution with Podman 4.4+",
                     )
+                    continue
                 contexts[host.name]["generator"] = generators[host.name]
-                checked(
-                    await Shell.process(host, command=MANAGER_CHECK),
-                    host.name,
-                    "user manager unavailable",
-                )
+                manager = await Shell.process(host, command=MANAGER_CHECK)
+                if manager["exit_status"] != 0:
+                    _skip(
+                        contexts,
+                        reasons,
+                        host.name,
+                        f"user manager unavailable: {manager['stderr']}",
+                    )
+                    continue
                 if needs_linger and not await quadlet.UserLingerEnabled.process(
                     host, users[host.name]
                 ):
-                    raise RuntimeError(
-                        f"{host.name}: enable linger explicitly with podman_linger.py --apply"
+                    _skip(
+                        contexts,
+                        reasons,
+                        host.name,
+                        "enable linger explicitly with podman_linger.py --apply",
                     )
+        if not contexts:
+            joined = "; ".join(reasons.values()) or "no eligible hosts"
+            raise RuntimeError(
+                f"no Ubuntu host in the inventory can run this example: {joined}"
+            )
         return contexts
     finally:
         await asyncio.gather(*(host.aclose() for host in hosts))
@@ -143,18 +190,19 @@ async def execute(
         needs_quadlet=needs_quadlet,
         needs_linger=needs_linger,
     )
+    selected = [entry for entry in inventory if entry["host"] in contexts]
 
     def configured(host):
         yield from deploy(host, contexts[host.name])
 
-    preview, _ = await run_waves(inventory, configured, dry=True)
+    preview, _ = await run_waves(selected, configured, dry=True)
     print("== Preview ==")
     print(preview.tree())
     print("A wave preview stops at the first barrier; later work is unknown.")
     if not apply_changes:
         print("Preview only; pass --apply to change the hosts.")
         return None
-    report, _ = await run_waves(inventory, configured)
+    report, _ = await run_waves(selected, configured)
     print("== Applied ==")
     print(report.tree())
     return report

@@ -100,6 +100,7 @@ async def main(argv=None):
         print("No Ubuntu hosts in the inventory; nothing to do.")
         return None
     contexts = await preflight(inventory, needs_quadlet=args.check)
+    inventory = [entry for entry in inventory if entry["host"] in contexts]
     data = await collect(inventory, contexts, check=args.check)
     print(json.dumps(data, indent=2, sort_keys=True))
     return data

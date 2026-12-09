@@ -165,6 +165,41 @@ def fleet(examples, monkeypatch, tmp_path):
     )
 
 
+@pytest.fixture
+def older_ubuntu_fleet(fleet):
+    """The fleet plus one Ubuntu release predating Podman 4.4, so no Quadlet generator.
+
+    The published article's own inventory is two capable hosts; the live demo
+    roster issue 125 swept has a third that is too old, which is what turned
+    ``podman_linger.py``'s capability check into a whole-run abort. This host
+    reproduces that shape offline.
+    """
+    entry = {
+        "host": "ubuntu22",
+        "family": "Ubuntu",
+        "connection": {
+            "connector": "ssh",
+            "address": "192.168.0.115",
+            "username": "supervisor",
+            "key_path": "~/.ssh/id_ed25519",
+        },
+    }
+    fleet.inventory.append(entry)
+    fleet.path.write_text(json.dumps(fleet.inventory))
+    host = type(next(iter(fleet.hosts.values()))).from_inventory(entry)
+    host.os_user = "supervisor"
+    host.home_directories[""] = "/home/supervisor"
+    host.os_env["XDG_CONFIG_HOME"] = ""
+    host.podman_system_info = {
+        "host": {"security": {"rootless": True}, "cgroupVersion": "v2"}
+    }
+    host.quadlet_linger.add("supervisor")
+    host.quadlet_generator_path = ""
+    host.shell_results[fleet.common.MANAGER_CHECK] = result()
+    fleet.hosts["ubuntu22"] = host
+    return fleet
+
+
 async def invoke(examples, fleet, name, *args):
     return await examples[name].main(["--inventory", str(fleet.path), *args])
 
@@ -354,20 +389,7 @@ async def test_linger_is_fact_gated_and_explicit(examples, fleet):
         assert host.ran_shells.count("sudo loginctl enable-linger supervisor") == 1
 
 
-@pytest.mark.parametrize(
-    "fault,match",
-    [
-        ("rootful", "rootless Podman"),
-        ("missing", "rootless Podman"),
-        ("cgroup", "cgroup v2"),
-        ("generator", "no Quadlet generator"),
-        ("manager", "user manager unavailable"),
-        ("home", "safe home"),
-        ("config", "login configuration"),
-    ],
-)
-async def test_preflight_failures_close_all_connections(examples, fleet, fault, match):
-    host = next(iter(fleet.hosts.values()))
+def _apply_fault(fleet, host, fault):
     if fault == "rootful":
         host.podman_system_info["host"]["security"]["rootless"] = False
     elif fault == "missing":
@@ -380,13 +402,73 @@ async def test_preflight_failures_close_all_connections(examples, fleet, fault, 
         host.shell_results[fleet.common.MANAGER_CHECK] = result(status=1)
     elif fault == "home":
         host.home_directories[""] = "/"
-    else:
+    elif fault == "config":
         host.os_env["XDG_CONFIG_HOME"] = "relative"
+
+
+@pytest.mark.parametrize(
+    "fault,match",
+    [
+        ("rootful", "rootless Podman"),
+        ("missing", "rootless Podman"),
+        ("cgroup", "cgroup v2"),
+        ("generator", "no Quadlet generator"),
+        ("manager", "user manager unavailable"),
+    ],
+)
+async def test_capability_fault_on_every_host_raises(examples, fleet, fault, match):
+    for item in fleet.hosts.values():
+        _apply_fault(fleet, item, fault)
     with pytest.raises(RuntimeError, match=match):
         await apply(examples, fleet, "podman_quadlet")
     assert not fleet.commands and not fleet.calls
     for item in fleet.hosts.values():
         item.aclose.assert_awaited_once()
+
+
+@pytest.mark.parametrize(
+    "fault,match",
+    [("home", "safe home"), ("config", "login configuration")],
+)
+async def test_identity_fault_on_one_host_raises_immediately(examples, fleet, fault, match):
+    """A broken login identity is an inventory problem, not a distribution capability.
+
+    Unlike the engine, cgroup, generator, manager and linger checks, one host's
+    unreadable identity still aborts the whole run rather than being skipped.
+    """
+    _apply_fault(fleet, next(iter(fleet.hosts.values())), fault)
+    with pytest.raises(RuntimeError, match=match):
+        await apply(examples, fleet, "podman_quadlet")
+    assert not fleet.commands and not fleet.calls
+    for item in fleet.hosts.values():
+        item.aclose.assert_awaited_once()
+
+
+async def test_one_old_release_is_skipped_and_the_rest_converge(
+    examples, older_ubuntu_fleet, capsys
+):
+    for name in ("podman_linger", "podman_quadlet"):
+        report = await apply(examples, older_ubuntu_fleet, name)
+        assert report is not None
+    commanded = {name for name, _, _ in older_ubuntu_fleet.commands}
+    assert commanded == set(older_ubuntu_fleet.hosts) - {"ubuntu22"}
+    assert "ubuntu22: skipped: no Quadlet generator" in capsys.readouterr().out
+
+
+async def test_linger_enables_quadlet_for_the_capable_hosts(examples, older_ubuntu_fleet):
+    for host in older_ubuntu_fleet.hosts.values():
+        host.quadlet_linger.clear()
+    with pytest.raises(
+        RuntimeError, match="no Ubuntu host.*enable linger explicitly"
+    ):
+        await apply(examples, older_ubuntu_fleet, "podman_quadlet")
+    await apply(examples, older_ubuntu_fleet, "podman_linger")
+    assert not older_ubuntu_fleet.hosts["ubuntu22"].quadlet_linger
+    for name, host in older_ubuntu_fleet.hosts.items():
+        if name != "ubuntu22":
+            assert host.quadlet_linger == {"supervisor"}
+    report = await apply(examples, older_ubuntu_fleet, "podman_quadlet")
+    assert report is not None
 
 
 async def test_custom_xdg_path_and_rootless_sources(examples, fleet):
