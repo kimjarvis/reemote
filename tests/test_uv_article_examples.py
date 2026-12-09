@@ -341,15 +341,55 @@ async def test_maintenance_policies_are_explicit(examples, fleet):
     assert all(not report.changed for report in reports)
 
 
+async def test_cleanup_bootstraps_before_it_removes(examples, fleet):
+    """The teardown asks uv what tools it has, so the prerequisite has to lead.
+
+    ``uv.tools`` plans against ``uv tool list``, and the read-only phase gathers
+    it before any request runs, so on a host that never installed uv the bare
+    preview exits 127 -- the failing row in the issue #125 sweep. The venv and lab
+    removals are guarded existence probes that would only report no change. The
+    cleanup chain now leads with the article's bootstrap stages, which is where a
+    preview of an unbootstrapped host stops.
+    """
+    bootstrap = examples["uv_bootstrap"]
+    assert await invoke(examples, fleet, "uv_cleanup") == []
+    assert [deploy for _, deploy, _ in fleet.calls] == [bootstrap.install_snapd]
+    assert not any(type(cmd).__name__.startswith("Uv") for _, cmd in fleet.commands)
+
+
+async def test_inspection_applies_the_bootstrap_before_gathering(examples, fleet, monkeypatch):
+    """All five uv facts shell out to uv, so the read needs the binary first.
+
+    The gather is the whole script -- a read-only run has no later stage that could
+    install the tool, which is why the sweep's bare row raised on the missing
+    executable. The article's own bootstrap stages therefore run for real ahead of
+    the first fact, and the host ends the inspection carrying uv.
+    """
+    bootstrap = examples["uv_bootstrap"]
+    original = examples["uv_inspect"].collect
+    seen = []
+
+    async def spy(hosts):
+        seen.extend(fleet.calls)
+        return await original(hosts)
+
+    monkeypatch.setattr(examples["uv_inspect"], "collect", spy)
+    rows = await invoke(examples, fleet, "uv_inspect")
+    assert [deploy for _, deploy, _ in seen] == [
+        stage for _, stage in bootstrap.STAGES for _ in (0, 1)
+    ]
+    assert [dry for dry, _, _ in seen] == [True, False] * len(bootstrap.STAGES)
+    assert rows and all(host.uv_install for host in fleet.hosts.values())
+
+
 async def test_inspection_fails_check_on_absent_environment_and_closes(examples, fleet):
-    await invoke(examples, fleet, "uv_bootstrap", "--apply")
-    for host in fleet.hosts.values():
-        host.aclose.reset_mock()
     with pytest.raises(SystemExit) as error:
         await invoke(examples, fleet, "uv_inspect", "--check")
     assert error.value.code == 1
     for host in fleet.hosts.values():
-        host.aclose.assert_awaited_once()
+        # The prerequisite pass and the gather each close what they opened, so the
+        # pin is that the host was closed, not how many times.
+        host.aclose.assert_awaited()
 
 
 async def test_inspection_closes_when_a_fact_fails(examples, fleet, monkeypatch):
@@ -358,7 +398,7 @@ async def test_inspection_closes_when_a_fact_fails(examples, fleet, monkeypatch)
     with pytest.raises(RuntimeError, match="probe failed"):
         await invoke(examples, fleet, "uv_inspect")
     for host in fleet.hosts.values():
-        host.aclose.assert_awaited_once()
+        host.aclose.assert_awaited()
 
 
 def test_inspection_rejects_version_drift(examples):

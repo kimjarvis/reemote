@@ -11,6 +11,15 @@ from reemote import files, op, uv
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from uv_article_common import LAB, VENV, execute, is_ubuntu, load_inventory, parser
+from uv_bootstrap import STAGES as BOOTSTRAP
+
+# Tearing the lab down still asks uv what it has: the tool removal plans against
+# ``uv tool list``, so on a host that never ran the bootstrap that read exits 127
+# before any removal is considered. (The venv and lab-directory removals are
+# guarded existence probes, so they would only report no change.) The prerequisite
+# therefore leads this script's own stages, the same way it leads ``uv_python.py``;
+# all three are idempotent, so a converged host sends nothing and the removals run
+# unchanged.
 
 
 def remove_tool(host):
@@ -28,7 +37,7 @@ def deploy(host):
 async def main(argv=None):
     args = parser(__doc__).parse_args(argv)
     return await execute(load_inventory(args.inventory),
-                         (("lab tool", remove_tool), ("lab files", deploy)),
+                         (*BOOTSTRAP, ("lab tool", remove_tool), ("lab files", deploy)),
                          apply_changes=args.apply)
 
 

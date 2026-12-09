@@ -151,7 +151,7 @@ cd reemote
 uv sync
 ```
 
-Keep the files under [`examples/articles/uv/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/uv/) together. All accept `--inventory /path/to/inventory.json`; otherwise they load the repository inventory, independently of the current working directory. Mutating scripts preview by default. `--apply` authorizes all of that script's stages, including any missing prerequisites. Inspection only reads facts and never installs anything.
+Keep the files under [`examples/articles/uv/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/uv/) together. All accept `--inventory /path/to/inventory.json`; otherwise they load the repository inventory, independently of the current working directory. Mutating scripts preview by default. `--apply` authorizes all of that script's stages, including any missing prerequisites. Inspection changes nothing of its own: it applies the bootstrap prerequisite, then only reads.
 
 | Example | Article concept |
 | --- | --- |
@@ -165,7 +165,7 @@ Keep the files under [`examples/articles/uv/`](https://github.com/kimjarvis/reem
 | [`uv_maintenance.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_maintenance.py) | Explicit shell setup or account-wide tool upgrades |
 | [`uv_cleanup.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_cleanup.py) | Remove only the reserved tutorial state |
 
-The shared [`uv_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_article_common.py) owns the paths, version requests, inventory loader and staged driver. Every later provisioning script includes its own prerequisites: `uv_packages.py --apply` can bootstrap a bare supported server without an earlier manual run.
+The shared [`uv_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_article_common.py) owns the paths, version requests, inventory loader and staged driver. Every later script carries its own prerequisites: `uv_packages.py --apply` can bootstrap a bare supported server without an earlier manual run, `uv_cleanup.py` leads its removals with the same three stages, and `uv_inspect.py` applies them before the first fact read -- on a host with no `uv`, the read-only gather is what fails, not any deploy.
 
 There is a useful limit to previewing a dependency chain. A missing uv binary cannot answer `uv python list`, and a missing virtual environment cannot answer a scoped package query. The driver therefore previews stages in order and, without `--apply`, **stops at the first changed stage**. It does not pretend later stages have already run. With `--apply`, each stage is previewed and applied before the next reads the resulting host state. This is not one fleet-wide transaction: if a later download fails, completed stages remain, and a rerun converges from there.
 
@@ -499,7 +499,7 @@ if __name__ == "__main__":
 
 ## Inspect the result with typed facts
 
-I want a deploy to leave something I can ask questions about, not just a successful process exit. This script gathers all five uv facts and checks the tutorial's desired versions. Each fact fans out across the hosts; the script awaits one fact type at a time. It skips the package query when the application environment is absent, so inspection still works after cleanup while uv remains installed.
+I want a deploy to leave something I can ask questions about, not just a successful process exit. This script gathers all five uv facts and checks the tutorial's desired versions. It applies the bootstrap stages first, because every one of those facts shells out to `uv` and a missing executable fails the read itself rather than answering empty. Each fact fans out across the hosts; the script awaits one fact type at a time. It skips the package query when the application environment is absent, so inspection still works after cleanup while uv remains installed.
 
 ```python
 # uv_inspect.py
@@ -516,7 +516,23 @@ from pathlib import Path
 from reemote import Host, files, gather_fact, uv
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from uv_article_common import PACKAGES, PYTHON, TOOLS, VENV, load_inventory, parser
+from uv_article_common import (
+    PACKAGES,
+    PYTHON,
+    TOOLS,
+    VENV,
+    execute,
+    load_inventory,
+    parser,
+)
+from uv_bootstrap import STAGES as BOOTSTRAP
+
+# All five uv facts below shell out to ``uv``, and the module reports a missing
+# executable as an error rather than an empty answer, so on a host that never ran
+# the bootstrap the *gather* is what fails -- a read-only script has no later
+# stage to install the tool in. The article's own bootstrap stages are therefore
+# applied here first, ahead of any read; each is idempotent, so a host that
+# already carries uv plans no change and sends nothing.
 
 
 async def collect(hosts):
@@ -560,6 +576,7 @@ async def main(argv=None):
     if not inventory:
         print("No Ubuntu hosts in the inventory; nothing to do.")
         return {}
+    await execute(inventory, BOOTSTRAP, apply_changes=True)
     hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
         rows = await collect(hosts)
@@ -575,7 +592,7 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-Run inspection after bootstrap; it does not silently install uv for you. `--check` fails if the managed Python series, virtual environment, pinned packages or pinned tool are missing. The catalogue is printed for reference, not treated as proof of installation. Connection cleanup runs even when a fact fails. This is a state check, not an application health check: a service deployment would also execute its own smoke test and readiness probe.
+Run it whenever you like: the leading bootstrap pass means a host that never had uv installed is brought up first, and on a host that already carries it that pass plans no change and sends nothing. `--check` fails if the managed Python series, virtual environment, pinned packages or pinned tool are missing. The catalogue is printed for reference, not treated as proof of installation. Connection cleanup runs even when a fact fails. This is a state check, not an application health check: a service deployment would also execute its own smoke test and readiness probe.
 
 ## Make maintenance an explicit choice
 
@@ -628,7 +645,7 @@ if __name__ == "__main__":
 
 ## Remove the tutorial state
 
-The cleanup uninstalls only the reserved `pycowsay` tool, removes the application environment and removes the lab directory. It does not bootstrap anything. Run it while uv is still installed; inspect any failure rather than treating it as a successful cleanup.
+The cleanup uninstalls only the reserved `pycowsay` tool, removes the application environment and removes the lab directory. It leads with the bootstrap stages, because the tool removal plans against `uv tool list`: on a host where uv was never installed that read exits 127 before anything could be removed, while the venv and lab-directory removals are guarded existence probes that would only report no change. On a host that already carries uv those three stages plan nothing, so the run is the removals alone. It still retains uv, managed interpreters and the download cache; inspect any failure rather than treating it as a successful cleanup.
 
 ```python
 # uv_cleanup.py
@@ -645,6 +662,15 @@ from reemote import files, op, uv
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from uv_article_common import LAB, VENV, execute, is_ubuntu, load_inventory, parser
+from uv_bootstrap import STAGES as BOOTSTRAP
+
+# Tearing the lab down still asks uv what it has: the tool removal plans against
+# ``uv tool list``, so on a host that never ran the bootstrap that read exits 127
+# before any removal is considered. (The venv and lab-directory removals are
+# guarded existence probes, so they would only report no change.) The prerequisite
+# therefore leads this script's own stages, the same way it leads ``uv_python.py``;
+# all three are idempotent, so a converged host sends nothing and the removals run
+# unchanged.
 
 
 def remove_tool(host):
@@ -662,7 +688,7 @@ def deploy(host):
 async def main(argv=None):
     args = parser(__doc__).parse_args(argv)
     return await execute(load_inventory(args.inventory),
-                         (("lab tool", remove_tool), ("lab files", deploy)),
+                         (*BOOTSTRAP, ("lab tool", remove_tool), ("lab files", deploy)),
                          apply_changes=args.apply)
 
 

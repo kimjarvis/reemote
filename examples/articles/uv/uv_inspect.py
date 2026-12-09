@@ -11,7 +11,23 @@ from pathlib import Path
 from reemote import Host, files, gather_fact, uv
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from uv_article_common import PACKAGES, PYTHON, TOOLS, VENV, load_inventory, parser
+from uv_article_common import (
+    PACKAGES,
+    PYTHON,
+    TOOLS,
+    VENV,
+    execute,
+    load_inventory,
+    parser,
+)
+from uv_bootstrap import STAGES as BOOTSTRAP
+
+# All five uv facts below shell out to ``uv``, and the module reports a missing
+# executable as an error rather than an empty answer, so on a host that never ran
+# the bootstrap the *gather* is what fails -- a read-only script has no later
+# stage to install the tool in. The article's own bootstrap stages are therefore
+# applied here first, ahead of any read; each is idempotent, so a host that
+# already carries uv plans no change and sends nothing.
 
 
 async def collect(hosts):
@@ -55,6 +71,7 @@ async def main(argv=None):
     if not inventory:
         print("No Ubuntu hosts in the inventory; nothing to do.")
         return {}
+    await execute(inventory, BOOTSTRAP, apply_changes=True)
     hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
         rows = await collect(hosts)
