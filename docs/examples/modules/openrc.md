@@ -38,8 +38,16 @@ stock Alpine install ships) and yields the same start-and-enable request
 twice — the second is a guaranteed no-op in the apply phase, because the
 first request's changes are visible to it through the fresh per-step fact
 cache (in the prepare phase, where nothing is sent, both plan as changes)
-— then a third request with `running=None, reloaded=True` that reloads the
-service's configuration without touching its boot assignment. The reload
+— then a third request with `running=None, reloaded=True` that reloads a
+service's configuration without touching its boot assignment. That request names
+`sshd` rather than `crond`, because `reload` only exists where the init script
+implements it: busybox's `/etc/init.d/crond` defines `depend()` and nothing
+else, and OpenRC changed what asking for the missing verb costs — Alpine 3.22
+answers `crond: unknown function 'reload'` and exits 1, 3.25 accepts the call
+and does nothing. sshd defines `reload()` on both releases (a `SIGHUP`, which
+re-reads `/etc/sshd_config` without dropping the session the transport rides on)
+and is running on both, so the reload demonstrates the verb the operation
+supports. The reload
 is gated on the service actually running: reloading a stopped service is
 meaningless, so the flag yields nothing when the fact reads False at
 materialization time. The baseline's arbitrary `command` option is deliberately
@@ -60,7 +68,8 @@ materializing it, so on a non-OpenRC host neither the commands nor the
 facts behind them run, and plan and log render
 `[skipped: when guard is_alpine]` in the request's lockstep slot. The
 shared inventory holds one Alpine host alongside hosts in other families, so
-the run manages crond on the Alpine host and skips every other one.
+the run manages crond and reloads sshd on the Alpine host and skips every other
+one.
 
 ::: openrc_service
     options:

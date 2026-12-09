@@ -50,16 +50,26 @@ against the same pre-deployment state), while the apply phase starts on
 the first and reports the second as a no-op, because the fresh per-step
 fact cache now sees the state the first step produced.
 
-A third request demonstrates the non-idempotent side: ``reloaded=True``
-with ``running=None`` reloads the service (``rc-service crond reload``,
-re-reading configuration without a restart) without touching its boot
-assignment. Like ``restarted=True``, the reload is gated on the service
-actually running -- reloading a stopped service is meaningless, so both
-flags yield nothing when the ``OpenrcStatus`` fact reads False at the
-moment the request is materialized. In the apply phase the first request
-has already started crond, so the reload fires even on a host where crond
-began stopped; in the dry-run plan it is only planned if crond was already
-running before the deploy.
+A third request demonstrates the non-idempotent side: ``reloaded=True`` with
+``running=None`` reloads a service (``rc-service <name> reload``, re-reading
+configuration without a restart) without touching its boot assignment. The
+service it names is ``sshd`` and not ``crond``, because ``reload`` only exists
+where the init script implements it: busybox's ``/etc/init.d/crond`` defines a
+``depend()`` function and nothing else, and OpenRC changed what asking for the
+missing verb costs -- Alpine 3.22 answers ``crond: unknown function `reload'``
+and exits 1, 3.25 accepts the call and does nothing. ``sshd`` is the service
+both releases agree on: its script defines ``reload()`` (a ``SIGHUP``, which
+re-reads ``/etc/sshd_config`` without dropping the very session the transport
+rides on), and it is already running and enabled on every Alpine host, so the
+reload needs no install and changes no state the example did not ask for.
+
+Like ``restarted=True``, the reload is gated on the service actually running --
+reloading a stopped service is meaningless, so both flags yield nothing when the
+``OpenrcStatus`` fact reads False at the moment the request is materialized.
+``sshd`` answers that gate on both Alpine releases, so the request is planned in
+the dry run and fires in the apply phase; had it named crond, the reload would
+have been a different failure on each release, and the 3.25 column would still
+have been recorded only because its 3.22 sibling aborted the run first.
 
 ``rc-service`` and ``rc-update`` write root-owned state, so the requests
 are flagged ``doas=True`` and the driver elevates their commands. ``doas``
@@ -86,8 +96,9 @@ the step as ``[skipped: when guard is_alpine]`` and none of its commands -- nor 
 ``OpenrcStatus``/``OpenrcEnabled`` facts behind it -- is materialized at all, which is
 exactly why an init system's operations must be guarded rather than run blind on a host
 without OpenRC. The shared ``inventory.json`` in the current working directory holds one
-host in the ``"Alpine"`` family alongside hosts in other families, so the run visibly
-manages crond on the Alpine host and skips every other one.
+host in the ``"Alpine"`` family alongside hosts in other families, so the run
+visibly manages crond and reloads sshd on the Alpine host and skips every other
+one.
 
 Run it with::
 
@@ -120,6 +131,14 @@ from reemote import (
 # install-then-enable composition).
 SERVICE = "crond"
 
+# The service to reload: a reload is only defined where the init script offers
+# it, and busybox's crond offers none -- asking gives ``unknown function
+# `reload'`` and exit 1 on Alpine 3.22, silence and exit 0 on 3.25. sshd defines
+# ``reload()`` on both releases (a ``SIGHUP``, which re-reads its configuration
+# without ending existing connections) and is running on both, so it demonstrates
+# the verb the operation actually supports.
+RELOAD_SERVICE = "sshd"
+
 
 
 def is_alpine(host: Host) -> bool:
@@ -138,7 +157,7 @@ def is_alpine(host: Host) -> bool:
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Start and enable crond -- twice, to show idempotence -- then reload
-    it without touching its boot assignment.
+    sshd without touching its boot assignment.
 
     Branch-free, so the request sequence is identical in the prepare and
     apply phases (a branch on a mutable fact would raise DeterminismError),
@@ -148,8 +167,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     default runlevel if it is not assigned; the second carries the same
     arguments and is a guaranteed no-op in the apply phase, because the
     first request's changes are already visible through the fresh per-step
-    fact cache. The third reloads the running service (``running=None``
-    leaves the runtime decision to the reload gate alone).
+    fact cache. The third reloads a running service that implements reload
+    (``running=None`` leaves the runtime decision to the reload gate alone).
 
     ``rc-service``/``rc-update`` write root-owned state, so all requests are
     flagged ``doas=True`` (the host has no ``sudo``) and the driver elevates
@@ -175,8 +194,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
     yield op(
         openrc.service,
-        name="Reload crond configuration",
-        service=SERVICE,
+        name="Reload sshd configuration",
+        service=RELOAD_SERVICE,
         running=None,
         reloaded=True,
         doas=True,
