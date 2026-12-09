@@ -28,8 +28,10 @@ their requests are flagged `sudo=True`. `run_examples.py` runs every script
 live, so the state-mutating examples are written to be safe on the shared demo
 hosts: `mask` runs a full mask → no-op → unmask cycle that restores the unit
 before the deploy finishes, and `service`/`preset` converge an already-installed
-web server. The drop-in, tmpfiles and sysusers examples write root-owned
-configuration and are additionally compile-checked by the offline example
+web server — `service` only where one is installed at all, since it installs
+nothing itself (see the guard note below). The drop-in, tmpfiles and sysusers
+examples write root-owned configuration and are additionally compile-checked by
+the offline example
 harness; on the RedHat demo hosts their elevated install is blocked by SELinux
 `staff_t` confinement (see the host-policy note below). Name your own
 throwaway machines in `inventory.json` in your working directory to execute
@@ -54,6 +56,18 @@ The managed unit is chosen per OS family by `web_server_unit` — `httpd` on the
 RHEL-family RedHat hosts, `apache2` on the Debian-family `ubuntu` host — a
 branch on static `host.family` that stays identical across both phases, so the
 determinism guard holds even though the unit name differs per host.
+
+The example installs nothing, so every request carries the guard tuple
+`when=(is_systemd, has_unit)`: `is_systemd` drops the OpenRC hosts, and
+`has_unit` drops a systemd host where no package ever installed the unit —
+`systemctl start` there answers exit 5 `Unit ... not found`, and
+`systemd.service` cannot tell that unit from a merely stopped one. `has_unit`
+reads a `SystemdUnitProperties` `LoadState` snapshot (`not-found` against
+`loaded`) that `main()` gathers with `gather_fact` before either deploy runs,
+the same control-side-snapshot shape as the SELinux autorelabel example, so the
+predicate itself stays fact-free and equal in both phases. The row therefore
+reads *skipped where there is no webserver* rather than failed, and it acts only
+on the hosts that genuinely carry the unit.
 
 ::: systemd_service
     options:
