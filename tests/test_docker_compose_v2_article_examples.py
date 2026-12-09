@@ -606,8 +606,10 @@ async def test_inspection_rejects_validation_failure_and_cleans_up(
     )
     close = AsyncMock(wraps=host.aclose)
     monkeypatch.setattr(host, "aclose", close)
-    with pytest.raises(RuntimeError, match="validation or inspection failed"):
+    with pytest.raises(RuntimeError, match="validation or inspection failed") as excinfo:
         await module.main([])
+    # The host's stderr is surfaced so the row is diagnosable (issue 125, finding 20).
+    assert "bad YAML" in str(excinfo.value)
     assert close.await_count == 2
 
 

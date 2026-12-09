@@ -66,7 +66,13 @@ async def inspect_stack():
         results = await gather_action(hosts, Shell, command=INSPECT_COMMAND, sudo=True)
         for name, result in results.items():
             if result["exit_status"] != 0:
-                raise RuntimeError(f"{name}: Compose validation or inspection failed")
+                # Surface the host's complaint (which compose file failed to
+                # validate, or which project errored) instead of a bare status;
+                # docker_compose_v2_up_check.py prints its CommandError likewise.
+                raise RuntimeError(
+                    f"{name}: Compose validation or inspection failed: "
+                    f"{result['stderr'].strip()}"
+                )
             # Preserve both JSON-array and newline-delimited Compose output.
             print(name, "containers:", result["stdout"].strip())
         versions = await gather_fact(hosts, docker_compose_v2.ComposeVersion, sudo=True)
