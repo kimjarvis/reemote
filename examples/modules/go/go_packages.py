@@ -16,7 +16,8 @@ transport** (asyncssh):
    or connected.
 2. Build the deploy script as a generator yielding ``OperationRequest`` objects,
    none of them guarded by a ``when`` predicate, so every host in the inventory
-   runs the same four requests.
+   runs the same four requests -- the *arguments* of the pinned one are per-host,
+   which is not a guard: no host is skipped.
 3. Run the prepare phase to get a plan, and the apply phase to execute it.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
@@ -48,16 +49,54 @@ which matters because ``run_examples.py`` sweeps every example over the same
 shared hosts.
 
 The two tools show both presence rules.
-``honnef.co/go/tools/cmd/staticcheck=v0.6.1`` is reemote's one user-facing pin
+``honnef.co/go/tools/cmd/staticcheck=<pin>`` is reemote's one user-facing pin
 spelling -- shared with apt, dnf, apk and npm -- and rides through to the
-install shell translated into go's own grammar as ``staticcheck@v0.6.1``
+install shell translated into go's own grammar as ``staticcheck@<pin>``
 (pyinfra's ``@`` input spelling is deliberately not accepted);
 ``mvdan.cc/gofumpt`` is unpinned, so it is installed at whatever version
-``@latest`` resolves to and considered present at any version afterwards. The
-pin names a release that every demo toolchain can build: the families ship
-different Go versions (1.22 on Ubuntu, 1.27 on Enterprise Linux, 1.26 on
-Alpine), and an older staticcheck carries a vendored ``golang.org/x/tools``
-that fails to compile against the newer compiler.
+``@latest`` resolves to and considered present at any version afterwards. Which
+version of each is asked for is read off the host's own toolchain; see the next
+two paragraphs.
+
+The pins exist because no single release builds everywhere. Each family ships a
+different Go -- 1.18 on Ubuntu 22.04, 1.22 on Ubuntu 24.04, 1.26 on Ubuntu 26.04,
+1.27 on Enterprise Linux, 1.27 and 1.24 on the two Alpine lanes -- and a release only
+compiles against a toolchain at least as new as its own ``go`` directive: staticcheck
+v0.6.1 declares Go 1.23 and imports ``go/version`` plus a ``golang.org/x/tools`` that
+imports ``slices``, both Go 1.21 additions, so against jammy's 1.18 GOROOT the build
+dies after the downloads with ``package go/version is not in GOROOT``, and a 1.22 host
+is no better off. Conversely an older release carries a vendored
+``golang.org/x/tools`` that fails to compile against the newest compiler. So
+``tool_pins`` gathers the ``GoVersion`` fact once across the inventory after
+provisioning and gives each host the newest entry of :data:`STATICCHECK_PINS` its
+toolchain satisfies -- ``v0.3.3`` on jammy, ``v0.5.1`` on Ubuntu 24.04,
+``v0.6.1`` on the rest.
+
+gofumpt is decided by the same read for a different reason: whether ``@latest`` can
+be followed at all. Go 1.21 and newer treat the request as a toolchain question and
+*download* a compiler new enough for the module -- on Ubuntu 24.04 the bare install
+prints ``requires go >= 1.26.0; switching to go1.26.12`` -- but the Enterprise Linux
+and Alpine packages set ``GOTOOLCHAIN=local``, which forbids the switch, so a 1.24
+lane refuses the current release outright::
+
+    go: mvdan.cc/gofumpt@latest: mvdan.cc/gofumpt@v0.12.0 requires go >= 1.26.0 (running go 1.24.13; GOTOOLCHAIN=local)
+
+and Go 1.18, which predates the three-component directive the modern releases use,
+cannot even parse it::
+
+    go: mvdan.cc/gofumpt@latest (in mvdan.cc/gofumpt@v0.12.0): go.mod:3: invalid go version '1.26.0': must match format 1.23
+
+The bare module is therefore kept only at or above :data:`GOFUMPT_LATEST_FROM`, where
+``@latest`` needs neither a switch nor a compiler the host does not have, and below it
+the request carries the newest entry of :data:`GOFUMPT_PINS` the toolchain satisfies
+-- ``v0.9.2`` on Alpine 3.22's 1.24, ``v0.7.0`` on Ubuntu 24.04's 1.22, ``v0.4.0`` on
+jammy's 1.18 -- so those hosts ask for two pinned tokens instead of one of each.
+Skipping the switch is deliberate: a switched compiler lands in the user's module
+cache, where the example's own removal step never reaches it, and the shared demo
+hosts would accumulate a toolchain per directive bump. An unparseable version -- a
+``devel`` toolchain -- keeps the newest answers, since the example has nothing to
+downgrade on. Every argument is decided before the deploy runs and never inside
+it, so all four requests stay branch-free and the prepare/apply sequences match.
 
 The two tools are installed by one request carrying both spellings, but each
 pending package gets its own ``go install`` command. ``go install`` accepts
@@ -88,11 +127,13 @@ package uses the ``module_path`` from its embedded build info, and a registry
 answer with no version raises ``OperationError`` instead of blindly reinstalling.
 
 No request carries a ``when`` guard: the deploy runs on every host the shared
-``inventory.json`` holds -- the Alpine host, both RedHat hosts and the Ubuntu
-one -- because ``go install`` writes the *connecting user's* module cache and bin
-directory the same way on every distribution, so neither the commands nor the
-fact behind them are per-family work. Plan and log therefore show a line per
-host instead of a ``[skipped: when guard ...]`` one. That is safe only because
+``inventory.json`` holds -- both Alpine hosts, both RedHat hosts and all three
+Ubuntu hosts -- because ``go install`` writes the *connecting user's* module cache
+and bin directory the same way on every distribution, so neither the commands nor
+the fact behind them are per-family work. Plan and log therefore show a line per
+host instead of a ``[skipped: when guard ...]`` one; only the pinned version
+argues differently between them, which selects a build the host can compile
+rather than excusing the host from the run. That is safe only because
 of the provisioning step below: the fact read is a compound command that is
 self-guarding (a host without go simply answers ``[]``), but the install shells
 are not, so on an unprovisioned host they would fail with
@@ -104,7 +145,9 @@ example provisions the tooling itself before deploying: ``main`` first awaits
 family's own package (``golang-go`` via ``apt.packages``, ``golang`` via
 ``dnf.packages``, ``go`` via ``apk.packages``) idempotently, so the run is cheap
 on a host that already has it. The example therefore runs even on a host where
-go was never installed.
+go was never installed -- and, because ``main`` next awaits ``tool_pins`` over
+the toolchains provisioning just installed, even on one whose Go is too old for
+the newest release of either tool.
 
 Run it with::
 
@@ -114,8 +157,9 @@ Run it with::
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
@@ -126,6 +170,7 @@ from reemote import (
     PrivilegeError,
     format_log,
     format_plan,
+    gather_fact,
     go,
     op,
     run,
@@ -141,55 +186,196 @@ if str(_HERE) not in sys.path:
 from provision_go import provision_go
 
 # The tools to install and remove again -- one ``<pkg>=<version>`` pin and one
-# bare import path, so the run shows both of the fact's presence rules in one
-# request: each pending package gets its own ``go install`` command because go
-# rejects a versioned batch spanning different modules, even at ``@latest``.
-# Module-level tuples, so the request kwargs stay hashable and identical in the
-# prepare and apply phases.
-PINNED = ("honnef.co/go/tools/cmd/staticcheck=v0.6.1",)
-UNPINNED = ("mvdan.cc/gofumpt",)
-BOTH = PINNED + UNPINNED
+# bare import path on the lanes that can resolve it, so the run shows both of the
+# fact's presence rules in one request: each pending package gets its own
+# ``go install`` command because go rejects a versioned batch spanning different
+# modules, even at ``@latest``. The tokens are module-level tuples, so the request
+# kwargs stay hashable and identical in the prepare and apply phases; only the
+# *versions* vary, per host, from ``tool_pins`` below.
+STATICCHECK_MODULE = "honnef.co/go/tools/cmd/staticcheck"
+GOFUMPT_MODULE = "mvdan.cc/gofumpt"
+
+# The Go release from which ``@latest`` resolves with no help: the newest gofumpt
+# (v0.12.0) declares ``go 1.26.0``, so a compiler that already meets that needs
+# neither a switch nor a newer toolchain. Go 1.21 introduced both the
+# three-component directive form and ``GOTOOLCHAIN``, but a ``local`` setting -- the
+# Enterprise Linux and Alpine packaging default -- declines the switch, and Go 1.18
+# dies on the directive itself with ``invalid go version '1.26.0': must match
+# format 1.23``, so below this pair the module is pinned.
+GOFUMPT_LATEST_FROM = (1, 26)
+
+# The gofumpt releases with the ``go`` directive each one declares, newest first, as
+# read from the module proxy: v0.11.0 asks for 1.25, v0.9.2 for 1.24, v0.8.0 for
+# 1.23.0, v0.7.0 for 1.22, v0.6.0 for 1.20, v0.5.0 for 1.19 and v0.4.0 for 1.18 --
+# the last release that still spells its directive with two components. Module-level
+# tuples, so the request kwargs stay hashable.
+GOFUMPT_PINS: tuple[tuple[str, tuple[int, int]], ...] = (
+    ("v0.11.0", (1, 25)),
+    ("v0.9.2", (1, 24)),
+    ("v0.8.0", (1, 23)),
+    ("v0.7.0", (1, 22)),
+    ("v0.6.0", (1, 20)),
+    ("v0.5.0", (1, 19)),
+    ("v0.4.0", (1, 18)),
+)
+
+# Candidate staticcheck releases with the Go toolchain each one's own ``go.mod``
+# demands, newest first: v0.6.1 declares ``go 1.23`` and imports ``go/version``
+# plus a ``slices``-using ``golang.org/x/tools``, v0.5.1 declares ``go 1.22.1``,
+# the v0.4.x line declares ``go 1.19`` and v0.3.3 declares ``go 1.17``. The
+# newest entry a host's compiler satisfies is the newest one it can build, which
+# is why no single release serves the whole fleet: Ubuntu 22.04 pools Go 1.18,
+# Ubuntu 24.04 ships 1.22, Ubuntu 26.04 1.26, Enterprise Linux 1.27 and Alpine 1.27
+# and 1.24. Module-level tuples, so the request kwargs stay hashable and identical in
+# the prepare and apply phases.
+STATICCHECK_PINS: tuple[tuple[str, tuple[int, int]], ...] = (
+    ("v0.6.1", (1, 23)),
+    ("v0.5.1", (1, 22)),
+    ("v0.4.7", (1, 19)),
+    ("v0.3.3", (1, 17)),
+)
 
 
-def deploy(host: Host) -> Generator[OperationRequest]:
-    """Install both tools -- once, twice -- then remove them both.
+def _toolchain(version: str) -> tuple[int, int] | None:
+    """The host's ``major.minor`` Go pair, or ``None`` when unparseable.
 
-    Branch-free, so the request sequence is identical in the prepare and apply
-    phases (a branch on a mutable fact would raise DeterminismError). The first
-    request installs whatever the ``GoPackages`` listing does not carry yet --
-    the pin and the ``@latest`` token as two separate ``go install`` commands,
-    since go rejects the mixed batch (issue #90); its twin carries the same
-    arguments and is a no-op in the apply phase once the installs landed. The
-    third request removes the two tools again (``present=False``) -- one
-    batched shell, since ``rm -f`` has no same-module rule -- and the fourth is
-    its no-op repeat, leaving the go bin directory as found so the
-    shared-host example sweep is not polluted.
-
-    No request is elevated: both commands work on the connecting user's go
-    tree, and ``sudo`` would install into root's ``GOPATH`` instead.
+    ``version`` is the ``GoVersion`` fact's field, the toolchain version with its
+    ``go`` prefix stripped (``"1.22.2"``). Only the leading pair decides, so a
+    patch number or an ``rc`` tail is harmless; the empty string and a ``devel``
+    build's answer have no pair to read.
     """
-    yield op(
-        go.packages,
-        name="Install both tools",
-        packages=BOTH,
+    parts = version.split(".")[:2]
+    try:
+        return (int(parts[0]), int(parts[1]))
+    except (IndexError, ValueError):
+        return None
+
+
+def _pin_for(version: str) -> str:
+    """The newest staticcheck release this host's toolchain can compile.
+
+    Walks :data:`STATICCHECK_PINS` newest-first and returns the first release
+    whose ``go.mod`` directive the host meets. An unparseable version keeps the
+    newest entry -- a ``devel`` toolchain is by definition current -- and a
+    compiler older than every entry takes the oldest one, which is the best
+    available answer rather than a guaranteed build.
+    """
+    numbers = _toolchain(version)
+    if numbers is None:
+        return STATICCHECK_PINS[0][0]
+    for pin, minimum in STATICCHECK_PINS:
+        if numbers >= minimum:
+            return pin
+    return STATICCHECK_PINS[-1][0]
+
+
+def _gofumpt_for(version: str) -> str | None:
+    """The gofumpt pin this host needs, or ``None`` to leave it ``@latest``.
+
+    A toolchain at or above :data:`GOFUMPT_LATEST_FROM` already satisfies the
+    current release's directive, so nothing is pinned: the request keeps its
+    unpinned half, which is the presence rule the example exists to show. An older
+    one cannot follow it -- ``GOTOOLCHAIN=local`` declines the switch and a pre-1.21
+    compiler cannot read the directive -- so it takes the newest entry of
+    :data:`GOFUMPT_PINS` it satisfies and the oldest as the floor below that.
+    An unparseable version is treated as current.
+    """
+    numbers = _toolchain(version)
+    if numbers is None or numbers >= GOFUMPT_LATEST_FROM:
+        return None
+    for pin, minimum in GOFUMPT_PINS:
+        if numbers >= minimum:
+            return pin
+    return GOFUMPT_PINS[-1][0]
+
+
+def _tokens_for(version: str) -> tuple[str, str]:
+    """The two ``go.packages`` tokens this host's toolchain can build.
+
+    The staticcheck pin always, and the gofumpt half either bare (unpinned,
+    ``@latest``) or pinned, decided by :func:`_gofumpt_for`. A tuple, so the
+    request kwargs stay hashable and identical in both deploy phases.
+    """
+    gofumpt = _gofumpt_for(version)
+    return (
+        f"{STATICCHECK_MODULE}={_pin_for(version)}",
+        GOFUMPT_MODULE if gofumpt is None else f"{GOFUMPT_MODULE}={gofumpt}",
     )
-    yield op(
-        go.packages,
-        name="Re-run install (no-op)",
-        packages=BOTH,
-    )
-    yield op(
-        go.packages,
-        name="Remove them both",
-        packages=BOTH,
-        present=False,
-    )
-    yield op(
-        go.packages,
-        name="Re-run removal (no-op)",
-        packages=BOTH,
-        present=False,
-    )
+
+
+async def tool_pins(inventory: list[dict[str, Any]]) -> dict[str, tuple[str, str]]:
+    """Map each inventory host to the two package tokens its toolchain builds.
+
+    One control-side ``gather_fact`` of ``GoVersion`` -- the same read the
+    sibling ``go_go_version.py`` example demonstrates -- run after
+    ``provision_go`` has put a compiler on the host, so the answer is the
+    toolchain the deploy's ``go install`` will actually use. Hosts are closed
+    here, as every control-side read in these examples does, and a host that
+    answers with no version at all (no ``go``, which provisioning rules out)
+    keeps the newest answers rather than failing the run.
+    """
+    hosts = [Host.from_inventory(entry) for entry in inventory]
+    try:
+        versions = await gather_fact(hosts, go.GoVersion)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    return {
+        entry["host"]: _tokens_for((versions.get(entry["host"]) or {}).get("version") or "")
+        for entry in inventory
+    }
+
+
+def make_deploy(
+    pins: dict[str, tuple[str, str]],
+) -> Callable[[Host], Generator[OperationRequest]]:
+    """Build the four-request deploy for this inventory's toolchain tokens.
+
+    The mapping is resolved before the deploy runs, so the generator itself
+    stays branch-free -- the request sequence is identical in the prepare and
+    apply phases (a branch on a mutable fact would raise DeterminismError), and
+    the two phases send the same arguments because the same dict drives both.
+    """
+
+    def deploy(host: Host) -> Generator[OperationRequest]:
+        """Install both tools -- once, twice -- then remove them both.
+
+        The first request installs whatever the ``GoPackages`` listing does not
+        carry yet -- the two tokens as two separate ``go install`` commands, since
+        go rejects the mixed batch (issue #90); its twin carries the same
+        arguments and is a no-op in the apply phase once the installs landed. The
+        third request removes the two tools again (``present=False``) -- one
+        batched shell, since ``rm -f`` has no same-module rule -- and the fourth is
+        its no-op repeat, leaving the go bin directory as found so the shared-host
+        example sweep is not polluted.
+
+        No request is elevated: both commands work on the connecting user's go
+        tree, and ``sudo`` would install into root's ``GOPATH`` instead.
+        """
+        both = pins[host.name]
+        yield op(
+            go.packages,
+            name="Install both tools",
+            packages=both,
+        )
+        yield op(
+            go.packages,
+            name="Re-run install (no-op)",
+            packages=both,
+        )
+        yield op(
+            go.packages,
+            name="Remove them both",
+            packages=both,
+            present=False,
+        )
+        yield op(
+            go.packages,
+            name="Re-run removal (no-op)",
+            packages=both,
+            present=False,
+        )
+
+    return deploy
 
 
 async def main() -> None:
@@ -206,17 +392,30 @@ async def main() -> None:
         print("\n== Provisioning the go toolchain (provision_go.py) ==")
         await provision_go(inventory)
 
+        # The tokens per host, read off the toolchain provisioning just
+        # installed: jammy's pooled golang-go is Go 1.18, which can neither
+        # compile the modern staticcheck release nor resolve the modern gofumpt
+        # one, and the Enterprise Linux and Alpine builds pin
+        # ``GOTOOLCHAIN=local``, so a lane older than the current gofumpt
+        # directive cannot switch its way out of it either (see the module
+        # docstring). Resolved here, outside the deploy, so the generator stays
+        # branch-free.
+        pins = await tool_pins(inventory)
+        print("\n== package tokens per toolchain ==")
+        for entry in inventory:
+            print(f"{entry['host']}: {' '.join(pins[entry['host']])}")
+
         # --dry: prepare phase only. Facts are still gathered over SSH (the
         # go bin directory listing is read-only) so the plan reflects each
         # host's real pre-deployment state; no command that mutates a host is
         # sent. No request carries a ``when`` guard, so every inventory host
         # is planned.
-        plans, _, _hosts = await run(inventory, deploy, dry=True)
+        plans, _, _hosts = await run(inventory, make_deploy(pins), dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
+        plans, report, _hosts = await run(inventory, make_deploy(pins))
         print("\n== Run log (apply phase) ==")
         assert report is not None
         print(format_log(report))

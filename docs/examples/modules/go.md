@@ -168,19 +168,50 @@ version satisfies it — verbatim for a literal pin, or by `fnmatch` for a wildc
 pin like `staticcheck=v0.6.*` (issue #81) — and an unpinned one (or one pinned to
 the special `latest`) when the path is installed at any version, so re-running is
 a no-op.
-The script installs one pinned tool (`staticcheck=v0.6.1`) and one unpinned one
-(`mvdan.cc/gofumpt`) in a single request, then removes both again in one — a
+The script installs one pinned tool (`honnef.co/go/tools/cmd/staticcheck=<pin>`)
+and one unpinned one
+(`mvdan.cc/gofumpt`, pinned on the lanes whose compiler cannot resolve `@latest`)
+in a single request, then removes both again in one — a
 self-restoring cycle that
 leaves the host's go bin directory as it found it — yielding each request twice
 so the second of each pair is a guaranteed no-op in the apply phase through the
 fresh per-step fact cache. The pin is reemote's one user-facing spelling,
 shared with apt, dnf, apk and npm; it rides through to the install shell
-translated into go's own grammar as `staticcheck@v0.6.1`, while the unpinned
-request renders `@latest` exactly as the baseline emits it. The pinned release
-names a build every demo toolchain can compile: the families ship different Go
-versions (1.22 on Ubuntu, 1.27 on Enterprise Linux, 1.26 on Alpine), and an older
-staticcheck carries a vendored `golang.org/x/tools` that fails to compile against
-the newer compiler. One mixed request is fine because the operation emits each
+translated into go's own grammar as `staticcheck@<pin>`, while the unpinned
+request renders `@latest` exactly as the baseline emits it. Which version of each
+is asked for is read off the host's own toolchain, because no single release
+builds everywhere: the families ship Go 1.18 on Ubuntu 22.04, 1.22 on Ubuntu 24.04,
+1.26 on Ubuntu 26.04, 1.27 on Enterprise Linux and 1.27 and 1.24 on the two Alpine
+lanes, and a release
+only compiles against a toolchain at least as new as its own `go` directive. So
+`main` awaits `tool_pins` — one control-side `gather_fact` of the
+`GoVersion` fact after provisioning — and hands the deploy a host-to-tokens mapping
+built from the `go` directive each release declares: `v0.6.1` from Go 1.23 up
+(the newest release, and the one that imports `go/version` plus a
+`golang.org/x/tools` that imports `slices`), `v0.5.1` from 1.22, `v0.4.7` from
+1.19 and `v0.3.3` from 1.17, with the oldest line kept as the floor for anything
+older. Against jammy's 1.18 GOROOT the newest release dies after the downloads
+with `package go/version is not in GOROOT`, while a table entry picked for a
+newer toolchain in turn carries a vendored `golang.org/x/tools` that fails to
+compile there. The mapping is resolved outside the generator, which keeps the
+deploy branch-free and
+the prepare and apply sequences identical. gofumpt is decided by the same read for
+a different reason: whether `@latest` can be followed at all. Go 1.21 and newer
+treat it as a toolchain question and download a compiler new enough for the module —
+on Ubuntu 24.04 the install prints
+`requires go >= 1.26.0; switching to go1.26.12` —
+but the Enterprise Linux and Alpine packages set `GOTOOLCHAIN=local`, which forbids
+the switch, so Alpine 3.22's Go 1.24 refuses the current release with
+`requires go >= 1.26.0 (running go 1.24.13; GOTOOLCHAIN=local)`, while Go 1.18
+cannot parse the three-component directive the current releases use, so the lookup
+itself fails with `go.mod:3: invalid go version '1.26.0': must match
+format 1.23`. The bare module is therefore kept only from Go 1.26 up, where
+`@latest` needs neither a switch nor a compiler the host lacks; below it it is
+replaced by the newest gofumpt release the toolchain satisfies (`v0.9.2` for
+Alpine 3.22, `v0.7.0` for Ubuntu 24.04, `v0.4.0` for jammy, the last release
+declaring `go 1.18`), and those hosts carry two pinned tokens instead of one of
+each. Avoiding the switch is deliberate: a downloaded toolchain lands in the user's
+module cache, past the example's own removal step. One mixed request is fine because the operation emits each
 pending package as its own `go install` command: go accepts several arguments
 only when they name packages of the *same module* at the *same version*, so a
 batch mixing `staticcheck@v0.6.1` with `gofumpt@latest` dies before either binary
@@ -205,9 +236,11 @@ exercises both multi-module two-pass convergence and the current no-op.
 before the deploy runs, so the example works even on a host where go was never
 installed. Like the other examples the script reads the shared project-root
 `inventory.json` (validated up front with `validate_inventory`) and carries no
-`when` guard — the same four requests run on the Alpine, both RedHat and the
-Ubuntu host, since `go install` writes the connecting user's own go tree the
-same way on every distribution — so plan and log hold one line per host per
+`when` guard — the same four requests run on both Alpine hosts, both RedHat
+hosts and all three Ubuntu hosts, since `go install` writes the connecting user's
+own go tree the
+same way on every distribution — only the version arguments differ per
+host, from that mapping — so plan and log hold one line per host per
 request
 rather than a `[skipped: when guard ...]` one.
 
