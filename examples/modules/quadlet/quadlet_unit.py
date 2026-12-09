@@ -32,6 +32,12 @@ ever generated: the example would demonstrate the write half only. It therefore 
 which installs Podman on each systemd-family host through that family's package manager
 (idempotent, so a host that already has it sends nothing).
 
+**Port.** Nothing here binds a socket -- the unit is written, never started -- but the
+source names the mapping a later ``systemctl start`` would use, and ``8080`` is the
+port the crowdsec suite's Local API takes on every family (and ``18080``/``18081`` the
+podman article's). Loopback ``19080`` is unclaimed, and it keeps this file's content
+from colliding with ``web.container``, which publishes ``19081``.
+
 Run it with::
 
     uv run python examples/modules/quadlet/quadlet_unit.py
@@ -87,7 +93,9 @@ NGINX_SECTIONS = (
         "Container",
         (
             ("Image", "docker.io/library/nginx:alpine"),
-            ("PublishPort", "8080:80"),
+            # Loopback on a port no other demo in the sweep claims, and distinct from
+            # the one web.container publishes (see the module docstring).
+            ("PublishPort", "127.0.0.1:19080:80"),
             ("Volume", "nginx-cache:/var/cache/nginx"),
         ),
     ),

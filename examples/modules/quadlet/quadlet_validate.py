@@ -19,10 +19,18 @@ create the ``admin`` rootless user -- ``quadlet.validate`` linted the rootful
 is still caught and reported as a line, so a host whose runtime is missing answers
 with the refusal rather than a traceback.
 
+**Per-host capability.** Installing Podman is not the same as having Quadlet: the
+generator was only vendored into Podman at 4.4, and Ubuntu 22.04 pools 3.4.4, so that
+host installs cleanly and still refuses the lint. ``provision_generator`` reads the
+generator back and returns the hosts that have one, and the request is gated on that
+mapping as well as on the family -- the old release is planned as skipped rather than
+deciding the row for the releases that can be linted. The gate is resolved before the
+deploy runs, so the generator stays branch-free.
+
 The gate exists to protect a ``daemon-reload``, and Quadlet is a systemd
-generator, so the request carries ``when=is_systemd_host``: on the ``Alpine``
-hosts, which boot OpenRC, there is no generator to dry-run and no daemon to
-reload, so they are planned as skipped instead of raising.
+generator, so the request also carries ``when`` for the families that boot systemd:
+on the ``Alpine`` hosts, which boot OpenRC, there is no generator to dry-run and no
+daemon to reload, so they are planned as skipped instead of raising.
 
 The request is flagged ``sudo=True``: the dry-run also walks the
 ``/run/containers/systemd`` runtime root, whose parent is root-only on the
@@ -37,7 +45,7 @@ Run it with::
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 
 from reemote import (
@@ -75,16 +83,31 @@ def is_systemd_host(host: Host) -> bool:
     return host.family in {"Ubuntu", "RedHat"}
 
 
-def deploy(host: Host) -> Generator[OperationRequest]:
-    """Lint the rootful Quadlet tree as root, failing the run on any diagnostic."""
-    yield op(
-        quadlet.validate,
-        name="Lint the quadlet source tree",
-        path="/etc/containers/systemd",
-        strict=True,
-        sudo=True,
-        when=is_systemd_host,
-    )
+def make_deploy(generators: dict[str, str]) -> Callable[[Host], Generator[OperationRequest]]:
+    """Build the lint deploy for the hosts that actually have a Quadlet generator.
+
+    ``generators`` is what ``provision_generator`` located after the install, so the
+    capability is settled before the deploy runs: the predicate below answers from
+    that mapping and the static family, never from a mutable fact, which keeps the
+    prepare and apply phases on the same eligibility decision.
+    """
+
+    def can_lint(host: Host) -> bool:
+        """Keep the gate on systemd hosts whose podman ships the generator."""
+        return is_systemd_host(host) and host.name in generators
+
+    def deploy(host: Host) -> Generator[OperationRequest]:
+        """Lint the rootful Quadlet tree as root, failing the run on any diagnostic."""
+        yield op(
+            quadlet.validate,
+            name="Lint the quadlet source tree",
+            path="/etc/containers/systemd",
+            strict=True,
+            sudo=True,
+            when=can_lint,
+        )
+
+    return deploy
 
 
 async def main() -> None:
@@ -92,14 +115,15 @@ async def main() -> None:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
         # Podman is what delivers the generator validate refuses to run without, so
-        # install it before the deploy (see provision_quadlet.py).
+        # install it before the deploy and lint only where it landed (see
+        # provision_quadlet.py).
         print("== Provisioning the podman Quadlet generator (provision_quadlet.py) ==")
-        await provision_generator(inventory)
-        plans, report, _hosts = await run(inventory, deploy, dry=True)
+        generators = await provision_generator(inventory)
+        plans, report, _hosts = await run(inventory, make_deploy(generators), dry=True)
         print("== Plan (dry run) ==")
         print(format_plan(plans))
         assert report is None
-        plans, report, _hosts = await run(inventory, deploy)
+        plans, report, _hosts = await run(inventory, make_deploy(generators))
         print("\n== Apply log ==")
         assert report is not None
         print(format_log(report))

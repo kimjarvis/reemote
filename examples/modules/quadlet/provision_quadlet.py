@@ -33,10 +33,16 @@ Installing it is a real operation: :func:`install_podman_apt` and
 :data:`PODMAN_PACKAGES`, elevated, one ``run`` per family taken from
 :data:`PROVISIONERS` so no host is contacted by a package manager it does not have.
 The request is idempotent on that manager's installed-packages fact, so a host that
-already carries podman plans no change and sends nothing. It is deliberately *not*
-part of :func:`provision_quadlet`: the two rootless scripts that await that helper
-create a directory and read linger state, neither of which needs the runtime, so
-installing it there would touch hosts for a prerequisite they never exercise.
+already carries podman plans no change and sends nothing. The install is then read
+back, because *having* the package is not the same as having the generator: a
+distribution that pools a pre-4.4 runtime -- Ubuntu 22.04's ``podman`` is 3.4.4 --
+installs cleanly and still runs no Quadlet. :func:`provision_generator` therefore
+returns the hosts that do carry a generator, and the examples that act through it
+gate on that mapping instead of letting one unsupported release abort the run. It is
+deliberately *not* part of :func:`provision_quadlet`: the two rootless scripts that
+await that helper create a directory and read linger state, neither of which needs
+the runtime, so installing it there would touch hosts for a prerequisite they never
+exercise.
 
 Provisioning is the reemote equivalent of these shell commands::
 
@@ -261,29 +267,50 @@ async def install_container_runtime(entries: list[dict[str, Any]]) -> None:
             await run(family_entries, deploy)
 
 
-async def provision_generator(inventory: list[dict[str, Any]]) -> None:
-    """Install the runtime that carries the Quadlet generator, and nothing else.
+async def provision_generator(inventory: list[dict[str, Any]]) -> dict[str, str]:
+    """Install the runtime that carries the Quadlet generator, and locate it.
 
     The half of provisioning that the generator-reading examples need: the
-    per-family ``podman`` install. The ``admin`` principal and its linger are
-    rootless concerns, only reached by :func:`provision_quadlet`, so the fact
-    scripts that read the system-level generator and ``quadlet.validate`` do not
-    create a user account they never touch. Like :func:`provision_quadlet`, this
-    skips every family that does not boot systemd and raises the same typed
-    errors.
+    per-family ``podman`` install, then one ``QuadletGeneratorPath`` read back over
+    the provisioned entries. That read is what turns "podman is installed" into
+    "Quadlet exists here": the generator was only vendored into Podman at the 4.4
+    release, so a distribution pooling an older runtime -- Ubuntu 22.04 ships
+    3.4.4 -- installs cleanly and still has nothing to run. A family label cannot
+    express that, so the located generators come back as a ``{host: path}`` mapping
+    and the examples gate their requests on it, leaving a host with no generator
+    planned as skipped instead of raising on the first command. Those hosts are
+    reported here, since every caller reports the same line.
+
+    The ``admin`` principal and its linger are rootless concerns, only reached by
+    :func:`provision_quadlet`, so the fact scripts that read the system-level
+    generator and ``quadlet.validate`` do not create a user account they never
+    touch. Like :func:`provision_quadlet`, this skips every family that does not
+    boot systemd and raises the same typed errors.
     """
     entries = [entry for entry in inventory if is_systemd_entry(entry)]
-    if entries:
-        await install_container_runtime(entries)
+    if not entries:
+        return {}
+    await install_container_runtime(entries)
+    paths = await _generator_paths(entries)
+    generators = {name: paths[name] for name in sorted(paths) if paths[name]}
+    missing = sorted(name for name in paths if not paths[name])
+    if missing:
+        print(
+            "== Skipped (the distribution's podman carries no Quadlet generator): "
+            + ", ".join(missing)
+            + " =="
+        )
+    return generators
 
 
 async def _generator_paths(entries: list[dict[str, Any]]) -> dict[str, Any]:
     """Read the located Quadlet generator back on each provisioned host.
 
-    Verification for ``main`` only: ``gather_fact`` re-connects (each deploy closed
-    its hosts), so fresh ``Host`` objects are built here and closed again in
-    ``finally``. The answer is the proof that the install delivered the binary the
-    examples need.
+    Verification for :func:`provision_generator`: ``gather_fact`` re-connects (each
+    deploy closed its hosts), so fresh ``Host`` objects are built here and closed
+    again in ``finally``. The answer is the proof that the install delivered the
+    binary the examples need -- and, on a distribution whose podman predates the
+    4.4 vendoring, that it did not.
     """
     hosts = [Host.from_inventory(entry) for entry in entries]
     try:
@@ -398,29 +425,29 @@ async def main() -> None:
     )
     entries = [entry for entry in inventory if is_systemd_entry(entry)]
     try:
-        await provision_generator(inventory)
+        generators = await provision_generator(inventory)
         await provision_quadlet(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
     print("\n== Quadlet generator located ==")
-    try:
-        paths = await _generator_paths(entries)
-    except (CommandError, HostConnectionError, PrivilegeError) as exc:
-        print(f"\nERROR: {exc}", file=sys.stderr)
-        raise SystemExit(1) from exc
-    for name in sorted(paths):
-        print(f"{name}: {paths[name] or '(no Quadlet generator found)'}")
+    for name, path in generators.items():
+        print(f"{name}: {path}")
 
-    missing = sorted(name for name, path in paths.items() if not path)
+    # A host whose podman predates the 4.4 vendoring is provisioned as far as its
+    # distribution can take it: the runtime is installed and the user is ready, and
+    # the examples that act through the generator plan that host as skipped. That is
+    # a fact about the release rather than a failed step, so it is reported here and
+    # the run still exits zero -- see the ``Skipped`` line the helper prints above.
+    missing = sorted(
+        entry["host"] for entry in entries if entry["host"] not in generators
+    )
     if missing:
         print(
-            "\nERROR: the podman package delivered no Quadlet generator on: "
-            + ", ".join(missing),
-            file=sys.stderr,
+            "\n== Installed, but no Quadlet generator to run (examples skip these "
+            "hosts): " + ", ".join(missing) + " =="
         )
-        raise SystemExit(1)
 
     print(
         f"\n== podman installed, '{QUADLET_USER}' ready "
