@@ -17,6 +17,7 @@ Deprovisioning is the reemote equivalent of::
     sudo dnf -y remove podman                   # RedHat
     doas apk del podman                         # Alpine (which ships no sudo)
     sudo rm -rf /var/lib/containers             # runtime storage the packages leave
+    sudo sh -c 'grep -qw overlay /proc/modules && modprobe -r overlay || true'  # the module the provisioner loaded
 
 Each family's deploy yields one ``*.packages`` request with ``present=False``
 (``purge=True`` on apt, so the package's config tree goes with it), idempotent
@@ -34,6 +35,14 @@ was never made. A package purge leaves a still-attached container's overlay
 ``merged`` and ``shm`` mounts behind, so the action lazily detaches every mount
 under the directory, deepest-first, before deleting it; without that a bare
 ``rm -rf`` would fail with ``Device or resource busy``.
+
+Finally the ``overlay`` kernel module the provisioner loaded (issue #131) is
+unloaded, reversed last so nothing still mounted depends on it: the step is
+guarded on ``overlay`` actually being a loaded module rather than built into
+the kernel (``modprobe -r`` of an unloaded or built-in module errors), and
+``|| true`` lets a refusal for a busy module -- one another workload on the
+shared demo host still has mounted -- pass without failing the teardown, since
+this script has no claim on that other workload's mounts.
 
 The module is runnable on its own::
 
@@ -93,6 +102,17 @@ STORAGE_CLEANUP_COMMAND = (
     " findmnt -rno TARGET | grep \"^/var/lib/containers/\""
     " | sort -r | xargs -r -n1 umount -l 2>/dev/null || true;"
     " rm -rf /var/lib/containers; fi'"
+)
+
+# The reversal of the provisioner's overlay-module load (issue #131). Guarded
+# on ``overlay`` being a *loaded module* rather than built into the kernel --
+# ``/proc/modules`` only ever lists the former, and ``modprobe -r`` of a
+# built-in or already-unloaded module errors. ``|| true`` keeps a refusal for a
+# busy module (another workload on the shared demo host still has an overlay
+# mount up) from failing the whole teardown: this script never touches that
+# other workload's mounts, so it has no claim on unloading what backs them.
+MODPROBE_REMOVE_OVERLAY_COMMAND = (
+    "sh -c 'if grep -qw overlay /proc/modules; then modprobe -r overlay || true; fi'"
 )
 
 
@@ -159,11 +179,12 @@ async def _run_shell(
 ) -> None:
     """Fan one elevated ``Shell`` command out over ``entries`` and check it.
 
-    Both steps are elevated, mirroring the seeding: the context unseed removes
-    root-owned files under ``/srv`` and the storage cleanup removes
-    ``/var/lib/containers``. Each command carries its own ``sh -c`` so the
-    whole compound body lands inside one escalation; ``doas`` selects the
-    Alpine escalator and ``sudo`` the Ubuntu/RedHat one.
+    Every step is elevated, mirroring the seeding: the context unseed removes
+    root-owned files under ``/srv``, the storage cleanup removes
+    ``/var/lib/containers``, and the overlay-module unload talks to the kernel.
+    Each command carries its own ``sh -c`` so the whole compound body lands
+    inside one escalation; ``doas`` selects the Alpine escalator and ``sudo``
+    the Ubuntu/RedHat one.
     """
     hosts = [Host.from_inventory(entry) for entry in entries]
     try:
@@ -186,11 +207,11 @@ async def deprovision_podman(inventory: list[dict[str, Any]]) -> None:
 
     The mirror of ``provision_podman_runtime.provision_podman``: group by
     ``family``, unseed the contexts, ``run`` that family's removal deploy, then
-    the storage cleanup -- every shell step elevated the way its provisioning
-    twin was; an entry of an unknown family is left alone. Same error contract
-    -- unreachable hosts and rejected escalations raise
-    ``HostConnectionError`` / ``PrivilegeError``, a failing
-    transaction or shell raises ``CommandError`` naming the host.
+    the storage cleanup, then unload the overlay module the provisioner loaded
+    -- every shell step elevated the way its provisioning twin was; an entry of
+    an unknown family is left alone. Same error contract -- unreachable hosts and
+    rejected escalations raise ``HostConnectionError`` / ``PrivilegeError``, a
+    failing transaction or shell raises ``CommandError`` naming the host.
     """
     for family, deploy in DEPROVISIONERS.items():
         entries = [entry for entry in inventory if entry.get("family") == family]
@@ -200,6 +221,7 @@ async def deprovision_podman(inventory: list[dict[str, Any]]) -> None:
         await _run_shell(entries, CONTEXT_CLEANUP_COMMAND, doas=doas)
         await run(entries, deploy)
         await _run_shell(entries, STORAGE_CLEANUP_COMMAND, doas=doas)
+        await _run_shell(entries, MODPROBE_REMOVE_OVERLAY_COMMAND, doas=doas)
 
 
 async def main() -> None:

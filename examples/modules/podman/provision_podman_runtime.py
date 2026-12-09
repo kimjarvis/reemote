@@ -40,6 +40,18 @@ its own escalator per family (``sudo`` on Ubuntu and RedHat, passwordless
 in ``/srv`` and the guarded ``cat`` land as root without a literal ``sudo``
 ever reaching an Alpine host.
 
+Podman's default storage driver is ``overlay``, and the Alpine 3.25 demo host
+ships a kernel that carries the module but does not load it on its own: every
+``podman`` command on that host then fails to configure storage with ``'overlay'
+is not supported over extfs`` (issue #131). One further elevated step (see
+:data:`MODPROBE_OVERLAY_COMMAND`) runs ``modprobe overlay`` on every family
+before its example is reached -- a no-op once the module is already loaded, and
+skipped entirely on a kernel that builds ``overlay`` in rather than as a module,
+so the step is harmless on the Ubuntu and RedHat hosts that never needed it. It
+is deliberately not persisted to ``/etc/modules-load.d``: provisioning re-runs
+before every sweep, and a transient load that its teardown twin reverses keeps
+the host's own boot configuration untouched.
+
 The module is importable (``from provision_podman_runtime import provision_podman``)
 and also runnable on its own to provision the hosts without running an example::
 
@@ -118,6 +130,15 @@ SEED_CONTEXTS_COMMAND = (
     f"cat > {COMPOSE_CONTEXT_DIR}/compose.yaml <<FILE\n{COMPOSE_FILE}FILE\nfi'"
 )
 
+# Load the ``overlay`` kernel module Podman's default storage driver needs (see
+# the module docstring and issue #131). ``/proc/filesystems`` already lists
+# ``overlay`` once it is usable -- whether the running kernel just loaded the
+# module or built it in -- so the command only runs ``modprobe`` when it is
+# genuinely missing, and never errors on a kernel that has no module to load.
+MODPROBE_OVERLAY_COMMAND = (
+    "sh -c 'grep -qw overlay /proc/filesystems || modprobe overlay'"
+)
+
 
 def install_podman_apt(host: Host) -> Generator[OperationRequest]:
     """Install Podman with ``apt.packages`` (Ubuntu).
@@ -179,41 +200,44 @@ PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
 _ESCALATED_FAMILIES = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 
 
-async def _seed_contexts(entries: list[dict[str, Any]], *, doas: bool) -> None:
-    """Fan the guarded context-seeding shell out over one family group.
+async def _run_shell(entries: list[dict[str, Any]], command: str, *, doas: bool) -> None:
+    """Fan one elevated ``Shell`` command out over one family group and check it.
 
-    Elevated (``sudo`` by default, ``doas`` when flagged): the step writes
-    under the root-owned ``/srv``. Fresh ``Host`` objects are built and closed
-    here, mirroring the other provisioners; a non-zero exit is raised as a
-    ``CommandError`` naming the host and the command.
+    Both seeding and the overlay-module load are elevated (``sudo`` by default,
+    ``doas`` when flagged): the first writes under the root-owned ``/srv``, the
+    second talks to the kernel. Fresh ``Host`` objects are built and closed
+    here, mirroring the other provisioners; ``gather_action`` closes each
+    host's connection itself, so each command reopens its own. A non-zero exit
+    is raised as a ``CommandError`` naming the host and the command.
     """
     hosts = [Host.from_inventory(entry) for entry in entries]
     try:
         results = await gather_action(
-            hosts, Shell, command=SEED_CONTEXTS_COMMAND, sudo=not doas, doas=doas
+            hosts, Shell, command=command, sudo=not doas, doas=doas
         )
     finally:
         await asyncio.gather(*(host.aclose() for host in hosts))
     for name, result in results.items():
         if result["exit_status"] != 0:
-            raise CommandError(
-                name, SEED_CONTEXTS_COMMAND, result["exit_status"], result["stderr"]
-            )
+            raise CommandError(name, command, result["exit_status"], result["stderr"])
 
 
 async def provision_podman(inventory: list[dict[str, Any]]) -> None:
-    """Install Podman and seed the demo contexts on every supported host.
+    """Install Podman, load the overlay module and seed the demo contexts on every supported host.
 
     The shared prerequisite the podman examples await before their own gather
     or deploy. One ``run`` per family, driven by that family's deploy from
     :data:`PROVISIONERS`: the inventory is grouped by ``family`` first, so no
     host is contacted by a package manager it does not have, and a family with
-    no host in the inventory is skipped. A second elevated ``Shell`` pass then
-    seeds ``/srv/reemote-build`` and ``/srv/reemote-compose`` where they are
-    absent. Returns nothing and prints nothing -- it is a pure helper; the
-    caller owns the output. An unreachable host or a rejected escalation
-    raises ``HostConnectionError`` / ``PrivilegeError``; a failed install or
-    seeding command raises ``CommandError`` naming the host and the command.
+    no host in the inventory is skipped. Two elevated ``Shell`` passes then run
+    over the provisioned families: :data:`MODPROBE_OVERLAY_COMMAND` loads the
+    kernel module Podman's default storage driver needs (issue #131, a no-op
+    elsewhere), and :data:`SEED_CONTEXTS_COMMAND` creates ``/srv/reemote-build``
+    and ``/srv/reemote-compose`` where they are absent. Returns nothing and
+    prints nothing -- it is a pure helper; the caller owns the output. An
+    unreachable host or a rejected escalation raises ``HostConnectionError`` /
+    ``PrivilegeError``; a failed install, seeding command or module load raises
+    ``CommandError`` naming the host and the command.
     """
     provisioned: dict[str, list[dict[str, Any]]] = {}
     for family, deploy in PROVISIONERS.items():
@@ -223,7 +247,9 @@ async def provision_podman(inventory: list[dict[str, Any]]) -> None:
             provisioned[family] = entries
 
     for family, entries in provisioned.items():
-        await _seed_contexts(entries, doas=_ESCALATED_FAMILIES[family] == "doas")
+        doas = _ESCALATED_FAMILIES[family] == "doas"
+        await _run_shell(entries, MODPROBE_OVERLAY_COMMAND, doas=doas)
+        await _run_shell(entries, SEED_CONTEXTS_COMMAND, doas=doas)
 
 
 async def main() -> None:
