@@ -2,9 +2,15 @@
 
 Release `0.1.5` carries fifty-two module namespaces, seventy-one roles, and twenty-seven articles that walk a reader from the canonical quickstart to a persistent-host deployment.
 
-This is a minor release.  Existing applications using the library require no code changes.
+This is a large but still minor release.  A lot of new functionality has been added but existing applications using the library require no code changes.
 
 The execution model is unchanged: you write an ordinary Python generator that yields operations, gather typed facts from the targets, and use the preview to read the plan before anything is sent to the hosts. Reemote needs only a POSIX shell and an SSH or container connection.  Python is not needed on the managed hosts.
+
+## Welcome on-board
+
+Join me in welcoming Qihao Guo and Kai Li to the downstream team.
+
+To match the rapid and accelerating pace of upstream development, we are growing our engineering capacity. Qihao and Kai will be focusing on helping us catch up on the three-month backlog of upstream changes and streamlining how we track and integrate future updates. Welcome aboard!
 
 ## Module namespaces with no pyinfra equivalent
 
@@ -121,7 +127,7 @@ The [roles catalogue](https://reemote.org/roles/) carries the rest of the detail
 
 ## Articles
 
-Twenty-seven long-form pages sit under `docs/articles`, they share one shape: the canonical container quickstart first, then an inventory of real SSH hosts, then runnable examples in execution order, each with a script in the repository and an offline pytest gate. Every one of them ends by previewing the change, applying it and re-running for convergence.
+Twenty-seven long-form articles share a common format: the canonical container quickstart first, then an inventory of real SSH hosts, then runnable examples in execution order, each with a script in the repository and an offline pytest gate. Every one of them ends by previewing the change, applying it and re-running for convergence.  These articles are also published to hashnode and dev.to.  
 
 | Article | What it covers |
 | --- | --- |
@@ -156,6 +162,8 @@ Twenty-seven long-form pages sit under `docs/articles`, they share one shape: th
 ## Test environment
 
 Coverage on real machines is recorded in the [example test matrix](https://reemote.org/matrix/): 1,063 files under [`examples/`](https://github.com/kimjarvis/reemote/tree/main/examples), swept across seven hosts running seven distribution releases — CentOS Stream 9, AlmaLinux 10.3, Alpine 3.22 and 3.25, and Ubuntu 22.04, 24.04 and 26.04.
+
+The library ships with 12544 pytests.
 
 - Reemote documentation: <https://reemote.org/>
 - Source: <https://github.com/kimjarvis/reemote/tree/main>
