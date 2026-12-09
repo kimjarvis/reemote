@@ -43,7 +43,10 @@ the same unit twice to demonstrate apply-phase idempotence: the write and its ch
 
 `systemd_networkd.link_state` reconciles the kernel `IFF_UP` flag with `networkctl
 up`/`down`, and refuses an interface `networkctl list` does not know. Taking down the
-carrying interface drops the session, so the example targets a spare NIC.
+carrying interface drops the session, so the example targets a spare NIC — and derives
+the name rather than assuming one: `eth1` where the daemon knows it, otherwise the
+first link with no `.network` file, with a second `when` guard so a host that has
+nothing spare plans nothing.
 
 ::: systemd_networkd_link_state
     options:
@@ -53,7 +56,11 @@ carrying interface drops the session, so the example targets a spare NIC.
 
 `systemd_networkd.reconfigure_links` runs one `networkctl reconfigure` for a tuple of
 interfaces, or `networkctl renew` with `renew=True`. It is deliberately stateless, so
-the example shows two different actions rather than a repeated request.
+the example shows two different actions rather than a repeated request. Both names are
+derived from the same read: the fallback for `reconfigure` is a bridge or container port
+that networkd lists but does not configure, while `renew` needs the opposite — the one
+link with a `.network` file, which is the only kind of interface `networkctl renew`
+accepts.
 
 ::: systemd_networkd_reconfigure_links
     options:
