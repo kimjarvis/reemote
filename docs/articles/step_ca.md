@@ -612,7 +612,7 @@ ca01: Reconcile the CA directories [changed: /etc/step-ca/config will be reconci
     $ sudo sh -c 'mkdir -p /etc/step-ca/secrets && chown step:step /etc/step-ca/secrets && chmod 750 /etc/step-ca/secrets'
     $ sudo sh -c 'mkdir -p /etc/step-ca/db && chown step:step /etc/step-ca/db && chmod 700 /etc/step-ca/db'
 ca01: Initialize the certificate authority [changed: CA will be initialized]
-    $ sudo sh -c 'set -eu; if test -e /etc/step-ca/config/ca.json; then exit 0; fi; export STEPPATH=/etc/step-ca; step ca init '"'"'--name=Reemote Lab CA'"'"' --dns=localhost --dns=ca.lab.example --address=localhost:9000 --provisioner=admin --password-file=/etc/step-ca/secrets/password.txt --deployment-type=standalone </dev/null; chown -R step:step /etc/step-ca'
+    $ sudo sh -c 'set -eu; if test -e /etc/step-ca/config/ca.json; then exit 0; fi; export STEPPATH=/etc/step-ca; /usr/local/bin/step ca init '"'"'--name=Reemote Lab CA'"'"' --dns=localhost --dns=ca.lab.example --address=localhost:9000 --provisioner=admin --password-file=/etc/step-ca/secrets/password.txt --deployment-type=standalone </dev/null; chown -R step:step /etc/step-ca'
 ```
 
 On every later run the same script reports three `no change` lines and sends
@@ -850,9 +850,9 @@ ca01: Enable ACME enrollment   [changed: provisioner internal will be added]
 ca01: Add the CI JWK provisioner [changed: provisioner ci will be added]
 == Applied ==
 ca01: Enable ACME enrollment   [changed: provisioner internal will be added]
-    $ sudo step ca provisioner add internal --type=ACME --ca-config=/etc/step-ca/config/ca.json --ca-url=https://localhost:9000
+    $ sudo /usr/local/bin/step ca provisioner add internal --type=ACME --ca-config=/etc/step-ca/config/ca.json --ca-url=https://localhost:9000
 ca01: Add the CI JWK provisioner [changed: provisioner ci will be added]
-    $ sudo step ca provisioner add ci --type=JWK --ca-config=/etc/step-ca/config/ca.json --ca-url=https://localhost:9000 --create --password-file=/etc/step-ca/secrets/password.txt
+    $ sudo /usr/local/bin/step ca provisioner add ci --type=JWK --ca-config=/etc/step-ca/config/ca.json --ca-url=https://localhost:9000 --create --password-file=/etc/step-ca/secrets/password.txt
 ```
 
 The commands run against the configuration file, but `step-ca` caches

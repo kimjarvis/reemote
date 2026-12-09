@@ -23,6 +23,18 @@ is no package to install: Smallstep ships ``step`` and ``step-ca`` only as
 GitHub release assets, identical across families, so one deploy serves Ubuntu,
 RedHat and Alpine alike.
 
+The one exception is the downloader itself. ``step_ca.install_binaries`` fetches
+with ``curl -fsSL``, and the stock Alpine image ships no ``curl`` -- only busybox
+``wget`` -- so the Alpine half of the deploy would die with ``curl: not found``
+before a byte is fetched (issue #125, finding 13). ``install_step_ca`` therefore
+prepends one ``apk.packages(("curl",), doas=True)`` request on the Alpine branch
+of the static ``family`` test, the same companion-package rule that puts
+``incus-openrc`` beside the Incus daemons and names ``curl`` in the server
+helper's tuples. The request is idempotent on the installed-packages fact, and a
+host that already carries the pinned Smallstep version still plans no binary
+change: the prerequisite is cheap, and guarding the Alpine hosts away instead
+would leave the directory's three Alpine columns untested.
+
 The operation is idempotent on the ``StepCaVersion``/``StepCliVersion`` facts:
 a host that already carries the pinned version plans no change and sends
 nothing. The defaults pin the Linux amd64 v0.28.2 assets to their published
@@ -61,6 +73,7 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    apk,
     op,
     run,
     step_ca,
@@ -92,15 +105,32 @@ CA_SHA256 = os.environ.get(
 # archives differ in layout but the operation resolves each into bin_dir.
 BIN_DIR = "/usr/local/bin"
 
+# The apk the Alpine lane needs before it can download anything:
+# ``step_ca.install_binaries`` runs ``curl -fsSL``, which the stock Alpine image
+# does not ship. A module-level tuple, so the request kwargs stay hashable and
+# identical in both deploy phases.
+ALPINE_CURL_PACKAGES = ("curl",)
+
 
 def install_step_ca(host: Host) -> Generator[OperationRequest]:
     """Install the pinned Smallstep binaries on one host.
 
-    One branch-free request whose escalation is spelled from the host's static
-    ``family`` -- ``sudo`` on Ubuntu and RedHat, ``doas`` on Alpine, which
-    ships no ``sudo``. Installing writes into the root-owned ``/usr/local/bin``
-    and verifies each archive against its digest before linking anything.
+    The install request is branch-free; only Alpine gains a leading ``apk.packages``
+    request for ``curl``, which the operation's download needs and the base image
+    lacks. The ``if`` reads the host's static ``family``, never a mutable fact, so
+    each host's sequence is identical in the prepare and apply phases. Escalation is
+    spelled from that same branch -- ``sudo`` on Ubuntu and RedHat, ``doas`` on
+    Alpine, which ships no ``sudo``. Installing writes into the root-owned
+    ``/usr/local/bin`` and verifies each archive against its digest before linking
+    anything.
     """
+    if host.family == "Alpine":
+        yield op(
+            apk.packages,
+            name="Install curl",
+            packages=ALPINE_CURL_PACKAGES,
+            doas=True,
+        )
     yield op(
         step_ca.install_binaries,
         name="Install Smallstep binaries",
@@ -120,11 +150,13 @@ async def provision_step_ca(inventory: list[dict[str, Any]]) -> None:
 
     The shared prerequisite the step_ca examples await before their own gather
     or deploy. The release assets are family-independent, so one ``run`` over
-    the whole inventory drives the install; the deploy's escalation is
-    per-host. Returns nothing and prints nothing -- it is a pure helper; the
-    caller owns the output. An unreachable host or a rejected escalation raises
-    ``HostConnectionError`` / ``PrivilegeError``; a failed download, digest
-    mismatch or install raises ``CommandError`` naming the host and command.
+    the whole inventory drives the install (with one extra apk request on the
+    Alpine hosts, for the ``curl`` the download shells out to); the deploy's
+    escalation is per-host. Returns nothing and prints nothing -- it is a pure
+    helper; the caller owns the output. An unreachable host or a rejected
+    escalation raises ``HostConnectionError`` / ``PrivilegeError``; a failed
+    download, digest mismatch or install raises ``CommandError`` naming the host
+    and command.
     """
     await run(inventory, install_step_ca)
 

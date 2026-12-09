@@ -11,7 +11,10 @@ Alpine. Because the module never installs its binaries, every script except
 the installation demo itself first awaits the shared `provision_step_ca.py`,
 which installs the pinned Smallstep release assets — the `step` CLI and the
 `step-ca` binary — through the module's own `install_binaries` operation; the
-installation demo installs them as its subject. The service account, the CA
+installation demo installs them as its subject. That operation downloads with
+`curl -fsSL`, which the stock Alpine image does not ship, so on the Alpine
+branch the helper prepends one idempotent `apk.packages(("curl",), doas=True)`
+request rather than guarding those hosts away. The service account, the CA
 directories and an initialized PKI are deliberately not provisioned — each is
 another example's subject — and the examples install no systemd packages. The one
 exception for scoping is `step_ca_configure_service.py`, whose unit and state

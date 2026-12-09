@@ -93,8 +93,13 @@ The proposal's `name` options are `ca_name` and `provisioner_name` because `name
 is the reemote operation label. Sequence options are tuples so requests remain
 hashable. `StepCaCertInfo.not_after` reflects the actual Smallstep JSON field
 `validity.end`. Binary installation accepts separate URLs and digests rather
-than assuming a combined archive. Compound privileged commands are wrapped in a
-single elevated `sh -c`.
+than assuming a combined archive. Compound commands ride a single elevated
+`sh -c`: the descriptors because they chain `&&`, and the protected `cat`/`stat`
+reads because `sudo`, `doas` and `su` exec their argument directly — an unwrapped
+`if`/`case` compound would elevate nothing and die on a shell syntax error instead
+of answering. An elevated CLI run names `/usr/local/bin/step` by path instead of
+searching `PATH`, because sudo's `secure_path` on Enterprise Linux excludes that
+directory — the same rule the unit's `step_ca_bin` follows.
 
 ## Examples
 

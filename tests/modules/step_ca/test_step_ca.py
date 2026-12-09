@@ -82,6 +82,17 @@ class CannedShellHost(Host):
         return self.outputs[shell]
 
 
+def elevated(shell: str) -> str:
+    """How a protected read is handed to the escalation tool.
+
+    ``sudo``/``doas``/``su`` exec their argument directly, so the fact's
+    ``if``/``case`` compound only survives elevation as one ``sh -c`` simple
+    command (issue #125, finding 13): unwrapped, the tool itself is parsed as the
+    shell keyword's prefix and the read dies with a syntax error.
+    """
+    return f"sh -c {shlex.quote(shell)}"
+
+
 async def materialize(host, request):
     ctx = OpContext(
         host=host,
@@ -147,12 +158,15 @@ async def test_config_real_transport_quotes_path_and_retries_permission_denial()
     path = "/etc/step ca/ca.json"
     shell = StepCaConfig.command(path)
     host = CannedShellHost(
-        {shell: '{"address": ":443"}'},
+        {shell: '{"address": ":443"}', elevated(shell): '{"address": ":443"}'},
         result=SimpleNamespace(exit_status=1, stdout="", stderr="Permission denied"),
     )
-    # The denied first read is answered by the canned result; elevation succeeds.
+    # The denied first read is answered by the canned result; elevation succeeds,
+    # and the compound arrives wrapped so the escalation tool runs all of it.
     assert await StepCaConfig.process(host, path) == {"address": ":443"}
     assert host.shells == [shell]
+    assert host.privileged_shells == [(elevated(shell), {})]
+    assert shlex.split(elevated(shell))[:2] == ["sh", "-c"]
 
 
 async def test_config_unreadable_without_elevation_is_command_error():
@@ -180,13 +194,14 @@ async def test_initialized_only_checks_existence_and_config_seam_copies():
 
 
 async def test_initialized_retries_protected_existence_probe():
+    shell = StepCaInitialized.command()
     host = CannedShellHost(
-        {StepCaInitialized.command(): "yes"},
+        {shell: "yes", elevated(shell): "yes"},
         result=SimpleNamespace(exit_status=1, stdout="", stderr="Permission denied"),
     )
     assert await StepCaInitialized.process(host) is True
-    assert host.privileged_shells == [(StepCaInitialized.command(), {})]
-    assert host.shells == [StepCaInitialized.command()]
+    assert host.privileged_shells == [(elevated(shell), {})]
+    assert host.shells == [shell]
 
 
 async def test_initialized_absence_is_not_permission_denial():
@@ -290,6 +305,20 @@ def test_initialization_and_provisioner_descriptors_quote_every_argument():
     assert "export STEPPATH='/etc/step ca'" in inner
     assert "if test -e '/etc/step ca/config/ca.json'; then exit 0; fi" in inner
     assert "chown -R step:step '/etc/step ca'" in inner
+    # The elevated shell names the CLI by path rather than hunting for it: sudo's
+    # ``secure_path`` on Enterprise Linux carries no ``/usr/local/bin``, the
+    # directory ``install_binaries`` installs into (issue #125, finding 13).
+    assert "/usr/local/bin/step ca init" in inner
+    custom = StepCaInitCommand(
+        "CA",
+        ("localhost",),
+        ":443",
+        "admin",
+        "/secret",
+        "/etc/step-ca/config/ca.json",
+        step_bin="/usr/bin/step",
+    )
+    assert "/usr/bin/step ca init" in shlex.split(custom.shell())[2]
     provisioner = StepProvisionerAddCommand(
         "acme",
         "ACME",
@@ -300,6 +329,7 @@ def test_initialization_and_provisioner_descriptors_quote_every_argument():
         admins=("alice@example.com",),
     )
     args = shlex.split(provisioner.shell())
+    assert args[0] == "/usr/local/bin/step"
     assert "--challenge=http-01" in args
     assert "--domain=example.com" in args
     assert "--admin=alice@example.com" in args

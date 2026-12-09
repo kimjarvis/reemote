@@ -131,8 +131,20 @@ async def _protected_result(host: Host, command: str) -> str:
         return result.stdout or ""
     combined = f"{result.stdout or ''}\n{result.stderr or ''}".lower()
     if any(marker in combined for marker in _DENIAL_MARKERS):
+        # Every command reaching here is an ``if``/``case`` compound, and sudo,
+        # doas and su exec their argument directly rather than through a shell,
+        # so the bare compound would elevate nothing: the escalation tool becomes
+        # the first token of ``sh -c``'s parse and the read dies with a shell
+        # syntax error instead of an answer (issue #125, finding 13: the hidden
+        # ``/etc/step-ca`` parent made ``ensure_directories``' password-file stat
+        # escalate on every host, where it failed outright). Wrapping it in
+        # ``sh -c`` makes the compound one simple command, so it runs as root --
+        # the idiom the ``selinux`` store reads and the ``files`` read-back facts
+        # already use for the same reason.
         try:
-            return await host.run_shell_privileged_auto(command)
+            return await host.run_shell_privileged_auto(
+                f"sh -c {shlex.quote(command)}"
+            )
         except PrivilegeUnavailableError as exc:
             raise CommandError(host.name, command, 1, result.stderr) from exc
     raise CommandError(host.name, command, result.exit_status, result.stderr)
@@ -528,13 +540,21 @@ class StepCaInitCommand(Command):
     deployment_type: str = "standalone"
     user: str = "step"
     group: str = "step"
+    step_bin: str = "/usr/local/bin/step"
 
     @property
     def step_path(self) -> str:
         return str(PurePosixPath(self.config_path).parent.parent)
 
     def shell(self) -> str:
-        args = ["step", "ca", "init", f"--name={self.ca_name}"]
+        # The CLI is named by path, not found on PATH: ``initialize_ca`` runs
+        # elevated, and sudo's ``secure_path`` on Enterprise Linux is
+        # ``/sbin:/bin:/usr/sbin:/usr/bin`` -- no ``/usr/local/bin``, where
+        # ``install_binaries`` puts the binaries (issue #125, finding 13). A bare
+        # ``step`` therefore answered ``command not found`` there while resolving
+        # everywhere else. ``configure_service`` names ``step_ca_bin`` for the
+        # same reason.
+        args = [self.step_bin, "ca", "init", f"--name={self.ca_name}"]
         args.extend(f"--dns={dns}" for dns in self.dns_names)
         args.extend(
             [
@@ -614,9 +634,11 @@ class StepProvisionerAddCommand(Command):
     admin_cert: str = ""
     admin_key: str = ""
     admin_password_file: str = ""
+    step_bin: str = "/usr/local/bin/step"
 
     def shell(self) -> str:
-        args = ["step", "ca", "provisioner", "add", self.provisioner_name]
+        # Elevated, so the CLI is named by path: see ``StepCaInitCommand``.
+        args = [self.step_bin, "ca", "provisioner", "add", self.provisioner_name]
         args.append(f"--type={self.provisioner_type}")
         args.extend([f"--ca-config={self.ca_config}", f"--ca-url={self.ca_url}"])
         for enabled, flag in (
@@ -835,6 +857,7 @@ async def initialize_ca(
     deployment_type: str = "standalone",
     user: str = "step",
     group: str = "step",
+    step_bin: str = "/usr/local/bin/step",
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Initialize once, guarded by the existence of ``ca.json``.
@@ -855,6 +878,10 @@ async def initialize_ca(
             Defaults to "standalone".
         user (str, optional): Owner of generated CA files. Defaults to "step".
         group (str, optional): Group of generated CA files. Defaults to "step".
+        step_bin (str, optional): CLI executable the elevated shell runs.
+            Defaults to "/usr/local/bin/step" -- by path rather than by name,
+            because sudo's ``secure_path`` on Enterprise Linux omits the
+            directory ``install_binaries`` writes into.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -907,6 +934,7 @@ async def initialize_ca(
         deployment_type,
         user,
         group,
+        step_bin,
     )
 
 
@@ -1057,6 +1085,7 @@ async def ensure_provisioner(
     admin_cert: str = "",
     admin_key: str = "",
     admin_password_file: str = "",
+    step_bin: str = "/usr/local/bin/step",
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Add an ACME, JWK, OIDC, SCEP or X5C provisioner when its name is absent.
@@ -1091,6 +1120,9 @@ async def ensure_provisioner(
         admin_key (str, optional): Administrative key path. Defaults to "".
         admin_password_file (str, optional): Administrative password file.
             Defaults to "".
+        step_bin (str, optional): CLI executable the elevated shell runs.
+            Defaults to "/usr/local/bin/step"; named by path for the same reason
+            ``initialize_ca`` names it.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -1177,6 +1209,7 @@ async def ensure_provisioner(
         admin_cert,
         admin_key,
         admin_password_file,
+        step_bin,
     )
 
 
