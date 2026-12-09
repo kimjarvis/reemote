@@ -87,6 +87,29 @@ def _gem_user_dir_command(gem_bin: str = "gem") -> str:
     )
 
 
+def _gem_home_command(gem_bin: str = "gem") -> str:
+    """Resolve the store the gem commands mutate, configuration default first."""
+    binary = shlex.quote(gem_bin)
+    sed = shlex.quote(_INSTALL_DIR_SED)
+    return (
+        f'GEM_HOME_DIR="$({binary} env | sed -n {sed})"; '
+        f'[ -z "$GEM_HOME_DIR" ] && '
+        f'GEM_HOME_DIR="$({binary} env home)"; '
+        "printf '%s\\n' \"$GEM_HOME_DIR\""
+    )
+
+
+def _gem_privileged_shell(shell: str) -> str:
+    """Self-wrap one compound gem shell so elevation covers the whole script.
+
+    ``sudo`` and ``doas`` exec their command directly rather than through a
+    shell, so an elevated read of a compound -- assignments and command
+    substitutions alike -- needs its own ``sh -c`` wrapper or only its first
+    word would be elevated (the issue #69 self-wrap rule).
+    """
+    return f"sh -c {shlex.quote(shell)}"
+
+
 def _gem_remote_options(
     repository: str | None, norc: bool, pre_release: bool
 ) -> list[str]:
@@ -203,6 +226,23 @@ def _scope_key(
 #: has no ``gem env user_gemhome`` verb (before 3.3), where the label is the
 #: only portable read of the tree ``--user-install`` writes.
 _USER_DIR_SED = r"s/^[^:]*USER INSTALLATION DIRECTORY:[[:space:]]*//p"
+
+
+#: The ``sed`` program that reads gem's configured installation directory out
+#: of a plain ``gem env`` listing. The GEM CONFIGURATION section's
+#: ``"gem" => "..."`` line carries RubyGems' *default options*, and an
+#: ``--install-dir`` option on it names the tree the commands really write:
+#: the Enterprise Linux rubygems package bakes ``--install-dir=/usr/local/share/gems``
+#: into it for the root identity, which is why ``gem env home`` -- the
+#: *installation directory* of the RPM, ``/usr/share/gems`` there -- is not the
+#: store ``gem uninstall`` mutates (issue #132). Both separator forms are
+#: recognised -- ``--install-dir=/path`` and ``--install-dir /path`` -- and the
+#: value is kept whole up to its terminator, a blank or the line's closing
+#: double quote. Used by ``_gem_home_command`` as the primary read.
+_INSTALL_DIR_SED = (
+    r's/.*--install-dir=\([^[:space:]"]*\).*/\1/p; '
+    r's/.*--install-dir \([^[:space:]"]*\).*/\1/p'
+)
 
 
 # --- Facts -------------------------------------------------------------------
@@ -589,7 +629,9 @@ class GemHome:
     **Commands:**
 
     ```bash
+    gem env
     gem env home
+    sudo sh -c 'gem env | sed -n ...; gem env home; printf ...'    # flagged sudo/su/doas
     ```
 
     **Returns:**
@@ -609,20 +651,41 @@ class GemHome:
         ``examples/modules/gem/gem_packages.py``.
     """
 
-    # ``gem env home`` is the writable store the commands mutate, while a
-    # plain ``gem list --local`` reads the whole GEM_PATH -- every tree gem
-    # can *see*. The gap is what ``gem.packages(present=False)`` gates on
-    # (issue #120): a gem that lives only outside the home store -- an
-    # RPM-provided ``/usr/share/gems`` bundler on Enterprise Linux -- is
-    # listed as installed but makes ``gem uninstall`` exit 1 with
-    # ``Gem::InstallError`` ("not installed in GEM_HOME"). The verb exists
-    # on every RubyGems the module supports, so -- unlike the user directory
-    # of ``GemUserInstallDir`` -- no ``gem env`` fallback is needed.
+    # A plain ``gem list --local`` reads gem's whole GEM_PATH -- every tree gem
+    # can *see* -- while the uninstaller reaches only its installation
+    # directory. That gap is what ``gem.packages(present=False)`` gates on
+    # (issue #120): a gem living outside the mutated store -- an RPM-provided
+    # ``/usr/share/gems`` bundler on Enterprise Linux -- is listed as installed
+    # yet makes ``gem uninstall`` exit 1 with ``Gem::InstallError`` ("not
+    # installed in GEM_HOME").
+    #
+    # The store is *not* simply ``gem env home`` (issue #132). RubyGems applies
+    # the default options on its own ``"gem" => "..."`` configuration line
+    # before anything else, and the Enterprise Linux rubygems package puts an
+    # ``--install-dir=/usr/local/share/gems`` on it for the root identity, so
+    # there ``gem env home`` answers the RPM's own ``/usr/share/gems`` while
+    # ``gem install`` and ``gem uninstall`` write to ``/usr/local/share/gems``.
+    # The gate therefore resolved the wrong tree in both directions: it queued
+    # the RPM bundler -- crashing the teardown -- and vetoed the gems gem had
+    # really installed there. The configuration default is read first and the
+    # verb used alone is the fallback, exactly the verb-then-label chain of
+    # ``GemUserInstallDir``.
+    #
+    # The line is baked per identity, not per host: on the same CentOS Stream 9
+    # machine root gets ``--install-dir=`` while an unprivileged user gets
+    # ``--user-install``, with no ``/etc/gemrc`` or ``~/.gemrc`` involved, and
+    # ``--norc`` does not silence it. The read therefore has to run as the
+    # identity the request will mutate as, the way the crontab reads follow
+    # their request's privilege (issue #86): ``sudo``/``su``/``doas`` are
+    # forwarded, and the compound self-wraps in ``sh -c`` so the escalation
+    # covers the substitutions and not just their first word. The
+    # ``gem_home_dir`` SimulatedHost seam answers for both identities -- one
+    # store per simulated machine, so no ``elevated_`` twin is needed.
 
     @classmethod
     def command(cls, gem_bin: str = "gem") -> str:
-        """Shell resolving this host's gem home directory."""
-        return f"{shlex.quote(gem_bin)} env home"
+        """Shell resolving this host's gem store, gem's configuration first."""
+        return _gem_home_command(gem_bin)
 
     @classmethod
     def parse(cls, output: Iterable[str]) -> str | None:
@@ -630,11 +693,26 @@ class GemHome:
         return next((line.strip() for line in output if line.strip()), None)
 
     @classmethod
-    async def process(cls, host: Host, gem_bin: str = "gem") -> str | None:
+    async def process(
+        cls,
+        host: Host,
+        gem_bin: str = "gem",
+        sudo: bool = False,
+        su: bool = False,
+        doas: bool = False,
+    ) -> str | None:
         home = getattr(host, "gem_home_dir", None)
         if home is not None:
             return home or None
-        stdout = await host.run_shell(cls.command(gem_bin), check=True)
+        shell = cls.command(gem_bin)
+        if sudo or su or doas:
+            # Ask the identity the mutation will run as -- its configuration
+            # default, and its ``gem env home``, are what the commands use.
+            stdout = await host.run_shell_privileged(
+                _gem_privileged_shell(shell), sudo=sudo, su=su, doas=doas
+            )
+        else:
+            stdout = await host.run_shell(shell, check=True)
         return cls.parse(stdout.splitlines())
 
 
@@ -1167,17 +1245,25 @@ async def packages(
             # The queue is additionally *store-gated* (issue #120): the
             # listing above reads gem's whole GEM_PATH, but ``gem uninstall``
             # reaches less -- never a ``default:``-annotated gem of the Ruby
-            # itself, and in the plain system scope only the writable
-            # ``GemHome`` store. An RPM-provided gem on the GEM_PATH (the
-            # AlmaLinux 10 ``/usr/share/gems`` bundler) is therefore listed
-            # as installed yet exits 1 with ``Gem::InstallError`` when
-            # removed, aborting the whole teardown. What the uninstaller
-            # cannot reach is skipped with a reason naming it, not queued to
-            # fail: that copy belongs to the package manager or the Ruby,
-            # not to gem. The home store is read the way the user store
-            # already is -- the same listing with both variables pinned --
-            # and an explicit ``gem_home``/``gem_path`` request relocates the
-            # listing itself, so those scopes need no second read.
+            # itself, and in the plain system scope only the store it mutates.
+            # An RPM-provided gem on the GEM_PATH (the AlmaLinux 10
+            # ``/usr/share/gems`` bundler) is therefore listed as installed yet
+            # exits 1 with ``Gem::InstallError`` when removed, aborting the
+            # whole teardown. What the uninstaller cannot reach is skipped with
+            # a reason naming it, not queued to fail: that copy belongs to the
+            # package manager or the Ruby, not to gem. The store is read the way
+            # the user store already is -- the same listing with both variables
+            # pinned -- and an explicit ``gem_home``/``gem_path`` request
+            # relocates the listing itself, so those scopes need no second read.
+            #
+            # The pinned listing has to name the tree the command will really
+            # write, so the ``GemHome`` read is asked of the identity the
+            # request escalates to (issue #132): on Enterprise Linux the
+            # distribution bakes an ``--install-dir=`` default option in for
+            # root, and an unprivileged ``gem env home`` answers the RPM's own
+            # directory instead. Gating on that wrong tree would skip the gems
+            # gem installed and queue the RPM gem anyway -- the crash this gate
+            # exists to prevent, plus a silent leftover.
             def store_view(entries: Iterable[GemPackageInfo]) -> dict[str, list[str]]:
                 view: dict[str, list[str]] = {}
                 for entry in entries:
@@ -1188,7 +1274,13 @@ async def packages(
 
             removable = store_view(installed)
             if not user_install and gem_home is None and gem_path is None:
-                home = await ctx.facts.get(GemHome, gem_bin=gem_bin)
+                home = await ctx.facts.get(
+                    GemHome,
+                    gem_bin=gem_bin,
+                    sudo=ctx.sudo,
+                    su=ctx.su,
+                    doas=ctx.doas,
+                )
                 if home:
                     removable = store_view(
                         await ctx.facts.get(

@@ -12,12 +12,14 @@ carrying a ``.``) and through the ``SimulatedHost`` seam, plus the
 ``user_install``/``gem_home``/``gem_path``/``gem_bin`` arguments threading the
 gem scope and the ``gather_fact`` fan-out. The ``GemHome`` fact and the
 store gate it backs -- removals queue only against what ``gem uninstall`` can
-reach (issue #120) -- are covered on both paths too.
+reach (issue #120), read from the store gem's own default options point at and
+from the identity the request escalates to (issue #132) -- are covered on both
+paths too.
 
-The user-scope pin is a command substitution, so it is additionally executed
-against a ``gem`` shim placed first on ``PATH``: what decides idempotence on a
-RubyGems that has no ``gem env user_gemhome`` verb is the value the shell
-resolves, not the spelling of the command.
+The user-scope pin and the home-store resolution are command substitutions, so
+they are additionally executed against a ``gem`` shim placed first on ``PATH``:
+what decides idempotence on a real host is the value the shell resolves, not
+the spelling of the command.
 
 The ``gem.packages`` operation -- a pyinfra port reading ``GemPackages``,
 extended to the surface the Ansible ``gem`` module needs (issue #57) -- is
@@ -219,7 +221,9 @@ def test_gem_packages_command_quotes_a_hostile_override():
 # records the ``GEM_HOME`` the listing saw in ``PIN_FILE`` and can be told
 # whether the machine verb ``gem env user_gemhome`` exists (RubyGems 3.3+, the
 # Ubuntu demo host's 3.4.20) or is rejected with an empty stdout (CentOS
-# Stream 9's 3.2.33).
+# Stream 9's 3.2.33), what ``gem env home`` answers (``HOME_DIR_ANSWER``) and
+# what gem's own ``"gem" => "..."`` default-options line holds
+# (``CFG_GEM_OPTS``, empty for none).
 GEM_SHIM = """\
 #!/bin/sh
 case "$*" in
@@ -232,11 +236,19 @@ case "$*" in
         echo "    Unknown environment option [user_gemhome]" >&2
         exit 1
         ;;
+    "env home")
+        echo "$HOME_DIR_ANSWER"
+        exit 0
+        ;;
     "env")
         echo "RubyGems Environment:"
         echo "  - RUBYGEMS VERSION: 3.2.33"
-        echo "  - INSTALLATION DIRECTORY: /usr/share/gems"
+        echo "  - INSTALLATION DIRECTORY: $HOME_DIR_ANSWER"
         echo "  - USER INSTALLATION DIRECTORY: $LABEL_DIR"
+        echo "  - GEM CONFIGURATION:"
+        if [ -n "$CFG_GEM_OPTS" ]; then
+            echo "     - \"gem\" => \"$CFG_GEM_OPTS\""
+        fi
         exit 0
         ;;
     "list --local")
@@ -247,6 +259,29 @@ case "$*" in
 esac
 exit 0
 """
+
+
+def _shim_env(tmp_path, **values) -> dict[str, str]:
+    """Environment for a ``gem`` shim run: ``PATH`` first, then the knobs the
+    shim's arms read, each with its documented default."""
+    env = {
+        **os.environ,
+        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+        "VERB_KNOWN": "yes",
+        "VERB_DIR": "",
+        "LABEL_DIR": "/home/dev/.local/share/gem/ruby",
+        "HOME_DIR_ANSWER": "/usr/share/gems",
+        "CFG_GEM_OPTS": "",
+        "PIN_FILE": str(tmp_path / "pin"),
+    }
+    env.update({key: value for key, value in values.items() if value is not None})
+    return env
+
+
+def _write_gem_shim(tmp_path) -> None:
+    shim = tmp_path / "gem"
+    shim.write_text(GEM_SHIM, encoding="utf-8")
+    shim.chmod(0o755)
 
 
 def _user_listing_through_shim(
@@ -263,18 +298,14 @@ def _user_listing_through_shim(
     its stdout, so a test can assert both that the pin resolved and that the
     answer parses.
     """
-    shim = tmp_path / "gem"
-    shim.write_text(GEM_SHIM, encoding="utf-8")
-    shim.chmod(0o755)
+    _write_gem_shim(tmp_path)
     pin_file = tmp_path / "pin"
-    env = {
-        **os.environ,
-        "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
-        "VERB_KNOWN": "yes" if verb_known else "no",
-        "VERB_DIR": verb_dir,
-        "LABEL_DIR": label_dir,
-        "PIN_FILE": str(pin_file),
-    }
+    env = _shim_env(
+        tmp_path,
+        VERB_KNOWN="yes" if verb_known else "no",
+        VERB_DIR=verb_dir,
+        LABEL_DIR=label_dir,
+    )
     completed = subprocess.run(
         ["sh", "-c", command or GemPackages.command(user_install=True)],
         env=env,
@@ -336,6 +367,100 @@ def test_gem_packages_empty_verb_pin_reads_the_system_store(tmp_path):
         tmp_path, verb_known=False, command=stale
     )
     assert seen == ""
+
+
+# --- Fact: the home-store chain really resolves (shell execution) -------------
+
+# ``GemHome`` is a chain of substitutions like the user pin above, so the
+# question is what the remote shell prints, not how the string reads. These
+# runs use the same shim, driven by the two knobs the live probes recorded:
+# CentOS Stream 9's root answers ``gem env home`` with the RPM's own
+# ``/usr/share/gems`` while its configuration default installs into
+# ``/usr/local/share/gems`` (issue #132), and AlmaLinux 10 and Ubuntu have no
+# such line at all, so the verb alone is the answer.
+
+
+def _gem_home_through_shim(
+    tmp_path,
+    *,
+    cfg_gem_opts: str | None = None,
+    home_dir: str = "/usr/share/gems",
+    command: str | None = None,
+) -> str:
+    """Run one store-resolution shell against the shim; its printed directory."""
+    _write_gem_shim(tmp_path)
+    completed = subprocess.run(
+        ["sh", "-c", command or GemHome.command()],
+        env=_shim_env(tmp_path, CFG_GEM_OPTS=cfg_gem_opts, HOME_DIR_ANSWER=home_dir),
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert completed.returncode == 0, completed.stderr
+    return completed.stdout.strip()
+
+
+def test_gem_home_chain_prefers_the_configured_install_dir(tmp_path):
+    """The CentOS Stream 9 root shape: ``gem env home`` names the RPM store,
+    gem's own default options name the one the commands write -- and that is
+    what the chain prints. Gating on the verb alone queued the RPM bundler the
+    uninstaller cannot reach and vetoed the gems installed into the real
+    store, which is issue #132 in both directions."""
+    assert (
+        _gem_home_through_shim(
+            tmp_path,
+            cfg_gem_opts="--install-dir=/usr/local/share/gems --bindir /usr/local/bin",
+            home_dir="/usr/share/gems",
+        )
+        == "/usr/local/share/gems"
+    )
+
+
+def test_gem_home_chain_falls_back_to_env_home(tmp_path):
+    """The AlmaLinux 10, Ubuntu and unprivileged shapes: with no
+    ``--install-dir`` on the configuration line the substitution is empty and
+    the verb answers, so nothing is lost where the host has no default."""
+    assert _gem_home_through_shim(tmp_path, home_dir="/var/lib/gems/3.3.0") == (
+        "/var/lib/gems/3.3.0"
+    )
+    assert (
+        _gem_home_through_shim(
+            tmp_path,
+            cfg_gem_opts="--user-install --bindir /home/supervisor/bin",
+            home_dir="/usr/share/gems",
+        )
+        == "/usr/share/gems"
+    )
+
+
+def test_gem_home_chain_keeps_the_space_separated_form(tmp_path):
+    """``--install-dir /path`` is the same option written with a space instead
+    of an ``=``, and a closing quote can sit right against the path when the
+    option is last -- both forms resolve, neither keeps a stray character."""
+    assert (
+        _gem_home_through_shim(
+            tmp_path, cfg_gem_opts="--install-dir /opt/gems --bindir /usr/bin"
+        )
+        == "/opt/gems"
+    )
+    assert (
+        _gem_home_through_shim(tmp_path, cfg_gem_opts="--verbose --install-dir=/srv/gems")
+        == "/srv/gems"
+    )
+
+
+def test_gem_home_pre_fix_verb_chooses_the_wrong_store(tmp_path):
+    """The counter-example, run rather than asserted: asked plainly on the same
+    host, ``gem env home`` prints the RPM directory silently -- no error, just
+    the tree no gem command will ever write."""
+    assert (
+        _gem_home_through_shim(
+            tmp_path,
+            cfg_gem_opts="--install-dir=/usr/local/share/gems",
+            command="gem env home",
+        )
+        == "/usr/share/gems"
+    )
 
 
 # --- Fact: real-transport parsing (live gem shapes) ---------------------------
@@ -1022,13 +1147,13 @@ async def test_gem_packages_pinned_scopes_are_not_home_gated():
 
 async def test_gem_packages_removal_gate_reads_the_home_store_for_real():
     """The whole gate over the real path, mirroring the live alma10 probes:
-    three reads in order (plain listing, ``gem env home``, the home-pinned
+    three reads in order (plain listing, the store chain, the store-pinned
     listing); the bundler is absent from the pinned store and the default-ge-
     m-flagged stringio survives even *inside* it -- both are skipped, only
     rake is queued."""
     host = _RoutingShellHost(
         {
-            "gem env home": "/usr/local/share/gems\n",
+            "gem env": "/usr/local/share/gems\n",
             "GEM_HOME=": "rake (13.2.1)\nstringio (default: 3.1.1)\n",
             "gem list --local": (
                 "bundler (2.5.22)\nrake (13.2.1)\nstringio (default: 3.1.1)\n"
@@ -1055,6 +1180,35 @@ async def test_gem_packages_removal_gate_reads_the_home_store_for_real():
             gem_home="/usr/local/share/gems", gem_path="/usr/local/share/gems"
         ),
     ]
+
+
+async def test_gem_packages_removal_gate_asks_the_privileged_store():
+    """The CentOS Stream 9 shape of issue #132: the request escalates, so the
+    store read must escalate with it -- the second transport call is the
+    self-wrapped chain under ``sudo``, and the queue still comes from the store
+    root's gem writes to rather than the RPM's."""
+    host = _RoutingShellHost(
+        {
+            "gem env": "/usr/local/share/gems\n",
+            "GEM_HOME=": "rake (13.2.1)\n",
+            "gem list --local": "bundler (2.5.22)\nrake (13.2.1)\n",
+        }
+    )
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"), sudo=True)
+    commands = [
+        c async for c in gem.packages(ctx, packages=("bundler", "rake"), present=False)
+    ]
+    assert commands == [GemRemoveCommand(names=("rake",))]
+    assert ctx.reason == (
+        "1 package(s) to remove; not removable by gem (default or outside "
+        "the writable store): bundler"
+    )
+    assert shlex.split(host.shells[0]) == ["gem", "list", "--local"]
+    assert shlex.split(host.shells[1])[:3] == ["sudo", "sh", "-c"]
+    assert shlex.split(host.shells[1])[3] == GemHome.command()
+    assert host.shells[2] == GemPackages.command(
+        gem_home="/usr/local/share/gems", gem_path="/usr/local/share/gems"
+    )
 
 
 async def test_gem_packages_store_gate_end_to_end_converges():
@@ -1233,14 +1387,46 @@ async def test_gem_user_install_dir_seam_is_non_none():
 
 # --- Fact: GemHome -------------------------------------------------------------
 
+# The ``sed`` program the store chain runs, spelled out here so a change to it
+# has to be a deliberate one: it keeps gem's ``--install-dir`` default option,
+# written with either separator, and stops at a blank or the configuration
+# line's closing double quote.
+_HOME_DIR_SED = (
+    r's/.*--install-dir=\([^[:space:]"]*\).*/\1/p; '
+    r's/.*--install-dir \([^[:space:]"]*\).*/\1/p'
+)
+
+
+class _RecordingShellHost(Host):
+    """Records every shell the transport actually ran -- the escalation prefix
+    and all -- and answers each with one canned directory line."""
+
+    def __init__(self, stdout: str):
+        super().__init__(name="recording")
+        self._stdout = stdout
+        self.shells: list[str] = []
+
+    async def _run_shell(self, shell: str) -> SimpleNamespace:
+        self.shells.append(shell)
+        return SimpleNamespace(exit_status=0, stdout=self._stdout, stderr="")
+
 
 def test_gem_home_command_and_parse():
-    """``gem env home`` is one quoted executable and two words; the parse
-    takes the first nonempty line, stripped, and answers ``None`` on nothing
-    -- an absent store is the gate's "stay on the plain view" answer."""
-    assert GemHome.command() == "gem env home"
+    """gem's own default options are read first and the ``gem env home`` verb
+    is the fallback (issue #132); the parse takes the first nonempty line,
+    stripped, and answers ``None`` on nothing -- an absent store is the gate's
+    "stay on the plain view" answer."""
+    assert GemHome.command() == (
+        'GEM_HOME_DIR="$(gem env | sed -n '
+        f"'{_HOME_DIR_SED}')\"; "
+        '[ -z "$GEM_HOME_DIR" ] && '
+        'GEM_HOME_DIR="$(gem env home)"; '
+        "printf '%s\\n' \"$GEM_HOME_DIR\""
+    )
     hostile = "/opt/bin/gem; x"
-    assert GemHome.command(gem_bin=hostile) == f"{shlex.quote(hostile)} env home"
+    rendered = GemHome.command(gem_bin=hostile)
+    assert rendered.startswith(f'GEM_HOME_DIR="$({shlex.quote(hostile)} env | sed -n ')
+    assert f"{shlex.quote(hostile)} env home" in rendered
     assert GemHome.parse(["", " /usr/local/share/gems "]) == "/usr/local/share/gems"
     assert GemHome.parse([]) is None
     assert GemHome.parse(["\n"]) is None
@@ -1250,6 +1436,35 @@ async def test_gem_home_reads_the_real_path():
     host = CannedShellHost("/usr/local/share/gems\n")
     assert await GemHome.process(host) == "/usr/local/share/gems"
     assert host.last_shell == GemHome.command()
+
+
+def test_gem_home_command_is_valid_shell():
+    """The chain is assignments, a test, a substitution and a printf, so a
+    stray quote would break every real read while the offline suite stayed
+    green -- the rendered shell is therefore parsed before it is trusted."""
+    subprocess.run(["sh", "-n"], input=GemHome.command(), text=True, check=True)
+
+
+async def test_gem_home_elevated_read_asks_the_mutating_identity():
+    """The configuration default is baked per identity: on the same CentOS
+    Stream 9 machine root's ``gem env`` carries the ``--install-dir`` the
+    ``sudo gem uninstall`` honours and the login user's does not, so a flagged
+    read rides ``run_shell_privileged`` (issue #86's channel) -- and the
+    compound self-wraps in ``sh -c`` so sudo elevates the substitutions rather
+    than only their first word (issue #69's rule)."""
+    host = _RecordingShellHost("/usr/local/share/gems\n")
+    assert await GemHome.process(host, sudo=True) == "/usr/local/share/gems"
+    (shell,) = host.shells
+    assert shlex.split(shell)[:3] == ["sudo", "sh", "-c"]
+    assert shlex.split(shell)[3] == GemHome.command()
+
+
+async def test_gem_home_unprivileged_read_stays_on_the_login_shell():
+    """Without a flag nothing is escalated -- the read is an ordinary
+    ``run_shell``, exactly as the pre-#132 fact ran it."""
+    host = _RecordingShellHost("/usr/share/gems\n")
+    assert await GemHome.process(host) == "/usr/share/gems"
+    assert host.shells == [GemHome.command()]
 
 
 async def test_gem_home_seam_default_is_the_absent_answer():

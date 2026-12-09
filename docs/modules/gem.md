@@ -50,12 +50,22 @@ know that verb, falls back to the `USER INSTALLATION DIRECTORY` line of plain
 user-scope read. The operation uses this fact only for Fedora's explicit
 installation-directory override below.
 
-`GemHome` resolves the store `gem install` and `gem uninstall` write to. It
-runs `gem env home` — a verb every supported RubyGems knows, so it needs no
-`gem env` fallback — and returns the directory or `None`. It exists for the
-removal gate: a plain `gem list --local` reads the whole `GEM_PATH`, while the
-uninstaller reaches only the home store, and the two trees differ on hosts
-where the distribution ships gems (the Enterprise Linux RPM gem directory).
+`GemHome` resolves the store `gem install` and `gem uninstall` write to. gem's
+own default options win over everything else, so the `--install-dir` value on
+the `"gem" => "..."` line of `gem env`'s GEM CONFIGURATION section is read
+first, and `gem env home` -- the fallback, and the whole answer where the host
+configures no such option -- is used only when that line names none. It returns
+the resolved directory or `None`.
+
+The distinction matters on Enterprise Linux, where the rubygems package bakes
+`--install-dir=/usr/local/share/gems` in for the root identity while `gem env
+home` there answers the RPM's own `/usr/share/gems` (issue #132). The line is
+baked per identity rather than per host -- root gets `--install-dir=`, an
+unprivileged user `--user-install`, with no `gemrc` involved and `--norc` not
+silencing it -- so the fact takes the request's `sudo`/`su`/`doas` flags and
+asks the identity whose gems are being managed, exactly as the crontab reads do
+(issue #86). An elevated read self-wraps its compound in `sh -c` so the
+escalation covers the substitutions whole.
 
 `gem.packages` installs, upgrades or removes gems given as bare names or
 `<pkg>=<version>` pins. Reemote's `=` pin is translated to gem's
@@ -149,9 +159,13 @@ uninstaller cannot reach is skipped with a reason instead of queued to fail.
 queue is built against a second `GemPackages` read pinned to `GemHome` in both
 `GEM_HOME` and `GEM_PATH`, so a gem visible only through the `GEM_PATH` — an
 RPM-provided bundler on Enterprise Linux, listed as installed yet answering
-`Gem::InstallError` when removed — is left to its package manager. An
+`Gem::InstallError` when removed — is left to its package manager. The pin has
+to name the tree the uninstaller really mutates, which is why `GemHome` reads
+gem's configured `--install-dir` before `gem env home` and asks the identity
+the request escalates to (issue #132): gated on the wrong tree the queue would
+carry the RPM gem and drop the gems gem installed. An
 explicitly relocated `gem_home`/`gem_path` or `user_install` scope already
-names the mutated tree and needs no second read; where no home resolves, the
+names the mutated tree and needs no second read; where no store resolves, the
 plain listing is the queue, as before. Skipped names appear in the reason as
 `not removable by gem (default or outside the writable store): <names>`.
 

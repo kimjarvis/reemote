@@ -1823,12 +1823,15 @@ class SimulatedHost(Host):
     # The resolved user gem directory backing ``GemUserInstallDir``. Non-None
     # so an unseeded simulated read stays off the real transport.
     gem_user_install_dir: str = "/home/gem/.local/share/gem/ruby/3.4.0"
-    # The writable install store ``gem env home`` prints, backing ``GemHome``
-    # and the store gate behind ``gem.packages(present=False)``. The empty
-    # default is the fact's absent answer: an unseeded host has no home to
+    # The install store gem's configuration and ``gem env home`` resolve,
+    # backing ``GemHome`` and the store gate behind
+    # ``gem.packages(present=False)``. The empty
+    # default is the fact's absent answer: an unseeded host has no store to
     # gate against, so the removal request stays on the plain scope view --
-    # existing behaviour -- and the read never touches the transport. A test
-    # that wants the gate seeds the home *and* the ``gem_home=<home>`` scope
+    # existing behaviour -- and the read never touches the transport. As one
+    # directory per simulated machine it answers for both identities, so there
+    # is no ``elevated_`` twin (issue #132). A test
+    # that wants the gate seeds the store *and* the ``gem_home=<home>`` scope
     # of ``gem_packages`` it points at.
     gem_home_dir: str = ""
     # Installed npm packages -- the state store the fact reads, kept as one
