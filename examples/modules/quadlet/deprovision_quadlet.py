@@ -7,10 +7,14 @@ This is a *usage* example, not part of the library. It is the teardown twin of
 ``provision_quadlet.py``, reversing its two actions on every systemd host and
 clearing the rootful sources the examples write::
 
-    rm -f /etc/containers/systemd/nginx.container   # from quadlet_unit.py
-    rm -f /etc/containers/systemd/web.container     # from quadlet_service.py
-    loginctl disable-linger admin                   # the linger enable
-    userdel -r admin                                # the account and its /home/admin
+    systemctl stop web.service            # from quadlet_service.py
+    podman rm -f systemd-web
+    rm -f /etc/containers/systemd/web.container
+    systemctl stop nginx.service          # from quadlet_unit.py
+    podman rm -f systemd-nginx
+    rm -f /etc/containers/systemd/nginx.container
+    loginctl disable-linger admin         # the linger enable
+    userdel -r admin                      # the account and its /home/admin
 
 Each step is elevated, so the driver prefixes it with the family's escalator --
 ``sudo`` on Ubuntu and RedHat, ``doas -n`` on Alpine.
@@ -39,19 +43,26 @@ script added. Removing it here would also re-create the very drift that left the
 without a generator.
 
 The Quadlet *sources* the examples write are a different case, and this helper does
-remove them. :data:`EXAMPLE_SOURCE_FILES` names the two files the suite leaves in the
-rootful generator directory -- ``nginx.container`` from ``quadlet_unit.py`` and
-``web.container`` from ``quadlet_service.py``. A leftover source is not inert once the
-runtime is back: the next ``daemon-reload`` compiles each into a real service, and
-``nginx.container`` generates an ``nginx.service`` that **shadows the distro nginx
-package unit**, which the Ubuntu demo hosts carry (disabled, preset ``enabled``).
-Keeping podman installed therefore makes clearing the sources this helper's job -- it
-is the only teardown that runs at the suite boundary, while the scripts that write the
-files are individual examples. The pass goes through ``quadlet.unit(present=False)``,
-fact-gated on the source contents and elevated with the family's own tool, so a host
-without the file sends nothing and a clean host is safe to run against, and each removal
-chains the daemon-reload that retires the generated unit with it. Rootless leftovers need
-no equivalent pass: the ``remove_home=True`` below already takes
+remove them -- one level deeper than the file alone. :data:`EXAMPLE_SOURCE_FILES`
+names the two files the suite leaves in the rootful generator directory --
+``nginx.container`` from ``quadlet_unit.py`` and ``web.container`` from
+``quadlet_service.py``. A leftover source is not inert once the runtime is back: the
+next ``daemon-reload`` compiles each into a real service, and ``nginx.container``
+generates an ``nginx.service`` that **shadows the distro nginx package unit**, which
+the Ubuntu demo hosts carry (disabled, preset ``enabled``). Nor is the source alone
+the live thing: the unit the generator had already emitted keeps running after the
+file goes, and its container keeps publishing ``8080:80`` (issue #125 finding 22 -- a
+teardown that only deleted the file left the generated units ``active`` and squatting
+on ``:8080``). So :func:`remove_example_units` retires each source in three fact-gated
+steps -- stop and disable the generated ``.service``, force-remove the ``systemd-``
+container it started, then delete the source -- and each removal chains the
+daemon-reload that retires the generated unit for good. Keeping podman installed
+therefore stays this helper's job: it is the only teardown that runs at the suite
+boundary, while the scripts that write the files are individual examples. Every
+request is gated on what the host actually holds (the generated-unit state, the
+container listing, the source contents) and elevated with the family's own tool, so a
+host missing any of it sends nothing and a clean host is safe to run against. Rootless
+leftovers need no equivalent pass: the ``remove_home=True`` below already takes
 ``~/.config/containers/systemd`` with the home.
 
 The same family scope applies as everywhere else in the suite: provisioning only ran on
@@ -83,6 +94,7 @@ from reemote import (
     Shell,
     gather_action,
     op,
+    podman,
     quadlet,
     run,
     server,
@@ -112,22 +124,49 @@ EXAMPLE_SOURCE_FILES = ("nginx.container", "web.container")
 
 
 def remove_example_units(host: Host) -> Generator[OperationRequest]:
-    """Drop each rootful Quadlet source the examples write (fact-gated).
+    """Take each example's generated unit and container down, then drop its source.
 
-    One ``quadlet.unit`` request per filename, ``present=False``: the operation reads
-    the source back through its content fact and sends nothing when the file is
-    absent, so a clean host yields no command at all. Deleting under
-    ``/etc/containers/systemd`` needs root, hence the family's own escalator, and the
-    default ``daemon_reload=True`` is what retires the generated unit alongside the
-    source.
+    Deleting the ``.container`` file is not the whole retirement. The unit the
+    Quadlet generator had already emitted stays ``active`` after the source is gone
+    (a ``daemon-reload`` unloads the generator's output but never stops a running
+    service), and its container keeps publishing the port it grabbed -- so a
+    teardown that only removed the file left ``web.service``/``nginx.service``
+    squatting on ``:8080`` and, for the ``nginx`` source, shadowing the distro
+    package unit (issue #125 finding 22). Each source therefore now goes in three
+    fact-gated steps in reverse dependency order: stop and disable the generated
+    ``.service`` (``quadlet.service``, which reads the generated-unit state and
+    skips the disable for a generator unit that is not enableable), force-remove
+    the ``systemd-`` container that unit started (``podman.container`` with
+    ``present=False``), and only then delete the source (``quadlet.unit`` with
+    ``present=False``, whose default ``daemon_reload=True`` retires the generated
+    unit for good). Deleting under ``/etc/containers/systemd`` and the rootful
+    container listing both need root, hence the family's own escalator throughout,
+    and a host with none of it present yields no command at all.
     """
+    privilege = privilege_kwargs(host.family)
     for filename in EXAMPLE_SOURCE_FILES:
+        base = filename.removesuffix(".container")
+        yield op(
+            quadlet.service,
+            name=f"Stop and disable the {base} quadlet service",
+            unit=filename,
+            state="stopped",
+            enabled=False,
+            **privilege,
+        )
+        yield op(
+            podman.container,
+            name=f"Remove the {base} quadlet container",
+            container=f"systemd-{base}",
+            present=False,
+            **privilege,
+        )
         yield op(
             quadlet.unit,
             name=f"Remove the {filename} quadlet source",
             filename=filename,
             present=False,
-            **privilege_kwargs(host.family),
+            **privilege,
         )
 
 
@@ -147,8 +186,11 @@ async def deprovision_quadlet(inventory: list[dict[str, Any]]) -> None:
     """Remove the example Quadlet sources, disable the linger, drop the account.
 
     The mirror of ``provision_quadlet`` in reverse order, with the sources going
-    first: the generator must be re-run while the host is still being prepared for
-    reuse. The linger action then runs while the user still exists, over the systemd
+    first: each example's generated unit is stopped and disabled and its container
+    removed before the source file is deleted, so the boundary hands the host back
+    with nothing still publishing ``:8080`` (see :func:`remove_example_units`). The
+    generator must be re-run while the host is still being prepared for reuse. The
+    linger action then runs while the user still exists, over the systemd
     entries only (see :func:`is_systemd_entry` -- ``loginctl`` is absent on an OpenRC
     host, and no example wrote a rootful source there either). Within those, the
     action fans out one batch per OS family, because the escalator comes from the
@@ -222,8 +264,8 @@ async def main() -> None:
         raise SystemExit(1) from exc
 
     print(
-        f"== example quadlet sources cleared, '{QUADLET_USER}' removed "
-        "(podman kept as the shared runtime baseline) =="
+        "== example quadlet units stopped, containers and sources cleared, "
+        f"'{QUADLET_USER}' removed (podman kept as the shared runtime baseline) =="
     )
 
 

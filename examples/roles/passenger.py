@@ -136,10 +136,24 @@ but it no longer buys the running unit. Both reads gate the request: a unit that
 is already down and off boot answers ``inactive`` with an empty
 ``UnitFileState``, so it receives neither a ``stop`` nor a ``disable``. Every
 request is fact-gated, so an already-clean host plans nothing.
+
+A final recovery pass then clears the one failure mode a teardown cannot leave
+behind. When the *forward* install was interrupted, the vendor module is left
+half-configured (``iF``), the state that makes dpkg refuse every later apt
+transaction -- the same exit 100 that, on the shared demo roster, cascaded from
+this row into the caddy and docker_compose_v2 columns (issue #125 finding 22). So
+after the removal deploy, :func:`recover_stranded_packages` runs
+:data:`DPKG_RECOVERY_COMMAND` on every Ubuntu host: ``dpkg --configure -a`` finishes
+the interrupted transaction, a ``dpkg --purge`` catches the case where the module
+would not move, and the host is only reported failed (non-zero, a
+``CommandError`` naming it) if it is still half-installed after that -- so a clean
+or already-purged host exits 0 and the pass never masks a real failure, while the
+boundary cannot report a hand-back that left dpkg stranded.
 """
 
 import asyncio
 import json
+import shlex
 import sys
 from collections.abc import Generator
 from pathlib import Path
@@ -151,10 +165,12 @@ from reemote import (
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    Shell,
     StageItem,
     apt,
     fact,
     files,
+    gather_action,
     op,
     resolve_vars,
     run_waves,
@@ -192,6 +208,31 @@ PASSENGER_OVERRIDES = {
 # deliberately kept -- see the undo's second paragraph -- but the service it
 # owns is stopped and disabled by the third.
 PASSENGER_PACKAGE = "libnginx-mod-http-passenger"
+
+# A failed forward install can leave the vendor module half-configured -- the
+# ``iF``/``iU``/``iH`` dpkg states -- which is the condition that makes dpkg refuse
+# every later apt transaction on the host, so one example's stranded package
+# poisoned the next directory's rows (issue #125 finding 22: the caddy and
+# docker_compose_v2 ubuntu24 columns died on the same apt exit 100). The undo's
+# recovery pass below finishes the interrupted transaction with
+# ``dpkg --configure -a`` and, if the module is *still* stuck, purges it with dpkg
+# directly (which moves an ``iF`` package that apt refuses); the host only counts
+# as failed if it remains half-installed after that, so a clean or already-purged
+# host exits 0 and the boundary cannot report success while still stranded. The
+# raw dpkg calls carry ``DEBIAN_FRONTEND=noninteractive`` and the confdef/confold
+# force options *inside* the elevated ``sh -c`` (not just the outer env, which
+# ``sudo``'s env_reset would drop), because an unattended-but-interactive postrm
+# blocks reading a stdin pipe and hangs the whole undo -- the issue #107 postgresql
+# hang class, guarded the same way the library's own apt descriptor guards it.
+_DPKG_FORCE = "--force-confdef --force-confold"
+_DPKG_STUCK_CHECK = f"dpkg -l {PASSENGER_PACKAGE} 2>/dev/null | grep -qE '^i[UFH]'"
+_DPKG_RECOVERY_INNER = (
+    "export DEBIAN_FRONTEND=noninteractive; "
+    f"dpkg {_DPKG_FORCE} --configure -a; "
+    f"if {_DPKG_STUCK_CHECK}; then dpkg {_DPKG_FORCE} --purge {PASSENGER_PACKAGE}; fi; "
+    f"if {_DPKG_STUCK_CHECK}; then exit 1; fi"
+)
+DPKG_RECOVERY_COMMAND = f"sh -c {shlex.quote(_DPKG_RECOVERY_INNER)}"
 
 # The variables the undo runs on: the model with this demo's call-site
 # overrides folded in, so the paths it names are the paths the vhost was
@@ -267,16 +308,58 @@ handler restarted -- before the module purge takes the module out of it.
     )
 
 
+async def recover_stranded_packages(entries: list[dict[str, Any]]) -> None:
+    """Finish any interrupted dpkg transaction the demo could have stranded.
+
+    Run unconditionally after the removal deploy, because on the host that
+    motivated this the deploy's own ``apt-get purge`` never returned -- an
+    interrupted ``iF`` package makes apt exit 100 on the *next* command too, so the
+    recovery cannot live behind a successful purge. One elevated
+    :data:`DPKG_RECOVERY_COMMAND` per Ubuntu entry clears the state, and a host the
+    command still reports stuck raises ``CommandError`` naming it. Same
+    connect-and-close shape as a barrier-bearing action elsewhere: the hosts are
+    opened here, run, and closed in a ``finally``.
+    """
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        results = await gather_action(
+            hosts, Shell, command=DPKG_RECOVERY_COMMAND, sudo=True
+        )
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    for name, result in results.items():
+        if result["exit_status"] != 0:
+            raise CommandError(
+                name,
+                f"sudo {DPKG_RECOVERY_COMMAND}",
+                result["exit_status"],
+                result["stderr"],
+            )
+
+
 async def undo_demo(inventory: list[dict[str, Any]]) -> None:
-    """Run the undo deploy over the Ubuntu hosts the role actually served."""
+    """Run the undo deploy over the Ubuntu hosts, then un-strand dpkg.
+
+    The removal deploy is run first, then the recovery pass always runs, over the
+    same Ubuntu entries -- whether or not the deploy got there, since a stranded
+    install is exactly the case where its final purge fails. A ``finally`` gives
+    that ordering without swallowing anything: if the deploy raised but the
+    recovery left every host clean, the deploy's own error propagates unchanged
+    (the demo genuinely failed); a host the recovery could not clear raises from
+    the recovery pass, with the deploy error kept as its context -- the stranded
+    host is the failure the boundary must never hide.
+    """
     entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
     if not entries:
         print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
         return
-    await run_waves(entries, undo_passenger)
+    try:
+        await run_waves(entries, undo_passenger)
+    finally:
+        await recover_stranded_packages(entries)
     print(
         "\n== Undo pass: vhost, module link, repository and keyring removed, "
-        "nginx off, port 80 free =="
+        "nginx off, port 80 free, dpkg unstranded =="
     )
 
 

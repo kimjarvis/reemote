@@ -53,14 +53,20 @@ that touch only the source tree — `quadlet_quadlet_units.py`,
 so they install nothing; on a host with no generated source the first two correctly
 report an empty listing and `not-found` records. `deprovision_quadlet.py` reverses the
 account half and deliberately keeps `podman`, which the `podman` and `buildx` example
-suites share — but it does clear the two rootful sources the examples write
-(`nginx.container` from `quadlet_unit.py`, `web.container` from `quadlet_service.py`)
-through `quadlet.unit(present=False)`, each removal fact-gated and chained to the
-`daemon-reload` that retires the generated unit. Keeping the sources would be unsafe
-once the runtime is installed: a leftover `nginx.container` generates an `nginx.service`
-that shadows the distro nginx package unit the Ubuntu demo hosts carry. The rootless
-leftovers need no separate pass, since removing the account takes its home and with it
-`~/.config/containers/systemd`. The
+suites share — but it does retire the two rootful sources the examples write
+(`nginx.container` from `quadlet_unit.py`, `web.container` from `quadlet_service.py`),
+one level past the file. Each source now goes in three fact-gated steps: stop and
+disable the generated `.service` (`quadlet.service`, which skips the disable for a
+generator unit that is not enableable), force-remove the `systemd-` container that unit
+started (`podman.container` with `present=False`), and only then delete the source
+(`quadlet.unit` with `present=False`), whose `daemon-reload` retires the generated unit
+for good. Deleting the file alone was not enough — a `daemon-reload` unloads the
+generator's output but never stops a running service, so the emitted `web.service`
+stayed `active` with its container still publishing `8080:80` (issue #125 finding 22).
+Keeping the sources would also be unsafe once the runtime is installed: a leftover
+`nginx.container` generates an `nginx.service` that shadows the distro nginx package
+unit the Ubuntu demo hosts carry. The rootless leftovers need no separate pass, since
+removing the account takes its home and with it `~/.config/containers/systemd`. The
 pytest suite never runs them against the network.
 
 ## Generator support
