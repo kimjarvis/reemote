@@ -686,7 +686,7 @@ async def test_every_request_elevates_and_asserts_the_same_mode():
 
 
 async def test_service_request_maps_the_state_variable():
-    """``started``/``enabled`` become ``running``/``enabled`` on the unit (D6)."""
+    """``started``/``enabled`` become ``running``/``enabled`` on the unit (D6, D11)."""
     inventory = make_inventory()
     hosts = make_hosts(inventory)
     report = await run_role(inventory, hosts)
@@ -697,6 +697,9 @@ async def test_service_request_maps_the_state_variable():
     assert kwargs["enabled"] is True
     assert kwargs["restarted"] is False
     assert kwargs["reloaded"] is False
+    # D11: the role resets a failed start-budget before starting, because the
+    # Debian postinst auto-starts the unit before the role's config lands.
+    assert kwargs["reset_failed"] is True
 
 
 async def test_enabled_false_still_starts_but_stops_boot():
@@ -749,6 +752,8 @@ async def test_stopped_state_halts_the_service_and_the_handler_still_runs():
     first = await run_role(inventory, hosts)
 
     assert request(first, SERVICE_NAME).kwargs["running"] is False
+    # D11: a stopped host does not want a start, so the reset-failed is skipped.
+    assert request(first, SERVICE_NAME).kwargs["reset_failed"] is False
     assert has_entry(first, UBUNTU_HANDLER)
     assert hosts["ubuntu"].services["nut-client.service"] == "active"
 

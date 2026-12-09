@@ -88,6 +88,17 @@
 #   ``nut-client.service`` fragment: the name is an ``Alias=`` of
 #   ``nut-monitor.service``, which the postinst also enables, so the verbs reach
 #   the real unit exactly as upstream's task did.
+# * D11: ``reset_failed=True`` (except when ``state=stopped``).  The Debian
+#   ``nut-client`` postinst starts ``nut-monitor.service`` automatically, before
+#   the role has written its ``upsmon.conf``; ``upsmon`` exits immediately with
+#   "insufficient power configured!" and systemd's restart budget is exhausted
+#   within seconds.  By the time the role's ``systemd.service`` request fires,
+#   ``systemctl start`` is refused with "Start request repeated too quickly".
+#   Passing ``reset_failed=True`` causes the operation to emit
+#   ``systemctl reset-failed <unit>`` before the start whenever the unit is
+#   already in the failed state, clearing the rate-limit counter so the start
+#   succeeds with the now-correct configuration.  A ``state=stopped`` host does
+#   not want a start, so the reset is skipped in that case.
 # * D7: the MONITOR line's three power-management fields stay exactly as the task
 #   built them -- the ``1`` power budget is a frozen constant, since the role
 #   hardcodes it -- but the model validates that no ``MONITOR`` token is empty or
@@ -452,13 +463,20 @@ def configure(plan: NutClientPlan) -> Deploy:
 
 
 def service(plan: NutClientPlan) -> Deploy:
-    """``tasks/main.yml`` task 5: the unit's running and enabled state (D6).
+    """``tasks/main.yml`` task 5: the unit's running and enabled state (D6, D11).
 
     The ``state:`` variable selects the verbs the same way the Postfix and ClamAV
     service tasks do; ``enabled`` is the second half of the upstream task. The
     request never notifies -- upstream's service task carries no ``notify``, and
     Ansible flushes handlers at the end of the play anyway, after this task has
     run. Its ``when: not ansible_check_mode`` is dropped (D10).
+
+    ``reset_failed`` is set for every state except ``stopped`` (D11): the Debian
+    postinst starts the unit automatically before the role has written its
+    ``upsmon.conf``, exhausting systemd's start budget within seconds.  Without
+    the reset, the role's own ``systemctl start`` is refused with "Start request
+    repeated too quickly" even though the config is now valid.  A ``state=stopped``
+    host does not want a start, so the reset is skipped there.
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
@@ -471,6 +489,7 @@ def service(plan: NutClientPlan) -> Deploy:
             restarted=state == "restarted",
             reloaded=state == "reloaded",
             enabled=plan.enabled,
+            reset_failed=state != "stopped",
             sudo=True,
         )
 
