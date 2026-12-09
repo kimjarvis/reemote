@@ -23,11 +23,14 @@ sets the variables for the elevated command.
 Actions bypass ``op()`` and the plan layer's hashing, so a plain ``dict`` is
 legal here -- no ``UnhashableArgumentError`` concern.
 
-The script runs ``printenv`` on each RedHat host with ``DD_SERVICE`` and ``DD_ENV`` set,
-then reads the captured stdout from the ``Result``. The hosts come from
-``inventory.json`` in the current working directory; ``is_redhat`` filters the host list
-before the ``gather_action`` fan-out -- an action has no ``when`` meta-parameter -- so
-only the RedHat hosts are contacted.
+The script runs ``printenv`` on each target-family host (Ubuntu, RedHat) with
+``DD_SERVICE`` and ``DD_ENV`` set, then reads the captured stdout from the
+``Result``. The hosts come from ``inventory.json`` in the current working
+directory; ``is_target`` filters the host list before the ``gather_action``
+fan-out -- an action has no ``when`` meta-parameter -- so only the Ubuntu and
+RedHat hosts are contacted. The command itself is plain POSIX and would run
+identically on Alpine; leaving the Alpine entries as the visible skip keeps
+the filter's demonstration value.
 
 Run it with::
 
@@ -61,14 +64,20 @@ DD_ENV_VARS = {
 
 
 
-def is_redhat(host: Host) -> bool:
-    """Family guard: the host belongs to the ``"RedHat"`` OS family.
+# The families the fan-out visits. ``printenv`` is POSIX, so both systemd-
+# bearing families run the demo identically; the Alpine entries stay the
+# visible skip so the filter still has something to filter out.
+TARGET_FAMILIES: tuple[str, ...] = ("Ubuntu", "RedHat")
+
+
+def is_target(host: Host) -> bool:
+    """Family guard: the host's family is one this fan-out visits.
 
     Reads only the host's static ``family`` field. Actions have no ``when``
     meta-parameter, so the guard is applied by filtering the host list before
     the ``gather_action`` fan-out.
     """
-    return host.family == "RedHat"
+    return host.family in TARGET_FAMILIES
 
 
 def report(label: str, results: dict) -> None:
@@ -98,10 +107,10 @@ async def main() -> None:
     print("== Inventory loaded from inventory.json ==")
     all_hosts = [Host.from_inventory(entry) for entry in inventory]
     # The family guard: gather_action has no `when`, so filter the host list
-    # before the fan-out -- only the RedHat hosts are ever contacted.
-    hosts = [host for host in all_hosts if is_redhat(host)]
-    skipped = [host.name for host in all_hosts if not is_redhat(host)]
-    print(f"== Skipped (family guard is_redhat): {', '.join(skipped)} ==")
+    # before the fan-out -- only the target-family hosts are ever contacted.
+    hosts = [host for host in all_hosts if is_target(host)]
+    skipped = [host.name for host in all_hosts if not is_target(host)]
+    print(f"== Skipped (family guard is_target): {', '.join(skipped)} ==")
     try:
         # printenv with no arguments dumps the whole environment; grep for
         # the two variables we set to prove the env prefix worked.
