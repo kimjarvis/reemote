@@ -19,7 +19,9 @@ still reported so callers can inspect it without running an update.
 
 The read uses ``sudo=True`` for a root-owned project. Remove that argument for a
 user-owned project. Alpine is skipped because the shared npm provisioner has no
-Alpine implementation.
+Alpine implementation; the provisioner additionally gates out Ubuntu 22.04,
+whose archive Node cannot run pnpm's installer, and the example drops that host
+with a ``== Skipped`` line before gathering.
 
 Run it with::
 
@@ -45,7 +47,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_pnpm import PROJECT_DIRECTORY, provision_pnpm
+from provision_pnpm import PROJECT_DIRECTORY, drop_blocked, provision_pnpm
 
 
 def is_ubuntu_or_redhat(host: Host) -> bool:
@@ -58,7 +60,8 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        await provision_pnpm(inventory)
+        blocked = await provision_pnpm(inventory)
+        inventory = drop_blocked(inventory, blocked)
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
         hosts = [host for host in all_hosts if is_ubuntu_or_redhat(host)]
         skipped = [host.name for host in all_hosts if host not in hosts]

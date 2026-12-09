@@ -23,8 +23,16 @@ No request is elevated, because pnpm itself refuses an elevated global write
 (``ERR_PNPM_SUDO_NOT_SUPPORTED``): its global tree lives in the invoking user's
 home directory and needs no root, so ``sudo=True`` would abort the transaction
 while the unprivileged ``PnpmPackages`` read addresses exactly the tree the write
-touches. Alpine is skipped because the shared npm provisioner has no Alpine
-implementation.
+touches. Every request does carry an ``env`` ``PATH``, read from the host by
+``pnpm_global_path`` before the deploy: pnpm rechecks, on each ``--global add``,
+that the directory it links executables into is on ``PATH``, and on the Ubuntu
+demo hosts the provisioner's fallback (``~/.local/bin``) is exported only by a
+login shell the transport never starts. The value is resolved control-side, so the
+deploy itself stays branch-free and the plan and apply sequences match. Alpine is
+skipped because the shared npm provisioner has no Alpine implementation; the
+provisioner additionally gates out Ubuntu 22.04, whose archive Node cannot run
+pnpm's installer, and the example drops that host with a ``== Skipped`` line
+before planning anything.
 
 Run it with::
 
@@ -34,7 +42,7 @@ Run it with::
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 
 from reemote import (
@@ -55,7 +63,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_pnpm import provision_pnpm
+from provision_pnpm import drop_blocked, pnpm_global_path, provision_pnpm
 
 PACKAGES = ("typescript=5.4.5", "cowsay")
 
@@ -65,45 +73,69 @@ def is_ubuntu_or_redhat(host: Host) -> bool:
     return host.family in ("Ubuntu", "RedHat")
 
 
-def deploy(host: Host) -> Generator[OperationRequest]:
-    """Install twice, then remove twice, without branching on host state."""
-    yield op(
-        pnpm.packages,
-        name="Install pnpm packages",
-        packages=PACKAGES,
-        when=is_ubuntu_or_redhat,
-    )
-    yield op(
-        pnpm.packages,
-        name="Repeat install (no-op)",
-        packages=PACKAGES,
-        when=is_ubuntu_or_redhat,
-    )
-    yield op(
-        pnpm.packages,
-        name="Remove pnpm packages",
-        packages=PACKAGES,
-        present=False,
-        when=is_ubuntu_or_redhat,
-    )
-    yield op(
-        pnpm.packages,
-        name="Repeat removal (no-op)",
-        packages=PACKAGES,
-        present=False,
-        when=is_ubuntu_or_redhat,
-    )
+def make_deploy(
+    paths: dict[str, str],
+) -> Callable[[Host], Generator[OperationRequest]]:
+    """Bind the per-host ``PATH`` read to a deploy of the write cycle below.
+
+    ``env`` is a request meta-parameter rather than an operation argument, so the
+    four requests differ only in the text of the ``PATH`` the remote ``env`` prefix
+    carries. Building the deploy from a map resolved before it runs keeps the
+    generator branch-free: every host yields the same four requests in the same
+    order, which is what the prepare/apply determinism rule asks for.
+    """
+
+    def deploy(host: Host) -> Generator[OperationRequest]:
+        """Install twice, then remove twice, without branching on host state."""
+        env = {"PATH": paths[host.name]} if host.name in paths else None
+        yield op(
+            pnpm.packages,
+            name="Install pnpm packages",
+            packages=PACKAGES,
+            env=env,
+            when=is_ubuntu_or_redhat,
+        )
+        yield op(
+            pnpm.packages,
+            name="Repeat install (no-op)",
+            packages=PACKAGES,
+            env=env,
+            when=is_ubuntu_or_redhat,
+        )
+        yield op(
+            pnpm.packages,
+            name="Remove pnpm packages",
+            packages=PACKAGES,
+            present=False,
+            env=env,
+            when=is_ubuntu_or_redhat,
+        )
+        yield op(
+            pnpm.packages,
+            name="Repeat removal (no-op)",
+            packages=PACKAGES,
+            present=False,
+            env=env,
+            when=is_ubuntu_or_redhat,
+        )
+
+    return deploy
 
 
 async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        await provision_pnpm(inventory)
-        plans, _report, _hosts = await run(inventory, deploy, dry=True)
+        blocked = await provision_pnpm(inventory)
+        inventory = drop_blocked(inventory, blocked)
+        paths = await pnpm_global_path(inventory)
+        print("== PATH carried by the global write ==")
+        for entry in inventory:
+            print(f"{entry['host']}: {paths.get(entry['host'], '<session PATH>')}")
+        plans, _report, _hosts = await run(inventory, make_deploy(paths), dry=True)
         print("== Plan ==")
         print(format_plan(plans))
-        _plans, report, _hosts = await run(inventory, deploy)
+        _plans, report, _hosts = await run(inventory, make_deploy(paths))
         assert report is not None
         print("== Run log ==")
         print(format_log(report))

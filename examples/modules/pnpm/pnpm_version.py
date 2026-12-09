@@ -9,6 +9,10 @@ eligible host through ``gather_fact``, and prints the version strings as JSON.
 The answer is the active client version reported by pnpm in the host's current
 working directory; this fact does not take a project directory.
 
+Ubuntu 22.04 never reaches the gather: its archive Node cannot install pnpm, so
+the shared provisioner gates that release out and the example drops the host with
+a ``== Skipped`` line first.
+
 Run it with::
 
     uv run python examples/modules/pnpm/pnpm_version.py
@@ -33,7 +37,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_pnpm import provision_pnpm
+from provision_pnpm import drop_blocked, provision_pnpm
 
 
 def is_ubuntu_or_redhat(host: Host) -> bool:
@@ -46,7 +50,8 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        await provision_pnpm(inventory)
+        blocked = await provision_pnpm(inventory)
+        inventory = drop_blocked(inventory, blocked)
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
         hosts = [host for host in all_hosts if is_ubuntu_or_redhat(host)]
         skipped = [host.name for host in all_hosts if host not in hosts]

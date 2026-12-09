@@ -57,6 +57,13 @@ entry the user can actually write to -- their ``~/.local/bin`` on both demo
 families -- and creates that directory on a host whose ``PATH`` holds nothing
 writable, because making it is what puts it on the login shell's ``PATH``, and a
 provisioning step that failed there would break the read-only examples too.
+That is however the *login* shell's answer: the transport runs each command in a
+non-login, non-interactive shell, which never reads ``~/.profile``, so on the
+Ubuntu demo hosts the directory the step falls back to is still missing from the
+``PATH`` the write runs with, and pnpm rechecks it on every ``--global add``.
+:func:`pnpm_global_path` reads the configured directory back and puts it on the
+``PATH`` of the requests that need it, which is why the global-write example is
+the one script of the suite that carries an ``env`` on its operations.
 
 Step five stages the project that ``pnpm.install``, ``pnpm.update``,
 ``pnpm.run`` and ``PnpmOutdated`` all act on. ``/opt/demo-pnpm-app`` is the path
@@ -75,7 +82,12 @@ The families are selected *before* any deploy runs, so no deploy carries a
 contacts only the Ubuntu and RedHat hosts. ``"Alpine"`` is deliberately absent --
 the npm prerequisite it would need has no Alpine provisioner, and the pnpm
 examples skip that family outright, so an Alpine entry is never connected here.
-Elevation is ``sudo`` throughout, which both supported families ship.
+Within the Ubuntu half, one release is old enough to fail the install itself,
+so :func:`provision_pnpm` also gates by release major before touching it and
+returns a ``{host: reason}`` map of hosts it refused; the exported
+:func:`drop_blocked` turns that map into ``== Skipped`` banners and a surviving
+inventory, the corpus's capability-gate shape. Elevation is ``sudo``
+throughout, which both supported families ship.
 
 The module is importable (``from provision_pnpm import provision_pnpm``) and also
 runnable on its own to provision the hosts without running an example::
@@ -114,9 +126,11 @@ from reemote import (
     Shell,
     files,
     gather_action,
+    gather_fact,
     npm,
     op,
     run,
+    server,
     validate_inventory,
 )
 
@@ -134,6 +148,17 @@ from provision_npm import provision_npm
 # contacts. Selection happens before a deploy, so no request needs a ``when``
 # guard, and an Alpine entry is never materialized or connected.
 PNPM_FAMILIES = ("Ubuntu", "RedHat")
+
+# The oldest Ubuntu major release the pnpm client can be installed on. Ubuntu
+# 22.04's archive Node is v12, and pnpm's postinstall loads ESM that uses
+# optional chaining, which that Node's translator cannot parse: ``npm install
+# -g pnpm`` dies on jammy with a ``SyntaxError`` before any example of the
+# suite runs, while every newer lane takes the same install -- including
+# CentOS 9's Node 16, where optional chaining parses fine. The guard is
+# therefore by Ubuntu release major, the way ``provision_incus.py`` routes
+# pre-noble hosts to a repository of their own; nothing in the ``pnpm`` module
+# is broken on 22.04, it is the client distribution that cannot land there.
+PNPM_UBUNTU_MIN_MAJOR = 24
 
 # The npm package that provides the ``pnpm`` client the whole module drives. A
 # module-level tuple, so the request kwargs stay hashable and identical in the
@@ -201,8 +226,10 @@ PNPM_PATH_COMMAND = (
 # directory at a new ``PNPM_HOME`` and records the export in the shell rc files,
 # which a non-interactive command run over SSH never reads. Where no ``PATH``
 # entry is writable the step falls back to the conventional ``~/.local/bin`` and
-# creates it -- creating the directory is what makes the login shell export it --
-# because failing here would break the read-only examples along with the write.
+# creates it -- creating the directory is what makes the login shell export it, and
+# failing here would break the read-only examples along with the write. The
+# non-login shell the transport actually runs gets no such export, which is what
+# :data:`PNPM_GLOBAL_PATH_COMMAND` exists to close.
 PNPM_GLOBAL_BIN_COMMAND = (
     "sh -c 'set -e; "
     "target=\"\"; "
@@ -214,6 +241,23 @@ PNPM_GLOBAL_BIN_COMMAND = (
     'if [ "$(pnpm config get global-bin-dir)" != "$target" ]; then '
     'pnpm config set global-bin-dir "$target"; '
     "fi'"
+)
+
+
+# What the write requests have to run with. The command above can only retarget
+# the tree at a ``PATH`` entry the user owns if one exists, and on the Ubuntu demo
+# hosts none does, so the setting lands on a directory the non-login session does
+# not export. pnpm reads the value back from ``~/.npmrc``, so the answer is read
+# on the host rather than assumed here: where it names an existing directory it is
+# prepended to the session ``PATH`` for the duration of one request, and where it
+# does not -- no setting, or the untouched ``~/.local/share/pnpm/bin`` default --
+# the command echoes the host's own ``PATH`` unchanged and pnpm's refusal, if it
+# comes, stays visible.
+PNPM_GLOBAL_PATH_COMMAND = (
+    "sh -c 'd=\"$(pnpm config get global-bin-dir 2>/dev/null)\"; "
+    "if [ -n \"$d\" ] && [ -d \"$d\" ]; then "
+    'printf "%s:%s\\n" "$d" "$PATH"; '
+    "else printf \"%s\\n\" \"$PATH\"; fi'"
 )
 
 
@@ -322,30 +366,118 @@ async def _set_global_bin_dir(entries: list[dict[str, Any]]) -> None:
             )
 
 
-async def provision_pnpm(inventory: list[dict[str, Any]]) -> None:
-    """Install pnpm on each Ubuntu and RedHat inventory host and stage the project.
+async def pnpm_global_path(inventory: list[dict[str, Any]]) -> dict[str, str]:
+    """``{host: PATH}`` for the requests that write to pnpm's global tree.
+
+    pnpm refuses ``--global add`` unless its configured global bin directory is on
+    ``PATH``, and :func:`_set_global_bin_dir` can only point it at a writable
+    ``PATH`` entry where one exists -- on the Ubuntu demo hosts it does not, so it
+    falls back to a directory only the *login* shell exports. The examples run in a
+    non-login shell, so the write carries its own ``PATH``: the constant
+    :data:`PNPM_GLOBAL_PATH_COMMAND` reads the setting back on the host and echoes
+    it prepended to the session ``PATH``, and an entry with nothing to add echoes
+    the session ``PATH`` untouched. Values are resolved before the deploy, so the
+    request sequence stays identical on every host and only the ``env`` text
+    differs; a host the read could not reach is simply absent from the map, and the
+    example then sends the request with the environment it was given.
+    """
+    hosts = [Host.from_inventory(entry) for entry in inventory]
+    try:
+        results = await gather_action(hosts, Shell, command=PNPM_GLOBAL_PATH_COMMAND)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    paths: dict[str, str] = {}
+    for name, result in results.items():
+        value = (result["stdout"] or "").strip()
+        if result["exit_status"] == 0 and value:
+            paths[name] = value
+    return paths
+
+
+async def _blocked_releases(entries: list[dict[str, Any]]) -> dict[str, str]:
+    """``{host: reason}`` for Ubuntu entries older than :data:`PNPM_UBUNTU_MIN_MAJOR`.
+
+    ``host.family`` reads ``"Ubuntu"`` on every release, so the guard cannot be
+    a ``when`` predicate: the distribution major is gathered control-side from
+    ``server.LinuxDistribution`` the way the incus provisioner splits its
+    Ubuntu lane, across hosts built and closed here. A host whose major is
+    missing or unparseable stays unblocked, the lane the supported demo
+    releases are all on; RedHat entries are never blocked, since even the
+    fleet's Node 16 installs pnpm fine.
+    """
+    ubuntu = [entry for entry in entries if entry.get("family") == "Ubuntu"]
+    if not ubuntu:
+        return {}
+    hosts = [Host.from_inventory(entry) for entry in ubuntu]
+    try:
+        distros = await gather_fact(hosts, server.LinuxDistribution)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    blocked: dict[str, str] = {}
+    for entry in ubuntu:
+        major = (distros.get(entry["host"]) or {}).get("major")
+        try:
+            too_old = major is not None and int(major) < PNPM_UBUNTU_MIN_MAJOR
+        except (TypeError, ValueError):
+            too_old = False
+        if too_old:
+            blocked[entry["host"]] = (
+                f"Ubuntu {major} cannot install pnpm: its archive Node "
+                "cannot parse the client's installer"
+            )
+    return blocked
+
+
+async def provision_pnpm(inventory: list[dict[str, Any]]) -> dict[str, str]:
+    """Install pnpm on each provisionable Ubuntu and RedHat host and stage the project.
 
     The shared prerequisite every pnpm example awaits before its own logic, in
     five barriers: the npm helper's Node.js and npm install, the pnpm install
     deploy, the elevated PATH bring-up, the global bin directory setting, then the
-    demo project. Returns nothing and prints nothing -- it is a pure helper; the
-    caller (an example's ``main`` or this module's) owns the output.
+    demo project. Before any of it the Ubuntu half is gated by release major
+    through :func:`_blocked_releases`, because jammy's Node cannot even run
+    pnpm's installer; the blocked entries are handed to no step and the helper
+    returns their ``{host: reason}`` map -- empty on the demo fleet's newer
+    lanes -- for the caller to report with :func:`drop_blocked`. The helper
+    itself prints nothing; the caller (an example's ``main`` or this module's)
+    owns the output.
 
     Filtering on ``family`` happens up front, so a host is contacted exactly once
-    per step and only by tooling it has; with no Ubuntu or RedHat entry the helper
-    does nothing at all. An unreachable host or a rejected sudo credential raises
-    ``HostConnectionError`` / ``PrivilegeError``; a failed install or a client
-    that stays unresolvable raises ``CommandError`` naming the host and the
-    command.
+    per step and only by tooling it has; with no provisionable Ubuntu or RedHat
+    entry the helper does nothing at all. An unreachable host or a rejected sudo
+    credential raises ``HostConnectionError`` / ``PrivilegeError``; a failed
+    install or a client that stays unresolvable raises ``CommandError`` naming
+    the host and the command.
     """
     eligible = [entry for entry in inventory if entry.get("family") in PNPM_FAMILIES]
-    if not eligible:
-        return
-    await provision_npm(eligible)
-    await run(eligible, install_pnpm)
-    await _expose_pnpm_to_sudo(eligible)
-    await _set_global_bin_dir(eligible)
-    await run(eligible, stage_project)
+    blocked = await _blocked_releases(eligible)
+    provisionable = [entry for entry in eligible if entry["host"] not in blocked]
+    if not provisionable:
+        return blocked
+    await provision_npm(provisionable)
+    await run(provisionable, install_pnpm)
+    await _expose_pnpm_to_sudo(provisionable)
+    await _set_global_bin_dir(provisionable)
+    await run(provisionable, stage_project)
+    return blocked
+
+
+def drop_blocked(
+    inventory: list[dict[str, Any]], blocked: dict[str, str]
+) -> list[dict[str, Any]]:
+    """Print one ``== Skipped`` line per blocked host and return the survivors.
+
+    The corpus's capability-gate report shape: a blocked release is announced,
+    not failed, and the run proceeds on the hosts that can carry it.
+    """
+    survivors: list[dict[str, Any]] = []
+    for entry in inventory:
+        reason = blocked.get(entry["host"])
+        if reason is None:
+            survivors.append(entry)
+        else:
+            print(f"== Skipped ({entry['host']}): {reason} ==")
+    return survivors
 
 
 async def main() -> None:
@@ -377,7 +509,7 @@ async def main() -> None:
     print(f"== Provisioning pnpm on the demo hosts: {', '.join(hosts)} ==")
 
     try:
-        await provision_pnpm(inventory)
+        blocked = await provision_pnpm(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library reports every host-level failure as a typed error whose
         # message names the host and the failing command. Print that message
@@ -385,6 +517,7 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
+    drop_blocked(inventory, blocked)
     print("== pnpm ready (pnpm --version runs as the login user and under sudo) ==")
 
 

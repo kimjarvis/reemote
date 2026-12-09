@@ -17,7 +17,9 @@ build should run only after application code changes.
 
 ``sudo=True`` elevates the script for a root-owned project. A user-owned project
 can omit it. Alpine is skipped because the shared npm provisioner has no Alpine
-implementation.
+implementation; the provisioner additionally gates out Ubuntu 22.04, whose
+archive Node cannot run pnpm's installer, and the example drops that host with a
+``== Skipped`` line before planning anything.
 
 Run it with::
 
@@ -48,7 +50,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_pnpm import PROJECT_DIRECTORY, provision_pnpm
+from provision_pnpm import PROJECT_DIRECTORY, drop_blocked, provision_pnpm
 
 SCRIPT = "build"
 
@@ -76,7 +78,8 @@ async def main() -> None:
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        await provision_pnpm(inventory)
+        blocked = await provision_pnpm(inventory)
+        inventory = drop_blocked(inventory, blocked)
         plans, _report, _hosts = await run(inventory, deploy, dry=True)
         print("== Plan ==")
         print(format_plan(plans))

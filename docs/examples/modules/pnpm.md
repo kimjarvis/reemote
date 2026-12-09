@@ -20,7 +20,9 @@ idempotent and elevated; the two bring-ups are actions that change nothing on a
 converged host, and the second one runs unprivileged because its setting belongs to
 the login user. The examples filter the inventory to the Ubuntu and RedHat families
 before gathering; Alpine is skipped because the npm prerequisite has no Alpine
-provisioner.
+provisioner. The provisioner also gates Ubuntu 22.04 out by release major — that
+release's archive Node cannot parse pnpm's installer — and each example prints a
+`== Skipped (host): reason ==` line for it before planning or gathering.
 
 ## Reading globally installed packages
 
