@@ -74,7 +74,7 @@ def make_inventory(**overrides) -> list[dict]:
     The role variables ride in the entries' ``roles`` mapping under ``"rustup"``,
     bound by ``resolve_vars``; the overrides apply to *both* target families.
     With no overrides the role defaults apply (the family requirement and Rust
-    package tables, ``stable``, ``fd-find``/``ripgrep``).
+    package tables, ``stable``, ``cargo-arch``).
     """
     rustup_vars: dict = dict(overrides)
     return [
@@ -217,7 +217,7 @@ async def test_first_pass_installs_everything():
     # The toolchain is installed *and* the default, through the qualified key.
     assert host.rustup_toolchains == {STABLE_KEY: True}
     # The crates are in the cargo store.
-    assert set(host.cargo_packages) == {"fd-find", "ripgrep"}
+    assert set(host.cargo_packages) == {"cargo-arch"}
 
     assert changed_entries(report)
     assert names_for(report, "ubuntu") == REQUEST_NAMES
@@ -268,7 +268,7 @@ async def test_redhat_target_runs_through_dnf_with_its_own_tables():
     assert names_for(report, "web1") == REDHAT_NAMES
     assert TOOLCHAIN_NAME not in names_for(report, "web1")
     assert host.rustup_toolchains == {}
-    assert set(host.cargo_packages) == {"fd-find", "ripgrep"}
+    assert set(host.cargo_packages) == {"cargo-arch"}
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
@@ -344,7 +344,7 @@ async def test_binary_absent_defers_the_toolchain_wave():
     second = await run_role(inventory, hosts)
     assert names_for(second, "ubuntu") == REQUEST_NAMES
     assert host.rustup_toolchains == {STABLE_KEY: True}
-    assert set(host.cargo_packages) == {"fd-find", "ripgrep"}
+    assert set(host.cargo_packages) == {"cargo-arch"}
 
     third = await run_role(inventory, hosts)
     assert changed_entries(third) == []
@@ -374,7 +374,7 @@ async def test_redhat_binary_absent_defers_the_crate_wave():
     host.existing_files.add(CARGO_BIN)
     second = await run_role(inventory, hosts)
     assert names_for(second, "web1") == REDHAT_NAMES
-    assert set(host.cargo_packages) == {"fd-find", "ripgrep"}
+    assert set(host.cargo_packages) == {"cargo-arch"}
 
     third = await run_role(inventory, hosts)
     assert changed_entries(third) == []
@@ -408,10 +408,10 @@ async def test_drifted_toolchain_and_missing_crate_repair():
     hosts = make_hosts(inventory)
     await run_role(inventory, hosts)
 
-    # Someone cleared the default flag and dropped a crate: the package wave
+    # Someone cleared the default flag and dropped the crate: the package wave
     # stays a no-op, the toolchain and crate requests repair in wave 1.
     hosts["ubuntu"].rustup_toolchains = {STABLE_KEY: False}
-    hosts["ubuntu"].cargo_packages = {"fd-find": [""]}
+    hosts["ubuntu"].cargo_packages = {}
 
     report = await run_role(inventory, hosts)
     by_name = {
@@ -422,7 +422,7 @@ async def test_drifted_toolchain_and_missing_crate_repair():
     assert by_name[TOOLCHAIN_NAME].changed
     assert by_name[CRATES_NAME].changed
     assert hosts["ubuntu"].rustup_toolchains == {STABLE_KEY: True}
-    assert set(hosts["ubuntu"].cargo_packages) == {"fd-find", "ripgrep"}
+    assert set(hosts["ubuntu"].cargo_packages) == {"cargo-arch"}
 
     second = await run_role(inventory, hosts)
     assert changed_entries(second) == []
@@ -497,12 +497,15 @@ def test_requirements_override_wins_for_both_families():
     assert hv.requirements_for("RedHat") == ("gcc",)
 
 
-def test_defaults_mirror_the_ansible_role():
+def test_model_defaults():
     hv = RustupVars()
     # None means "take the family's table" -- D2's per-family provider choice.
     assert hv.packages is None
     assert hv.default_version == "stable"
-    assert hv.cargo_crates == ("fd-find", "ripgrep")
+    # The one deliberate departure from Ansible's ``rustup_cargo_crates``
+    # (``["fd-find", "ripgrep"]``): a single fast-compiling crate keeps the
+    # self-restoring example within a sane runtime.
+    assert hv.cargo_crates == ("cargo-arch",)
     assert hv.requirements is None
 
 

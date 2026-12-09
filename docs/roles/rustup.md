@@ -95,7 +95,7 @@ name passed to `resolve_vars` binds the entry's `rustup` role mapping.
 | `requirements` | `tuple[str, ...] \| None` | `none` → the family table | `rustup_packages` (`vars/Debian.yml`, `vars/RedHat.yml`) |
 | `packages` | `tuple[str, ...] \| None` | `none` → the family table | *(none — replaces the curl-install task)* |
 | `default_version` | `str` | `stable` (Ubuntu only, D7) | `rustup_default_version` |
-| `cargo_crates` | `tuple[str, ...]` | `["fd-find", "ripgrep"]` | `rustup_cargo_crates` |
+| `cargo_crates` | `tuple[str, ...]` | `["cargo-arch"]` | `rustup_cargo_crates` |
 
 <!---
 
@@ -219,10 +219,10 @@ visible: `web1` asks `dnf` for the AppStream set instead of the `rustup` deb
     ubuntu: Set default toolchain    [changed: toolchain stable not installed, will install; default is unset, will set stable]
         $ rustup toolchain install stable
         $ rustup default stable
-    web1: Install cargo crates     [changed: 2 package(s) to install]
-        $ cargo install fd-find ripgrep
-    ubuntu: Install cargo crates     [changed: 2 package(s) to install]
-        $ cargo install fd-find ripgrep
+    web1: Install cargo crates     [changed: 1 package(s) to install]
+        $ cargo install cargo-arch
+    ubuntu: Install cargo crates     [changed: 1 package(s) to install]
+        $ cargo install cargo-arch
 ```
 
 The rerun — every read now answers "already there", no command is issued. No
