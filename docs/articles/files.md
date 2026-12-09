@@ -1,6 +1,6 @@
 # Managing files on servers with Python
 
-Reemote is a pure-Python configuration-management library: an ordinary Python generator yields operations, typed facts read the target's state, and a [two-phase run](https://github.com/kimjarvis/reemote/blob/main/docs/drivers.md) prepares a plan before applying it. Its [files module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md) manages remote files, directories, links, contents, ownership and permissions over SSH or a container connection, without requiring Python on the managed host. This article starts with the canonical container quickstart, then builds a persistent file-management lab on the Ubuntu, RedHat and Alpine hosts: create a layout, transfer local content explicitly, make links, edit protected files, render Jinja2 locally, inspect the results and remove the lab.
+Reemote is a pure-Python configuration-management library: an ordinary Python generator yields operations, typed facts read the target's state, and a [two-phase run](https://reemote.org/drivers/) prepares a plan before applying it. Its [files module](https://reemote.org/modules/files/) manages remote files, directories, links, contents, ownership and permissions over SSH or a container connection, without requiring Python on the managed host. This article starts with the canonical container quickstart, then builds a persistent file-management lab on the Ubuntu, RedHat and Alpine hosts: create a layout, transfer local content explicitly, make links, edit protected files, render Jinja2 locally, inspect the results and remove the lab.
 
 <!-- canonical -->
 
@@ -104,7 +104,7 @@ demo1: Record the host name     [changed: content /tmp/reemote-host.txt is absen
 
 An image identifier creates a throwaway container for each host. On close, Reemote commits it to a new image and removes the container. That makes every run start fresh; idempotence is demonstrated later against an **existing** container instead.
 
-Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu, RedHat and Alpine hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://github.com/kimjarvis/reemote/blob/main/docs/articles/alpine.md); this article uses SSH for that part of the workflow.
+Unlike the throwaway-container quickstart, the migration examples below reuse the same Ubuntu, RedHat and Alpine hosts, so repeated runs demonstrate convergence against persistent host state. The existing-container demonstration mentioned above belongs to the [Alpine walkthrough](https://reemote.org/articles/alpine/); this article uses SSH for that part of the workflow.
 
 ## Inventory for real hosts
 
@@ -145,7 +145,7 @@ The examples use real machines from the repository's SSH inventory, not an impli
 ]
 ```
 
-Substitute your own address, login and key. Verify each host's fingerprint and populate `~/.ssh/known_hosts`; do not disable host-key checking to bypass a connection error. Each login needs passwordless privilege escalation for the protected-file examples (`sudo` on Ubuntu and RedHat, `doas` on the sudo-less Alpine host). The [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) and [host reference](https://github.com/kimjarvis/reemote/blob/main/docs/hosts.md) describe connection and privilege settings. A root-owned file still needs an elevated write even when its parent directory is searchable by everyone.
+Substitute your own address, login and key. Verify each host's fingerprint and populate `~/.ssh/known_hosts`; do not disable host-key checking to bypass a connection error. Each login needs passwordless privilege escalation for the protected-file examples (`sudo` on Ubuntu and RedHat, `doas` on the sudo-less Alpine host). The [SSH connector](https://reemote.org/connectors/ssh/) and [host reference](https://reemote.org/hosts/) describe connection and privilege settings. A root-owned file still needs an elevated write even when its parent directory is searchable by everyone.
 
 The target needs SSH/SCP, a POSIX shell and ordinary Linux utilities such as `stat`, `chmod`, `chown`, `ln`, `sha1sum` and `sha256sum`. These examples install no packages, create no users and restart no services. They use existing `root:root` ownership. The operations send family-neutral POSIX shell text, and BusyBox on Alpine ships the same utilities, so no example needs a per-family command branch. The log under `/etc/reemote-files-article/logs` is deliberately inert lab data; an actual application's log normally belongs under `/var/log`.
 
@@ -192,7 +192,7 @@ I find it useful to separate three questions before writing any deploy: should t
 | Edit an existing text document | `files.edit` / `files.transform` | Direct upload versus spool-and-install |
 | Copy or move within the target | `files.copy` / `files.move` | Both paths are remote, not controller-side paths |
 
-Other specialised operations include `files.ini_option` for an INI setting, `files.htpasswd` for password-file entries, `files.flags` for Linux file attributes, and `files.download` and `files.unarchive` for downloaded content and archives. The [module reference](https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md) gives their schemas. SELinux policy belongs to the separate [selinux module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/selinux.md); Ansible's `setype`, `seuser` and similar parameters are not interchangeable keywords on a Reemote file request.
+Other specialised operations include `files.ini_option` for an INI setting, `files.htpasswd` for password-file entries, `files.flags` for Linux file attributes, and `files.download` and `files.unarchive` for downloaded content and archives. The [module reference](https://reemote.org/modules/files/) gives their schemas. SELinux policy belongs to the separate [selinux module](https://reemote.org/modules/selinux/); Ansible's `setype`, `seuser` and similar parameters are not interchangeable keywords on a Reemote file request.
 
 An Ansible `owner` becomes Reemote's `user`, `state: absent` becomes `present=False`, and Ansible's `become` becomes an escalation meta-parameter on the requests that write a root-owned path: `sudo` on Ubuntu and RedHat, `doas` on Alpine. Do not pass Ansible parameter names through unchanged. `op()` supplies request metadata such as `name`, `sudo` and `when`; the selected operation supplies the filesystem behaviour. A Python loop replaces a task loop. A module-level predicate passed as `when` narrows a request to part of a fleet, which is what an Ansible `when: ansible_os_family == "Debian"` clause becomes; nothing in this lab needs one, because the file operations are family-neutral and only the escalation tool differs.
 
@@ -305,7 +305,7 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-Use quoted octal-digit modes: `"0755"` permits directory traversal, `"0640"` permits owner read/write and group read, and `"0600"` restricts a regular file to its owner. A log file is data, not an executable; it needs no execute bit. The named users and groups must already exist. An application service account would require provisioning through the [server module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/server.md) before assigning ownership to it.
+Use quoted octal-digit modes: `"0755"` permits directory traversal, `"0640"` permits owner read/write and group read, and `"0600"` restricts a regular file to its owner. A log file is data, not an executable; it needs no execute bit. The named users and groups must already exist. An application service account would require provisioning through the [server module](https://reemote.org/modules/server/) before assigning ownership to it.
 
 Unlike Ansible's `state: file`, Reemote's default `files.file(present=True)` also creates a missing file. Unlike Ansible's `state: touch`, that default does **not** update an existing file's timestamps. Ask for that separately:
 
@@ -651,7 +651,7 @@ if __name__ == "__main__":
 
 `FileSystemLoader` resolves the template in the controller's asset directory. `StrictUndefined` makes a missing variable fail before any connection or write. `autoescape=False` is intentional for an INI-like document; HTML escaping would alter configuration values. It is not input validation: validate or encode untrusted values according to the destination format. `keep_trailing_newline` and `trim_blocks` make the output predictable.
 
-The dictionary-like Jinja context stays outside `op()`. The request contains only the rendered, hashable string. `main()` renders once before the preview and reuses that result for apply. For a host-dependent template, gather the required facts first, freeze a per-host snapshot, render each document, and only then construct the deploy. Do not read changing live state or render a timestamp anew inside a request sequence. The [migration guide](https://github.com/kimjarvis/reemote/blob/main/docs/migrating.md) covers the larger orchestration pattern.
+The dictionary-like Jinja context stays outside `op()`. The request contains only the rendered, hashable string. `main()` renders once before the preview and reuses that result for apply. For a host-dependent template, gather the required facts first, freeze a per-host snapshot, render each document, and only then construct the deploy. Do not read changing live state or render a timestamp anew inside a request sequence. The [migration guide](https://reemote.org/migrating/) covers the larger orchestration pattern.
 
 For a small document, an f-string or a pure Python renderer is often enough; the host-name greeting already demonstrates that. For a maintained template with loops and conditionals, using Jinja2 directly keeps those existing assets usable without adding a special remote operation.
 

@@ -636,12 +636,12 @@ def test_article_links_sources_and_omits_upstream_credits():
         "https://smallstep.com/docs/step-ca/getting-started/",
         "https://smallstep.com/blog/private-acme-server/",
         "https://github.com/kimjarvis/reemote/tree/main/examples/articles/step_ca/",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/step_ca.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md",
-        "https://github.com/kimjarvis/reemote/blob/main/docs/examples.md",
+        "https://reemote.org/modules/step_ca/",
+        "https://reemote.org/modules/apt/",
+        "https://reemote.org/modules/files/",
+        "https://reemote.org/modules/systemd/",
+        "https://reemote.org/connectors/ssh/",
+        "https://reemote.org/examples/",
     ):
         assert target in text
     lowered = text.lower()

@@ -1,6 +1,6 @@
 # Caddy websites with Python
 
-Caddy is an open-source, Go-based web server built around a small, self-contained binary, a readable configuration format, and automatic HTTPS. It can serve static files, reverse-proxy applications, obtain and renew certificates, and reload configuration without dropping requests. Reemote is a pure-Python configuration-management library: your [inventory and deployment logic](https://github.com/kimjarvis/reemote/blob/main/docs/guide.md) are ordinary Python, while Reemote gathers facts, [previews changes, and applies idempotent operations](https://github.com/kimjarvis/reemote/blob/main/docs/drivers.md) over SSH or a container connector.
+Caddy is an open-source, Go-based web server built around a small, self-contained binary, a readable configuration format, and automatic HTTPS. It can serve static files, reverse-proxy applications, obtain and renew certificates, and reload configuration without dropping requests. Reemote is a pure-Python configuration-management library: your [inventory and deployment logic](https://reemote.org/guide/) are ordinary Python, while Reemote gathers facts, [previews changes, and applies idempotent operations](https://reemote.org/drivers/) over SSH or a container connector.
 
 This article builds a Caddy website from the smallest useful deployment to a static site, a reverse proxy, and a public HTTPS endpoint. It uses Reemote's `caddy` module for the package, Caddyfile, validation, and service work, and ordinary `files` and `systemd` operations for the surrounding application pieces.
 
@@ -126,7 +126,7 @@ For a public name such as `www.example.com`, Caddy attempts automatic HTTPS by d
 
 ## Inventory for the Caddy hosts
 
-The [Caddy module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/caddy.md) manages Debian/Ubuntu (apt) and RedHat (dnf) packages and systemd services. Save an SSH inventory for an Ubuntu or RedHat host as `inventory.json`:
+The [Caddy module](https://reemote.org/modules/caddy/) manages Debian/Ubuntu (apt) and RedHat (dnf) packages and systemd services. Save an SSH inventory for an Ubuntu or RedHat host as `inventory.json`:
 
 ```json
 [
@@ -145,9 +145,9 @@ The [Caddy module](https://github.com/kimjarvis/reemote/blob/main/docs/modules/c
 ]
 ```
 
-Replace the address, user, and key path with your own. The login user needs passwordless sudo for the elevated operations, or sudo credentials supplied through the [inventory's `privilege` mapping](https://github.com/kimjarvis/reemote/blob/main/docs/hosts.md). Verify the SSH host key and populate `~/.ssh/known_hosts` rather than disabling host-key checking. See the [SSH connector reference](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) for connection options; the canonical example above uses the [Docker connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/docker.md).
+Replace the address, user, and key path with your own. The login user needs passwordless sudo for the elevated operations, or sudo credentials supplied through the [inventory's `privilege` mapping](https://reemote.org/hosts/). Verify the SSH host key and populate `~/.ssh/known_hosts` rather than disabling host-key checking. See the [SSH connector reference](https://reemote.org/connectors/ssh/) for connection options; the canonical example above uses the [Docker connector](https://reemote.org/connectors/docker/).
 
-[`family` is required](https://github.com/kimjarvis/reemote/blob/main/docs/hosts.md). It is also the right eligibility test when a deploy is reused across a mixed inventory: the runnable examples select Ubuntu and RedHat entries from the repository inventory and attach `when=is_ubuntu_or_redhat` as an [eligibility guard](https://github.com/kimjarvis/reemote/blob/main/docs/core.md) to their family-neutral requests, with the apt-only and dnf-only steps guarded by `when=is_ubuntu` and `when=is_redhat` respectively. Alpine is left out entirely: upstream ships no Alpine Caddy package, so `caddy.packages` raises for that family.
+[`family` is required](https://reemote.org/hosts/). It is also the right eligibility test when a deploy is reused across a mixed inventory: the runnable examples select Ubuntu and RedHat entries from the repository inventory and attach `when=is_ubuntu_or_redhat` as an [eligibility guard](https://reemote.org/core/) to their family-neutral requests, with the apt-only and dnf-only steps guarded by `when=is_ubuntu` and `when=is_redhat` respectively. Alpine is left out entirely: upstream ships no Alpine Caddy package, so `caddy.packages` raises for that family.
 
 ## Runnable examples for the inventory Ubuntu and RedHat hosts
 
@@ -199,7 +199,7 @@ def deploy(host):
     )
 ```
 
-[`caddy.packages`](https://github.com/kimjarvis/reemote/blob/main/docs/modules/caddy.md) is a focused package operation for the `caddy` package. It dispatches on the distribution family — apt on Debian/Ubuntu, dnf on RedHat — and reads that manager's installed-package fact, emitting an install only when the package is absent. `update=True` refreshes the package indexes first (`apt-get update` on Debian/Ubuntu, `dnf makecache` on RedHat); that refresh is intentionally stateless, so it reports a change on every run even after the package itself has converged. On Enterprise Linux the package lives in EPEL rather than the base repositories, so a leading `dnf.packages` request installs `epel-release` first — guarded to `is_redhat`, and skipped on Ubuntu. The two ordered requests rather than one transaction mirror `examples/modules/caddy/provision_caddy.py`, because one dnf transaction cannot see the repository file another request of the same run writes.
+[`caddy.packages`](https://reemote.org/modules/caddy/) is a focused package operation for the `caddy` package. It dispatches on the distribution family — apt on Debian/Ubuntu, dnf on RedHat — and reads that manager's installed-package fact, emitting an install only when the package is absent. `update=True` refreshes the package indexes first (`apt-get update` on Debian/Ubuntu, `dnf makecache` on RedHat); that refresh is intentionally stateless, so it reports a change on every run even after the package itself has converged. On Enterprise Linux the package lives in EPEL rather than the base repositories, so a leading `dnf.packages` request installs `epel-release` first — guarded to `is_redhat`, and skipped on Ubuntu. The two ordered requests rather than one transaction mirror `examples/modules/caddy/provision_caddy.py`, because one dnf transaction cannot see the repository file another request of the same run writes.
 
 Run the real-host example after reviewing its preview:
 
@@ -207,7 +207,7 @@ Run the real-host example after reviewing its preview:
 uv run python examples/articles/caddy/install.py --apply
 ```
 
-Ubuntu's configured repositories may carry an older Caddy than upstream. When that matters, use `vendor_repo.py` instead — the one example that stays Ubuntu-only, because it configures the Debian-family Cloudsmith APT repository. It installs the repository prerequisites, embeds a snapshot of Caddy's Cloudsmith signing key as a controller-side stream for [`apt.key`](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md), binds the stable APT source to that keyring with `signed-by` using [`apt.repo`](https://github.com/kimjarvis/reemote/blob/main/docs/modules/apt.md), and then calls the same `caddy.packages` operation. Its requests are guarded to `is_ubuntu`, so a RedHat host is skipped cleanly (Enterprise Linux reaches Caddy through EPEL instead). Package installation and repository configuration remain separate, inspectable steps. Update the embedded key snapshot if Caddy rotates its signing key.
+Ubuntu's configured repositories may carry an older Caddy than upstream. When that matters, use `vendor_repo.py` instead — the one example that stays Ubuntu-only, because it configures the Debian-family Cloudsmith APT repository. It installs the repository prerequisites, embeds a snapshot of Caddy's Cloudsmith signing key as a controller-side stream for [`apt.key`](https://reemote.org/modules/apt/), binds the stable APT source to that keyring with `signed-by` using [`apt.repo`](https://reemote.org/modules/apt/), and then calls the same `caddy.packages` operation. Its requests are guarded to `is_ubuntu`, so a RedHat host is skipped cleanly (Enterprise Linux reaches Caddy through EPEL instead). Package installation and repository configuration remain separate, inspectable steps. Update the embedded key snapshot if Caddy rotates its signing key.
 
 ## Serve a first response
 
@@ -237,7 +237,7 @@ The corresponding Caddyfile is:
 }
 ```
 
-[`caddy.config`](https://github.com/kimjarvis/reemote/blob/main/docs/modules/caddy.md) is the important safety boundary. It compares the requested content and metadata with the live file, transfers the new text to a temporary spool, and runs `caddy validate --config <spool> --adapter caddyfile` against those exact bytes. Only after validation succeeds does it install the file atomically with the requested owner, group, and mode. A syntax error therefore aborts before the live Caddyfile is replaced.
+[`caddy.config`](https://reemote.org/modules/caddy/) is the important safety boundary. It compares the requested content and metadata with the live file, transfers the new text to a temporary spool, and runs `caddy validate --config <spool> --adapter caddyfile` against those exact bytes. Only after validation succeeds does it install the file atomically with the requested owner, group, and mode. A syntax error therefore aborts before the live Caddyfile is replaced.
 
 `reload=True` adds a graceful `reload-or-restart` only when the file actually changed. The final `caddy.service` request makes the unit running and enabled at boot without restarting an already-converged service.
 
@@ -251,7 +251,7 @@ Run the `curl` command on the managed host, or use its address from your worksta
 
 ## Serve static files
 
-A static site changes the application directives, not the deployment model. The example first installs `index.html` with [`files.install`](https://github.com/kimjarvis/reemote/blob/main/docs/modules/files.md), then publishes this Caddyfile:
+A static site changes the application directives, not the deployment model. The example first installs `index.html` with [`files.install`](https://reemote.org/modules/files/), then publishes this Caddyfile:
 
 ```text
 :80 {
@@ -279,7 +279,7 @@ A reverse proxy keeps the application on an internal port and lets Caddy own the
 }
 ```
 
-The backend listens only on `127.0.0.1:8080`, so it is not exposed directly. Its systemd unit uses `DynamicUser=yes`, and the deploy passes `daemon_reload=True` to [`systemd.service`](https://github.com/kimjarvis/reemote/blob/main/docs/modules/systemd.md); Reemote reloads systemd only when the unit files require it.
+The backend listens only on `127.0.0.1:8080`, so it is not exposed directly. Its systemd unit uses `DynamicUser=yes`, and the deploy passes `daemon_reload=True` to [`systemd.service`](https://reemote.org/modules/systemd/); Reemote reloads systemd only when the unit files require it.
 
 ```bash
 uv run python examples/articles/caddy/reverse_proxy.py
@@ -325,7 +325,7 @@ If a platform such as Railway terminates TLS before traffic reaches Caddy, Caddy
 
 ## Inspect and validate Caddy
 
-[Reemote's Caddy facts](https://github.com/kimjarvis/reemote/blob/main/docs/modules/caddy.md) answer the read-only questions that surround a deploy: which version is installed, whether the current Caddyfile validates, whether the service is active, and whether it is enabled at boot. `inspect_caddy.py` gathers each fact across hosts concurrently, one fact type at a time, and prints one JSON record per host. Every fact is read over SSH, so a freshly reprovisioned Ubuntu or RedHat host that ships no `caddy` would exit 127 in the read-only gather; the script therefore first awaits `examples/modules/caddy/provision_caddy.py`, the caddy namespace's own idempotent installer (apt or dnf by family, EPEL first on Enterprise Linux), before connecting:
+[Reemote's Caddy facts](https://reemote.org/modules/caddy/) answer the read-only questions that surround a deploy: which version is installed, whether the current Caddyfile validates, whether the service is active, and whether it is enabled at boot. `inspect_caddy.py` gathers each fact across hosts concurrently, one fact type at a time, and prints one JSON record per host. Every fact is read over SSH, so a freshly reprovisioned Ubuntu or RedHat host that ships no `caddy` would exit 127 in the read-only gather; the script therefore first awaits `examples/modules/caddy/provision_caddy.py`, the caddy namespace's own idempotent installer (apt or dnf by family, EPEL first on Enterprise Linux), before connecting:
 
 ```bash
 uv run python examples/articles/caddy/inspect_caddy.py
@@ -355,7 +355,7 @@ The same validation already happens automatically before `caddy.config` replaces
 
 Caddy deployments differ mainly in packaging and templating choices: a container-based install, a distribution package with structured virtual-host settings, a repository-backed install with a pinned custom binary, or a downloaded binary with a generated systemd unit. Reemote covers each with the same primitives — `apt.key`/`apt.repo` plus `caddy.packages` for repository installs, `files.install` for managed files, ordinary `files` and `systemd.service` operations for a pinned binary — rather than hiding the work behind a role.
 
-It exposes the steps as Python [`OperationRequest`](https://github.com/kimjarvis/reemote/blob/main/docs/core.md) objects. Package source, rendered Caddyfile content, and service state remain visible, testable values. No template engine is required for these examples, and the Caddyfile can be rendered with normal Python before either execution phase begins.
+It exposes the steps as Python [`OperationRequest`](https://reemote.org/core/) objects. Package source, rendered Caddyfile content, and service state remain visible, testable values. No template engine is required for these examples, and the Caddyfile can be rendered with normal Python before either execution phase begins.
 
 ## Test the examples and check convergence
 
@@ -378,7 +378,7 @@ On the second run, the Caddyfile and service report no change. The apt index ref
 
 ## Implementation summary
 
-Caddy supplies the web server, Caddyfile adapter, HTTP handlers, reverse proxy, TLS automation, and graceful configuration reloads. Reemote supplies the deployment workflow around it: an SSH inventory, typed facts, a deterministic [preview/apply cycle](https://github.com/kimjarvis/reemote/blob/main/docs/drivers.md), package reconciliation, validated spool-and-install for the Caddyfile, and systemd service state.
+Caddy supplies the web server, Caddyfile adapter, HTTP handlers, reverse proxy, TLS automation, and graceful configuration reloads. Reemote supplies the deployment workflow around it: an SSH inventory, typed facts, a deterministic [preview/apply cycle](https://reemote.org/drivers/), package reconciliation, validated spool-and-install for the Caddyfile, and systemd service state.
 
 The progression is deliberate. Install the package, publish one HTTP response, add static files, put an application behind `reverse_proxy`, and only then add a public hostname for automatic HTTPS. Each stage is a small Python deploy with a runnable real-host example and an offline test, and each uses the same Caddy module safety properties: compare before changing, validate staged bytes, replace atomically, and reload only after a real configuration change.
 
