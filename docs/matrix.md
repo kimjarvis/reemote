@@ -1692,10 +1692,10 @@
 | [`examples/articles/dnf/dnf_article_maintenance.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_maintenance.py) | ✅ | log only names Alma 10.3, CentOS 9; plan preview only; no `--apply` |
 | [`examples/articles/dnf/dnf_article_packages.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_packages.py) | ✅ | log only names Alma 10.3, CentOS 9; plan preview only; no `--apply` |
 | [`examples/articles/dnf/dnf_article_repositories.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_repositories.py) | ✅ | log only names Alma 10.3, CentOS 9; plan preview only; no `--apply` |
-| [`examples/articles/dnf/dnf_article_rpm.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_rpm.py) | ❌ | no per-host output |
+| [`examples/articles/dnf/dnf_article_rpm.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_rpm.py) | ❌ | exited 2 in `argparse` at capture; the CLI now demands `--sha256` and `--package` only beside a source, so a bare run prints what it needs |
 | [`examples/articles/dnf/dnf_article_server.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_server.py) | ✅ | log only names Alma 10.3, CentOS 9; plan preview only; no `--apply` |
 | [`examples/articles/dnf/dnf_article_streams.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_streams.py) | ✅ | log only names Alma 10.3, CentOS 9; plan preview only; no `--apply` |
-| [`examples/articles/dnf/dnf_article_versions.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_versions.py) | ❌ | no per-host output |
+| [`examples/articles/dnf/dnf_article_versions.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_versions.py) | ❌ | exited 2 in `argparse` at capture; a bare run now previews the demo pin `tree=2.*` per host and `--apply` still demands an explicit `--version` |
 | [`examples/articles/docker_compose_v2/bootstrap.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/bootstrap.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
 | [`examples/articles/docker_compose_v2/compose_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/compose_article_common.py) | ✅ | no per-host output |
 | [`examples/articles/docker_compose_v2/compose_deploy.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/compose_deploy.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
@@ -1745,7 +1745,7 @@
 | [`examples/articles/linux/linux_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/linux_article_common.py) | ✅ | no per-host output |
 | [`examples/articles/linux/packages.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/packages.py) | ✅ | roster filtered to Ubuntu 26.04, Ubuntu 24.04, Ubuntu 22.04; plan preview only; no `--apply` |
 | [`examples/articles/linux/reboot.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/reboot.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
-| [`examples/articles/linux/smtp.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/smtp.py) | ❌ | no per-host output |
+| [`examples/articles/linux/smtp.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/smtp.py) | ❌ | exited 1 at capture; requires `secrets.json` decrypted through SOPS/age on the control machine, as designed |
 | [`examples/articles/logrotate/app_rule.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/app_rule.py) | ✅ | roster filtered to Ubuntu 26.04, Ubuntu 24.04, Ubuntu 22.04; plan preview only; no `--apply` |
 | [`examples/articles/logrotate/inspect_logrotate.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/inspect_logrotate.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/articles/logrotate/install_package.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/install_package.py) | ✅ | roster filtered to Ubuntu 26.04, Ubuntu 24.04, Ubuntu 22.04; plan preview only; no `--apply` |
@@ -1812,7 +1812,7 @@
 | [`examples/articles/step_ca/step_ca_initialize.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_initialize.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
 | [`examples/articles/step_ca/step_ca_inspect.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_inspect.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/articles/step_ca/step_ca_install.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_install.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
-| [`examples/articles/step_ca/step_ca_provisioners.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_provisioners.py) | ❌ | no per-host output |
+| [`examples/articles/step_ca/step_ca_provisioners.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_provisioners.py) | ❌ | exited 1 at capture; requires a CA already initialised by `step_ca_initialize.py`, as designed |
 | [`examples/articles/step_ca/step_ca_service.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_service.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
 | [`examples/articles/step_ca/step_ca_standdown.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_standdown.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
 | [`examples/articles/sysctl/sysctl_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_article_common.py) | ✅ | no per-host output |
@@ -1845,7 +1845,7 @@
 | [`examples/articles/uv/uv_bootstrap.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_bootstrap.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/articles/uv/uv_environment.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_environment.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/articles/uv/uv_hello.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_hello.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
-| [`examples/articles/uv/uv_maintenance.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_maintenance.py) | ❌ | no per-host output |
+| [`examples/articles/uv/uv_maintenance.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_maintenance.py) | ❌ | exited 2 in `argparse` at capture; a bare run now previews both account-wide policies once the bootstrap stages converge and `--apply` still demands one |
 | [`examples/articles/uv/uv_packages.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_packages.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/articles/uv/uv_python.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_python.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/articles/uv/uv_tools.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_tools.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
@@ -1855,7 +1855,7 @@
 | [`examples/articles/website/nginx.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/nginx.py) | ✅ | roster filtered to Ubuntu 26.04, Ubuntu 24.04, Ubuntu 22.04; plan preview only; no `--apply` |
 | [`examples/articles/website/operations.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/operations.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
 | [`examples/articles/website/static_site.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/static_site.py) | ✅ | roster filtered to Ubuntu 26.04, Ubuntu 24.04, Ubuntu 22.04; plan preview only; no `--apply` |
-| [`examples/articles/website/web_app.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/web_app.py) | ❌ | no per-host output |
+| [`examples/articles/website/web_app.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/web_app.py) | ❌ | exited 1 at capture; requires `REEMOTE_APP_SECRET` in the control environment, as designed |
 | [`examples/articles/website/website.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/website.py) | ✅ | no per-host output |
 | [`examples/articles/website/website_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/website_article_common.py) | ✅ | no per-host output |
 | [`examples/demonstrations/composition/deprovision_composition.py`](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/deprovision_composition.py) | ✅ | log only names Alma 10.3, CentOS 9 |

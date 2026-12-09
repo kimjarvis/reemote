@@ -622,6 +622,24 @@ async def test_rpm_rejects_unpinned_or_insecure_sources(examples, fleet):
     assert not fleet.calls and not fleet.fetched
 
 
+async def test_bare_invocations_preview_instead_of_exiting(examples, fleet, capsys):
+    """A sweep runs these rows with no arguments, so they must still speak.
+
+    ``versions`` previews the article's own demo pin; only ``--apply`` demands an
+    explicit ``--version``. ``rpm`` needs a source, a digest and a package name
+    before it can plan anything, so bare it names what is missing and never
+    reaches an inventory or a host.
+    """
+    assert await invoke(examples, fleet, "versions") is None
+    assert fleet.calls and all(dry for dry, _ in fleet.calls)
+    assert not fleet.commands
+    assert "Ensure tree=2.*" in capsys.readouterr().out
+    before = len(fleet.calls)
+    assert await invoke(examples, fleet, "rpm") is None
+    assert len(fleet.calls) == before and not fleet.fetched
+    assert "No --rpm-file or --url given" in capsys.readouterr().out
+
+
 async def test_streams_skip_el10_and_install_after_enable(examples, fleet, capsys):
     await invoke(examples, fleet, "streams", "--apply")
     assert "alma10: skip module streams" in capsys.readouterr().out

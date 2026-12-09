@@ -1,7 +1,12 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Stage a checksum-pinned local or HTTPS RPM, then install its exact version."""
+"""Stage a checksum-pinned local or HTTPS RPM, then install its exact version.
+
+The artifact is operator input, so a run that names no source is a clean skip
+rather than an invented plan; once a source is named, the digest and the provided
+package name stay mandatory.
+"""
 
 import asyncio
 import hashlib
@@ -65,13 +70,24 @@ def build_deploy(*, content=b"", url=None, checksum=None, package="myapp", depen
 
 async def main(argv=None):
     cli = parser(__doc__)
-    source = cli.add_mutually_exclusive_group(required=True)
+    source = cli.add_mutually_exclusive_group()
     source.add_argument("--rpm-file", type=Path, help="RPM on the control machine")
     source.add_argument("--url", help="immutable HTTPS RPM URL")
-    cli.add_argument("--sha256", required=True, help="digest from authenticated release metadata")
-    cli.add_argument("--package", required=True, help="package name provided by the RPM")
+    cli.add_argument("--sha256", help="digest from authenticated release metadata")
+    cli.add_argument("--package", help="package name provided by the RPM")
     cli.add_argument("--dependency", action="append", default=[])
     args = cli.parse_args(argv)
+    if not args.rpm_file and not args.url:
+        # Nothing was named, so nothing is staged or installed. The row says which
+        # inputs it needs instead of exiting 2 in ``argparse`` before it can speak,
+        # and it never reaches an inventory or a host.
+        print("No --rpm-file or --url given; pass a source with --sha256 and "
+              "--package to preview the staging and install plan.")
+        return None
+    if not args.sha256:
+        cli.error("--sha256 is required with an RPM source")
+    if not args.package:
+        cli.error("--package is required with an RPM source")
     if not re.fullmatch(r"[0-9a-fA-F]{64}", args.sha256):
         cli.error("--sha256 must be a 64-digit hexadecimal digest")
     if args.url and not args.url.startswith("https://"):

@@ -341,6 +341,31 @@ async def test_maintenance_policies_are_explicit(examples, fleet):
     assert all(not report.changed for report in reports)
 
 
+async def test_maintenance_without_a_choice_previews_both_policies(examples, fleet):
+    """A bare run shows the two account-wide policies instead of exiting 2.
+
+    Only ``--apply`` has to pick one, because both of them change the login. The
+    prerequisites and the shell policy have to converge first: a preview stops at
+    the first stage that would change something, which is the article's own
+    dependency rule rather than a property of this CLI.
+    """
+    maintenance = examples["uv_maintenance"]
+    await invoke(examples, fleet, "uv_bootstrap", "--apply")
+    await invoke(examples, fleet, "uv_maintenance", "--update-shell", "--apply")
+    fleet.calls.clear()
+    fleet.commands.clear()
+    assert await invoke(examples, fleet, "uv_maintenance") == []
+    assert [stage for _, stage, _ in fleet.calls][-2:] == [
+        maintenance.update_shell,
+        maintenance.upgrade_tools,
+    ]
+    assert all(dry for dry, _, _ in fleet.calls)
+    assert not fleet.commands
+    fleet.calls.clear()
+    await invoke(examples, fleet, "uv_maintenance", "--upgrade-all")
+    assert [stage for _, stage, _ in fleet.calls][-1:] == [maintenance.upgrade_tools]
+
+
 async def test_cleanup_bootstraps_before_it_removes(examples, fleet):
     """The teardown asks uv what tools it has, so the prerequisite has to lead.
 

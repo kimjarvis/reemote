@@ -242,7 +242,7 @@ The version example closes over operator-supplied values before either phase bui
 
 ```python
 # dnf_article_versions.py: build_deploy
-def build_deploy(*, package="tree", version="2.*", allow_downgrade=False):
+def build_deploy(*, package="tree", version=DEMO_VERSION, allow_downgrade=False):
     def deploy(host):
         yield op(
             dnf.packages,
