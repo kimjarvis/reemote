@@ -21,6 +21,7 @@ from firewalld_article_common import (
     load_inventory,
     parser,
 )
+from firewalld_install import provision
 
 
 def build_deploy(*, force_reload=False):
@@ -61,7 +62,8 @@ async def main(argv=None):
     args = cli.parse_args(argv)
     authorize_reload(cli, args)
     return await execute(load_inventory(args.inventory),
-                         build_deploy(force_reload=args.force_reload), apply_changes=args.apply)
+                         build_deploy(force_reload=args.force_reload),
+                         apply_changes=args.apply, provision=provision)
 
 
 if __name__ == "__main__":

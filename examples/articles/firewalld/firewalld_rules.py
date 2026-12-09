@@ -11,6 +11,7 @@ from reemote import firewalld, op
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from firewalld_article_common import ZONES, execute, is_ubuntu, load_inventory, parser
+from firewalld_install import provision
 
 
 def deploy(host):
@@ -30,7 +31,7 @@ def deploy(host):
 async def main(argv=None):
     args = parser(__doc__).parse_args(argv)
     return await execute(load_inventory(args.inventory), deploy,
-                         apply_changes=args.apply, required_zones=ZONES)
+                         apply_changes=args.apply, provision=provision, required_zones=ZONES)
 
 
 if __name__ == "__main__":

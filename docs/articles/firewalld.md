@@ -135,7 +135,7 @@ These examples use real machines from the repository's SSH inventory, not an imp
 
 Replace the addresses, login and key with your own. Verify each fingerprint and populate `~/.ssh/known_hosts`; do not turn off host-key checking to bypass a connection error. The login needs passwordless sudo for firewall and service changes. See the [SSH connector](https://github.com/kimjarvis/reemote/blob/main/docs/connectors/ssh.md) and [host reference](https://github.com/kimjarvis/reemote/blob/main/docs/hosts.md) for transport and privilege settings.
 
-Use a dedicated, console-accessible lab with systemd, D-Bus and kernel netfilter support. Installing firewalld may start it immediately through package scripts, before an explicit service operation runs. Starting it can change reachability for every application, not just SSH. Do not enable it alongside an active UFW configuration or another independently managed firewall; reconcile those policies first. These examples never disable an existing firewall manager for you.
+Use a dedicated, console-accessible lab with systemd, D-Bus and kernel netfilter support. Installing firewalld may start it immediately through package scripts, before an explicit service operation runs. Starting it can change reachability for every application, not just SSH. Do not enable it alongside an active UFW configuration or another independently managed firewall; reconcile those policies first. These examples never disable an existing firewall manager for you. Every script that queries the daemon converges it first, so even a preview on a fresh lab host installs the package and starts it: treat a first preview run as a firewall-affecting change and keep console access.
 
 Reserve `reemote-dev`, `reemote-test`, the service definition `reemote-app`, and `/tmp/reemote-firewalld-article` exclusively for this tutorial. The two source networks, `192.0.2.0/24` and `198.51.100.0/24`, are documentation ranges, not the inventory's management network. Confirm that your lab does not route real clients through them. The examples do not bind a real interface, change the default zone, remove SSH, or change the `public` zone. Their rules therefore demonstrate configuration, not end-to-end reachability for the inventory's ordinary clients.
 
@@ -153,10 +153,12 @@ uv sync
 
 The scripts under [`examples/articles/firewalld/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/firewalld/) select entries whose `family` is `Ubuntu`, reject container connections for this lab, and accept `--inventory /path/to/inventory.json`. Names and tags do not determine eligibility. An inventory with no Ubuntu entries makes no connections and reports that there is nothing to do. All mutating scripts preview by default; `--apply` authorizes changes.
 
+Every script that runs `firewall-cmd` brings its own prerequisite to the host first: it hands the installer's `provision` pass to the shared runner, which installs the package and starts and enables the daemon before the first fact read. Both steps are idempotent, so a host that already carries firewalld sends nothing on that pass. Only the greeting script and the installer itself skip it, and the installer is where the same two waves are shown.
+
 | Example | Article concept |
 | --- | --- |
 | [`firewalld_hello.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_hello.py) | Canonical content writes on persistent SSH hosts |
-| [`firewalld_install.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_install.py) | Install the package, then start and enable its daemon |
+| [`firewalld_install.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_install.py) | Install the package, then start and enable its daemon: the prerequisite pass the rows below run |
 | [`firewalld_zones.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_zones.py) | Define two zones, conditionally reload, associate source networks |
 | [`firewalld_rules.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_rules.py) | Named services, TCP ports, UDP ranges and explicit removal |
 | [`firewalld_application.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_application.py) | A reusable service definition published into two zones |
@@ -165,7 +167,7 @@ The scripts under [`examples/articles/firewalld/`](https://github.com/kimjarvis/
 | [`firewalld_inspect.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_inspect.py) | Read both configurations and check the completed baseline |
 | [`firewalld_cleanup.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_cleanup.py) | Withdraw lab objects without uninstalling the daemon |
 
-Keep the shared [`firewalld_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_article_common.py) beside the scripts. It holds the reserved names, subnet table, inventory loader, read-only preflight and runner. Except for the greeting and installer, scripts require an already-running daemon; rule scripts also require both lab zones in both scopes. A missing daemon or zone fails before any deploy begins, rather than being mistaken for a converged empty firewall.
+Keep the shared [`firewalld_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_article_common.py) beside the scripts. It holds the reserved names, subnet table, inventory loader, prerequisite pass, preflight and runner. Each daemon script passes `provision` to the runner, which applies it for real before previewing. That order is not an oversight: a preview gathers its facts over SSH, so on a host with no `firewall-cmd` it is the read-only phase that fails first, with a missing-command error rather than a plan. Converging the daemon is the one pass a script makes without `--apply`, and the runner prints it as its own section. The preflight then requires a running daemon, and the rule scripts additionally require both lab zones in both scopes. Those zones stay behind `firewalld_zones.py --apply`, so a missing zone still fails before any deploy begins, rather than being mistaken for a converged empty firewall.
 
 ## Zones, services and two configurations
 
@@ -249,8 +251,7 @@ def deploy(host):
 
 async def main(argv=None):
     args = parser(__doc__).parse_args(argv)
-    return await execute(load_inventory(args.inventory), deploy,
-                         apply_changes=args.apply, needs_firewalld=False)
+    return await execute(load_inventory(args.inventory), deploy, apply_changes=args.apply)
 
 
 if __name__ == "__main__":
@@ -267,7 +268,7 @@ uv run python examples/articles/firewalld/firewalld_hello.py --apply
 
 ## Install before asking the daemon questions
 
-The installation example separates the package wave from the service wave. Its preview can run on a machine without `firewall-cmd`: it plans the package operation and stops at the checkpoint. Applying installs firewalld before asking systemd to start and enable its service.
+The installation example separates the package wave from the service wave. Its preview can run on a machine without `firewall-cmd`: it plans the package operation and stops at the checkpoint. Applying installs firewalld before asking systemd to start and enable its service. `provision` is those same two waves, and every other daemon script awaits it ahead of its own preview, so running this script first is convenient rather than required.
 
 <!-- example:firewalld_install.py:start -->
 
@@ -276,7 +277,7 @@ The installation example separates the package wave from the service wave. Its p
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install and enable firewalld on a console-accessible Ubuntu lab host."""
+"""Install and enable firewalld, the prerequisite every daemon row converges."""
 
 import asyncio
 import sys
@@ -285,7 +286,13 @@ from pathlib import Path
 from reemote import apt, checkpoint, op, systemd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from firewalld_article_common import execute, is_ubuntu, load_inventory, parser
+from firewalld_article_common import (
+    converge,
+    execute,
+    is_ubuntu,
+    load_inventory,
+    parser,
+)
 
 
 def deploy(host):
@@ -298,15 +305,21 @@ def deploy(host):
              running=True, enabled=True, sudo=True, when=is_ubuntu)
 
 
+async def provision(inventory):
+    """Bring up the daemon the other scripts read, ahead of their previews.
+
+    Each script that runs ``firewall-cmd`` passes this function to ``execute`` as
+    its ``provision`` argument, so the prerequisite is visible at the call site and
+    the same two waves ``main`` applies converge the host first. Both are
+    idempotent: a host that already has the package and a running, enabled daemon
+    plans and sends nothing, so the cost on a converged lab is two fact reads.
+    """
+    await converge(inventory, deploy)
+
+
 async def main(argv=None):
-    cli = parser(__doc__)
-    cli.add_argument("--allow-firewall-start", action="store_true",
-                     help="acknowledge that installation may activate the firewall")
-    args = cli.parse_args(argv)
-    if args.apply and not args.allow_firewall_start:
-        cli.error("--apply requires --allow-firewall-start and out-of-band access")
-    return await execute(load_inventory(args.inventory), deploy,
-                         apply_changes=args.apply, needs_firewalld=False)
+    args = parser(__doc__).parse_args(argv)
+    return await execute(load_inventory(args.inventory), deploy, apply_changes=args.apply)
 
 
 if __name__ == "__main__":
@@ -317,10 +330,10 @@ if __name__ == "__main__":
 
 ```bash
 uv run python examples/articles/firewalld/firewalld_install.py
-uv run python examples/articles/firewalld/firewalld_install.py --apply --allow-firewall-start
+uv run python examples/articles/firewalld/firewalld_install.py --apply
 ```
 
-The extra flag is an acknowledgement, not a technical lockout guarantee. Use it only after checking console access, the management port, existing policy and other firewall managers. `apt.packages` does not refresh an expired package index implicitly in this example; ensure the lab has usable distribution package metadata. Neither inspection nor an ordinary rule preview installs anything behind the reader's back. The final cleanup deliberately leaves the package installed and service enabled: deciding whether to stop a host's firewall is a separate administrative decision.
+Starting a firewall is an acknowledgement you make by running the script, and it is not a technical lockout guarantee. Check console access, the management port, existing policy and other firewall managers first. `apt.packages` does not refresh an expired package index implicitly in this example; ensure the lab has usable distribution package metadata. Because the other daemon scripts converge this prerequisite themselves, a preview on a host that lacks firewalld installs and starts it before planning anything; the greeting script is the only one that touches no daemon state. The final cleanup deliberately leaves the package installed and service enabled: deciding whether to stop a host's firewall is a separate administrative decision.
 
 ## Build the common zone layer
 
@@ -351,6 +364,7 @@ from firewalld_article_common import (
     load_inventory,
     parser,
 )
+from firewalld_install import provision
 
 
 def build_deploy(*, force_reload=False):
@@ -378,7 +392,8 @@ async def main(argv=None):
     args = cli.parse_args(argv)
     authorize_reload(cli, args)
     return await execute(load_inventory(args.inventory),
-                         build_deploy(force_reload=args.force_reload), apply_changes=args.apply)
+                         build_deploy(force_reload=args.force_reload),
+                         apply_changes=args.apply, provision=provision)
 
 
 if __name__ == "__main__":
@@ -417,6 +432,7 @@ from reemote import firewalld, op
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from firewalld_article_common import ZONES, execute, is_ubuntu, load_inventory, parser
+from firewalld_install import provision
 
 
 def deploy(host):
@@ -436,7 +452,7 @@ def deploy(host):
 async def main(argv=None):
     args = parser(__doc__).parse_args(argv)
     return await execute(load_inventory(args.inventory), deploy,
-                         apply_changes=args.apply, required_zones=ZONES)
+                         apply_changes=args.apply, provision=provision, required_zones=ZONES)
 
 
 if __name__ == "__main__":
@@ -482,6 +498,7 @@ from firewalld_article_common import (
     load_inventory,
     parser,
 )
+from firewalld_install import provision
 
 
 def build_deploy(*, force_reload=False):
@@ -508,7 +525,7 @@ async def main(argv=None):
     authorize_reload(cli, args)
     return await execute(load_inventory(args.inventory),
                          build_deploy(force_reload=args.force_reload),
-                         apply_changes=args.apply, required_zones=ZONES)
+                         apply_changes=args.apply, provision=provision, required_zones=ZONES)
 
 
 if __name__ == "__main__":
@@ -564,6 +581,7 @@ from firewalld_article_common import (
     load_inventory,
     parser,
 )
+from firewalld_install import provision
 
 
 def deploy(host):
@@ -579,7 +597,7 @@ def deploy(host):
 async def main(argv=None):
     args = parser(__doc__).parse_args(argv)
     return await execute(load_inventory(args.inventory), deploy,
-                         apply_changes=args.apply, required_zones=ZONES)
+                         apply_changes=args.apply, provision=provision, required_zones=ZONES)
 
 
 if __name__ == "__main__":
@@ -627,6 +645,7 @@ from firewalld_article_common import (
     load_inventory,
     parser,
 )
+from firewalld_install import provision
 
 
 def build_deploy(*, present=True):
@@ -641,7 +660,7 @@ async def main(argv=None):
     cli.add_argument("--remove", action="store_true", help="withdraw the runtime opening")
     args = cli.parse_args(argv)
     return await execute(load_inventory(args.inventory), build_deploy(present=not args.remove),
-                         apply_changes=args.apply, required_zones=ZONES)
+                         apply_changes=args.apply, provision=provision, required_zones=ZONES)
 
 
 if __name__ == "__main__":
@@ -661,7 +680,7 @@ Run temporary experiments after the definition-reload steps: a later reload disc
 
 ## Inspect both scopes, not just the default zone
 
-The inspection script reads daemon status, the default zone, and every zone in both configurations. `--services` also enumerates permanent service definitions; it is optional because that can be noticeably slower on a daemon shipping hundreds of definitions. Fact types are read sequentially, with hosts gathered concurrently within each call. All connections are closed even when a read or check fails.
+The inspection script reads daemon status, the default zone, and every zone in both configurations. `--services` also enumerates permanent service definitions; it is optional because that can be noticeably slower on a daemon shipping hundreds of definitions. Fact types are read sequentially, with hosts gathered concurrently within each call. All connections are closed even when a read or check fails. The script runs the installer's `provision` pass before reading, so it reports on a host that arrived without firewalld rather than failing on a missing `firewall-cmd`.
 
 <!-- example:firewalld_inspect.py:start -->
 
@@ -689,6 +708,7 @@ from firewalld_article_common import (
     load_inventory,
     parser,
 )
+from firewalld_install import provision
 
 
 async def collect(inventory, *, services=False):
@@ -739,6 +759,7 @@ async def main(argv=None):
     if not inventory:
         print("No Ubuntu hosts in the inventory; nothing to do.")
         return None
+    await provision(inventory)
     data = await collect(inventory, services=args.services)
     print(json.dumps(data, indent=2, sort_keys=True))
     if args.check:
@@ -789,6 +810,7 @@ from firewalld_article_common import (
     load_inventory,
     parser,
 )
+from firewalld_install import provision
 
 
 def build_deploy(*, force_reload=False):
@@ -829,7 +851,8 @@ async def main(argv=None):
     args = cli.parse_args(argv)
     authorize_reload(cli, args)
     return await execute(load_inventory(args.inventory),
-                         build_deploy(force_reload=args.force_reload), apply_changes=args.apply)
+                         build_deploy(force_reload=args.force_reload),
+                         apply_changes=args.apply, provision=provision)
 
 
 if __name__ == "__main__":
@@ -856,7 +879,7 @@ The offline suite executes the canonical fence and each SSH script against persi
 .venv/bin/python -m pytest -q tests/test_firewalld_article_examples.py
 ```
 
-After reviewing every preview and provisioning the daemon if needed, run the persistent baseline:
+Run the persistent baseline after reviewing the previews. There is no separate provisioning step to remember: the first script that speaks to the daemon installs and enables it as its own prerequisite pass:
 
 <!-- initial-workflow -->
 
@@ -885,7 +908,7 @@ With no intervening drift, the second pass sends no mutating commands, including
 
 ## Implementation summary
 
-The implementation separates three responsibilities: packages and daemon lifecycle, permanent object definitions, and membership rules in each configuration scope. The shared inventory helper selects persistent Ubuntu SSH hosts, requires explicit authorization for mutations and checks prerequisites without silently provisioning them. The zone and application generators use checkpoints and change reports to load definitions before publishing rules; ordinary membership operations update only the scopes that differ.
+The implementation separates three responsibilities: packages and daemon lifecycle, permanent object definitions, and membership rules in each configuration scope. The shared inventory helper selects persistent Ubuntu SSH hosts, requires explicit authorization for mutations, and converges the daemon prerequisite ahead of each preview while every other change stays behind `--apply`. The zone and application generators use checkpoints and change reports to load definitions before publishing rules; ordinary membership operations update only the scopes that differ.
 
 The result is an additive, inspectable deployment expressed in Python: a common zone layer, an application-owned port bundle, narrowly scoped rules, an explicit temporary experiment and an equally explicit retirement path. Facts provide the read-back for convergence, while the example tests protect the command order and the article-to-script contract. The deployment uses the public module API without a separate firewall abstraction. The [module reference](https://github.com/kimjarvis/reemote/blob/main/docs/modules/firewalld.md), [handlers](https://github.com/kimjarvis/reemote/blob/main/docs/handlers.md) and [barriers](https://github.com/kimjarvis/reemote/blob/main/docs/stages.md) describe the underlying APIs in full.
 

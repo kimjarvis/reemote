@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Shared inventory, safety checks and wave runner for the firewalld article."""
+"""Shared inventory, prerequisite pass, safety checks and wave runner for the article."""
 
 import argparse
 import asyncio
@@ -55,13 +55,18 @@ def authorize_reload(cli, args):
 
 
 async def preflight(inventory, *, required_zones=()):
-    """Fail before any deploy if the daemon or a required scope is missing."""
+    """Fail before any deploy if the daemon stayed down or a required scope is missing.
+
+    The runner calls this only after the row's ``provision`` pass, so a daemon that
+    reports *down* at this point is one systemd could not bring up, an
+    administrative problem rather than a converged empty firewall to plan against.
+    """
     hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
         statuses = await gather_fact(hosts, firewalld.FirewalldStatus)
         stopped = [name for name, status in statuses.items() if not status["running"]]
         if stopped:
-            raise RuntimeError("firewalld must already be running on: " + ", ".join(stopped))
+            raise RuntimeError("firewalld did not come up on: " + ", ".join(stopped))
         for permanent in (True, False):
             zones = await gather_fact(hosts, firewalld.FirewalldZones, permanent=permanent)
             for name, records in zones.items():
@@ -75,12 +80,37 @@ async def preflight(inventory, *, required_zones=()):
         await asyncio.gather(*(host.aclose() for host in hosts))
 
 
-async def execute(inventory, deploy, *, apply_changes, needs_firewalld=True,
+async def converge(inventory, deploy):
+    """Apply an idempotent prerequisite deploy for real, ahead of any preview.
+
+    This is the one pass a row makes without ``--apply``, and it is deliberately
+    narrow: it carries the installer's two waves and nothing else, so the row's own
+    rule changes still stop behind the flag. Printing the applied tree keeps that
+    exception visible in the output rather than silent in the code.
+    """
+    print("== Provisioning firewalld ==")
+    report, _ = await run_waves(inventory, deploy)
+    print(report.tree())
+
+
+async def execute(inventory, deploy, *, apply_changes, provision=None,
                   required_zones=()):
+    """Converge the prerequisite, preview the deploy, then apply it only when asked.
+
+    ``provision`` is the installer script's own pass, handed in by every script
+    that talks to the daemon rather than hidden in this runner, so a reader of any
+    single example sees the prerequisite it depends on. It runs ahead of the
+    preview, not only under ``--apply``, because a preview gathers its facts over
+    SSH first: on a host with no ``firewall-cmd`` that read-only phase is what
+    fails, with a missing-command error rather than a plan. The pass is idempotent,
+    so a host that already carries firewalld sends nothing and the row's own
+    mutations still stay behind ``--apply``.
+    """
     if not inventory:
         print("No Ubuntu hosts in the inventory; nothing to do.")
         return None
-    if needs_firewalld:
+    if provision is not None:
+        await provision(inventory)
         await preflight(inventory, required_zones=required_zones)
     preview, _ = await run_waves(inventory, deploy, dry=True)
     print("== Preview ==")

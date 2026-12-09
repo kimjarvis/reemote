@@ -131,8 +131,6 @@ async def invoke(examples, fleet, name, *args):
 
 async def apply(examples, fleet, name, *args):
     extra = ["--allow-reload"] if name in RELOADERS else []
-    if name == "firewalld_install":
-        extra = ["--allow-firewall-start"]
     return await invoke(examples, fleet, name, "--apply", *extra, *args)
 
 
@@ -143,6 +141,16 @@ async def configure(examples, fleet):
 
 def section(text, heading):
     return text.split(heading, 1)[1].split("\n## ", 1)[0].strip()
+
+
+def row_commands(fleet):
+    """Only the commands a row's own firewall work sends, never the prerequisite's.
+
+    Provisioning runs package and service descriptors; the assertions below are
+    about ``firewall-cmd`` objects, so the installer's commands are filtered out.
+    """
+    return [cmd for _, cmd in fleet.commands
+            if type(cmd).__module__.endswith("firewalld.firewalld")]
 
 
 def test_article_contract_and_references():
@@ -252,6 +260,7 @@ async def test_empty_inventory_makes_no_connections(examples, fleet, name):
 
 @pytest.mark.parametrize("name", SCRIPTS)
 async def test_preview_never_mutates_even_when_definitions_are_missing(examples, fleet, name):
+    await apply(examples, fleet, "firewalld_install")
     if name in ("firewalld_rules", "firewalld_application", "firewalld_advanced", "firewalld_runtime"):
         await apply(examples, fleet, "firewalld_zones")
     before = {host.name: copy.deepcopy((host.firewalld_zones, host.firewalld_permanent_zones,
@@ -261,7 +270,7 @@ async def test_preview_never_mutates_even_when_definitions_are_missing(examples,
     fleet.calls.clear()
     await invoke(examples, fleet, name)
     assert not fleet.commands
-    assert all(dry for dry, _ in fleet.calls)
+    assert all(dry for dry, _ in fleet.calls[1:]), f"{name} ran its own pass for real"
     for host in fleet.hosts.values():
         assert before[host.name] == (host.firewalld_zones, host.firewalld_permanent_zones,
                                     host.firewalld_services, host.remote_files)
@@ -289,29 +298,41 @@ async def test_reload_authorization_is_required_before_connections(examples, fle
         host.aclose.assert_not_awaited()
 
 
-async def test_install_authorization_and_request_shape(examples, fleet):
-    with pytest.raises(SystemExit):
-        await invoke(examples, fleet, "firewalld_install", "--apply")
-    assert not fleet.calls
+async def test_install_converges_the_package_then_the_daemon(examples, fleet):
     await apply(examples, fleet, "firewalld_install")
     for host in fleet.hosts.values():
         assert "firewalld" in host.apt_packages
         assert host.services["firewalld.service"] == "active"
         assert "firewalld.service" in host.enabled_services
+    fleet.commands.clear()
+    await invoke(examples, fleet, "firewalld_zones")
+    assert not fleet.commands, "the installer's pass is the one every daemon row reuses"
 
 
-async def test_missing_daemon_and_zone_fail_before_mutation(examples, fleet):
-    host = next(iter(fleet.hosts.values()))
-    host.firewalld_status["running"] = False
-    with pytest.raises(RuntimeError, match="already be running"):
-        await invoke(examples, fleet, "firewalld_zones")
-    assert not fleet.calls and not fleet.commands
-    host.firewalld_status["running"] = True
+async def test_bare_preview_converges_the_daemon_not_the_definitions(examples, fleet):
+    await invoke(examples, fleet, "firewalld_zones")
+    for host in fleet.hosts.values():
+        assert "firewalld" in host.apt_packages
+        assert host.services["firewalld.service"] == "active"
+        assert "firewalld.service" in host.enabled_services
+        assert set(host.firewalld_zones) == set(host.firewalld_permanent_zones) == {"public"}
+
+
+async def test_missing_zones_still_fail_before_the_deploy(examples, fleet):
     with pytest.raises(RuntimeError, match="missing permanent zones"):
         await invoke(examples, fleet, "firewalld_rules", "--apply")
     for candidate in fleet.hosts.values():
         candidate.aclose.assert_awaited()
-    assert not fleet.calls and not fleet.commands
+    assert not row_commands(fleet)
+
+
+async def test_daemon_that_stays_down_fails_before_the_deploy(examples, fleet):
+    host = next(iter(fleet.hosts.values()))
+    host.firewalld_status["running"] = False
+    with pytest.raises(RuntimeError, match="did not come up"):
+        await invoke(examples, fleet, "firewalld_zones")
+    assert host.services["firewalld.service"] == "active"
+    assert not row_commands(fleet)
 
 
 async def test_read_failure_closes_every_connection(examples, fleet, monkeypatch):
@@ -320,8 +341,8 @@ async def test_read_failure_closes_every_connection(examples, fleet, monkeypatch
     with pytest.raises(RuntimeError, match="probe failed"):
         await invoke(examples, fleet, "firewalld_zones")
     for host in fleet.hosts.values():
-        host.aclose.assert_awaited_once()
-    assert not fleet.commands
+        host.aclose.assert_awaited()
+    assert not row_commands(fleet)
 
 
 async def test_one_host_definition_drift_only_reloads_that_host(examples, fleet):

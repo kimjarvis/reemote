@@ -28,8 +28,7 @@ def deploy(host):
 
 async def main(argv=None):
     args = parser(__doc__).parse_args(argv)
-    return await execute(load_inventory(args.inventory), deploy,
-                         apply_changes=args.apply, needs_firewalld=False)
+    return await execute(load_inventory(args.inventory), deploy, apply_changes=args.apply)
 
 
 if __name__ == "__main__":

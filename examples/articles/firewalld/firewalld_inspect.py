@@ -20,6 +20,7 @@ from firewalld_article_common import (
     load_inventory,
     parser,
 )
+from firewalld_install import provision
 
 
 async def collect(inventory, *, services=False):
@@ -70,6 +71,7 @@ async def main(argv=None):
     if not inventory:
         print("No Ubuntu hosts in the inventory; nothing to do.")
         return None
+    await provision(inventory)
     data = await collect(inventory, services=args.services)
     print(json.dumps(data, indent=2, sort_keys=True))
     if args.check:

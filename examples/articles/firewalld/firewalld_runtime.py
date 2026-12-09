@@ -18,6 +18,7 @@ from firewalld_article_common import (
     load_inventory,
     parser,
 )
+from firewalld_install import provision
 
 
 def build_deploy(*, present=True):
@@ -32,7 +33,7 @@ async def main(argv=None):
     cli.add_argument("--remove", action="store_true", help="withdraw the runtime opening")
     args = cli.parse_args(argv)
     return await execute(load_inventory(args.inventory), build_deploy(present=not args.remove),
-                         apply_changes=args.apply, required_zones=ZONES)
+                         apply_changes=args.apply, provision=provision, required_zones=ZONES)
 
 
 if __name__ == "__main__":
