@@ -176,8 +176,8 @@ Every mutating script previews by default and requires `--apply`. Unlike the can
 ## Start with a harmless persistent-host change
 
 ```bash
-python examples/articles/crowdsec/crowdsec_hello.py --inventory crowdsec-inventory.json
-python examples/articles/crowdsec/crowdsec_hello.py --inventory crowdsec-inventory.json --apply
+uv run python examples/articles/crowdsec/crowdsec_hello.py --inventory crowdsec-inventory.json
+uv run python examples/articles/crowdsec/crowdsec_hello.py --inventory crowdsec-inventory.json --apply
 ```
 
 This counterpart writes the same greeting and host-name files as the canonical example, without sudo. A second apply should report no changes. It proves the SSH inventory before we modify networking.
@@ -197,7 +197,7 @@ Follow CrowdSec's [official Linux repository instructions](https://docs.crowdsec
 Bootstrap is the one step whose work genuinely differs by family, so the script dispatches on `host.family`. CrowdSec publishes one set of packages for every distribution through packagecloud, and each manager names that same repository in its own grammar. On **Ubuntu** the example installs repository prerequisites, the scoped `.asc` keyring, and the official `any` repository with `signed-by` — a one-line `sources.list` entry cannot carry a key, so the keyring has to be its own file. On **RedHat** it installs the CA bundle and calls `dnf.repo`, which *constructs* `/etc/yum.repos.d/reemote-crowdsec.repo`: the `gpgkey=` line carries the metadata key plus packagecloud's two package-signing keys, because pointing dnf at the metadata key alone aborts the transaction with `Error: GPG check FAILED`, and the baseurl is the distribution-agnostic `rpm_any` tree rather than an `el/$releasever` one that resolves to nothing on Enterprise Linux 10. The RPM leg then installs `epel-release` as a request of its own before the tools transaction: Enterprise Linux ships `wireguard-tools` from EPEL rather than a base repository — on EL9 that is its only source — and dnf will not use a repository file that the same transaction is still writing. Both legs then install `crowdsec` and `wireguard-tools` through their own package operation under identical request names, then call `wireguard.ensure_keypair`. The enable step costs nothing on reruns — `dnf.packages` resolves and gates `epel-release` through the provides fact, so a host with EPEL already enabled plans no change. Modern Ubuntu APT accepts armored `.asc` keyrings directly, and both repository files compare byte-for-byte on reruns, so a correctly provisioned host plans no change. Check `apt-cache policy crowdsec` or `dnf info crowdsec` on the targets: other repositories or Ubuntu Pro priorities can override the vendor candidate. Resolve that policy explicitly instead of assuming the newest vendor package wins. Use a current CrowdSec release supporting the documented `.yaml.local` overrides.
 
 ```bash
-python examples/articles/crowdsec/crowdsec_bootstrap.py --inventory crowdsec-inventory.json --repo-key crowdsec-repo.asc
+uv run python examples/articles/crowdsec/crowdsec_bootstrap.py --inventory crowdsec-inventory.json --repo-key crowdsec-repo.asc
 ```
 
 Apply only after reviewing the plan. The bootstrap does not install a bouncer. Native package installation can start a local CrowdSec service; its initial LAPI listens on loopback. The later hub/agent scripts establish the intended fleet roles.
@@ -240,12 +240,12 @@ After reviewing individual previews and configuring the network rules, run these
 
 <!-- crowdsec-initial-workflow -->
 ```bash
-python examples/articles/crowdsec/crowdsec_hello.py --inventory crowdsec-inventory.json --apply
-python examples/articles/crowdsec/crowdsec_bootstrap.py --inventory crowdsec-inventory.json --repo-key crowdsec-repo.asc --apply
-python examples/articles/crowdsec/crowdsec_tunnel.py --inventory crowdsec-inventory.json --apply
-python examples/articles/crowdsec/crowdsec_hub.py --inventory crowdsec-inventory.json --apply
-python examples/articles/crowdsec/crowdsec_agents.py --inventory crowdsec-inventory.json --apply
-python examples/articles/crowdsec/crowdsec_inspect.py --inventory crowdsec-inventory.json
+uv run python examples/articles/crowdsec/crowdsec_hello.py --inventory crowdsec-inventory.json --apply
+uv run python examples/articles/crowdsec/crowdsec_bootstrap.py --inventory crowdsec-inventory.json --repo-key crowdsec-repo.asc --apply
+uv run python examples/articles/crowdsec/crowdsec_tunnel.py --inventory crowdsec-inventory.json --apply
+uv run python examples/articles/crowdsec/crowdsec_hub.py --inventory crowdsec-inventory.json --apply
+uv run python examples/articles/crowdsec/crowdsec_agents.py --inventory crowdsec-inventory.json --apply
+uv run python examples/articles/crowdsec/crowdsec_inspect.py --inventory crowdsec-inventory.json
 ```
 
 The inspection script reports peer handshake timestamps, collection names, hub registrations, and a decision count, never raw credential files. A missing handshake is not proof of health; check firewall rules, endpoint reachability, clock synchronization, journal ingestion, and LAPI authentication. Facts are gathered concurrently across hosts, one fact type at a time. Hosts are closed even when a read fails.
@@ -263,8 +263,8 @@ Bouncer API keys are separate from machine passwords. Provision them before runn
 The credential-delivery step is intentionally external, not an implemented secret-store integration. The existing general file uploader and CrowdSec registration uploader do not offer the corrected WireGuard installer's complete private-spool safeguards. Passing `mode="0600"` alone is not a claim that every intermediate copy is private. No article-specific secret uploader is hidden here.
 
 ```bash
-python examples/articles/crowdsec/crowdsec_bouncers.py --inventory crowdsec-inventory.json
-python examples/articles/crowdsec/crowdsec_bouncers.py --inventory crowdsec-inventory.json --apply --ack-firewall
+uv run python examples/articles/crowdsec/crowdsec_bouncers.py --inventory crowdsec-inventory.json
+uv run python examples/articles/crowdsec/crowdsec_bouncers.py --inventory crowdsec-inventory.json --apply --ack-firewall
 ```
 
 The preview stops before the secret preflight. During apply, all hosts must pass preflight before package installation proceeds. Installation may start the bouncer and immediately enforce decisions. The script also installs tunnel startup ordering and enables the service. After an externally provisioned key or configuration rotation, rerun with `--apply --ack-firewall --reload-secrets`; that explicit restart is intentionally not a zero-change operation.
@@ -276,9 +276,9 @@ Verify actual bouncer pulls on the hub with `cscli bouncers list` and `cscli met
 Use a documentation-only address, never the operator's public IP, SSH source, or WireGuard peer address:
 
 ```bash
-python examples/articles/crowdsec/crowdsec_decisions.py --inventory crowdsec-inventory.json --apply
-python examples/articles/crowdsec/crowdsec_inspect.py --inventory crowdsec-inventory.json
-python examples/articles/crowdsec/crowdsec_decisions.py --inventory crowdsec-inventory.json --remove --apply
+uv run python examples/articles/crowdsec/crowdsec_decisions.py --inventory crowdsec-inventory.json --apply
+uv run python examples/articles/crowdsec/crowdsec_inspect.py --inventory crowdsec-inventory.json
+uv run python examples/articles/crowdsec/crowdsec_decisions.py --inventory crowdsec-inventory.json --remove --apply
 ```
 
 The operation adds a two-minute ban for `192.0.2.123` only on the hub. Inspect the bouncer's set to verify distribution, then remove the decision. Repeating add while the same decision is present is a no-op; after expiry it creates a new decision. It is a presence operation, not a lease renewal. Removal is scoped to the ban type. This test checks decision delivery, not the SSH parser; separately confirm real log acquisition and parser metrics without brute-forcing a production server.
@@ -289,11 +289,11 @@ Once the initial workflow succeeds, repeat this steady-state sequence:
 
 <!-- crowdsec-rerun-workflow -->
 ```bash
-python examples/articles/crowdsec/crowdsec_hello.py --inventory crowdsec-inventory.json --apply
-python examples/articles/crowdsec/crowdsec_bootstrap.py --inventory crowdsec-inventory.json --repo-key crowdsec-repo.asc --apply
-python examples/articles/crowdsec/crowdsec_tunnel.py --inventory crowdsec-inventory.json --apply
-python examples/articles/crowdsec/crowdsec_hub.py --inventory crowdsec-inventory.json --apply
-python examples/articles/crowdsec/crowdsec_agents.py --inventory crowdsec-inventory.json --apply
+uv run python examples/articles/crowdsec/crowdsec_hello.py --inventory crowdsec-inventory.json --apply
+uv run python examples/articles/crowdsec/crowdsec_bootstrap.py --inventory crowdsec-inventory.json --repo-key crowdsec-repo.asc --apply
+uv run python examples/articles/crowdsec/crowdsec_tunnel.py --inventory crowdsec-inventory.json --apply
+uv run python examples/articles/crowdsec/crowdsec_hub.py --inventory crowdsec-inventory.json --apply
+uv run python examples/articles/crowdsec/crowdsec_agents.py --inventory crowdsec-inventory.json --apply
 ```
 
 With unchanged input and a warm package cache, operations converge to zero changes. Read-only validation actions still execute. An APT refresh after the one-hour cache interval, or a dnf metadata expiry, is expected maintenance rather than configuration drift. Agent credentials and WireGuard keys do not rotate, and collection management does not remove unrelated content. The opt-in bouncer deployment also converges when its provisioned configuration is unchanged and `--reload-secrets` is absent.

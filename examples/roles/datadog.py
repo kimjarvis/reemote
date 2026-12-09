@@ -31,10 +31,9 @@ The role renders YAML with PyYAML, so the ``templates`` extra is required::
 
     uv run python examples/roles/datadog.py
 
-Or with an explicit extra::
+Or with the extra named explicitly::
 
-    pip install "reemote[templates]"
-    python examples/roles/datadog.py
+    uv run --extra templates python examples/roles/datadog.py
 
 The control machine needs outbound HTTPS to ``s3.amazonaws.com`` (the signing
 keys) and the target needs egress to ``apt.datadoghq.com`` (the agent repo).

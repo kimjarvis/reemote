@@ -31,10 +31,9 @@ extra is required::
 
     uv run python examples/roles/zabbix_agent.py
 
-Or with an explicit extra::
+Or with the extra named explicitly::
 
-    pip install "reemote[templates]"
-    python examples/roles/zabbix_agent.py
+    uv run --extra templates python examples/roles/zabbix_agent.py
 
 The control machine needs outbound HTTP to ``repo.zabbix.com`` (the signing key,
 which this script fetches once before the first wave) and each target needs egress

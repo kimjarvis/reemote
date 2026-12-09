@@ -30,7 +30,7 @@ import the test framework's ``SimulatedHost``.
 
 Run it with::
 
-    python examples/demonstrations/waves/run_waves_report.py
+    uv run python examples/demonstrations/waves/run_waves_report.py
 """
 
 import asyncio

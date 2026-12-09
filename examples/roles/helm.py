@@ -5,7 +5,7 @@
 
 Run it with::
 
-    python examples/roles/helm.py
+    uv run python examples/roles/helm.py
 
 Demonstrates the ``helm`` role -- the migration of ``geerlingguy.helm`` --
 against every host in ``inventory.json`` that lives in the ``"Ubuntu"`` or

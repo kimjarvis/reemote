@@ -27,7 +27,7 @@ the project root is added to ``sys.path`` to import it.
 
 Run it with::
 
-    python examples/demonstrations/waves/control_fetch.py
+    uv run python examples/demonstrations/waves/control_fetch.py
 """
 
 import asyncio

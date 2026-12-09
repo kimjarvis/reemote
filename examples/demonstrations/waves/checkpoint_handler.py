@@ -27,7 +27,7 @@ framework's ``SimulatedHost`` is injected through ``run_waves``'s
 
 Run it with::
 
-    python examples/demonstrations/waves/checkpoint_handler.py
+    uv run python examples/demonstrations/waves/checkpoint_handler.py
 """
 
 import asyncio

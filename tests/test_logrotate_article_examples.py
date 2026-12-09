@@ -133,7 +133,12 @@ def bash_block_containing(text: str, marker: str) -> str:
 
 
 def python_commands(block: str) -> list[str]:
-    return [line for line in block.splitlines() if line.startswith("python ")]
+    return [line for line in block.splitlines() if line.startswith("uv run python ")]
+
+
+def script_stem(command: str) -> str:
+    """The script name a documented ``uv run python <path>`` command points at."""
+    return Path(command.partition(" python ")[2].split()[0]).stem
 
 
 def load_article_script(source: str, name: str) -> types.ModuleType:
@@ -608,25 +613,25 @@ def test_real_host_workflows_apply_then_converge_then_clean_up():
     cleanup_workflow = bash_block_containing(text, "rotate_now.py --apply")
 
     assert python_commands(initial_workflow) == [
-        "python examples/articles/logrotate/stage_logs.py --apply",
-        "python examples/articles/logrotate/install_package.py --apply",
-        "python examples/articles/logrotate/app_rule.py --apply",
-        "python examples/articles/logrotate/multi_app.py --apply",
-        "python examples/articles/logrotate/size_based.py --apply",
-        "python examples/articles/logrotate/timer_state.py --apply",
-        "python examples/articles/logrotate/inspect_logrotate.py",
+        "uv run python examples/articles/logrotate/stage_logs.py --apply",
+        "uv run python examples/articles/logrotate/install_package.py --apply",
+        "uv run python examples/articles/logrotate/app_rule.py --apply",
+        "uv run python examples/articles/logrotate/multi_app.py --apply",
+        "uv run python examples/articles/logrotate/size_based.py --apply",
+        "uv run python examples/articles/logrotate/timer_state.py --apply",
+        "uv run python examples/articles/logrotate/inspect_logrotate.py",
     ]
     assert python_commands(convergence_workflow) == [
-        "python examples/articles/logrotate/stage_logs.py --apply",
-        "python examples/articles/logrotate/app_rule.py --apply",
-        "python examples/articles/logrotate/multi_app.py --apply",
-        "python examples/articles/logrotate/timer_state.py --apply",
+        "uv run python examples/articles/logrotate/stage_logs.py --apply",
+        "uv run python examples/articles/logrotate/app_rule.py --apply",
+        "uv run python examples/articles/logrotate/multi_app.py --apply",
+        "uv run python examples/articles/logrotate/timer_state.py --apply",
     ]
     assert python_commands(cleanup_workflow) == [
-        "python examples/articles/logrotate/rotate_now.py --apply",
-        "python examples/articles/logrotate/inspect_logrotate.py",
-        "python examples/articles/logrotate/remove_rules.py --apply",
-        "python examples/articles/logrotate/remove_rules.py --apply",
+        "uv run python examples/articles/logrotate/rotate_now.py --apply",
+        "uv run python examples/articles/logrotate/inspect_logrotate.py",
+        "uv run python examples/articles/logrotate/remove_rules.py --apply",
+        "uv run python examples/articles/logrotate/remove_rules.py --apply",
     ]
 
 
@@ -638,13 +643,13 @@ async def test_documented_sequence_reaches_zero_changes_then_cleans_up(examples,
     )
 
     for command in python_commands(initial_workflow):
-        name = Path(command.split()[1]).stem
+        name = script_stem(command)
         if name != "inspect_logrotate":
             await apply(host, examples[name].deploy)
 
     before = dict(host.remote_files)
     for command in python_commands(convergence_workflow):
-        name = Path(command.split()[1]).stem
+        name = script_stem(command)
         report = await apply(host, examples[name].deploy)
         assert not any(entry.changed for entry in report.log), name
     assert host.remote_files == before

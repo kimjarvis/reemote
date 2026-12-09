@@ -320,7 +320,7 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-Run `python examples/articles/logrotate/stage_logs.py`, review the plan, then repeat with `--apply`. Re-applying overwrites the fixture content with the same text, which is exactly the convergence behaviour the later sections rely on.
+Run `uv run python examples/articles/logrotate/stage_logs.py`, review the plan, then repeat with `--apply`. Re-applying overwrites the fixture content with the same text, which is exactly the convergence behaviour the later sections rely on.
 
 ## Ensure the package is installed
 
@@ -734,7 +734,7 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-`LogrotateVersion` returns the release string or `None` when the binary is absent, and `LogrotateConfig` returns one record per parsed stanza with its source file, path patterns, frequency, retention and scripts — both are ordinary unprivileged `gather_fact` reads. The last-rotation state needs one concession: the status file is root-owned, so the script runs the `LogrotateStatus` fact's own guarded command through `host.run_shell_privileged_auto` — which picks `sudo` or `doas` per host — and feeds the output to the fact's `parse` classmethod, reusing the parser instead of duplicating it. Like `gather_action` but unlike `run`, `gather_fact` does not own the hosts, hence the explicit `aclose()` in the `finally` block. Run it with `python examples/articles/logrotate/inspect_logrotate.py` after applying the rules above, and the parsed-rules section should include the drop-ins this article created.
+`LogrotateVersion` returns the release string or `None` when the binary is absent, and `LogrotateConfig` returns one record per parsed stanza with its source file, path patterns, frequency, retention and scripts — both are ordinary unprivileged `gather_fact` reads. The last-rotation state needs one concession: the status file is root-owned, so the script runs the `LogrotateStatus` fact's own guarded command through `host.run_shell_privileged_auto` — which picks `sudo` or `doas` per host — and feeds the output to the fact's `parse` classmethod, reusing the parser instead of duplicating it. Like `gather_action` but unlike `run`, `gather_fact` does not own the hosts, hence the explicit `aclose()` in the `finally` block. Run it with `uv run python examples/articles/logrotate/inspect_logrotate.py` after applying the rules above, and the parsed-rules section should include the drop-ins this article created.
 
 ## Force a rotation
 
@@ -882,23 +882,23 @@ The focused pytest suite imports every script, validates its inventory and reque
 For the real hosts, preview every script first, then apply the configuration examples in this order:
 
 ```bash
-python examples/articles/logrotate/stage_logs.py --apply
-python examples/articles/logrotate/install_package.py --apply
-python examples/articles/logrotate/app_rule.py --apply
-python examples/articles/logrotate/multi_app.py --apply
-python examples/articles/logrotate/size_based.py --apply
-python examples/articles/logrotate/timer_state.py --apply
-python examples/articles/logrotate/inspect_logrotate.py
+uv run python examples/articles/logrotate/stage_logs.py --apply
+uv run python examples/articles/logrotate/install_package.py --apply
+uv run python examples/articles/logrotate/app_rule.py --apply
+uv run python examples/articles/logrotate/multi_app.py --apply
+uv run python examples/articles/logrotate/size_based.py --apply
+uv run python examples/articles/logrotate/timer_state.py --apply
+uv run python examples/articles/logrotate/inspect_logrotate.py
 ```
 
 Then repeat the stateful operations. Every command below should report no changes:
 
 ```bash
 # Every command below should report no changes.
-python examples/articles/logrotate/stage_logs.py --apply
-python examples/articles/logrotate/app_rule.py --apply
-python examples/articles/logrotate/multi_app.py --apply
-python examples/articles/logrotate/timer_state.py --apply
+uv run python examples/articles/logrotate/stage_logs.py --apply
+uv run python examples/articles/logrotate/app_rule.py --apply
+uv run python examples/articles/logrotate/multi_app.py --apply
+uv run python examples/articles/logrotate/timer_state.py --apply
 ```
 
 Two operations are deliberately excluded from that list. `install_package.py` converges too, but only after the package exists; re-run it freely. `size_based.py` reports the `logrotate.validate` request as changed on every pass by design — the stateless dry run is supposed to re-check the live host — while its `files.install` request reports no change.
@@ -906,10 +906,10 @@ Two operations are deliberately excluded from that list. `install_package.py` co
 Finally exercise the manual rotation and the cleanup, and prove the removal converges:
 
 ```bash
-python examples/articles/logrotate/rotate_now.py --apply
-python examples/articles/logrotate/inspect_logrotate.py
-python examples/articles/logrotate/remove_rules.py --apply
-python examples/articles/logrotate/remove_rules.py --apply
+uv run python examples/articles/logrotate/rotate_now.py --apply
+uv run python examples/articles/logrotate/inspect_logrotate.py
+uv run python examples/articles/logrotate/remove_rules.py --apply
+uv run python examples/articles/logrotate/remove_rules.py --apply
 ```
 
 The second `remove_rules.py` run should report no changes: every drop-in, fixture and script is already absent. Between the rotation and the removal, `inspect_logrotate.py` shows the fresh `last_rotated` timestamps that prove the policy actually fired.

@@ -5,7 +5,7 @@
 
 Run it with::
 
-    python examples/roles/mailhog.py
+    uv run python examples/roles/mailhog.py
 
 Demonstrates the ``mailhog`` role -- the migration of
 ``geerlingguy.mailhog`` -- against every host in ``inventory.json`` that

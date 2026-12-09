@@ -5,7 +5,7 @@
 
 Run it with::
 
-    python examples/roles/node_exporter.py
+    uv run python examples/roles/node_exporter.py
 
 Demonstrates the ``node_exporter`` role -- the migration of
 ``geerlingguy.node_exporter`` -- against every host in ``inventory.json`` that

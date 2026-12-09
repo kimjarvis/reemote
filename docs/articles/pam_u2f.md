@@ -234,7 +234,7 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-Run `python examples/articles/pam_u2f/install_u2f.py`, review the plan, then repeat with `--apply`. On a host that already has `pam_u2f.so` somewhere under a standard library directory, the preview reports no change.
+Run `uv run python examples/articles/pam_u2f/install_u2f.py`, review the plan, then repeat with `--apply`. On a host that already has `pam_u2f.so` somewhere under a standard library directory, the preview reports no change.
 
 ## Configure the global module options
 
@@ -896,21 +896,21 @@ The focused pytest suite imports every script, validates its inventory and reque
 For the real Ubuntu host, preview every script first, then apply this order; every step should already be converged when it is repeated:
 
 ```bash
-python examples/articles/pam_u2f/install_u2f.py --apply
-python examples/articles/pam_u2f/configure_global.py --apply
-python examples/articles/pam_u2f/sync_mappings.py --apply
-python examples/articles/pam_u2f/enable_sudo.py --apply
-python examples/articles/pam_u2f/enable_sshd.py --apply
-python examples/articles/pam_u2f/exempt_accounts.py --apply
-python examples/articles/pam_u2f/inspect_u2f.py
+uv run python examples/articles/pam_u2f/install_u2f.py --apply
+uv run python examples/articles/pam_u2f/configure_global.py --apply
+uv run python examples/articles/pam_u2f/sync_mappings.py --apply
+uv run python examples/articles/pam_u2f/enable_sudo.py --apply
+uv run python examples/articles/pam_u2f/enable_sshd.py --apply
+uv run python examples/articles/pam_u2f/exempt_accounts.py --apply
+uv run python examples/articles/pam_u2f/inspect_u2f.py
 ```
 
 Rerun the mutating steps above, except `sync_mappings.py` with placeholder credentials, to confirm each reports no change. `deploy_2fa.py --apply` reaches the same converged state from a clean host in one pass, and a second `deploy_2fa.py --apply` reports none. When you are done, remove the article's changes:
 
 ```bash
-python examples/articles/pam_u2f/rollback.py --apply
-python examples/articles/pam_u2f/restart_sshd.py --apply
-python examples/articles/pam_u2f/rollback.py --apply
+uv run python examples/articles/pam_u2f/rollback.py --apply
+uv run python examples/articles/pam_u2f/restart_sshd.py --apply
+uv run python examples/articles/pam_u2f/rollback.py --apply
 ```
 
 The second rollback reports no change, which is the point: removal is as idempotent as installation. The scripts touch only `/etc/security/pam_u2f.conf`, `/etc/u2f_mappings`, `/etc/pam.d/sshd`, `/etc/pam.d/sudo` and `/etc/ssh/sshd_config`, always through a spool-and-install that never puts credential contents in a plan or a log. They do not remove the installed package, and they leave the `nou2f` group and the `monitoring` account in place for a separate cleanup decision.

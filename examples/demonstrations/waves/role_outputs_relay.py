@@ -26,7 +26,7 @@ root is added to ``sys.path`` to import the test framework's ``SimulatedHost``.
 
 Run it with::
 
-    python examples/demonstrations/waves/role_outputs_relay.py
+    uv run python examples/demonstrations/waves/role_outputs_relay.py
 """
 
 import asyncio

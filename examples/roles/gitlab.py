@@ -35,7 +35,7 @@ minutes -- and it claims port 80/443 via its bundled nginx, so stop any
 existing web server first. Because of that cost the ``__main__`` entrypoint
 is parked (see the bottom of this file): the script imports, and the offline
 harness drains it, but a direct
-``python examples/roles/gitlab.py`` run says so out loud -- it prints
+``uv run python examples/roles/gitlab.py`` run says so out loud -- it prints
 ``== Skipped (parked entrypoint): no host contacted ==`` and exits 0, the
 eligibility line the example matrix counts as a guard rather than a
 verification (issue #120) -- until the commented ``asyncio.run(main())`` is

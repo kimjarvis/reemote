@@ -112,7 +112,12 @@ def bash_block_containing(text: str, marker: str) -> str:
 
 
 def python_commands(block: str) -> list[str]:
-    return [line for line in block.splitlines() if line.startswith("python ")]
+    return [line for line in block.splitlines() if line.startswith("uv run python ")]
+
+
+def script_stem(command: str) -> str:
+    """The script name a documented ``uv run python <path>`` command points at."""
+    return Path(command.partition(" python ")[2].split()[0]).stem
 
 
 def load_article_script(source: str, name: str) -> types.ModuleType:
@@ -477,7 +482,7 @@ def test_documented_order_matches_the_deploy_sequence(examples):
     text = ARTICLE.read_text(encoding="utf-8")
     block = bash_block_containing(text, "install_u2f.py --apply")
     commands = python_commands(block)
-    assert [Path(command.split()[1]).stem for command in commands] == [
+    assert [script_stem(command) for command in commands] == [
         "install_u2f",
         "configure_global",
         "sync_mappings",

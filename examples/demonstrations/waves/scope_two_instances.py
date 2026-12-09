@@ -26,7 +26,7 @@ import the test framework's ``SimulatedHost``.
 
 Run it with::
 
-    python examples/demonstrations/waves/scope_two_instances.py
+    uv run python examples/demonstrations/waves/scope_two_instances.py
 """
 
 import asyncio

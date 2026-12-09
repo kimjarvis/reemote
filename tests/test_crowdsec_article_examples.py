@@ -194,10 +194,19 @@ def workflow(marker):
     return [shlex.split(line) for line in block.splitlines() if line.strip()]
 
 
+def script_and_argv(command: list[str]) -> tuple[str, list[str]]:
+    """The example's module name and its argv, split out of a documented run.
+
+    The article spells each run as ``uv run python <script> ...``, so the script is
+    whatever follows the ``python`` token rather than a fixed position.
+    """
+    script_at = command.index("python") + 1
+    return Path(command[script_at]).stem, command[script_at + 1 :]
+
+
 async def replay(examples, fleet, marker):
     for command in workflow(marker):
-        name = Path(command[1]).stem
-        argv = command[2:]
+        name, argv = script_and_argv(command)
         argv[argv.index("--inventory") + 1] = str(fleet.inventory_path)
         if "--repo-key" in argv:
             argv[argv.index("--repo-key") + 1] = str(fleet.key_path)

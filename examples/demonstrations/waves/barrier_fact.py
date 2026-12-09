@@ -33,7 +33,7 @@ the project root is added to ``sys.path`` to import it.
 
 Run it with::
 
-    python examples/demonstrations/waves/barrier_fact.py
+    uv run python examples/demonstrations/waves/barrier_fact.py
 """
 
 import asyncio

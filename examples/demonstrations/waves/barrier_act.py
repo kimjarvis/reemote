@@ -26,7 +26,7 @@ root is added to ``sys.path`` to import the test framework's host.
 
 Run it with::
 
-    python examples/demonstrations/waves/barrier_act.py
+    uv run python examples/demonstrations/waves/barrier_act.py
 """
 
 import asyncio

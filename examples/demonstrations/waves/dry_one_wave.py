@@ -25,7 +25,7 @@ import the test framework's ``SimulatedHost``.
 
 Run it with::
 
-    python examples/demonstrations/waves/dry_one_wave.py
+    uv run python examples/demonstrations/waves/dry_one_wave.py
 """
 
 import asyncio

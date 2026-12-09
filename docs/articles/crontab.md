@@ -290,7 +290,7 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-Run `python examples/articles/crontab/stage_jobs.py`, review the plan, then repeat with `--apply`.
+Run `uv run python examples/articles/crontab/stage_jobs.py`, review the plan, then repeat with `--apply`.
 
 ## Create recurring jobs
 
@@ -452,7 +452,7 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-Run `python examples/articles/crontab/seed_maintenance.py --apply` once. A second apply converges because the marker and schedule already match.
+Run `uv run python examples/articles/crontab/seed_maintenance.py --apply` once. A second apply converges because the marker and schedule already match.
 
 ## Update a named job
 
@@ -683,7 +683,7 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-Run it with `python examples/articles/crontab/inspect_crontab.py`. Unlike `run()`, `gather_fact()` does not own the hosts passed to it, which is why the `finally` block closes them. The unprivileged user-table read goes to every host in one call, while the elevated file read is issued once per family group, because a single gather carries one escalation spelling for its whole host list.
+Run it with `uv run python examples/articles/crontab/inspect_crontab.py`. Unlike `run()`, `gather_fact()` does not own the hosts passed to it, which is why the `finally` block closes them. The unprivileged user-table read goes to every host in one call, while the elevated file read is issued once per family group, because a single gather carries one escalation spelling for its whole host list.
 
 ## Remove user jobs
 
@@ -814,21 +814,21 @@ The focused pytest suite imports every script, validates its inventory and reque
 For the real hosts, preview every script first, then apply the user-table examples in this order:
 
 ```bash
-python examples/articles/crontab/stage_jobs.py --apply
-python examples/articles/crontab/schedule.py --apply
-python examples/articles/crontab/special_time.py --apply
-python examples/articles/crontab/seed_maintenance.py --apply
-python examples/articles/crontab/update.py --apply
-python examples/articles/crontab/inspect_crontab.py
+uv run python examples/articles/crontab/stage_jobs.py --apply
+uv run python examples/articles/crontab/schedule.py --apply
+uv run python examples/articles/crontab/special_time.py --apply
+uv run python examples/articles/crontab/seed_maintenance.py --apply
+uv run python examples/articles/crontab/update.py --apply
+uv run python examples/articles/crontab/inspect_crontab.py
 ```
 
 Before running the system-file examples or cleanup, repeat the user-table operations that should already be in their desired state:
 
 ```bash
 # Every command below should report no changes.
-python examples/articles/crontab/schedule.py --apply
-python examples/articles/crontab/special_time.py --apply
-python examples/articles/crontab/update.py --apply
+uv run python examples/articles/crontab/schedule.py --apply
+uv run python examples/articles/crontab/special_time.py --apply
+uv run python examples/articles/crontab/update.py --apply
 ```
 
 Do not rerun `seed_maintenance.py` during the convergence check: it deliberately restores the original 03:00 job that `update.py` replaces.
@@ -837,20 +837,20 @@ Next demonstrate both system-file ownership models. The first section owns the c
 
 ```bash
 # Option A: own the complete dedicated system cron file.
-python examples/articles/crontab/environment.py --apply
-python examples/articles/crontab/inspect_crontab.py
+uv run python examples/articles/crontab/environment.py --apply
+uv run python examples/articles/crontab/inspect_crontab.py
 # Remove option A before demonstrating option B.
-python examples/articles/crontab/remove_system.py --apply
+uv run python examples/articles/crontab/remove_system.py --apply
 # Option B: manage one keyed entry in a system cron file.
-python examples/articles/crontab/system_cron.py --apply
-python examples/articles/crontab/inspect_crontab.py
+uv run python examples/articles/crontab/system_cron.py --apply
+uv run python examples/articles/crontab/inspect_crontab.py
 # Prove the keyed system job is already in its desired state.
-python examples/articles/crontab/system_cron.py --apply
-python examples/articles/crontab/remove.py --apply
-python examples/articles/crontab/remove_system.py --apply
+uv run python examples/articles/crontab/system_cron.py --apply
+uv run python examples/articles/crontab/remove.py --apply
+uv run python examples/articles/crontab/remove_system.py --apply
 # Prove the user jobs and dedicated system file are already absent.
-python examples/articles/crontab/remove.py --apply
-python examples/articles/crontab/remove_system.py --apply
+uv run python examples/articles/crontab/remove.py --apply
+uv run python examples/articles/crontab/remove_system.py --apply
 ```
 
 The scripts write only their own user `/tmp` logs, the root-owned script and log paths, named crontab entries, and the dedicated `/etc/cron.d/reemote-crontab-article` file. The temporary `/tmp` spools used internally by `files.install` are transfer staging only; no root cron job executes from them.

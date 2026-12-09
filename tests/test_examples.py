@@ -31,6 +31,10 @@ ways, all of which stay offline:
   path is what a reader does and one process sharing ``sys.path`` can hide a
   helper that lives elsewhere.
 
+One documentation gate covers the whole corpus: every run command an example or
+a docs page states goes through ``uv``, so a reader never follows an instruction
+that runs the script against an arbitrary interpreter.
+
 A dozen deliberately network-free scripts -- the in-memory role demonstration,
 the in-memory proxied apt demonstration, the in-deploy action guard, and the
 nine in-memory wave demonstrations under ``examples/demonstrations/waves/`` --
@@ -43,6 +47,7 @@ import importlib.util
 import inspect
 import json
 import pathlib
+import re
 import subprocess
 import sys
 import types
@@ -803,9 +808,9 @@ def bare_helper_imports(tree: ast.Module) -> set[str]:
 def test_example_helper_imports_resolve_from_the_script_alone():
     """No example may borrow another example's ``sys.path`` bootstrap.
 
-    Running ``python examples/modules/<ns>/<script>.py`` puts that script's own
-    directory first on ``sys.path``, so a helper imported from beside it needs no
-    bootstrap at all. A helper living in a *different* example directory does,
+    Running ``uv run python examples/modules/<ns>/<script>.py`` puts that script's
+    own directory first on ``sys.path``, so a helper imported from beside it needs
+    no bootstrap at all. A helper living in a *different* example directory does,
     and the rest of this suite cannot notice: it imports the whole corpus in one
     process, so an earlier file's insertion is still on the path and the leak
     resolves. It breaks only on the direct run (issue #100 class E, where
@@ -846,6 +851,56 @@ def test_example_helper_imports_resolve_from_the_script_alone():
         "helper imports must resolve from the importing script alone:\n"
         + "\n".join(offenders)
     )
+
+
+# --- documented run commands go through uv -----------------------------------
+
+# Every example is run from the repository root with ``uv run python <path>``: uv
+# resolves the interpreter and the locked dependencies from ``uv.lock``, so the
+# reader gets the environment the example was written against. A bare
+# ``python <path>`` is the same script against whatever interpreter the reader's
+# PATH happens to name -- often one with no ``reemote`` installed at all. So a run
+# command counts only when nothing before it on the line says ``uv run``, which
+# passes every sanctioned spelling, including
+# ``uv run --extra templates python`` for the templating roles.
+RUN_COMMAND_RE = re.compile(r"(?<![\w.-])python examples/")
+
+
+def documented_run_lines(path: pathlib.Path) -> list[str]:
+    """Lines in *path* that tell a reader to run an example without uv."""
+    offenders = []
+    for number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        match = RUN_COMMAND_RE.search(line)
+        if match and "uv run" not in line[: match.start()]:
+            offenders.append(f"{relative(path)}:{number}: {line.strip()}")
+    return offenders
+
+
+def uv_gate_files() -> list[pathlib.Path]:
+    """Every example script, plus every markdown page that documents a run.
+
+    The example scripts state their own invocation in a module docstring, which
+    the docs pages render, and the articles under ``docs/`` repeat it for the
+    reader step by step -- both drift the same way, so both are scanned.
+    """
+    files = example_files()
+    files += sorted((REPO_ROOT / "docs").rglob("*.md"))
+    files.append(REPO_ROOT / "README.md")
+    return files
+
+
+def test_documented_run_commands_go_through_uv():
+    """No documented example run may skip uv.
+
+    Static text, not an import: it catches the docstring literal block and the
+    article's bash fence alike, and it names the offending line so the fix is the
+    one-token prefix rather than a hunt.
+    """
+    offenders = []
+    for path in uv_gate_files():
+        offenders += documented_run_lines(path)
+
+    assert not offenders, "run every example with uv:\n" + "\n".join(offenders)
 
 
 # --- end to end: the scripts that need no connection -------------------------

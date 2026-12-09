@@ -29,7 +29,7 @@ import the test framework's ``SimulatedHost``.
 
 Run it with::
 
-    python examples/demonstrations/waves/vars_typed.py
+    uv run python examples/demonstrations/waves/vars_typed.py
 """
 
 import asyncio

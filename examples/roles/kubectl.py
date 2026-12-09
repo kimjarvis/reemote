@@ -5,7 +5,7 @@
 
 Run it with::
 
-    python examples/roles/kubectl.py
+    uv run python examples/roles/kubectl.py
 
 Demonstrates the ``kubectl`` role -- the migration of
 ``andrewrothstein.kubectl`` -- against every host in ``inventory.json``,

@@ -110,7 +110,12 @@ def bash_block_containing(text: str, marker: str) -> str:
 
 
 def python_commands(block: str) -> list[str]:
-    return [line for line in block.splitlines() if line.startswith("python ")]
+    return [line for line in block.splitlines() if line.startswith("uv run python ")]
+
+
+def script_stem(command: str) -> str:
+    """The script name a documented ``uv run python <path>`` command points at."""
+    return Path(command.partition(" python ")[2].split()[0]).stem
 
 
 def load_article_script(source: str, name: str) -> types.ModuleType:
@@ -771,24 +776,24 @@ def test_real_host_workflows_seed_update_and_clean_up_before_switching_models():
     system_workflow = bash_block_containing(text, "# Option A:")
 
     assert python_commands(user_workflow) == [
-        "python examples/articles/crontab/stage_jobs.py --apply",
-        "python examples/articles/crontab/schedule.py --apply",
-        "python examples/articles/crontab/special_time.py --apply",
-        "python examples/articles/crontab/seed_maintenance.py --apply",
-        "python examples/articles/crontab/update.py --apply",
-        "python examples/articles/crontab/inspect_crontab.py",
+        "uv run python examples/articles/crontab/stage_jobs.py --apply",
+        "uv run python examples/articles/crontab/schedule.py --apply",
+        "uv run python examples/articles/crontab/special_time.py --apply",
+        "uv run python examples/articles/crontab/seed_maintenance.py --apply",
+        "uv run python examples/articles/crontab/update.py --apply",
+        "uv run python examples/articles/crontab/inspect_crontab.py",
     ]
     assert python_commands(system_workflow) == [
-        "python examples/articles/crontab/environment.py --apply",
-        "python examples/articles/crontab/inspect_crontab.py",
-        "python examples/articles/crontab/remove_system.py --apply",
-        "python examples/articles/crontab/system_cron.py --apply",
-        "python examples/articles/crontab/inspect_crontab.py",
-        "python examples/articles/crontab/system_cron.py --apply",
-        "python examples/articles/crontab/remove.py --apply",
-        "python examples/articles/crontab/remove_system.py --apply",
-        "python examples/articles/crontab/remove.py --apply",
-        "python examples/articles/crontab/remove_system.py --apply",
+        "uv run python examples/articles/crontab/environment.py --apply",
+        "uv run python examples/articles/crontab/inspect_crontab.py",
+        "uv run python examples/articles/crontab/remove_system.py --apply",
+        "uv run python examples/articles/crontab/system_cron.py --apply",
+        "uv run python examples/articles/crontab/inspect_crontab.py",
+        "uv run python examples/articles/crontab/system_cron.py --apply",
+        "uv run python examples/articles/crontab/remove.py --apply",
+        "uv run python examples/articles/crontab/remove_system.py --apply",
+        "uv run python examples/articles/crontab/remove.py --apply",
+        "uv run python examples/articles/crontab/remove_system.py --apply",
     ]
 
 
@@ -801,12 +806,12 @@ async def test_documented_user_convergence_sequence_reaches_zero_changes(
         text, "# Every command below should report no changes."
     )
     convergence_names = [
-        Path(command.split()[1]).stem for command in python_commands(convergence_workflow)
+        script_stem(command) for command in python_commands(convergence_workflow)
     ]
     assert convergence_names == ["schedule", "special_time", "update"]
 
     for command in python_commands(initial_workflow):
-        name = Path(command.split()[1]).stem
+        name = script_stem(command)
         if name != "inspect_crontab":
             await apply(host, examples[name].deploy)
 
