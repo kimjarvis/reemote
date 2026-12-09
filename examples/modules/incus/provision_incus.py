@@ -23,8 +23,11 @@ Provisioning is the reemote equivalent of these shell commands::
     sudo apk add incus incus-client incus-openrc        # Alpine only
     sudo rc-update add incusd default; rc-service incusd start
     incus storage list --format json                    # both: initialized?
-    sudo incus admin init --minimal                     # only when not
-    sudo usermod -aG incus-admin <login user>           # every family
+    ip link add reemote-br-probe type bridge            # when not: bridge-capable?
+    sudo incus admin init --minimal                     # only when it is
+    sudo incus storage create default dir               # only when it is not
+    incus profile device add default root ...           # only where the profile stayed empty
+    sudo sh -c 'usermod -aG <socket group> <login user>'  # every family
     grep -q '^root:' /etc/subuid || echo 'root:100000:65536' >> /etc/subuid
     grep -q '^root:' /etc/subgid || echo 'root:100000:65536' >> /etc/subgid
     sudo systemctl restart incus                        # only when a line was added
@@ -80,14 +83,27 @@ an action cannot run inside a deploy. The init is probe-gated exactly as the
 article's bootstrap script gates it: ``incus storage list --format json`` either
 fails (no daemon to talk to) or answers ``[]`` (a daemon with no pool), and only
 those hosts are sent ``incus admin init --minimal``; an initialized daemon is
-never re-seeded, because a second preseed is a real reconfiguration there. The
-grant is ``usermod -aG incus-admin <login user>`` with the user named from the
-inventory entry rather than ``$SUDO_USER``, so the same step works under sudo on
-Ubuntu/RedHat and under passwordless doas on Alpine -- and ``-aG`` appends, which
-makes it a no-op where the group is already there. That membership is what the
-read-only fact gathers need: the admin socket is ``root:incus-admin`` and
-group-readable, and every reemote run opens a fresh SSH session, which picks the
-new group up.
+never re-seeded, because a second preseed is a real reconfiguration there. On
+a kernel that refuses bridge devices the preseed itself is impossible: the init
+seeds the pool, dies at the bridge with "operation not supported" and leaves the
+profile empty. Uninitialized hosts are therefore probed once more -- create and
+delete a bridge netdev -- and the capable ones get ``--minimal`` while the
+incapable one gets only the ``default`` ``dir`` pool the completed init would
+have made. Both then get the profile half back from the next step, the guarded
+root-device add -- ``--minimal``'s third seeding -- so instances launch on the
+bridge-less guest even though bridge networks never will. The
+grant appends the admin socket's own group -- read host-side with
+``stat -c %G`` -- to the login user named from the inventory entry rather than
+``$SUDO_USER``, so the same step works under sudo on Ubuntu/RedHat and under
+passwordless doas on Alpine -- and ``-aG`` appends, which makes it a no-op where
+the group is already there. The group is deliberately not hardcoded: Ubuntu and
+RedHat create ``incus-admin`` and bind the socket (under ``/run/incus``) to
+``root:incus-admin``, while the Alpine packages create no such group and bind
+``/var/lib/incus/unix.socket`` to ``root:incus`` -- and ``usermod -aG`` exits 6
+on a group that does not exist, which is how the hardcoded spelling failed
+issue #125's Alpine columns. That membership is what the read-only fact gathers
+need: the admin socket is group-readable, and every reemote run opens a fresh
+SSH session, which picks the new group up.
 
 The last step is one the EL10 altarch demo host needs and the others may not:
 a ``root`` subordinate-ID range. Incus's system daemon runs as root and carves
@@ -100,6 +116,13 @@ host that already carries the range changes nothing and is never bounced. It is
 the daemon's own prerequisite rather than instance state the ``incus`` module
 tracks, so -- like ``admin init`` and the group grant -- it rides an elevated
 :class:`~reemote.Shell` action rather than an operation.
+
+Two exports serve the examples that *manage a bridge network*, which a
+bridge-less kernel can never run: :func:`bridge_blocked` asks each supported
+host whether its kernel can create a bridge device at all, and
+:func:`drop_blocked` turns that mapping into ``== Skipped (host): reason ==``
+lines plus a surviving inventory, so the incapable demo guest skips cleanly
+instead of failing rows that are nothing but the host's limitation.
 
 The steps are scoped to the three families in :data:`INCUS_FAMILIES`, and
 :data:`PROVISIONERS` is the only route to a connection: an inventory entry whose
@@ -212,14 +235,72 @@ COPR_REPO_GPGKEY = (
 SERVICE_NAME = "incus"
 OPENRC_SERVICE_NAME = "incusd"
 
-# The group whose members may drive the daemon over the admin socket.
+# The group whose members may drive the daemon over the admin socket on the
+# systemd families. Alpine ships no ``incus-admin`` at all -- its packages bind
+# the socket to ``incus`` -- so the grant resolves the group from the socket
+# (``stat -c %G``); this name is only the teardown's fallback once no socket
+# survives to be stat'ed.
 ADMIN_GROUP = "incus-admin"
+
+# The admin socket's locations per packaging: the systemd families' units place
+# it under ``/run/incus`` (measured on alma10), while Ubuntu's older lane and
+# Alpine's OpenRC package keep it in the daemon's state directory (measured on
+# ubuntu24 and both demo Alpine hosts). Steps that resolve the group try the
+# candidates in order.
+ADMIN_SOCKETS = ("/run/incus/unix.socket", "/var/lib/incus/unix.socket")
 
 # The two shell steps. The probe is read-only and decides whether the init runs;
 # ``--minimal`` seeds the defaults (a ``local``/``default`` dir pool and an
 # ``incusbr0`` bridge) that every example below then reconciles against.
-INIT_PROBE_COMMAND = "incus storage list --format json"
+#
+# The probe waits rather than asking once. ``rc-service incusd start`` answers
+# before the daemon has built its state directory, so on a host whose tree was
+# just deleted the first ``incus storage list`` can fail with "The incus daemon
+# doesn't appear to be started (socket path: ...)" -- an exit 1 the step below
+# would otherwise read as "not initialized" and answer with an ``incus storage
+# create`` that fails the same way. The loop re-asks a bounded number of times and
+# keeps the original contract: JSON on stdout and exit 0 once the daemon answers,
+# non-zero if it never does. An uninitialized daemon is not a retry case -- it
+# answers successfully with ``[]``.
+INIT_PROBE_ATTEMPTS = 5
+INIT_PROBE_DELAY = 3
+INIT_PROBE_COMMAND = (
+    "sh -c 'out=$(incus storage list --format json 2>/dev/null); rc=$?; i=0; "
+    f"while [ \"$rc\" -ne 0 ] && [ \"$i\" -lt {INIT_PROBE_ATTEMPTS} ]; do "
+    f"sleep {INIT_PROBE_DELAY}; "
+    "out=$(incus storage list --format json 2>/dev/null); rc=$?; "
+    "i=$((i+1)); done; printf %s \"$out\"; exit \"$rc\"'"
+)
 INIT_COMMAND = "incus admin init --minimal"
+
+# The pool-only stand-in for the ``--minimal`` preseed on a kernel that refuses
+# bridge devices. ``--minimal`` creates the ``dir`` pool first and only then the
+# ``incusbr0`` bridge, so on such a host it exits 1 on the network step (the
+# probe below decides when this lane runs instead); the pool line is exactly
+# what the completed init would have made, and the profile step below supplies
+# the third half.
+POOL_CREATE_COMMAND = "incus storage create default dir"
+
+# The completion step for a half-seeded daemon. ``admin init --minimal`` writes
+# the pool first and reaches the ``default`` profile's root device only after
+# the ``incusbr0`` bridge comes up; on a kernel that refuses bridge devices the
+# init stops at the network and the profile stays empty, so every later
+# ``incus launch`` dies with "No root device could be found". The step adds
+# exactly the device a completed init would have, and only where both probes
+# say it is missing: a ``default`` profile that carries no disk device on a daemon
+# that does have a ``default`` pool. The read asks for a *disk* rather than for any
+# device, because a preseed can stop after seeding the ``eth0`` nic -- the profile is
+# then non-empty and still has no root device, the state the Ubuntu 22.04 lane
+# reaches off the Zabbly stable channel -- and because a device named something
+# other than ``root`` is still a root device. Healthy hosts match neither probe and
+# change nothing. The add carries both properties a completed init seeds --
+# ``pool`` and ``path``: an Incus disk device with only a pool is rejected as
+# "missing the required source or path property".
+PROFILE_SHOW_COMMAND = "incus profile show default"
+POOL_INFO_COMMAND = "incus storage info default"
+PROFILE_ROOT_ADD_COMMAND = (
+    "incus profile device add default root disk pool=default path=/"
+)
 
 # The subordinate-ID range the Incus system daemon needs. Incus runs its daemon
 # as root, and the daemon builds each container's user namespace out of root's
@@ -566,13 +647,22 @@ async def _run_shell(
 
 
 async def _init_daemon(entries: list[dict[str, Any]], family: str) -> None:
-    """Run ``incus admin init --minimal`` on the hosts that lack a pool.
+    """Seed uninitialized daemons: ``admin init --minimal``, or bridge-less.
 
     The probe is the gate, exactly as in ``examples/articles/incus``: a host
     whose daemon already lists a storage pool is skipped, so provisioning never
     re-seeds a configured daemon. The probe's own failure -- no daemon, no
     socket, no permission -- is what "not initialized" means here, and the fix
-    is the same elevated ``--minimal`` preseed a first-time operator runs.
+    is the same elevated ``--minimal`` preseed a first-time operator runs. A
+    daemon that has not finished starting is not that failure, so
+    :data:`INIT_PROBE_COMMAND` retries before it reports one.
+    Except on a kernel that refuses bridge devices, where that preseed is
+    impossible: ``--minimal`` builds ``incusbr0`` after the pool, dies there
+    with "operation not supported", and leaves the profile unseeded. The same
+    probe :func:`bridge_blocked` exports for the examples answers that second
+    question here, and blocked hosts get :data:`POOL_CREATE_COMMAND` -- the
+    network-less equivalent -- with the profile half completed by the step
+    below.
     """
     escalate = ESCALATORS[family]
     hosts = [Host.from_inventory(entry) for entry in entries]
@@ -583,24 +673,89 @@ async def _init_daemon(entries: list[dict[str, Any]], family: str) -> None:
         if (result := probes[entry["host"]])["exit_status"] != 0
         or result["stdout"].strip() in ("", "[]")
     ]
-    if uninitialized:
-        await _run_shell(uninitialized, INIT_COMMAND, escalate)
+    if not uninitialized:
+        return
+    bridge_hosts = [Host.from_inventory(entry) for entry in uninitialized]
+    bridges = await gather_action(
+        bridge_hosts, Shell, command=BRIDGE_PROBE_COMMAND, **escalate
+    )
+    bridge_ok = [
+        entry for entry in uninitialized if bridges[entry["host"]]["exit_status"] == 0
+    ]
+    bridge_less = [
+        entry for entry in uninitialized if bridges[entry["host"]]["exit_status"] != 0
+    ]
+    if bridge_ok:
+        await _run_shell(bridge_ok, INIT_COMMAND, escalate)
+    if bridge_less:
+        await _run_shell(bridge_less, POOL_CREATE_COMMAND, escalate)
+
+
+def _default_profile_command() -> str:
+    """One elevated ``sh -c`` body that completes a half-run ``admin init``.
+
+    Same carrier as the idmap step below: a compound script wrapped in
+    ``sh -c`` so the :class:`reemote.Shell` action elevates the whole thing in
+    one call. Both reads are probes -- a ``default`` profile with no disk device
+    *and* an existing ``default`` pool must hold before the device is added -- so
+    the step is a no-op on a healthy daemon and on one that has no pool at all.
+    The disk test greps the profile's own YAML for ``type: disk`` rather than
+    asking for a device called ``root``, so a differently named disk still counts
+    and a nic-only profile still gets completed.
+    """
+    body = (
+        f"if ! ({PROFILE_SHOW_COMMAND} 2>/dev/null | grep -q 'type: disk'); then "
+        f"if {POOL_INFO_COMMAND} >/dev/null 2>&1; then "
+        f"{PROFILE_ROOT_ADD_COMMAND}; fi; fi"
+    )
+    return f"sh -c {shlex.quote(body)}"
+
+
+async def _ensure_default_profile(
+    entries: list[dict[str, Any]], family: str
+) -> None:
+    """Seed the ``default`` profile's root device where ``admin init`` skipped it.
+
+    ``incus admin init --minimal`` seeds pool, bridge and profile devices in
+    that order, and a host whose kernel refuses bridge devices -- a demo guest
+    with no ``bridge`` module, where even root's ``ip link add ... type
+    bridge`` answers ``Operation not permitted`` -- stops at the second step
+    with an empty profile. Every example that launches an instance then fails
+    through no fault of its own. This step re-runs only the third half of the
+    init, so a bridge-less host can offer instances (still not bridge
+    networks; see :func:`bridge_blocked`). Idempotent like every step here: a
+    profile that already carries a device changes nothing.
+    """
+    await _run_shell(entries, _default_profile_command(), ESCALATORS[family])
 
 
 async def _grant_group(entries: list[dict[str, Any]], family: str) -> None:
-    """Append the ``incus-admin`` group to each host's SSH login user.
+    """Append the admin socket's group to each host's SSH login user.
 
     Grouped by login user so one ``usermod`` serves every host sharing it. The
     user comes from the inventory rather than ``$SUDO_USER`` because the same
     step runs under sudo on two families and doas on the third, and only the
-    inventory name is correct in both; ``-aG`` appends, so re-running is a no-op.
+    inventory name is correct in both; ``-aG`` appends, so re-running is a
+    no-op. The group is resolved host-side from the first admin socket that
+    exists rather than hardcoded to ``incus-admin``: Alpine binds its socket to
+    ``incus`` and has no ``incus-admin``, so the systemd families' spelling
+    exits 6 there. A host with no socket at all is an error -- the service
+    barrier has just brought the daemon up, so one must exist.
     """
     escalate = ESCALATORS[family]
     by_user: dict[str, list[dict[str, Any]]] = {}
     for entry in entries:
         by_user.setdefault(_login_user(entry), []).append(entry)
     for username, owned in by_user.items():
-        command = f"usermod -aG {ADMIN_GROUP} {shlex.quote(username)}"
+        body = (
+            f"for s in {' '.join(ADMIN_SOCKETS)}; do "
+            'if [ -S "$s" ]; then '
+            f'usermod -aG "$(stat -c %G "$s")" {shlex.quote(username)}; exit $?; '
+            "fi; "
+            "done; "
+            'echo "incus: no admin socket to resolve the group from" >&2; exit 1'
+        )
+        command = f"sh -c {shlex.quote(body)}"
         await _run_shell(owned, command, escalate)
 
 
@@ -637,8 +792,8 @@ async def _ensure_idmap(entries: list[dict[str, Any]], family: str) -> None:
     is missing (a minimal EL10 host that only carries per-user ranges) every
     ``incus launch`` fails with "System doesn't have a functional idmap setup".
     This is the daemon's own prerequisite rather than a fact the ``incus`` module
-    models, so -- like the ``admin init`` and ``incus-admin`` grant ahead of it --
-    it rides an elevated ``Shell`` action: append a ``root:`` range to both shadow
+    models, so -- like the ``admin init`` and admin-group grant ahead of it -- it
+    rides an elevated ``Shell`` action: append a ``root:`` range to both shadow
     files and restart the daemon so it re-reads them. Idempotent in both halves,
     so a host that already has the range is left running untouched.
     """
@@ -725,10 +880,14 @@ async def provision_incus(inventory: list[dict[str, Any]]) -> None:
        and an EL10 host the ``rhel+epel-10`` one;
     2. the service deploy (:data:`STARTERS`), a separate ``run`` because a
        deploy's facts are read before any of its commands execute;
-    3. the probe-gated ``incus admin init --minimal`` shell step;
-    4. the ``usermod -aG incus-admin`` grant the examples' unprivileged fact
-       reads need for socket access;
-    5. the ``root`` subordinate-ID range (with a guarded daemon restart) that
+    3. the probe-gated ``incus admin init --minimal`` shell step -- or, on a
+       host whose kernel refuses bridge devices, its pool-only stand-in
+       (neither runs where the pool probe already sees a configured daemon);
+    4. the half-init repair: the ``default`` profile's root device, added only
+       where the init seeded a pool but never reached the profile;
+    5. the ``usermod -aG`` grant of the admin socket's group that the examples'
+       unprivileged fact reads need for socket access;
+    6. the ``root`` subordinate-ID range (with a guarded daemon restart) that
        ``incus launch`` needs to build a container's user namespace.
 
     Returns nothing and prints nothing -- it is a pure helper; the caller (an
@@ -763,8 +922,66 @@ async def provision_incus(inventory: list[dict[str, Any]]) -> None:
             await run(entries, deploy)
         await run(entries, STARTERS[family])
         await _init_daemon(entries, family)
+        await _ensure_default_profile(entries, family)
         await _grant_group(entries, family)
         await _ensure_idmap(entries, family)
+
+
+# Asked the way Incus will ask it later: can this kernel create a bridge
+# netdev at all? The probe makes one and deletes it again, so a capable host
+# ends exactly where it began and an incapable one never gets past the
+# refusal -- which, on the bridge-less demo guest, arrives as ``Operation not
+# permitted`` even for root, with no ``bridge`` module to load.
+BRIDGE_PROBE_COMMAND = (
+    "sh -c 'ip link add reemote-br-probe type bridge"
+    " && ip link delete reemote-br-probe'"
+)
+
+
+async def bridge_blocked(inventory: list[dict[str, Any]]) -> dict[str, str]:
+    """``{host: reason}`` for supported hosts that cannot create bridge networks.
+
+    An ``incus network create`` of the default bridge type -- and the
+    ``incusbr0`` a bridge-attached NIC needs -- is impossible on a kernel that
+    refuses bridge devices, so examples that manage one would fail there for
+    host reasons rather than example ones. Each family's probe rides its own
+    escalator exactly like the provisioning shell steps, and a non-zero exit
+    becomes the skip reason, carrying the probe's first stderr line.
+    """
+    blocked: dict[str, str] = {}
+    for family in PROVISIONERS:
+        entries = [entry for entry in inventory if entry.get("family") == family]
+        if not entries:
+            continue
+        hosts = [Host.from_inventory(entry) for entry in entries]
+        results = await gather_action(
+            hosts, Shell, command=BRIDGE_PROBE_COMMAND, **ESCALATORS[family]
+        )
+        for entry in entries:
+            result = results[entry["host"]]
+            if result["exit_status"] != 0:
+                first = (result["stderr"] or "").strip().splitlines()
+                detail = first[0] if first else f"exit {result['exit_status']}"
+                blocked[entry["host"]] = f"no bridge support in the kernel ({detail})"
+    return blocked
+
+
+def drop_blocked(
+    inventory: list[dict[str, Any]], blocked: dict[str, str]
+) -> list[dict[str, Any]]:
+    """Print one ``== Skipped`` line per blocked host and return the survivors.
+
+    The corpus's capability-gate report shape: a blocked host is announced, not
+    failed, and the run proceeds on the hosts that can carry it.
+    """
+    survivors: list[dict[str, Any]] = []
+    for entry in inventory:
+        reason = blocked.get(entry["host"])
+        if reason is None:
+            survivors.append(entry)
+        else:
+            print(f"== Skipped ({entry['host']}): {reason} ==")
+    return survivors
 
 
 async def main() -> None:

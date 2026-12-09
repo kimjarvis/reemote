@@ -9,7 +9,7 @@ provisions Incus itself first: ``main`` awaits
 ``provision_incus`` from the sibling ``provision_incus.py``, which installs the
 daemon and the client (``incus`` and ``incus-client``), enables and starts the
 service, seeds the daemon with the probe-gated ``incus admin init --minimal``
-and adds the login user to ``incus-admin`` -- the group the admin socket is
+and adds the login user to the admin group -- the group the admin socket is
 group-readable by, which is what lets this gather run unprivileged. Incus ships
 in the Ubuntu and Alpine repositories and, for Enterprise Linux (where neither
 the base repositories nor EPEL carry an ``incus`` RPM), in the Copr the Incus

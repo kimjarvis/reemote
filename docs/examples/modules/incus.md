@@ -11,7 +11,7 @@ carries one — written per EL major, since the Copr publishes its EL9 build in 
 `skip_if_unavailable` so an unreachable chroot cannot poison every `dnf`
 transaction on the host — or the apk pair with `incus-openrc` — starts the
 family's own unit in a second deploy, runs `incus admin init --minimal` only where
-the probe finds an unseeded daemon, and appends the login user to `incus-admin` so
+the probe finds an unseeded daemon, and appends the login user to the admin group so
 the facts can reach the admin socket. All three demo families are covered, so no
 family guard filters the inventory and every host is contacted. Within that
 coverage Ubuntu is provisioned per release, the way Enterprise Linux is per EL
@@ -26,10 +26,12 @@ and error-reporting contract.
 
 The fact scripts gather across the inventory without elevation, close every
 connection in `finally`, and print each host's raw name-keyed records as JSON.
-The operation scripts use `sudo=True`, print a dry-run plan followed by a real
-apply log, and yield each request twice so the second becomes a no-op after the
-first is applied. Review every plan before applying: the examples create or
-update storage pools, networks, profiles and instances.
+The operation scripts elevate with the family's own tool (`sudo` on Ubuntu and
+RedHat, `doas` on Alpine, whose demo image ships no sudo at all), print a
+dry-run plan followed by a real apply log, and yield each request twice so the
+second becomes a no-op after the first is applied. Review every plan before
+applying: the examples create or update storage pools, networks, profiles and
+instances.
 
 ## Gathering instances
 

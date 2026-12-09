@@ -9,7 +9,7 @@ provisions Incus itself first: ``main`` awaits
 ``provision_incus`` from the sibling ``provision_incus.py``, which installs the
 daemon and the client (``incus`` and ``incus-client``), enables and starts the
 service, seeds the daemon with the probe-gated ``incus admin init --minimal``
-and adds the login user to ``incus-admin``, so the daemon is reachable and the
+and adds the login user to the admin group, so the daemon is reachable and the
 inventory user may drive it. Incus ships in the Ubuntu and Alpine repositories
 and, for Enterprise Linux (where neither the base repositories nor EPEL carry an
 ``incus`` RPM), in the Copr the Incus project documents, and every step is
@@ -24,10 +24,13 @@ only: image, container/VM type and profile drift are deliberately not destructiv
 and stale config keys are preserved. This example ensures a running
 ``images:debian/13`` container using the ``default`` profile.
 
-The branch-free deploy yields the same elevated request twice. During prepare,
-where nothing is sent, both requests may plan changes; during apply, the first
-launch is visible to the second through the fresh per-step fact cache, so the
-second reports no change. ``main`` prints a dry-run plan followed by the real
+The branch-free deploy yields the same elevated request twice, escalated with
+the family's own tool: ``sudo`` on Ubuntu and RedHat, ``doas`` on Alpine, whose
+demo image ships no sudo at all, so a literal ``sudo=True`` would die there
+with exit 127 before reaching the daemon. During prepare, where nothing is
+sent, both requests may plan changes; during apply, the first launch is visible
+to the second through the fresh per-step fact cache, so the second reports no
+change. ``main`` prints a dry-run plan followed by the real
 apply log. The apply downloads an image and creates or updates an instance, so
 review the plan first. ``run`` closes every connection it opens.
 
@@ -70,9 +73,27 @@ IMAGE = "images:debian/13"
 PROFILES = ("default",)
 CONFIG = (("limits.cpu", "2"),)
 
+# The escalation tool per OS family: the admin socket is root-owned, so the
+# requests need elevation -- but a stock Alpine image ships no sudo at all,
+# only a passwordless doas, so the sudo-only spelling that works on Ubuntu and
+# RedHat cannot elevate there.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameters for this family's tool.
+
+    ``op`` takes ``sudo``, ``doas`` and ``su`` and combines them in the fixed
+    order doas then sudo then su, so exactly one is ever set here. An unknown
+    family falls back to ``sudo``; the run-as user and any password stay in the
+    inventory ``privilege`` section, never in the request.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Ensure the example container twice without branching on mutable state."""
+    become = privilege_kwargs(host.family)
     yield op(
         incus.ensure_instance,
         name="Ensure example instance",
@@ -80,7 +101,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         image=IMAGE,
         profiles=PROFILES,
         config=CONFIG,
-        sudo=True,
+        **become,
     )
     yield op(
         incus.ensure_instance,
@@ -89,7 +110,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         image=IMAGE,
         profiles=PROFILES,
         config=CONFIG,
-        sudo=True,
+        **become,
     )
 
 

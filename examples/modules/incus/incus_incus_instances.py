@@ -11,7 +11,7 @@ provisions it itself first: ``main`` awaits ``provision_incus`` from the
 sibling ``provision_incus.py``, which installs the daemon and the client
 (``incus`` and ``incus-client``), enables and starts the service, seeds the
 daemon with the probe-gated ``incus admin init --minimal`` and adds the login
-user to ``incus-admin`` -- the group the admin socket is group-readable by, which
+user to the admin group -- the group the admin socket is group-readable by, which
 is what lets this gather run unprivileged. No family guard filters the
 inventory: Incus reaches every demo family, from its own repository on Ubuntu
 and Alpine and from the Copr the project documents on Enterprise Linux.
