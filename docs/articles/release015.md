@@ -1,16 +1,16 @@
 # Reemote 0.1.5
 
-Release `0.1.5` carries fifty-two module namespaces, seventy-one roles, and twenty-seven articles that walk a reader from the canonical quickstart to a persistent-host deployment.
-
 This is a large but still minor release.  A lot of new functionality has been added but existing applications using the library require no code changes.
 
-The execution model is unchanged: you write an ordinary Python generator that yields operations, gather typed facts from the targets, and use the preview to read the plan before anything is sent to the hosts. Reemote needs only a POSIX shell and an SSH or container connection.  Python is not needed on the managed hosts.
+Release `0.1.5` contains fifty-two module namespaces, seventy-one roles, and twenty-seven articles that walk a reader from the canonical quickstart to a persistent-host deployment.
+
+The execution model is unchanged: you write an ordinary Python generator that yields operations, gather typed facts from the targets, and use the preview to read the plan and changes before anything is sent to the hosts. Reemote needs only a POSIX shell and an SSH or container connection.  Python is not needed on the managed hosts.
 
 ## Welcome on-board
 
 Join me in welcoming Qihao Guo and Kai Li to the downstream team.
 
-To match the rapid and accelerating pace of upstream development, we are growing our engineering capacity. Qihao and Kai will be focusing on helping us catch up on the three-month backlog of upstream changes and streamlining how we track and integrate future updates. Welcome aboard!
+To match the rapid, and accelerating, pace of upstream development, we are growing our engineering capacity. Qihao and Kai will be focusing on helping us catch up on the three-month backlog of upstream changes and streamlining how we track and integrate future updates. Welcome aboard!
 
 ## Module namespaces with no pyinfra equivalent
 

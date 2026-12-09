@@ -4,15 +4,15 @@
 | --- | --- |
 | Examples swept | 1058 |
 | Corpus | 962 example programs, 38 deprovisioners, 32 provisioners, 29 shared helpers, 2 package markers (1063 files under `examples/`; the markers, the control-node helpers `app_secrets.py` and `inventory_data.py` and the container-staged `assets/app/app_runtime.py` are not runnable deploys) |
-| Result | 967 passed, 83 failed, 8 timed out (merged ledger: the 8 December capture with the solo roles re-run and the 2026-12-08 failing-subset re-run folded in; the capture alone was 907 passed, 134 failed, 17 timed out) |
+| Result | 1014 passed, 39 failed, 5 timed out (merged ledger: the 8 December capture with the solo roles re-run, the 2026-12-08 failing-subset re-run and the 2026-12-09 lock-gated re-run of the dpkg-lock victims folded in) |
 | Hosts | 7 hosts, 7 distinct OS releases |
 | Verdicts | `.cache/sweep-1208/results.txt` |
 | Per-host detail | `.cache/sweep-1208/logs/` |
 | Example names | link to the file on `main` |
-| Timed-out rows | 15 rows hit the 60-second budget and `modules/postgresql/deprovision_postgresql.py` and `roles/logstash.py` the 300-second one; they stand as 🕒 -- the solo 300-second re-run pass reached 133 of its 151 rows and stopped when `alma10` became unreachable, and its verdicts are not folded into these cells; the 2026-12-08 failing-subset re-run folds the rows it proved green, the rest stand |
+| Timed-out rows | 5 rows still exceed the 300-second budget after the 2026-12-09 lock-gated re-run (`modules/docker_compose_v2/docker_compose_v2_up_check.py`, `modules/go/go_packages.py`, `roles/logstash.py`, `roles/rustup.py`, `roles/solr.py`); they stand as 🕒 and are not re-attempted, since each is a genuine slow install/first-run rather than a lock victim |
 | Mid-sweep edits | commit `aca63c4` retargeted `examples/modules/apt/apt_ppa.py` from the dead Bitcoin PPA to the deadsnakes PPA at 10:52, inside the sweep window, so that row's cell and its log name different repositories |
 | Post-sweep widening | `examples/articles/files` dropped its Ubuntu-only inventory filter and `when=is_ubuntu` guards for a per-family escalator (`sudo` on Ubuntu and RedHat, `doas` on the sudo-less Alpine hosts). All eight runnable scripts were re-verified live on all seven hosts on 2026-12-08, so its cells and the totals below carry that re-run rather than the sweep window |
-| Failing-subset re-run | the 151 rows the capture did not pass were re-run live on 2026-12-08 against the same seven hosts (`.cache/failrerun-1215/`), with a 600-second solo pass over the budget kills (`.cache/solo-1215/`) and three post-repair re-runs; 60 came back green and 59 of those now carry that pass's verdict and cells; 1 of those logs a plan preview with no per-host output and keeps its capture cell |
+| Failing-subset re-run | the rows the capture did not pass were re-run live against the same seven hosts: the 2026-12-08 pass (`.cache/failrerun-1215/`) plus a 600-second solo pass (`.cache/solo-1215/`), then on 2026-12-09 a failing-subset sweep (`.cache/failrerun-131/`, 108 rows) that self-inflicted a dpkg-lock cascade from three 60/300-second budget kills, followed by a lock-gated re-run of the 35 lock victims (`.cache/lockvict-131/`) that turned 25 of them green; every green row folds its newest verdict, the rest stand |
 
 ## Legend
 
@@ -39,19 +39,19 @@
 
 | Column | ✅ | ❌ | 🕒 | guarded |
 | --- | --- | --- | --- | --- |
-| CentOS 9 | 670 | 81 | 8 | 299 |
-| Alma 10.3 | 682 | 81 | 8 | 287 |
-| Alpine 3.22 | 295 | 78 | 8 | 677 |
-| Alpine 3.25 | 296 | 78 | 8 | 676 |
-| Ubuntu 22.04 | 749 | 82 | 8 | 219 |
-| Ubuntu 24.04 | 750 | 82 | 8 | 218 |
-| Ubuntu 26.04 | 747 | 82 | 7 | 222 |
+| CentOS 9 | 716 | 38 | 5 | 299 |
+| Alma 10.3 | 728 | 38 | 5 | 287 |
+| Alpine 3.22 | 339 | 37 | 5 | 677 |
+| Alpine 3.25 | 340 | 37 | 5 | 676 |
+| Ubuntu 22.04 | 796 | 38 | 5 | 219 |
+| Ubuntu 24.04 | 797 | 38 | 5 | 218 |
+| Ubuntu 26.04 | 793 | 38 | 5 | 222 |
 
 | Family | hosts | ✅ | ❌ | 🕒 | guarded |
 | --- | --- | --- | --- | --- | --- |
-| RedHat | 2 | 1352 | 162 | 16 | 586 |
-| Alpine | 2 | 591 | 156 | 16 | 1353 |
-| Ubuntu | 3 | 2246 | 246 | 23 | 659 |
+| RedHat | 2 | 1444 | 76 | 10 | 586 |
+| Alpine | 2 | 679 | 74 | 10 | 1353 |
+| Ubuntu | 3 | 2386 | 114 | 15 | 659 |
 
 ## Matrix
 
@@ -144,10 +144,10 @@
 | [**dnf_article_maintenance.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_maintenance.py) | ✅ | ✅ |  |  |  |  |  |
 | [**dnf_article_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_packages.py) | ✅ | ✅ |  |  |  |  |  |
 | [**dnf_article_repositories.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_repositories.py) | ✅ | ✅ |  |  |  |  |  |
-| [**dnf_article_rpm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_rpm.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**dnf_article_rpm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_rpm.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**dnf_article_server.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_server.py) | ✅ | ✅ |  |  |  |  |  |
 | [**dnf_article_streams.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_streams.py) | ✅ | ✅ |  |  |  |  |  |
-| [**dnf_article_versions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_versions.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**dnf_article_versions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_versions.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/articles/docker_compose_v2`
 
@@ -184,13 +184,13 @@
 | [**firewalld_advanced.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_advanced.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [**firewalld_application.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_application.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [**firewalld_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_article_common.py) |  |  |  |  |  |  |  |
-| [**firewalld_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_cleanup.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**firewalld_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_cleanup.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**firewalld_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_hello.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**firewalld_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_inspect.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**firewalld_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_inspect.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**firewalld_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_install.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**firewalld_rules.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_rules.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [**firewalld_runtime.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_runtime.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**firewalld_zones.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_zones.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**firewalld_zones.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_zones.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/articles/fluent_bit`
 
@@ -408,11 +408,11 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**uv_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_article_common.py) |  |  |  |  |  |  |  |
 | [**uv_bootstrap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_bootstrap.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**uv_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_cleanup.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**uv_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_cleanup.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**uv_environment.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_environment.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**uv_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_hello.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**uv_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_inspect.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**uv_maintenance.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_maintenance.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**uv_maintenance.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_maintenance.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**uv_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_packages.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**uv_python.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_python.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**uv_tools.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_tools.py) |  |  |  |  | ✅ | ✅ | ✅ |
@@ -736,13 +736,13 @@
 | [**deprovision_fluent_bit.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/deprovision_fluent_bit.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**fluent_bit_buffer_stats.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_buffer_stats.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**fluent_bit_config_check.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_config_check.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**fluent_bit_configure.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_configure.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**fluent_bit_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_install.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**fluent_bit_configure.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_configure.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**fluent_bit_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_install.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**fluent_bit_pipeline_include.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_pipeline_include.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**fluent_bit_plugins.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_plugins.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**fluent_bit_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_service.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**fluent_bit_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_service.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**fluent_bit_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**provision_fluent_bit.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/provision_fluent_bit.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**provision_fluent_bit.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/provision_fluent_bit.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/gem`
 
@@ -840,15 +840,15 @@
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_incus.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/deprovision_incus.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**incus_ensure_instance.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_ensure_instance.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**incus_ensure_network.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_ensure_network.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**incus_ensure_profile.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_ensure_profile.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**incus_ensure_storage_pool.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_ensure_storage_pool.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**incus_incus_instances.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_incus_instances.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**incus_incus_networks.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_incus_networks.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**incus_incus_profiles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_incus_profiles.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**incus_incus_storage_pools.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_incus_storage_pools.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**provision_incus.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/provision_incus.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**incus_ensure_instance.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_ensure_instance.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**incus_ensure_network.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_ensure_network.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**incus_ensure_profile.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_ensure_profile.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**incus_ensure_storage_pool.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_ensure_storage_pool.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**incus_incus_instances.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_incus_instances.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**incus_incus_networks.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_incus_networks.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**incus_incus_profiles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_incus_profiles.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**incus_incus_storage_pools.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_incus_storage_pools.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**provision_incus.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/provision_incus.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/iptables`
 
@@ -918,7 +918,7 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**deprovision_lxd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxd/deprovision_lxd.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**deprovision_lxd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxd/deprovision_lxd.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**lxd_container.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxd/lxd_container.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**lxd_image.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxd/lxd_image.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**lxd_image_alias.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxd/lxd_image_alias.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
@@ -1020,9 +1020,9 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_npm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/deprovision_npm.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**npm_npm_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/npm_npm_packages.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**npm_outdated.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/npm_outdated.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**npm_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/npm_packages.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**provision_npm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/provision_npm.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**npm_outdated.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/npm_outdated.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**npm_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/npm_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**provision_npm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/provision_npm.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/openrc`
 
@@ -1037,7 +1037,7 @@
 | [**openrc_openrc_status.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/openrc/openrc_openrc_status.py) |  |  | ✅ | ✅ |  |  |  |
 | [**openrc_openrc_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/openrc/openrc_openrc_version.py) |  |  | ✅ | ✅ |  |  |  |
 | [**openrc_runlevel.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/openrc/openrc_runlevel.py) |  |  | ✅ | ✅ |  |  |  |
-| [**openrc_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/openrc/openrc_service.py) |  |  | ❌ | ❌ |  |  |  |
+| [**openrc_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/openrc/openrc_service.py) |  |  | ✅ | ✅ |  |  |  |
 
 ### `examples/modules/pam_u2f`
 
@@ -1045,8 +1045,8 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**pam_u2f_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_config.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**pam_u2f_configure.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_configure.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**pam_u2f_enable_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_enable_service.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**pam_u2f_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_install.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**pam_u2f_enable_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_enable_service.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**pam_u2f_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_install.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**pam_u2f_installed.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_installed.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**pam_u2f_mappings.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_mappings.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**pam_u2f_service_rule.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_service_rule.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -1059,7 +1059,7 @@
 | [**deprovision_pip.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/deprovision_pip.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**pip_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/pip_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**pip_venv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/pip_venv.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**pip_virtualenv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/pip_virtualenv.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**pip_virtualenv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/pip_virtualenv.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**provision_pip.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/provision_pip.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/pnpm`
@@ -1067,15 +1067,15 @@
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_pnpm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/deprovision_pnpm.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**pnpm_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_install.py) | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 |
-| [**pnpm_modules_up_to_date.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_modules_up_to_date.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**pnpm_outdated.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_outdated.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**pnpm_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_packages.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**pnpm_packages_op.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_packages_op.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**pnpm_run.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_run.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**pnpm_update.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_update.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**pnpm_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_version.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**provision_pnpm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/provision_pnpm.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**pnpm_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_install.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**pnpm_modules_up_to_date.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_modules_up_to_date.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**pnpm_outdated.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_outdated.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**pnpm_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**pnpm_packages_op.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_packages_op.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**pnpm_run.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_run.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**pnpm_update.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_update.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**pnpm_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**provision_pnpm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/provision_pnpm.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/podman`
 
@@ -1142,17 +1142,17 @@
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_quadlet.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/deprovision_quadlet.py) |  |  |  |  |  |  |  |
-| [**provision_quadlet.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/provision_quadlet.py) | ❌ | ❌ |  |  | ❌ | ❌ | ❌ |
+| [**provision_quadlet.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/provision_quadlet.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**quadlet_directory.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_directory.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**quadlet_prune.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_prune.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**quadlet_quadlet_generated_units.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_quadlet_generated_units.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**quadlet_quadlet_generator_path.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_quadlet_generator_path.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**quadlet_quadlet_lint.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_quadlet_lint.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**quadlet_quadlet_units.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_quadlet_units.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**quadlet_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_service.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**quadlet_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_service.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**quadlet_unit.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_unit.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**quadlet_user_linger_enabled.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_user_linger_enabled.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**quadlet_validate.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_validate.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**quadlet_validate.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_validate.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/ruff`
 
@@ -1273,7 +1273,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_snap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/deprovision_snap.py) | ✅ | ✅ |  |  |  |  |  |
 | [**provision_snap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/provision_snap.py) | ✅ | ✅ |  |  |  |  |  |
-| [**snap_options.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_options.py) | ❌ | ❌ |  |  | ❌ | ❌ | ❌ |
+| [**snap_options.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_options.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**snap_package.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_package.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**snap_snap_options.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_snap_options.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**snap_snap_package.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_snap_package.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
@@ -1329,7 +1329,7 @@
 | [**systemd_mask.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_mask.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**systemd_preset.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_preset.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**systemd_reset_failed.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_reset_failed.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**systemd_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_service.py) | ❌ | ❌ |  |  | ❌ | ❌ | ❌ |
+| [**systemd_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_service.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**systemd_systemd_dependencies.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_dependencies.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**systemd_systemd_enabled.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_enabled.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**systemd_systemd_failed_units.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_failed_units.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
@@ -1360,13 +1360,13 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_systemd_networkd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/deprovision_systemd_networkd.py) | ✅ | ✅ |  |  |  |  |  |
 | [**provision_systemd_networkd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/provision_systemd_networkd.py) | ✅ | ✅ |  |  |  |  |  |
-| [**systemd_networkd_link_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_link_state.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**systemd_networkd_link_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_link_state.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**systemd_networkd_network_unit.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_network_unit.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**systemd_networkd_networkd_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_networkd_config.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**systemd_networkd_networkd_links.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_networkd_links.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**systemd_networkd_networkd_unit_file.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_networkd_unit_file.py) |  | ✅ |  |  | ✅ | ✅ |  |
 | [**systemd_networkd_networkd_units.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_networkd_units.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**systemd_networkd_reconfigure_links.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_reconfigure_links.py) |  |  |  |  | ❌ | ❌ | ❌ |
+| [**systemd_networkd_reconfigure_links.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_reconfigure_links.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**systemd_networkd_reload.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_reload.py) |  |  |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/modules/tailscale`
@@ -1378,7 +1378,7 @@
 | [**tailscale_configure_ip_forwarding.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_configure_ip_forwarding.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**tailscale_configure_node.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_configure_node.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [**tailscale_ensure_authenticated.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_ensure_authenticated.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**tailscale_ensure_connection_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_ensure_connection_state.py) | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 |
+| [**tailscale_ensure_connection_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_ensure_connection_state.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [**tailscale_example_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_example_common.py) |  |  |  |  |  |  |  |
 | [**tailscale_tailscale_ips.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_tailscale_ips.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**tailscale_tailscale_peer_count.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_tailscale_peer_count.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -1475,7 +1475,7 @@
 | [**dotfiles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/dotfiles.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**drush.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/drush.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**elasticsearch.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/elasticsearch.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**elasticsearch_curator.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/elasticsearch_curator.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**elasticsearch_curator.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/elasticsearch_curator.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**exim.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/exim.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**firewall.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/firewall.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**fluentd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/fluentd.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
@@ -1491,14 +1491,14 @@
 | [**java.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/java.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**kibana.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kibana.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**kubectl.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kubectl.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**kubernetes.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kubernetes.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**kubernetes.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kubernetes.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**logstash.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/logstash.py) | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 |
 | [**mailhog.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/mailhog.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**memcached.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/memcached.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**minio.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/minio.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**munin_node.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/munin_node.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**nfs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nfs.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**nginx.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nginx.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**nginx.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nginx.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**node_exporter.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/node_exporter.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**nodejs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nodejs.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [**ntp.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/ntp.py) |  |  |  |  | ✅ | ✅ | ✅ |
@@ -1506,7 +1506,7 @@
 | [**packer.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/packer.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**passenger.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/passenger.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**php.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**php_memcached.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_memcached.py) | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 |
+| [**php_memcached.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_memcached.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [**php_mysql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_mysql.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**php_pecl.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_pecl.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**php_pgsql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_pgsql.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
@@ -1516,12 +1516,12 @@
 | [**pip.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/pip.py) |  |  |  |  | ❌ | ❌ | ❌ |
 | [**postfix.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/postfix.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**postgresql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/postgresql.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**rabbitmq.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/rabbitmq.py) | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 |  |
+| [**rabbitmq.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/rabbitmq.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |  |
 | [**redis.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/redis.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
 | [**repo_epel.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/repo_epel.py) | ✅ | ✅ |  |  |  |  |  |
 | [**repo_remi.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/repo_remi.py) | ✅ | ✅ |  |  |  |  |  |
 | [**ruby.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/ruby.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| [**rustup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/rustup.py) | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
+| [**rustup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/rustup.py) | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 |
 | [**samba.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/samba.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**security.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/security.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**solr.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/solr.py) | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 | 🕒 |
@@ -1535,31 +1535,27 @@
 
 | Cause | Examples | Hosts |
 | --- | --- | --- |
-| Package transaction lost to a lock an earlier killed script left running | `redis.py` | Ubuntu 24.04 |
-| Service start fails after install | `docker.py`, `nginx.py`, `nut_client.py` | Ubuntu 24.04, Ubuntu 26.04 |
-| Read of a tool the same run has not installed | `nodejs.py` (`npm`), `elasticsearch_curator.py` (`pip3`) | Ubuntu 26.04, Alma 10.3 |
-| Host baseline has no package for the name | `rustup.py` (`E: Unable to locate package rustup`) | Ubuntu 22.04 |
-| System package manager refuses the install | `elasticsearch_curator.py` (`externally-managed-environment`) | Ubuntu 26.04 |
-| Vendor tool fails on the release | `composer.py` (`composer global require`), `kubernetes.py` (`kubeadm init` coredns addon) | Ubuntu 22.04, Ubuntu 26.04 |
-| Undo pass aborts | `pip.py` (`colorama` RECORD file not found), `ruby.py` (`Gem::InstallError`) | Ubuntu 24.04, CentOS 9 |
-| Budget expired mid-run | `logstash.py` (300s), `php_memcached.py`, `rabbitmq.py`, `solr.py` (60s) | whole roster |
+| Package transaction lost to a lock an earlier killed script left running | the victims re-ran green in the 2026-12-09 lock-gated pass; no role row remains under this cause | — |
+| Service start fails after install | `docker.py`, `nut_client.py` | Ubuntu 24.04, Ubuntu 26.04 |
+| Webserver unit the demo's undo pass expects is absent | `php_memcached.py` (`apache2.service not found`) | Ubuntu 24.04 |
+| Read of a tool the release has not installed | `nodejs.py` (`npm`), `redis.py` (`semanage`) | Ubuntu 26.04, Alma 10.3 |
+| Vendor tool fails on the release | `composer.py` (`composer global require phpunit`) | Ubuntu 26.04 |
+| Undo pass aborts | `pip.py` (`colorama` RECORD file not found), `ruby.py` (gem install) | Ubuntu 24.04, CentOS 9 |
+| Budget expired mid-run | `logstash.py`, `rustup.py`, `solr.py` (300s) | whole roster |
 | Residue a skipped directory boundary had left on the Ubuntu hosts, cleared before the re-run | `certbot.py`, `passenger.py`, `ssh_chroot_jail.py` | green on the 2026-12-08 failing-subset re-run |
 
 ## Where the failures point at an OS
 
 | OS implicated | examples |
 | --- | --- |
-| Ubuntu 22.04 | 24 |
-| Ubuntu 26.04 | 12 |
-| Alpine 3.22 | 9 |
-| Ubuntu 22.04+Ubuntu 24.04+Ubuntu 26.04 | 8 |
-| Alma 10.3 | 5 |
-| Ubuntu 24.04 | 5 |
-| Alpine 3.25 | 4 |
+| Alpine 3.22 | 8 |
+| Ubuntu 22.04+Ubuntu 24.04+Ubuntu 26.04 | 5 |
+| Ubuntu 26.04 | 5 |
+| Ubuntu 22.04 | 4 |
+| Alma 10.3 | 3 |
+| Ubuntu 24.04 | 3 |
 | Alma 10.3+CentOS 9+Ubuntu 22.04+Ubuntu 24.04+Ubuntu 26.04 | 1 |
-| Alma 10.3+Ubuntu 26.04 | 1 |
 | CentOS 9 | 1 |
-| CentOS 9+Ubuntu 22.04+Ubuntu 24.04+Ubuntu 26.04 | 1 |
 
 | Example | OS implicated in its log |
 | --- | --- |
@@ -1568,44 +1564,12 @@
 | [`examples/articles/docker_compose_v2/inspect_stack.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/inspect_stack.py) | Ubuntu 24.04 |
 | [`examples/articles/firewalld/firewalld_advanced.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_advanced.py) | Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/articles/firewalld/firewalld_application.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_application.py) | Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
-| [`examples/articles/firewalld/firewalld_cleanup.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_cleanup.py) | Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
-| [`examples/articles/firewalld/firewalld_inspect.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_inspect.py) | Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/articles/firewalld/firewalld_rules.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_rules.py) | Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/articles/firewalld/firewalld_runtime.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_runtime.py) | Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
-| [`examples/articles/firewalld/firewalld_zones.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_zones.py) | Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/articles/podman/podman_cleanup.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_cleanup.py) | Ubuntu 22.04 |
 | [`examples/articles/podman/podman_linger.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_linger.py) | Ubuntu 22.04 |
 | [`examples/articles/podman/podman_quadlet.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_quadlet.py) | Ubuntu 22.04 |
-| [`examples/articles/uv/uv_cleanup.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_cleanup.py) | Ubuntu 26.04 |
 | [`examples/articles/uv/uv_inspect.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_inspect.py) | Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
-| [`examples/modules/fluent_bit/fluent_bit_configure.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_configure.py) | Alpine 3.25 |
-| [`examples/modules/fluent_bit/fluent_bit_install.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_install.py) | Alpine 3.25 |
-| [`examples/modules/fluent_bit/fluent_bit_service.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_service.py) | Alpine 3.25 |
-| [`examples/modules/fluent_bit/provision_fluent_bit.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/provision_fluent_bit.py) | Alpine 3.25 |
-| [`examples/modules/incus/incus_ensure_instance.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_ensure_instance.py) | Ubuntu 22.04 |
-| [`examples/modules/incus/incus_ensure_network.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_ensure_network.py) | Ubuntu 22.04 |
-| [`examples/modules/incus/incus_ensure_profile.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_ensure_profile.py) | Ubuntu 22.04 |
-| [`examples/modules/incus/incus_ensure_storage_pool.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_ensure_storage_pool.py) | Ubuntu 22.04 |
-| [`examples/modules/incus/incus_incus_instances.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_incus_instances.py) | Ubuntu 22.04 |
-| [`examples/modules/incus/incus_incus_networks.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_incus_networks.py) | Ubuntu 22.04 |
-| [`examples/modules/incus/incus_incus_profiles.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_incus_profiles.py) | Ubuntu 22.04 |
-| [`examples/modules/incus/incus_incus_storage_pools.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_incus_storage_pools.py) | Ubuntu 22.04 |
-| [`examples/modules/incus/provision_incus.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/provision_incus.py) | Ubuntu 22.04 |
-| [`examples/modules/lxd/deprovision_lxd.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxd/deprovision_lxd.py) | Ubuntu 22.04 |
-| [`examples/modules/npm/npm_outdated.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/npm_outdated.py) | Ubuntu 22.04 |
-| [`examples/modules/npm/npm_packages.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/npm_packages.py) | Ubuntu 22.04 |
-| [`examples/modules/npm/provision_npm.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/provision_npm.py) | Ubuntu 22.04 |
-| [`examples/modules/openrc/openrc_service.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/openrc/openrc_service.py) | Alpine 3.22 |
-| [`examples/modules/pam_u2f/pam_u2f_install.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_install.py) | Ubuntu 22.04 |
-| [`examples/modules/pip/pip_virtualenv.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/pip_virtualenv.py) | Ubuntu 22.04 |
-| [`examples/modules/pnpm/pnpm_modules_up_to_date.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_modules_up_to_date.py) | Ubuntu 26.04 |
-| [`examples/modules/pnpm/pnpm_outdated.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_outdated.py) | Ubuntu 26.04 |
-| [`examples/modules/pnpm/pnpm_packages.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_packages.py) | Ubuntu 26.04 |
-| [`examples/modules/pnpm/pnpm_packages_op.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_packages_op.py) | Ubuntu 26.04 |
-| [`examples/modules/pnpm/pnpm_run.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_run.py) | Ubuntu 24.04 |
-| [`examples/modules/pnpm/pnpm_update.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_update.py) | Ubuntu 24.04 |
-| [`examples/modules/pnpm/pnpm_version.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_version.py) | Ubuntu 22.04 |
-| [`examples/modules/pnpm/provision_pnpm.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/provision_pnpm.py) | Ubuntu 22.04 |
 | [`examples/modules/podman/podman_build.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_build.py) | Alpine 3.22 |
 | [`examples/modules/podman/podman_compose.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_compose.py) | Alpine 3.22 |
 | [`examples/modules/podman/podman_container.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_container.py) | Alpine 3.22 |
@@ -1614,20 +1578,11 @@
 | [`examples/modules/podman/podman_network.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_network.py) | Alpine 3.22 |
 | [`examples/modules/podman/podman_prune.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_prune.py) | Alpine 3.22 |
 | [`examples/modules/podman/podman_volume.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_volume.py) | Alpine 3.22 |
-| [`examples/modules/quadlet/provision_quadlet.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/provision_quadlet.py) | Ubuntu 22.04 |
-| [`examples/modules/quadlet/quadlet_service.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_service.py) | Ubuntu 22.04 |
-| [`examples/modules/quadlet/quadlet_validate.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_validate.py) | Ubuntu 22.04 |
-| [`examples/modules/snap/snap_options.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_options.py) | Alma 10.3 |
 | [`examples/modules/step_ca/step_ca_ensure_directories.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_ensure_directories.py) | Alma 10.3 |
 | [`examples/modules/step_ca/step_ca_initialize_ca.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_initialize_ca.py) | Alma 10.3 |
-| [`examples/modules/systemd/systemd_service.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_service.py) | Alma 10.3 |
-| [`examples/modules/systemd_networkd/systemd_networkd_reconfigure_links.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_reconfigure_links.py) | Ubuntu 26.04 |
 | [`examples/modules/ufw/ufw_state.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_state.py) | Alma 10.3 |
 | [`examples/roles/composer.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/composer.py) | Ubuntu 26.04 |
-| [`examples/roles/elasticsearch_curator.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/elasticsearch_curator.py) | Alma 10.3, Ubuntu 26.04 |
-| [`examples/roles/kubernetes.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kubernetes.py) | CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/logstash.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/logstash.py) | Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
-| [`examples/roles/nginx.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nginx.py) | Ubuntu 26.04 |
 | [`examples/roles/nodejs.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nodejs.py) | Ubuntu 26.04 |
 | [`examples/roles/nut_client.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nut_client.py) | Ubuntu 26.04 |
 | [`examples/roles/pip.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/pip.py) | Ubuntu 24.04 |
@@ -1692,10 +1647,10 @@
 | [`examples/articles/dnf/dnf_article_maintenance.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_maintenance.py) | ✅ | log only names Alma 10.3, CentOS 9; plan preview only; no `--apply` |
 | [`examples/articles/dnf/dnf_article_packages.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_packages.py) | ✅ | log only names Alma 10.3, CentOS 9; plan preview only; no `--apply` |
 | [`examples/articles/dnf/dnf_article_repositories.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_repositories.py) | ✅ | log only names Alma 10.3, CentOS 9; plan preview only; no `--apply` |
-| [`examples/articles/dnf/dnf_article_rpm.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_rpm.py) | ❌ | exited 2 in `argparse` at capture; the CLI now demands `--sha256` and `--package` only beside a source, so a bare run prints what it needs |
+| [`examples/articles/dnf/dnf_article_rpm.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_rpm.py) | ❌ | ✅ |
 | [`examples/articles/dnf/dnf_article_server.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_server.py) | ✅ | log only names Alma 10.3, CentOS 9; plan preview only; no `--apply` |
 | [`examples/articles/dnf/dnf_article_streams.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_streams.py) | ✅ | log only names Alma 10.3, CentOS 9; plan preview only; no `--apply` |
-| [`examples/articles/dnf/dnf_article_versions.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_versions.py) | ❌ | exited 2 in `argparse` at capture; a bare run now previews the demo pin `tree=2.*` per host and `--apply` still demands an explicit `--version` |
+| [`examples/articles/dnf/dnf_article_versions.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_versions.py) | ❌ | ✅ |
 | [`examples/articles/docker_compose_v2/bootstrap.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/bootstrap.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
 | [`examples/articles/docker_compose_v2/compose_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/compose_article_common.py) | ✅ | no per-host output |
 | [`examples/articles/docker_compose_v2/compose_deploy.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/docker_compose_v2/compose_deploy.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
@@ -1745,7 +1700,7 @@
 | [`examples/articles/linux/linux_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/linux_article_common.py) | ✅ | no per-host output |
 | [`examples/articles/linux/packages.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/packages.py) | ✅ | roster filtered to Ubuntu 26.04, Ubuntu 24.04, Ubuntu 22.04; plan preview only; no `--apply` |
 | [`examples/articles/linux/reboot.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/reboot.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
-| [`examples/articles/linux/smtp.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/smtp.py) | ❌ | exited 1 at capture; requires `secrets.json` decrypted through SOPS/age on the control machine, as designed |
+| [`examples/articles/linux/smtp.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/smtp.py) | ❌ | ❌ |
 | [`examples/articles/logrotate/app_rule.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/app_rule.py) | ✅ | roster filtered to Ubuntu 26.04, Ubuntu 24.04, Ubuntu 22.04; plan preview only; no `--apply` |
 | [`examples/articles/logrotate/inspect_logrotate.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/inspect_logrotate.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/articles/logrotate/install_package.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/install_package.py) | ✅ | roster filtered to Ubuntu 26.04, Ubuntu 24.04, Ubuntu 22.04; plan preview only; no `--apply` |
@@ -1795,7 +1750,7 @@
 | [`examples/articles/pam_u2f/sync_mappings.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/sync_mappings.py) | ✅ | roster filtered to Ubuntu 26.04, Ubuntu 24.04, Ubuntu 22.04; plan preview only; no `--apply` |
 | [`examples/articles/podman/podman_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_article_common.py) | ✅ | no per-host output |
 | [`examples/articles/podman/podman_build.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_build.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply`; verdict and cells from the 2026-12-08 failing-subset re-run |
-| [`examples/articles/podman/podman_cleanup.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_cleanup.py) | ❌ | green on the 2026-12-08 failing-subset re-run, whose log carries no per-host evidence (plan preview only); the capture cell stands |
+| [`examples/articles/podman/podman_cleanup.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_cleanup.py) | ❌ | ❌ |
 | [`examples/articles/podman/podman_container.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_container.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply`; verdict and cells from the 2026-12-08 failing-subset re-run |
 | [`examples/articles/podman/podman_hello.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_hello.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
 | [`examples/articles/podman/podman_inspect.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_inspect.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; verdict and cells from the 2026-12-08 failing-subset re-run |
@@ -1812,7 +1767,7 @@
 | [`examples/articles/step_ca/step_ca_initialize.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_initialize.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
 | [`examples/articles/step_ca/step_ca_inspect.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_inspect.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/articles/step_ca/step_ca_install.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_install.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
-| [`examples/articles/step_ca/step_ca_provisioners.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_provisioners.py) | ❌ | exited 1 at capture; requires a CA already initialised by `step_ca_initialize.py`, as designed |
+| [`examples/articles/step_ca/step_ca_provisioners.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_provisioners.py) | ❌ | ❌ |
 | [`examples/articles/step_ca/step_ca_service.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_service.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
 | [`examples/articles/step_ca/step_ca_standdown.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_standdown.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
 | [`examples/articles/sysctl/sysctl_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_article_common.py) | ✅ | no per-host output |
@@ -1835,17 +1790,17 @@
 | [`examples/articles/systemd_networkd/systemd_networkd_service.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_service.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
 | [`examples/articles/systemd_networkd/systemd_networkd_static.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_static.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
 | [`examples/articles/tailscale/tailscale_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_article_common.py) | ✅ | no per-host output |
-| [`examples/articles/tailscale/tailscale_connect.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_connect.py) | ❌ | no per-host output |
+| [`examples/articles/tailscale/tailscale_connect.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_connect.py) | ❌ | ❌ |
 | [`examples/articles/tailscale/tailscale_hello.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_hello.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
 | [`examples/articles/tailscale/tailscale_inspect.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_inspect.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/articles/tailscale/tailscale_install.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_install.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
-| [`examples/articles/tailscale/tailscale_subnet_router.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_subnet_router.py) | ❌ | no per-host output |
+| [`examples/articles/tailscale/tailscale_subnet_router.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_subnet_router.py) | ❌ | ❌ |
 | [`examples/articles/tailscale/wireguard_tunnel.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/wireguard_tunnel.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
 | [`examples/articles/uv/uv_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_article_common.py) | ✅ | no per-host output |
 | [`examples/articles/uv/uv_bootstrap.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_bootstrap.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/articles/uv/uv_environment.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_environment.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/articles/uv/uv_hello.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_hello.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
-| [`examples/articles/uv/uv_maintenance.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_maintenance.py) | ❌ | exited 2 in `argparse` at capture; a bare run now previews both account-wide policies once the bootstrap stages converge and `--apply` still demands one |
+| [`examples/articles/uv/uv_maintenance.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_maintenance.py) | ❌ | ✅ |
 | [`examples/articles/uv/uv_packages.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_packages.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/articles/uv/uv_python.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_python.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/articles/uv/uv_tools.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_tools.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
@@ -1855,7 +1810,7 @@
 | [`examples/articles/website/nginx.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/nginx.py) | ✅ | roster filtered to Ubuntu 26.04, Ubuntu 24.04, Ubuntu 22.04; plan preview only; no `--apply` |
 | [`examples/articles/website/operations.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/operations.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; plan preview only; no `--apply` |
 | [`examples/articles/website/static_site.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/static_site.py) | ✅ | roster filtered to Ubuntu 26.04, Ubuntu 24.04, Ubuntu 22.04; plan preview only; no `--apply` |
-| [`examples/articles/website/web_app.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/web_app.py) | ❌ | exited 1 at capture; requires `REEMOTE_APP_SECRET` in the control environment, as designed |
+| [`examples/articles/website/web_app.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/web_app.py) | ❌ | ❌ |
 | [`examples/articles/website/website.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/website.py) | ✅ | no per-host output |
 | [`examples/articles/website/website_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/website_article_common.py) | ✅ | no per-host output |
 | [`examples/demonstrations/composition/deprovision_composition.py`](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/deprovision_composition.py) | ✅ | log only names Alma 10.3, CentOS 9 |
@@ -1907,7 +1862,7 @@
 | [`examples/modules/docker_compose_v2/docker_compose_v2_pull_or_build.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/docker_compose_v2_pull_or_build.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/modules/docker_compose_v2/docker_compose_v2_rendered_config.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/docker_compose_v2_rendered_config.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/modules/docker_compose_v2/docker_compose_v2_service_exec.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/docker_compose_v2_service_exec.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
-| [`examples/modules/docker_compose_v2/docker_compose_v2_up_check.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/docker_compose_v2_up_check.py) | 🕒 | budget expired at 60s |
+| [`examples/modules/docker_compose_v2/docker_compose_v2_up_check.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/docker_compose_v2_up_check.py) | 🕒 | 🕒 |
 | [`examples/modules/docker_compose_v2/docker_compose_v2_version.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/docker_compose_v2_version.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/modules/docker_compose_v2/provision_docker_compose_v2.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/provision_docker_compose_v2.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/modules/fail2ban/deprovision_fail2ban.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/deprovision_fail2ban.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
@@ -1921,7 +1876,7 @@
 | [`examples/modules/flatpak/install.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/flatpak/install.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/modules/fluent_bit/deprovision_fluent_bit.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/deprovision_fluent_bit.py) | ✅ | verdict and cells from the 2026-12-08 failing-subset re-run |
 | [`examples/modules/go/go_build.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_build.py) | ✅ | verdict and cells from the 2026-12-08 failing-subset re-run |
-| [`examples/modules/go/go_packages.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_packages.py) | 🕒 | budget expired at 60s |
+| [`examples/modules/go/go_packages.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_packages.py) | 🕒 | 🕒 |
 | [`examples/modules/iptables/deprovision_iptables.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/iptables/deprovision_iptables.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/modules/iptables/provision_iptables.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/iptables/provision_iptables.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/modules/lxc/deprovision_lxc.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/deprovision_lxc.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
@@ -1945,12 +1900,12 @@
 | [`examples/modules/nftables/nftables_example_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/nftables/nftables_example_common.py) | ✅ | no per-host output |
 | [`examples/modules/npm/deprovision_npm.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/deprovision_npm.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/modules/npm/npm_npm_packages.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/npm_npm_packages.py) | ✅ | verdict and cells from the 2026-12-08 failing-subset re-run |
-| [`examples/modules/openrc/openrc_service.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/openrc/openrc_service.py) | ❌ | `is_alpine` |
-| [`examples/modules/pam_u2f/pam_u2f_enable_service.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_enable_service.py) | ❌ | no per-host output |
+| [`examples/modules/openrc/openrc_service.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/openrc/openrc_service.py) | ❌ | ✅ |
+| [`examples/modules/pam_u2f/pam_u2f_enable_service.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_enable_service.py) | ❌ | ✅ |
 | [`examples/modules/pip/pip_packages.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/pip_packages.py) | ✅ | verdict and cells from the 2026-12-08 failing-subset re-run |
 | [`examples/modules/pip/pip_venv.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/pip_venv.py) | ✅ | verdict and cells from the 2026-12-08 failing-subset re-run |
 | [`examples/modules/pnpm/deprovision_pnpm.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/deprovision_pnpm.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
-| [`examples/modules/pnpm/pnpm_install.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_install.py) | 🕒 | budget expired at 60s; no per-host output |
+| [`examples/modules/pnpm/pnpm_install.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_install.py) | 🕒 | ✅ |
 | [`examples/modules/podman/podman_podman_container_inspect.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_container_inspect.py) | ✅ | verdict and cells from the 2026-12-08 failing-subset re-run |
 | [`examples/modules/podman/podman_podman_image_inspect.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_image_inspect.py) | ✅ | verdict and cells from the 2026-12-08 failing-subset re-run |
 | [`examples/modules/podman/podman_podman_images.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_images.py) | ✅ | verdict and cells from the 2026-12-08 failing-subset re-run |
@@ -1964,27 +1919,27 @@
 | [`examples/modules/postgresql/deprovision_postgresql.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/deprovision_postgresql.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; verdict and cells from the 2026-12-08 failing-subset re-run |
 | [`examples/modules/postgresql/provision_postgresql.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/provision_postgresql.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/modules/quadlet/deprovision_quadlet.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/deprovision_quadlet.py) | ✅ | log only names Alpine 3.25, Alpine 3.22 |
-| [`examples/modules/quadlet/provision_quadlet.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/provision_quadlet.py) | ❌ | skipped hosts |
+| [`examples/modules/quadlet/provision_quadlet.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/provision_quadlet.py) | ❌ | ✅ |
 | [`examples/modules/quadlet/quadlet_quadlet_generator_path.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_quadlet_generator_path.py) | ✅ | verdict and cells from the 2026-12-08 failing-subset re-run |
 | [`examples/modules/quadlet/quadlet_quadlet_lint.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_quadlet_lint.py) | ✅ | verdict and cells from the 2026-12-08 failing-subset re-run |
 | [`examples/modules/quadlet/quadlet_unit.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_unit.py) | ✅ | verdict and cells from the 2026-12-08 failing-subset re-run |
 | [`examples/modules/rustup/rustup_components.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_components.py) | ✅ | verdict and cells from the 2026-12-08 failing-subset re-run |
 | [`examples/modules/snap/deprovision_snap.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/deprovision_snap.py) | ✅ | log only names Alma 10.3, CentOS 9 |
 | [`examples/modules/snap/provision_snap.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/provision_snap.py) | ✅ | log only names Alma 10.3, CentOS 9 |
-| [`examples/modules/snap/snap_options.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_options.py) | ❌ | `is_ubuntu_or_redhat` |
-| [`examples/modules/step_ca/step_ca_ensure_provisioner.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_ensure_provisioner.py) | ❌ | no per-host output |
+| [`examples/modules/snap/snap_options.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_options.py) | ❌ | ✅ |
+| [`examples/modules/step_ca/step_ca_ensure_provisioner.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_ensure_provisioner.py) | ❌ | ❌ |
 | [`examples/modules/systemd/deprovision_systemd.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/deprovision_systemd.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/modules/systemd/systemd_daemon_reload.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_daemon_reload.py) | ✅ | the example skips the whole roster |
-| [`examples/modules/systemd/systemd_service.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_service.py) | ❌ | `is_systemd` |
+| [`examples/modules/systemd/systemd_service.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_service.py) | ❌ | ✅ |
 | [`examples/modules/systemd_networkd/deprovision_systemd_networkd.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/deprovision_systemd_networkd.py) | ✅ | log only names Alma 10.3, CentOS 9 |
 | [`examples/modules/systemd_networkd/provision_systemd_networkd.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/provision_systemd_networkd.py) | ✅ | log only names Alma 10.3, CentOS 9 |
 | [`examples/modules/systemd_networkd/systemd_networkd_networkd_unit_file.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_networkd_unit_file.py) | ✅ | log only names Alma 10.3, Alpine 3.25, Alpine 3.22, Ubuntu 22.04, Ubuntu 24.04 |
-| [`examples/modules/systemd_networkd/systemd_networkd_reconfigure_links.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_reconfigure_links.py) | ❌ | `runs_networkd` |
-| [`examples/modules/tailscale/tailscale_configure_node.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_configure_node.py) | ❌ | no per-host output |
-| [`examples/modules/tailscale/tailscale_ensure_authenticated.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_ensure_authenticated.py) | ❌ | no per-host output |
-| [`examples/modules/tailscale/tailscale_ensure_connection_state.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_ensure_connection_state.py) | 🕒 | budget expired at 60s |
+| [`examples/modules/systemd_networkd/systemd_networkd_reconfigure_links.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_reconfigure_links.py) | ❌ | ✅ |
+| [`examples/modules/tailscale/tailscale_configure_node.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_configure_node.py) | ❌ | ❌ |
+| [`examples/modules/tailscale/tailscale_ensure_authenticated.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_ensure_authenticated.py) | ❌ | ❌ |
+| [`examples/modules/tailscale/tailscale_ensure_connection_state.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_ensure_connection_state.py) | 🕒 | ❌ |
 | [`examples/modules/tailscale/tailscale_example_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_example_common.py) | ✅ | no per-host output |
-| [`examples/modules/ufw/ufw_state.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_state.py) | ❌ | `is_redhat` |
+| [`examples/modules/ufw/ufw_state.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_state.py) | ❌ | ❌ |
 | [`examples/modules/uv/uv_packages_venv.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_packages_venv.py) | ✅ | no per-host output |
 | [`examples/modules/wireguard/wireguard_sync_peers.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/wireguard/wireguard_sync_peers.py) | ✅ | verdict and cells from the 2026-12-08 failing-subset re-run |
 | [`examples/modules/zabbix/zabbix_api.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/zabbix/zabbix_api.py) | ✅ | log only names Alpine 3.25, Alpine 3.22 |
@@ -2014,7 +1969,7 @@
 | [`examples/roles/htpasswd.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/htpasswd.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/java.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/java.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/kibana.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kibana.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
-| [`examples/roles/logstash.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/logstash.py) | 🕒 | budget expired at 300s |
+| [`examples/roles/logstash.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/logstash.py) | 🕒 | 🕒 |
 | [`examples/roles/mailhog.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/mailhog.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/memcached.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/memcached.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/minio.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/minio.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
@@ -2024,22 +1979,22 @@
 | [`examples/roles/packer.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/packer.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/passenger.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/passenger.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; verdict and cells from the 2026-12-08 failing-subset re-run |
 | [`examples/roles/php.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
-| [`examples/roles/php_memcached.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_memcached.py) | 🕒 | budget expired at 60s |
+| [`examples/roles/php_memcached.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_memcached.py) | 🕒 | ❌ |
 | [`examples/roles/php_mysql.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_mysql.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/php_pecl.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_pecl.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/php_pgsql.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_pgsql.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/php_redis.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_redis.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/php_versions.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_versions.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/php_xdebug.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_xdebug.py) | ✅ | log only names Ubuntu 22.04, Ubuntu 24.04 |
-| [`examples/roles/pip.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/pip.py) | ❌ | `is_ubuntu` |
+| [`examples/roles/pip.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/pip.py) | ❌ | ❌ |
 | [`examples/roles/postfix.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/postfix.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/postgresql.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/postgresql.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
-| [`examples/roles/rabbitmq.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/rabbitmq.py) | 🕒 | budget expired at 60s; skipped hosts |
+| [`examples/roles/rabbitmq.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/rabbitmq.py) | 🕒 | ✅ |
 | [`examples/roles/repo_epel.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/repo_epel.py) | ✅ | log only names Alma 10.3, CentOS 9 |
 | [`examples/roles/repo_remi.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/repo_remi.py) | ✅ | log only names Alma 10.3, CentOS 9 |
 | [`examples/roles/samba.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/samba.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/security.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/security.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
-| [`examples/roles/solr.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/solr.py) | 🕒 | budget expired at 60s |
+| [`examples/roles/solr.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/solr.py) | 🕒 | 🕒 |
 | [`examples/roles/ssh_chroot_jail.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/ssh_chroot_jail.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04; verdict and cells from the 2026-12-08 failing-subset re-run |
 | [`examples/roles/supervisor.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/supervisor.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/swap.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/swap.py) | ✅ | log only names Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
