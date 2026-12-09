@@ -5,7 +5,9 @@
 
 This real-SSH example reads and validates ``inventory.json``, builds a sync,
 branch-free deploy and runs prepare (``dry=True``) before apply. Every request
-uses the static ``is_redhat`` guard and ``sudo=True``. The offline pytest suite
+uses the static ``is_ubuntu_or_redhat`` guard and ``sudo=True``; the guard
+excludes Alpine because ``present=False`` removal reloads with ``sysctl --system``,
+which BusyBox's ``sysctl`` applet does not implement. The offline pytest suite
 injects ``SimulatedHost`` and never connects.
 
 ``settings`` is a tuple of pairs, not a dict, because ``op()`` arguments must be
@@ -51,15 +53,15 @@ PATH = "/etc/sysctl.d/50-network.conf"
 SETTINGS = (("vm.swappiness", 10), ("net.ipv4.ip_forward", 1))
 
 
-def is_redhat(host: Host) -> bool:
+def is_ubuntu_or_redhat(host: Host) -> bool:
     """Read only static inventory data in the ``when`` guard."""
-    return host.family == "RedHat"
+    return host.family in ("Ubuntu", "RedHat")
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Write the file twice to demonstrate per-step idempotence."""
-    yield op(sysctl_d.file, name="Install drop-in", path=PATH, settings=SETTINGS, sudo=True, when=is_redhat)
-    yield op(sysctl_d.file, name="Verify drop-in", path=PATH, settings=SETTINGS, sudo=True, when=is_redhat)
+    yield op(sysctl_d.file, name="Install drop-in", path=PATH, settings=SETTINGS, sudo=True, when=is_ubuntu_or_redhat)
+    yield op(sysctl_d.file, name="Verify drop-in", path=PATH, settings=SETTINGS, sudo=True, when=is_ubuntu_or_redhat)
 
 
 async def main() -> None:

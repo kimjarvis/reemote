@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``sysctl.Sysctl`` fact on real RedHat hosts.
+"""Example: gather the ``sysctl.Sysctl`` fact on real hosts of every family.
 
 This is a *usage* example, not part of the library. Like
 ``examples/modules/server/server_locales.py``, it reads a single **fact**
@@ -16,14 +16,15 @@ two-phase execution model:
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Guard the gather with a ``when`` predicate: ``is_redhat`` reads only
-   **static** inventory data -- ``host.family`` -- and the fact is gathered
-   on the hosts that pass it. ``gather_fact`` itself takes no ``when``
-   parameter, so the predicate filters the host list before the fan-out --
-   the direct equivalent of a driver-side skip. Hosts outside the
-   ``\"RedHat\"`` family are named on a
-   ``== Skipped (when guard is_redhat): ... ==`` line and never connected.
-4. Gather ``Sysctl`` on the guarded hosts at once with the driver's ``gather_fact``
+3. Gather the fact on **every** inventory host -- the read needs no ``when``
+   guard. ``Sysctl`` runs ``sysctl`` for the named keys, a command every
+   family ships (``procps``/``procps-ng`` on Ubuntu and RedHat, BusyBox's own
+   ``sysctl`` applet on Alpine), so all three families answer the same read.
+   ``gather_fact`` takes no ``when`` parameter of its own, so a predicate
+   could only ever have narrowed the host list before the fan-out; with
+   nothing to exclude, every materialized host is connected and gathered, and
+   no name appears on a ``== Skipped ... ==`` line.
+4. Gather ``Sysctl`` on every inventory host at once with the driver's ``gather_fact``
    helper -- it fans the fact's ``process`` coroutine out across the
    inventory with ``asyncio.gather`` and returns a host-name-keyed mapping
    -- then print each host's settings with ``json.dumps(..., indent=2)``.
@@ -71,16 +72,6 @@ from reemote import (
 # scalar, so all three parsed value shapes show up in the output.
 KEYS = ["fs.file-max", "net.ipv4.ip_local_port_range", "vm.swappiness"]
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
-    """
-    return host.family == "RedHat"
-
 
 async def main() -> None:
     hosts: list[Host] = []
@@ -90,21 +81,12 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Materialize every inventory entry up front, then guard the gather
-        # below -- a skipped host never reaches the fan-out at all.
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        # Apply the ``when`` guard before the fan-out: gather_fact has no
-        # ``when`` parameter of its own, so filtering the host list with the
-        # predicate is the equivalent of the driver skipping a guarded
-        # request on ineligible hosts -- the skipped hosts are never
-        # connected, exactly as a skipped request is never materialized.
-        hosts = [host for host in all_hosts if is_redhat(host)]
-        skipped = [host.name for host in all_hosts if host not in hosts]
-        if skipped:
-            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
-        # Gather the fact across the guarded hosts concurrently: gather_fact
+        # Materialize every inventory entry: the read needs no family guard,
+        # so no host is filtered out of the fan-out below and none is skipped.
+        hosts = [Host.from_inventory(entry) for entry in inventory]
+        # Gather the fact across every inventory host concurrently: gather_fact
         # fans Sysctl.process out with asyncio.gather and returns a
-        # host-name-keyed mapping, so both SSH round-trips overlap instead of
+        # host-name-keyed mapping, so the SSH round-trips overlap instead of
         # running one host at a time. The keys argument is forwarded verbatim:
         # process runs `sysctl <keys> 2>/dev/null || true` and parses just
         # those settings.

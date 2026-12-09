@@ -14,19 +14,23 @@ the [`sysctl` module page](../../modules/sysctl.md). The runtime fact's
 example relocated here from `examples/modules/server/server_sysctl.py` when
 the `Sysctl` fact moved to this namespace.
 
-Both operation examples read the shared project-root `inventory.json`,
-guard every request with `when=is_redhat` (the web1/web2 hosts) and flag
-their requests `sudo=True` — writing root-owned `/etc`
+Both operation examples read the shared project-root `inventory.json` and
+carry no `when` guard: `sysctl` is a universal Linux interface (`procps`/`procps-ng`
+on Ubuntu and RedHat, BusyBox's own `sysctl` applet on Alpine), so they run on
+every family. Each elevated request carries the host family's escalator
+(`sudo=not doas, doas=doas`) — writing root-owned `/etc`
 configuration and applying kernel settings needs root, while the spool
-transfer itself stays unprivileged. They write kernel tuning and reload it,
+transfer itself stays unprivileged; the sudo-less Alpine demo host rides the
+driver's passwordless `doas -n`. The three read-only fact gathers likewise run
+unguarded on every host. They write kernel tuning and reload it,
 so they are compile-checked and exercised by the offline example harness
 rather than run against shared hosts; name your own throwaway machines in
 `inventory.json` in your working directory to execute them for real.
 
 **Host-policy prerequisite.** `sysctl` (from `procps-ng`) is already
-installed and the requests are correctly flagged `sudo=True`, but applying
-a kernel key (`sysctl -w`) and writing `/etc` both require an **unconfined
-sudo domain**. On the demo hosts sudo lands in the confined `staff_t`
+installed and each request carries its family's escalator, but on the SELinux
+hosts applying a kernel key (`sysctl -w`) and writing `/etc` both require an
+**unconfined sudo domain**. On the demo hosts sudo lands in the confined `staff_t`
 domain, so `sysctl -w vm.swappiness` fails with "permission denied on key"
 and the drop-in install fails reading its `/tmp` spool / writing
 `/etc/sysctl.d` — a host-policy prerequisite, not a script gap. Map the

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``sysctl.SysctlFile`` fact on real RedHat hosts.
+"""Example: gather the ``sysctl.SysctlFile`` fact on real hosts of every family.
 
 This is a *usage* example, not part of the library. Like
 ``examples/modules/sysctl/sysctl_sysctl.py``, it reads a single **fact**
@@ -16,14 +16,14 @@ two-phase execution model:
 2. Materialize each entry into a plain ``Host`` with the default
    ``Host.from_inventory`` factory. Each ``Host`` lazily opens an asyncssh
    connection from its ``connection`` data when a fact is gathered.
-3. Guard the gather with a ``when`` predicate: ``is_redhat`` reads only
-   **static** inventory data -- ``host.family`` -- and the fact is gathered
-   on the hosts that pass it. ``gather_fact`` itself takes no ``when``
-   parameter, so the predicate filters the host list before the fan-out --
-   the direct equivalent of a driver-side skip. Hosts outside the
-   ``\"RedHat\"`` family are named on a
-   ``== Skipped (when guard is_redhat): ... ==`` line and never connected.
-4. Gather ``SysctlFile`` on the guarded hosts at once with the driver's
+3. Gather the fact on **every** inventory host -- the read needs no ``when``
+   guard. ``SysctlFile`` only ``test -e``/``cat``s a single config path, both
+   of which exist on every family, so all three answer the same read.
+   ``gather_fact`` takes no ``when`` parameter of its own, so a predicate
+   could only ever have narrowed the host list before the fan-out; with
+   nothing to exclude, every materialized host is connected and gathered, and
+   no name appears on a ``== Skipped ... ==`` line.
+4. Gather ``SysctlFile`` on every inventory host at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out
    across the inventory with ``asyncio.gather`` and returns a
    host-name-keyed mapping -- then print each host's file text.
@@ -70,16 +70,6 @@ from reemote import (
 # same way -- the fact takes any single path.
 SYSCTL_FILE = "/etc/sysctl.conf"
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
-    """
-    return host.family == "RedHat"
-
 
 async def main() -> None:
     hosts: list[Host] = []
@@ -89,21 +79,12 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
-        # Materialize every inventory entry up front, then guard the gather
-        # below -- a skipped host never reaches the fan-out at all.
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        # Apply the ``when`` guard before the fan-out: gather_fact has no
-        # ``when`` parameter of its own, so filtering the host list with the
-        # predicate is the equivalent of the driver skipping a guarded
-        # request on ineligible hosts -- the skipped hosts are never
-        # connected, exactly as a skipped request is never materialized.
-        hosts = [host for host in all_hosts if is_redhat(host)]
-        skipped = [host.name for host in all_hosts if host not in hosts]
-        if skipped:
-            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
-        # Gather the fact across the guarded hosts concurrently: gather_fact
+        # Materialize every inventory entry: the read needs no family guard,
+        # so no host is filtered out of the fan-out below and none is skipped.
+        hosts = [Host.from_inventory(entry) for entry in inventory]
+        # Gather the fact across every inventory host concurrently: gather_fact
         # fans SysctlFile.process out with asyncio.gather and returns a
-        # host-name-keyed mapping, so both SSH round-trips overlap. The path
+        # host-name-keyed mapping, so the SSH round-trips overlap. The path
         # argument is forwarded to process verbatim (and shell-quoted there).
         contents = await gather_fact(hosts, SysctlFile, SYSCTL_FILE)
     except (OSError, json.JSONDecodeError) as exc:

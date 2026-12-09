@@ -4,9 +4,12 @@
 """Reload sysctl configuration with ``sysctl_d.reload``.
 
 The example validates ``inventory.json``, prints a dry-run plan and applies a
-branch-free deploy on hosts selected by the static ``is_redhat`` guard. Each
-request is flagged ``sudo=True``. The offline pytest suite injects
-``SimulatedHost`` and never opens a network connection.
+branch-free deploy on hosts selected by the static ``is_ubuntu_or_redhat`` guard.
+The guard excludes Alpine because the ``sysctl_d`` reload family leans on
+``sysctl --system`` (the ``file=None`` form noted below shows it), which BusyBox's
+``sysctl`` applet does not implement. Each request is flagged ``sudo=True``. The
+offline pytest suite injects ``SimulatedHost`` and never opens a network
+connection.
 
 This operation is intentionally stateless: it always yields a reload command.
 With ``file=/etc/sysctl.d/50-network.conf`` it runs ``sysctl -p <file>`` and
@@ -47,14 +50,14 @@ from reemote import (
 PATH = "/etc/sysctl.d/50-network.conf"
 
 
-def is_redhat(host: Host) -> bool:
+def is_ubuntu_or_redhat(host: Host) -> bool:
     """Read only static inventory data in the ``when`` guard."""
-    return host.family == "RedHat"
+    return host.family in ("Ubuntu", "RedHat")
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Reload the scoped drop-in, not unrelated host configuration."""
-    yield op(sysctl_d.reload, name="Reload network drop-in", file=PATH, sudo=True, when=is_redhat)
+    yield op(sysctl_d.reload, name="Reload network drop-in", file=PATH, sudo=True, when=is_ubuntu_or_redhat)
 
 
 async def main() -> None:

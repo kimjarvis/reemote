@@ -4,9 +4,12 @@
 """Manage one assignment with ``sysctl_d.setting``.
 
 The real-SSH example validates ``inventory.json``, prints a dry-run plan and then
-applies a branch-free deploy guarded by the static ``is_redhat`` predicate.
-Requests carry ``sudo=True`` because installing the drop-in and reloading kernel
-settings need root. The offline pytest suite uses ``SimulatedHost`` instead.
+applies a branch-free deploy guarded by the static ``is_ubuntu_or_redhat``
+predicate. The guard excludes Alpine because the ``sysctl_d`` drop-in lifecycle
+reloads with ``sysctl --system``, which the BusyBox ``sysctl`` applet on Alpine
+does not implement. Requests carry ``sudo=True`` because installing the drop-in
+and reloading kernel settings need root (both Ubuntu and RedHat ship ``sudo``).
+The offline pytest suite uses ``SimulatedHost`` instead.
 
 The keyed edit preserves unrelated assignments and comments, replaces the first
 active occurrence of the key, drops later duplicates and appends a missing key.
@@ -46,15 +49,15 @@ from reemote import (
 PATH = "/etc/sysctl.d/50-network.conf"
 
 
-def is_redhat(host: Host) -> bool:
+def is_ubuntu_or_redhat(host: Host) -> bool:
     """Read only static inventory data in the ``when`` guard."""
-    return host.family == "RedHat"
+    return host.family in ("Ubuntu", "RedHat")
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Set one key and then prove the repeat request is unchanged."""
-    yield op(sysctl_d.setting, name="Set swappiness", file=PATH, key="vm.swappiness", value=10, sudo=True, when=is_redhat)
-    yield op(sysctl_d.setting, name="Verify swappiness", file=PATH, key="vm.swappiness", value=10, sudo=True, when=is_redhat)
+    yield op(sysctl_d.setting, name="Set swappiness", file=PATH, key="vm.swappiness", value=10, sudo=True, when=is_ubuntu_or_redhat)
+    yield op(sysctl_d.setting, name="Verify swappiness", file=PATH, key="vm.swappiness", value=10, sudo=True, when=is_ubuntu_or_redhat)
 
 
 async def main() -> None:

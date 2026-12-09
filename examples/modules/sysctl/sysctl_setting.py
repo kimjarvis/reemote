@@ -39,7 +39,8 @@ The write follows the ``systemd.dropin`` spool pattern: an **unprivileged**
 scp transfer spools the edited text into a dest-derived ``/tmp`` directory, then an
 **elevated** ``sh -c`` install copies it into place ``0644`` and removes the
 spool. Only the shell steps are escalated -- the transfer itself never is --
-so the request is flagged ``sudo=True`` while the file lands root-owned.
+so the request carries the family's escalator (``sudo`` on Ubuntu and RedHat,
+``doas`` on Alpine) while the file lands root-owned.
 
 The script yields the *same* request twice to show idempotence across the two
 phases: the prepare phase plans both as changes when the setting is absent
@@ -52,15 +53,16 @@ compile-checked and exercised by the offline example harness rather than run aga
 shared hosts; replace ``inventory.json`` in the current working directory with your
 own file of throwaway machines to execute it for real.
 
-Every request carries ``when=is_redhat``, the declarative eligibility guard: the
-predicate reads only **static** inventory data -- ``host.family``, set by the
-``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
-the prepare and apply phases reach the same skip decision. The driver skips a rejected
-request without materializing it, so on hosts outside the ``"RedHat"`` family neither
-the commands nor the facts behind them run, and plan and log render the step as
-``[skipped: when guard is_redhat]`` in its lockstep slot. The inventory is read from
-``inventory.json`` in the current working directory; edit it there to target your
-machines.
+Every request runs on **every** host and carries the family's escalator
+(``sudo=not doas, doas=doas``) rather than a ``when`` guard: sysctl is a
+universal Linux interface -- ``sysctl -w``/``sysctl -p`` ship on every family
+(``procps``/``procps-ng`` on Ubuntu and RedHat, BusyBox's own ``sysctl`` applet
+on Alpine) -- so only the elevation tool varies. ``is_alpine`` reads **static**
+inventory data -- ``host.family``, set by the ``\"family\"`` key of the inventory
+entry -- and is a stable module-level function, so the prepare and apply phases
+reach the same choice; the Alpine demo host has no ``sudo`` binary and rides the
+driver's passwordless ``doas -n``. The inventory is read from ``inventory.json``
+in the current working directory; edit it there to target your machines.
 
 Run it with::
 
@@ -94,38 +96,42 @@ from reemote import (
 KEY = "vm.swappiness"
 VALUE = 10
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision.
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- only the choice of
+    elevation tool: the Alpine demo host ships no ``sudo`` binary, so its
+    elevated steps run under the driver's passwordless ``doas -n``.
     """
-    return host.family == "RedHat"
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Ensure vm.swappiness -- twice, to show idempotence.
 
     Branch-free, so the request sequence is identical in the prepare and apply
-    phases; the operation's own fact comparisons decide what changes.
+    phases; the operation's own fact comparisons decide what changes. The
+    elevated steps carry the family's escalator (``sudo=not doas, doas=doas``).
     """
+    doas = is_alpine(host)
     yield op(
         sysctl.setting,
         name="Tune vm.swappiness",
         key=KEY,
         value=VALUE,
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
     yield op(
         sysctl.setting,
         name="Re-ensure vm.swappiness (no-op)",
         key=KEY,
         value=VALUE,
-        sudo=True,
-        when=is_redhat,
+        sudo=not doas,
+        doas=doas,
     )
 
 

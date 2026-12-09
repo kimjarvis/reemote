@@ -1,13 +1,14 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Gather ``sysctl_d.SysctlDropInFiles`` from real RedHat hosts.
+"""Gather ``sysctl_d.SysctlDropInFiles`` from real hosts of every family.
 
 The script reads and validates ``inventory.json``, materializes hosts through
-``Host.from_inventory``, filters them with the static ``is_redhat`` predicate and
-fans the read-only fact out with ``gather_fact``. Results print in inventory
-order as JSON. Every connection is closed in ``finally``; the pytest suite uses
-``SimulatedHost`` instead and never opens a network connection.
+``Host.from_inventory`` and fans the read-only fact out with ``gather_fact`` --
+listing ``/etc/sysctl.d`` needs no ``when`` guard, so every inventory host is
+gathered. Results print in inventory order as JSON. Every connection is closed in
+``finally``; the pytest suite uses ``SimulatedHost`` instead and never opens a
+network connection.
 
 Only direct ``*.conf`` children are listed, sorted by path. Missing directories
 and non-configuration files contribute no entries. Use this fact to inspect the
@@ -34,21 +35,12 @@ from reemote import (
 )
 
 
-def is_redhat(host: Host) -> bool:
-    """Read only static inventory data in the ``when`` guard."""
-    return host.family == "RedHat"
-
-
 async def main() -> None:
     hosts: list[Host] = []
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        hosts = [host for host in all_hosts if is_redhat(host)]
-        skipped = [host.name for host in all_hosts if not is_redhat(host)]
-        if skipped:
-            print("== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+        hosts = [Host.from_inventory(entry) for entry in inventory]
         results = await gather_fact(hosts, SysctlDropInFiles)
     except (OSError, json.JSONDecodeError, InventoryError, CommandError, HostConnectionError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)

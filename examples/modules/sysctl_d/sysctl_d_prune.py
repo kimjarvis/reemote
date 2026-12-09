@@ -4,7 +4,9 @@
 """Prune unmanaged drop-ins with ``sysctl_d.prune``.
 
 The real-SSH example validates ``inventory.json``, prints a dry-run plan and then
-applies a branch-free deploy selected by the static ``is_redhat`` predicate.
+applies a branch-free deploy selected by the static ``is_ubuntu_or_redhat``
+predicate. The guard excludes Alpine because removals reload with
+``sysctl --system``, which BusyBox's ``sysctl`` applet does not implement.
 Requests carry ``sudo=True``. The offline pytest suite injects ``SimulatedHost``
 and never opens a network connection.
 
@@ -47,14 +49,14 @@ DIRECTORY = "/etc/sysctl.d/reemote-example"
 KEEP = (DIRECTORY + "/10-keep.conf",)
 
 
-def is_redhat(host: Host) -> bool:
+def is_ubuntu_or_redhat(host: Host) -> bool:
     """Read only static inventory data in the ``when`` guard."""
-    return host.family == "RedHat"
+    return host.family in ("Ubuntu", "RedHat")
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Prune only the example-owned directory."""
-    yield op(sysctl_d.prune, name="Prune example drop-ins", keep=KEEP, path=DIRECTORY, sudo=True, when=is_redhat)
+    yield op(sysctl_d.prune, name="Prune example drop-ins", keep=KEEP, path=DIRECTORY, sudo=True, when=is_ubuntu_or_redhat)
 
 
 async def main() -> None:

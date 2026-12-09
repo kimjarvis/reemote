@@ -7,9 +7,13 @@ warning and error-reporting contract.
 
 The three read-only fact examples gather `SysctlDropInFiles`,
 `SysctlDropInConfig` and `SysctlEffective` through `gather_fact` and print the
-results. The four operation examples validate the project-root `inventory.json`,
-print a dry-run plan, then apply a branch-free deploy guarded by the static
-`is_redhat` predicate. Every mutating request carries `sudo=True`.
+results. Each gather runs unguarded on every inventory host — the facts only read
+`sysctl -a` or a drop-in file, present on every family. The four operation examples
+validate the project-root `inventory.json`, print a dry-run plan, then apply a
+branch-free deploy guarded by the static `is_ubuntu_or_redhat` predicate: the
+drop-in lifecycle reloads with `sysctl --system`, which BusyBox's `sysctl` applet
+on Alpine does not implement, so the `alpine` host is skipped. Every mutating
+request carries `sudo=True` (both Ubuntu and RedHat ship `sudo`).
 
 The write and reload examples change root-owned configuration and live kernel
 settings. The prune example deliberately targets a dedicated

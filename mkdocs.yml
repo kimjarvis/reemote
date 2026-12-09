@@ -314,6 +314,7 @@ nav:
         - Configuration Management 1: articles/linux.md
         - Configuration Management 2: articles/website.md
         - Migrating Ansible Roles: articles/migrate.md
+        - Release 0.1.5: articles/release015.md
       - Connectors:
         - Docker connector: articles/docker_connector.md
       - Modules:
