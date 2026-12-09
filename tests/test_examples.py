@@ -140,6 +140,36 @@ SNAPSHOT_ARGS = {
         "examples/modules/tailscale/provision_tailscale.py",
         "_redhat_deploy",
     ): lambda name: "10",
+    # The pnpm example carries the per-host PATH it reads control-side into each
+    # request's ``env`` meta-parameter, so the drain only needs some PATH; the
+    # requests are identical apart from that text.
+    (
+        "examples/modules/pnpm/pnpm_packages_op.py",
+        "make_deploy",
+    ): lambda name: {name: "/usr/local/bin"},
+    # The go example maps each host to the two package tokens its toolchain
+    # builds; one modern pair stands in for the ``GoVersion`` read main()
+    # performs, so the drain builds the same four requests the live run sends.
+    (
+        "examples/modules/go/go_packages.py",
+        "make_deploy",
+    ): lambda name: {
+        name: (
+            "honnef.co/go/tools/cmd/staticcheck=v0.6.1",
+            "mvdan.cc/gofumpt",
+        )
+    },
+    # The two quadlet deploys act only on hosts whose podman ships a Quadlet
+    # generator, the mapping ``provision_generator`` reads back after installing
+    # it; one located path makes every systemd host eligible offline.
+    (
+        "examples/modules/quadlet/quadlet_service.py",
+        "make_deploy",
+    ): lambda name: {name: "/usr/libexec/podman/quadlet"},
+    (
+        "examples/modules/quadlet/quadlet_validate.py",
+        "make_deploy",
+    ): lambda name: {name: "/usr/libexec/podman/quadlet"},
 }
 
 
