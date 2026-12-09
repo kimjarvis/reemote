@@ -99,13 +99,30 @@ the profile names `ufw app list` prints under its `Available
 applications:` header — the names `rule(app=...)` references.
 
 An inactive firewall prints no numbered rows, but its ruleset still lives
-as `### tuple ###` lines in `/etc/ufw/user.rules` (v4) and
-`/etc/ufw/user6.rules` (v6) — exactly the state a demo builds while the
+as `### tuple ###` lines in the v4 and v6 `user.rules` files —
+`/etc/ufw/user.rules` and `/etc/ufw/user6.rules` on Debian/Ubuntu
+packaging, `/var/lib/ufw/user.rules` and `/var/lib/ufw/user6.rules` on the
+RHEL-family EPEL build (`rpm -qc ufw` answers the `/var/lib/ufw` pair
+there) — exactly the state a demo builds while the
 firewall is down — so `UfwRules` follows an empty listing with a read of
 those files (the tuple field order is action, protocol, destination port,
 destination address, source port, source address and interfaces; a routed
 pair uses `in_<iface>!out_<iface>`, and a comment rides as hex-encoded
 `comment=`), giving the same `UfwRule` entries the active listing would.
+
+That second read walks all four paths in one shell and skips the files the
+host does not have, so a single command answers on either packaging — and
+GNU grep would exit 2 on a named-but-absent file, which the two-tier root
+read would otherwise classify as a denial rather than an empty ruleset.
+A profile rule is the spelling those six fields do not cover: ufw writes
+the destination and source profile names between the addresses and the
+interface field, `%20`-escaping the spaces of a name and `-` where the rule
+has no profile. ufw's own listing prints a profile in place of the port it
+stands for and drops the `/proto` suffix, so the read gives up the same
+fields: a destination profile fills `app` with an empty `port`, a source
+profile only empties `from_port`, and either one empties `protocol` — the
+row the numbered listing yields for that rule, which is what makes the two
+reads one rule rather than two.
 
 ## Operations
 

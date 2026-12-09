@@ -4,7 +4,7 @@
 | --- | --- |
 | Examples swept | 1058 |
 | Corpus | 962 example programs, 38 deprovisioners, 32 provisioners, 29 shared helpers, 2 package markers (1063 files under `examples/`; the markers, the control-node helpers `app_secrets.py` and `inventory_data.py` and the container-staged `assets/app/app_runtime.py` are not runnable deploys) |
-| Result | 1014 passed, 39 failed, 5 timed out (merged ledger: the 8 December capture with the solo roles re-run, the 2026-12-08 failing-subset re-run and the 2026-12-09 lock-gated re-run of the dpkg-lock victims folded in) |
+| Result | 1015 passed, 38 failed, 5 timed out (merged ledger: the 8 December capture with the solo roles re-run, the 2026-12-08 failing-subset re-run, the 2026-12-09 lock-gated re-run of the dpkg-lock victims and the 2026-12-09 RedHat ufw re-run folded in) |
 | Hosts | 7 hosts, 7 distinct OS releases |
 | Verdicts | `.cache/sweep-1208/results.txt` |
 | Per-host detail | `.cache/sweep-1208/logs/` |
@@ -13,6 +13,7 @@
 | Mid-sweep edits | commit `aca63c4` retargeted `examples/modules/apt/apt_ppa.py` from the dead Bitcoin PPA to the deadsnakes PPA at 10:52, inside the sweep window, so that row's cell and its log name different repositories |
 | Post-sweep widening | `examples/articles/files` dropped its Ubuntu-only inventory filter and `when=is_ubuntu` guards for a per-family escalator (`sudo` on Ubuntu and RedHat, `doas` on the sudo-less Alpine hosts). All eight runnable scripts were re-verified live on all seven hosts on 2026-12-08, so its cells and the totals below carry that re-run rather than the sweep window |
 | Failing-subset re-run | the rows the capture did not pass were re-run live against the same seven hosts: the 2026-12-08 pass (`.cache/failrerun-1215/`) plus a 600-second solo pass (`.cache/solo-1215/`), then on 2026-12-09 a failing-subset sweep (`.cache/failrerun-131/`, 108 rows) that self-inflicted a dpkg-lock cascade from three 60/300-second budget kills, followed by a lock-gated re-run of the 35 lock victims (`.cache/lockvict-131/`) that turned 25 of them green; every green row folds its newest verdict, the rest stand |
+| RedHat ufw re-run | the `examples/modules/ufw` failure was not the scripts: on the EPEL build `UfwRules` read only the Debian `/etc/ufw/user.rules` pair, so a down firewall answered no rules at all, and both hosts still carried a stale `ENABLED=yes` whose iptables chains the last reboot had dropped. `UfwRules` now walks all four rules-file paths and models ufw's application-profile tuple spelling, and both hosts were set straight with `sudo ufw disable`; the nine scripts were re-run live on Alma 10.3 and CentOS 9 on 2026-12-09 (`.cache/ufw-el-1209/`), which turns `ufw_state.py` green on the host its ❌ named and fills the CentOS 9 cell that run never reached |
 
 ## Legend
 
@@ -39,8 +40,8 @@
 
 | Column | ✅ | ❌ | 🕒 | guarded |
 | --- | --- | --- | --- | --- |
-| CentOS 9 | 716 | 1 | 1 | 340 |
-| Alma 10.3 | 728 | 3 | 1 | 326 |
+| CentOS 9 | 717 | 1 | 1 | 339 |
+| Alma 10.3 | 729 | 2 | 1 | 326 |
 | Alpine 3.22 | 339 | 8 | 0 | 711 |
 | Alpine 3.25 | 340 | 0 | 0 | 718 |
 | Ubuntu 22.04 | 796 | 8 | 2 | 252 |
@@ -49,7 +50,7 @@
 
 | Family | hosts | ✅ | ❌ | 🕒 | guarded |
 | --- | --- | --- | --- | --- | --- |
-| RedHat | 2 | 1444 | 4 | 2 | 666 |
+| RedHat | 2 | 1446 | 3 | 2 | 665 |
 | Alpine | 2 | 679 | 8 | 0 | 1429 |
 | Ubuntu | 3 | 2386 | 26 | 4 | 758 |
 
@@ -1393,7 +1394,7 @@
 | [**ufw_logging.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_logging.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**ufw_reset.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_reset.py) | ✅ | ✅ |  |  |  |  |  |
 | [**ufw_rule.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_rule.py) | ✅ | ✅ |  |  |  |  |  |
-| [**ufw_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_state.py) |  | ❌ |  |  |  |  |  |
+| [**ufw_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_state.py) | ✅ | ✅ |  |  |  |  |  |
 | [**ufw_ufw_applications.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_ufw_applications.py) | ✅ | ✅ |  |  |  |  |  |
 | [**ufw_ufw_rules.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_ufw_rules.py) | ✅ | ✅ |  |  |  |  |  |
 | [**ufw_ufw_status.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_ufw_status.py) | ✅ | ✅ |  |  |  |  |  |
@@ -1552,7 +1553,7 @@
 | Ubuntu 22.04+Ubuntu 24.04+Ubuntu 26.04 | 5 |
 | Ubuntu 26.04 | 5 |
 | Ubuntu 22.04 | 4 |
-| Alma 10.3 | 3 |
+| Alma 10.3 | 2 |
 | Ubuntu 24.04 | 3 |
 | Alma 10.3+CentOS 9+Ubuntu 22.04+Ubuntu 24.04+Ubuntu 26.04 | 1 |
 | CentOS 9 | 1 |
@@ -1580,7 +1581,6 @@
 | [`examples/modules/podman/podman_volume.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_volume.py) | Alpine 3.22 |
 | [`examples/modules/step_ca/step_ca_ensure_directories.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_ensure_directories.py) | Alma 10.3 |
 | [`examples/modules/step_ca/step_ca_initialize_ca.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_initialize_ca.py) | Alma 10.3 |
-| [`examples/modules/ufw/ufw_state.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_state.py) | Alma 10.3 |
 | [`examples/roles/composer.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/composer.py) | Ubuntu 26.04 |
 | [`examples/roles/logstash.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/logstash.py) | Alma 10.3, CentOS 9, Ubuntu 22.04, Ubuntu 24.04, Ubuntu 26.04 |
 | [`examples/roles/nodejs.py`](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nodejs.py) | Ubuntu 26.04 |
@@ -1939,7 +1939,7 @@
 | [`examples/modules/tailscale/tailscale_ensure_authenticated.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_ensure_authenticated.py) | ❌ | ❌ |
 | [`examples/modules/tailscale/tailscale_ensure_connection_state.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_ensure_connection_state.py) | 🕒 | ❌ |
 | [`examples/modules/tailscale/tailscale_example_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/tailscale_example_common.py) | ✅ | no per-host output |
-| [`examples/modules/ufw/ufw_state.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_state.py) | ❌ | ❌ |
+| [`examples/modules/ufw/ufw_state.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_state.py) | ✅ | log only names Alma 10.3, CentOS 9; verdict and cells from the 2026-12-09 RedHat ufw re-run |
 | [`examples/modules/uv/uv_packages_venv.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_packages_venv.py) | ✅ | no per-host output |
 | [`examples/modules/wireguard/wireguard_sync_peers.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/wireguard/wireguard_sync_peers.py) | ✅ | verdict and cells from the 2026-12-08 failing-subset re-run |
 | [`examples/modules/zabbix/zabbix_api.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/zabbix/zabbix_api.py) | ✅ | log only names Alpine 3.25, Alpine 3.22 |

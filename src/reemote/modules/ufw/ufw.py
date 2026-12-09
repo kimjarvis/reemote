@@ -327,26 +327,41 @@ def _parse_rule_line(line: str) -> "UfwRule | None":
     )
 
 
-# One ``### tuple ###`` line of /etc/ufw/user.rules. UFW's field order is
-# ``<action> <protocol> <dport> <dst> <sport> <src> <ifaces>``; a route
-# action is ``route:<action>``, a logged action carries a ``_log`` suffix,
-# and paired interfaces use ``in_<iface>!out_<iface>``. A comment rides as
-# ``comment=<hex>`` (the text hex-encoded by ufw).
+# One ``### tuple ###`` line of the user.rules files. UFW's field order is
+# ``<action> <protocol> <dport> <dst> <sport> <src>`` plus a tail: a plain
+# rule ends with its ``<ifaces>`` spelling, an application-profile rule
+# rides two fields before it (``<dapp> <sapp>``, a profile name with its
+# spaces written ``%20`` and ``-`` for "no profile"), and a comment always
+# rides last as ``comment=<hex>`` (the text hex-encoded by ufw). A route
+# action is ``route:<action>``, a logged action carries a ``_log`` suffix
+# and paired interfaces use ``in_<iface>!out_<iface>``. ufw accepts a
+# 6..9-field tuple: the short forms are its upgrade path, which simply
+# spells no ``<ifaces>`` and so means the default ``in`` direction.
 _TUPLE_PATTERN = re.compile(
-    r"^### tuple ### (\S+) (\S+) (\S+) (\S+) (\S+) (\S+)(?: (\S+))?"
-    r"(?: comment=([0-9a-f]+))?\s*$"
+    r"^### tuple ### (\S+) (\S+) (\S+) (\S+) (\S+) (\S+)(?: (.*))?$"
 )
+
+# The ``comment=`` payload: lower-case hex, as ufw's own writer emits it.
+_TUPLE_COMMENT_PATTERN = re.compile(r"[0-9a-f]+")
 
 
 def _parse_tuple_line(line: str, *, v6: bool, number: int) -> "UfwRule | None":
     """Parse one ``### tuple ###`` user.rules line into a ``UfwRule``. Pure.
 
     Returns None for a token shape the numbered listing does not model
-    (an unknown direction, an unparsable comment hex). The addresses
-    normalize through ``_normalize_addr``, so a v4 row's ``0.0.0.0/0``
-    and a v6 row's ``::/0`` both read ``Anywhere`` exactly as the
-    ``ufw status`` columns do; ``v6`` comes from the file the line was
-    read from, not the address spellings.
+    (an unknown direction, an unparsable comment hex, more trailing fields
+    than the profile spelling ufw writes). The addresses normalize through
+    ``_normalize_addr``, so a v4 row's ``0.0.0.0/0`` and a v6 row's ``::/0``
+    both read ``Anywhere`` exactly as the ``ufw status`` columns do; ``v6``
+    comes from the file the line was read from, not the address spellings.
+
+    A profile row gives up the fields the listing hides with it: ufw's
+    non-verbose status prints ``<dapp>`` where the port would go (and
+    ``<sapp>`` likewise on the From side) and suppresses the ``/proto``
+    suffix for the whole rule, so an app tuple reads ``app`` with an empty
+    ``port``, ``from_port`` and ``protocol``. That keeps the stored file and
+    the numbered listing two spellings of one rule -- which is what the
+    rule operation matches against and what the ``ufw_rules`` seam stores.
     """
     match = _TUPLE_PATTERN.match(line.strip())
     if not match:
@@ -358,9 +373,31 @@ def _parse_tuple_line(line: str, *, v6: bool, number: int) -> "UfwRule | None":
         to_addr,
         from_port,
         from_addr,
-        ifaces,
-        comment_hex,
+        tail,
     ) = match.groups()
+    app = ""
+    comment_hex = ""
+    rest = (tail or "").strip()
+    if " comment=" in rest:
+        # The comment is always ufw's last field, so it splits off cleanly.
+        rest, _, comment_hex = rest.partition(" comment=")
+    fields = rest.split()
+    ifaces = ""
+    if len(fields) == 1:
+        ifaces = fields[0]
+    elif len(fields) in (2, 3):
+        dapp, sapp = fields[0], fields[1]
+        if len(fields) == 3:
+            ifaces = fields[2]
+        if dapp != "-":
+            app = dapp.replace("%20", " ")
+            port = ""
+        if sapp != "-":
+            from_port = ""
+        if dapp != "-" or sapp != "-":
+            protocol = ""
+    elif len(fields) > 3:
+        return None
     route = action_word.startswith("route:")
     if route:
         action_word = action_word.partition(":")[2]
@@ -399,6 +436,8 @@ def _parse_tuple_line(line: str, *, v6: bool, number: int) -> "UfwRule | None":
         return None
     comment = ""
     if comment_hex:
+        if not _TUPLE_COMMENT_PATTERN.fullmatch(comment_hex):
+            return None
         try:
             comment = bytes.fromhex(comment_hex).decode()
         except ValueError:
@@ -413,7 +452,7 @@ def _parse_tuple_line(line: str, *, v6: bool, number: int) -> "UfwRule | None":
         port=port if _PORT_PATTERN.fullmatch(port) else "",
         from_port=from_port if _PORT_PATTERN.fullmatch(from_port) else "",
         protocol="" if protocol in ("any", "--") else protocol,
-        app="",
+        app=app,
         from_addr=_normalize_addr(from_addr),
         interface=interface,
         interface_out=interface_out,
@@ -736,7 +775,7 @@ class UfwRules:
 
     ```bash
     ufw status numbered || sudo -n ufw status numbered
-    grep -H '### tuple ###' /etc/ufw/user.rules /etc/ufw/user6.rules 2>/dev/null || sudo -n grep -H '### tuple ###' /etc/ufw/user.rules /etc/ufw/user6.rules 2>/dev/null
+    sh -c 'r=0; for f in /etc/ufw/user.rules /etc/ufw/user6.rules /var/lib/ufw/user.rules /var/lib/ufw/user6.rules; do [ -f "$f" ] || continue; grep -H "### tuple ###" "$f" || r=$?; done; exit $r' || sudo -n sh -c 'r=0; for f in /etc/ufw/user.rules /etc/ufw/user6.rules /var/lib/ufw/user.rules /var/lib/ufw/user6.rules; do [ -f "$f" ] || continue; grep -H "### tuple ###" "$f" || r=$?; done; exit $r'
     ```
 
     **Returns:**
@@ -764,14 +803,24 @@ class UfwRules:
     # row per rule and carries the numbers deletes and inserts address.
     # An ACTIVE firewall answers that listing; an inactive one prints
     # only ``Status: inactive`` while its stored rules keep living as the
-    # ``### tuple ###`` lines of /etc/ufw/user.rules (v4) and
-    # /etc/ufw/user6.rules (v6) -- which is exactly the state a demo
+    # ``### tuple ###`` lines of the v4 and v6 user.rules files -- under
+    # /etc/ufw on the Debian/Ubuntu build and under /var/lib/ufw on the
+    # RHEL-family EPEL build (`rpm -qc ufw` answers
+    # /var/lib/ufw/user.rules there) -- which is exactly the state a demo
     # builds while the firewall is down, so the fact follows the listing
     # with the file read whenever the status comes back inactive. The
     # files need root (0640); the same two-tier privilege note as every
     # other ufw fact applies. The numbered read still runs first: a
     # missing ufw must raise ``CommandNotFoundError`` rather than read
-    # "no files". A file-less failure (no /etc/ufw at all) reads the
+    # "no files". Both roots are named in one listing because a host
+    # carries exactly one of them, so no rule is reported twice, and
+    # grep keeps the argument order -- v4 before v6 -- that the numbered
+    # listing prints. The paths are walked one at a time because grep
+    # exits 2 when any named file is absent, and a root read that fails is
+    # classified as a denial: filtering on ``-f`` first keeps an absent
+    # package layout a plain skip while a present-but-unreadable file (the
+    # Debian 0640 rulesets) still fails the tier into the retry. A
+    # file-less failure (neither root present) reads the
     # empty ruleset, matching the empty listing an inactive ufw prints
     # there.
     #
@@ -790,11 +839,18 @@ class UfwRules:
 
     #: Shell gathering the stored (inactive-firewall) ruleset: every
     #: ``### tuple ###`` line of the v4 and v6 user.rules files, each
-    #: prefixed with its path, through the same passwordless retry.
+    #: prefixed with its path. Both package layouts are walked --
+    #: /etc/ufw (Debian/Ubuntu) and /var/lib/ufw (RHEL-family EPEL) --
+    #: since a host has rulesets in only one of them, and a missing path
+    #: is skipped rather than passed to grep (whose 2-on-absent-file exit
+    #: ``_root_read`` would read as a denial). The module's root-read
+    #: wrapper adds the passwordless ``sudo -n`` tier (the files can be
+    #: root-only), so this is the bare read.
     FILES_COMMAND = (
-        "grep -H '### tuple ###' /etc/ufw/user.rules /etc/ufw/user6.rules "
-        "2>/dev/null || sudo -n grep -H '### tuple ###' /etc/ufw/user.rules "
-        "/etc/ufw/user6.rules 2>/dev/null"
+        "sh -c 'r=0; for f in /etc/ufw/user.rules /etc/ufw/user6.rules "
+        '/var/lib/ufw/user.rules /var/lib/ufw/user6.rules; do '
+        '[ -f "$f" ] || continue; grep -H "### tuple ###" "$f" || r=$?; '
+        "done; exit $r'"
     )
 
     @classmethod
