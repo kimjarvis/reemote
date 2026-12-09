@@ -13,8 +13,9 @@ prune files outside an explicit allowlist.
 
 ## Configuration precedence
 
-The `sysctl --system` command used by `reload(file=None)` reads configuration
-in this order, with later assignments overriding earlier ones:
+The whole-system reload — `reload(file=None)`, and the reload that follows a removal
+in `file` and `prune` — reads configuration in this order, with later assignments
+overriding earlier ones:
 
 1. `/etc/sysctl.d/*.conf` (administrator overrides)
 2. `/run/sysctl.d/*.conf` (runtime configuration)
@@ -29,18 +30,31 @@ only the file from the highest-priority directory is loaded. This module's
 directory-scoped facts and `prune` operation inspect only the directory
 requested, defaulting to `/etc/sysctl.d`.
 
+Two `sysctl` implementations expose that order. A `procps`/`procps-ng` host runs
+`sysctl --system`, which applies the precedence itself. A BusyBox host — where the
+`sysctl` applet has `-p` but no `--system` — gets the same order as a shell loop over
+the directories above, lowest precedence first, then `/etc/sysctl.conf`. The module
+picks the rendering by resolving `sysctl` and `busybox` to their real binaries (the
+same applet probe the `server` account operations use), so a `procps` host that merely
+has BusyBox installed keeps `sysctl --system`; pass `busybox=True` or `busybox=False`
+to `file`, `reload` or `prune` to override the probe on a host that changes backend
+between the phases.
+
 ## Writes and privileges
 
 Whole-file and keyed edits use spool-and-install: content is transferred without
 privilege to a deterministic path under `/tmp`, then an elevated shell installs
-it and removes the spool. Flag mutating requests with `sudo=True` (or use the
-appropriate inventory privilege). The transfer itself remains unprivileged.
+it and removes the spool. Flag mutating requests with the host family's escalator
+(`sudo=not doas, doas=doas` — `sudo` on Ubuntu and RedHat, `doas` on a sudo-less
+Alpine image). The transfer itself remains unprivileged.
 
 `settings` and `keep` are tuples rather than lists or dictionaries because
 operation arguments must be hashable. A changed write or edit is followed by a
-scoped `sysctl -p <file>` reload by default. Removal uses `sysctl --system`,
-since a deleted file cannot be reloaded to unset its assignments and live kernel
-parameters cannot be reset by deleting persistence.
+scoped `sysctl -p <file>` reload by default — the same command on every family.
+Removal uses the whole-system reload, since a deleted file cannot be reloaded to
+unset its assignments and live kernel parameters cannot be reset by deleting
+persistence. That reload is strict: a `sysctl --system` that fails on an unreadable
+drop-in exits non-zero and raises, on every backend.
 
 The examples connect to real hosts and can change both root-owned configuration
 and live kernel state. Review the plan and use throwaway hosts first. See the

@@ -10,16 +10,22 @@ The three read-only fact examples gather `SysctlDropInFiles`,
 results. Each gather runs unguarded on every inventory host — the facts only read
 `sysctl -a` or a drop-in file, present on every family. The four operation examples
 validate the project-root `inventory.json`, print a dry-run plan, then apply a
-branch-free deploy guarded by the static `is_ubuntu_or_redhat` predicate: the
-drop-in lifecycle reloads with `sysctl --system`, which BusyBox's `sysctl` applet
-on Alpine does not implement, so the `alpine` host is skipped. Every mutating
-request carries `sudo=True` (both Ubuntu and RedHat ship `sudo`).
+branch-free deploy on **every** host: the whole-system reload that follows a removal
+used to be the only reason to exclude Alpine, because BusyBox's `sysctl` applet has no
+`--system`, and the module now probes which `sysctl` the host has and walks the same
+precedence with `sysctl -p` where it is missing. Every mutating request therefore
+carries the host family's escalator (`sudo=not doas, doas=doas`) rather than a `when`
+guard — writing root-owned `/etc` and reloading kernel settings needs root, while the
+spool transfer itself stays unprivileged, and the sudo-less Alpine demo host rides the
+driver's passwordless `doas -n`.
 
 The write and reload examples change root-owned configuration and live kernel
 settings. The prune example deliberately targets a dedicated
 `/etc/sysctl.d/reemote-example` subdirectory rather than the system drop-in
 directory, but it still deletes every `*.conf` child outside its allowlist.
-Review plans carefully and use throwaway hosts. The offline example harness
+Review plans carefully and use throwaway hosts. `deprovision_sysctl_d.py` is the
+directory's teardown twin: it removes the managed drop-in and the example directory,
+then replays each host's own configuration. The offline example harness
 exercises these scripts with `SimulatedHost`; the scripts themselves never open
 network connections during pytest.
 
@@ -84,8 +90,9 @@ idempotence.
 
 [`sysctl_d.reload`][reemote.modules.sysctl_d.sysctl_d.reload] is stateless. The
 scoped form runs `sysctl -p <file>`; the default system form runs
-`sysctl --system`. The example uses the scoped form to avoid reapplying unrelated
-host configuration during routine convergence.
+`sysctl --system` on a `procps` host, and the same precedence as a `sysctl -p` walk
+where `sysctl` is the BusyBox applet. The example uses the scoped form to avoid
+reapplying unrelated host configuration during routine convergence.
 
 ::: sysctl_d_reload
     options:
@@ -95,7 +102,7 @@ host configuration during routine convergence.
 
 [`sysctl_d.prune`][reemote.modules.sysctl_d.sysctl_d.prune] removes direct
 `*.conf` children not named in the absolute-path allowlist. A removal is followed
-by `sysctl --system` unless `apply=False`. The example keeps one file in a
+by the whole-system reload unless `apply=False`. The example keeps one file in a
 dedicated directory and does not prune `/etc/sysctl.d` itself.
 
 ::: sysctl_d_prune

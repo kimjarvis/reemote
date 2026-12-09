@@ -25,7 +25,13 @@ from reemote import (
     sysctl_d,
 )
 from reemote.drivers import command_shell, gather_fact, send_command
-from reemote.modules.sysctl_d.sysctl_d import _spool_path, _SysctlDropInContent
+from reemote.modules.sysctl_d.sysctl_d import (
+    _BUSYBOX_SYSTEM_RELOAD,
+    _SYSTEM_RELOAD_DIRECTORIES,
+    _BusyboxSysctl,
+    _spool_path,
+    _SysctlDropInContent,
+)
 from tests.simulated_host import SimulatedHost
 
 PATH = "/etc/sysctl.d/50-network.conf"
@@ -210,7 +216,47 @@ async def test_simulated_unreadable_file_uses_elevated_read_and_preserves_conten
     )
 
 
+# --- System-reload backend probe ---------------------------------------------
+
+
+def test_busybox_sysctl_probe_compares_resolved_paths():
+    assert _BusyboxSysctl.parse(["busybox\n"]) is True
+    assert _BusyboxSysctl.parse([]) is False
+    assert _BusyboxSysctl.parse(["/usr/sbin/sysctl"]) is False
+    assert 'readlink -f "$(command -v sysctl 2>/dev/null)"' in _BusyboxSysctl.COMMAND
+    assert 'readlink -f "$(command -v busybox 2>/dev/null)"' in _BusyboxSysctl.COMMAND
+
+
+async def test_busybox_sysctl_probe_reads_the_seam_before_transport():
+    host = SimulatedHost(name="node", busybox_sysctl=True)
+    assert await _BusyboxSysctl.process(host) is True
+    host.busybox_sysctl = False
+    assert await _BusyboxSysctl.process(host) is False
+
+
+async def test_busybox_sysctl_probe_runs_one_shell_on_real_transport():
+    host = CannedShellHost({_BusyboxSysctl.COMMAND: "busybox\n"})
+    assert await _BusyboxSysctl.process(host) is True
+    assert host.shells == [_BusyboxSysctl.COMMAND]
+
+
 # --- Descriptors -------------------------------------------------------------
+
+
+def test_busybox_reload_walks_the_documented_precedence_with_load_only():
+    inner = shlex.split(SysctlDReloadCommand(busybox=True).shell())[2]
+    assert "--system" not in inner
+    # The precedence the module documents is highest first, so the loop has to
+    # visit it backwards: a later, higher-priority file must override the earlier
+    # vendor default rather than be overridden by it.
+    positions = [inner.index(f"{directory}/*.conf") for directory in _SYSTEM_RELOAD_DIRECTORIES]
+    assert positions == sorted(positions)
+    assert positions[0] == inner.index("/lib/sysctl.d/*.conf")
+    assert inner.count("sysctl -p") == 1
+    assert 'if [ -f "$f" ]' in inner and "|| status=1" in inner
+    assert inner.index("/etc/sysctl.conf") > positions[-1]
+    # A scoped reload is the same command on either backend.
+    assert SysctlDReloadCommand(PATH, busybox=True).shell() == f"sysctl -p {PATH}"
 
 
 def test_reload_and_remove_descriptors_quote_paths_and_elevate():
@@ -397,6 +443,49 @@ async def test_reload_is_stateless_for_system_and_single_file():
         ctx, commands = await materialize(host, op(sysctl_d.reload, file=target))
         assert ctx.changed
         assert commands == [SysctlDReloadCommand(target)]
+
+
+async def test_system_reload_backend_follows_the_probe():
+    procps = SimulatedHost(name="procps", remote_files={PATH: b""})
+    _, commands = await materialize(procps, op(sysctl_d.reload))
+    assert commands[0].shell() == "sysctl --system"
+    busybox = SimulatedHost(
+        name="busybox", busybox_sysctl=True, remote_files={PATH: b""}
+    )
+    _, commands = await materialize(busybox, op(sysctl_d.reload))
+    assert commands[0].shell() == f"sh -c {shlex.quote(_BUSYBOX_SYSTEM_RELOAD)}"
+    # The removal paths of the write operations select the same backend.
+    _, commands = await materialize(
+        busybox, op(sysctl_d.file, path=PATH, present=False)
+    )
+    assert commands[-1].busybox is True
+    _, commands = await materialize(
+        procps, op(sysctl_d.file, path=PATH, present=False)
+    )
+    assert commands[-1].busybox is False
+
+
+async def test_simulated_busybox_reload_applies_the_same_precedence():
+    host = SimulatedHost(
+        name="busybox",
+        busybox_sysctl=True,
+        remote_files={"/etc/sysctl.d/10-a.conf": b"vm.swappiness = 30\n"},
+    )
+    _, commands = await materialize(host, op(sysctl_d.reload, busybox=True))
+    for command in commands:
+        await send_command(host, command)
+    assert host.sysctls == {"vm.swappiness": 30}
+
+
+async def test_explicit_busybox_argument_skips_the_probe():
+    host = CannedShellHost({})
+    _, commands = await materialize(host, op(sysctl_d.reload, busybox=True))
+    assert "--system" not in commands[0].shell()
+    _, commands = await materialize(host, op(sysctl_d.reload, busybox=False))
+    assert commands[0].shell() == "sysctl --system"
+    # CannedShellHost raises KeyError on any command it was not told about, so
+    # an empty shell log proves the probe fact was never consulted.
+    assert host.shells == []
 
 
 async def test_prune_allowlist_removes_only_unmanaged_drop_ins():

@@ -105,11 +105,15 @@ sub-directory. Pick a page from the navigation, or start from this table:
     gathers (`Sysctl`, `SysctlFile`, `SysctlFiles`) run unguarded on every host, and
     the two operation examples (`sysctl.setting`, `sysctl.conf`) apply everywhere with
     the family's escalator (`sudo=not doas, doas=doas`). The
-    [`sysctl_d`](examples/modules/sysctl_d.md) fact gathers run unguarded too, but its
-    four operation examples (`setting`, `file`, `reload`, `prune`) guard on
-    `is_ubuntu_or_redhat`, because the drop-in lifecycle reloads with
-    `sysctl --system`, which BusyBox's `sysctl` applet does not implement, so the
-    `alpine` host is skipped there. The
+    [`sysctl_d`](examples/modules/sysctl_d.md) examples carry no family guard either:
+    its three fact gathers and its four operation examples (`setting`, `file`,
+    `reload`, `prune`) run on every family, since the whole-system reload that follows
+    a removal — the only thing that used to exclude Alpine, because BusyBox's `sysctl`
+    applet has no `sysctl --system` — is now probed per host and rendered as a
+    `sysctl -p` walk of the same precedence where the applet is BusyBox's. Each of the
+    two directories ships a teardown (`deprovision_sysctl.py`,
+    `deprovision_sysctl_d.py`) that removes what the examples wrote and replays the
+    host's own configuration. The
     [`apk` examples](examples/modules/apk.md) and the
     [`openrc` examples](examples/modules/openrc.md) guard on `is_alpine`
     instead (the single `alpine` host), the

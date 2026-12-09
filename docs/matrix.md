@@ -906,23 +906,25 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**sysctl_conf.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl/sysctl_conf.py) | ✅ | ✅ |  |  |  |  |  |
-| [**sysctl_setting.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl/sysctl_setting.py) | ✅ | ✅ |  |  |  |  |  |
-| [**sysctl_sysctl.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl/sysctl_sysctl.py) | ✅ | ✅ |  |  |  |  |  |
-| [**sysctl_sysctl_file.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl/sysctl_sysctl_file.py) | ✅ | ✅ |  |  |  |  |  |
-| [**sysctl_sysctl_files.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl/sysctl_sysctl_files.py) | ✅ | ✅ |  |  |  |  |  |
+| [**deprovision_sysctl.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl/deprovision_sysctl.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_conf.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl/sysctl_conf.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_setting.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl/sysctl_setting.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_sysctl.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl/sysctl_sysctl.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_sysctl_file.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl/sysctl_sysctl_file.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_sysctl_files.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl/sysctl_sysctl_files.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/sysctl_d`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**sysctl_d_drop_in_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl_d/sysctl_d_drop_in_config.py) | ✅ | ✅ |  |  |  |  |  |
-| [**sysctl_d_drop_in_files.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl_d/sysctl_d_drop_in_files.py) | ✅ | ✅ |  |  |  |  |  |
-| [**sysctl_d_effective.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl_d/sysctl_d_effective.py) | ✅ | ✅ |  |  |  |  |  |
-| [**sysctl_d_file.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl_d/sysctl_d_file.py) | ✅ | ✅ |  |  |  |  |  |
-| [**sysctl_d_prune.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl_d/sysctl_d_prune.py) | ✅ | ✅ |  |  |  |  |  |
-| [**sysctl_d_reload.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl_d/sysctl_d_reload.py) | ✅ | ✅ |  |  |  |  |  |
-| [**sysctl_d_setting.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl_d/sysctl_d_setting.py) | ✅ | ✅ |  |  |  |  |  |
+| [**deprovision_sysctl_d.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl_d/deprovision_sysctl_d.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_d_drop_in_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl_d/sysctl_d_drop_in_config.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_d_drop_in_files.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl_d/sysctl_d_drop_in_files.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_d_effective.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl_d/sysctl_d_effective.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_d_file.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl_d/sysctl_d_file.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_d_prune.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl_d/sysctl_d_prune.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_d_reload.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl_d/sysctl_d_reload.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_d_setting.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/sysctl_d/sysctl_d_setting.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/systemd`
 
