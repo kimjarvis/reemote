@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Replace the CPU pipeline with a parsed, filtered, filesystem-buffered log demo."""
+"""Replace the CPU pipeline with a parsed, filtered, filesystem-buffered log demo.
+
+The deploy creates the log and state directories, installs a synthetic
+``.jsonl`` fixture and a content-hash-named JSON parser, then
+``fluent_bit.configure`` swaps in a ``tail``-input pipeline that greps
+warn/error levels, adds a ``record_modifier`` and writes filesystem-buffered
+``stdout``, before ``fluent_bit.service`` enables it. Everything is
+``sudo``/``when=is_ubuntu_or_redhat``.
+
+Run it with::
+
+    uv run python examples/articles/fluent_bit/fluent_bit_logs.py
+"""
 
 import asyncio
 import hashlib

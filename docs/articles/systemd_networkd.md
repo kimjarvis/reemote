@@ -224,7 +224,17 @@ The first script is the quickstart's two `files.install` operations, kept as the
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical two operations against persistent Ubuntu and RedHat SSH hosts."""
+"""Run the canonical two operations against persistent Ubuntu and RedHat SSH hosts.
+
+Two ``files.install`` requests write a greeting and the host name under
+``/tmp`` at mode ``0644``, each guarded ``when=is_ubuntu_or_redhat`` so the
+OpenRC Alpine demo host is skipped. It runs through the shared preview-first
+``execute`` with a ``--apply`` opt-in.
+
+Run it with::
+
+    uv run python examples/articles/systemd_networkd/systemd_networkd_hello.py
+"""
 
 import asyncio
 import sys
@@ -314,6 +324,10 @@ SSH session — stopping the current manager can re-address the interface
 carrying the session. The lab hosts here already run networkd (Ubuntu server
 renders with netplan's networkd backend), so this script only proves the
 daemon is up before the unit-file examples run.
+
+Run it with::
+
+    uv run python examples/articles/systemd_networkd/systemd_networkd_service.py
 """
 
 import asyncio
@@ -1039,6 +1053,10 @@ module offers:
 None of the reads needs elevation, and each ``gather_fact`` fans out across the
 hosts concurrently. Pass ``--check`` to exit nonzero until every unit this
 article manages is present.
+
+Run it with::
+
+    uv run python examples/articles/systemd_networkd/systemd_networkd_inspect.py
 """
 
 import asyncio
@@ -1335,7 +1353,17 @@ The article's units are named so they can be listed, and listed so they can be r
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove every unit the systemd_networkd article manages."""
+"""Remove every unit the systemd_networkd article manages.
+
+The deploy loops ``MANAGED_UNITS`` issuing one
+``systemd_networkd.network_unit`` request per filename with ``present=False``,
+each ``sudo`` and guarded ``when=is_ubuntu_or_redhat``. It removes only the
+article's own unit files and runs through the shared preview-first ``execute``.
+
+Run it with::
+
+    uv run python examples/articles/systemd_networkd/systemd_networkd_cleanup.py
+"""
 
 import asyncio
 import sys

@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove every drop-in, fixture log and script the article creates."""
+"""Remove every drop-in, fixture log and script the article creates.
+
+The deploy loops ``ALL_DROPINS`` (the app, size-based and three per-app rules)
+issuing ``logrotate.rule`` with ``present=False``, then ``files.directory``
+removes the fixture log dir and ``files.file`` the reload script. It cleans up
+only what the article owns, all via ``privilege_kwargs``.
+
+Run it with::
+
+    uv run python examples/articles/logrotate/remove_rules.py
+"""
 
 import asyncio
 import sys

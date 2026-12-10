@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install distro Docker packages on Ubuntu 24.04+ without an existing vendor install."""
+"""Install distro Docker packages on Ubuntu 24.04+ without an existing vendor install.
+
+The first ``execute`` pass issues an ``apt.update`` and an ``apt.packages``
+request for ``docker.io``, ``docker-compose-v2`` and ``curl``; only under
+``--apply`` does a second pass run ``systemd.service`` to start and enable
+Docker, because the unit's facts are meaningful only once its package exists.
+Every request is ``sudo`` and guarded ``when=is_ubuntu`` so the vendor-less
+archive install never touches a non-Ubuntu host.
+
+Run it with::
+
+    uv run python examples/articles/docker_compose_v2/bootstrap.py
+"""
 
 import asyncio
 import sys

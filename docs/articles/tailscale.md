@@ -201,7 +201,17 @@ The first script is the quickstart's two `files.install` operations, kept as the
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical two operations against persistent Ubuntu and RedHat SSH hosts."""
+"""Run the canonical two operations against persistent Ubuntu and RedHat SSH hosts.
+
+Two ``files.install`` requests write a greeting and the host name under
+``/tmp`` at mode ``0644``, each guarded ``when=is_ubuntu_or_redhat`` so the
+OpenRC Alpine demo host is skipped. It runs through the shared preview-first
+``execute`` with a ``--apply`` opt-in.
+
+Run it with::
+
+    uv run python examples/articles/tailscale/tailscale_hello.py
+"""
 
 import asyncio
 import sys

@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Inspect both IP families, NAT, counters, loaded extensions and snapshot drift."""
+"""Inspect both IP families, NAT, counters, loaded extensions and snapshot drift.
+
+Built ``mutating=False``, ``collect`` gathers the IPv4 and IPv6
+version/chains/rules facts, the ordered rules, the ``nat``-table rules,
+``IptablesModules`` and both persistence snapshots, then prints the mapping as
+JSON. ``--check-saved`` exits non-zero when either snapshot is missing or has
+drifted from the live ruleset, and the script never deploys.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_inspect.py
+"""
 
 import asyncio
 import json

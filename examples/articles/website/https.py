@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Deploy the selected website with optional HTTPS on the real Ubuntu hosts."""
+"""Deploy the selected website with optional HTTPS on Ubuntu and RedHat hosts.
+
+It accepts a ``--domain`` and, when any inventory entry is an app site,
+requires an explicit Flask secret before contacting a host, then runs
+``https_deploy``, which renders nginx with TLS only when HTTPS is opted in.
+After applying, it reloads nginx and restarts the app only for the hosts whose
+respective requests changed, and previews without ``--apply``.
+
+Run it with::
+
+    uv run python examples/articles/website/https.py
+"""
 
 import argparse
 import asyncio

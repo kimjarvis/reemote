@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Demonstrate ordered SSH rate limiting and bounded logging in an isolated chain."""
+"""Demonstrate ordered SSH rate limiting and bounded logging in an isolated chain.
+
+After creating ``RATE_CHAIN`` and a ``checkpoint``, ordered ``iptables.rule``
+requests accept established sessions, limit new SSH to ``3/min`` (burst 3), LOG
+excess at ``6/min`` with a bounded prefix, DROP the remainder, and insert a
+trusted-source exception at ``position=1``. The isolation and comments keep the
+demonstration off the live hooks; all requests are
+``sudo``/``when=is_ubuntu_or_redhat``.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_rate_limit.py
+"""
 
 import asyncio
 import sys

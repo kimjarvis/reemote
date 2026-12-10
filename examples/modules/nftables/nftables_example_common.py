@@ -1,7 +1,22 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Shared inventory, provisioning, escalation and output for the nftables examples.
+"""Shared inventory, guard, escalation and reporting helpers for the nftables examples.
+
+Every script in this directory runs the same steps in the same order -- read and
+validate ``inventory.json``, bring ``nft`` up through the sibling
+``provision_nftables.py``, then gather one fact or apply one deploy and print
+what the driver reported -- and every one of them reports a failure the same
+way. The steps that never vary live here, so an example contributes only its own
+fact, deploy and docstring.
+
+Both drivers take the provisioning step as a keyword argument rather than
+awaiting the helper on their own, because the two roles have to be filled at
+different points: the *example* names which program brings the tool up --
+``run_example(inventory, deploy, provision=provision_nftables)`` -- while this
+module holds the ``try`` that turns a typed host-level failure into the
+``ERROR:`` line and non-zero exit the suite promises. A provisioning step
+awaited outside that block would unwind a traceback for a failed install.
 
 The namespace targets the families whose demo kernel carries ``nf_tables``; see
 ``NFTABLES_FAMILIES`` below. Both entry points apply that guard, so an example
@@ -12,7 +27,7 @@ reports the fourth as skipped.
 import asyncio
 import json
 import sys
-from collections.abc import Callable, Generator
+from collections.abc import Awaitable, Callable, Generator
 from pathlib import Path
 from typing import Any
 
@@ -23,12 +38,9 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
-    apt,
-    dnf,
     format_log,
     format_plan,
     gather_fact,
-    op,
     run,
     validate_inventory,
 )
@@ -38,6 +50,11 @@ from reemote import (
 # escalator), so a literal ``sudo=True`` request dies on that host with exit 127
 # before the ``nft`` command it wraps ever runs.
 BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+#: The step every example hands to the two drivers below, imported from the
+#: sibling ``provision_nftables.py``. Typed here as anything that takes the
+#: inventory and awaits, so this module stays importable without its sibling.
+Provisioner = Callable[[list[dict[str, Any]]], Awaitable[None]]
 
 
 def privilege_kwargs(family: str) -> dict[str, bool]:
@@ -51,13 +68,6 @@ def privilege_kwargs(family: str) -> dict[str, bool]:
     return {BECOME_METHODS.get(family, "sudo"): True}
 
 
-# The package owning the ``nft`` binary the whole namespace drives. The name is
-# identical on both supported families; the package manager is not. A module-level
-# tuple so the provisioning request's kwargs stay hashable and identical in the
-# two deploy phases, and the install is idempotent -- a host that already has
-# ``nft`` (both demo families' baselines ship it) plans no change.
-NFTABLES_PACKAGES = ("nftables",)
-
 # The OS families this namespace reconciles. The demo Alpine host is skipped on
 # purpose, and not because of its package manager: it runs Alpine's ``virt``
 # kernel, which ships no ``nf_tables`` module (``modprobe nf_tables`` there is
@@ -67,7 +77,8 @@ NFTABLES_PACKAGES = ("nftables",)
 # exit 3. Installing ``nftables`` with ``apk`` therefore cannot make any request
 # in this namespace converge; the guard below is what keeps the examples passing.
 # An Alpine host booted on a kernel that does carry ``nf_tables`` needs only this
-# tuple to change -- the escalator table above already speaks ``doas``.
+# tuple to change -- the escalator table above already speaks ``doas``, and
+# ``provision_nftables.PROVISIONERS`` would need the matching third row.
 NFTABLES_FAMILIES = ("Ubuntu", "RedHat")
 
 
@@ -82,51 +93,6 @@ def is_nftables_host(host: Host) -> bool:
     return host.family in NFTABLES_FAMILIES
 
 
-def install_nftables_apt(host: Host) -> Generator[OperationRequest]:
-    """Install ``nftables`` (the ``nft`` binary) with ``apt.packages``."""
-    yield op(
-        apt.packages,
-        name="Install nftables",
-        packages=NFTABLES_PACKAGES,
-        **privilege_kwargs(host.family),
-    )
-
-
-def install_nftables_dnf(host: Host) -> Generator[OperationRequest]:
-    """Install ``nftables`` (the ``nft`` binary) with ``dnf.packages``."""
-    yield op(
-        dnf.packages,
-        name="Install nftables",
-        packages=NFTABLES_PACKAGES,
-        **privilege_kwargs(host.family),
-    )
-
-
-# Each supported inventory family's provisioning step, so an example never assumes
-# the host was handed with ``nft`` already installed.
-PROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
-    "Ubuntu": install_nftables_apt,
-    "RedHat": install_nftables_dnf,
-}
-
-
-async def provision_nftables(inventory: list[dict[str, Any]]) -> None:
-    """Install ``nft`` on every host of a family this module knows.
-
-    The shared prerequisite of both helpers below: ``gather`` and ``run_example``
-    await this before their own work, so an example on a bare host reads and
-    reconciles a real ruleset instead of failing on ``nft: not found``. One
-    ``run`` per family group, selected from static ``family`` data, so no host is
-    contacted by a package manager it does not have. Families outside
-    ``NFTABLES_FAMILIES`` have no provisioner and are left alone. Prints nothing
-    -- the caller owns the output.
-    """
-    for family, deploy in PROVISIONERS.items():
-        entries = [entry for entry in inventory if entry.get("family") == family]
-        if entries:
-            await run(entries, deploy)
-
-
 def jsonable(value: Any) -> Any:
     """Convert tuple-keyed fact records into JSON-printable values."""
     if isinstance(value, dict):
@@ -137,18 +103,35 @@ def jsonable(value: Any) -> Any:
 
 
 def load_inventory() -> list[dict[str, Any]]:
-    """Read and validate the project-root inventory before connecting."""
-    inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
-    validate_inventory(inventory)
+    """Read and validate the project-root inventory before connecting.
+
+    The two typed inventory failures -- an unreadable or malformed file, and a
+    schema violation -- are the only ones that can precede a connection, so both
+    are reported here as ``ERROR:`` plus a non-zero exit and the examples never
+    repeat the handling.
+    """
+    try:
+        inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
+        validate_inventory(inventory)
+    except (OSError, json.JSONDecodeError, InventoryError) as exc:
+        print(f"ERROR: {exc}", file=sys.stderr)
+        raise SystemExit(1) from exc
     return inventory
 
 
-async def gather(fact: type, *args: Any, **kwargs: Any) -> None:
-    """Install ``nft``, gather one fact on every eligible host, print it as JSON."""
+async def gather(
+    inventory: list[dict[str, Any]],
+    fact: type,
+    *args: Any,
+    provision: Provisioner | None = None,
+    **kwargs: Any,
+) -> None:
+    """Provision if asked, gather one fact on every eligible host, print it as JSON."""
     hosts: list[Host] = []
     try:
-        inventory = load_inventory()
-        await provision_nftables(inventory)
+        if provision is not None:
+            print("== Provisioning nftables (provision_nftables.py) ==")
+            await provision(inventory)
         # Apply the family guard before the fan-out: gather_fact has no ``when``
         # parameter of its own, so filtering the host list with the predicate is
         # the equivalent of the driver skipping a guarded request.
@@ -156,11 +139,8 @@ async def gather(fact: type, *args: Any, **kwargs: Any) -> None:
         hosts = [host for host in all_hosts if is_nftables_host(host)]
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
-            print("== Skipped (guard is_nftables_host): " + ", ".join(skipped) + " ==")
+            print("\n== Skipped (guard is_nftables_host): " + ", ".join(skipped) + " ==")
         values = await gather_fact(hosts, fact, *args, **kwargs)
-    except (OSError, json.JSONDecodeError, InventoryError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        raise SystemExit(1) from exc
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
@@ -171,26 +151,29 @@ async def gather(fact: type, *args: Any, **kwargs: Any) -> None:
         print(json.dumps(jsonable(values[host.name]), indent=2))
 
 
-async def run_example(deploy: Callable[[Host], Any]) -> None:
-    """Install ``nft`` if needed, plan and apply one deploy, print both phases.
+async def run_example(
+    inventory: list[dict[str, Any]],
+    deploy: Callable[[Host], Generator[OperationRequest]],
+    *,
+    provision: Provisioner | None = None,
+) -> None:
+    """Provision if asked, plan and apply one deploy, print both phases.
 
     The whole inventory stays in play -- each example's own requests carry
     ``when=is_nftables_host``, so an ineligible host's slot renders as skipped in
     both the plan and the log instead of being dropped from it.
     """
     try:
-        inventory = load_inventory()
-        await provision_nftables(inventory)
+        if provision is not None:
+            print("== Provisioning nftables (provision_nftables.py) ==")
+            await provision(inventory)
         plans, _, _ = await run(inventory, deploy, dry=True)
-        print("== Plan (prepare phase, --dry) ==")
+        print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
         plans, report, _ = await run(inventory, deploy)
         print("\n== Run log (apply phase) ==")
         assert report is not None
         print(format_log(report))
-    except (OSError, json.JSONDecodeError, InventoryError) as exc:
-        print(f"ERROR: {exc}", file=sys.stderr)
-        raise SystemExit(1) from exc
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc

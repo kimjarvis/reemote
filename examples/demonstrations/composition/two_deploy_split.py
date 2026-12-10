@@ -19,12 +19,12 @@ gap between two complete prepare/apply cycles:
 1. ``install_nginx`` -- a branch-free deploy that only installs the package.
    Both phases trivially yield the same single request.
 2. A fact SNAPSHOT taken between the runs: ``gather_fact`` fans the
-   ``DnfPackages`` read out across all hosts and returns a
-   ``{host.name: list[str]}`` mapping of the real POST-install state (the
-   fact's sorted name list). The apply-phase join of run 1 is the barrier:
-   every host has finished installing before any host's snapshot is read.
+   installed-package read out across the hosts and returns a
+   ``{host.name: list[entry]}`` mapping of the real POST-install state. The
+   apply-phase join of run 1 is the barrier: every host has finished installing
+   before any host's snapshot is read.
 3. ``build_configure_nginx(installed)`` -- a factory closing over that
-   frozen dict, returning the second deploy. Its ``if`` consults the
+   frozen mapping, returning the second deploy. Its ``if`` consults the
    snapshot, never a live fact, so the generator is a pure function of
    static input: prepare and apply resolve the branch identically and the
    determinism guard holds. The second run's ``dry=True`` plan is therefore
@@ -50,17 +50,21 @@ transparently re-opens them; the script closes them again afterwards. Run 2
 builds fresh hosts from the same inventory via the default factory.
 
 The inventory is read from the ``inventory.json`` in the current working directory
-(validated up front with ``validate_inventory``), which holds hosts in the
-``\"RedHat\"`` family alongside hosts in other families. Both deploys carry
-``when=is_redhat`` so the ``dnf``/``files`` steps run only on the RedHat hosts, and the
-fact snapshot is guarded the same way: ``gather_fact`` takes no ``when`` parameter, so
-the script filters the materialized host list to the RedHat family before the fan-out --
-the ``DnfPackages`` read would fail on the Alpine and Ubuntu hosts, which have no
-``dnf``. The snapshot is therefore keyed by RedHat host only, and deploy 2's lookup uses
-a default for the hosts it never covers.
+(validated up front with ``validate_inventory``), and every host in it takes part.
+Two things have to be dispatched per family for that to work, and the snapshot is
+the interesting one. ``gather_fact`` takes a single fact for its whole host list --
+one escalation spelling, one reader -- so the hosts are grouped by ``host.family``
+and read group by group: ``apt.AptPackages`` on Ubuntu, ``dnf.DnfPackages`` on
+RedHat, ``apk.ApkInstalledPackages`` on Alpine. All three return a list of typed
+entries rather than bare names, so each group's value is normalized through
+:func:`package_names` into a sorted name tuple before the two deploys share it --
+otherwise the ``"nginx" in ...`` test below would never match anything. The
+``when=is_supported`` guard now states the families the script knows instead of
+naming one: it keeps the install (and, as a host-list filter, the snapshot) off a
+host whose family has no entry in those tables.
 
 On the barrier path (``run_waves``) this scenario is one stream, not two runs:
-the ``DnfPackages`` read becomes ``yield fact(dnf.DnfPackages, ...)`` and the
+the package read becomes ``yield fact(dnf.DnfPackages, ...)`` and the
 configure branch moves inside the generator, which ``run_waves`` permits
 precisely because it pulls each body once -- there is no second pass to
 flatten differently. ``examples/demonstrations/waves/barrier_fact.py`` is that
@@ -81,7 +85,7 @@ import asyncio
 import io
 import json
 import sys
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterable, Mapping
 from pathlib import Path
 
 from reemote import (
@@ -91,6 +95,8 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    apk,
+    apt,
     dnf,
     files,
     format_log,
@@ -100,6 +106,23 @@ from reemote import (
     run,
     validate_inventory,
 )
+
+# The package manager per OS family, selected from the host's static
+# ``family``: a host is never addressed by a manager it does not have.
+PACKAGE_MODULES = {"Ubuntu": apt.packages, "RedHat": dnf.packages, "Alpine": apk.packages}
+
+# The installed-package fact per OS family, for the snapshot between the two
+# runs. Every one of them reads a manager the host actually has -- there is no
+# portable "what is installed" fact that works across all three.
+PACKAGE_FACTS = {
+    "Ubuntu": apt.AptPackages,
+    "RedHat": dnf.DnfPackages,
+    "Alpine": apk.ApkInstalledPackages,
+}
+
+# The escalation tool per OS family: a stock Alpine image ships no ``sudo`` at
+# all -- only a passwordless ``doas``.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 
 # The config payload, created once on the control machine: a stream, never a
 # local path. The same object is passed to put in every phase, so the prepare
@@ -113,43 +136,62 @@ NGINX_CONF = io.StringIO(
 # as the login user. Moving it into /etc/nginx would need an elevated op.
 STAGED_CONF = "/tmp/nginx.conf"
 
+#: The families this example knows how to install, read and snapshot; every host
+#: in the demo inventory is one of them.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameter for this family's tool."""
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
+
+def is_supported(host: Host) -> bool:
+    """``when`` guard: the host runs a family this deploy was written for.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision. It guards both
-    the requests and (as a host-list filter) the ``DnfPackages`` snapshot,
-    keeping the ``dnf`` work off the Alpine and Ubuntu hosts.
+    so both deploy phases reach the same eligibility decision. It guards the
+    install request and, because ``gather_fact`` takes no ``when`` parameter,
+    doubles as the host-list filter for the snapshot.
     """
-    return host.family == "RedHat"
+    return host.family in SUPPORTED_FAMILIES
+
+
+def package_names(entries: Iterable[Mapping[str, object]]) -> tuple[str, ...]:
+    """Normalize one family's installed-package fact to a sorted name tuple.
+
+    All three facts return typed entries (``{"name": ..., "versions": [...]}``
+    or ``{"name": ..., "version": ...}``), never bare names, so the snapshot
+    keeps its shape across families by pulling the one key they share.
+    """
+    return tuple(sorted(str(entry["name"]) for entry in entries))
 
 
 def install_nginx(host: Host) -> Generator[OperationRequest]:
     """Deploy 1: install only, branch-free, so both phases yield one request."""
     yield op(
-        dnf.packages,
+        PACKAGE_MODULES[host.family],
         name="Install nginx",
         packages=("nginx",),
-        sudo=True,
-        when=is_redhat,
+        when=is_supported,
+        **privilege_kwargs(host.family),
     )
 
 
 def build_configure_nginx(
-    installed: dict[str, list[str]],
+    installed: dict[str, tuple[str, ...]],
 ) -> Callable[[Host], Generator[OperationRequest]]:
     """Deploy 2 factory: close over the frozen post-install fact snapshot.
 
     The returned generator branches on ``installed.get(host.name, ())`` -- an
     ordinary dict lookup on a snapshot taken BEFORE this deploy's prepare
     phase -- so both phases resolve the branch identically. Reading the live
-    ``DnfPackages`` fact here instead would re-introduce the phase-dependent
-    branch and trip the determinism guard. The snapshot only covers the RedHat
-    hosts (the gather was filtered by ``is_redhat``), so the lookup defaults to
-    empty for the others and the request also carries ``when=is_redhat``.
+    package fact here instead would re-introduce the phase-dependent branch and
+    trip the determinism guard. The snapshot covers the supported hosts -- the
+    gather was filtered by :func:`is_supported` -- so the lookup defaults to
+    empty for any other host, whose request is skipped by the same guard.
     """
 
     def configure_nginx(host: Host) -> Generator[OperationRequest]:
@@ -159,7 +201,7 @@ def build_configure_nginx(
                 name="Stage nginx.conf",
                 src=NGINX_CONF,
                 dest=STAGED_CONF,
-                when=is_redhat,
+                when=is_supported,
             )
 
     return configure_nginx
@@ -174,35 +216,45 @@ async def main() -> None:
 
         # Run 1: prepare + apply the install. Its apply-phase join is the
         # barrier guaranteeing every host finished before the snapshot below.
-        # The when=is_redhat guard skips the install on the non-RedHat hosts.
+        # The when=is_supported guard skips the install on an unknown family.
         plans, report, hosts = await run(inventory, install_nginx)
         print("\n== Deploy 1: install nginx ==")
         print(format_plan(plans))
         assert report is not None
         print(format_log(report))
 
-        # The snapshot: one concurrent read of the real post-install state,
-        # keyed by host name. gather_fact has no ``when`` parameter, so the
-        # is_redhat predicate filters the host list before the fan-out -- the
-        # DnfPackages fact would fail on the Alpine/Ubuntu hosts (no dnf).
+        # The snapshot: one concurrent read of the real post-install state per
+        # family, keyed by host name. A gather carries one fact -- and one
+        # escalation spelling -- for its whole host list, so the hosts are
+        # grouped by family first and read group by group. gather_fact has no
+        # ``when`` parameter, so is_supported filters the host list before the
+        # fan-out: each fact would fail on a host whose manager it is not.
         # run closed these hosts, but connect is lazy, so gather_fact re-opens
         # the eligible ones; close them all again when done.
-        redhat_hosts = [host for host in hosts if is_redhat(host)]
-        skipped = [host.name for host in hosts if not is_redhat(host)]
+        installed: dict[str, tuple[str, ...]] = {}
+        eligible = [host for host in hosts if is_supported(host)]
+        skipped = [host.name for host in hosts if not is_supported(host)]
         if skipped:
-            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+            print("\n== Skipped (when guard is_supported): " + ", ".join(skipped) + " ==")
+        groups: dict[str, list[Host]] = {}
+        for host in eligible:
+            groups.setdefault(host.family, []).append(host)
         try:
-            installed = await gather_fact(redhat_hosts, dnf.DnfPackages)
+            for family, group in groups.items():
+                snapshot = await gather_fact(group, PACKAGE_FACTS[family])
+                for name, entries in snapshot.items():
+                    installed[name] = package_names(entries)
         finally:
             for host in hosts:
                 await host.aclose()
-        print("\n== Post-install snapshot (DnfPackages) ==")
-        for name, packages in installed.items():
+        print("\n== Post-install snapshot (installed packages) ==")
+        for name, packages in sorted(installed.items()):
             print(f"{name}: nginx {'installed' if 'nginx' in packages else 'ABSENT'}")
 
         # Build deploy 2 ONCE, before either of its phases: both the dry run
         # and the real run use the very same callable closing over the same
-        # frozen dict -- determinism by construction, as in composed_environments.
+        # frozen mapping -- determinism by construction, as in
+        # composed_environments.
         configure = build_configure_nginx(installed)
 
         # --dry for deploy 2: the plan is honest because the branch consults

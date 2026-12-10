@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Freeze a fact before a conditional deploy and demonstrate change barriers."""
+"""Freeze a fact before a conditional deploy and demonstrate change barriers.
+
+``main`` first gathers ``server.LinuxName`` for every host, closes over the
+resulting frozenset of Ubuntu/Debian names, and ``build_debian_deploy`` yields
+``apt.packages`` build-essential only for those eligible hosts -- a fact frozen
+before the deploy, never a live per-phase read. ``changed_from_report`` shows
+how to freeze a change outcome between two runs for a downstream barrier.
+
+Run it with::
+
+    uv run python examples/articles/linux/conditional.py
+"""
 
 import asyncio
 import sys

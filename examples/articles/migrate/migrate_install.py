@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Step 1: translate the Apache role's package tasks into two requests."""
+"""Step 1: translate the Apache role's package tasks into two requests.
+
+The two-op deploy issues ``apt.update`` with a ``cache_valid_time=3600``
+(mirroring the role's one-hour window) then ``apt.packages`` for apache2 and
+apache2-utils, both ``sudo``. It is the literal first translation of the
+Ansible Apache role's package tasks.
+
+Run it with::
+
+    uv run python examples/articles/migrate/migrate_install.py
+"""
 
 import asyncio
 import sys

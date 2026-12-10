@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical greeting operations on persistent RedHat SSH hosts."""
+"""Run the canonical greeting operations on persistent RedHat SSH hosts.
+
+The article's baseline pair of ``files.install`` requests writes a greeting and
+the host name under ``/tmp``, each guarded ``when=is_redhat``. It runs through
+the shared ``execute``, which previews the plan and applies only on
+``--apply``, giving the DNF section the same visible starting point as the
+other articles.
+
+Run it with::
+
+    uv run python examples/articles/dnf/dnf_article_hello.py
+"""
 
 import asyncio
 import sys

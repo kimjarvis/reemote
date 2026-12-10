@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Build a stateful IPv4 baseline in an unattached user chain."""
+"""Build a stateful IPv4 baseline in an unattached user chain.
+
+``iptables.chain`` creates the reserved ``INPUT_CHAIN`` (with ``wait=5``), a
+``checkpoint`` gates the rules behind it, then four ``iptables.rule`` requests
+accept loopback and ESTABLISHED/RELATED traffic, drop INVALID packets and allow
+ICMP echo-request, each tagged with an ``rma:`` comment. The chain is
+deliberately never attached to the live INPUT hook, so the baseline changes no
+running traffic; all requests are ``sudo``/``when=is_ubuntu_or_redhat``.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_baseline.py
+"""
 
 import asyncio
 import sys

@@ -200,7 +200,17 @@ The first SSH example repeats the two content writes under the reserved lab dire
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical pair of content writes on persistent Ubuntu SSH hosts."""
+"""Run the canonical pair of content writes on persistent Ubuntu SSH hosts.
+
+Two ``files.install`` requests write a greeting and the host name into the
+reserved lab directory at mode ``0644``, guarded ``when=is_ubuntu``. It is the
+article's baseline single-stage deploy, run through the same preview-first
+``execute`` the other stages share.
+
+Run it with::
+
+    uv run python examples/articles/uv/uv_hello.py
+"""
 
 import asyncio
 import sys
@@ -240,7 +250,18 @@ The bootstrap separates package installation, socket activation and uv installat
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install uv through Snap on systemd-based Ubuntu servers."""
+"""Install uv through Snap on systemd-based Ubuntu servers.
+
+Three dependency-ordered stages bring up the tool: ``apt.packages`` installs
+snapd and CA certificates, ``systemd.service`` enables and starts the snap
+socket, then ``snap.package`` installs the classic uv snap. Each is
+``sudo``/``when=is_ubuntu`` and runs through the stage-aware ``execute`` so a
+preview stops at whichever stage still needs to change.
+
+Run it with::
+
+    uv run python examples/articles/uv/uv_bootstrap.py
+"""
 
 import asyncio
 import sys
@@ -291,7 +312,17 @@ Now the deploy can ask uv which interpreters exist. The default request is `3.13
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Ensure a managed Python 3.13; optionally select the newest catalogued patch."""
+"""Ensure a managed Python 3.13; optionally select the newest catalogued patch.
+
+After the bootstrap stages, one ``uv.pythons`` request ensures the managed
+interpreter; ``--latest`` adds the latest flag to move to the newest catalogued
+patch. Both are ``when=is_ubuntu`` and run through the stage-aware ``execute``
+so the snap install converges before the Python read.
+
+Run it with::
+
+    uv run python examples/articles/uv/uv_python.py
+"""
 
 import asyncio
 import sys
@@ -342,7 +373,18 @@ The next script ensures the directory and creates a virtual environment at `/tmp
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Create a login-owned virtual environment without changing system Python."""
+"""Create a login-owned virtual environment without changing system Python.
+
+It chains the Python-managed stages first, then ``files.directory`` creates the
+``0700`` lab and ``uv.venv`` builds the application environment on the managed
+interpreter with the managed-python flag -- a venv owned by the login, never a
+system-Python change. Requests run through the stage-aware ``execute`` and are
+``when=is_ubuntu``.
+
+Run it with::
+
+    uv run python examples/articles/uv/uv_environment.py
+"""
 
 import asyncio
 import sys
@@ -398,7 +440,18 @@ The shared package tuple contains `six==1.17.0` and `packaging==25.0`. These sma
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install pinned libraries; --requirements demonstrates an always-run file input."""
+"""Install pinned libraries; --requirements demonstrates an always-run file input.
+
+Built on the environment stages, one ``uv.packages`` request installs the
+pinned library tuple into the lab venv; with ``--requirements`` it instead
+stages a requirements file and installs from it, showing the always-run file-
+input form. Every request is ``when=is_ubuntu`` and previewed stage by stage by
+``execute``.
+
+Run it with::
+
+    uv run python examples/articles/uv/uv_packages.py
+"""
 
 import asyncio
 import sys
@@ -465,7 +518,17 @@ A CLI tool belongs in a tool environment, not in the application environment mer
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install one isolated CLI tool for the SSH login, not in the application venv."""
+"""Install one isolated CLI tool for the SSH login, not in the application venv.
+
+Built on the Python stages, one ``uv.tools`` request installs the pinned tool
+for the login on the managed interpreter with the managed-python flag -- an
+isolated tool environment, deliberately not a package in the application venv.
+Requests are ``when=is_ubuntu`` and previewed stage by stage.
+
+Run it with::
+
+    uv run python examples/articles/uv/uv_tools.py
+"""
 
 import asyncio
 import sys
@@ -506,7 +569,18 @@ I want a deploy to leave something I can ask questions about, not just a success
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read all five uv facts; --check requires the Python, package and tool baseline."""
+"""Read all five uv facts; --check requires the Python, package and tool baseline.
+
+It applies the idempotent bootstrap stages first (a missing uv binary makes the
+gather itself fail, and a read-only script has no later stage to install it),
+then gathers the uv Info, Pythons, AvailablePythons, Tools and Packages facts,
+printing JSON. ``--check`` exits non-zero until the managed Python, pinned
+packages and tool baseline are all present.
+
+Run it with::
+
+    uv run python examples/articles/uv/uv_inspect.py
+"""
 
 import asyncio
 import json
@@ -608,6 +682,10 @@ Exposing tools to a login shell and upgrading every tool have a wider scope than
 The policy is only demanded by ``--apply``: a bare invocation previews both
 account-wide actions, so a reader sees what each of the two would do rather than
 the script picking a side of its own.
+
+Run it with::
+
+    uv run python examples/articles/uv/uv_maintenance.py
 """
 
 import asyncio
@@ -662,7 +740,18 @@ The cleanup uninstalls only the reserved `pycowsay` tool, removes the applicatio
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove the reserved lab and pycowsay tool; retain uv and managed interpreters."""
+"""Remove the reserved lab and pycowsay tool; retain uv and managed interpreters.
+
+It leads with the idempotent bootstrap stages (so the tool-removal read does
+not fail with exit 127 on a host that never installed uv), then ``uv.tools``
+removes the lab tool and ``uv.venv`` plus ``files.directory`` drop the lab
+environment and reserved directory. uv itself and any managed interpreters are
+deliberately retained, and every request is ``when=is_ubuntu``.
+
+Run it with::
+
+    uv run python examples/articles/uv/uv_cleanup.py
+"""
 
 import asyncio
 import sys

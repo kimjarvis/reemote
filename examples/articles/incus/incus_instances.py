@@ -6,6 +6,10 @@
 An Incus image is a daemon object rather than a distribution package, so the same
 ``images:ubuntu/24.04`` alias launches on every family that runs the daemon; the
 request carries no family guard and takes its escalation from the host's family.
+
+Run it with::
+
+    uv run python examples/articles/incus/incus_instances.py
 """
 
 import asyncio

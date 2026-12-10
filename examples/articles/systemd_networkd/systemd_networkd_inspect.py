@@ -22,6 +22,10 @@ module offers:
 None of the reads needs elevation, and each ``gather_fact`` fans out across the
 hosts concurrently. Pass ``--check`` to exit nonzero until every unit this
 article manages is present.
+
+Run it with::
+
+    uv run python examples/articles/systemd_networkd/systemd_networkd_inspect.py
 """
 
 import asyncio

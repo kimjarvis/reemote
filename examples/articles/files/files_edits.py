@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Apply one pure text transform through direct upload and protected install."""
+"""Apply one pure text transform through direct upload and protected install.
+
+A shared ``ensure_workers`` transform sets a single ``workers = 4`` directive
+and drops duplicates. ``files.directory`` and ``files.edit`` run unprivileged
+on the login-owned config, while ``files.transform`` (spool-and-install) and
+``files.file`` converge the root-owned config using ``privilege_kwargs``, so
+one deploy exercises both the unprivileged and elevated write paths without a
+family test.
+
+Run it with::
+
+    uv run python examples/articles/files/files_edits.py
+"""
 
 import asyncio
 import sys

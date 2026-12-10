@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical greeting deploy against the persistent Ubuntu inventory."""
+"""Run the canonical greeting deploy against the persistent Ubuntu inventory.
+
+The article's baseline pair of ``files.install`` requests writes a greeting and
+the host name under ``/tmp``, each guarded ``when=is_ubuntu``. It runs through
+the shared ``execute``, which previews the plan and applies only on
+``--apply``, giving the Compose section the same visible starting point as the
+other articles.
+
+Run it with::
+
+    uv run python examples/articles/docker_compose_v2/hello.py
+"""
 
 import asyncio
 import sys

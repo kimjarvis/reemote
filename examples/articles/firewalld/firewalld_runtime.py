@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Open a runtime-only lab port, or remove it explicitly with --remove."""
+"""Open a runtime-only lab port, or remove it explicitly with --remove.
+
+A single ``firewalld.port`` request manages ``TEMP_PORT`` in ``ZONES[0]`` with
+``permanent=False`` so the opening lives only in the runtime, and ``--remove``
+flips it to ``present=False`` to withdraw it. It is ``sudo``/``when=is_ubuntu``
+and runs after the installer provisions the required zones.
+
+Run it with::
+
+    uv run python examples/articles/firewalld/firewalld_runtime.py
+"""
 
 import asyncio
 import sys

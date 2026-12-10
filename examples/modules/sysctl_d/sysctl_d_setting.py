@@ -4,12 +4,14 @@
 """Manage one assignment with ``sysctl_d.setting``.
 
 The real-SSH example validates ``inventory.json``, prints a dry-run plan and then
-applies a branch-free deploy guarded by the static ``is_ubuntu_or_redhat``
-predicate. The guard excludes Alpine because the ``sysctl_d`` drop-in lifecycle
-reloads with ``sysctl --system``, which the BusyBox ``sysctl`` applet on Alpine
-does not implement. Requests carry ``sudo=True`` because installing the drop-in
-and reloading kernel settings need root (both Ubuntu and RedHat ship ``sudo``).
-The offline pytest suite uses ``SimulatedHost`` instead.
+applies a branch-free deploy on **every** host. Requests carry the family's
+escalator (``sudo=not doas, doas=doas``) rather than a ``when`` guard: installing
+the drop-in and reloading kernel settings need root, and only the elevation tool
+varies by family -- the Alpine demo host rides the driver's passwordless
+``doas -n``. ``is_alpine`` reads **static** inventory data (``host.family``), so
+the two phases take the same branch. The keyed edit reloads only the managed file
+with ``sysctl -p``, an option BusyBox's ``sysctl`` applet does implement, so no
+host has to be excluded. The offline pytest suite uses ``SimulatedHost`` instead.
 
 The keyed edit preserves unrelated assignments and comments, replaces the first
 active occurrence of the key, drops later duplicates and appends a missing key.
@@ -49,15 +51,39 @@ from reemote import (
 PATH = "/etc/sysctl.d/50-network.conf"
 
 
-def is_ubuntu_or_redhat(host: Host) -> bool:
-    """Read only static inventory data in the ``when`` guard."""
-    return host.family in ("Ubuntu", "RedHat")
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
+
+    Reads only static inventory data (``host.family``, set by the ``"family"``
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- only the choice of
+    elevation tool.
+    """
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Set one key and then prove the repeat request is unchanged."""
-    yield op(sysctl_d.setting, name="Set swappiness", file=PATH, key="vm.swappiness", value=10, sudo=True, when=is_ubuntu_or_redhat)
-    yield op(sysctl_d.setting, name="Verify swappiness", file=PATH, key="vm.swappiness", value=10, sudo=True, when=is_ubuntu_or_redhat)
+    doas = is_alpine(host)
+    yield op(
+        sysctl_d.setting,
+        name="Set swappiness",
+        file=PATH,
+        key="vm.swappiness",
+        value=10,
+        sudo=not doas,
+        doas=doas,
+    )
+    yield op(
+        sysctl_d.setting,
+        name="Verify swappiness",
+        file=PATH,
+        key="vm.swappiness",
+        value=10,
+        sudo=not doas,
+        doas=doas,
+    )
 
 
 async def main() -> None:

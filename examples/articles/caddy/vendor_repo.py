@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Configure Caddy's official Cloudsmith APT repository on Ubuntu hosts."""
+"""Configure Caddy's official Cloudsmith APT repository on Ubuntu hosts.
+
+Ubuntu-only (every request is guarded by ``is_ubuntu``). The deploy installs
+the repository prerequisites, adds Caddy's signing key from a controller-side
+ASCII-armour snapshot with ``apt.key`` (bytes, so the same stream survives both
+execution phases), writes the ``signed-by`` ``apt.repo`` line, and finally
+installs Caddy from that source with ``caddy.packages``. It demonstrates the
+spool-and-install key/repo pattern against a vendored APT source.
+
+Run it with::
+
+    uv run python examples/articles/caddy/vendor_repo.py
+"""
 
 import asyncio
 import io

@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read all five uv facts; --check requires the Python, package and tool baseline."""
+"""Read all five uv facts; --check requires the Python, package and tool baseline.
+
+It applies the idempotent bootstrap stages first (a missing uv binary makes the
+gather itself fail, and a read-only script has no later stage to install it),
+then gathers the uv Info, Pythons, AvailablePythons, Tools and Packages facts,
+printing JSON. ``--check`` exits non-zero until the managed Python, pinned
+packages and tool baseline are all present.
+
+Run it with::
+
+    uv run python examples/articles/uv/uv_inspect.py
+"""
 
 import asyncio
 import json

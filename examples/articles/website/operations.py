@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Gather a typed fact, then create or remove a file on the real Ubuntu hosts."""
+"""Gather a typed fact, then create or remove a file on the Ubuntu and RedHat hosts.
+
+It first ``gather_fact``-s ``server.LinuxName`` across the hosts and prints
+each distribution, then, depending on a ``--remove`` flag, deploys either
+``create_file`` or ``remove_file`` -- a single ``files.file`` request toggling
+the example file's presence. The write previews and applies through the shared
+``execute`` under ``--apply``.
+
+Run it with::
+
+    uv run python examples/articles/website/operations.py
+"""
 
 import asyncio
 import sys

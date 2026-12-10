@@ -5,6 +5,10 @@
 
 Profiles are daemon records rather than files on the host, so the same request
 converges on every family; only the escalation tool behind it differs.
+
+Run it with::
+
+    uv run python examples/articles/incus/incus_profile.py
 """
 
 import asyncio

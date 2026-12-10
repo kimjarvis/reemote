@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove the article's services and containers; volume deletion is a separate choice."""
+"""Remove the article's services and containers; volume deletion is a separate choice.
+
+When a Quadlet generator is present it stops the generated services (gated on
+an active user manager) and removes the unit sources, then ``checkpoint``
+barriers drop the containers and networks; the two lab volumes are deleted only
+under ``--delete-data``. It finally removes the article workspace, every
+request guarded ``when=is_ubuntu``.
+
+Run it with::
+
+    uv run python examples/articles/podman/podman_cleanup.py
+"""
 
 import asyncio
 import sys

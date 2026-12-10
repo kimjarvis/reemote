@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Use cron nicknames for daily and reboot jobs."""
+"""Use cron nicknames for daily and reboot jobs.
+
+Instead of a five-field schedule, these two ``crontab.crontab`` requests pass
+``special_time="@daily"`` and ``special_time="@reboot"``. The nickname is the
+whole timing expression, so the operation writes ``@daily`` / ``@reboot`` lines
+keyed by ``cron_name`` and the job still converges idempotently on re-run.
+
+Run it with::
+
+    uv run python examples/articles/crontab/special_time.py
+"""
 
 import asyncio
 import sys

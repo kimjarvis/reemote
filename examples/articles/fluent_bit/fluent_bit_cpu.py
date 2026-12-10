@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Replace the lab host's Fluent Bit configuration with CPU-to-stdout collection."""
+"""Replace the lab host's Fluent Bit configuration with CPU-to-stdout collection.
+
+``fluent_bit.configure`` writes an inline ``CONFIG`` with a ``cpu`` input and
+``stdout`` output, running ``validate=True`` and ``restart_on_change=True`` so
+an invalid file never goes live, then ``fluent_bit.service`` starts and enables
+the collector. Both are ``sudo`` and guarded ``when=is_ubuntu_or_redhat``.
+
+Run it with::
+
+    uv run python examples/articles/fluent_bit/fluent_bit_cpu.py
+"""
 
 import asyncio
 import io

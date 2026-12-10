@@ -1,15 +1,46 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Reusable deploy pieces for the website article's real-host examples."""
+"""Reusable deploy pieces for the website article's real-host examples.
+
+This module defines no ``main`` and runs nothing on import; it holds the
+rendered templates and composable deploys -- ``nginx_base``, the static home
+site and deploy, the Flask app site and deploy and ``https_deploy``, plus the
+``reload_nginx`` and ``restart_app`` handlers and the ``nginx_changed`` and
+``app_changed`` report-freezing helpers. Where the two served OS families differ
+-- apt versus dnf, the Debian ``sites-available``/``sites-enabled`` pair versus
+the Enterprise Linux ``conf.d`` drop-in, ``www-data`` versus ``nginx``, SELinux
+labelling -- the deploy carries one request per family with a ``when=`` guard, so
+the same generator converges on an ``Ubuntu`` and on a ``RedHat`` host. The
+runnable website scripts import from it so controller-side rendering stays
+identical between preview and apply.
+"""
 
 import os
 import re
 import shlex
+import sys
 from collections.abc import Generator
+from pathlib import Path
 
-from reemote import Host, OperationRequest, apt, files, op, pip, server, systemd
+from reemote import (
+    Host,
+    OperationRequest,
+    apt,
+    dnf,
+    files,
+    op,
+    pip,
+    selinux,
+    server,
+    systemd,
+)
 from reemote.modules.files import FileContents, FileExists, FileLink
+
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from website_article_common import is_redhat, is_ubuntu, is_ubuntu_or_redhat
 
 INDEX_HTML = """\
 <!doctype html>
@@ -79,6 +110,49 @@ systemctl reload nginx
 # same path the deploy wrote, instead of repeating the literal.
 RENEWAL_HOOK_PATH = "/etc/letsencrypt/renewal-hooks/deploy/reload-nginx.sh"
 
+# The package names are identical on both families -- nginx is in the distribution
+# repositories of each (apt on Debian/Ubuntu, AppStream on Enterprise Linux), as
+# is ``python3``. Certbot is the exception: it lives in EPEL on Enterprise Linux,
+# so that install is led by the repository-release package, the same lead
+# ``examples/modules/caddy/provision_caddy.py`` and the Caddy article use, because
+# one dnf transaction cannot see the repofile it installs.
+NGINX_PACKAGES = ("nginx",)
+CERTBOT_PACKAGES = ("certbot",)
+EPEL_PACKAGES = ("epel-release",)
+
+# The interpreter packages a stdlib ``venv`` needs: Debian/Ubuntu split ``venv``
+# out of the interpreter package, Enterprise Linux splits ``ensurepip`` out of it,
+# which is what ``python3 -m venv`` calls to seed the virtualenv with pip.
+UBUNTU_PYTHON_PACKAGES = ("python3", "python3-venv")
+REDHAT_PYTHON_PACKAGES = ("python3", "python3-pip")
+
+# Where each family keeps nginx server blocks. Debian/Ubuntu ships the
+# ``sites-available`` tree plus an enabling symlink per site, and a packaged
+# default site as a symlink; the Enterprise Linux package has no such layer -- its
+# ``nginx.conf`` includes ``conf.d/*.conf`` *before* the packaged default server
+# block, so a drop-in there is complete on its own and becomes the implicit
+# default server for port 80 without anything needing to be disabled.
+SITES_AVAILABLE_DIR = "/etc/nginx/sites-available"
+SITES_ENABLED_DIR = "/etc/nginx/sites-enabled"
+CONF_D_DIR = "/etc/nginx/conf.d"
+UBUNTU_DEFAULT_SITE_LINK = f"{SITES_ENABLED_DIR}/default"
+
+# The account the nginx workers run as, so the account that needs membership of
+# the application's socket group: ``www-data`` on Debian/Ubuntu, ``nginx`` on
+# Enterprise Linux (the RPM's own ``nginx.conf`` carries ``user nginx;``).
+NGINX_USERS = {"Ubuntu": "www-data", "RedHat": "nginx"}
+
+# gunicorn binds the socket inside the unit's ``RuntimeDirectory``. On Enterprise
+# Linux the confined nginx domain may only reach an upstream socket labelled
+# ``httpd_var_run_t`` -- the type the stock policy already gives nginx's own
+# runtime files -- so the directory is mapped to it and relabelled there.
+# ``restorecon`` ships with the base ``policycoreutils``, but the ``semanage`` the
+# mapping needs comes from the policy tooling package.
+APP_RUNTIME_DIR = "/run/reemote-app"
+APP_SOCKET_MAPPING = f"{APP_RUNTIME_DIR}(/.*)?"
+APP_SOCKET_TYPE = "httpd_var_run_t"
+SELINUX_TOOLS_PACKAGES = ("policycoreutils-python-utils",)
+
 UNIT_TEMPLATE = """\
 [Unit]
 Description=Reemote example Flask application
@@ -130,12 +204,28 @@ def render_site(template: str, domain: str, https: bool = False) -> str:
     return rendered
 
 
-def acme_paths(domain: str) -> tuple[str, str]:
+def site_file(family: str, domain: str) -> str:
+    """The path holding ``domain``'s server block on this family.
+
+    Debian/Ubuntu keeps writable files under ``sites-available``, Enterprise Linux
+    reads ``conf.d/*.conf``, and the ``.conf`` suffix is what that include glob
+    matches -- a bare ``/etc/nginx/conf.d/example.com`` would never be read.
+    """
+    if family == "Ubuntu":
+        return f"{SITES_AVAILABLE_DIR}/{domain}"
+    return f"{CONF_D_DIR}/{domain}.conf"
+
+
+def site_link(family: str, domain: str) -> str | None:
+    """The enabling symlink, or ``None`` where the family has no such layer."""
+    if family == "Ubuntu":
+        return f"{SITES_ENABLED_DIR}/{domain}"
+    return None
+
+
+def acme_paths(family: str, domain: str) -> tuple[str, str | None]:
     """Keep the HTTP challenge site separate from the final HTTPS site."""
-    return (
-        f"/etc/nginx/sites-available/{domain}-acme",
-        f"/etc/nginx/sites-enabled/{domain}-acme",
-    )
+    return site_file(family, f"{domain}-acme"), site_link(family, f"{domain}-acme")
 
 
 def get_secret() -> str:
@@ -152,20 +242,40 @@ def require_secret() -> str:
 
 
 def nginx_base(host: Host) -> Generator[OperationRequest]:
-    """Install nginx and disable the distribution's default site."""
-    yield op(apt.update, name="Refresh apt indexes", sudo=True)
+    """Install nginx and retire the distribution's default site."""
+    yield op(
+        apt.update,
+        name="Refresh apt indexes",
+        sudo=True,
+        when=is_ubuntu,
+    )
     yield op(
         apt.packages,
         name="Install nginx",
-        packages=("nginx",),
+        packages=NGINX_PACKAGES,
         sudo=True,
+        when=is_ubuntu,
     )
+    # One request per package manager, sharing a name so the plan reads the same
+    # on either family; only the eligible one runs.
+    yield op(
+        dnf.packages,
+        name="Install nginx",
+        packages=NGINX_PACKAGES,
+        sudo=True,
+        when=is_redhat,
+    )
+    # Debian/Ubuntu ships the default site as a symlink to remove. The Enterprise
+    # Linux package carries its default server inline in ``nginx.conf`` and
+    # includes ``conf.d`` ahead of it, so the drop-in below is already the
+    # implicit default and there is no symlink to unlink.
     yield op(
         files.link,
         name="Disable default site",
-        path="/etc/nginx/sites-enabled/default",
+        path=UBUNTU_DEFAULT_SITE_LINK,
         present=False,
         sudo=True,
+        when=is_ubuntu,
     )
     yield op(
         systemd.service,
@@ -174,19 +284,27 @@ def nginx_base(host: Host) -> Generator[OperationRequest]:
         running=True,
         enabled=True,
         sudo=True,
+        when=is_ubuntu_or_redhat,
     )
 
 
 async def reload_challenge(ctx, domain: str):
-    """Enable the ACME link and reload whenever the file or link changes."""
-    available, enabled = acme_paths(domain)
+    """Activate the challenge site and reload whenever its configuration changes.
+
+    Debian/Ubuntu activates a site through the ``sites-enabled`` symlink, so the
+    probe watches both the file's text and the link's target; the Enterprise Linux
+    package includes ``conf.d/*.conf`` directly, where the written file is the
+    whole activation and no link is read.
+    """
+    available, enabled = acme_paths(ctx.host.family, domain)
     expected = render_site(ACME_TEMPLATE, domain)
     contents = await ctx.facts.get(FileContents, available)
-    target = await ctx.facts.get(FileLink, enabled)
-    link_changed = target != available
-    if link_changed:
-        async for command in files.link(ctx, path=enabled, target=available):
-            yield command
+    link_changed = False
+    if enabled is not None:
+        link_changed = await ctx.facts.get(FileLink, enabled) != available
+        if link_changed:
+            async for command in files.link(ctx, path=enabled, target=available):
+                yield command
     if contents == expected and not link_changed:
         ctx.reason = "ACME challenge configuration already active"
         return
@@ -222,15 +340,34 @@ def nginx_site(
     https: bool = False,
 ) -> Generator[OperationRequest]:
     """Write and enable one site, requesting its certificate first if needed."""
+    family = host.family
     if https:
         email = host.extra.get("certbot_email")
         if not email:
             raise ValueError("HTTPS requires certbot_email in the inventory entry")
+        # Certbot comes from the distribution on Debian/Ubuntu and from EPEL on
+        # Enterprise Linux, where the repository-release package has to be a
+        # transaction of its own before dnf can see the project's packages.
+        yield op(
+            dnf.packages,
+            name="Install EPEL repository",
+            packages=EPEL_PACKAGES,
+            sudo=True,
+            when=is_redhat,
+        )
         yield op(
             apt.packages,
             name="Install Certbot",
-            packages=("certbot",),
+            packages=CERTBOT_PACKAGES,
             sudo=True,
+            when=is_ubuntu,
+        )
+        yield op(
+            dnf.packages,
+            name="Install Certbot",
+            packages=CERTBOT_PACKAGES,
+            sudo=True,
+            when=is_redhat,
         )
         yield op(
             files.directory,
@@ -238,8 +375,9 @@ def nginx_site(
             path=f"/var/www/{domain}",
             mode="0755",
             sudo=True,
+            when=is_ubuntu_or_redhat,
         )
-        available, _ = acme_paths(domain)
+        available, _ = acme_paths(family, domain)
         yield op(
             files.install,
             name="Write ACME challenge site",
@@ -247,9 +385,14 @@ def nginx_site(
             content=render_site(ACME_TEMPLATE, domain),
             mode="0644",
             sudo=True,
+            when=is_ubuntu_or_redhat,
         )
         yield op(
-            reload_challenge, name="Activate ACME challenge", domain=domain, sudo=True
+            reload_challenge,
+            name="Activate ACME challenge",
+            domain=domain,
+            sudo=True,
+            when=is_ubuntu_or_redhat,
         )
         yield op(
             files.install,
@@ -258,6 +401,7 @@ def nginx_site(
             content=RENEWAL_HOOK,
             mode="0755",
             sudo=True,
+            when=is_ubuntu_or_redhat,
         )
         yield op(
             certificate,
@@ -265,22 +409,29 @@ def nginx_site(
             domain=domain,
             email=email,
             sudo=True,
+            when=is_ubuntu_or_redhat,
         )
     yield op(
         files.install,
         name="Write nginx site",
-        dest=f"/etc/nginx/sites-available/{domain}",
+        dest=site_file(family, domain),
         content=render_site(template, domain, https),
         mode="0644",
         sudo=True,
+        when=is_ubuntu_or_redhat,
     )
-    yield op(
-        files.link,
-        name="Enable nginx site",
-        path=f"/etc/nginx/sites-enabled/{domain}",
-        target=f"/etc/nginx/sites-available/{domain}",
-        sudo=True,
-    )
+    # A structural, not a behavioural, difference: on a family with no enabling
+    # symlink there is no such request to plan at all, so this branches on the
+    # static inventory family instead of carrying a ``when=`` guard.
+    enabled = site_link(family, domain)
+    if enabled is not None:
+        yield op(
+            files.link,
+            name="Enable nginx site",
+            path=enabled,
+            target=site_file(family, domain),
+            sudo=True,
+        )
 
 
 def home_site(
@@ -298,14 +449,25 @@ def home_site(
         content=INDEX_HTML,
         mode="0644",
         sudo=True,
+        when=is_ubuntu_or_redhat,
     )
 
 
 def app_users(host: Host) -> Generator[OperationRequest]:
     """Create the service account and the group shared with nginx."""
-    yield op(server.group, name="Create app group", group="reemote-app", sudo=True)
     yield op(
-        server.group, name="Create socket group", group="reemote-socket", sudo=True
+        server.group,
+        name="Create app group",
+        group="reemote-app",
+        sudo=True,
+        when=is_ubuntu_or_redhat,
+    )
+    yield op(
+        server.group,
+        name="Create socket group",
+        group="reemote-socket",
+        sudo=True,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         server.user,
@@ -317,14 +479,28 @@ def app_users(host: Host) -> Generator[OperationRequest]:
         shell="/usr/sbin/nologin",
         system=True,
         sudo=True,
+        when=is_ubuntu_or_redhat,
+    )
+    # The unprivileged nginx worker needs to reach the group-owned socket, and each
+    # family ships a different worker account: ``www-data`` on Debian/Ubuntu,
+    # ``nginx`` on Enterprise Linux.
+    yield op(
+        server.user,
+        name="Allow nginx through socket group",
+        user=NGINX_USERS["Ubuntu"],
+        groups=("reemote-socket",),
+        append=True,
+        sudo=True,
+        when=is_ubuntu,
     )
     yield op(
         server.user,
         name="Allow nginx through socket group",
-        user="www-data",
+        user=NGINX_USERS["RedHat"],
         groups=("reemote-socket",),
         append=True,
         sudo=True,
+        when=is_redhat,
     )
 
 
@@ -340,8 +516,16 @@ def app_site(
     yield op(
         apt.packages,
         name="Install Python runtime",
-        packages=("python3", "python3-venv"),
+        packages=UBUNTU_PYTHON_PACKAGES,
         sudo=True,
+        when=is_ubuntu,
+    )
+    yield op(
+        dnf.packages,
+        name="Install Python runtime",
+        packages=REDHAT_PYTHON_PACKAGES,
+        sudo=True,
+        when=is_redhat,
     )
     yield op(
         files.directory,
@@ -351,6 +535,7 @@ def app_site(
         group="reemote-app",
         mode="0755",
         sudo=True,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         pip.venv,
@@ -358,6 +543,7 @@ def app_site(
         path="/opt/reemote-app/venv",
         python="python3",
         sudo=True,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         pip.packages,
@@ -365,6 +551,7 @@ def app_site(
         packages=("flask", "gunicorn"),
         pip="/opt/reemote-app/venv/bin/pip",
         sudo=True,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         files.install,
@@ -375,6 +562,7 @@ def app_site(
         group="reemote-app",
         mode="0644",
         sudo=True,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         files.install,
@@ -385,6 +573,7 @@ def app_site(
         group="reemote-app",
         mode="0640",
         sudo=True,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         files.install,
@@ -393,6 +582,7 @@ def app_site(
         content=UNIT_TEMPLATE,
         mode="0644",
         sudo=True,
+        when=is_ubuntu_or_redhat,
     )
     yield op(
         systemd.service,
@@ -402,6 +592,35 @@ def app_site(
         enabled=True,
         daemon_reload=True,
         sudo=True,
+        when=is_ubuntu_or_redhat,
+    )
+    # ``semanage`` ships with the policy tooling, which a stock Enterprise Linux
+    # host does not always carry; the requests below need it.
+    yield op(
+        dnf.packages,
+        name="Install SELinux policy tools",
+        packages=SELINUX_TOOLS_PACKAGES,
+        sudo=True,
+        when=is_redhat,
+    )
+    # These follow the unit start on purpose: starting it is what creates the
+    # runtime directory and binds the socket, and ``restorecon`` can only relabel
+    # paths that exist. The mapping alone would leave the running socket in
+    # ``var_run_t``, which the confined nginx domain may not connect to.
+    yield op(
+        selinux.file_context_mapping,
+        name="Map the app socket to the httpd type",
+        target=APP_SOCKET_MAPPING,
+        se_type=APP_SOCKET_TYPE,
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        selinux.restorecon,
+        name="Relabel the app socket directory",
+        path=APP_RUNTIME_DIR,
+        sudo=True,
+        when=is_redhat,
     )
     yield from nginx_site(host, APP_TEMPLATE, domain, https)
 
@@ -444,6 +663,7 @@ def reload_nginx(
             running=None,
             reloaded=True,
             sudo=True,
+            when=is_ubuntu_or_redhat,
         )
 
 
@@ -459,6 +679,7 @@ def restart_app(
             running=None,
             restarted=True,
             sudo=True,
+            when=is_ubuntu_or_redhat,
         )
 
 

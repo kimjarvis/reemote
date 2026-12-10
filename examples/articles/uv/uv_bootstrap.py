@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install uv through Snap on systemd-based Ubuntu servers."""
+"""Install uv through Snap on systemd-based Ubuntu servers.
+
+Three dependency-ordered stages bring up the tool: ``apt.packages`` installs
+snapd and CA certificates, ``systemd.service`` enables and starts the snap
+socket, then ``snap.package`` installs the classic uv snap. Each is
+``sudo``/``when=is_ubuntu`` and runs through the stage-aware ``execute`` so a
+preview stops at whichever stage still needs to change.
+
+Run it with::
+
+    uv run python examples/articles/uv/uv_bootstrap.py
+"""
 
 import asyncio
 import sys

@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove only reserved lab objects; leave the installed daemon and policy alone."""
+"""Remove only reserved lab objects; leave the installed daemon and policy alone.
+
+The deploy reads the runtime and permanent ``FirewalldZones`` and the default
+zone as facts, then refuses (raises) if a lab zone is the default or any zone
+carries non-lab bindings or reuses ``SERVICE``. Only after those guards pass
+does it unpublish ``zone_service``, remove the zones and service, conditionally
+``reload``, and delete the greeting directory, all ``sudo``/``when=is_ubuntu``.
+
+Run it with::
+
+    uv run python examples/articles/firewalld/firewalld_cleanup.py
+"""
 
 import asyncio
 import sys

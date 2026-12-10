@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install pinned libraries; --requirements demonstrates an always-run file input."""
+"""Install pinned libraries; --requirements demonstrates an always-run file input.
+
+Built on the environment stages, one ``uv.packages`` request installs the
+pinned library tuple into the lab venv; with ``--requirements`` it instead
+stages a requirements file and installs from it, showing the always-run file-
+input form. Every request is ``when=is_ubuntu`` and previewed stage by stage by
+``execute``.
+
+Run it with::
+
+    uv run python examples/articles/uv/uv_packages.py
+"""
 
 import asyncio
 import sys

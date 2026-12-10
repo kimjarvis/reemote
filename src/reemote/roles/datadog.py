@@ -3,28 +3,37 @@
 
 # """The DataDog Agent role (migrated from ``datadog.datadog`` 5.6.0).
 # 
-# Installs and configures the Datadog Agent on Ubuntu hosts: the apt signing keys
-# and repository, the agent package, ``/etc/datadog-agent`` configuration, the
+# Installs and configures the Datadog Agent on Ubuntu and RedHat hosts: the
+# signing keys and repository (the apt keyring plus ``apt.repo`` on Ubuntu, the
+# rpm keyring plus ``dnf.repo`` on RedHat), the agent package (``apt.packages``
+# or ``dnf.packages``), ``/etc/datadog-agent`` configuration, the
 # check configs under ``conf.d``, custom Python checks under ``checks.d``, the
 # ``install_info`` stamp, the systemd units, and the role's two restart handlers.
 # :func:`datadog` is the whole task list and :class:`DatadogVars` is
 # ``defaults/main.yml``, bound from the inventory entry's ``datadog`` role
 # mapping by :func:`~reemote.rolevars.resolve_vars`.
+#
+# Target: hosts in the ``"Ubuntu"`` or ``"RedHat"`` OS family -- both the
+# ``pkg-debian.yml`` and ``pkg-redhat.yml`` install branches are migrated, the
+# ``ansible_os_family`` dispatch becoming the family branch inside the setup
+# stages. There is no Alpine path upstream (``os-check.yml`` fails anything
+# outside RedHat/Rocky/AlmaLinux/Debian/Suse/Windows/Darwin) and no SUSE branch
+# here either, so an off-target host returns before its first ``yield`` and
+# emits no requests at all.
 # 
-# Target: hosts in the ``"Ubuntu"`` OS family. The role's RHEL/CentOS/SUSE paths
-# are out of scope; a host outside the target family returns before its first
-# ``yield`` and emits no requests at all.
-# 
-# This is the corpus's first **async factory** (§16.3): the five signing-key URLs
-# are inventory-wide constants, so the factory ``await``\\ s
-# :func:`~reemote.modules.files.fetch_url` for each one before returning the
-# deploy. That control-side IO runs even under ``dry`` (§6.3) -- this is the one
-# role where ``--dry`` touches the network. The runner must ``await datadog(v)``.
-# 
-# The stream carries up to ten waves for a fresh Ubuntu host with all three
-# disable-flags set, fewer once it converges:
-# 
-# 0. ``fact(AptPackages)`` -- the installed-package list the pre-cleanup gate reads.
+# This is the corpus's first **async factory** (§16.3): the nine signing-key
+# URLs (five apt, four rpm) are inventory-wide constants, so the factory
+# ``await``\ s :func:`~reemote.modules.files.fetch_url` for each one before
+# returning the deploy. That control-side IO runs even under ``dry`` (§6.3) --
+# this is the one role where ``--dry`` touches the network. The runner must
+# ``await datadog(v)``.
+#
+# The stream carries the same up to ten waves on either family (the RedHat
+# setup stage swaps apt primitives for dnf ones request-for-request, so no
+# barrier is added), fewer once it converges:
+#
+# 0. ``fact(AptPackages)`` (Ubuntu) / ``fact(DnfPackages)`` (RedHat) -- the
+#    installed-package list the pre-cleanup gate reads.
 # 1. ``fact(SystemdUnitFiles)`` -- the unit list the legacy-installer cleanup needs.
 # 2. :func:`pre_cleanup` then :func:`bootstrap` then :func:`repository` then
 #    :func:`agent` -- four stages, no barrier between them (the driver applies each
@@ -45,16 +54,19 @@
 # 
 # Deviations from the Ansible role, all deliberate:
 # 
-# * the five signing keys are fetched **control-side** (``files.fetch_url``) and
-#   imported additively into the shared keyring with ``gpg.import_key(dest=...)``;
-#   the role fetches host-side into a tempdir. The control machine needs egress to
-#   ``s3.amazonaws.com``; the host downloads nothing.
+# * the nine signing keys (five apt, four rpm) are fetched **control-side**
+#   (``files.fetch_url``); on Ubuntu they are imported additively into the
+#   shared keyring with ``gpg.import_key(dest=...)``, on RedHat into the rpm
+#   keyring with ``dnf.key(keyid=...)``. The role fetches host-side into a
+#   tempdir. The control machine needs egress to ``s3.amazonaws.com``; the host
+#   downloads nothing.
 # * ``CURRENT`` is fingerprint-pinned (the role leaves it unpinned), so a key
 #   rotation is a one-line constant update instead of a manual keyring removal.
 # * ``install_info`` stamps ``tool: reemote`` rather than ``tool: ansible``.
-# * ``datadog_apt_repo`` (a custom repository) is **rejected** rather than
-#   implemented: its stat/slurp/compare block needs a per-host remote content read
-#   this module does not carry.
+# * ``apt_repo`` and the RedHat ``yum_repo`` (custom repositories) are
+#   **rejected** rather than implemented: the apt block's stat/slurp/compare
+#   needs a per-host remote content read this module does not carry, and the yum
+#   one is scoped out to match.
 # * ``datadog_yum_gpgkey`` and ``datadog_zypper_gpgkey`` are rejected: removed from
 #   the role upstream.
 # * the ``__pycache__`` cleanup, the legacy-installer removal and the six legacy
@@ -67,9 +79,20 @@
 #   ``system_probe_other_config``, ``compliance_config``) are read raw from
 #   ``host.extra``, preserving the existing inventory contract -- they carry no
 #   ``datadog_`` prefix upstream and renaming them would break every inventory.
-# * every request carried ``when=is_ubuntu`` in the example; here the family guard
-#   returns before the first barrier, so a host outside the target family is never
-#   contacted and no request needs a guard.
+# * the RedHat ``dnf.repo`` ``gpgkey`` names exactly the four keys this role
+#   imports (``CURRENT``/``B01082D3``/``FD4BF915``/``4F09D16B``), not upstream's
+#   repo-file list, which swaps ``4F09D16B`` for the pre-6.36 ``E09422B3`` key it
+#   only pulls conditionally; naming what is imported keeps the repo's ``gpgkey``
+#   and the rpm keyring in agreement.
+# * upstream's post-repo ``dnf clean metadata`` and ``dnf -y makecache
+#   --enablerepo=datadog`` are **not** emitted: both are gated on the repository
+#   task's own ``changed`` flag, which reemote cannot read same-deploy without
+#   tripping the determinism guard, and an unconditional stateless emit would
+#   break the two-pass convergence guarantee -- the ``dnf.repo`` write lets dnf
+#   refresh the metadata on demand instead.
+# * the family guard returns before the first barrier, so a host outside the
+#   target families is never contacted and no request needs an ``is_ubuntu``
+#   ``when`` guard; the apt-vs-dnf dispatch lives inside the setup stages.
 # """
 
 import io
@@ -84,14 +107,20 @@ from pydantic import BaseModel, ConfigDict
 from ..core import op
 from ..handlers import changed_hosts, restart_handler
 from ..hosts import Host
-from ..modules import apt, files, gpg, server, systemd
+from ..modules import apt, dnf, files, gpg, server, systemd
 from ..modules.apt import AptPackages
+from ..modules.dnf import DnfPackages
 from ..modules.files import FindFiles
 from ..modules.systemd import SystemdServiceState, SystemdUnitFiles
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, checkpoint, fact
 
-# --- role constants (defaults/main.yml, Ubuntu path only) --------------------
+# --- role constants (defaults/main.yml, Ubuntu + RedHat paths) ---------------
+
+#: The families with a ``pkg-*.yml`` install branch upstream: both are migrated,
+#: and any other family (there is no Alpine or SUSE path) is skipped whole by the
+#: body's guard.
+TARGET_FAMILIES = ("Ubuntu", "RedHat")
 
 #: ``role_version`` -- stamped into ``install_info``.
 ROLE_VERSION = "5.6.0"
@@ -132,6 +161,36 @@ APT_KEY_FINGERPRINTS = (
     "5F1E256061D813B125E156E8E6266D4AC0962C7D",
     "D18886567EABAD8B2D2526900D826EB906462314",
 )
+
+#: The four always-imported RPM signing-key URLs (``pkg-redhat.yml``), in the
+#: role's own order. The pre-6.36 ``DATADOG_RPM_KEY_E09422B3`` key is deliberately
+#: **not** imported: the role only pulls it for an ``agent_datadog_minor < 36``
+#: install, which the demo fleet (EL9/EL10, Agent 7-latest) never hits.
+RPM_KEY_URLS = (
+    "https://s3.amazonaws.com/public-signing-keys/DATADOG_RPM_KEY_CURRENT.public",
+    "https://s3.amazonaws.com/public-signing-keys/DATADOG_RPM_KEY_B01082D3.public",
+    "https://s3.amazonaws.com/public-signing-keys/DATADOG_RPM_KEY_FD4BF915.public",
+    "https://s3.amazonaws.com/public-signing-keys/DATADOG_RPM_KEY_4F09D16B.public",
+)
+#: rpm's short key id per URL, in the same order -- each verified live against the
+#: published armored file (the elasticsearch ``d88e42b4`` precedent). ``CURRENT``
+#: and ``B01082D3`` share the fingerprint ``...b01082d3`` today, so importing both
+#: is a harmless duplicate (the apt side duplicates ``C0962C7D`` the same way) that
+#: makes each ``dnf.key`` import idempotent through ``RpmGpgKeys``.
+RPM_KEY_IDS = ("b01082d3", "b01082d3", "fd4bf915", "4f09d16b")
+
+#: ``pkg-redhat.yml``'s ``yum_repository name: datadog`` -- the single section id
+#: (``dnf.repo`` couples it to the ``/etc/yum.repos.d/datadog.repo`` basename).
+YUM_REPO_SECTION = "datadog"
+#: The repo baseurl: upstream's ``{{ ansible_facts.architecture }}`` becomes dnf's
+#: own ``$basearch``, so no architecture fact barrier is needed (Datadog's yum tree
+#: is arch-keyed, not release-keyed).
+YUM_REPO_URL = "https://yum.datadoghq.com/stable/{major}/$basearch"
+#: The three legacy ``ansible_datadog_{6,7,custom}`` yum repos ``pkg-redhat.yml``
+#: removes alongside the single ``datadog`` section it writes.
+LEGACY_YUM_REPOS = ("ansible_datadog_6", "ansible_datadog_7", "ansible_datadog_custom")
+#: ``disablerepo: appstream`` on both ``pkg-redhat/install-*.yml`` branches.
+DISABLED_APPSTREAM = ("appstream",)
 
 AGENT_REPO_MAJORS = ("6", "7")
 AGENT_REPOS = {
@@ -340,7 +399,11 @@ def resolve_settings(hv: DatadogVars, host: Host) -> DatadogSettings:
         apt_repo=hv.apt_repo or "",
         cache_valid_time=hv.apt_cache_valid_time,
         parsed=parsed,
-        pin=debian_pin(parsed) if parsed is not None else "",
+        pin=(
+            (debian_pin if host.family == "Ubuntu" else redhat_pin)(parsed)
+            if parsed is not None
+            else ""
+        ),
         before_7180=before_version(parsed, 18),
         system_probe_config=extra.get("system_probe_config") or {},
         network_config=extra.get("network_config") or {},
@@ -371,6 +434,21 @@ def debian_pin(parsed: dict[str, str]) -> str:
     """``agent_datadog_agent_debian_version``: the apt ``name=version`` pin."""
     return (
         f"{parsed['epoch']}:{parsed['major']}.{parsed['minor']}.{parsed['bugfix']}"
+        f"{parsed['suffix']}-{parsed['release']}"
+    )
+
+
+def redhat_pin(parsed: dict[str, str]) -> str:
+    """``agent_datadog_agent_redhat_version`` with its epoch prefix stripped.
+
+    ``parse-version.yml`` builds the RedHat string from the same fields as the
+    Debian one; the role strips the ``N:`` epoch for ``includepkgs`` via
+    ``regex_replace('^\\d+:', '')``, and the ``DnfPackages`` fact reports rpm's
+    ``%{VERSION}-%{RELEASE}`` (never the epoch), so this un-epoched string is what
+    a ``dnf.packages`` ``name=version`` pin must match for the install to converge.
+    """
+    return (
+        f"{parsed['major']}.{parsed['minor']}.{parsed['bugfix']}"
         f"{parsed['suffix']}-{parsed['release']}"
     )
 
@@ -588,7 +666,7 @@ def pre_cleanup(skip_install: bool, legacy_units: tuple[str, ...]) -> Deploy:
                 sudo=True,
             )
         yield op(
-            apt.packages,
+            dnf.packages if host.family == "RedHat" else apt.packages,
             name="Remove legacy installer package",
             packages=("datadog-installer",),
             present=False,
@@ -622,9 +700,15 @@ def pre_cleanup(skip_install: bool, legacy_units: tuple[str, ...]) -> Deploy:
 
 
 def bootstrap(settings: DatadogSettings) -> Deploy:
-    """``pkg-debian.yml``'s first two tasks: apt-transport-https and gnupg."""
+    """``pkg-debian.yml``'s first two tasks: apt-transport-https and gnupg.
+
+    RedHat has no dependency task -- ``pkg-redhat.yml`` goes straight to the keys
+    and repo -- so this stage emits nothing on that family.
+    """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
+        if host.family == "RedHat":
+            return
         for package in BOOTSTRAP_PACKAGES:
             yield op(
                 apt.packages,
@@ -638,10 +722,62 @@ def bootstrap(settings: DatadogSettings) -> Deploy:
     return deploy
 
 
-def repository(settings: DatadogSettings, streams: tuple[Any, ...]) -> Deploy:
-    """The keyring, the legacy sweep and the agent repo."""
+def repository(
+    settings: DatadogSettings,
+    apt_streams: tuple[Any, ...],
+    rpm_streams: tuple[Any, ...],
+) -> Deploy:
+    """The keyring, the legacy sweep and the agent repo -- dispatched per family.
+
+    Ubuntu keeps ``pkg-debian.yml`` verbatim: the shared keyring file, the five
+    ``gpg.import_key`` imports, the six legacy ``apt.repo`` deprecations, the
+    major-selected ``apt.repo`` and the custom-file removal. RedHat maps
+    ``pkg-redhat.yml``'s ``rpm_key``/``yum_repository`` pair: the four ``dnf.key``
+    imports, the three legacy ``dnf.repo`` removals, then the single ``datadog``
+    repo (section id == basename, ``$basearch`` baseurl, ``includepkgs``,
+    ``gpgcheck``/``repo_gpgcheck`` on and the key URLs named). The 8.1
+    ``repo_gpgcheck`` carve-out is not modeled (deviation): the demo fleet is
+    EL9/EL10, so metadata checking is always on.
+    """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
+        if host.family == "RedHat":
+            for url, stream, keyid in zip(RPM_KEY_URLS, rpm_streams, RPM_KEY_IDS):
+                yield op(
+                    dnf.key,
+                    name=f"Import Datadog rpm signing key {Path(url).stem}",
+                    src=stream,
+                    keyid=keyid,
+                    sudo=True,
+                )
+            for legacy in LEGACY_YUM_REPOS:
+                yield op(
+                    dnf.repo,
+                    name=f"Remove legacy Datadog yum repository {legacy}",
+                    src=legacy,
+                    present=False,
+                    sudo=True,
+                )
+            includepkgs = (
+                f"{settings.flavor}-{settings.pin}"
+                if settings.pin
+                else settings.flavor
+            )
+            yield op(
+                dnf.repo,
+                name=f"Ensure Datadog repository for Agent {settings.major}",
+                src=YUM_REPO_SECTION,
+                baseurl=YUM_REPO_URL.format(major=settings.major),
+                description="Datadog, Inc.",
+                includepkgs=includepkgs,
+                gpgcheck=True,
+                repo_gpgcheck=True,
+                gpgkey=" ".join(RPM_KEY_URLS),
+                present=settings.major in AGENT_REPO_MAJORS,
+                sudo=True,
+            )
+            return
+
         yield op(
             files.file,
             name="Ensure Datadog apt keyring exists",
@@ -653,7 +789,7 @@ def repository(settings: DatadogSettings, streams: tuple[Any, ...]) -> Deploy:
             sudo=True,
         )
         for url, stream, fingerprint in zip(
-            APT_KEY_URLS, streams, APT_KEY_FINGERPRINTS
+            APT_KEY_URLS, apt_streams, APT_KEY_FINGERPRINTS
         ):
             yield op(
                 gpg.import_key,
@@ -694,11 +830,44 @@ def repository(settings: DatadogSettings, streams: tuple[Any, ...]) -> Deploy:
 
 
 def agent(settings: DatadogSettings) -> Deploy:
-    """The agent package (pinned or latest) plus signing-keys."""
+    """The agent package (pinned or latest), plus signing-keys on Ubuntu.
+
+    Ubuntu runs the apt pair -- the pinned/latest ``datadog-agent`` and the
+    apt-only ``datadog-signing-keys`` package. RedHat runs the
+    ``pkg-redhat/install-*.yml`` dnf task with ``disablerepo: appstream`` and
+    no signing-keys package (it is an apt-only artifact).
+
+    Upstream's install tasks carry ``update_cache: true``; it is deliberately
+    **omitted** here (deviation): ``dnf.packages(update_cache=True)`` is stateless
+    -- it always emits a ``DnfMakecacheCommand`` and reports a change -- so it
+    would break the role's two-pass convergence guarantee on every rerun. The
+    ``dnf.repo`` write makes the repository available to dnf's own on-demand
+    metadata refresh (the elasticsearch precedent).
+    """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         flavor = settings.flavor
         pin = settings.pin
+        if host.family == "RedHat":
+            if pin:
+                yield op(
+                    dnf.packages,
+                    name=f"Install pinned {flavor} package",
+                    packages=(f"{flavor}={pin}",),
+                    allow_downgrade=settings.allow_downgrade,
+                    disable_repos=DISABLED_APPSTREAM,
+                    sudo=True,
+                )
+            else:
+                yield op(
+                    dnf.packages,
+                    name=f"Install latest {flavor} package",
+                    packages=(flavor,),
+                    latest=True,
+                    disable_repos=DISABLED_APPSTREAM,
+                    sudo=True,
+                )
+            return
         if pin:
             yield op(
                 apt.packages,
@@ -973,11 +1142,15 @@ def cleanup_conf_d(settings: DatadogSettings, found: tuple[str, ...]) -> Deploy:
 
 
 async def datadog(v: VarsSet[DatadogVars]) -> Deploy:
-    """Install and configure the Datadog Agent on Ubuntu hosts.
+    """Install and configure the Datadog Agent on Ubuntu and RedHat hosts.
 
-    This is an **async** factory: the five signing-key downloads are
-    inventory-wide constants, so they run here -- even under ``dry`` (§6.3).
-    The runner must ``await datadog(v)``.
+    This is an **async** factory: the nine signing-key downloads (five apt,
+    four rpm) are inventory-wide constants, so they run here -- even under
+    ``dry`` (§6.3). Both key sets are fetched unconditionally: a
+    :class:`~reemote.rolevars.VarsSet` carries no OS family, so the factory
+    cannot know which hosts the deploy will serve, and fetching all nine keeps
+    one key-delivery mechanism and equal wave counts across families. The
+    runner must ``await datadog(v)``.
 
     Args:
         v: The role's resolved variables, one :class:`DatadogVars` per host
@@ -989,11 +1162,14 @@ async def datadog(v: VarsSet[DatadogVars]) -> Deploy:
 
     Raises:
         ValueError: ``datadog_api_key`` is empty while ``manage_config`` is true,
-            or ``datadog_apt_repo`` is set (scoped out), or a removed yum/zypper
-            gpgkey variable is present. Raised inside the body before any request.
+            or ``datadog_apt_repo``/``datadog_yum_repo`` (a custom repository) is
+            set (scoped out), or a removed yum/zypper gpgkey variable is present.
+            Raised inside the body before any request.
     """
-    # Control-side IO: fetch the five signing keys once for the whole inventory.
+    # Control-side IO: fetch the nine signing keys once for the whole inventory
+    # (five apt, four rpm) -- see the docstring for why both sets are fetched.
     key_texts = tuple([await files.fetch_url(url) for url in APT_KEY_URLS])
+    rpm_key_texts = tuple([await files.fetch_url(url) for url in RPM_KEY_URLS])
 
     # Control-side IO: pre-read custom check files (controller paths).
     custom_check_texts: dict[str, tuple[tuple[str, str], ...]] = {}
@@ -1006,7 +1182,7 @@ async def datadog(v: VarsSet[DatadogVars]) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        if host.family not in TARGET_FAMILIES:
             return
 
         settings = resolve_settings(hv, host)
@@ -1023,6 +1199,12 @@ async def datadog(v: VarsSet[DatadogVars]) -> Deploy:
                 "scoped out of this migration. Unset it to use the official "
                 "repository."
             )
+        if host.extra.get("datadog_yum_repo"):
+            raise ValueError(
+                f"{host.name}: datadog_yum_repo (a custom yum repository) is "
+                "scoped out of this migration. Unset it to use the official "
+                "repository."
+            )
         for removed in ("datadog_yum_gpgkey", "datadog_zypper_gpgkey"):
             if host.extra.get(removed):
                 raise ValueError(
@@ -1030,8 +1212,10 @@ async def datadog(v: VarsSet[DatadogVars]) -> Deploy:
                     "use the distribution's own key management instead."
                 )
 
-        # Wave 0: the installed-package list.
-        installed = yield fact(AptPackages)
+        # Wave 0: the installed-package list (apt on Ubuntu, dnf on RedHat).
+        installed = yield fact(
+            AptPackages if host.family == "Ubuntu" else DnfPackages
+        )
         # Wave 1: the unit list for legacy-installer cleanup.
         units_before = yield fact(SystemdUnitFiles)
 
@@ -1050,8 +1234,9 @@ async def datadog(v: VarsSet[DatadogVars]) -> Deploy:
         # between them; the driver applies each request before pulling the next.
         yield from pre_cleanup(skip_install, legacy_units)(host)
         yield from bootstrap(settings)(host)
-        streams = tuple(io.BytesIO(text.encode("utf-8")) for text in key_texts)
-        yield from repository(settings, streams)(host)
+        apt_streams = tuple(io.BytesIO(text.encode("utf-8")) for text in key_texts)
+        rpm_streams = tuple(io.BytesIO(text.encode("utf-8")) for text in rpm_key_texts)
+        yield from repository(settings, apt_streams, rpm_streams)(host)
         yield from agent(settings)(host)
 
         # Wave 3: post-install unit list.

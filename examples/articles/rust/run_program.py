@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Compile and run a Rust program that uses the crates installed earlier."""
+"""Compile and run a Rust program that uses the crates installed earlier.
+
+Two ``files.install`` requests stage a Rust source and an input file under the
+work directory, then a custom ``compile_and_run`` operation -- an async
+generator that always marks itself changed and yields a ``StringCommand`` --
+runs ``rustc`` and the binary, which asserts the earlier fd, rg and bat crates
+behave. It previews and applies through the shared ``execute``.
+
+Run it with::
+
+    uv run python examples/articles/rust/run_program.py
+"""
 
 import asyncio
 import sys

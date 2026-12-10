@@ -61,7 +61,14 @@ checkpoint names nobody and the handler wave is absent.
 Hosts outside the ``"Ubuntu"`` family emit nothing at all -- the role's family
 guard is its body's opening ``if``, so such a host returns before its first
 ``yield`` and appears in no wave. The RedHat entries of the shipped inventory
-are therefore skipped.
+are therefore skipped, and that skip is intentional parity, not a gap: the
+upstream ``tasks/main.yml`` is a single symlink loop gated on
+``when: ansible_facts.os_family == 'Debian'``, so RHEL/CentOS was never a task
+path. Its README documents why -- "RedHat/CentOS 7 automatically installs and
+enables mod_proxy_fcgi by default" -- the base ``httpd`` package ships the
+module pre-enabled under ``conf.modules.d`` (there is no ``mods-available`` /
+``mods-enabled`` layout to symlink), so the faithful reemote behaviour is to
+emit nothing for a RedHat host.
 
 Sharing the demo host
 ---------------------

@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Own a dedicated system cron file containing environment settings and one job."""
+"""Own a dedicated system cron file containing environment settings and one job.
+
+Rather than keying a single line, this example writes the whole
+``/etc/cron.d/reemote-crontab-article`` file with one elevated
+``files.install``: SHELL, PATH, an empty MAILTO and a ``reemote-name`` marker
+line plus a root job at 45 minutes past the hour. Owning the file wholesale
+makes the environment block itself idempotent, and ``privilege_kwargs`` picks
+sudo or doas per host family.
+
+Run it with::
+
+    uv run python examples/articles/crontab/environment.py
+"""
 
 import asyncio
 import sys

@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Add/remove one short-lived documentation-address ban on the shared LAPI."""
+"""Add/remove one short-lived documentation-address ban on the shared LAPI.
+
+A single ``crowdsec.decision`` request on the hub manages the TEST-NET address
+``192.0.2.123`` for two minutes with a reason string, ``present=True`` by
+default and ``present=False`` under ``--remove``. It is the smallest
+demonstration of the decision operation and only ever touches the documentation
+address, never a real client.
+
+Run it with::
+
+    uv run python examples/articles/crowdsec/crowdsec_decisions.py
+"""
 
 import asyncio
 import sys

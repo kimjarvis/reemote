@@ -1,7 +1,20 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Separate named-package upgrades from cache work and whole-system updates."""
+"""Separate named-package upgrades from cache work and whole-system updates.
+
+Four ``--mode`` variants each yield one ``sudo`` DNF request guarded
+``when=is_redhat``: ``latest`` upgrades named TLS packages with
+``latest=True``, ``refresh`` rebuilds only the BaseOS and AppStream metadata
+via ``dnf.makecache``, ``clean`` clears cached packages with ``dnf.clean``, and
+``upgrade`` runs a full ``dnf.update``. Applying ``--mode upgrade``
+additionally demands ``--confirm-system-upgrade`` so a whole-system bump is
+never accidental.
+
+Run it with::
+
+    uv run python examples/articles/dnf/dnf_article_maintenance.py
+"""
 
 import asyncio
 import sys

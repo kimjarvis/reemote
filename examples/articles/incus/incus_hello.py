@@ -6,6 +6,10 @@
 The two requests write into ``/tmp`` and run no Incus command, so this script
 needs no daemon and provisions nothing: it runs on every inventory family
 exactly as written, and ``privilege_kwargs`` never enters its deploy.
+
+Run it with::
+
+    uv run python examples/articles/incus/incus_hello.py
 """
 
 import asyncio

@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run immediate commands concurrently across the real Ubuntu inventory hosts."""
+"""Run immediate commands concurrently across the real Ubuntu inventory hosts.
+
+For each read-only ``COMMANDS`` entry (kernel release, uptime, one journal
+line) it uses ``gather_action(hosts, Shell, ...)`` to run the command
+concurrently on every inventory host and prints each host's stdout. These are
+immediate actions rather than a deploy, so nothing is previewed or applied and
+no state changes.
+
+Run it with::
+
+    uv run python examples/articles/linux/commands.py
+"""
 
 import asyncio
 import sys

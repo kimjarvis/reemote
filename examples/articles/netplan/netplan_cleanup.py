@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove every drop-in the netplan article manages."""
+"""Remove every drop-in the netplan article manages.
+
+The deploy loops ``MANAGED_DROPINS`` issuing one ``netplan.absent`` request per
+path, each ``sudo`` and guarded ``when=is_ubuntu``. It removes only the
+article's numbered drop-ins, never the vendor cloud-init file, and runs through
+the shared preview-first ``execute``.
+
+Run it with::
+
+    uv run python examples/articles/netplan/netplan_cleanup.py
+"""
 
 import asyncio
 import sys

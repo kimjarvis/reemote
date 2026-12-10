@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Step 7: run the migrated Apache role already shipped by Reemote."""
+"""Step 7: run the migrated Apache role already shipped by Reemote.
+
+Instead of hand-written ops, ``build_deploy`` calls ``resolve_vars(ApacheVars,
+"apache", inventory, overrides=OVERRIDES)`` -- validating the listen port,
+default-vhost removal and vhost overrides before any host is contacted -- and
+returns the shipped ``apache`` role's deploy, run through
+``execute_waves_factory``. It is the endpoint of the migration: the role
+replaces the translated steps.
+
+Run it with::
+
+    uv run python examples/articles/migrate/migrate_role.py
+"""
 
 import asyncio
 import sys

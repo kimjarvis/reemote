@@ -187,6 +187,15 @@ Each script imports the same small runner. Keeping it in one place makes the mig
 
 ```python
 # migrate_article_common.py
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Inventory and preview/apply plumbing for the Ansible migration article.
+
+The examples select Ubuntu hosts from the repository inventory. Plain deploys
+preview by default; barrier-bearing deploys use the one-wave dry preview. Every
+mutation requires an explicit ``--apply``.
+"""
 
 import argparse
 import json
@@ -319,6 +328,21 @@ Begin with the upstream setup tasks. `update_cache=yes cache_valid_time=3600` be
 
 ```python
 # migrate_install.py
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Step 1: translate the Apache role's package tasks into two requests.
+
+The two-op deploy issues ``apt.update`` with a ``cache_valid_time=3600``
+(mirroring the role's one-hour window) then ``apt.packages`` for apache2 and
+apache2-utils, both ``sudo``. It is the literal first translation of the
+Ansible Apache role's package tasks.
+
+Run it with::
+
+    uv run python examples/articles/migrate/migrate_install.py
+"""
+
 import asyncio
 import sys
 from collections.abc import Generator
@@ -366,6 +390,22 @@ The role probes `apache2 -v`, registers the output and uses it to select version
 
 ```python
 # migrate_probe.py
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Step 2: probe Apache and select version-specific settings from the result.
+
+After the install stream, ``act(Shell, PROBE)`` runs ``apache2 -v`` (raising if
+it fails), ``parse_version`` reads the version, and ``select_version_settings``
+looks up the frozen ``VERSION_SETTINGS`` table, which ``files.install`` records
+to a state file. It runs through ``execute_waves`` so the act barrier resolves
+before the dependent write.
+
+Run it with::
+
+    uv run python examples/articles/migrate/migrate_probe.py
+"""
+
 import asyncio
 import sys
 from collections.abc import Generator
@@ -448,6 +488,21 @@ Ansible's `copy` and `template` tasks resolve controller paths through role-dire
 
 ```python
 # migrate_page.py
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Step 3: create a document root and install an idempotent index page.
+
+``files.directory`` builds the ``DOCUMENT_ROOT`` and ``files.install`` writes
+``PAGE`` as explicit Python data (not an implicit controller-side file path) to
+``index.html``, both ``sudo``. It demonstrates the migrate article's rule that
+content is passed in, not read from a template directory.
+
+Run it with::
+
+    uv run python examples/articles/migrate/migrate_page.py
+"""
+
 import asyncio
 import sys
 from collections.abc import Generator
@@ -501,6 +556,23 @@ The role's `lineinfile` tasks become a pure text transform. Its Jinja template s
 
 ```python
 # migrate_configure.py
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Step 4: edit the listen port, render a vhost, enable it, and start Apache.
+
+``build_configure`` closes over immutable content so planning and applying
+agree: a pure ``listen_transform`` rewrites the last ``Listen`` line via
+``files.transform``, ``files.file`` fixes ``ports.conf`` mode,
+``files.install`` writes the rendered ``render_vhost`` config, ``files.link``
+enables the site, and ``systemd.service`` starts and enables apache2. Every
+request is ``sudo``.
+
+Run it with::
+
+    uv run python examples/articles/migrate/migrate_configure.py
+"""
+
 import asyncio
 import re
 import sys
@@ -641,6 +713,21 @@ The paired `files.file` request matters: `files.transform` converges content, wh
 
 ```python
 # migrate_modules.py
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Step 5: turn the role's module loop into typed symlink requests.
+
+Reusing ``migrate_configure.build_configure(mods=MODS)``, the same configure
+stream now emits a ``files.link`` enable request per module in the
+``rewrite``/``ssl`` tuple, showing how an Ansible ``with_items`` module loop
+maps onto a typed argument. Runs through the shared ``execute`` preview/apply.
+
+Run it with::
+
+    uv run python examples/articles/migrate/migrate_modules.py
+"""
+
 import asyncio
 import sys
 from collections.abc import Generator
@@ -680,6 +767,22 @@ A handler is a read of what changed. In a role, that read belongs inside the sam
 
 ```python
 # migrate_handler.py
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Step 6: replace Ansible notify/restart with checkpoint and service_handler.
+
+The deploy runs the ``migrate_modules`` configure stream, then a ``checkpoint``
+closes that wave so ``changed_hosts`` over the ``NOTIFYING`` request names
+yields exactly the hosts that changed, and ``service_handler(notified,
+("apache2",), action="restarted")`` restarts only those. It runs through
+``execute_waves`` so the barrier is honoured.
+
+Run it with::
+
+    uv run python examples/articles/migrate/migrate_handler.py
+"""
+
 import asyncio
 import sys
 from collections.abc import Generator
@@ -731,6 +834,23 @@ The earlier steps teach the mappings. The finished role adds typed variables, mu
 
 ```python
 # migrate_role.py
+# Copyright (c) 2026 Kim Jarvis.
+# SPDX-License-Identifier: EPL-2.0
+
+"""Step 7: run the migrated Apache role already shipped by Reemote.
+
+Instead of hand-written ops, ``build_deploy`` calls ``resolve_vars(ApacheVars,
+"apache", inventory, overrides=OVERRIDES)`` -- validating the listen port,
+default-vhost removal and vhost overrides before any host is contacted -- and
+returns the shipped ``apache`` role's deploy, run through
+``execute_waves_factory``. It is the endpoint of the migration: the role
+replaces the translated steps.
+
+Run it with::
+
+    uv run python examples/articles/migrate/migrate_role.py
+"""
+
 import asyncio
 import sys
 from pathlib import Path

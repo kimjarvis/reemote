@@ -2,9 +2,13 @@
 
 Scripts under `examples/modules/nftables/` demonstrate the five facts and six
 operations of the [`nftables`](../../modules/nftables.md) module. They read and
-validate `inventory.json`, await the sibling `nftables_example_common.py`
-provisioner to install `nftables` where it is missing, and connect to those hosts
-for real. Every mutation selects its family's escalator — `sudo` on Ubuntu and
+validate `inventory.json`, then hand the sibling `provision_nftables.py` program
+to the shared drivers in `nftables_example_common.py` explicitly —
+`run_example(inventory, deploy, provision=provision_nftables)` — so `nftables`
+is installed where it is missing before the example connects for real. When the
+sweep leaves the directory, `deprovision_nftables.py` drops the demo table
+`inet reemote_demo` the mutating scripts create, keeping the base-image-owned
+package. Every mutation selects its family's escalator — `sudo` on Ubuntu and
 RedHat, `doas` on stock Alpine — and carries `when=is_nftables_host`, because the
 demo Alpine kernel has no `nf_tables` module and cannot open nft's Netlink socket
 even as root. The other three hosts reconcile a real ruleset; Alpine renders as

@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Write the canonical Reemote greeting to the real Alpine inventory host."""
+"""Write the canonical Reemote greeting to the real Alpine inventory host.
+
+The deploy is the article's canonical two-operation pair: two ``files.install``
+requests writing a greeting and the host name under ``/tmp``. No elevation is
+needed for ``/tmp``, and both requests run in lockstep across hosts through
+``alpine_article_common.execute``, which previews first and applies only on
+``--apply``.
+
+Run it with::
+
+    uv run python examples/articles/alpine/hello.py
+"""
 
 import asyncio
 import sys

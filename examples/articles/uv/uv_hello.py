@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical pair of content writes on persistent Ubuntu SSH hosts."""
+"""Run the canonical pair of content writes on persistent Ubuntu SSH hosts.
+
+Two ``files.install`` requests write a greeting and the host name into the
+reserved lab directory at mode ``0644``, guarded ``when=is_ubuntu``. It is the
+article's baseline single-stage deploy, run through the same preview-first
+``execute`` the other stages share.
+
+Run it with::
+
+    uv run python examples/articles/uv/uv_hello.py
+"""
 
 import asyncio
 import sys

@@ -1,7 +1,15 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Shared inventory, escalation and preview/apply plumbing for the logrotate article examples."""
+"""Shared inventory, escalation and preview/apply plumbing for the logrotate article examples.
+
+The helper loads the full inventory across Ubuntu/RedHat/Alpine (an empty one
+is a valid no-op) and a ``BECOME_METHODS`` table with ``privilege_kwargs`` maps
+each family to sudo or the sudo-less Alpine's doas. ``is_systemd_host`` keeps
+the timer example off OpenRC Alpine hosts, ``parse_apply_flag`` is the mutating
+opt-in, and ``execute`` previews a dry ``run`` plan then applies, mapping typed
+inventory/command/connection/privilege errors to exit 1.
+"""
 
 import argparse
 import json

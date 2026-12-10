@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install the fd-find and bat crates globally with Cargo."""
+"""Install the fd-find and bat crates globally with Cargo.
+
+One ``cargo.packages`` request installs fd-find and bat into the connecting
+user's Cargo home without elevation. Because ``cargo.packages`` plans against
+``cargo install --list`` read over SSH, ``main`` awaits the cargo namespace's
+idempotent ``provision_cargo`` helper first, so a host lacking a client still
+previews rather than failing on the plan.
+
+Run it with::
+
+    uv run python examples/articles/rust/install_crates.py
+"""
 
 import asyncio
 import sys

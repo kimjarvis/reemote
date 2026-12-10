@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Own one size-based drop-in wholesale, then validate it with logrotate -d."""
+"""Own one size-based drop-in wholesale, then validate it with logrotate -d.
+
+``files.install`` writes ``LARGE_DROPIN`` verbatim (a ``maxsize
+5M``/``copytruncate``/``dateext`` stanza the operation does not model) at mode
+``0644``, then ``logrotate.validate`` runs a ``logrotate -d`` dry check on it.
+Both requests elevate with ``privilege_kwargs``.
+
+Run it with::
+
+    uv run python examples/articles/logrotate/size_based.py
+"""
 
 import asyncio
 import sys

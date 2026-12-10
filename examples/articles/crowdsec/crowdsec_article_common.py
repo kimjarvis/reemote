@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Inventory, preview and non-secret configuration shared by the fleet examples."""
+"""Inventory, preview and non-secret configuration shared by the fleet examples.
+
+This helper loads the tagged CrowdSec fleet and refuses anything that is not
+one hub plus at least one spoke of persistent Ubuntu/RedHat SSH hosts with
+unique RFC1918 /32 WireGuard addresses and a valid hub endpoint. It exposes
+``parser``, ``load_inventory``, ``eligible``, ``hub_entry``, ``lapi_url``, the
+family-agnostic ``package_manager`` and ``shell_command``/``require_success``
+guards, and an ``execute`` that previews a ``run_waves`` plan, stops at the
+first barrier, and applies only on ``--apply``. Alpine is excluded because
+CrowdSec ships there only in ``testing`` with no systemd unit or journald
+source.
+"""
 
 import argparse
 import io

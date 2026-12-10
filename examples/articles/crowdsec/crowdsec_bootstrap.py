@@ -35,6 +35,10 @@ identical request names, so a mixed fleet plans the same steps in the same wave.
 Alpine is absent from the fleet entirely: the inventory loader rejects the entry
 rather than contacting a host where CrowdSec ships only in ``testing`` and
 ``wg-quick`` has no systemd unit.
+
+Run it with::
+
+    uv run python examples/articles/crowdsec/crowdsec_bootstrap.py
 """
 
 import asyncio

@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Add a WebAssembly target to Ubuntu's rustup-managed stable toolchain."""
+"""Add a WebAssembly target to Ubuntu's rustup-managed stable toolchain.
+
+Only Ubuntu carries rustup here (RedHat uses AppStream packages), so the deploy
+issues one ``rustup.targets`` request adding the WebAssembly target to the
+stable toolchain. Because ``rustup.targets`` first reads an installed-targets
+fact over SSH, ``main`` awaits the rustup namespace's idempotent
+``provision_rustup`` helper -- but only for the Ubuntu half of the selection --
+before any preview.
+
+Run it with::
+
+    uv run python examples/articles/rust/extend_rustup.py
+"""
 
 import asyncio
 import sys

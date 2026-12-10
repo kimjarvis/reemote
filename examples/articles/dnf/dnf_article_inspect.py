@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read package versions, repository configuration, groups and pending updates."""
+"""Read package versions, repository configuration, groups and pending updates.
+
+A read-only gather built with ``mutating=False``: for every selected RedHat
+host it collects ``server.LinuxDistribution``, ``dnf.DnfPackages``,
+``DnfRepositories``, ``DnfRepoList``, ``DnfGroups``, ``DnfAvailableGroups`` and
+``DnfUpgradable`` facts and prints the combined mapping as JSON. No operation
+is deployed, and each host is closed in the ``finally``.
+
+Run it with::
+
+    uv run python examples/articles/dnf/dnf_article_inspect.py
+"""
 
 import asyncio
 import json

@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical pair on persistent SSH hosts of every family, inside the files lab."""
+"""Run the canonical pair on persistent SSH hosts of every family, inside the files lab.
+
+Two ``files.install`` requests write a greeting and the host name into the
+login-writable ``USER_DIR``. Because both land in a user-owned tree, neither
+request elevates and none carries a family guard, so the same deploy runs
+unchanged on Ubuntu, RedHat and Alpine hosts.
+
+Run it with::
+
+    uv run python examples/articles/files/files_hello.py
+"""
 
 import asyncio
 import sys

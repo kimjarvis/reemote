@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Deploy one SSH host at a time, stopping on the first failure."""
+"""Deploy one SSH host at a time, stopping on the first failure.
+
+Rather than a single fleet-wide run, ``rollout`` iterates ``INVENTORY`` and
+calls the shared ``execute`` with a one-entry inventory for each host, reusing
+``compose_deploy``'s deploy. Because a raised error aborts the loop, an
+unhealthy host halts the rollout before the next one is touched, demonstrating
+a sequential rolling update; ``--release`` selects the target release.
+
+Run it with::
+
+    uv run python examples/articles/docker_compose_v2/rolling.py
+"""
 
 import asyncio
 import sys

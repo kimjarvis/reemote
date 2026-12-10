@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Explicitly allow this login's user services to survive logout and start at boot."""
+"""Explicitly allow this login's user services to survive logout and start at boot.
+
+A ``fact(quadlet.UserLingerEnabled)`` read decides whether work is needed; only
+when lingering is off does an ``act(Shell)`` run ``loginctl enable-linger``
+under ``sudo``, which ``checked`` confirms succeeded. It runs with
+``needs_quadlet=True`` so the Quadlet-requiring rows can depend on the user
+manager surviving logout.
+
+Run it with::
+
+    uv run python examples/articles/podman/podman_linger.py
+"""
 
 import asyncio
 import shlex

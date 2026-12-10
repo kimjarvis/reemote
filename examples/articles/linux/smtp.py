@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install an SMTP environment file from control-side SOPS secrets."""
+"""Install an SMTP environment file from control-side SOPS secrets.
+
+After loading SOPS-decrypted secrets on the control node (a missing secrets
+file raises a clean ``SystemExit``), ``environment_content`` renders
+``SMTP_USER``/``SMTP_PASSWORD`` and ``build_deploy`` issues ``files.install``
+for ``/etc/reemote-smtp.env`` at mode ``0600`` followed by ``files.file`` to
+re-assert that mode even when the content is current; both use
+``privilege_kwargs``. The mapping is never logged.
+
+Run it with::
+
+    uv run python examples/articles/linux/smtp.py
+"""
 
 import asyncio
 import json

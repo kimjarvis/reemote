@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Compose the article's individual requests into one two-factor deploy."""
+"""Compose the article's individual requests into one two-factor deploy.
+
+Its ``deploy`` chains the article's per-step deploys -- install, configure,
+sync mappings, enable sudo, enable sshd and exempt accounts -- in dependency
+order into a single generator, showing how the separately reviewable scripts
+compose into one role-style run. Every step keeps its own family-aware
+escalation, and the combined deploy runs through the shared preview-first
+``execute``.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/deploy_2fa.py
+"""
 
 import asyncio
 import sys

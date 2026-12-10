@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Write the canonical Reemote greeting to the real Ubuntu inventory hosts."""
+"""Write the canonical greeting to the real Ubuntu and RedHat inventory hosts.
+
+Two ``files.install`` requests write a greeting and the host name under
+``/tmp`` at mode ``0644``; the world-writable path needs no elevation. It runs
+through the shared ``execute``, which previews the plan over SSH and applies
+only under ``--apply``.
+
+Run it with::
+
+    uv run python examples/articles/website/hello.py
+"""
 
 import asyncio
 import sys

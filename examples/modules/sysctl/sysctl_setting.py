@@ -48,10 +48,9 @@ phases: the prepare phase plans both as changes when the setting is absent
 reports the second as a no-op, because the fresh per-step fact cache now sees
 the value the first step applied.
 
-**This operation tunes the running kernel and writes root-owned configuration.** It is
-compile-checked and exercised by the offline example harness rather than run against
-shared hosts; replace ``inventory.json`` in the current working directory with your
-own file of throwaway machines to execute it for real.
+**This operation tunes the running kernel and writes root-owned configuration.**
+Use throwaway machines and review the plan before applying; ``inventory.json`` in
+the current working directory names the hosts it will reach.
 
 Every request runs on **every** host and carries the family's escalator
 (``sudo=not doas, doas=doas``) rather than a ``when`` guard: sysctl is a

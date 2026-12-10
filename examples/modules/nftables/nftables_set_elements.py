@@ -9,7 +9,9 @@ so the set converges exactly without replacing its definition. Tuple arguments
 keep requests hashable. Every mutation is elevated with the family's own
 escalator -- ``sudo`` on Ubuntu and RedHat, ``doas`` on Alpine -- and guarded by
 ``when=is_nftables_host``, so the demo host without ``nf_tables`` in its kernel
-is skipped instead of failing.
+is skipped instead of failing. Every request drives ``nft``, so ``main`` awaits
+``provision_nftables`` from the sibling ``provision_nftables.py`` before the two
+phases.
 
 Run it with::
 
@@ -26,7 +28,13 @@ from reemote import Host, OperationRequest, nftables, op
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from nftables_example_common import is_nftables_host, privilege_kwargs, run_example
+from nftables_example_common import (
+    is_nftables_host,
+    load_inventory,
+    privilege_kwargs,
+    run_example,
+)
+from provision_nftables import provision_nftables
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -63,7 +71,9 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
 
 async def main() -> None:
-    await run_example(deploy)
+    """Provision nftables, then plan and apply the demo deploy."""
+    inventory = load_inventory()
+    await run_example(inventory, deploy, provision=provision_nftables)
 
 
 if __name__ == "__main__":

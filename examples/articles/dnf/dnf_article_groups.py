@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Manage a named DNF group, with an explicit package-erasing removal switch."""
+"""Manage a named DNF group, with an explicit package-erasing removal switch.
+
+A single ``dnf.group`` request installs the group's mandatory and default
+packages, or forgets the group record under ``--remove``; ``--remove-packages``
+additionally erases the member packages and is rejected unless ``--remove`` is
+also given. The operation is ``sudo``-elevated and guarded ``when=is_redhat``
+so it only lands on Enterprise Linux hosts.
+
+Run it with::
+
+    uv run python examples/articles/dnf/dnf_article_groups.py
+"""
 
 import asyncio
 import sys

@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Compose a small EL web-server package baseline and explicitly start nginx."""
+"""Compose a small EL web-server package baseline and explicitly start nginx.
+
+Two ``dnf.packages`` requests lay down the runtime and build toolchain (nginx,
+python3 and its -pip/-devel, gcc, postgresql-libs) and a diagnostic set
+(sysstat, net-tools, strace, lsof), then a ``systemd.service`` request starts
+nginx and enables it at boot. All three are ``sudo`` and guarded
+``when=is_redhat``.
+
+Run it with::
+
+    uv run python examples/articles/dnf/dnf_article_server.py
+"""
 
 import asyncio
 import sys

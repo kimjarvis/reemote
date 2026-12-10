@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install one isolated CLI tool for the SSH login, not in the application venv."""
+"""Install one isolated CLI tool for the SSH login, not in the application venv.
+
+Built on the Python stages, one ``uv.tools`` request installs the pinned tool
+for the login on the managed interpreter with the managed-python flag -- an
+isolated tool environment, deliberately not a package in the application venv.
+Requests are ``when=is_ubuntu`` and previewed stage by stage.
+
+Run it with::
+
+    uv run python examples/articles/uv/uv_tools.py
+"""
 
 import asyncio
 import sys

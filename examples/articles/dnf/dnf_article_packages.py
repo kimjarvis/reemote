@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install nginx, then batch development packages; optionally remove only tree."""
+"""Install nginx, then batch development packages; optionally remove only tree.
+
+The default deploy issues two ``dnf.packages`` requests -- one for nginx and
+one that installs the git/gcc/cmake/python3-devel/openssl-devel/tree toolchain
+in a single transaction -- all ``sudo`` and guarded ``when=is_redhat``.
+``--remove-tree`` instead runs a ``present=False`` request that erases only the
+demonstration tree package, showing add and remove on the same operation.
+
+Run it with::
+
+    uv run python examples/articles/dnf/dnf_article_packages.py
+"""
 
 import asyncio
 import sys

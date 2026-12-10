@@ -3,9 +3,18 @@
 
 """Configure packages, OpenRC, files, sysctl and cron on the real Alpine host.
 
-This is the SSH counterpart of the article's container ``configure.py``. It uses
-``doas`` for root-owned state and keeps firewall mutations in ``firewall.py`` so
-a host without netfilter can still run the rest of the baseline.
+This is the SSH counterpart of the article's container ``configure.py``. It
+uses ``doas`` for root-owned state and keeps firewall mutations in
+``firewall.py`` so a host without netfilter can still run the rest of the
+baseline. The deploy spans ``apk`` upgrade and package installs, timezone and
+hostname files, chrony configuration, OpenRC service enablement, a pure
+``files.transform`` that hardens sshd, ``sysctl.setting`` entries and a weekly
+``crontab`` job; the ``--network`` and ``--dns`` flags gate the two risky file
+replacements independently.
+
+Run it with::
+
+    uv run python examples/articles/alpine/configure.py
 """
 
 import argparse

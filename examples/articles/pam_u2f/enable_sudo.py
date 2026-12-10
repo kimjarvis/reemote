@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Require a registered key for sudo with ``pam_u2f.enable_pam_u2f_service``."""
+"""Require a registered key for sudo with ``pam_u2f.enable_pam_u2f_service``.
+
+One ``pam_u2f.enable_pam_u2f_service`` request inserts the article's
+``pam_u2f.so`` rule into the sudo PAM stack, elevating through
+``privilege_kwargs(host.family)``. It is the sudo companion to the sshd row,
+reusing the same ``AUTHFILE`` the mappings script installs.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/enable_sudo.py
+"""
 
 import asyncio
 import sys

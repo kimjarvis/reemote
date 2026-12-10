@@ -196,7 +196,17 @@ The package install is idempotent on its own fact: absent, it issues one command
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install the pam-u2f package with ``pam_u2f.install_pam_u2f``."""
+"""Install the pam-u2f package with ``pam_u2f.install_pam_u2f``.
+
+One ``pam_u2f.install_pam_u2f`` request ensures the distro pam-u2f package is
+present, elevating through ``privilege_kwargs(host.family)`` so the sudo-less
+Alpine image uses doas. It is the first step the other rows depend on and
+converges to a no-op once installed.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/install_u2f.py
+"""
 
 import asyncio
 import sys
@@ -245,7 +255,20 @@ Run `uv run python examples/articles/pam_u2f/install_u2f.py`, review the plan, t
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Manage /etc/security/pam_u2f.conf with ``pam_u2f.configure_pam_u2f``."""
+"""Manage /etc/security/pam_u2f.conf with ``pam_u2f.configure_pam_u2f``.
+
+One ``pam_u2f.configure_pam_u2f`` request owns the global
+``/etc/security/pam_u2f.conf`` from a typed ``SETTINGS`` tuple -- an
+``authfile`` pointing at ``/etc/u2f_mappings``, an empty ``cue`` flag and an
+``origin`` of the demo PAM service -- so the file is reconciled from data
+rather than hand-written. It elevates through
+``privilege_kwargs(host.family)``, sudo on Ubuntu/RedHat and the sudo-less
+Alpine's doas.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/configure_global.py
+"""
 
 import asyncio
 import sys
@@ -301,7 +324,18 @@ Enroll a key by running `pamu2fcfg -u <name>` on a machine with the authenticato
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Synchronize manually enrolled credentials with ``pam_u2f.sync_u2f_mappings``."""
+"""Synchronize manually enrolled credentials with ``pam_u2f.sync_u2f_mappings``.
+
+One ``pam_u2f.sync_u2f_mappings`` request writes the ``MAPPINGS`` table of
+keyhandle, userkey, cosetype and option lines -- the output of running
+``pamu2fcfg`` beside a physical authenticator, never a private key -- into the
+demo ``AUTHFILE`` at mode ``0600``, elevating per family. Multiple credentials
+for one user render colon-joined on a single line.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/sync_mappings.py
+"""
 
 import asyncio
 import sys
@@ -361,7 +395,17 @@ A user may list more than one credential, as `bob` does. The default mode `0600`
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Require a registered key for sudo with ``pam_u2f.enable_pam_u2f_service``."""
+"""Require a registered key for sudo with ``pam_u2f.enable_pam_u2f_service``.
+
+One ``pam_u2f.enable_pam_u2f_service`` request inserts the article's
+``pam_u2f.so`` rule into the sudo PAM stack, elevating through
+``privilege_kwargs(host.family)``. It is the sudo companion to the sshd row,
+reusing the same ``AUTHFILE`` the mappings script installs.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/enable_sudo.py
+"""
 
 import asyncio
 import sys
@@ -416,7 +460,19 @@ SSH needs two things: the PAM rule, and an `sshd_config` that actually asks the 
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Require a registered key for SSH logins, and match sshd's own prompt."""
+"""Require a registered key for SSH logins, and match sshd's own prompt.
+
+Two requests harden sshd: ``pam_u2f.enable_pam_u2f_service`` inserts the
+``pam_u2f.so`` rule into the sshd PAM stack, and a ``files.transform`` rewrites
+``/etc/ssh/sshd_config`` through ``require_key_and_second_factor``, setting the
+authentication methods to key plus keyboard-interactive and enabling that
+prompt while leaving the rest of the file intact. Both elevate with
+``privilege_kwargs``.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/enable_sshd.py
+"""
 
 import asyncio
 import sys
@@ -511,7 +567,18 @@ Automated accounts cannot touch a physical key, so they must skip the second fac
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Exempt a service-account group from the second factor without a custom module."""
+"""Exempt a service-account group from the second factor without a custom module.
+
+Three requests create the exemption: ``server.group`` ensures the exempt group,
+``server.user`` appends the monitoring service account to it, and a
+``files.transform`` inserts a ``pam_succeed_if`` ingroup skip line immediately
+before the article's ``pam_u2f.so`` rule in the sshd PAM stack. No custom PAM
+module is needed, and every request elevates per family.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/exempt_accounts.py
+"""
 
 import asyncio
 import sys
@@ -601,7 +668,18 @@ A notification-style restart becomes two runs connected by the first run's repor
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Restart sshd only on the hosts whose second-factor requests actually changed."""
+"""Restart sshd only on the hosts whose second-factor requests actually changed.
+
+It previews ``enable_sshd``'s deploy, applies it only under ``--apply``, then
+``changed_hosts`` over the two second-factor request names yields exactly the
+hosts that changed, and a second ``run`` restarts sshd for those alone through
+``systemd.service``. The restart is guarded ``when=is_systemd_host`` because
+OpenRC Alpine hosts carry no unit to restart.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/restart_sshd.py
+"""
 
 import asyncio
 import sys
@@ -688,7 +766,18 @@ The module's four facts are readable on their own, without a deploy. `PamU2fInst
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read pam-u2f facts from real hosts without changing anything."""
+"""Read pam-u2f facts from real hosts without changing anything.
+
+A read-only pass gathers ``PamU2fInstalled``, ``PamU2fConfig``,
+``PamU2fMappings`` and a ``PamServiceU2fRule`` per service (sshd and sudo),
+printing each host's results. No explicit escalation flag is passed: each fact
+reads unprivileged first and, only on a denial, re-reads through the host's own
+tool, so one call covers every family; every host is closed in a ``finally``.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/inspect_u2f.py
+"""
 
 import asyncio
 import json
@@ -754,7 +843,18 @@ if __name__ == "__main__":
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove the article's second-factor rules and restore the sshd options."""
+"""Remove the article's second-factor rules and restore the sshd options.
+
+Three ``files.transform`` requests undo the article: ``strip_u2f_rules`` drops
+the sshd and sudo ``pam_u2f.so`` and exemption lines while keeping everything
+else, and ``restore_sshd_options`` resets the authentication methods back to
+key-only and disables the interactive prompt. Each elevates with
+``privilege_kwargs(host.family)``.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/rollback.py
+"""
 
 import asyncio
 import sys
@@ -841,7 +941,19 @@ The individual scripts above are the same requests, in dependency order, in one 
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Compose the article's individual requests into one two-factor deploy."""
+"""Compose the article's individual requests into one two-factor deploy.
+
+Its ``deploy`` chains the article's per-step deploys -- install, configure,
+sync mappings, enable sudo, enable sshd and exempt accounts -- in dependency
+order into a single generator, showing how the separately reviewable scripts
+compose into one role-style run. Every step keeps its own family-aware
+escalation, and the combined deploy runs through the shared preview-first
+``execute``.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/deploy_2fa.py
+"""
 
 import asyncio
 import sys

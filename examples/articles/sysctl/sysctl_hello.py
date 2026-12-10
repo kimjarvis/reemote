@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical two operations against persistent SSH hosts."""
+"""Run the canonical two operations against persistent SSH hosts.
+
+Two ``files.install`` requests write a greeting and the host name under
+``/tmp`` at mode ``0644``; no family guard is applied because every inventory
+family takes part in the sysctl article. It runs through the shared preview-
+first ``execute`` with a ``--apply`` opt-in.
+
+Run it with::
+
+    uv run python examples/articles/sysctl/sysctl_hello.py
+"""
 
 import asyncio
 import sys

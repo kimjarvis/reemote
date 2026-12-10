@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install the compliance script before configuring its weekly cron entry."""
+"""Install the compliance script before configuring its weekly cron entry.
+
+A single elevated ``files.install`` writes an executable
+``/usr/local/bin/compliance-scan.sh`` that the cron entry in ``configure.py``
+later schedules. Staging the script as its own example keeps the file contents
+and their mode explicit and idempotent, and mirrors the article's ordering
+rule: put the file a job depends in place before the job that runs it.
+
+Run it with::
+
+    uv run python examples/articles/alpine/stage_scan.py
+"""
 
 import asyncio
 import sys

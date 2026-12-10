@@ -1,7 +1,16 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Explicit SSH inventory loading and preview/apply for the Fluent Bit article."""
+"""Explicit SSH inventory loading and preview/apply for the Fluent Bit article.
+
+The helper fixes ``SUPPORTED_FAMILIES`` to ``Ubuntu`` and ``RedHat`` -- Alpine
+is excluded because no apk branch carries ``fluent-bit`` and the vendor
+publishes no Alpine lane -- and ``load_inventory`` keeps only those families
+while rejecting non-SSH connectors, treating an empty selection as a no-op.
+``is_ubuntu_or_redhat`` is the shared family guard, ``parser`` adds the
+optional ``--apply``, and ``execute`` previews a dry ``run`` plan then applies
+on request.
+"""
 
 import argparse
 import json

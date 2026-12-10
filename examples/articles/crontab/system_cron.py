@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Manage one keyed job in a root-owned system cron file."""
+"""Manage one keyed job in a root-owned system cron file.
+
+Where ``schedule.py`` edits the user's crontab, this uses ``crontab.cron_file``
+to manage a single entry inside ``/etc/cron.d/reemote-crontab-article``: a
+root-owned job running the staged ``SYSTEM_COMMAND`` at 03:30, keyed by
+``cron_name`` and elevated per family with ``privilege_kwargs``. The file's
+presence and ownership are the operation's concern, not a separate
+``files.install``.
+
+Run it with::
+
+    uv run python examples/articles/crontab/system_cron.py
+"""
 
 import asyncio
 import sys

@@ -1,7 +1,15 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Shared paths, persistent SSH inventory, and dependency-aware preview/apply."""
+"""Shared paths, persistent SSH inventory, and dependency-aware preview/apply.
+
+The helper fixes the lab layout constants -- the reserved directory, venv,
+requirements path, managed Python version and the pinned packages and tools --
+and loads Ubuntu-only persistent SSH inventory (an empty selection is a valid
+no-op). ``execute`` takes named stages, previewing each and stopping at the
+first changed one so a later stage never probes a missing downstream
+prerequisite, applying stage by stage only under ``--apply``.
+"""
 
 import argparse
 import json

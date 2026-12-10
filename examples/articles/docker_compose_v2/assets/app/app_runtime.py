@@ -1,7 +1,15 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Small Redis-backed counter; a teaching application, not a production server."""
+"""Small Redis-backed counter; a teaching application, not a production server.
+
+This is the container's own HTTP server, not a reemote example: ``response``
+pings Redis and returns the release/environment body (and an incremented
+``hits`` counter on ``/``), mapping any backend error to a ``503`` that never
+leaks credentials. It is staged by ``compose_stage`` and run only inside the
+built image; on the controller ``main`` short-circuits because ``redis`` is
+absent.
+"""
 
 import json
 import os

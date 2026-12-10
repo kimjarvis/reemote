@@ -1,7 +1,15 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Explicit SSH inventory loading and preview/apply for the netplan article."""
+"""Explicit SSH inventory loading and preview/apply for the netplan article.
+
+The helper fixes the drop-ins the article owns (``STATIC_DROPIN``,
+``LAB_DROPIN``, ``DHCP_DROPINS``, ``VLAN_DROPIN``, gathered in
+``MANAGED_DROPINS``) so the vendor ``50-cloud-init`` is never rewritten.
+``load_inventory`` keeps only ``Ubuntu`` SSH hosts (an empty set is a valid no-
+op) and rejects non-SSH connectors; ``parser`` adds the ``--apply`` opt-in and
+``execute`` previews a dry plan then applies on request.
+"""
 
 import argparse
 import json

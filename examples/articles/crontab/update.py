@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Update a named job without creating a second entry."""
+"""Update a named job without creating a second entry.
+
+A single ``crontab.crontab`` request reuses the ``article-maintenance`` name
+seeded by ``seed_maintenance.py`` but points it at ``backup.sh`` at 04:15.
+Because the entry is keyed by ``cron_name``, the operation rewrites the
+existing line in place, and running it twice reports no change -- the
+counterpart proof to the seed example.
+
+Run it with::
+
+    uv run python examples/articles/crontab/update.py
+"""
 
 import asyncio
 import sys

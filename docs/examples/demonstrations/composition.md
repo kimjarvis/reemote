@@ -17,12 +17,29 @@ the **barrier-free** idiom, legitimate precisely because `run()` still gives a
 whole-deploy `dry=True` preview a mid-stream barrier cannot. Each has a
 one-stream `run_waves` twin under [examples/demonstrations/waves/](waves.md).
 All read the shared
-project-root `inventory.json` (validated up front) and guard their `dnf` work
-to the RedHat family with a stable `is_redhat` predicate, so the Alpine and
-Ubuntu hosts are skipped without their facts being read; every one follows the
+project-root `inventory.json` (validated up front), and every one of them
+**dispatches per family** off the host's static `family`: `dnf`/`apt`/`apk` and the
+distro's own package names, `sudo` on Ubuntu and RedHat versus the passwordless
+`doas` on the sudo-less Alpine hosts, `systemd.service` on the two systemd families
+versus `openrc.service` on Alpine. So all three families do real work in each
+scenario rather than being guarded out. A stable `is_supported` predicate over the
+same three families still wraps each schedule — it states which families a script
+can address, so only a host *outside* them is skipped, without its facts being
+read (see [A shared schedule with when guards](#a-shared-schedule-with-when-guards)
+for what guards and per-family dispatch are each for). Every one follows the
 same dry-run-then-apply flow, and
 `composed_family_tag_roles` runs in memory against `SimulatedHost` instead of
-over SSH, selecting `dnf`/`apt`/`apk` roles per family and tag. See the
+over SSH, selecting `dnf`/`apt`/`apk` roles per family and tag. The directory's
+own teardown, `deprovision_composition.py`, walks the same dispatch to reverse the
+web-server state each scenario leaves behind. It needs one step the deploys cannot
+name: `openrc.service` reads its running axis from `rc-status <runlevel>`, which
+lists the services *assigned* to a runlevel and not one started ad hoc by
+`rc-service nginx start`, so a `running=False` request reports a live nginx as
+already stopped and port 80 stays bound. `stop_ad_hoc_daemon` therefore runs one
+elevated [`Shell`][reemote.actions.Shell] action at the OpenRC hosts ahead of the
+deploy list, and its body rides a single `sh -c` because an action applies its
+escalation to the command *string* — a bare `;` would put every clause after the
+first back on the unprivileged login user. See the
 [Examples overview](../../examples.md) for the shared "connects for real"
 warning and the error-reporting contract every script follows.
 
@@ -80,10 +97,15 @@ A task the determinism rule forbids as a single deploy — "install nginx,
 then configure it only if the install actually put it on the box" — made
 legal by moving the mutable-fact read into the gap between two complete
 prepare/apply cycles. Deploy 1 (`install_nginx`) is branch-free; a
-`gather_fact` snapshot of `dnf.DnfPackages` taken after its apply-phase join
-captures the real post-install state per host; deploy 2 is built by a
-factory closing over that frozen dict, so its branch is a pure function of
-static input and both phases yield the identical request sequence. The
+`gather_fact` snapshot of the installed-package fact taken after its apply-phase
+join captures the real post-install state per host — and because `gather_fact`
+reads one fact for its whole host list, the hosts are grouped by `family` and read
+group by group: `apt.AptPackages`, `dnf.DnfPackages` and
+`apk.ApkInstalledPackages`.
+All three return typed entries rather than bare names, so each group's value is
+normalized into a sorted name tuple before the two deploys share it. Deploy 2 is
+built by a factory closing over that frozen dict, so its branch is a pure function
+of static input and both phases yield the identical request sequence. The
 second run's `dry=True` plan is an honest preview of the configure step,
 computed against the state the install actually left behind. The config is
 staged with `files.put` to `/tmp` (transfers are never elevated); the
@@ -91,7 +113,7 @@ trade-off — a frozen snapshot, no mid-run replanning — is spelled out in the
 script's own docstring below.
 
 On the barrier path this same scenario is one stream rather than two runs: the
-`DnfPackages` read becomes a `fact` barrier and the configure branch moves inside
+package read becomes a `fact` barrier and the configure branch moves inside
 the body. Its runnable twin is
 [Branching on a `fact` barrier](waves.md#branching-on-a-fact-barrier-in-one-stream)
 (`examples/demonstrations/waves/barrier_fact.py`), which trades this script's
@@ -145,14 +167,18 @@ stateless: it restarts a running unit on every `run()` deploy that reaches
 it, and on the barrier-free path neither `when` (static inventory data
 only) nor the deploy body (no access to earlier outcomes) can condition it
 on a change. Deploy 1
-(`configure_nginx`) installs nginx and writes a content-idempotent
-`conf.d` drop-in with `files.install`, both requests named after the
+(`configure_nginx`) installs nginx and writes a content-idempotent drop-in with
+`files.install` — at that family's include directory (`/etc/nginx/conf.d`, or
+`/etc/nginx/http.d` on Alpine) — both requests named after the
 script's `NOTIFYING` set; between the runs, `changed_hosts(report, NOTIFYING)`
 freezes the hosts whose named entries report `changed` in run 1's
-`ApplyReport`; deploy 2 is built by
-`restart_handler(changed, "nginx", when=is_redhat)` closing over that
-frozen set and yields `systemd.service(restarted=True)` only for those
-hosts. Deduplication and
+`ApplyReport`; deploy 2 closes over that frozen set and yields the restart only
+for those hosts — `restart_handler(changed, "nginx", when=is_supported)`, which
+builds `systemd.service(restarted=True)` with `sudo`, plus the script's own
+`openrc_restart_handler` arm, the same contract expressed with
+`openrc.service` and `doas` for the hosts whose init is not systemd. Every helper
+in `reemote.handlers` is systemd-and-`sudo`-only, so that twin is what an Alpine
+host needs. Deduplication and
 end-of-run flushing come free — at most one restart per host, after every
 config write landed — and a converged re-run queues no restart at all.
 The guide's [Change notification](../../guide.md#change-notification-handlers)

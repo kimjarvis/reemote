@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Ensure a managed Python 3.13; optionally select the newest catalogued patch."""
+"""Ensure a managed Python 3.13; optionally select the newest catalogued patch.
+
+After the bootstrap stages, one ``uv.pythons`` request ensures the managed
+interpreter; ``--latest`` adds the latest flag to move to the newest catalogued
+patch. Both are ``when=is_ubuntu`` and run through the stage-aware ``execute``
+so the snap install converges before the Python read.
+
+Run it with::
+
+    uv run python examples/articles/uv/uv_python.py
+"""
 
 import asyncio
 import sys

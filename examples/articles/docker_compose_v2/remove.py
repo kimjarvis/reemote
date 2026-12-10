@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove only this article's containers and network, retaining its named volume."""
+"""Remove only this article's containers and network, retaining its named volume.
+
+One ``docker_compose_v2.compose`` request with ``present=False``,
+``remove_volumes=False`` and ``remove_orphans=True`` brings the project's
+containers and network down while deliberately keeping its named data volume,
+so the stack can be redeployed without losing state. It is ``sudo`` and guarded
+``when=is_ubuntu``.
+
+Run it with::
+
+    uv run python examples/articles/docker_compose_v2/remove.py
+"""
 
 import asyncio
 import sys

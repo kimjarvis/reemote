@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove the article's system job and its dedicated environment file."""
+"""Remove the article's system job and its dedicated environment file.
+
+Two elevated requests retire the system-cron state: a ``crontab.cron_file``
+with ``present=False`` unkeys the root job from ``/etc/cron.d/reemote-crontab-
+article``, then ``files.file`` with ``present=False`` deletes the file itself.
+The shared ``SYSTEM_COMMAND`` and ``CRON_PATH`` are imported from the staging
+examples so removal targets exactly what was written, escalated via
+``privilege_kwargs``.
+
+Run it with::
+
+    uv run python examples/articles/crontab/remove_system.py
+"""
 
 import asyncio
 import sys

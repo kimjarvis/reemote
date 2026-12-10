@@ -92,7 +92,7 @@ SNAPSHOT_ARGS = {
     (
         "examples/demonstrations/composition/two_deploy_split.py",
         "build_configure_nginx",
-    ): lambda name: {name: ["nginx"]},
+    ): lambda name: {name: ("nginx",)},
     (
         "examples/demonstrations/composition/conf_d_cleanup.py",
         "build_cleanup_conf_d",

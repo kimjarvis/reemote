@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read peer health and detection/enforcement registrations without printing secrets."""
+"""Read peer health and detection/enforcement registrations without printing secrets.
+
+A read-only gather with ``mutating=False``: it collects
+``wireguard.WireguardPeers`` handshakes and ``crowdsec.CrowdSecCollections``
+for every fleet host, plus ``CrowdSecMachines``, ``CrowdSecBouncers`` and
+``CrowdSecDecisions`` on the hub, and prints a JSON summary. No configuration
+is applied and no credential material is emitted, and each host is closed in
+the ``finally``.
+
+Run it with::
+
+    uv run python examples/articles/crowdsec/crowdsec_inspect.py
+"""
 
 import asyncio
 import json

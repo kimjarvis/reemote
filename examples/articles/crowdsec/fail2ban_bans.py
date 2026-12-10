@@ -5,6 +5,10 @@
 
 This is an opt-in firewall change, not a simulated login attack. Run the
 configure example first. Finish a live test with the unban command.
+
+Run it with::
+
+    uv run python examples/articles/crowdsec/fail2ban_bans.py
 """
 
 import asyncio

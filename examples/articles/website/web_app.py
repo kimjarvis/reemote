@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Deploy a Flask application behind nginx on the real Ubuntu inventory hosts."""
+"""Deploy a Flask application behind nginx on the Ubuntu and RedHat hosts.
+
+Guarded by an empty-inventory no-op and a required Flask secret, it runs
+``website.app_deploy`` -- the nginx base plus the gunicorn unit, socket, config
+and proxy site, with the socket group granted to the family's own nginx account
+and the socket path labelled for SELinux on RedHat -- then reloads nginx and
+restarts the app only for the hosts the report froze as changed via
+``nginx_changed`` and ``app_changed``.
+
+Run it with::
+
+    uv run python examples/articles/website/web_app.py
+"""
 
 import asyncio
 import sys
@@ -27,7 +39,7 @@ __all__ = ["INVENTORY", "main"]
 
 async def main() -> None:
     if not INVENTORY:
-        print("No Ubuntu hosts in the inventory; nothing to do.")
+        print("No Ubuntu or RedHat hosts in the inventory; nothing to do.")
         return
     secret = require_secret()
     deploy = lambda host: app_deploy(host, secret=secret)

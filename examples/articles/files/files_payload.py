@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read a local asset with Python, then upload and install its frozen content."""
+"""Read a local asset with Python, then upload and install its frozen content.
+
+The asset text is read controller-side into one ``io.BytesIO`` (created once,
+not per iteration). ``files.directory`` and ``files.put`` upload it
+unprivileged as the login user, while ``files.install`` converges the root-
+owned script with ``validate="sh -n {spool}"`` and ``files.file`` fixes
+ownership, both elevated with ``privilege_kwargs`` -- so only the protected
+half escalates.
+
+Run it with::
+
+    uv run python examples/articles/files/files_payload.py
+"""
 
 import asyncio
 import io

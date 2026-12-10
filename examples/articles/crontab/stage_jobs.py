@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install harmless scripts used by the crontab article jobs."""
+"""Install harmless scripts used by the crontab article jobs.
+
+This prerequisite example creates a root-owned script directory and installs
+the ``record.sh``, ``backup.sh`` and ``startup.sh`` helpers plus a root-owned
+``system_backup.sh`` and its log file. Each script only appends a timestamped
+line to a log, so the article's cron entries run something harmless. It exports
+``SYSTEM_COMMAND`` and the paths the system-cron examples import, and escalates
+the root-owned writes with ``privilege_kwargs``.
+
+Run it with::
+
+    uv run python examples/articles/crontab/stage_jobs.py
+"""
 
 import asyncio
 import sys

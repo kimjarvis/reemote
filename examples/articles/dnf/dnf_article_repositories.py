@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Configure EPEL on the demo EL hosts, or manage a disabled vendor repo file."""
+"""Configure EPEL on the demo EL hosts, or manage a disabled vendor repo file.
+
+``--mode epel`` installs ``epel-release`` then a monitoring pair with
+``enable_repos=("epel", "crb")`` and an ``exclude`` debuginfo entry, while
+``--mode vendor`` (and ``remove-vendor``) writes or removes a ``dnf.repo`` file
+for a disabled, gpg-checked Docker CE repository. Everything is ``sudo`` and
+guarded ``when=is_redhat``.
+
+Run it with::
+
+    uv run python examples/articles/dnf/dnf_article_repositories.py
+"""
 
 import asyncio
 import sys

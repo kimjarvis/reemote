@@ -7,6 +7,10 @@ Both supported families install the same two packages, each through its own
 manager: the deb on Ubuntu, the vendor's RPM plus the distro ``nftables`` package
 on RedHat. Everything after that -- the drop-in, the unit, the preflight -- is
 family-neutral, because the bouncer binary and its configuration layout are.
+
+Run it with::
+
+    uv run python examples/articles/crowdsec/crowdsec_bouncers.py
 """
 
 import asyncio

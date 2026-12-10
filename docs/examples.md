@@ -105,11 +105,15 @@ sub-directory. Pick a page from the navigation, or start from this table:
     gathers (`Sysctl`, `SysctlFile`, `SysctlFiles`) run unguarded on every host, and
     the two operation examples (`sysctl.setting`, `sysctl.conf`) apply everywhere with
     the family's escalator (`sudo=not doas, doas=doas`). The
-    [`sysctl_d`](examples/modules/sysctl_d.md) fact gathers run unguarded too, but its
-    four operation examples (`setting`, `file`, `reload`, `prune`) guard on
-    `is_ubuntu_or_redhat`, because the drop-in lifecycle reloads with
-    `sysctl --system`, which BusyBox's `sysctl` applet does not implement, so the
-    `alpine` host is skipped there. The
+    [`sysctl_d`](examples/modules/sysctl_d.md) examples carry no family guard either:
+    its three fact gathers and its four operation examples (`setting`, `file`,
+    `reload`, `prune`) run on every family, since the whole-system reload that follows
+    a removal — the only thing that used to exclude Alpine, because BusyBox's `sysctl`
+    applet has no `sysctl --system` — is now probed per host and rendered as a
+    `sysctl -p` walk of the same precedence where the applet is BusyBox's. Each of the
+    two directories ships a teardown (`deprovision_sysctl.py`,
+    `deprovision_sysctl_d.py`) that removes what the examples wrote and replays the
+    host's own configuration. The
     [`apk` examples](examples/modules/apk.md) and the
     [`openrc` examples](examples/modules/openrc.md) guard on `is_alpine`
     instead (the single `alpine` host), the
@@ -366,11 +370,21 @@ sub-directory. Pick a page from the navigation, or start from this table:
     type, locale, login shell) from the static `host.family`, so all four hosts
     are contacted by every script and no slot logs a skipped line). The
     [`composition` demonstrations](examples/demonstrations/composition.md)
-    (whose `is_redhat` guard keeps the `dnf` work on the RedHat hosts), the
+    (which take their manager, escalator and init system from the static
+    `host.family` — `dnf`/`apt`/`apk`, `sudo` versus `doas`, `systemd.service`
+    versus `openrc.service` — so all three families do real work in every
+    scenario and the guard that remains is a stable `is_supported` predicate
+    over those families), the
     [`privilege` demonstrations](examples/demonstrations/privilege.md)
-    (whose `is_redhat` guard likewise keeps the `dnf` work on the RedHat
-    hosts, each attaching its own `privilege` section — a plain-text password
-    for sudo and su, passwordless doas — to the loaded RedHat entries) and
+    (the sudo one running on every family, after its `provision_privilege.py`
+    installs sudo on the Alpine hosts whose image omits the binary — the
+    passwordless rule it elevates under is cloud-init's own, present on all three
+    families — the doas one guarded on `supports_doas`
+    because no Enterprise Linux repository carries the package, and the su one
+    still RedHat-only because `su` authenticates the target account's own
+    password — each attaching its `privilege` section, a plain-text password for
+    sudo and su and only a run-as user for doas, to the loaded entries it
+    elevates on) and
     the [`action` examples](examples/actions.md) (whose `is_redhat` guard is
     composed onto the deploys and filters the host list before each action
     fan-out) follow the same convention — so running one opens

@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Manage the article's single application logrotate drop-in from typed arguments."""
+"""Manage the article's single application logrotate drop-in from typed arguments.
+
+One ``logrotate.rule`` request owns ``APP_DROPIN`` for ``APP_LOG``, setting
+daily frequency, ``rotate 14``, compress/delaycompress, missingok/notifempty, a
+``create`` tuple and a ``postrotate`` reload script, all driven from typed
+arguments rather than hand-written config. It elevates with
+``privilege_kwargs(host.family)``.
+
+Run it with::
+
+    uv run python examples/articles/logrotate/app_rule.py
+"""
 
 import asyncio
 import sys

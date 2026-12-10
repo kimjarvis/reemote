@@ -1,7 +1,19 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Stage the complete build context, Compose overlays and protected environment."""
+"""Stage the complete build context, Compose overlays and protected environment.
+
+After rejecting any release other than ``v1``/``v2``, it writes the project
+directory with ``files.directory`` (mode ``0750``), installs each controller-
+frozen asset from ``ASSETS`` (the Compose overlays, nginx config and Dockerfile
+context) via ``files.install``, and stages a ``0600`` ``.env`` carrying
+``APP_RELEASE``/``APP_ENV``. The assets are read once at import so prepare and
+apply replay the same bytes; every request is ``sudo``/``when=is_ubuntu``.
+
+Run it with::
+
+    uv run python examples/articles/docker_compose_v2/compose_stage.py
+"""
 
 import asyncio
 import sys

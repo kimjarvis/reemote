@@ -1,7 +1,18 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Read pam-u2f facts from real hosts without changing anything."""
+"""Read pam-u2f facts from real hosts without changing anything.
+
+A read-only pass gathers ``PamU2fInstalled``, ``PamU2fConfig``,
+``PamU2fMappings`` and a ``PamServiceU2fRule`` per service (sshd and sudo),
+printing each host's results. No explicit escalation flag is passed: each fact
+reads unprivileged first and, only on a denial, re-reads through the host's own
+tool, so one call covers every family; every host is closed in a ``finally``.
+
+Run it with::
+
+    uv run python examples/articles/pam_u2f/inspect_u2f.py
+"""
 
 import asyncio
 import json

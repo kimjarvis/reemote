@@ -5,7 +5,10 @@
 
 This read-only example prints the ``(family, name)`` keyed table records as JSON.
 Pass ``family="ip"`` to ``gather`` to inspect only IPv4 tables. The default
-``None`` returns every family present in ``nft -j list ruleset``.
+``None`` returns every family present in ``nft -j list ruleset``. The read needs
+the ``nft`` binary, so ``main`` awaits ``provision_nftables`` from the sibling
+``provision_nftables.py`` before gathering; a family the guard skips is never
+connected.
 
 Run it with::
 
@@ -21,11 +24,14 @@ from reemote import NftablesTables
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from nftables_example_common import gather
+from nftables_example_common import gather, load_inventory
+from provision_nftables import provision_nftables
 
 
 async def main() -> None:
-    await gather(NftablesTables)
+    """Provision nftables, then read the live tables."""
+    inventory = load_inventory()
+    await gather(inventory, NftablesTables, provision=provision_nftables)
 
 
 if __name__ == "__main__":

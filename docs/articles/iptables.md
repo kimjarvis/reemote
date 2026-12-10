@@ -213,7 +213,18 @@ The quickstart's greeting and host-name writes now live in a private, root-owned
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical two writes on persistent Ubuntu and RedHat SSH hosts."""
+"""Run the canonical two writes on persistent Ubuntu and RedHat SSH hosts.
+
+The pair is ``files.directory`` for the root-owned ``LAB_DIR`` (mode ``0700``)
+then two ``files.install`` requests writing a greeting and the host name at
+mode ``0600``, all ``sudo``/``when=is_ubuntu_or_redhat``. It calls ``execute``
+with ``needs_iptables=False`` because it runs no ``iptables`` command, so no
+firewall prerequisite is converged.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_hello.py
+"""
 
 import asyncio
 import sys
@@ -263,7 +274,18 @@ The installer needs only the package-manager facts, so it can preview on a machi
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Install the Ubuntu and RedHat userspace tools without enabling a firewall service."""
+"""Install the Ubuntu and RedHat userspace tools without enabling a firewall service.
+
+The deploy issues the same ``IPTABLES_PACKAGES`` tuple through ``apt.packages``
+(guarded ``when=is_ubuntu``) and ``dnf.packages`` (guarded ``when=is_redhat``),
+both ``sudo``, so each host is reached only by its own manager. It runs with
+``needs_iptables=False`` and deliberately enables no firewall service, which
+the other rows drive over the running tools.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_install.py
+"""
 
 import asyncio
 import sys
@@ -314,7 +336,19 @@ The first chain is `RMA_INPUT`. The checkpoint ensures that its creation has fin
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Build a stateful IPv4 baseline in an unattached user chain."""
+"""Build a stateful IPv4 baseline in an unattached user chain.
+
+``iptables.chain`` creates the reserved ``INPUT_CHAIN`` (with ``wait=5``), a
+``checkpoint`` gates the rules behind it, then four ``iptables.rule`` requests
+accept loopback and ESTABLISHED/RELATED traffic, drop INVALID packets and allow
+ICMP echo-request, each tagged with an ``rma:`` comment. The chain is
+deliberately never attached to the live INPUT hook, so the baseline changes no
+running traffic; all requests are ``sudo``/``when=is_ubuntu_or_redhat``.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_baseline.py
+"""
 
 import asyncio
 import sys
@@ -372,7 +406,19 @@ Next, reuse the baseline and add service rules. SSH is restricted to a documenta
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Extend the baseline with source-limited services and an explicit old-rule removal."""
+"""Extend the baseline with source-limited services and an explicit old-rule removal.
+
+The deploy reuses ``iptables_baseline`` then a ``checkpoint``, and adds
+``iptables.rule`` requests for SSH from the lab office, web 80/443, PostgreSQL
+from each ``APP_SERVERS`` address plus a DROP for other clients, and metrics
+from monitoring. It shows convergence in both directions by removing the
+obsolete 8080 opening (``present=False``) and ending with a catch-all DROP, all
+``sudo``/``when=is_ubuntu_or_redhat``.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_services.py
+"""
 
 import asyncio
 import sys
@@ -448,7 +494,19 @@ I keep this as an alternative SSH policy in its own chain. Appending a limiter a
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Demonstrate ordered SSH rate limiting and bounded logging in an isolated chain."""
+"""Demonstrate ordered SSH rate limiting and bounded logging in an isolated chain.
+
+After creating ``RATE_CHAIN`` and a ``checkpoint``, ordered ``iptables.rule``
+requests accept established sessions, limit new SSH to ``3/min`` (burst 3), LOG
+excess at ``6/min`` with a bounded prefix, DROP the remainder, and insert a
+trusted-source exception at ``position=1``. The isolation and comments keep the
+demonstration off the live hooks; all requests are
+``sudo``/``when=is_ubuntu_or_redhat``.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_rate_limit.py
+"""
 
 import asyncio
 import sys
@@ -514,7 +572,19 @@ The NAT example creates three more unattached chains. DNAT sends a fictional pub
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Stage NAT and forwarding rules; changing the host's routing switch is opt-in."""
+"""Stage NAT and forwarding rules; changing the host's routing switch is opt-in.
+
+``build_deploy`` creates the ``PRE``/``POST`` nat and ``FORWARD`` filter
+chains, a ``checkpoint``, then DNAT, REDIRECT, MASQUERADE and SNAT rules plus
+forward-return/forward-http accepts, all commented ``rma:``. Only ``--enable-
+forwarding`` adds a ``sysctl.setting`` for ``net.ipv4.ip_forward`` with
+``persist=False``, so the host-wide runtime routing switch is an explicit opt-
+in; requests are ``sudo``/``when=is_ubuntu_or_redhat``.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_nat.py
+"""
 
 import asyncio
 import sys
@@ -599,7 +669,18 @@ The companion chain uses `version=6`, a documentation IPv6 SSH subnet and typed 
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Create the IPv6 companion without attaching it to the live input hook."""
+"""Create the IPv6 companion without attaching it to the live input hook.
+
+``iptables.chain`` builds ``IPV6_CHAIN`` at ``version=6``, a ``checkpoint``
+precedes the rules, then v6 loopback and ESTABLISHED/RELATED accepts, a lab SSH
+allow from ``2001:db8:1::/64``, and a loop of ``iptables.rule`` permits for the
+required ICMPv6 types. Every request carries ``version=6`` and stays unattached
+to the live hooks, all ``sudo``/``when=is_ubuntu_or_redhat``.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_ipv6.py
+"""
 
 import asyncio
 import sys
@@ -666,7 +747,18 @@ Runtime rules disappear unless something restores them at boot. The snapshot exa
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Save both live rulesets to private snapshots without installing a boot loader."""
+"""Save both live rulesets to private snapshots without installing a boot loader.
+
+``files.directory`` protects ``LAB_DIR`` at mode ``0700``, a ``checkpoint``
+precedes the writes, then two ``iptables.save`` requests persist the IPv4 and
+IPv6 rulesets to ``SNAPSHOT4``/``SNAPSHOT6``. It deliberately installs no
+persistence service so the snapshot is just a reviewable file; requests are
+``sudo``/``when=is_ubuntu_or_redhat``.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_snapshot.py
+"""
 
 import asyncio
 import sys
@@ -723,7 +815,19 @@ For a policy owned as a whole, ordinary Python can produce the restore-format te
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Render and validate a replacement filter table; activation needs separate consent."""
+"""Render and validate a replacement filter table; activation needs separate consent.
+
+``render_rules`` builds a default-drop ``iptables-restore`` filter table,
+``files.directory``/``files.install`` stage it as ``CANDIDATE`` (mode
+``0600``), and an ``act(Shell)`` runs ``iptables-restore --test`` and raises if
+the candidate is invalid. Only ``--activate`` issues ``iptables.restore`` to
+replace the live table, and applying that further requires ``--confirm-
+firewall-replacement``; all ``sudo``/``when=is_ubuntu_or_redhat``.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_rendered.py
+"""
 
 import asyncio
 import ipaddress
@@ -831,7 +935,18 @@ Facts replace command-output parsing in the deploy. Inspection reports versions,
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Inspect both IP families, NAT, counters, loaded extensions and snapshot drift."""
+"""Inspect both IP families, NAT, counters, loaded extensions and snapshot drift.
+
+Built ``mutating=False``, ``collect`` gathers the IPv4 and IPv6
+version/chains/rules facts, the ordered rules, the ``nat``-table rules,
+``IptablesModules`` and both persistence snapshots, then prints the mapping as
+JSON. ``--check-saved`` exits non-zero when either snapshot is missing or has
+drifted from the live ruleset, and the script never deploys.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_inspect.py
+"""
 
 import asyncio
 import json
@@ -900,7 +1015,19 @@ Cleanup flushes only the named tutorial chains, waits for those rules to be remo
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Remove only the reserved, unattached lab chains and the private article directory."""
+"""Remove only the reserved, unattached lab chains and the private article directory.
+
+For every ``(version, table, chain)`` in ``CHAINS`` the deploy first issues
+``iptables.flush``, a ``checkpoint`` once they are empty, then
+``iptables.chain`` with ``present=False``, and finally ``files.directory``
+removes the private ``LAB_DIR``. It targets only the article's reserved chains
+and is ``sudo``/``when=is_ubuntu_or_redhat``, so a live policy is never
+touched.
+
+Run it with::
+
+    uv run python examples/articles/iptables/iptables_cleanup.py
+"""
 
 import asyncio
 import sys

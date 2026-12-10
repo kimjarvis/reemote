@@ -1,7 +1,17 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Run the canonical two-file example against persistent Ubuntu SSH hosts."""
+"""Run the canonical two-file example against persistent Ubuntu SSH hosts.
+
+The article's canonical pair of ``files.install`` requests writing a greeting
+and the host name under ``/tmp``, each guarded ``when=is_ubuntu``. It uses the
+Fail2ban common ``execute`` to preview first and apply only on ``--apply``,
+mirroring the CrowdSec hello so the two halves share one visible baseline.
+
+Run it with::
+
+    uv run python examples/articles/crowdsec/fail2ban_hello.py
+"""
 
 import asyncio
 import sys

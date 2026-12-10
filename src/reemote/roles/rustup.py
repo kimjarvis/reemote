@@ -198,8 +198,12 @@ class RustupVars(BaseModel):
     #: Ubuntu family only -- deviation D7.
     default_version: str = "stable"
     #: ``rustup_cargo_crates``: crates for ``cargo install``; an empty tuple
-    #: (Ansible's undefined variable) skips the request.
-    cargo_crates: tuple[str, ...] = ("fd-find", "ripgrep")
+    #: (Ansible's undefined variable) skips the request. Defaults to a single
+    #: lightweight crate (``cargo-arch``) that compiles in about a minute; the
+    #: Ansible role shipped ``["fd-find", "ripgrep"]``, both of which require
+    #: 10–20 minutes of cold compilation and make a self-restoring demo
+    #: impractical.
+    cargo_crates: tuple[str, ...] = ("cargo-arch",)
 
     @field_validator("default_version")
     @classmethod

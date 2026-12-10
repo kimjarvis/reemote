@@ -2904,6 +2904,13 @@ class SimulatedHost(Host):
     # a simulated host using the shadow ``groupadd``/``useradd`` tools, which is
     # every non-Alpine layout and what a test not naming BusyBox should get.
     busybox_applets: bool = False
+    # Whether the ``sysctl`` binary is the BusyBox applet, backing the
+    # ``sysctl_d``-local ``_BusyboxSysctl`` probe that selects the whole-system
+    # reload rendering. Its own flag for the same reason as ``busybox_applets``:
+    # ``command_paths`` records what ``command -v`` prints, not that a symlink
+    # lands on the busybox binary. Defaults to False -- a procps host running
+    # ``sysctl --system``, which is every Ubuntu and Enterprise Linux layout.
+    busybox_sysctl: bool = False
     # Ruff's version banner token and executable path, backing ``RuffVersion``
     # and ``RuffPath``. Empty-string defaults project to None, modelling a host
     # without Ruff while keeping the seam-first fact reads offline. The install

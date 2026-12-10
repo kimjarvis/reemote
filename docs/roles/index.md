@@ -164,7 +164,7 @@ and outputs.
 | [php_xdebug](php_xdebug.md) | [`geerlingguy.php-xdebug`](https://github.com/geerlingguy/ansible-role-php-xdebug) | Ubuntu (php's guard) | 15 fresh / 13 converged | none | no | 1 |
 | [nginx](nginx.md) | [`geerlingguy.nginx`](https://github.com/geerlingguy/ansible-role-nginx) | Ubuntu | 4 fresh / 3 converged | none | **yes** | 1 |
 | [postgresql](postgresql.md) | [`geerlingguy.postgresql`](https://github.com/geerlingguy/ansible-role-postgresql) | Ubuntu, RedHat | pass A 7 fresh / 6 converged (both families), pass B 2 | none | **yes** | **2** |
-| [datadog](datadog.md) | [`datadog.datadog`](https://github.com/DataDog/ansible-datadog) 5.6.0 | Ubuntu | up to 10 | none | **yes** | 1 |
+| [datadog](datadog.md) | [`datadog.datadog`](https://github.com/DataDog/ansible-datadog) 5.6.0 | Ubuntu, RedHat | up to 10 | none | **yes** | 1 |
 | [composer](composer.md) | [`geerlingguy.composer`](https://github.com/geerlingguy/ansible-role-composer) | Ubuntu | 5 + 2P fresh / 3 + P converged | none | no | 1 |
 | [drush](drush.md) | [`geerlingguy.drush`](https://github.com/geerlingguy/ansible-role-drush) | Ubuntu, RedHat | exactly 3 | none | no | 1 |
 | [ntp](ntp.md) | [`geerlingguy.ntp`](https://github.com/geerlingguy/ansible-role-ntp) | Ubuntu | 5 changed / 4 converged | none | **yes** | 1 |
@@ -291,9 +291,11 @@ The template role, and the one whose wave count is host-dependent.
   two-pass role, and the only one that ships two factories on two host views — and
   still the same seven fresh waves and six converged on either family, because the
   locale loop rides the setup wave and its gated restart the `stat` one.
-- **[datadog](datadog.md)** — the agent's signing keys and repository, the
-  package, `/etc/datadog-agent`, `conf.d` checks, custom checks, two restart
-  handlers. The first `async def` factory: five keys fetched control-side.
+- **[datadog](datadog.md)** — the agent's signing keys and repository (the apt
+  keyring plus `apt.repo` on Ubuntu, the rpm keyring plus `dnf.repo` on RedHat),
+  the package, `/etc/datadog-agent`, `conf.d` checks, custom checks, two restart
+  handlers. The first `async def` factory: nine keys (five apt, four rpm) fetched
+  control-side; an off-family host (Alpine, SUSE) is skipped by the guard.
 - **[composer](composer.md)** — the signature-verified installer, the phar move,
   `~/.composer`, an optional `auth.json`, global packages, the `$PATH` entry. The
   clearest `control` barrier: the signature fetch is gated on *this* host's need.

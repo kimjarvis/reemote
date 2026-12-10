@@ -4,17 +4,20 @@
 """Prune unmanaged drop-ins with ``sysctl_d.prune``.
 
 The real-SSH example validates ``inventory.json``, prints a dry-run plan and then
-applies a branch-free deploy selected by the static ``is_ubuntu_or_redhat``
-predicate. The guard excludes Alpine because removals reload with
-``sysctl --system``, which BusyBox's ``sysctl`` applet does not implement.
-Requests carry ``sudo=True``. The offline pytest suite injects ``SimulatedHost``
-and never opens a network connection.
+applies a branch-free deploy on **every** host. The request carries the family's
+escalator (``sudo=not doas, doas=doas``) rather than a ``when`` guard -- pruning
+touches root-owned files on every family, and ``is_alpine`` reads **static**
+inventory data (``host.family``) so both phases choose the same tool. Removals are
+followed by a whole-system reload, which no longer excludes BusyBox: the operation
+probes which ``sysctl`` the host has and walks the drop-in directories with
+``sysctl -p`` where ``sysctl --system`` is absent. The offline pytest suite injects
+``SimulatedHost`` and never opens a network connection.
 
 Pruning is destructive. This example deliberately uses the dedicated directory
 ``/etc/sysctl.d/reemote-example`` rather than the system drop-in directory, and
 keeps one named file. ``keep`` contains absolute paths, matching
 ``SysctlDropInFiles``. Only direct ``*.conf`` children are candidates. Removals
-are followed by ``sysctl --system`` unless ``apply=False``.
+are followed by the system reload unless ``apply=False``.
 
 **Review the plan carefully: every drop-in outside the allowlist is removed.
 Use dedicated hosts before trying this yourself.**
@@ -49,14 +52,29 @@ DIRECTORY = "/etc/sysctl.d/reemote-example"
 KEEP = (DIRECTORY + "/10-keep.conf",)
 
 
-def is_ubuntu_or_redhat(host: Host) -> bool:
-    """Read only static inventory data in the ``when`` guard."""
-    return host.family in ("Ubuntu", "RedHat")
+def is_alpine(host: Host) -> bool:
+    """Whether the host escalates with ``doas`` rather than ``sudo``.
+
+    Reads only static inventory data (``host.family``, set by the ``"family"``
+    key of the inventory entry), never a mutable fact, so both deploy phases
+    reach the same decision and the determinism guard holds. It is *not* a
+    ``when`` guard -- no request is skipped on any host -- only the choice of
+    elevation tool.
+    """
+    return host.family == "Alpine"
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Prune only the example-owned directory."""
-    yield op(sysctl_d.prune, name="Prune example drop-ins", keep=KEEP, path=DIRECTORY, sudo=True, when=is_ubuntu_or_redhat)
+    doas = is_alpine(host)
+    yield op(
+        sysctl_d.prune,
+        name="Prune example drop-ins",
+        keep=KEEP,
+        path=DIRECTORY,
+        sudo=not doas,
+        doas=doas,
+    )
 
 
 async def main() -> None:

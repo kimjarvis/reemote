@@ -7,6 +7,10 @@ This operation is intentionally non-idempotent: every applied pass rotates the
 matching log files again, regardless of the schedule or the status file. Run it
 only where an immediate rotation is intended, as a manual verification step
 after the rules have converged.
+
+Run it with::
+
+    uv run python examples/articles/logrotate/rotate_now.py
 """
 
 import asyncio

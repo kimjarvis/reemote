@@ -10,6 +10,10 @@ installing the deb on ``Ubuntu``, the Copr RPM on ``RedHat`` and the apk on
 ``incus-admin`` group. What this script adds is the article's own view of the
 last of those steps -- the probe-gated ``incus admin init --minimal`` -- because
 installing the package is not the same as initializing the daemon.
+
+Run it with::
+
+    uv run python examples/articles/incus/incus_bootstrap.py
 """
 
 import asyncio

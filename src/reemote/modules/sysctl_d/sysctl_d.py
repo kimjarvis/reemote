@@ -347,6 +347,61 @@ class _SysctlDropInContent:
         return content
 
 
+class _BusyboxSysctl:
+    """Whether ``sysctl`` is the BusyBox applet rather than procps (system reload).
+
+    One shell line answers the question the whole-system reload actually needs --
+    does the ``sysctl`` on ``PATH`` resolve to the busybox binary -- by resolving
+    both names to their final targets and comparing them: on Alpine ``/sbin/sysctl``
+    is a symlink into the busybox binary, while Ubuntu and Enterprise Linux ship
+    the procps (or procps-ng) ``/usr/sbin/sysctl`` even where a ``busybox`` binary
+    is installed for other applets, so comparing paths rather than looking for
+    ``busybox`` is what keeps an Ubuntu host from being read as BusyBox. The
+    applet rejects ``--system`` with ``unrecognized option``, which is the only
+    reason the reload has two renderings at all.
+    """
+
+    # The probe extends ``PATH`` with the sbin directories before looking the
+    # names up, for the same reason ``server._BusyboxApplets`` does: both
+    # ``/sbin/sysctl`` (Alpine) and ``/usr/sbin/sysctl`` (Ubuntu, Enterprise
+    # Linux) live outside the minimal PATH a non-login SSH session gets, and an
+    # unextended lookup reports a present binary as missing.
+    _SBIN_PATH = "/usr/local/sbin:/usr/sbin:/sbin"
+
+    #: Shell resolving the ``sysctl`` binary and the busybox binary and echoing
+    #: ``busybox`` only when they are the same file.
+    COMMAND = (
+        f'PATH="$PATH:{_SBIN_PATH}"; '
+        'a=$(readlink -f "$(command -v sysctl 2>/dev/null)" 2>/dev/null); '
+        'b=$(readlink -f "$(command -v busybox 2>/dev/null)" 2>/dev/null); '
+        '[ -n "$a" ] && [ "$a" = "$b" ] && echo busybox || true'
+    )
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> bool:
+        """Parse the probe output into the applet answer.
+
+        A ``busybox`` line means ``sysctl`` landed on the busybox binary; any
+        other output -- empty above all, which is what a host without either
+        name prints -- is a procps layout, so the reload keeps ``--system``.
+        """
+        for line in output:
+            if line.strip() == "busybox":
+                return True
+        return False
+
+    @classmethod
+    async def process(cls, host: Host) -> bool:
+        applet = getattr(host, "busybox_sysctl", None)
+        if applet is not None:
+            # SimulatedHost seam: ``command_paths`` stores what ``command -v``
+            # prints rather than a symlink's target, so it cannot express
+            # "``sysctl`` resolves to the busybox binary".
+            return applet
+        stdout = await host.run_shell(cls.COMMAND)
+        return cls.parse(stdout.splitlines())
+
+
 def _spool_path(dest: str) -> str:
     digest = hashlib.sha1(dest.encode()).hexdigest()[:16]
     return f"/tmp/reemote-sysctl-d-{digest}/sysctl.conf"
@@ -401,16 +456,66 @@ class SysctlDFileRemoveCommand(Command):
         return f"rm -f {shlex.quote(self.path)}"
 
 
+#: The drop-in directories a whole-system reload walks, lowest precedence first,
+#: so that applying them in this order lets a higher-priority assignment override
+#: a lower one exactly as ``sysctl --system`` does. ``/etc/sysctl.conf`` follows
+#: the glob list and is applied last.
+_SYSTEM_RELOAD_DIRECTORIES = (
+    "/lib/sysctl.d",
+    "/usr/lib/sysctl.d",
+    "/usr/local/lib/sysctl.d",
+    "/run/sysctl.d",
+    "/etc/sysctl.d",
+)
+
+#: BusyBox rendering of the system reload: the applet has no ``--system``, so the
+#: same precedence is walked explicitly. Shell word expansion visits one pattern
+#: completely before the next, so a single ``for`` over the glob list keeps the
+#: directory order, and an unmatched glob degrades to a literal name that the
+#: ``-f`` test drops. Every file's status is collected because a reload that
+#: silently skipped an unreadable drop-in would report convergence it did not do.
+_BUSYBOX_SYSTEM_RELOAD = (
+    "status=0; "
+    "for f in "
+    + " ".join(f"{directory}/*.conf" for directory in _SYSTEM_RELOAD_DIRECTORIES)
+    + " /etc/sysctl.conf; do "
+    'if [ -f "$f" ]; then sysctl -p "$f" || status=1; fi; '
+    "done; "
+    "exit $status"
+)
+
+
 @dataclass(frozen=True)
 class SysctlDReloadCommand(Command):
-    """Apply one drop-in or the complete sysctl.d configuration."""
+    """Apply one drop-in or the complete sysctl.d configuration.
+
+    A scoped reload is the same command on every family; the whole-system form
+    depends on which ``sysctl`` the host has. ``busybox=False`` (procps) runs
+    ``sysctl --system``; ``busybox=True`` walks the identical precedence with the
+    applet's ``sysctl -p``, which is the only option it understands.
+    """
 
     path: str | None = None
+    busybox: bool = False
 
     def shell(self) -> str:
-        if self.path is None:
-            return "sysctl --system"
-        return f"sysctl -p {shlex.quote(self.path)}"
+        if self.path is not None:
+            return f"sysctl -p {shlex.quote(self.path)}"
+        if self.busybox:
+            return f"sh -c {shlex.quote(_BUSYBOX_SYSTEM_RELOAD)}"
+        return "sysctl --system"
+
+
+async def _system_reload(ctx: OpContext, busybox: bool | None) -> SysctlDReloadCommand:
+    """Build this host's whole-system reload descriptor.
+
+    An explicit ``busybox`` argument from the caller always wins; ``None`` probes
+    once through ``_BusyboxSysctl``. Operations reach this only on a branch that
+    actually reloads the system, so a converged host never pays for the probe.
+    """
+    if busybox is None:
+        busybox = await ctx.facts.get(_BusyboxSysctl)
+    return SysctlDReloadCommand(busybox=busybox)
 
 
 async def _write(ctx: OpContext, path: str, content: str, mode: str, dir_path: str):
@@ -428,6 +533,7 @@ async def file(
     apply: bool = True,
     mode: str = "0644",
     dir_path: str = "/etc/sysctl.d",
+    busybox: bool | None = None,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Ensure a whole sysctl.d drop-in matches the given settings.
@@ -440,11 +546,15 @@ async def file(
             Defaults to ().
         present (bool, optional): Whether the file should exist. Defaults to True.
         apply (bool, optional): Apply changed configuration: ``sysctl -p`` for
-            writes, or ``sysctl --system`` for removals. Defaults to True.
+            writes, or the whole-system reload for removals. Defaults to True.
         mode (str, optional): Permission mode used when writing the file.
             Defaults to "0644".
         dir_path (str): Drop-in directory to create when installing.
             Defaults to "/etc/sysctl.d".
+        busybox (bool | None, optional): Force the BusyBox rendering of the
+            whole-system reload that follows a removal; ``None`` (the default)
+            probes once whether ``sysctl`` is the BusyBox applet. Writes ignore
+            it, since they reload only the managed file. Defaults to None.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -465,7 +575,9 @@ async def file(
     # confusing name/path pair. Parsed settings are compared, so comments and
     # assignment order do not trigger writes. Mode is applied on writes, not
     # probed independently. Removal reloads the system because the removed
-    # assignments cannot be unset by reloading a file that no longer exists.
+    # assignments cannot be unset by reloading a file that no longer exists; that
+    # reload is the only place this operation needs to know which ``sysctl`` the
+    # host has, so it is the only one that consults ``busybox``.
     desired = {key: str(value) for key, value in settings}
     for key, value in desired.items():
         _validate_key(key)
@@ -483,7 +595,7 @@ async def file(
         ctx.reason = f"sysctl.d file {path} present, will remove"
         yield SysctlDFileRemoveCommand(path=path)
         if apply:
-            yield SysctlDReloadCommand()
+            yield await _system_reload(ctx, busybox)
         return
     if current == desired and await ctx.facts.get(SysctlDropInFiles, str(PurePosixPath(path).parent)):
         ctx.reason = f"sysctl.d file already up to date ({path})"
@@ -560,6 +672,7 @@ async def setting(
 async def reload(
     ctx: OpContext,
     file: str | None = None,
+    busybox: bool | None = None,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Apply one sysctl.d file or the complete system configuration.
@@ -567,7 +680,13 @@ async def reload(
     Args:
         ctx (OpContext): Execution context for the operation.
         file (str | None, optional): Drop-in to apply; ``None`` applies all
-            standard configuration with ``sysctl --system``. Defaults to None.
+            standard configuration, through ``sysctl --system`` on a procps host
+            and through a ``sysctl -p`` walk of the same precedence where
+            ``sysctl`` is the BusyBox applet. Defaults to None.
+        busybox (bool | None, optional): Force the BusyBox rendering of the
+            whole-system reload; ``None`` (the default) probes once whether
+            ``sysctl`` is the BusyBox applet. A scoped ``file`` reload needs no
+            probe. Defaults to None.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -590,7 +709,10 @@ async def reload(
         if file is None
         else f"will reload {file}"
     )
-    yield SysctlDReloadCommand(path=file)
+    if file is None:
+        yield await _system_reload(ctx, busybox)
+    else:
+        yield SysctlDReloadCommand(path=file)
 
 
 async def prune(
@@ -598,6 +720,7 @@ async def prune(
     keep: tuple[str, ...],
     path: str = "/etc/sysctl.d",
     apply: bool = True,
+    busybox: bool | None = None,
     **kwargs: Any,
 ) -> AsyncGenerator[Command]:
     """Remove every drop-in in a directory outside an explicit allowlist.
@@ -606,8 +729,12 @@ async def prune(
         ctx (OpContext): Execution context for the operation.
         keep (tuple[str, ...]): Absolute drop-in paths to retain.
         path (str): Directory whose drop-ins are pruned. Defaults to "/etc/sysctl.d".
-        apply (bool, optional): Run ``sysctl --system`` after a removal.
+        apply (bool, optional): Run the whole-system reload after a removal.
             Defaults to True.
+        busybox (bool | None, optional): Force the BusyBox rendering of that
+            reload; ``None`` (the default) probes once whether ``sysctl`` is the
+            BusyBox applet. A prune that removes nothing needs no probe.
+            Defaults to None.
         **kwargs: Additional keyword arguments.
 
     Yields:
@@ -639,7 +766,7 @@ async def prune(
     for candidate in removed:
         yield SysctlDFileRemoveCommand(path=candidate)
     if removed and apply:
-        yield SysctlDReloadCommand()
+        yield await _system_reload(ctx, busybox)
 
 
 __all__ = [
