@@ -130,7 +130,7 @@ This article uses those operations one at a time, then composes them into a sing
 
 ## What the module owns
 
-A second factor has to be installed, configured, enrolled, inserted into a PAM stack, and undone again — and, unlike a TOTP secret, a U2F credential is public authentication material that can be filed centrally. `pam_u2f` covers those steps as five operations:
+A second factor has to be installed, configured, enrolled, inserted into a PAM stack, and undone again — and, unlike a TOTP secret, a U2F credential is public authentication material that can be filed centrally. `pam_u2f` covers those steps with four operations plus a removal built from ordinary file operations:
 
 - `install_pam_u2f` installs the package, picking `apt-get`, `dnf` or `apk` from target facts.
 - `configure_pam_u2f` writes `/etc/security/pam_u2f.conf` from hashable `(name, value)` pairs, with no template file involved.

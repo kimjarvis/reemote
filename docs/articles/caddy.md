@@ -211,22 +211,41 @@ Ubuntu's configured repositories may carry an older Caddy than upstream. When th
 
 ## Serve a first response
 
-Package installation alone does not describe a website. The next example publishes a minimal Caddyfile and reconciles the service:
+Package installation alone does not describe a website. The next example repeats that install lead and then publishes a minimal Caddyfile and reconciles the service:
 
 ```python
 CADDYFILE = ':80 {\n    respond "Hello from Caddy and Reemote!"\n}\n'
 
 
 def deploy(host):
-    yield op(caddy.packages, name="Install Caddy", update=True, sudo=True)
+    yield op(
+        dnf.packages,
+        name="Install EPEL repository",
+        packages=("epel-release",),
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        caddy.packages,
+        name="Install Caddy",
+        update=True,
+        sudo=True,
+        when=is_ubuntu_or_redhat,
+    )
     yield op(
         caddy.config,
         name="Publish the hello Caddyfile",
         content=CADDYFILE,
         reload=True,
         sudo=True,
+        when=is_ubuntu_or_redhat,
     )
-    yield op(caddy.service, name="Ensure Caddy running and enabled", sudo=True)
+    yield op(
+        caddy.service,
+        name="Ensure Caddy running and enabled",
+        sudo=True,
+        when=is_ubuntu_or_redhat,
+    )
 ```
 
 The corresponding Caddyfile is:

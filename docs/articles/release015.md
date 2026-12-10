@@ -16,7 +16,7 @@ To match the rapid, and accelerating, pace of upstream development, we are growi
 
 Each namespace below was checked against the module names in pyinfra's `facts/` and `operations/` trees, and each one is a subject pyinfra does not manage.
 
-Twenty-six of the fifty-two namespaces sit beside a pyinfra module of the same name: `apk`, `apt`, `cargo`, `crontab`, `dnf`, `flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `iptables`, `lxd`, `mysql`, `npm`, `openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `selinux`, `server`, `snap`, `systemd`, `uv` and `zfs`. The twenty-three below do not.
+Twenty-seven of the fifty-two namespaces sit beside a pyinfra module of the same name: `apk`, `apt`, `cargo`, `crontab`, `dnf`, `files`, `flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `iptables`, `lxd`, `mysql`, `npm`, `openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `selinux`, `server`, `snap`, `systemd`, `uv` and `zfs`. Two more manage a subject pyinfra reaches through a differently named module — `sysctl`, which pyinfra ships as `server.sysctl`, and `docker_compose_v2`, which pyinfra ships inside `docker`. The twenty-three below have no pyinfra equivalent at all.
 
 | Module | What it manages |
 | --- | --- |
@@ -161,9 +161,9 @@ Twenty-seven long-form articles share a common format: the canonical container q
 
 ## Test environment
 
-Coverage on real machines is recorded in the [example test matrix](https://reemote.org/matrix/): 1,063 files under [`examples/`](https://github.com/kimjarvis/reemote/tree/main/examples), swept across seven hosts running seven distribution releases — CentOS Stream 9, AlmaLinux 10.3, Alpine 3.22 and 3.25, and Ubuntu 22.04, 24.04 and 26.04.
+Coverage on real machines is recorded in the [example test matrix](https://reemote.org/matrix/): 1,079 files under [`examples/`](https://github.com/kimjarvis/reemote/tree/main/examples), swept across seven hosts running seven distribution releases — CentOS Stream 9, AlmaLinux 10.3, Alpine 3.22 and 3.25, and Ubuntu 22.04, 24.04 and 26.04.
 
-The library ships with 12544 pytests.
+The library ships with 12603 pytests.
 
 - Reemote documentation: <https://reemote.org/>
 - Source: <https://github.com/kimjarvis/reemote/tree/main>
