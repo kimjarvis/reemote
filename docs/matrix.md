@@ -1519,7 +1519,7 @@
 | [**postfix.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/postfix.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**postgresql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/postgresql.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**rabbitmq.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/rabbitmq.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |  |
-| [**redis.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/redis.py) |  |  |  |  |  | ❌ |  |
+| [**redis.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/redis.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**repo_epel.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/repo_epel.py) | ✅ | ✅ |  |  |  |  |  |
 | [**repo_remi.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/repo_remi.py) | ✅ | ✅ |  |  |  |  |  |
 | [**ruby.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/ruby.py) | ❌ |  |  |  |  |  |  |
