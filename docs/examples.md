@@ -119,10 +119,15 @@ sub-directory. Pick a page from the navigation, or start from this table:
     instead (the single `alpine` host), the
     [`apt` examples](examples/modules/apt.md) on `is_ubuntu` (the single
     `ubuntu` host), the
-    [`netplan` examples](examples/modules/netplan.md) on `is_ubuntu` too
-    (netplan is Ubuntu's own network configuration generator, so no other host
-    has a `/etc/netplan` to read or write; the facts elevate themselves because
-    its files are `0600` root-owned, and the write/apply pair is exercised
+    [`netplan` examples](examples/modules/netplan.md) on `is_netplan_host`
+    (Ubuntu and RedHat: netplan is Ubuntu's own network configuration generator
+    and Enterprise Linux carries it as an EPEL RPM, so each script first awaits a
+    `provision_netplan.py` helper that installs the `netplan.io` deb on Ubuntu and
+    the EPEL `netplan` RPM on RedHat behind a leading `epel-release` request, and
+    no Alpine host is contacted because the `apk` indexes answer `No matching
+    packages found` for `netplan`; the
+    facts elevate themselves because its files are `0600` root-owned, and the
+    write/apply pair is exercised
     offline because applying network changes can sever the SSH session running
     the deploy), the
     [`wireguard` examples](examples/modules/wireguard.md) on `is_systemd_host`
@@ -385,9 +390,10 @@ sub-directory. Pick a page from the navigation, or start from this table:
     password — each attaching its `privilege` section, a plain-text password for
     sudo and su and only a run-as user for doas, to the loaded entries it
     elevates on) and
-    the [`action` examples](examples/actions.md) (whose `is_redhat` guard is
-    composed onto the deploys and filters the host list before each action
-    fan-out) follow the same convention — so running one opens
+    the [`action` examples](examples/actions.md) (which run on every family:
+    the POSIX ones carry no guard at all, and the family-specific ones pick the
+    tool each host has — sudo or doas, dnf, apt or apk — instead of filtering
+    the host list) follow the same convention — so running one opens
     real asyncssh connections: first read-only for the `dry=True` plan,
     then executing the apply phase. Edit the inventory (or keep only the
     dry run) to point at your own machines before executing them. The
@@ -412,7 +418,13 @@ sub-directory. Pick a page from the navigation, or start from this table:
     any fact is gathered, so it runs offline and treats the
     `ActionInDeployError` as the expected outcome. An inventory with no host at
     all falls back to one throwaway entry, because the guard aborts before the
-    host is ever reached.
+    host is ever reached. The
+    [`action_wait_for_connection`](examples/actions.md#waiting-for-connections-after-a-reboot)
+    example reads no inventory at all: waiting for a reboot would take down a
+    shared demo host, so it stands in a `Host` subclass whose `connect` loses a
+    fixed number of tries and then succeeds, and the fatal
+    `ConnectionTimeoutError` it also shows comes from a stand-in that never
+    returns. Both are in `tests/test_examples.py`'s offline roster.
 
     The [`docker_files`](examples/demonstrations/connectors.md) connector
     demonstration also needs no SSH host, but it is *not* in-memory: it
@@ -455,7 +467,8 @@ library-level failures (`HostConnectionError`, `PrivilegeError`,
 `ConnectionTimeoutError`) raise. The in-deploy guard example catches
 [`ActionInDeployError`][reemote.actions.ActionInDeployError] as its *expected*
 outcome and exits zero, and the connection-wait example likewise treats the
-[`ConnectionTimeoutError`][reemote.actions.ConnectionTimeoutError] from a
-deliberately unreachable TEST-NET address as its expected demonstration.
+[`ConnectionTimeoutError`][reemote.actions.ConnectionTimeoutError] of a host that
+never comes back as its expected demonstration — on a stand-in, since that
+script contacts no real host at all.
 
 --->

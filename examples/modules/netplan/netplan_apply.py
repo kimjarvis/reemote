@@ -3,10 +3,11 @@
 
 """Example: activate the netplan configuration with ``netplan.apply``.
 
-The script reads and validates ``inventory.json``, prints each Ubuntu host's
+The script reads and validates ``inventory.json``, awaits ``provision_netplan`` so
+the ``netplan`` CLI is present on the RedHat hosts, prints each Ubuntu/RedHat host's
 configured renderer (the read-only ``NetplanRenderer`` fact, gathered with
 ``gather_fact``), then plans and applies a single ``netplan.apply`` request
-guarded by ``when=is_ubuntu`` and flagged ``sudo=True``.
+guarded by ``when=is_netplan_host`` and flagged ``sudo=True``.
 
 ``netplan.apply`` is the module's one **stateless** operation: it reads no fact,
 always reports a change and always runs, because "the running stack already
@@ -59,10 +60,18 @@ from reemote import (
     validate_inventory,
 )
 
+# The netplan provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_netplan`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_netplan import provision_netplan
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family."""
-    return host.family == "Ubuntu"
+
+def is_netplan_host(host: Host) -> bool:
+    """``when`` guard: the host runs netplan (the ``Ubuntu`` or ``RedHat`` family)."""
+    return host.family in ("Ubuntu", "RedHat")
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -73,7 +82,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         use_try=True,
         timeout=30,
         sudo=True,
-        when=is_ubuntu,
+        when=is_netplan_host,
     )
 
 
@@ -91,10 +100,15 @@ async def main() -> None:
         # branch-free, since branching a deploy on live state trips the
         # determinism guard.
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        hosts = [host for host in all_hosts if is_ubuntu(host)]
+        hosts = [host for host in all_hosts if is_netplan_host(host)]
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
-            print("\n== Skipped (when guard is_ubuntu): " + ", ".join(skipped) + " ==")
+            print(
+                "\n== Skipped (when guard is_netplan_host): " + ", ".join(skipped) + " =="
+            )
+
+        # Ensure the generator is installed before reading the renderer.
+        await provision_netplan(inventory)
         renderers = await gather_fact(hosts, NetplanRenderer)
         for host in hosts:
             print(f"== {host.name}: renderer = {renderers[host.name] or 'networkd (default)'} ==")

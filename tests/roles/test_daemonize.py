@@ -21,7 +21,9 @@ Four assertions carry this migration's claims:
   extracted on pass 1 answers the gate), runs no shell (the :class:`BuildHost`
   registered ``daemonize`` on ``PATH`` when the build succeeded), and changes
   nothing.
-* **the family guard.** The RedHat host emits no requests, no barriers, no log
+* **the family dispatch, and the family guard.** The RedHat target runs the
+  identical stream with its own toolchain names through ``dnf`` (the apt store
+  stays empty on it), and the Alpine host emits no requests, no barriers, no log
   records and mutates no store.
 * **the build failure is the body's error.** A non-zero ``make`` exits the run
   as ``CommandError`` -- the barrier's ``Result`` is data, the role raises.
@@ -57,9 +59,12 @@ from reemote.modules.files.files import _unarchive_spool_path
 from reemote.roles import DaemonizeVars, daemonize
 from reemote.roles.daemonize import (
     BUILD_NAME,
+    REDHAT_BUILD_PACKAGES,
     SETUP_NAME,
     TARBALL_URL,
+    TARGET_FAMILIES,
     TOOLCHAIN_NAME,
+    UBUNTU_BUILD_PACKAGES,
     VERSION,
     WORKSPACE,
     build_command,
@@ -68,9 +73,17 @@ from reemote.roles.daemonize import (
 from tests.simulated_host import SimulatedHost
 
 # The role reads no distribution fact (the family guard reads the inventory's
-# declared ``family``), but the simulated apt seam answers from these stores,
-# so a stock Ubuntu 24.04 machine is still what the host starts as.
+# declared ``family``), but the simulated package seams answer from the
+# name->version stores, so a stock machine of each target family is still what
+# the host starts as.
 DISTRO = {"name": "Ubuntu", "family": "Debian", "major": 24, "minor": 0, "release_meta": {}}
+EL_DISTRO = {
+    "name": "CentOS Stream",
+    "family": "RedHat",
+    "major": 9,
+    "minor": 0,
+    "release_meta": {},
+}
 
 #: A gzip-magic binary body (never valid UTF-8): the canned control-side
 #: tarball, opaque to the simulation, which reads only ``archive_members``.
@@ -109,32 +122,41 @@ def canned_fetch(monkeypatch):
 
 
 def make_inventory(**roles: dict[str, Any]) -> list[dict[str, Any]]:
-    """A two-host inventory: one Ubuntu target, one CentOS host that must be skipped.
+    """A three-host inventory: an Ubuntu and a RedHat target, one Alpine host to skip.
 
-    The role variables ride on the entry's ``daemonize`` role mapping, written
-    with the model's bare field names. Each keyword argument names a role and
-    updates that role's mapping, so a test changes a variable exactly the way
-    an operator does.
+    The role variables ride on each target entry's ``daemonize`` role mapping,
+    written with the model's bare field names, and apply to both families -- the
+    way an operator's ``daemonize:`` mapping does. Each keyword argument names a
+    role and updates that role's mapping, so a test changes a variable exactly
+    the way an operator does.
     """
-    entry: dict[str, Any] = {
-        "host": "ubuntu",
-        "family": "Ubuntu",
-        "connection": {
-            "address": "192.0.2.10",
-            "username": "supervisor",
-            "key_path": "~/.ssh/id_ed25519",
-        },
-        "tags": ["ubuntu_host", "apt_package_manager"],
-        "roles": {"daemonize": {}},
+    bindings: dict[str, dict[str, Any]] = {
+        role: dict(variables) for role, variables in roles.items()
     }
-    for role, variables in roles.items():
-        entry["roles"].setdefault(role, {}).update(variables)
+    bindings.setdefault("daemonize", {})
     return [
-        entry,
+        {
+            "host": "ubuntu",
+            "family": "Ubuntu",
+            "connection": {
+                "address": "192.0.2.10",
+                "username": "supervisor",
+                "key_path": "~/.ssh/id_ed25519",
+            },
+            "tags": ["ubuntu_host", "apt_package_manager"],
+            "roles": bindings,
+        },
         {
             "host": "web1",
             "family": "RedHat",
             "connection": {"address": "192.0.2.11", "username": "admin"},
+            "tags": ["redhat_host", "dnf_package_manager"],
+            "roles": bindings,
+        },
+        {
+            "host": "db1",
+            "family": "Alpine",
+            "connection": {"address": "192.0.2.12", "username": "root"},
         },
     ]
 
@@ -188,15 +210,16 @@ class BuildHost(SimulatedHost):
 
 
 def seed(host: BuildHost, entry: dict[str, Any], *, build_exit: int = 0) -> None:
-    """Pre-state: a stock Ubuntu machine with no toolchain, tree or binary.
+    """Pre-state: a stock machine of the entry's family with no toolchain, tree or binary.
 
-    Nothing daemonize-related exists: ``apt_packages`` is empty (so the
-    toolchain request changes), the workspace exists but holds no source tree
-    (``/root`` does on a real host), ``command_paths`` carries no
+    Nothing daemonize-related exists: both package stores are empty (so the
+    family's toolchain request changes), the workspace exists but holds no source
+    tree (``/root`` does on a real host), ``command_paths`` carries no
     ``daemonize`` (so the probe reads ``None`` and the build runs).
     """
-    host.linux_distribution = dict(DISTRO)
+    host.linux_distribution = EL_DISTRO if entry["family"] == "RedHat" else DISTRO
     host.apt_packages = {}
+    host.packages = {}
     host.apt_update_stamp = None
     host.remote_files = {}
     host.existing_files = set()
@@ -238,13 +261,14 @@ def make_hosts(
 ) -> dict[str, BuildHost]:
     """Materialize the inventory into persistent simulated hosts, seeded target.
 
-    Only the Ubuntu entry is seeded, so the RedHat host keeps its stock empty
-    stores and an accidental request on it shows up as untouched state.
+    Only the two ``TARGET_FAMILIES`` entries are seeded, so the Alpine host keeps
+    its stock empty stores and an accidental request on it shows up as untouched
+    state.
     """
     hosts: dict[str, BuildHost] = {}
     for entry in inventory:
         host = BuildHost.from_inventory(entry)
-        if entry.get("family") == "Ubuntu":
+        if entry.get("family") in TARGET_FAMILIES:
             seed(host, entry, build_exit=build_exit)
         hosts[host.name] = host
     return hosts
@@ -410,11 +434,12 @@ async def test_first_pass_installs_toolchain_extracts_and_builds(rig, canned_fet
     inventory, hosts = rig
     report = await run_role(inventory, hosts)
     host = hosts["ubuntu"]
+    url = TARBALL_URL.format(version=VERSION)
 
     # The toolchain prerequisite (D5) ran as an apt request, and the tarball
     # was fetched control-side, extracted into the workspace, spool cleaned.
     assert "build-essential" in host.apt_packages
-    assert canned_fetch == [f"https://github.com/bmc/daemonize/archive/release-{VERSION}.tar.gz"]
+    assert canned_fetch == [url, url], "one control-side fetch per target host"
     assert f"{WORKSPACE}/daemonize-release-{VERSION}" in host.directory_stats
     assert host.existing_files & {f"{WORKSPACE}/daemonize-release-{VERSION}/INSTALL"}
     assert _unarchive_spool_path(canned_fetch[0]) not in host.remote_files
@@ -471,7 +496,11 @@ async def test_setup_precedes_the_probe_and_the_build_lands_after_it(rig, canned
 
 
 async def test_requests_forward_the_roles_own_arguments(rig, canned_fetch):
-    """The unarchive request carries the URL, the workspace and the ``creates`` marker."""
+    """The unarchive request carries the URL, the workspace and the ``creates`` marker.
+
+    The only request whose arguments differ between the families is the
+    toolchain one: the manager and the package table are the family's own (D5).
+    """
     inventory, hosts = rig
     report = await run_role(inventory, hosts)
 
@@ -479,20 +508,58 @@ async def test_requests_forward_the_roles_own_arguments(rig, canned_fetch):
     assert kwargs["src"] == TARBALL_URL.format(version=VERSION)
     assert kwargs["dest"] == WORKSPACE
     assert kwargs["creates"] == f"{WORKSPACE}/daemonize-release-{VERSION}/INSTALL"
-    assert request_kwargs(report, TOOLCHAIN_NAME)["packages"] == ("build-essential",)
+    assert (
+        request_kwargs(report, TOOLCHAIN_NAME)["packages"] == UBUNTU_BUILD_PACKAGES
+    )
+    assert (
+        request_kwargs(report, TOOLCHAIN_NAME, host="web1")["packages"]
+        == REDHAT_BUILD_PACKAGES
+    )
+    assert (
+        request_kwargs(report, SETUP_NAME, host="web1")["src"]
+        == TARBALL_URL.format(version=VERSION)
+    )
 
 
-async def test_non_ubuntu_host_is_never_touched(rig, canned_fetch):
+async def test_off_target_alpine_host_is_never_touched(rig, canned_fetch):
     """The family guard returns before the first yield: no records, no mutation."""
     inventory, hosts = rig
     report = await run_role(inventory, hosts)
 
-    skipped = hosts["web1"]
+    skipped = hosts["db1"]
     assert skipped.remote_files == {}
     assert skipped.apt_packages == {}
+    assert skipped.packages == {}
     assert skipped.directory_stats == {}
     assert skipped.ran_shells == []
-    assert host_records(report, "web1") == []
+    assert host_records(report, "db1") == []
+    assert TARGET_FAMILIES == ("Ubuntu", "RedHat")
+
+
+async def test_redhat_target_builds_through_dnf(rig, canned_fetch):
+    """The same stream, the family's own manager: dnf names, tar, the build shell.
+
+    Nothing about the extraction or the compile is family-specific (the role's
+    ``tasks/main.yml`` is manager-agnostic), so the RedHat host ends in the same
+    two waves and converges on the rerun exactly like the Ubuntu one.
+    """
+    inventory, hosts = rig
+    report = await run_role(inventory, hosts)
+    host = hosts["web1"]
+
+    # The dnf store, not apt's: the dispatch picked dnf.packages per family.
+    assert host.apt_packages == {}
+    assert set(REDHAT_BUILD_PACKAGES) <= set(host.packages)
+    assert f"{WORKSPACE}/daemonize-release-{VERSION}" in host.directory_stats
+    assert host.ran_shells == [BUILD_SHELL]
+    assert host.command_paths["daemonize"] == "/usr/sbin/daemonize"
+
+    assert barrier_names(report, "web1") == ["Which", BUILD_NAME]
+    assert barrier_waves(report, "web1") == {"Which": 0, BUILD_NAME: 1}
+
+    second = await run_role(inventory, hosts)
+    assert changed_entries(second) == []
+    assert host.ran_shells == [BUILD_SHELL], "the build runs exactly once"
 
 
 # --- convergence ----------------------------------------------------------------
@@ -501,7 +568,7 @@ async def test_non_ubuntu_host_is_never_touched(rig, canned_fetch):
 async def test_second_pass_changes_nothing_fetches_nothing_builds_nothing(rig, canned_fetch):
     """The idempotence claim: the machine, not a frozen plan, quiets the role.
 
-    Pass 2: ``apt.packages`` reads the installed toolchain back, the
+    Pass 2: the family's package request reads the installed toolchain back, the
     ``creates`` marker extracted on pass 1 skips the fetch (and the fetch
     never happens, so no network), and ``Which`` now resolves the planted
     ``/usr/sbin/daemonize`` -- so the build barrier is never emitted at all and
@@ -515,7 +582,8 @@ async def test_second_pass_changes_nothing_fetches_nothing_builds_nothing(rig, c
     host = hosts["ubuntu"]
 
     assert changed_entries(second) == []
-    assert canned_fetch == [TARBALL_URL.format(version=VERSION)], "the creates gate skips the second fetch"
+    url = TARBALL_URL.format(version=VERSION)
+    assert canned_fetch == [url, url], "the creates gate skips the second fetch"
     assert host.ran_shells == [BUILD_SHELL], "the build runs exactly once"
     assert barrier_names(second) == ["Which"]
     assert wave_of(second, TOOLCHAIN_NAME) == 0
@@ -593,7 +661,7 @@ async def test_version_override_moves_the_url_and_the_paths(canned_fetch):
     report = await run_role(inventory, hosts)
     host = hosts["ubuntu"]
 
-    assert canned_fetch == [TARBALL_URL.format(version="1.7.5")]
+    assert canned_fetch == [TARBALL_URL.format(version="1.7.5")] * 2
     kwargs = request_kwargs(report, SETUP_NAME)
     assert kwargs["src"].endswith("release-1.7.5.tar.gz")
     assert kwargs["creates"] == f"{WORKSPACE}/daemonize-release-1.7.5/INSTALL"
@@ -634,6 +702,9 @@ async def test_workspace_and_install_path_overrides_are_respected(canned_fetch):
 
 
 # --- tree snapshots (captured from a real probe run, never hand-written) ------
+#
+# Both target families appear in every tree; the Alpine host appears in none,
+# which is the family guard rendered.
 
 # The spool name is derived from the URL, so the fresh pass always stages to the
 # same ``/tmp`` path; ``_unarchive_spool_path`` recomputes it rather than freeze a
@@ -645,12 +716,20 @@ _FRESH_TREE = """\
   wave 0
     ubuntu: Ensure build tools are installed. [changed: 1 package(s) to install]
         $ sudo DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install build-essential
+    web1: Ensure build tools are installed. [changed: 2 package(s) to install]
+        $ sudo dnf install -y gcc make
     ubuntu: Expand daemonize archive. [changed: will extract https://github.com/bmc/daemonize/archive/release-1.7.7.tar.gz into /root]
         $ scp <files unarchive> -> @@SPOOL@@
         $ sudo tar -xz -f @@SPOOL@@ -C /root
         $ sudo rm -rf @@SPOOL@@
+    web1: Expand daemonize archive. [changed: will extract https://github.com/bmc/daemonize/archive/release-1.7.7.tar.gz into /root]
+        $ scp <files unarchive> -> @@SPOOL@@
+        $ sudo tar -xz -f @@SPOOL@@ -C /root
+        $ sudo rm -rf @@SPOOL@@
+    barrier: Which → None
     barrier: Which → None
   wave 1
+    barrier: Build daemonize. → {'exit_status': 0, 'stdout': '', 'stderr': ''}
     barrier: Build daemonize. → {'exit_status': 0, 'stdout': '', 'stderr': ''}"""
 
 FRESH_TREE = _FRESH_TREE.replace("@@SPOOL@@", _SPOOL)
@@ -659,14 +738,20 @@ RERUN_TREE = """\
 (root)
   wave 0
     ubuntu: Ensure build tools are installed. [no change: all packages present]
+    web1: Ensure build tools are installed. [no change: all packages present]
     ubuntu: Expand daemonize archive. [no change: archive already extracted (/root/daemonize-release-1.7.7/INSTALL exists)]
+    web1: Expand daemonize archive. [no change: archive already extracted (/root/daemonize-release-1.7.7/INSTALL exists)]
+    barrier: Which → /usr/sbin/daemonize
     barrier: Which → /usr/sbin/daemonize"""
 
 DRY_TREE = """\
 (root)
   wave 0
     ubuntu: Ensure build tools are installed. [changed: 1 package(s) to install]
+    web1: Ensure build tools are installed. [changed: 2 package(s) to install]
     ubuntu: Expand daemonize archive. [changed: will extract https://github.com/bmc/daemonize/archive/release-1.7.7.tar.gz into /root]
+    web1: Expand daemonize archive. [changed: will extract https://github.com/bmc/daemonize/archive/release-1.7.7.tar.gz into /root]
+    barrier: Which → unknown until run
     barrier: Which → unknown until run"""
 
 

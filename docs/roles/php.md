@@ -4,7 +4,7 @@ Installs and configures PHP and PHP-FPM.
 
 Adapted from Ansible role: [`geerlingguy.php`](https://github.com/geerlingguy/ansible-role-php)
 
-Supported OSs: Ubuntu
+Supported OSs: Ubuntu, RedHat
 
 <!---
 | Waves | 12 fresh, 11 converged — eleven barriers plus the handler wave |
@@ -12,8 +12,9 @@ Supported OSs: Ubuntu
 | Extra deps | none — the role's four templates render in pure Python |
 | Offline test | [`tests/roles/test_php.py`](https://github.com/kimjarvis/reemote/blob/main/tests/roles/test_php.py) |
 
-`php` installs and configures PHP on Debian-family hosts: the apt cache refresh
-and the version-specific packages, the packaged APCu/OpCache ini cleanup, the
+`php` installs and configures PHP on hosts in the Ubuntu and RedHat families: the
+apt cache refresh and the version-specific packages (a single `dnf.packages`
+transaction on EL), the packaged APCu/OpCache ini cleanup, the
 configuration directories and a rendered `php.ini` in every conf path, the
 stray-extension-config sweep and the role's own ini files, the optional PHP-FPM
 pools and service, and the role's two chained handlers (`restart webserver` →
@@ -69,7 +70,9 @@ it publishes is a return value.
 | `template: {{ item.pool_template }}` loop, `when: php_enable_php_fpm`, `notify: restart php-fpm` | control-side `render_www_conf` → one `files.install` per pool | deviation (D7) |
 | `service: name={{ php_fpm_daemon }} state=… enabled=…` | `systemd.service(running/restarted/reloaded/enabled)` | covered |
 | `handlers/main.yml`: `restart webserver` → `restart php-fpm` | three checkpoints → union → `handler()` = two `service_handler`s | deviation (D5, D6) |
-| `include_tasks: setup-RedHat.yml`, `install-from-source.yml` | the frozen Ubuntu constants and one family guard | scoped out (§9) |
+| `include_tasks: setup-Debian.yml` | `apt.update` + `apt.packages` + the packaged-ini cleanup | covered |
+| `include_tasks: setup-RedHat.yml`, `vars/RedHat.yml` | `resolve_php`'s RedHat branch, the frozen EL constants, one `dnf.packages(enable_repos=…)` install | recipe |
+| `include_tasks: install-from-source.yml` | — | scoped out (§9) |
 | the role's value gates (`\| bool`, `\| mandatory`, the state strings) | pydantic validation on `PhpVars` / `PhpFpmPool` | deviation (D10) |
 
 No library gap blocked this migration, so none was filed: `FindInFiles` carries
@@ -151,7 +154,7 @@ a value that reaches `op()` must hash.
 | `install_recommends` | `bool` | `true` | `php_install_recommends` |
 | `enable_webserver` | `bool` | `true` — gates the handler, no request | `php_enable_webserver` |
 | `webserver_daemon` | `str` | `null` → `apache2` | `php_webserver_daemon` |
-| `enablerepo` | `str` | `""` — **inert** (RHEL-only) | `php_enablerepo` |
+| `enablerepo` | `str` | `""` — split on commas into `dnf.packages(enable_repos=…)` on RedHat, ignored on Debian | `php_enablerepo` |
 | `executable` | `str` | `"php"` — **inert** (source path) | `php_executable` |
 
 ### PHP-FPM
@@ -333,7 +336,7 @@ Four rules are load-bearing:
   the wave its own checkpoint reads. `service_handler` acts only when `host.name`
   is in the set it is given, which keeps a wave a host's own.
 
-A host whose `family` is not `"Ubuntu"` returns before its first barrier: no
+A host whose `family` is neither `"Ubuntu"` nor `"RedHat"` returns before its first barrier: no
 requests, no barriers, no report lines — but it still returns
 `PhpOutputs(version=None)`, which is how a composing role learns to skip it too.
 
@@ -347,7 +350,7 @@ composing program passes.
 ## 7. Transcript
 
 From `tests/roles/test_php.py::test_tree_snapshot`, against the simulated Ubuntu
-24.04 host plus a RedHat host the role never touches. The inventory's `php` role
+24.04 host plus an Alpine host the role never touches. The inventory's `php` role
 mapping sets `enable_php_fpm: true`, `memory_limit: "512M"`,
 `fpm_pm_status_path: "/status"` and `opcache_blacklist_filename`, so both
 conditional template lines and the FPM branch are exercised. Fresh host, first
@@ -507,14 +510,14 @@ With `enable_php_fpm: false` in the role mapping the tree keeps **all eleven
 barriers** — the
 pool-directory `stat` is unguarded in the role, and its answer is what gates the
 directory task — and loses only requests: no `Create fpm pools`, no FPM service
-task, and one handler request instead of two. The `web1` RedHat host appears in no
+task, and one handler request instead of two. The `web1` Alpine host appears in no
 tree at all: no barrier record, no request line.
 
 ## 8. Deliberate deviations from the Ansible role
 
 | # | Deviation | Why |
 | --- | --- | --- |
-| D1 | A host outside the `"Ubuntu"` family emits **nothing at all** | the family guard is the body's opening `if`, not a `when=is_ubuntu` on every request. The old example logged each request as `[skipped: when guard …]`; a return emits no records — and still returns `PhpOutputs(version=None)` |
+| D1 | A host outside the `"Ubuntu"`/`"RedHat"` families emits **nothing at all** | the family guard is the body's opening `if` (a `TARGET_FAMILIES` membership test), not a `when=is_ubuntu` on every request. The old example logged each request as `[skipped: when guard …]`; a return emits no records — and still returns `PhpOutputs(version=None)` |
 | D2 | `find: {paths, contains}` becomes **`FindInFiles`** (a recursive `grep -rlE`) | Ansible's `find` is shallow, skips dotfiles and anchors `contains` at the line start. The shallowness and dotfile rules are recovered control-side by `stray_configs`, which keeps only direct, non-hidden children and drops the role's own filename; the broader line match is kept (it only ever widens a *stray* cleanup), and the removals are sorted because grep's traversal order is filesystem-dependent. Symlinks agree: both searches skip them, which is why a stock `conf.d` gives the same answer |
 | D3 | No `follow` on the conf directories | `files.directory` owns no such parameter. The role's `follow: true` is inert on stock Ubuntu, where every conf path is a real directory; a symlinked one fails fast rather than being followed |
 | D4 | Removals of packaged inis ask `force=True` | those files are symlinks into `mods-available`, and the `File` fact reads a symlink as a non-file, so `files.file(present=False, force=True)` is what removes the link itself |
@@ -524,7 +527,7 @@ tree at all: no barrier record, no request line.
 | D8 | The pool-directory read is `FileExists` (`test -e`), not `stat` | a *dangling symlink* at the path reads absent here, where `stat` reports `islnk` defined and the role skips creation. On a stock Ubuntu the path is a real directory or absent, so the edge is unreachable in practice |
 | D9 | `ansible_managed` is frozen to `"Ansible managed"` | `www.conf.j2` renders it with the `comment(decoration='; ')` filter. A configurable `ansible.cfg` value has no analogue here, and the timestamped variant the role's default carries would rewrite the file — and fire the handler — on every run |
 | D10 | The role's implicit gates become **pydantic validation** | the three enums are `Literal` fields, the bool gates are `bool` fields (Jinja's truthiness is what pydantic's lax coercion implements), a pool needs `pool_name` and `pool_listen`, and a bad value raises `ValidationError` — a `ValueError`, so the runner maps it — before any host is contacted |
-| D11 | `php_enablerepo` and `php_executable` are **carried and inert**; check mode has no analogue | the repo knob belongs to the RHEL branch that is out of scope, `php_executable` to the source path. The role also skips its service tasks under `ansible_check_mode`; reemote's `dry` stops before that wave, so there is nothing to reproduce |
+| D11 | `php_executable` is **carried and inert**; check mode has no analogue | it belongs to the source path (`install-from-source.yml`, still scoped out). `php_enablerepo` is no longer inert — on RedHat it splits into `dnf.packages(enable_repos=…)`. The role also skips its service tasks under `ansible_check_mode`; reemote's `dry` stops before that wave, so there is nothing to reproduce |
 
 Two behaviours look like deviations and are not. `php_fpm_state: restarted` /
 `reloaded` (and the handler's verbs) always report changed when reached — faithful
@@ -535,10 +538,13 @@ distribution layout rather than from an overridden `php_conf_paths` — that is 
 
 ## 9. Scoped out
 
-* **Non-Ubuntu families.** The role's `setup-RedHat.yml` / `vars/RedHat.yml`
-  branch is not migrated: a Phase-0 single-OS decision. `include_vars`' OS
-  dispatch disappears into frozen constants, and a RedHat host is skipped, not
-  mapped to `php-fpm` on `httpd` — that is a different role.
+* **Alpine and any other non-Debian/RedHat family.** The original role ships no
+  path for it — its `meta/main.yml` covers Debian/Ubuntu and RedHat only — so a
+  host outside `TARGET_FAMILIES` is a clean no-op: skipped, not mapped. RedHat
+  itself *is* now a target: `setup-RedHat.yml` / `vars/RedHat.yml` migrate as the
+  RedHat branch of `resolve_php` and one `dnf.packages` install (the unversioned
+  `php*` names, the flat `/etc` tree, `httpd`/`php-fpm`, the `apache` pool user),
+  with `php_enablerepo` reaching `enable_repos`.
 * **Installing PHP from source.** `install-from-source.yml` and its
   `php_source_*` variables are opt-in (`php_install_from_source` defaults false).
   Their `command:`/`shell:` steps would migrate as `act(Shell)`/`act(Script)`

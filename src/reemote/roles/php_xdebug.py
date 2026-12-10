@@ -23,10 +23,12 @@
 # ``php_version`` / ``php_extension_conf_paths`` reconstruction was deleted in
 # favour of (design doc section 15).
 # 
-# Target: hosts in the ``"Ubuntu"`` OS family, inherited rather than restated --
-# php's own family guard returns ``PhpOutputs(version=None)`` before its first
-# barrier, and this body returns on that ``None``. So a host outside the family
-# emits nothing at all, and no request here needs a ``when`` guard.
+# Target: hosts in the ``"Ubuntu"`` OS family, restated here rather than
+# inherited. The php dependency now runs on RedHat too, so leaning on its
+# ``version=None`` alone would install RedHat PHP on a host this role does not
+# serve; the body's opening guard returns on ``host.family`` *before* running the
+# dependency, so a non-Ubuntu host emits nothing at all and no request here needs
+# a ``when`` guard.
 # 
 # The stream continues php's. After php's last wave (its handler), this role adds:
 # 
@@ -501,6 +503,12 @@ def php_xdebug(v: VarsSet[PhpXdebugVars], php_v: VarsSet[PhpVars]) -> Deploy:
         hv = v.for_host(host)
         if not hv.enable:
             return
+        if host.family != "Ubuntu":
+            # This role stays Ubuntu-only: it does not migrate php's RedHat branch,
+            # so the guard runs *before* the dependency -- otherwise php would
+            # install RedHat PHP here and only then report no version, touching a
+            # host this role does not serve.
+            return
 
         # The dependency: run php inline for this host and take its outputs.
         # There is no registry and no collision detection -- the caller passes
@@ -509,8 +517,9 @@ def php_xdebug(v: VarsSet[PhpXdebugVars], php_v: VarsSet[PhpVars]) -> Deploy:
         # for the whole function body and raise UnboundLocalError here.
         php_out = yield from php(php_v)(host)
         if php_out.version is None:
-            # Outside the target family: php never resolved a version, so there
-            # are no conf paths to write an ini into.
+            # Defensive: an Ubuntu host always resolves a version, so this only
+            # fires if php's own guard declined the host anyway (a Debian-named
+            # inventory entry, say). No conf paths to write an ini into, so stop.
             return
 
         rv = resolve_xdebug(hv, php_out, php_v.for_host(host))

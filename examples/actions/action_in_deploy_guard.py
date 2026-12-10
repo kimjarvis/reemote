@@ -37,16 +37,17 @@ operation -- is refused too: ``materialize`` requires an async-generator
 operation and raises ``OperationError`` for anything else.
 
 This script needs NO real host: the guard fires during prepare, before any fact is
-gathered or any connection opened, so it runs offline. The inventory is still read from
-``inventory.json`` in the current working directory and validated with
-``validate_inventory``, and the ``is_redhat`` family guard is composed onto the deploy
-with ``sub_deploy(..., when=is_redhat)`` like every other example -- but the in-deploy
-guard fires while the generator is drained, before any ``when`` skip is even considered,
-so the demonstration is unchanged. An empty inventory falls back to one throwaway entry,
-because the guard aborts before the host is ever reached. ``main`` treats the
-``ActionInDeployError`` as the EXPECTED outcome (the demonstration succeeded) and exits
-zero. The correct pattern -- calling ``gather_action`` before, between or after deploys
--- is shown in ``deploy_action_deploy.py``.
+gathered or any connection opened, so it runs offline -- and it runs the same
+whatever the inventory holds. The inventory is still read from ``inventory.json``
+in the current working directory and validated with ``validate_inventory``, but the
+deploy carries no family guard: the in-deploy check aborts while the generator is
+drained, before any ``when`` skip would even be considered, so a guard would be
+pure decoration here and the demonstration is identical on every family. An empty
+inventory falls back to one throwaway entry, because the guard aborts before the
+host is ever reached. ``main`` treats the ``ActionInDeployError`` as the EXPECTED
+outcome (the demonstration succeeded) and exits zero. The correct pattern --
+calling ``gather_action`` before, between or after deploys -- is shown in
+``deploy_action_deploy.py``.
 
 Run it with::
 
@@ -69,7 +70,6 @@ from reemote import (
     gather_action,
     op,
     run,
-    sub_deploy,
     validate_inventory,
 )
 
@@ -77,34 +77,23 @@ from reemote import (
 # The shared inventory in the current working directory. No connection is ever
 # opened: the guard fires in the prepare phase before any fact read, so this
 # example runs offline.
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only the host's static ``family`` field. It never gets to act here:
-    the in-deploy guard aborts the generator before any request is skipped or
-    materialized.
-    """
-    return host.family == "RedHat"
-
-
 def illegal_deploy(host: Host) -> Generator[OperationRequest]:
     """A deploy that misuses an action -- the call below raises immediately.
 
     The ``yield`` is never reached: ``gather_action`` raises
     ``ActionInDeployError`` the instant it is called inside the running deploy,
-    so the generator body aborts before producing any request.
+    so the generator body aborts before producing any request. No family guard
+    is composed onto it -- there is nothing for one to select here, since the
+    abort happens on every host the same way.
     """
     gather_action([host], Shell, command="uname -r")
     yield op(dnf.packages, name="Install htop", packages=("htop",), sudo=True)
 
 
-# The family guard, composed as in every other example -- the in-deploy guard
-# still fires first, while the generator is drained.
-illegal_deploy = sub_deploy(illegal_deploy, when=is_redhat)
-
-
 # The guard needs one host to drain a deploy against, and it never reaches that
 # host, so a reader with no server in the inventory still gets the demonstration.
+# The family is a schema requirement here, nothing more: the request it would
+# build is never materialized.
 STAND_IN_INVENTORY = [{"host": "guard-demo", "family": "RedHat", "connection": {}}]
 
 

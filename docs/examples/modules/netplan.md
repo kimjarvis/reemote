@@ -5,16 +5,24 @@ Scripts under `examples/modules/netplan/` — one per fact or operation of the
 [Examples overview](../../examples.md) for the shared "connects for real"
 warning and the error-reporting contract every script follows.
 
-Every script guards on `is_ubuntu` (the single `ubuntu` host in the shared
-`inventory.json`): netplan is Ubuntu's own network configuration generator, so a
-host without it has nothing to report and nothing to manage, and the driver skips
-the request there with a visible reason rather than running a missing `netplan`
-binary. The three config-reading facts elevate *themselves* — a `0600` root-owned
+Every script guards on `is_netplan_host` — the `Ubuntu` and `RedHat` families only
+— and awaits the sibling `provision_netplan.py` helper before its own work. netplan
+is Ubuntu's own network configuration generator and Enterprise Linux carries it as an
+EPEL RPM, so the helper installs the `netplan.io` deb on Ubuntu (idempotent, since the
+host already ships it) and leads with `epel-release` before the `netplan` RPM on the
+RedHat hosts; `Alpine` is excluded on capability, not convenience — the `apk` indexes
+answer `No matching packages found` for `netplan`, and the vendor ships no Alpine build
+— so an Alpine host has nothing to report, is skipped by the guard with a visible
+reason, and is never contacted by the provisioner. The directory's `deprovision_netplan.py`
+takes the RedHat `netplan` RPM back off (the Ubuntu deb is base-image-owned and kept).
+The three config-reading facts elevate *themselves* — a `0600` root-owned
 file is invisible to the login user, so the fact probes `sudo -n` and falls back
 to the inventory-selected escalation tool — which is why the gather examples pass
 no `sudo` argument, while the operation requests are flagged `sudo=True` for
 their install, remove and apply steps. The spool transfer itself stays
-unprivileged regardless.
+unprivileged regardless. The two helper scripts are described here but rendered
+neither below nor on any docs page, because they are provisioning steps rather than
+per-fact or per-operation examples.
 
 The netplan facts are read-only and self-explanatory, so each of the four gathers
 is rendered below rather than only summarized: `netplan_netplan_config.py` reads

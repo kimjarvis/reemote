@@ -56,41 +56,42 @@ and queues no handler, because the packages are installed, the cache stamp is
 fresh, the packaged inis are already gone, every rendered file is byte-identical,
 the pool is where it belongs and the unit is running and enabled.
 
-The ``ubuntu`` entry of the shipped ``inventory.json`` carries no ``php`` role
-mapping, so the role's defaults apply: FPM **off**, ``memory_limit = 256M``,
-the three version-derived conf paths, and ``apache2`` as the webserver the
-handler restarts. Hosts outside the ``"Ubuntu"`` family emit nothing at all --
-the role's family guard is its body's opening ``if``, so such a host returns
-before its first ``yield`` and appears in no wave.
+The shipped ``inventory.json`` entries carry no ``php`` role mapping, so the role's
+defaults apply on every host: FPM **off**, ``memory_limit = 256M``, and the
+per-family conf tree -- the three version-derived paths and ``apache2`` as the
+webserver on Ubuntu, the flat ``/etc`` tree and ``httpd`` on RedHat. Hosts in
+neither family (the inventory's Alpine entries) emit nothing at all -- the role's
+family guard is its body's opening ``if``, so such a host returns before its first
+``yield`` and appears in no wave.
 
 Undoing the demo
 ----------------
 
-Every path the role writes interpolates the PHP version its ``include_vars``
-table selects for the gathered release, so the undo pass opens with the same
-``LinuxDistribution`` barrier its own body does and derives everything after it
-from :func:`~reemote.roles.php.resolve_php`: the FPM unit down and off boot, the
-webserver unit the role's handler restarted down and off boot too, the managed
-``php.ini`` per conf path, the APCu and OpCache inis per extension conf path,
-the pool file when FPM is configured, and finally one
-``apt.packages(present=False, purge=True)`` over the resolved package list. Purge
-is the point -- it is what takes the rest of ``/etc/php/<version>`` with the
-packages, and the closest available equivalent of the pre-run state.
+Every path the role writes is derived from the gathered release, so the undo pass
+opens with the same ``LinuxDistribution`` barrier its own body does and derives
+everything after it from :func:`~reemote.roles.php.resolve_php`: the FPM unit down
+and off boot, the webserver unit the role's handler restarted down and off boot
+too, the managed ``php.ini`` per conf path, the APCu and OpCache inis per
+extension conf path, the pool file when FPM is configured, and finally one
+package removal over the resolved package list -- ``apt.packages(present=False,
+purge=True)`` on Debian (purge takes the rest of ``/etc/php/<version>`` with the
+packages, the closest available equivalent of the pre-run state) or
+``dnf.packages(present=False)`` on RedHat, where the unversioned ``php*`` names
+leave nothing to purge.
 
 The webserver half of the pass is issue #107's class A: the role's handler
-restarts ``apache2`` on the pass that installs PHP, and an example that hands the
-next directory a server still holding port ``80`` makes it die on
-``could not bind to address [::]:80``. So the unit goes down and off boot here --
-stopped, not removed: the package belongs to the apache example, and the sibling
-role examples' handlers restart it. The request is the resolver's own
+restarts ``apache2`` (``httpd`` on EL) on the pass that installs PHP, and an
+example that hands the next directory a server still holding port ``80`` makes it
+die on ``could not bind to address [::]:80``. So the unit goes down and off boot
+here -- stopped, not removed: the package belongs to the apache example, and the
+sibling role examples' handlers restart it. The request is the resolver's own
 ``webserver_daemon``, so an inventory mapping that points the role at a different
 unit gets that unit stopped, and because both facts read an absent unit as
 inactive and unconfigured, a host with no Apache installed plans nothing.
 
-Two things the pass does not touch: the ``pool.d`` directory stays -- the role
-created it only when its ``FileExists`` read found nothing, and the pass cannot
-recover that answer one run later -- and the apt-cache refresh leaves no artifact
-behind.
+Two things the pass does not touch: the pool directory stays -- the role created
+it only when its ``FileExists`` read found nothing, and the pass cannot recover
+that answer one run later -- and the apt-cache refresh leaves no artifact behind.
 """
 
 import asyncio
@@ -108,6 +109,7 @@ from reemote import (
     PrivilegeError,
     StageItem,
     apt,
+    dnf,
     fact,
     files,
     op,
@@ -118,7 +120,7 @@ from reemote import (
     validate_inventory,
 )
 from reemote.roles import PhpVars, php
-from reemote.roles.php import resolve_php
+from reemote.roles.php import TARGET_FAMILIES, resolve_php
 
 # The variables the undo runs on: the model as the example resolved it -- no
 # call-site overrides, and no ``php`` mapping in the shipped inventory, so the
@@ -129,15 +131,16 @@ _UNDO_VARS = PhpVars()
 
 
 def undo_php(host: Host) -> Generator[StageItem, Any]:
-    """Take PHP's config, packages and restarted webserver back on Ubuntu.
+    """Take PHP's config, packages and restarted webserver back on Ubuntu/RedHat.
 
     The barrier comes first for the role's own reason -- the package list, the
     conf paths and both daemon names interpolate the resolved version -- and
     every request after it is a fact-gated removal. ``force=True`` appears on the
     two extension inis because those are packaged symlinks on Ubuntu, exactly the
-    reading the role's own cleanup task needed it for.
+    reading the role's own cleanup task needed it for (on RedHat the conf files
+    are regular, so ``force`` is simply harmless).
     """
-    if host.family != "Ubuntu":
+    if host.family not in TARGET_FAMILIES:
         return
     distribution = yield fact(server.LinuxDistribution)
     rv = resolve_php(_UNDO_VARS, distribution)
@@ -184,21 +187,35 @@ def undo_php(host: Host) -> Generator[StageItem, Any]:
             present=False,
             sudo=True,
         )
-    yield op(
-        apt.packages,
-        name="Remove the PHP packages",
-        packages=rv.packages,
-        present=False,
-        purge=True,
-        sudo=True,
-    )
+    if distribution.get("family") == "RedHat":
+        # dnf has no purge: removing the unversioned ``php*`` names is the closest
+        # equivalent to the pre-run state, exactly as ``setup-RedHat.yml`` installs
+        # them without a cache refresh or a recommends knob.
+        yield op(
+            dnf.packages,
+            name="Remove the PHP packages",
+            packages=rv.packages,
+            present=False,
+            sudo=True,
+        )
+    else:
+        # Purge is the point on Debian: it takes the rest of ``/etc/php/<version>``
+        # with the packages, the closest available equivalent of the pre-run state.
+        yield op(
+            apt.packages,
+            name="Remove the PHP packages",
+            packages=rv.packages,
+            present=False,
+            purge=True,
+            sudo=True,
+        )
 
 
 async def undo_demo(inventory: list[dict[str, Any]]) -> None:
-    """Run the undo deploy over the Ubuntu hosts the role actually served."""
-    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    """Run the undo deploy over the Ubuntu/RedHat hosts the role actually served."""
+    entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
     if not entries:
-        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        print("\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back ==")
         return
     await run_waves(entries, undo_php)
     print(

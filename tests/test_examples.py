@@ -325,6 +325,10 @@ OFFLINE_EXAMPLES = (
     "examples/demonstrations/composition/composed_family_tag_roles.py",
     APT_PROXY_EXAMPLE,
     "examples/actions/action_in_deploy_guard.py",
+    # The connection wait overrides ``Host.connect`` on stand-in hosts instead of
+    # rebooting a demo machine, so both the retry-to-success and the fatal
+    # timeout paths run in memory, one family at a time.
+    "examples/actions/action_wait_for_connection.py",
     "examples/demonstrations/waves/barrier_fact.py",
     "examples/demonstrations/waves/checkpoint_handler.py",
     "examples/demonstrations/waves/barrier_act.py",
@@ -975,9 +979,10 @@ def test_offline_example_runs_end_to_end(script: str):
     """Network-free examples run for real, so their whole path is covered.
 
     ``composed_family_tag_roles`` and ``environment_apt_proxy`` inject the test
-    framework's ``SimulatedHost`` via ``run``'s ``host_factory`` and
+    framework's ``SimulatedHost`` via ``run``'s ``host_factory``,
     ``action_in_deploy_guard`` aborts during prepare before any transport
-    opens, so none contacts a host. The first two still read ``inventory.json``
+    opens and ``action_wait_for_connection`` overrides ``connect`` on stand-in
+    hosts, so none contacts a host. The first two still read ``inventory.json``
     for their host list, which is why the apt-proxy demo's counts are pinned to
     its own selection below.
     """
