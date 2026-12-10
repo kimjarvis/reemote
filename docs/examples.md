@@ -370,7 +370,11 @@ sub-directory. Pick a page from the navigation, or start from this table:
     type, locale, login shell) from the static `host.family`, so all four hosts
     are contacted by every script and no slot logs a skipped line). The
     [`composition` demonstrations](examples/demonstrations/composition.md)
-    (whose `is_redhat` guard keeps the `dnf` work on the RedHat hosts), the
+    (which take their manager, escalator and init system from the static
+    `host.family` — `dnf`/`apt`/`apk`, `sudo` versus `doas`, `systemd.service`
+    versus `openrc.service` — so all three families do real work in every
+    scenario and the guard that remains is a stable `is_supported` predicate
+    over those families), the
     [`privilege` demonstrations](examples/demonstrations/privilege.md)
     (the sudo one running on every family, after its `provision_privilege.py`
     installs sudo on the Alpine hosts whose image omits the binary — the

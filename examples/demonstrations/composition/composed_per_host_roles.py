@@ -6,27 +6,31 @@
 This is a *usage* example, not part of the library. It builds on
 ``dnf_packages.py`` (same two-phase ``run`` flow over the real asyncssh
 transport) and shows the fifth composition scenario: one deploy whose
-request sequence differs per host -- extra canary tooling on web1 only --
-without endangering the determinism guard.
+request sequence differs per host -- extra canary tooling on one machine
+only -- without endangering the determinism guard.
 
 The inventory is read from the ``inventory.json`` in the current working directory
-(validated up front with ``validate_inventory``), which holds hosts in the
-``\"RedHat\"`` family alongside hosts in other families. The whole deploy is wrapped
-with ``sub_deploy(..., when=is_redhat)``, so the ``dnf`` steps are eligible only on the
-RedHat hosts and the driver skips them -- without reading the ``DnfPackages`` fact -- on
-the Alpine and Ubuntu hosts. The per-host variation below is a *second*, independent
-axis: within the eligible RedHat hosts the canary branch still keys on ``host.name``.
+(validated up front with ``validate_inventory``), and every host in it takes part.
+Two independent static axes vary the schedule: the *family* axis, which picks the
+package manager (``dnf``/``apt``/``apk``), the escalation tool (``sudo`` on Ubuntu
+and RedHat, the passwordless ``doas`` on the sudo-less Alpine hosts) and the
+distro's own package names, so all three families run real work instead of being
+guarded out; and the *canary* axis, which adds one step to a single host. The
+canary is not a name hard-coded in this file -- a reader's fleet would not have it
+-- but the first host of whichever roster is loaded, pinned once at assembly time
+by :func:`build_deploy`.
 
 The rule: never branch on *mutable* facts inside a deploy body (the
 prepare and apply phases would flatten differently and ``run_apply`` would
 raise ``DeterminismError``), but branching on **static** inputs is safe.
-``host.name`` comes from the inventory entry and reads identically in both
-phases, so ``if host.name == "web1"`` produces the same sequence per host
-every time the driver re-invokes ``deploy(host)``.
+``host.name`` and ``host.family`` come from the inventory entry and read
+identically in both phases, so ``if host.name == canary`` and the family
+lookups produce the same sequence per host every time the driver re-invokes
+``deploy(host)``.
 
 The per-host roles are delegated with plain ``yield from`` -- the simplest
-composition, needing no helper because nothing is renamed or elevated at
-the composition site. The canary role is still written as a standalone
+composition, needing no helper because nothing is renamed or elevated at the
+composition site. The canary role is still written as a standalone
 sub-deploy so it stays independently testable and reusable.
 
 Run it with::
@@ -37,7 +41,7 @@ Run it with::
 import asyncio
 import json
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
 
 from reemote import (
@@ -47,86 +51,127 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    apk,
+    apt,
     dnf,
-    files,
     format_log,
     format_plan,
     op,
+    openrc,
     run,
     sub_deploy,
+    systemd,
     validate_inventory,
 )
 
-HTTPD_WELCOME_CONF = "/etc/httpd/conf.d/welcome.conf"
+# The package manager per OS family, selected from the host's static
+# ``family``: a host is never addressed by a manager it does not have.
+PACKAGE_MODULES = {"Ubuntu": apt.packages, "RedHat": dnf.packages, "Alpine": apk.packages}
 
-# The canary host is inventory data, not a gathered fact: web1 receives the
-# extra tooling role, web2 does not.
-CANARY_HOST = "web1"
+# The escalation tool per OS family: a stock Alpine image ships no ``sudo`` at
+# all -- only a passwordless ``doas``.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+# The same baseline intent, spelled the way each distribution names it: RHEL's
+# stripped editor is ``vim-minimal``, Debian/Ubuntu ships ``vim-tiny`` and
+# Alpine's package is simply ``vim``.
+BASELINE_PACKAGES = {
+    "Ubuntu": ("ca-certificates", "curl", "vim-tiny"),
+    "RedHat": ("ca-certificates", "curl", "vim-minimal"),
+    "Alpine": ("ca-certificates", "curl", "vim"),
+}
+# One web server per fleet, and it is nginx everywhere: the family package tables
+# differ in whether installing the server starts the daemon (only the deb does), and
+# apache2 and nginx both bind port 80, so a fleet that installed both would fail
+# whichever transaction came second. Alpine splits the OpenRC init script out of the
+# daemon apk, hence the second package there.
+WEB_PACKAGES = {"Ubuntu": ("nginx",), "RedHat": ("nginx",), "Alpine": ("nginx", "nginx-openrc")}
+WEB_SERVICE = "nginx"
+
+# The canary's live-debugging tools share names across the three families.
+CANARY_PACKAGES = ("strace", "tcpdump")
 
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
-
-    Reads only static inventory data (``host.family``, set by the ``"family"``
-    key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision. The ``dnf``
-    operations below only make sense on a RedHat host, so the guard keeps
-    them (and the facts they read) off the Alpine and Ubuntu hosts.
-    """
-    return host.family == "RedHat"
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameter for this family's tool."""
+    return {BECOME_METHODS.get(family, "sudo"): True}
 
 
 def role_baseline(host: Host) -> Generator[OperationRequest]:
     yield op(
-        dnf.packages,
+        PACKAGE_MODULES[host.family],
         name="Install baseline tools",
-        packages=("ca-certificates", "curl"),
-        sudo=True,
+        packages=BASELINE_PACKAGES[host.family],
+        **privilege_kwargs(host.family),
     )
 
 
-def role_httpd(host: Host) -> Generator[OperationRequest]:
-    yield op(dnf.packages, name="Install httpd", packages=("httpd",), sudo=True)
+def role_web(host: Host) -> Generator[OperationRequest]:
     yield op(
-        files.file,
-        name="Remove welcome configuration",
-        path=HTTPD_WELCOME_CONF,
-        present=False,
-        sudo=True,
+        PACKAGE_MODULES[host.family],
+        name="Install nginx",
+        packages=WEB_PACKAGES[host.family],
+        **privilege_kwargs(host.family),
     )
+    # Stated intent, not a guess about the package: installed, not yet serving.
+    # Debian/Ubuntu's deb postinst starts nginx and binds port 80, so this step is
+    # a real change there, while the RPM and apk leave the unit inactive and
+    # disabled -- the fact-gated operations they get report no change. Only the
+    # verb's home and the escalation tool vary by family.
+    if host.family == "Alpine":
+        yield op(
+            openrc.service,
+            name="Leave nginx down",
+            service=WEB_SERVICE,
+            running=False,
+            enabled=False,
+            doas=True,
+        )
+    else:
+        yield op(
+            systemd.service,
+            name="Leave nginx down",
+            service=WEB_SERVICE,
+            running=False,
+            enabled=False,
+            sudo=True,
+        )
 
 
 def role_canary_extras(host: Host) -> Generator[OperationRequest]:
     """Extra live-debugging tooling for the canary host only."""
     yield op(
-        dnf.packages,
+        PACKAGE_MODULES[host.family],
         name="Install canary tooling",
-        packages=("strace", "tcpdump"),
-        sudo=True,
+        packages=CANARY_PACKAGES,
+        **privilege_kwargs(host.family),
     )
 
 
-def deploy(host: Host) -> Generator[OperationRequest]:
-    """Compose per host: shared roles, plus canary extras on web1.
+def build_deploy(canary: str) -> Callable[[Host], Generator[OperationRequest]]:
+    """Assemble the deploy, pinning ``canary`` as the host that gets the extras.
 
-    The branch reads ``host.name`` -- static inventory data, identical in
-    the prepare and apply phases -- so each host's request sequence is
-    stable across phases and lockstep pairing works even though the hosts'
-    sequences differ in length (a finished host simply idles at the
-    barrier while the other runs its extra step).
+    The name is resolved from the loaded roster by ``main`` and frozen here,
+    before either phase runs, so the returned generator -- and the ``if``
+    inside it -- is the same object in both passes. Every family still runs the
+    shared roles; only the extra step is host-specific.
     """
-    yield from role_baseline(host)
-    yield from role_httpd(host)
-    if host.name == CANARY_HOST:
-        yield from role_canary_extras(host)
 
+    def deploy(host: Host) -> Generator[OperationRequest]:
+        """Compose per host: shared roles, plus canary extras on one machine.
 
-# The site policy: the whole deploy is RedHat-only. Wrapping the generator
-# adds the same ``is_redhat`` predicate to every request it yields, so the
-# Alpine and Ubuntu hosts skip all steps while web1/web2 still differ by the
-# canary name branch above -- eligibility and per-host variation compose.
-deploy = sub_deploy(deploy, when=is_redhat)
+        The branch reads ``host.name`` -- static inventory data, identical in
+        the prepare and apply phases -- so each host's request sequence is
+        stable across phases and lockstep pairing works even though the hosts'
+        sequences differ in length (a finished host simply idles at the
+        barrier while the others run their extra step).
+        """
+        yield from role_baseline(host)
+        yield from role_web(host)
+        if host.name == canary:
+            yield from sub_deploy(role_canary_extras, name_prefix="canary")(host)
+
+    return deploy
 
 
 async def main() -> None:
@@ -135,10 +180,19 @@ async def main() -> None:
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+        if not inventory:
+            print("\nEmpty inventory; nothing to do.")
+            return
 
-        # --dry: prepare phase only. web1's plan holds one more entry than
-        # web2's; no mutating command is sent. On the non-RedHat hosts every
-        # step is [skipped: when guard is_redhat].
+        # The canary is the roster's first host, so the demo shows both faces
+        # of the per-host axis on any fleet: one machine with the extra step,
+        # every machine of every family with the shared ones.
+        canary = inventory[0]["host"]
+        deploy = build_deploy(canary)
+        print(f"\n== Canary host: {canary} ==")
+
+        # --dry: prepare phase only. The canary's plan holds one more entry
+        # than its siblings'; no mutating command is sent.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))

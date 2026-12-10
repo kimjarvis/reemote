@@ -10,20 +10,23 @@ driving two different deploys -- a normal "ensure installed" run and a
 patch-window run that upgrades the same packages.
 
 The inventory is read from the ``inventory.json`` in the current working directory
-(validated up front with ``validate_inventory``), which holds hosts in the
-``\"RedHat\"`` family alongside hosts in other families. Both composed deploys carry
-``when=is_redhat`` on their ``sub_deploy`` wrapper, so the ``dnf`` steps are eligible
-only on the RedHat hosts; the driver skips them -- without reading the ``DnfPackages``
-fact -- on the Alpine and Ubuntu hosts. The guard lives at the composition site, not
-inside ``package_role``, so the factory stays a pure package-list-to-deploy transform.
+(validated up front with ``validate_inventory``), and every host in it takes part.
+Both composed deploys carry ``when=is_supported`` on their ``sub_deploy`` wrapper, so
+a host of a family this example does not know is skipped -- without its package fact
+being read -- while Ubuntu, RedHat and Alpine hosts all run real steps. The guard
+lives at the composition site, not inside ``package_role``, so the factory stays a
+pure package-list-to-deploy transform.
 
 ``package_role`` is a *factory*: it takes a package set (as ``*packages``,
 which naturally yields the tuple ``OperationRequest`` kwargs must stay
 hashable with) plus the ``latest`` flag, and returns a deploy-shaped
-callable. The intent difference lives entirely in ``dnf.packages``'
-options: ``latest=False`` only installs missing packages, while
+callable. Two more things are resolved *inside* that callable, from the
+host's static ``family``: the manager (``dnf``/``apt``/``apk``) and the
+escalation tool (``sudo`` on Ubuntu and RedHat, the passwordless ``doas`` on
+the sudo-less Alpine hosts). The intent difference still lives entirely in the
+manager's options: ``latest=False`` only installs missing packages, while
 ``latest=True`` additionally upgrades every installed, unpinned package
-through ``dnf update -y <pkgs>``.
+(``dnf update -y``, ``apt-get --only-upgrade install``, ``apk upgrade``).
 
 Because a factory produces a fresh callable per intent, patch Tuesday is a
 different *composed* deploy over the same package list -- no duplicated
@@ -53,6 +56,8 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    apk,
+    apt,
     compose,
     dnf,
     format_log,
@@ -63,20 +68,41 @@ from reemote import (
     validate_inventory,
 )
 
-WEB_PACKAGES = ("httpd", "mod_ssl")
+# The package manager per OS family, selected from the host's static
+# ``family``: a host is never addressed by a manager it does not have.
+PACKAGE_MODULES = {"Ubuntu": apt.packages, "RedHat": dnf.packages, "Alpine": apk.packages}
+
+# The escalation tool per OS family: a stock Alpine image ships no ``sudo`` at
+# all -- only a passwordless ``doas``.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+# The packages a patch window covers. ``nginx`` is one of the few web-stack
+# names all three managers spell identically (unlike ``httpd``/``apache2``), so
+# a single list really does serve the whole fleet and the only difference
+# between the two deploys below is the ``latest`` flag.
+WEB_PACKAGES = ("nginx",)
+
+#: The families this deploy knows how to serve; every host in the demo
+#: inventory is one of them, so nothing is skipped for being unknown.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameter for this family's tool."""
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
+
+def is_supported(host: Host) -> bool:
+    """``when`` guard: the host belongs to a family this deploy was written for.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision. The ``dnf``
-    operations below only make sense on a RedHat host, so the guard keeps
-    them (and the facts they read) off the Alpine and Ubuntu hosts.
+    module-level function -- the two rules every ``when`` predicate follows so
+    both deploy phases reach the same eligibility decision. The manager is
+    selected per host rather than guarded away, so the predicate names the
+    deploy's supported set instead of a single family.
     """
-    return host.family == "RedHat"
+    return host.family in SUPPORTED_FAMILIES
 
 
 def package_role(
@@ -91,27 +117,27 @@ def package_role(
 
     def deploy(host: Host) -> Generator[OperationRequest]:
         yield op(
-            dnf.packages,
+            PACKAGE_MODULES[host.family],
             name=f"Ensure {', '.join(packages)}",
             packages=packages,
             latest=latest,
-            sudo=True,
+            **privilege_kwargs(host.family),
         )
 
     return deploy
 
 
 # Two intents over the same package list, each a composed deploy. The
-# ``is_redhat`` guard sits on the wrapper, so the inner factory request needs
+# ``is_supported`` guard sits on the wrapper, so the inner factory request needs
 # no guard of its own -- ``when`` composes down to every request it yields.
 install_deploy = compose(
-    sub_deploy(package_role(*WEB_PACKAGES), name_prefix="web", when=is_redhat),
+    sub_deploy(package_role(*WEB_PACKAGES), name_prefix="web", when=is_supported),
 )
 patch_deploy = compose(
     sub_deploy(
         package_role(*WEB_PACKAGES, latest=True),
         name_prefix="web-patch",
-        when=is_redhat,
+        when=is_supported,
     ),
 )
 
@@ -125,7 +151,8 @@ async def main() -> None:
 
         # --dry both intents: prepare phase only, facts gathered read-only
         # over SSH, so the plans show what each would do to the real hosts.
-        # On the non-RedHat hosts the step is [skipped: when guard is_redhat].
+        # Every host gets a step; the two plans differ only in the name prefix
+        # and the ``latest`` flag each request carries.
         install_plans, _, _hosts = await run(inventory, install_deploy, dry=True)
         print("\n== Install plan (prepare phase, --dry) ==")
         print(format_plan(install_plans))
@@ -135,7 +162,8 @@ async def main() -> None:
         print(format_plan(patch_plans))
 
         # Real run of the patch deploy only: installs where missing, upgrades
-        # where present (``dnf update -y httpd mod_ssl``).
+        # where present (``dnf update -y nginx`` / ``apt-get --only-upgrade
+        # install nginx`` / ``apk upgrade nginx``).
         _plans, report, _hosts = await run(inventory, patch_deploy)
         print("\n== Run log (patch deploy, apply phase) ==")
         assert report is not None

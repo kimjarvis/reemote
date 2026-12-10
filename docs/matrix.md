@@ -40,15 +40,15 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**composed_baseline_dedupe.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/composed_baseline_dedupe.py) | ✅ | ✅ |  |  |  |  |  |
-| [**composed_environments.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/composed_environments.py) | ✅ | ✅ |  |  |  |  |  |
+| [**composed_baseline_dedupe.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/composed_baseline_dedupe.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**composed_environments.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/composed_environments.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**composed_family_tag_roles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/composed_family_tag_roles.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**composed_patch_window.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/composed_patch_window.py) | ✅ | ✅ |  |  |  |  |  |
-| [**composed_per_host_roles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/composed_per_host_roles.py) | ✅ | ✅ |  |  |  |  |  |
-| [**composed_repo_ordering.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/composed_repo_ordering.py) | ✅ | ✅ |  |  |  |  |  |
+| [**composed_patch_window.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/composed_patch_window.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**composed_per_host_roles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/composed_per_host_roles.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**composed_repo_ordering.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/composed_repo_ordering.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**composed_sudo_policy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/composed_sudo_policy.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**composed_when_guard.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/composed_when_guard.py) | ✅ | ✅ |  |  |  |  |  |
-| [**conf_d_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/conf_d_cleanup.py) | ✅ | ✅ |  |  |  |  |  |
+| [**composed_when_guard.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/composed_when_guard.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**conf_d_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/conf_d_cleanup.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**deprovision_composition.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/deprovision_composition.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**handler_restart.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/handler_restart.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**two_deploy_split.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/composition/two_deploy_split.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |

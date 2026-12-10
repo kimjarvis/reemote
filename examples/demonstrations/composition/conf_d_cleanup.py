@@ -15,6 +15,11 @@ the read into the gap between two complete prepare/apply cycles -- on the
 ``run_waves`` barrier path a single ``fact`` barrier replaces the whole split
 (see the closing paragraph below).
 
+0. ``plant_legacy_check`` -- a branch-free install of one check config this
+   deploy does *not* track, standing in for the residue the role's cleanup loop
+   exists to find (a check disabled in a previous revision, or configured by
+   hand). Without it a host that has never seen the role has nothing stale to
+   remove and the second deploy would show an empty plan.
 1. ``ensure_tracked_checks`` -- a branch-free deploy that installs the
    tracked checks' ``conf.yaml`` files with ``files.install`` (the
    spool-and-install write: unprivileged scp to a ``/tmp`` spool, then an
@@ -22,7 +27,7 @@ the read into the gap between two complete prepare/apply cycles -- on the
    one request). Both phases yield the same one request per check.
 2. A fact SNAPSHOT taken between the runs: ``gather_fact`` fans
    ``FindFiles`` (``fname="conf.yaml"``, ``maxdepth=2`` -- exactly the
-   ``conf.d/<check>/conf.yaml`` layer) out across the RedHat hosts and
+   ``conf.d/<check>/conf.yaml`` layer) out across the supported hosts and
    returns a ``{host.name: list[str]}`` mapping of what is REALLY on each
    box, tracked and legacy alike. Run 1's apply-phase join is the
    barrier: every host finished installing before any snapshot is read.
@@ -40,10 +45,9 @@ the read into the gap between two complete prepare/apply cycles -- on the
 The trade-off is the same frozen-snapshot one as ``two_deploy_split.py``:
 a check config created by something external between the snapshot and
 run 2 is not seen, the no-mid-run-replanning guarantee with the boundary
-at a point the script controls. Re-running the whole script converges:
-run 1 re-installs the tracked files (no-ops once content matches), the
-fresh snapshot no longer lists the removed legacy paths, and deploy 2
-yields nothing.
+at a point the script controls. Re-running the whole script stays bounded:
+run 0 re-plants the untracked config and deploy 2 removes it again, run 1's
+installs no-op once their content matches, and nothing else accumulates.
 
 The same shape answers the apt legacy-``.list`` cleanup (list
 ``/etc/apt/sources.list.d`` with ``DirectoryEntries`` or ``FindFiles``,
@@ -56,9 +60,13 @@ hosts transparently re-opens them; the script closes them again
 afterwards. Run 2 builds fresh hosts from the same inventory.
 
 The inventory is read from the ``inventory.json`` in the current working directory
-(validated up front with ``validate_inventory``). Both deploys carry ``when=is_redhat``
-and the snapshot filters the host list the same way (``gather_fact`` takes no ``when``
-parameter), so the work stays on the RedHat hosts and deploy 2's lookup defaults to
+(validated up front with ``validate_inventory``), and every host in it takes part.
+Nothing here is distribution-specific -- ``files.install``, ``files.file`` and
+``FindFiles`` all speak POSIX paths -- so the only per-family decision is the
+escalation tool: ``sudo`` on Ubuntu and RedHat, the passwordless ``doas`` on the
+sudo-less Alpine hosts. Both deploys carry ``when=is_supported`` and the snapshot
+filters the host list the same way (``gather_fact`` takes no ``when`` parameter), so
+the work stays on the families the script knows and deploy 2's lookup defaults to
 empty for the others.
 
 On the barrier path (``run_waves``) this cleanup is one stream: the ``FindFiles``
@@ -110,6 +118,18 @@ CONF_D = "/etc/datadog-agent/conf.d"
 # configured by hand -- and is what deploy 2 removes.
 TRACKED_CHECKS = ("cpu", "memory", "network")
 
+# The untracked residue deploy 0 plants and deploy 2 removes.
+LEGACY_CHECK = "legacy_check"
+
+# The escalation tool per OS family: a stock Alpine image ships no ``sudo`` at
+# all -- only a passwordless ``doas``, so ``sudo=True`` alone cannot protect a
+# root-owned path on the whole fleet.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+#: The families this example knows how to serve; every host in the demo
+#: inventory is one of them, so nothing is skipped for being unknown.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
+
 # The desired content per tracked check, built once on the control
 # machine: plain strs, hashable and equal across phases, so files.install
 # needs no identity-stable stream. A minimal instances stub is enough to
@@ -125,17 +145,52 @@ CHECK_CONF = {
     for check in TRACKED_CHECKS
 }
 
+# The untracked check's content: the same shape, but a header that says nobody
+# manages it -- which is exactly why the cleanup loop deletes it.
+LEGACY_CONF = (
+    f"# Hand-configured {LEGACY_CHECK} check -- not in the deploy's tracked set.\n"
+    "init_config:\n"
+    "\n"
+    "instances:\n"
+    "  - {}\n"
+)
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameter for this family's tool."""
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
+
+def is_supported(host: Host) -> bool:
+    """``when`` guard: the host runs a family this example was written for.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
     so both deploy phases reach the same eligibility decision. It guards both
-    deploys' requests and (as a host-list filter) the ``FindFiles`` snapshot.
+    deploys' requests and (as a host-list filter) the ``FindFiles`` snapshot;
+    the operations themselves are family-neutral, so the predicate names the
+    supported set instead of one family.
     """
-    return host.family == "RedHat"
+    return host.family in SUPPORTED_FAMILIES
+
+
+def plant_legacy_check(host: Host) -> Generator[OperationRequest]:
+    """Deploy 0: leave one untracked check config on the box.
+
+    The cleanup's premise is residue the deploy does not manage. Planting it is
+    the only way the example can show its removal on a host that has never seen
+    the role -- and the only way the second deploy's plan stays non-empty when
+    the script is re-run.
+    """
+    yield op(
+        files.install,
+        name=f"Plant untracked {LEGACY_CHECK} check config",
+        content=LEGACY_CONF,
+        dest=f"{CONF_D}/{LEGACY_CHECK}/conf.yaml",
+        when=is_supported,
+        **privilege_kwargs(host.family),
+    )
 
 
 def ensure_tracked_checks(host: Host) -> Generator[OperationRequest]:
@@ -143,7 +198,7 @@ def ensure_tracked_checks(host: Host) -> Generator[OperationRequest]:
 
     One ``files.install`` per tracked check -- the same request sequence
     in both phases. The spool transfer rides the connection unprivileged
-    regardless of ``sudo=True``; the elevated install lands the content
+    regardless of the escalation flag; the elevated install lands the content
     at the root-owned ``/etc`` destination.
     """
     for check in TRACKED_CHECKS:
@@ -152,8 +207,8 @@ def ensure_tracked_checks(host: Host) -> Generator[OperationRequest]:
             name=f"Ensure {check} check config",
             content=CHECK_CONF[check],
             dest=f"{CONF_D}/{check}/conf.yaml",
-            sudo=True,
-            when=is_redhat,
+            when=is_supported,
+            **privilege_kwargs(host.family),
         )
 
 
@@ -168,9 +223,9 @@ def build_cleanup_conf_d(
     per stale path, sorted for a stable request order. Reading the live
     ``FindFiles`` fact here instead would re-introduce the phase-dependent
     branch (deploy 1's installs change what it returns) and trip the
-    determinism guard. The snapshot only covers the RedHat hosts, so the
+    determinism guard. The snapshot only covers the supported hosts, so the
     lookup defaults to empty for the others and every request also
-    carries ``when=is_redhat``.
+    carries ``when=is_supported``.
     """
     tracked = frozenset(f"{CONF_D}/{check}/conf.yaml" for check in TRACKED_CHECKS)
 
@@ -182,8 +237,8 @@ def build_cleanup_conf_d(
                     name=f"Remove stale check config {stale}",
                     path=stale,
                     present=False,
-                    sudo=True,
-                    when=is_redhat,
+                    when=is_supported,
+                    **privilege_kwargs(host.family),
                 )
 
     return cleanup_conf_d
@@ -196,9 +251,17 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
+        # Run 0: plant the untracked config the cleanup is meant to find. Its
+        # own prepare/apply cycle, like everything else here.
+        plans, report, _hosts = await run(inventory, plant_legacy_check)
+        print("\n== Deploy 0: plant an untracked check config ==")
+        print(format_plan(plans))
+        assert report is not None
+        print(format_log(report))
+
         # Run 1: prepare + apply the tracked-check installs. Its apply-phase
         # join is the barrier guaranteeing every host finished before the
-        # snapshot below. The when=is_redhat guard skips the non-RedHat hosts.
+        # snapshot below. The when=is_supported guard skips an unknown family.
         plans, report, hosts = await run(inventory, ensure_tracked_checks)
         print("\n== Deploy 1: ensure tracked check configs ==")
         print(format_plan(plans))
@@ -207,23 +270,23 @@ async def main() -> None:
 
         # The snapshot: one concurrent read of the real conf.d contents,
         # keyed by host name. gather_fact has no ``when`` parameter, so the
-        # is_redhat predicate filters the host list before the fan-out.
+        # is_supported predicate filters the host list before the fan-out.
         # run closed these hosts, but connect is lazy, so gather_fact
         # re-opens the eligible ones; close them all again when done.
-        redhat_hosts = [host for host in hosts if is_redhat(host)]
-        skipped = [host.name for host in hosts if not is_redhat(host)]
+        eligible = [host for host in hosts if is_supported(host)]
+        skipped = [host.name for host in hosts if not is_supported(host)]
         if skipped:
-            print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
+            print("\n== Skipped (when guard is_supported): " + ", ".join(skipped) + " ==")
         try:
             found = await gather_fact(
-                redhat_hosts, FindFiles, CONF_D, fname="conf.yaml", maxdepth=2
+                eligible, FindFiles, CONF_D, fname="conf.yaml", maxdepth=2
             )
         finally:
             for host in hosts:
                 await host.aclose()
         print("\n== Post-install snapshot (FindFiles conf.d/*/conf.yaml) ==")
         tracked = frozenset(f"{CONF_D}/{check}/conf.yaml" for check in TRACKED_CHECKS)
-        for name, paths in found.items():
+        for name, paths in sorted(found.items()):
             stale_paths = [path for path in paths if path not in tracked]
             print(f"{name}: {len(paths)} found, {len(stale_paths)} stale")
             for path in stale_paths:

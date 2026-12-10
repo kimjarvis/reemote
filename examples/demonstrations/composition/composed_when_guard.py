@@ -9,31 +9,41 @@ asyncssh transport) and shows the declarative alternative to that example's
 ``if host.name == ...`` branching: a ``when`` guard on the request itself.
 
 The inventory is read from the ``inventory.json`` in the current working directory
-(validated up front with ``validate_inventory``), which holds one Alpine host, two
-RedHat hosts (web1, web2) and one Ubuntu host. Two guards at two levels select who runs
-what, and they compose by conjunction:
+(validated up front with ``validate_inventory``), and every host in it takes part:
+each role reads the host's static ``family`` to pick the package manager
+(``dnf``/``apt``/``apk``), the escalation tool (``sudo`` on Ubuntu and RedHat, the
+passwordless ``doas`` on the sudo-less Alpine hosts) and the family's own package
+names. Guards still select who runs what, at two levels, and they compose by
+conjunction:
 
-- a **role-level** guard ``when=is_redhat`` wraps the whole deploy at the
-  composition site (``sub_deploy(deploy, when=is_redhat)``), the analogue of
-  Ansible's block-level ``when``. It makes every step RedHat-only, so the
-  Alpine and Ubuntu hosts skip the entire schedule -- and because a skipped
-  request is never materialized, the ``DnfPackages`` fact behind the ``dnf``
-  steps is not read on them either;
+- a **role-level** guard ``when=is_supported`` wraps the whole deploy at the
+  composition site (``sub_deploy(deploy, when=is_supported)``), the analogue of
+  Ansible's block-level ``when``. It states the families the schedule knows how
+  to serve, so a host of an unknown family skips the entire deploy -- and because
+  a skipped request is never materialized, the package fact behind each step is
+  not read on it either;
+- a **request-level pair** ``when=is_openrc`` / ``when=is_systemd`` states one
+  intent -- the web server is installed but must not serve yet -- twice, once at
+  each init system's door, so every host runs the verb its own init answers and
+  skips the other. This is where a per-family difference belongs in a schedule
+  built from guards: not an ``if`` that swaps the request out, but two requests
+  that split which hosts execute them;
 - a **request-level** guard ``when=is_canary`` rides on the canary tooling
-  request alone, opting web1 (the canary, pinned by its static inventory
-  name) into the extra step while web2 skips just that one.
+  request alone, opting one host (the first of the loaded roster) into the extra
+  step while the others skip just that one.
 
 The difference from an ``if`` is the schedule. An ``if`` in the deploy body
 changes the request *sequence* per host. A ``when`` guard keeps every host's
 sequence identical -- all hosts share one schedule, and the driver skips the
 guarded request on ineligible hosts, rendering it as
-``[skipped: when guard is_redhat]`` or ``[skipped: when guard is_canary]`` side
-by side with the hosts that run it. The request still consumes its lockstep
-slot, so the Nth operation on host A always pairs with the Nth operation on
-host B. Because the guards compose by conjunction (both must pass) and a
-wrapper can only *restrict* eligibility, never widen it, the skip reports the
-*outermost* failing predicate: on the Alpine and Ubuntu hosts that is
-``is_redhat`` even for the canary step, while on web2 it is ``is_canary``.
+``[skipped: when guard is_canary]`` side by side with the hosts that run it. The
+request still consumes its lockstep slot, so the Nth operation on host A always
+pairs with the Nth operation on host B. On the demo fleet the wrapper predicate
+is true everywhere, so the skips that appear are the canary's plus exactly one
+half of the service pair on every host; add an unsupported host and the same run
+shows both kinds, because guards compose by conjunction (both must pass) and a
+wrapper can only *restrict* eligibility, never widen it -- the skip then names
+the *outermost* failing predicate.
 
 ``when`` is a meta-parameter like ``sudo``: captured on the request, never
 forwarded to the operation. Two rules keep it deterministic:
@@ -64,63 +74,136 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    apk,
+    apt,
     dnf,
-    files,
     format_log,
     format_plan,
     op,
+    openrc,
     run,
     sub_deploy,
+    systemd,
     validate_inventory,
 )
 
-HTTPD_WELCOME_CONF = "/etc/httpd/conf.d/welcome.conf"
+# The package manager per OS family, selected from the host's static
+# ``family``: a host is never addressed by a manager it does not have.
+PACKAGE_MODULES = {"Ubuntu": apt.packages, "RedHat": dnf.packages, "Alpine": apk.packages}
 
-# The canary host is inventory data, not a gathered fact: web1 opts into the
-# extra tooling, web2 does not.
-CANARY_HOST = "web1"
+# The escalation tool per OS family: a stock Alpine image ships no ``sudo`` at
+# all -- only a passwordless ``doas``.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+# One web server per fleet, and it is nginx everywhere: the deb and the rpm/apk
+# packages differ in whether installing them starts the daemon (only the deb does)
+# and apache2 and nginx both bind port 80, so one server per fleet keeps every
+# transaction on the same port. Alpine splits the OpenRC init script out of the
+# daemon apk, hence the second package there.
+WEB_PACKAGES = {"Ubuntu": ("nginx",), "RedHat": ("nginx",), "Alpine": ("nginx", "nginx-openrc")}
+WEB_SERVICE = "nginx"
+
+#: The families this deploy knows how to serve. Every host of the demo
+#: inventory is one of them, so the wrapper guard only ever fires for a reader
+#: who adds a host this schedule cannot address.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
+
+# The canary is inventory data, not a gathered fact: exactly one host opts into
+# the extra tooling. ``main`` fills this from the loaded roster before either
+# phase runs and never touches it again, so ``is_canary`` reads the same static
+# value in both passes.
+CANARY_HOSTS: tuple[str, ...] = ()
 
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameter for this family's tool."""
+    return {BECOME_METHODS.get(family, "sudo"): True}
+
+
+def is_supported(host: Host) -> bool:
+    """``when`` guard: the host runs a family this deploy was written for.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
-    module-level function -- the two rules every ``when`` predicate follows
-    so both deploy phases reach the same eligibility decision. Applied to the
-    whole deploy, it keeps the ``dnf`` steps (and the facts they read) off the
-    Alpine and Ubuntu hosts.
+    module-level function -- the two rules every ``when`` predicate follows so
+    both deploy phases reach the same eligibility decision. Because the package
+    manager is selected *per host* rather than guarded away, the block-level
+    guard states the deploy's supported set instead of naming one family: a
+    host outside it skips the whole schedule.
     """
-    return host.family == "RedHat"
+    return host.family in SUPPORTED_FAMILIES
+
+
+def is_openrc(host: Host) -> bool:
+    """``when`` guard: OpenRC is the init that answers for this host's services.
+
+    The other half of the service pair below; reads ``host.family``, which is
+    inventory data and therefore the same in both phases.
+    """
+    return host.family == "Alpine"
+
+
+def is_systemd(host: Host) -> bool:
+    """``when`` guard: the mirror of :func:`is_openrc`, true on the other two families.
+
+    The two predicates partition the supported families exactly, so every host
+    runs one of the two service requests and skips the other -- and a host of an
+    unknown family, which the wrapper guard already skips whole, would have run
+    this one, so the pair never loses a host's intent.
+    """
+    return host.family != "Alpine"
 
 
 def is_canary(host: Host) -> bool:
     """Static inventory predicate: the same function object in both phases.
 
-    Keys on ``host.name`` -- the canary is web1 -- so it reads only static
-    inventory data and stays a stable module-level function, exactly like
-    ``is_redhat``. It guards the canary tooling request alone.
+    Keys on ``host.name``, which ``main`` resolved from the roster into
+    ``CANARY_HOSTS`` before the first phase, so -- exactly like ``is_supported``
+    -- the function is module-level and its input is static. It guards the canary
+    tooling request alone.
     """
-    return host.name == CANARY_HOST
+    return host.name in CANARY_HOSTS
 
 
 def role_baseline(host: Host) -> Generator[OperationRequest]:
     yield op(
-        dnf.packages,
+        PACKAGE_MODULES[host.family],
         name="Install baseline tools",
         packages=("ca-certificates", "curl"),
-        sudo=True,
+        **privilege_kwargs(host.family),
     )
 
 
-def role_httpd(host: Host) -> Generator[OperationRequest]:
-    yield op(dnf.packages, name="Install httpd", packages=("httpd",), sudo=True)
+def role_web(host: Host) -> Generator[OperationRequest]:
     yield op(
-        files.file,
-        name="Remove welcome configuration",
-        path=HTTPD_WELCOME_CONF,
-        present=False,
+        PACKAGE_MODULES[host.family],
+        name="Install nginx",
+        packages=WEB_PACKAGES[host.family],
+        **privilege_kwargs(host.family),
+    )
+    # One intent, two doors: the installed server must not be serving yet. Only the
+    # Debian/Ubuntu deb postinst starts nginx and binds port 80, so there this pair
+    # is a real change; the RPM and apk leave the unit inactive and disabled, so
+    # there the running verb is fact-gated to no change. Whichever family a host is
+    # in, it executes exactly one of these two and skips the other -- so the request
+    # *sequence* is the same on every host, which is what an ``if`` here would lose.
+    yield op(
+        openrc.service,
+        name="Leave nginx down",
+        service=WEB_SERVICE,
+        running=False,
+        enabled=False,
+        doas=True,
+        when=is_openrc,
+    )
+    yield op(
+        systemd.service,
+        name="Leave nginx down",
+        service=WEB_SERVICE,
+        running=False,
+        enabled=False,
         sudo=True,
+        when=is_systemd,
     )
 
 
@@ -131,45 +214,57 @@ def role_canary_extras(host: Host) -> Generator[OperationRequest]:
     request on every host; the driver decides eligibility per host.
     """
     yield op(
-        dnf.packages,
+        PACKAGE_MODULES[host.family],
         name="Install canary tooling",
         packages=("strace", "tcpdump"),
-        sudo=True,
+        **privilege_kwargs(host.family),
         when=is_canary,
     )
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
-    """One schedule for all hosts; the guard selects who runs the last step.
+    """One schedule for all hosts; the guards select who runs which step.
 
-    No branching here at all: every host yields the same four requests in
-    both phases, so the determinism guard holds by construction and the
-    plans stay comparable line by line across hosts.
+    No branching here at all: every host yields the same five requests in both
+    phases, so the determinism guard holds by construction and the plans stay
+    comparable line by line across hosts -- including the two guarded spellings
+    of the service intent, whose skip lines are what a per-family ``if`` would
+    have hidden from the plan.
     """
     yield from role_baseline(host)
-    yield from role_httpd(host)
+    yield from role_web(host)
     yield from role_canary_extras(host)
 
 
-# The role-level guard: the whole schedule is RedHat-only. It composes by
-# conjunction with the request-level ``is_canary`` guard above -- both must
-# pass, and a skip reports the outermost failing predicate (``is_redhat`` on
-# the Alpine/Ubuntu hosts, ``is_canary`` on web2).
-deploy = sub_deploy(deploy, when=is_redhat)
+# The role-level guard: the whole schedule runs only on a family this deploy
+# can address. It composes by conjunction with the request-level ``is_canary``
+# guard above -- both must pass, and a skip reports the outermost failing
+# predicate.
+deploy = sub_deploy(deploy, when=is_supported)
 
 
 async def main() -> None:
+    global CANARY_HOSTS
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+        if not inventory:
+            print("\nEmpty inventory; nothing to do.")
+            return
 
-        # --dry: prepare phase only. Every plan holds the same four entries;
-        # the Alpine/Ubuntu hosts skip all of them ([skipped: when guard
-        # is_redhat]) and web2 skips the canary step ([skipped: when guard
-        # is_canary]). No mutating command is sent -- and a skipped operation
-        # was never even materialized, so no facts were read for it there.
+        # Pin the canary before either phase runs: the roster's first host takes
+        # the extra step, every other host -- of any family -- skips it.
+        CANARY_HOSTS = (inventory[0]["host"],)
+        print(f"\n== Canary host: {CANARY_HOSTS[0]} ==")
+
+        # --dry: prepare phase only. Every plan holds the same five entries, and a
+        # host runs three or four of them: each skips one half of the service pair,
+        # and each non-canary host skips the last one too
+        # ([skipped: when guard is_canary]). No mutating command is sent -- and a
+        # skipped operation was never even materialized, so no facts were read
+        # for it there.
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))

@@ -11,12 +11,22 @@ classifiers: a single ``deploy`` generator that branches on ``host.name``,
 
 The inventory is read from the ``inventory.json`` in the current working directory
 (validated up front with ``validate_inventory``), the same file the other composition
-examples use. Its four hosts carry the classifiers the deploy branches on: ``web1`` and
-``web2`` are in the ``"RedHat"`` family, ``ubuntu`` carries the ``ubuntu_host`` tag, and
-``alpine`` carries the ``apk_package_manager`` tag.
-Each branch selects the package manager that matches its family or tag -- ``dnf`` for
-the RedHat web role, ``apt`` for the tag-selected Ubuntu database role, ``apk`` for the
-tag-selected Alpine tooling -- so the example also crosses module boundaries.
+examples use, and its hosts span three families: two ``"RedHat"``, three ``"Ubuntu"``
+and two ``"Alpine"``. Every one of them gets real work. The classifiers here select
+*which* manager, which escalation tool and which extra package a role uses -- not
+*whether* the host takes part -- so the example runs on a mixed fleet instead of
+guarding two thirds of it out.
+
+Three static axes, three selection styles. ``host.family`` is a lookup: it picks the
+package manager (``dnf``/``apt``/``apk``) and the escalation tool (``sudo`` on Ubuntu
+and RedHat, the passwordless ``doas`` on the sudo-less Alpine hosts) inside every
+role, and it is also one literal ``if`` -- the Alpine web role carries a second step,
+because the Alpine ``nginx`` apk ships no init script. ``host.tags`` is an opt-in: it
+pulls a host into the apt database role and the apk tooling role. ``host.name`` is a
+pin: the backup role goes to a single machine, and ``main`` takes that machine from
+the loaded roster rather than hard-coding a name a reader's fleet may not have. The
+RedHat hosts carry neither tag, so they exercise the family and name axes only --
+which is also what makes their sequence the shortest.
 
 The rule that makes this safe is the one ``composed_per_host_roles.py``
 states: never branch on a *mutable* fact inside a deploy body (the prepare and
@@ -26,10 +36,7 @@ apply phases would flatten differently and ``run_apply`` would raise
 entry and read identically in both phases, so ``deploy(host)`` produces the
 same per-host sequence every time the driver re-invokes it -- even though the
 sequences differ in length across hosts (a finished host simply idles at the
-lockstep barrier while the others run their extra steps). The ``is_redhat``
-predicate used for the web branch is the same stable, static-data guard the
-other examples pass as ``when``; here it drives an ``if`` because the point of
-this example is per-host *sequences*, not a shared schedule with skips.
+lockstep barrier while the others run their extra steps).
 
 The roles are delegated with plain ``yield from`` -- the simplest composition,
 needing no helper because nothing is renamed or elevated at the composition
@@ -41,7 +48,11 @@ no SSH connection: it injects the test framework's ``SimulatedHost`` through
 simulated pre-deployment state rather than a real machine. That keeps the
 example runnable anywhere, with nothing to point at your own hosts. ``SimulatedHost``
 is test-framework scaffolding (it lives in ``tests/``, never in the library), so
-the project root is added to ``sys.path`` to import it.
+the project root is added to ``sys.path`` to import it. Each family's package state
+lives in its own seam -- ``packages`` for dnf, ``apt_packages`` for apt,
+``apk_packages`` for apk -- and ``main`` pre-seeds ``nginx`` on every host but the
+first of its family, so one plan shows both faces of the same role: a real install
+on a clean machine and a no-op where nginx is already there.
 
 Run it with::
 
@@ -78,25 +89,41 @@ if str(PROJECT_ROOT) not in sys.path:
 
 from tests.simulated_host import SimulatedHost
 
+# The package manager per OS family, selected from the host's static
+# ``family``: a host is never addressed by a manager it does not have.
+PACKAGE_MODULES = {"Ubuntu": apt.packages, "RedHat": dnf.packages, "Alpine": apk.packages}
 
-def is_redhat(host: Host) -> bool:
-    """Static predicate: the host belongs to the ``"RedHat"`` OS family.
+# The escalation tool per OS family: a stock Alpine image ships no ``sudo`` at
+# all -- only a passwordless ``doas``.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 
-    Reads only static inventory data (``host.family``), never a mutable fact,
-    and stays a stable module-level function. The other composition examples
-    pass it as a ``when`` guard; here it drives the web-role ``if`` branch,
-    which is safe for the same reason -- it reads identically in both phases.
-    """
-    return host.family == "RedHat"
+# The simulated package state per OS family: the ``SimulatedHost`` attribute the
+# corresponding manager's fact reads, so the seeding and the final report are the
+# same three lines for every family.
+SEAM_ATTRS = {"Ubuntu": "apt_packages", "RedHat": "packages", "Alpine": "apk_packages"}
 
+# The tag-selected roles, and the tag each one waits for. The tag names spell out
+# the family they belong to, which is why the roles under them may name that
+# family's manager and escalation tool directly instead of looking them up.
+DATABASE_TAG = "ubuntu_host"
+TOOLING_TAG = "apk_package_manager"
+TAG_BY_FAMILY = {"Ubuntu": DATABASE_TAG, "Alpine": TOOLING_TAG}
+
+# The host the backup role is pinned to, resolved from the roster by ``main``
+# before either phase runs. Empty on import, so the offline harness -- which
+# drives ``deploy`` on a stand-in host -- simply leaves that step out.
+BACKUP_HOST = ""
 
 # Simulated pre-deployment state per host name (test-framework data, NOT
-# inventory): web2 already has nginx, so the web role's install is a no-op
-# there while web1's is a real change -- which is what makes the plan show
-# both ``changed`` and ``no change`` for the same role.
-INITIAL_STATE: dict[str, dict[str, object]] = {
-    "web2": {"packages": {"nginx": [""]}},
-}
+# inventory): filled in by ``main`` for every host but the first of its family,
+# which already has nginx. That is what makes the plan show both ``changed`` and
+# ``no change`` for one and the same role.
+INITIAL_STATE: dict[str, dict[str, object]] = {}
+
+
+def privilege_kwargs(family: str) -> dict[str, bool]:
+    """``op``'s escalation meta-parameter for this family's tool."""
+    return {BECOME_METHODS.get(family, "sudo"): True}
 
 
 def simulated_factory(entry: dict) -> SimulatedHost:
@@ -117,8 +144,30 @@ def simulated_factory(entry: dict) -> SimulatedHost:
 
 
 def role_web(host: Host) -> Generator[OperationRequest]:
-    """The web-server role, applied to every host in the RedHat family."""
-    yield op(dnf.packages, name="Install nginx", packages=("nginx",), sudo=True)
+    """The web-server role, applied to every host in the fleet.
+
+    The family decides *how* the role runs, not whether it does: the same nginx
+    install goes out through ``dnf``, ``apt`` or ``apk`` with that family's
+    escalation tool.
+    """
+    yield op(
+        PACKAGE_MODULES[host.family],
+        name="Install nginx",
+        packages=("nginx",),
+        **privilege_kwargs(host.family),
+    )
+    # The family axis spelled as an ``if`` rather than a lookup: Alpine's nginx
+    # apk is daemon-only, its OpenRC init script living in a separate
+    # ``nginx-openrc`` subpackage, so only the Alpine hosts yield this second
+    # step. ``host.family`` is static inventory data, so the longer Alpine
+    # sequence is identical in both phases.
+    if host.family == "Alpine":
+        yield op(
+            apk.packages,
+            name="Install the nginx init script",
+            packages=("nginx-openrc",),
+            doas=True,
+        )
 
 
 def role_apk_tools(host: Host) -> Generator[OperationRequest]:
@@ -127,7 +176,7 @@ def role_apk_tools(host: Host) -> Generator[OperationRequest]:
         apk.packages,
         name="Install apk tooling",
         packages=("strace", "tcpdump"),
-        sudo=True,
+        doas=True,
     )
 
 
@@ -142,32 +191,37 @@ def role_database(host: Host) -> Generator[OperationRequest]:
 
 
 def role_backup(host: Host) -> Generator[OperationRequest]:
-    """Backup tooling for one named host, selected by ``host.name`` (web1)."""
-    yield op(dnf.packages, name="Install backup agent", packages=("rsync",), sudo=True)
+    """Backup tooling for one named host, selected by ``host.name``."""
+    yield op(
+        PACKAGE_MODULES[host.family],
+        name="Install backup agent",
+        packages=("rsync",),
+        **privilege_kwargs(host.family),
+    )
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
     """Compose per host from the inventory's static classifiers.
 
     Three independent branch kinds, all reading data that is identical in the
-    prepare and apply phases: ``host.family`` (via ``is_redhat``) selects the
-    RedHat web role, ``host.tags`` opts a host into the ubuntu database role
-    and the apk tooling role, and ``host.name`` pins the backup role to web1.
-    Because the branches are static, each host's request sequence is stable
-    across phases and lockstep pairing holds even though the sequences differ
-    in length.
+    prepare and apply phases: ``host.family`` chooses the manager, the
+    escalation tool and the Alpine-only init-script step, ``host.tags`` opts a
+    host into the ubuntu database role and the apk tooling role, and
+    ``host.name`` pins the backup role to one machine. Because the branches are
+    static, each host's request sequence is stable across phases and lockstep
+    pairing holds even though the sequences differ in length.
     """
-    if is_redhat(host):
-        yield from role_web(host)
-    if "ubuntu_host" in host.tags:
+    yield from role_web(host)
+    if DATABASE_TAG in host.tags:
         yield from role_database(host)
-    if "apk_package_manager" in host.tags:
+    if TOOLING_TAG in host.tags:
         yield from role_apk_tools(host)
-    if host.name == "web1":
+    if host.name == BACKUP_HOST:
         yield from role_backup(host)
 
 
 async def main() -> None:
+    global BACKUP_HOST
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -184,10 +238,41 @@ async def main() -> None:
         raise SystemExit(1) from exc
     print("== Inventory loaded from inventory.json ==")
     print(", ".join(entry["host"] for entry in inventory))
+    if not inventory:
+        print("\nEmpty inventory; nothing to do.")
+        return
 
-    # --dry: prepare phase only. web1 plans two operations (web + backup),
-    # web2 one (web, already installed -> no change), ubuntu one (database),
-    # alpine one (apk tooling). Nothing is executed.
+    # The demo fleet's entries carry other tags, so the two tag-selected roles
+    # are stamped onto the loaded roster here -- one host per family that owns a
+    # tagged role -- to show the tag axis firing. A reader whose fleet is already
+    # tagged by tier deletes this block and changes nothing else.
+    stamped: list[str] = []
+    tagged: set[str] = set()
+    for entry in inventory:
+        tag = TAG_BY_FAMILY.get(entry["family"])
+        if tag is not None and entry["family"] not in tagged:
+            entry.setdefault("tags", []).append(tag)
+            tagged.add(entry["family"])
+            stamped.append(f"{entry['host']}={tag}")
+    print("\n== Seeded tags: " + ", ".join(stamped) + " ==")
+
+    # The name axis works the same way: the pin follows the roster, so the demo
+    # shows a single-host role on any fleet.
+    BACKUP_HOST = inventory[0]["host"]
+    print(f"== Backup host: {BACKUP_HOST} ==")
+
+    # Seed the simulated state for every host but the first of its family, so the
+    # web role plans a change on a clean machine and no change on its sibling.
+    clean: set[str] = set()
+    for entry in inventory:
+        family = entry["family"]
+        if family in clean:
+            INITIAL_STATE[entry["host"]] = {SEAM_ATTRS[family]: {"nginx": [""]}}
+        clean.add(family)
+
+    # --dry: prepare phase only. The Alpine host plans two web steps and the
+    # tagged hosts one extra role, while the pre-seeded siblings' installs are
+    # already satisfied. Nothing is executed.
     plans, _, _hosts = await run(
         inventory, deploy, host_factory=simulated_factory, dry=True
     )
@@ -205,12 +290,7 @@ async def main() -> None:
         assert isinstance(host, SimulatedHost)
         # Each family's packages live in its own manager's seam: dnf in
         # ``packages``, apt in ``apt_packages``, apk in ``apk_packages``.
-        if is_redhat(host):
-            installed = sorted(host.packages)
-        elif "ubuntu_host" in host.tags:
-            installed = sorted(host.apt_packages)
-        else:
-            installed = sorted(host.apk_packages)
+        installed = sorted(getattr(host, SEAM_ATTRS[host.family]))
         print(f"{host.name}: tags={host.tags} packages={installed}")
 
 
