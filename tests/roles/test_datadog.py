@@ -6,9 +6,14 @@
 The role is library code now, so it is imported (``from reemote.roles import
 ...``) and replayed against ``SimulatedHost`` through the real wave driver:
 ``run_waves(inventory, await datadog(v), host_factory=...)``. The factory is
-``async def`` -- it fetches the five signing keys control-side before returning
-the deploy -- so the test stubs ``files._fetch_url_bytes`` (autouse) and awaits
-the factory.
+``async def`` -- it fetches the nine signing keys (five apt, four rpm)
+control-side before returning the deploy -- so the test stubs
+``files._fetch_url_bytes`` (autouse) and awaits the factory.
+
+The role now serves two families: the inventory carries an Ubuntu host and a
+RedHat co-target sharing one role mapping (so the apt and dnf install branches
+both run and must converge to identical wave counts), plus an Alpine host that
+the family guard skips whole.
 
 The load-bearing assertion is unchanged: run the role, then run it *again*
 against the same persistent hosts, and the second pass must report no change
@@ -16,10 +21,13 @@ anywhere and queue no restart handler. Under ``run_waves`` the rerun re-derives
 every barrier outcome rather than reusing a frozen plan dict, so convergence
 proves the barriers themselves are honest.
 
-Two simulation limits are bridged explicitly between the passes:
+Three simulation limits are bridged explicitly between the passes:
 
 * ``gpg_keyrings`` entries hold content-hash stub keys (the simulation parses no
   OpenPGP), so the real imported fingerprints are seeded by hand;
+* ``rpm_gpg_keys`` entries likewise hold content-hash stub keyids, so the pinned
+  ``RPM_KEY_IDS`` are bridged by hand -- the elasticsearch precedent -- which is
+  what lets ``dnf.key``'s keyid gate short-circuit on the rerun;
 * ``systemd_unit_files`` is a static table, so a unit whose file the deploy
   removed is forgotten by hand -- what ``daemon-reload`` does for real.
 
@@ -47,25 +55,33 @@ from reemote.roles.datadog import (
     LEGACY_INSTALLER_UNITS,
     MANAGED_HEADER,
     ROLE_VERSION,
+    RPM_KEY_IDS,
+    RPM_KEY_URLS,
     SOURCES_LIST_D,
     USR_SHARE_KEYRING,
+    YUM_REPO_SECTION,
 )
 from reemote.rolevars import resolve_vars
 from tests.simulated_host import SimulatedHost
 
-#: The five armored key bodies the async factory fetches, one per URL.
+#: All nine armored key bodies the async factory fetches -- five apt, then four
+#: rpm, one per URL in ``APT_KEY_URLS + RPM_KEY_URLS``.
+ALL_KEY_URLS = APT_KEY_URLS + RPM_KEY_URLS
 KEYS = tuple(
     (
         "-----BEGIN PGP PUBLIC KEY BLOCK-----\n\n"
         f"simulated key body {index}, not real key material\n"
         "-----END PGP PUBLIC KEY BLOCK-----\n"
     )
-    for index in range(len(APT_KEY_URLS))
+    for index in range(len(ALL_KEY_URLS))
 )
+#: The five apt bodies, which the Ubuntu deploy accumulates into the keyring.
+APT_KEYS = KEYS[: len(APT_KEY_URLS)]
 
 API_KEY = "0123456789abcdef0123456789abcdef"
 LEGACY_LIST = "/etc/apt/sources.list.d/datadog.list"
 LEGACY_LINE = "deb https://apt.datadoghq.com/ stable 7"
+REDHAT_REPO = f"/etc/yum.repos.d/{YUM_REPO_SECTION}.repo"
 INSTALLER_UNIT_FILE = "/etc/systemd/system/datadog-installer.service"
 AGENT_YAML = "/etc/datadog-agent/datadog.yaml"
 DISK_CONF = "/etc/datadog-agent/conf.d/disk.d/conf.yaml"
@@ -79,7 +95,7 @@ def canned_fetch(monkeypatch):
     """Stub the control-side key fetches the async factory always performs.
 
     ``files.fetch_url`` looks ``_fetch_url_bytes`` up as a module global at call
-    time, so patching it redirects the factory's five awaits. Every test that
+    time, so patching it redirects the factory's nine awaits. Every test that
     drives ``run_role`` requests this fixture explicitly -- the factory fetches
     unconditionally, even under ``dry``.
     """
@@ -87,7 +103,7 @@ def canned_fetch(monkeypatch):
 
     def fake_fetch(url: str) -> bytes:
         fetched.append(url)
-        index = APT_KEY_URLS.index(url)
+        index = ALL_KEY_URLS.index(url)
         return KEYS[index].encode("utf-8")
 
     monkeypatch.setattr(files_module, "_fetch_url_bytes", fake_fetch)
@@ -95,7 +111,16 @@ def canned_fetch(monkeypatch):
 
 
 def make_inventory(custom_check_source: Path) -> list[dict[str, Any]]:
-    """A two-host inventory: one Ubuntu target, one CentOS host that must be skipped."""
+    """Ubuntu + RedHat co-targets sharing one role mapping, plus a skipped Alpine host."""
+    mapping = {
+        "api_key": API_KEY,
+        "site": "datadoghq.eu",
+        "checks": {"disk": {"instances": [{"use_mount": True}]}},
+        "custom_checks": {CUSTOM_CHECK: str(custom_check_source)},
+        "disable_untracked_checks": True,
+        "disable_default_checks": True,
+        "disable_example_checks": True,
+    }
     return [
         {
             "host": "ubuntu",
@@ -106,22 +131,20 @@ def make_inventory(custom_check_source: Path) -> list[dict[str, Any]]:
                 "key_path": "~/.ssh/id_ed25519",
             },
             "tags": ["ubuntu_host", "apt_package_manager"],
-            "roles": {
-                "datadog": {
-                    "api_key": API_KEY,
-                    "site": "datadoghq.eu",
-                    "checks": {"disk": {"instances": [{"use_mount": True}]}},
-                    "custom_checks": {CUSTOM_CHECK: str(custom_check_source)},
-                    "disable_untracked_checks": True,
-                    "disable_default_checks": True,
-                    "disable_example_checks": True,
-                },
-            },
+            "roles": {"datadog": mapping},
         },
         {
             "host": "web1",
             "family": "RedHat",
             "connection": {"address": "192.0.2.11", "username": "admin"},
+            "tags": ["redhat_host", "dnf_package_manager"],
+            "roles": {"datadog": mapping},
+        },
+        {
+            "host": "db1",
+            "family": "Alpine",
+            "connection": {"address": "192.0.2.12", "username": "admin"},
+            "tags": ["alpine_host", "apk_package_manager"],
         },
     ]
 
@@ -155,8 +178,47 @@ def refresh_search_seams(host: SimulatedHost) -> None:
     }
 
 
+def _seed_common(
+    host: SimulatedHost, extra_files: dict[str, bytes] | None = None
+) -> None:
+    """State both target families share: the config files, the legacy installer
+    unit, the agent group/user, and the systemd/finder seams."""
+    files = {
+        INSTALLER_UNIT_FILE: b"[Unit]\nDescription=legacy installer\n",
+        DISK_CONF: b"# a stale, hand-edited check config\n",
+        DEFAULT_CONF: b"instances: []\n",
+        EXAMPLE_CONF: b"instances: []\n",
+    }
+    if extra_files:
+        files.update(extra_files)
+    host.remote_files = files
+    host.existing_files = set(files)
+    host.file_stats = {
+        path: {"user": "root", "group": "root", "mode": 644, "size": len(data)}
+        for path, data in files.items()
+    }
+    host.os_groups = ["admin", "sudo", "dd-agent"]
+    host.os_users = {
+        "admin": user_row("admin", "admin", ["sudo"], 1000),
+        "dd-agent": user_row("dd-agent", "dd-agent", [], 999),
+    }
+    host.systemd_unit_files = {
+        "datadog-agent.service": {"state": "disabled", "preset": "enabled"},
+        "datadog-agent-process.service": {"state": "disabled", "preset": "enabled"},
+        "datadog-agent-trace.service": {"state": "disabled", "preset": "enabled"},
+        "datadog-installer.service": {"state": "enabled", "preset": "enabled"},
+    }
+    host.services = {"datadog-installer.service": "active"}
+    host.enabled_services = {"datadog-installer.service"}
+    host.directory_stats = {
+        CONFIG_DIR: {"mode": 755, "user": "root", "group": "root"}
+    }
+    refresh_search_seams(host)
+
+
 def seed(host: SimulatedHost) -> None:
-    """Pre-state: an older agent from the legacy repo, and a legacy installer."""
+    """Ubuntu pre-state: an older apt agent, the legacy repo line, a stale installer."""
+    _seed_common(host, extra_files={LEGACY_LIST: f"{LEGACY_LINE}\n".encode()})
     host.apt_packages = {
         "datadog-agent": ["1:7.50.0-1"],
         "datadog-signing-keys": ["1.0.0-1"],
@@ -187,39 +249,33 @@ def seed(host: SimulatedHost) -> None:
             "filename": "/etc/apt/sources.list",
         },
     ]
-    host.remote_files = {
-        LEGACY_LIST: f"{LEGACY_LINE}\n".encode(),
-        INSTALLER_UNIT_FILE: b"[Unit]\nDescription=legacy installer\n",
-        DISK_CONF: b"# a stale, hand-edited check config\n",
-        DEFAULT_CONF: b"instances: []\n",
-        EXAMPLE_CONF: b"instances: []\n",
+
+
+def seed_redhat(host: SimulatedHost) -> None:
+    """RedHat pre-state: an older dnf agent, a stale installer, no rpm keys yet.
+
+    The apt seams stay empty -- the RedHat branch reads ``DnfPackages`` and
+    imports into the rpm keyring, never the apt stores. Versions are un-epoched
+    (rpm's ``VERSION-RELEASE``, which ``DnfPackages`` reports).
+    """
+    _seed_common(host)
+    host.packages = {
+        "datadog-agent": ["7.50.0-1"],
+        "datadog-installer": ["0.1.0-1"],
     }
-    host.existing_files = set(host.remote_files)
-    host.file_stats = {
-        path: {"user": "root", "group": "root", "mode": 644, "size": len(data)}
-        for path, data in host.remote_files.items()
-    }
-    host.os_groups = ["admin", "sudo", "dd-agent"]
-    host.os_users = {
-        "admin": user_row("admin", "admin", ["sudo"], 1000),
-        "dd-agent": user_row("dd-agent", "dd-agent", [], 999),
-    }
-    host.systemd_unit_files = {
-        "datadog-agent.service": {"state": "disabled", "preset": "enabled"},
-        "datadog-agent-process.service": {"state": "disabled", "preset": "enabled"},
-        "datadog-agent-trace.service": {"state": "disabled", "preset": "enabled"},
-        "datadog-installer.service": {"state": "enabled", "preset": "enabled"},
-    }
-    host.services = {"datadog-installer.service": "active"}
-    host.enabled_services = {"datadog-installer.service"}
-    host.directory_stats = {
-        CONFIG_DIR: {"mode": 755, "user": "root", "group": "root"}
-    }
-    refresh_search_seams(host)
+    host.dnf_upgradable = [
+        {
+            "name": "datadog-agent",
+            "installed": "7.50.0-1",
+            "candidate": "7.60.0-1",
+        }
+    ]
+    host.repositories = []
+    host.rpm_gpg_keys = []
 
 
 def settle(host: SimulatedHost) -> None:
-    """Bridge the two subsystems the simulation does not model, between passes."""
+    """Bridge the three subsystems the simulation does not model, between passes."""
     for keyring in host.gpg_keyrings:
         if keyring["path"] == USR_SHARE_KEYRING:
             keyring["keys"] = [
@@ -233,6 +289,11 @@ def settle(host: SimulatedHost) -> None:
                 }
                 for fingerprint in APT_KEY_FINGERPRINTS
             ]
+    # The rpm keyring holds content-hash stub keyids after ``dnf.key`` imports;
+    # rewrite them positionally (import order) to the pinned short ids so the
+    # rerun's keyid gate short-circuits -- the elasticsearch settle pattern.
+    for entry, keyid in zip(host.rpm_gpg_keys, RPM_KEY_IDS):
+        entry["keyid"] = keyid
     for unit in LEGACY_INSTALLER_UNITS:
         paths = [
             path for path in LEGACY_INSTALLER_PATHS if path.endswith(f"/{unit}")
@@ -256,8 +317,11 @@ def rig(tmp_path: Path) -> tuple[list[dict[str, Any]], dict[str, SimulatedHost]]
     hosts: dict[str, SimulatedHost] = {}
     for entry in inventory:
         host = SimulatedHost.from_inventory(entry)
-        if entry.get("family") == "Ubuntu":
+        family = entry.get("family")
+        if family == "Ubuntu":
             seed(host)
+        elif family == "RedHat":
+            seed_redhat(host)
         hosts[host.name] = host
     return inventory, hosts
 
@@ -295,8 +359,8 @@ async def test_first_pass_installs_and_configures_the_agent(rig, canned_fetch):
     report = await run_role(inventory, hosts)
     host = hosts["ubuntu"]
 
-    # The async factory fetched all five keys control-side.
-    assert canned_fetch == list(APT_KEY_URLS)
+    # The async factory fetched all nine keys control-side (five apt, four rpm).
+    assert canned_fetch == list(ALL_KEY_URLS)
 
     # The legacy installer is gone: package, unit state and unit files.
     assert "datadog-installer" not in host.apt_packages
@@ -311,13 +375,13 @@ async def test_first_pass_installs_and_configures_the_agent(rig, canned_fetch):
     assert host.apt_packages["datadog-agent"] == ["1:7.60.0-1"]
     assert host.apt_upgradable == []
 
-    # The five per-key imports accumulated additively in the shared keyring.
-    assert host.remote_files[USR_SHARE_KEYRING] == "".join(KEYS).encode()
+    # The five apt imports accumulated additively in the shared keyring.
+    assert host.remote_files[USR_SHARE_KEYRING] == "".join(APT_KEYS).encode()
     assert host.file_stats[USR_SHARE_KEYRING]["mode"] == 644
     assert host.gpg_keys == []
     (keyring_entry,) = host.gpg_keyrings
     assert keyring_entry["path"] == USR_SHARE_KEYRING
-    assert len(keyring_entry["keys"]) == len(KEYS)
+    assert len(keyring_entry["keys"]) == len(APT_KEY_URLS)
 
     # The legacy line is removed -- and with it the file, which held nothing
     # else, so apt.repo unlinked the emptied .list (issue #120) rather than
@@ -386,23 +450,75 @@ async def test_install_only_without_key_leaves_agent_disabled(rig, canned_fetch)
     assert host.services.get("datadog-agent.service") != "active"
     assert "datadog-agent.service" not in host.enabled_services
 
-    settle(host)
+    for h in hosts.values():
+        settle(h)
     second = await run_role(inventory, hosts, overrides=overrides)
     assert changed_entries(second) == []
 
 
-async def test_non_ubuntu_host_is_never_touched(rig, canned_fetch):
+async def test_redhat_first_pass_installs_the_agent(rig, canned_fetch):
+    inventory, hosts = rig
+    report = await run_role(inventory, hosts)
+    host = hosts["web1"]
+
+    # The legacy installer is gone through dnf, never the apt store.
+    assert "datadog-installer" not in host.packages
+    assert "datadog-installer" not in host.apt_packages
+
+    # latest=True upgraded the dnf agent to its candidate version, and the
+    # apt-only signing-keys package is never installed on RedHat.
+    assert host.packages["datadog-agent"] == ["7.60.0-1"]
+    assert host.dnf_upgradable == []
+    assert "datadog-signing-keys" not in host.packages
+
+    # The four rpm keys imported into the rpm keyring (stub keyids, pre-bridge).
+    assert len(host.rpm_gpg_keys) == len(RPM_KEY_URLS)
+
+    # The single datadog yum repo file is written; the apt keyring is untouched.
+    assert REDHAT_REPO in host.remote_files
+    repo_body = host.remote_files[REDHAT_REPO].decode()
+    assert "[datadog]" in repo_body
+    assert "includepkgs=datadog-agent" in repo_body
+    assert "repo_gpgcheck=1" in repo_body
+    assert USR_SHARE_KEYRING not in host.remote_files
+    assert all(kr["path"] != USR_SHARE_KEYRING for kr in host.gpg_keyrings)
+
+    # The configure stage is family-neutral: the same rendered config as Ubuntu.
+    config = host.remote_files[AGENT_YAML].decode()
+    assert f"api_key: {API_KEY}" in config
+    assert "site: datadoghq.eu" in config
+
+    # RedHat is a real target now -- it emits changed requests, unlike Alpine.
+    log = report.merged().log
+    assert any(e.host == "web1" and e.changed for e in log)
+
+
+async def test_redhat_converges_on_the_second_pass(rig, canned_fetch):
+    inventory, hosts = rig
+    await run_role(inventory, hosts)
+    host = hosts["web1"]
+    settle(host)
+
+    second = await run_role(inventory, hosts)
+    redhat = [e for e in second.merged().log if e.host == "web1"]
+    assert [e for e in redhat if e.changed] == []
+    assert not any("Restart" in e.name and e.changed for e in redhat)
+
+
+async def test_alpine_host_is_never_touched(rig, canned_fetch):
     inventory, hosts = rig
     report = await run_role(inventory, hosts)
 
-    skipped = hosts["web1"]
+    skipped = hosts["db1"]
     assert skipped.remote_files == {}
     assert skipped.apt_packages == {}
+    assert skipped.packages == {}
     assert skipped.os_users == {}
-    # The non-Ubuntu host emits no log entries at all (family guard returns
-    # before the first yield).
+    # The off-family Alpine host emits no log entries at all (the family guard
+    # returns before the first yield), while the RedHat co-target now does emit.
     log = report.merged().log
-    assert not any(entry.host == "web1" for entry in log)
+    assert not any(entry.host == "db1" for entry in log)
+    assert any(entry.host == "web1" for entry in log)
 
 
 # --- the second pass is a no-op ----------------------------------------------

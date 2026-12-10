@@ -18,7 +18,8 @@ no framework:
    ``network_config``, etc.) are not model fields yet: they stay top-level
    inventory keys in ``host.extra`` and are read raw by the deploy body.
 3. **Await** the factory -- ``datadog(vars_set)`` is ``async def`` because it
-   fetches the five signing keys control-side before returning the deploy. That
+   fetches the nine signing keys (five apt, four rpm) control-side before
+   returning the deploy. That
    IO runs even under ``dry`` (§6.3): this is the one role where ``--dry``
    touches the network.
 4. Drive the deploy with ``run_waves``: a ``dry=True`` preview first, then the
@@ -36,7 +37,10 @@ Or with the extra named explicitly::
     uv run --extra templates python examples/roles/datadog.py
 
 The control machine needs outbound HTTPS to ``s3.amazonaws.com`` (the signing
-keys) and the target needs egress to ``apt.datadoghq.com`` (the agent repo).
+keys) and the target needs egress to its own repo host -- ``apt.datadoghq.com``
+on Ubuntu, ``yum.datadoghq.com`` on RedHat (the agent repo). Both target
+families are served; an off-family host (Alpine, SUSE) is skipped whole by the
+role's family guard and the undo pass.
 
 **The shipped ``inventory.json`` has no ``datadog`` role mapping**, and the role
 fails on a missing key while ``manage_config`` is true (the default, and the
@@ -60,7 +64,7 @@ request. Supply a key to manage configuration and run the agent::
     }
 
 ``main`` drives the deploy twice: a ``dry=True`` preview first, then the real
-apply. The dry pass still fetches the five keys (async factory IO is
+apply. The dry pass still fetches the nine keys (async factory IO is
 unconditional) but parks at the first barrier for host state, so it plans one
 wave deep. A converged rerun is the honest preview: run the whole program a
 second time and it reports no change and queues no handler.
@@ -78,24 +82,32 @@ leaves, in the order that keeps each one removable.
 The units lead. ``systemd.service(running=False, enabled=False)`` on each unit the
 role can start -- the three of ``DISABLED_AGENT_UNITS`` plus the sysprobe and
 security agents -- so the purge below never races a running daemon and a host
-that only ever ran the ``enabled: False`` path plans nothing. Then
-``apt.packages(present=False, purge=True)`` retires the agent and
-``datadog-signing-keys`` together: ``purge`` so the maintainer scripts run, and
-``files.directory`` removes ``/etc/datadog-agent`` anyway, because a configured
+that only ever ran the ``enabled: False`` path plans nothing. Then the package
+retirement branches by family: on Ubuntu ``apt.packages(present=False,
+purge=True)`` retires the agent and ``datadog-signing-keys`` together (``purge``
+so the maintainer scripts run), on RedHat ``dnf.packages(present=False)``
+removes just the agent, because ``datadog-signing-keys`` is an apt-only artifact
+and dnf has no purge. Either way ``files.directory`` removes
+``/etc/datadog-agent`` anyway, because a configured
 run writes ``conf.d`` drop-ins and ``install_info`` that outlive the package.
 
 The repository artifacts come last, the way every copy of this pass in the corpus
-orders them: the keyring file under ``/usr/share/keyrings``, then one
-``apt.repo`` removal per supported agent series. Both majors are named because
-the pass cannot know which one the host's ``agent_major_version`` and
-distribution read selected, and an absent source line is the no-op the operation
-reports as no change.
+orders them. On Ubuntu that is the keyring file under ``/usr/share/keyrings``,
+then one ``apt.repo`` removal per supported agent series -- both majors are
+named because the pass cannot know which one the host's ``agent_major_version``
+and distribution read selected, and an absent source line is the no-op the
+operation reports as no change. On RedHat the branch writes no keyring file at
+all (the keys land in the global rpm keyring, which the pass leaves alone), so
+it removes the single ``datadog`` ``dnf.repo`` section and the three legacy
+``ansible_datadog_{6,7,custom}`` sections the role may have left behind.
 
 Three things stay, each for a reason. ``apt-transport-https`` and ``gnupg`` are
-the role's bootstrap pair, the same tooling every other HTTPS apt source on the
-host needs. The ``dd-agent`` account and group are created by the agent
-package's maintainer scripts, so the purge is what removes them -- the role only
-ever appends secondary groups to them. And ``/etc/datadog-agent`` on a host that
+the role's Ubuntu bootstrap pair (RedHat's ``pkg-redhat.yml`` has no dependency
+task, so nothing was installed to leave behind), the same tooling every other
+HTTPS apt source on the host needs. The ``dd-agent`` account and group are
+created by the agent package's maintainer scripts, so the purge is what removes
+them -- the role only ever appends secondary groups to them. And
+``/etc/datadog-agent`` on a host that
 ran the role before the demo may hold operator files: the directory is the whole
 artifact the demo owns, so taking it is the honest limit, the same one the swap
 example documents for its ``absent`` state.
@@ -117,6 +129,7 @@ from reemote import (
     OperationRequest,
     PrivilegeError,
     apt,
+    dnf,
     files,
     op,
     resolve_vars,
@@ -130,8 +143,11 @@ from reemote.roles.datadog import (
     AGENT_REPO_MAJORS,
     AGENT_REPOS,
     CONFIG_DIR,
+    LEGACY_YUM_REPOS,
     SIGNING_KEYS_PACKAGE,
+    TARGET_FAMILIES,
     USR_SHARE_KEYRING,
+    YUM_REPO_SECTION,
 )
 
 # Call-site ``overrides``: the API key from the environment, or -- with no key
@@ -168,12 +184,17 @@ _UNDO_VARS = DatadogVars()
 def undo_datadog(host: Host) -> Generator[OperationRequest]:
     """Stop the agent, then remove it, its files and its repositories.
 
-    Five static requests and one loop: nothing here reads a fact, so
-    the pass is a single wave. Each request is gated by its own
-    operation -- a unit that is not there, a package the database does
-    not know, a source line no file holds -- plans no change.
+    Serves both target families and skips any other (there is no Alpine or
+    SUSE install to undo). The systemd loop and the config-tree removal are
+    family-neutral; only the package, keyring and repository verbs swap: the
+    Ubuntu branch runs ``apt.packages``/``apt.repo`` against the shared
+    keyring, the RedHat branch runs ``dnf.packages``/``dnf.repo`` against the
+    global rpm keyring (so it removes no keyring file) and never touches the
+    apt-only ``datadog-signing-keys`` package. Each request is gated by its own
+    operation -- a unit that is not there, a package the database does not
+    know, a repo file no path holds -- plans no change.
     """
-    if host.family != "Ubuntu":
+    if host.family not in TARGET_FAMILIES:
         return
     for unit in _UNDO_UNITS:
         yield op(
@@ -184,6 +205,37 @@ def undo_datadog(host: Host) -> Generator[OperationRequest]:
             enabled=False,
             sudo=True,
         )
+    if host.family == "RedHat":
+        yield op(
+            dnf.packages,
+            name="Remove the Datadog agent.",
+            packages=(_UNDO_VARS.agent_flavor,),
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            files.directory,
+            name="Remove the agent configuration tree.",
+            path=CONFIG_DIR,
+            present=False,
+            sudo=True,
+        )
+        yield op(
+            dnf.repo,
+            name="Remove the Datadog yum repository.",
+            src=YUM_REPO_SECTION,
+            present=False,
+            sudo=True,
+        )
+        for legacy in LEGACY_YUM_REPOS:
+            yield op(
+                dnf.repo,
+                name=f"Remove the legacy Datadog yum repository {legacy}.",
+                src=legacy,
+                present=False,
+                sudo=True,
+            )
+        return
     yield op(
         apt.packages,
         name="Remove the Datadog agent and its signing keys.",
@@ -219,13 +271,20 @@ def undo_datadog(host: Host) -> Generator[OperationRequest]:
 
 
 async def undo_demo(inventory: list[dict[str, Any]]) -> None:
-    """Run the undo deploy over the Ubuntu entries the role actually served."""
-    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    """Run the undo deploy over the Ubuntu and RedHat entries the role served."""
+    entries = [
+        entry for entry in inventory if entry.get("family") in TARGET_FAMILIES
+    ]
     if not entries:
-        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        print(
+            "\n== Undo pass: no Ubuntu/RedHat entries, nothing to hand back =="
+        )
         return
     await run(entries, undo_datadog)
-    print("\n== Undo pass: the agent, its config, its keyring and repos removed ==")
+    print(
+        "\n== Undo pass: the agent, its config, its keyring(s) and "
+        "repos removed =="
+    )
 
 
 async def main() -> None:
@@ -251,8 +310,9 @@ async def main() -> None:
             DatadogVars, "datadog", inventory, overrides=DATADOG_OVERRIDES
         )
 
-        # The factory is async: it fetches the five signing keys control-side
-        # before returning the deploy. This IO runs even under dry.
+        # The factory is async: it fetches the nine signing keys control-side
+        # (five apt, four rpm) before returning the deploy. This IO runs even
+        # under dry.
         deploy = await datadog(vars_set)
 
         # Dry preview: one wave deep (parks at the first fact barrier).
