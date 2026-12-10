@@ -32,7 +32,9 @@ handler are that single deploy, and its `defaults/main.yml` is `RedisVars`.
 
 On Ubuntu this is a **checkpoint-only role** (design doc §18.13), as memcached
 is; on RedHat it grows one extra barrier, because the RedHat half of its
-`vars/<OS>.yml` pair is keyed by *release* as well as family. Upstream's Debian
+`vars/<OS>.yml` tables — upstream dispatches `Debian.yml`, `RedHat.yml` and
+`Archlinux.yml` on `ansible_os_family`, so Ubuntu reads the Debian one — is keyed
+by *release* as well as family here. Upstream's Debian
 quirk — `configure.yml` *before* `setup-Debian.yml`, so the install's immediate
 start reads the managed config — is not portable onto this role: the
 `redis:redis` ownership the config tasks converge on (D6) names an account the
@@ -164,12 +166,12 @@ artifact — a standalone program with its own `main()`, no shared runner. It
 loads and validates `inventory.json` from the current working directory,
 resolves the role's variables (the defaults overlaid with the entry's
 `redis` role mapping, then the call-site `overrides`), wraps the deploy built
-from the `redis` factory in the two SELinux requests an enforcing Enterprise
+from the `redis` factory in the SELinux prerequisite an enforcing Enterprise
 Linux host needs for the demo port, and drives it with `run_waves` — a
 `dry=True` preview, then the real apply — printing the wave tree each time:
 
 ```python
-from reemote import dnf, op, resolve_vars, run_waves, selinux, validate_inventory
+from reemote import dnf, fact, files, op, resolve_vars, run_waves, selinux, validate_inventory
 from reemote.roles import RedisVars, redis
 
 DEMO_PORT = 6380
@@ -188,13 +190,14 @@ async def main() -> None:
             yield op(dnf.packages,
                      name="Install the SELinux port labeller",
                      packages=(SEMANAGE_PACKAGE,), sudo=True)
+            yield fact(files.FileExists, "/usr/sbin/semanage")                # plan-time gate
             yield op(selinux.port,
                      name=f"Allow the daemon to bind tcp/{DEMO_PORT}",
                      protocol="tcp", port_num=DEMO_PORT,
                      se_type=REDIS_SE_TYPE, sudo=True)
         yield from role(host)
 
-    report, _hosts = await run_waves(inventory, deploy, dry=True)            # parks at the checkpoint
+    report, _hosts = await run_waves(inventory, deploy, dry=True)            # parks at the first barrier
     print(report.tree())
     report, _hosts = await run_waves(inventory, deploy)                      # the real apply
     print(report.tree())
@@ -216,12 +219,22 @@ daemon runs in the SELinux `redis_t` domain, whose stock policy grants
 sentinel ports), so an unlabelled `6380` fails at service start with
 `Could not create server TCP listening socket 127.0.0.1:6380: bind: Permission
 denied` and an AVC denial against `unreserved_port_t` — on EL9's Redis and
-EL10's Valkey alike. Hence the two guarded requests: install the package that
-ships `/usr/sbin/semanage`, then label `tcp/6380`. The guard reads
-`host.family`, so Ubuntu (AppArmor, no such label) and any off-target host see
-the waves below unchanged, and the undo pass drops the label again — the
-`semanage` package stays, a distro tool the host may well have had before. The
-same split, an SELinux exemption the role never makes, is the solr example's
+EL10's Valkey alike (the demo's AlmaLinux 10 keeps the Redis policy: its
+`/usr/bin/valkey-server` is labelled `redis_exec_t`, and `semanage port -ln`
+still lists `redis_port_t tcp 6379, 16379, 26379`). Hence the prerequisite:
+three requests, install the package that ships `/usr/sbin/semanage`, park on
+`fact(files.FileExists, "/usr/sbin/semanage")`, then label `tcp/6380`. The middle
+barrier is load-bearing — `selinux.port` is not a blind write, it reads the port
+table through `semanage`, which on a bare image the deploy has only just
+installed. A dry preview never applies, so planning the label in the same wave as
+the install shells a missing binary (`exit 127`) and aborts the pass on that host;
+with the park, the preview stops before the read and the apply phase lands the
+label one wave later. It is the haproxy example's prerequisite, barrier and all.
+The guard reads `host.family`, so Ubuntu (AppArmor, no such label) and any
+off-target host see the waves below unchanged, and the undo pass drops the label
+again — the `semanage` package stays, a distro tool the host may well have had
+before (and which the label's own removal runs). The same split, an SELinux
+exemption the role never makes, is the solr example's
 `selinux.permissive_domain` prerequisite.
 
 The `dry=True` pass is *not* empty on Ubuntu: the role's
@@ -229,9 +242,9 @@ first items are requests, so the dry run plans all five configure requests
 and then parks on the checkpoint barrier (`barrier: configure done → unknown
 until run`) — the notification read needs a real apply report, so the handler
 wave stays unplanned, exactly like Ansible's `--check` skipping handlers. A
-RedHat host plans its two SELinux requests, then parks one step earlier than
-Ubuntu's checkpoint, on its `LinuxDistribution` read; its own configure requests
-cannot be built until that release is known. Nothing is applied.
+RedHat host plans only the labeller install, then parks on its `FileExists`
+barrier; neither the label, its `LinuxDistribution` read nor its own configure
+requests can be planned before the install has landed. Nothing is applied.
 
 **Run the program twice.** The second offline pass must report no change on
 every target host: the package is installed, the config directory carries the

@@ -67,14 +67,31 @@ only on ports labelled ``redis_port_t`` -- 6379 and the TLS and sentinel ports.
 Ask it to bind 6380 and the service dies at start with
 ``Could not create server TCP listening socket 127.0.0.1:6380: bind: Permission
 denied``, with an AVC denial against ``unreserved_port_t`` -- on EL9's Redis and
-EL10's Valkey alike, since both ship in that domain. So this example's deploy
-puts two requests in front of the role's, the way an operator would: install
-``policycoreutils-python-utils``, the package owning ``/usr/sbin/semanage``, then
-``selinux.port`` labels ``tcp/6380`` as ``redis_port_t``. The guard is the static
-``host.family``, so the Ubuntu half -- AppArmor, no such label -- and every
-off-target host see exactly the waves they would see without them. Keeping the
-SELinux step in the example rather than in the role is the same call the solr
-example makes with ``selinux.permissive_domain``.
+EL10's Valkey alike, since both ship in that domain. (Measured on this fleet's
+AlmaLinux 10: ``/usr/bin/valkey-server`` carries ``redis_exec_t``, and
+``semanage port -ln`` still lists ``redis_port_t tcp 6379, 16379, 26379``, so the
+label the example adds is the same one on either target.) So this example's
+deploy puts three requests in front of the role's, the way an operator would:
+install ``policycoreutils-python-utils``, the package owning
+``/usr/sbin/semanage``; park on ``fact(files.FileExists, "/usr/sbin/semanage")``;
+then ``selinux.port`` labels ``tcp/6380`` as ``redis_port_t``.
+
+The middle item is not decoration. ``selinux.port`` is not a blind write -- it
+first shells ``semanage port -ln`` to learn whether the port is already labelled,
+and a bare Enterprise Linux image has no such binary. The dry preview materializes
+requests without applying any of them, so a label planned in the same wave as the
+install that would provide its tool reads through a binary the deploy has only
+promised to place: ``semanage: command not found``, exit 127, raised as a
+``CommandNotFoundError`` that aborts the pass on the host that hit it. The barrier
+closes the wave instead: the preview parks with the install pending and never
+plans the label, and on the apply phase the same park costs one wave boundary --
+install lands, ``FileExists`` answers true, and the label's read then runs against
+a tool that exists. This is the haproxy example's prerequisite, barrier and all.
+
+The guard is the static ``host.family``, so the Ubuntu half -- AppArmor, no such
+label -- and every off-target host see exactly the waves they would see without
+the prerequisite. Keeping the SELinux step in the example rather than in the role
+is the same call the solr example makes with ``selinux.permissive_domain``.
 
 ``run_waves`` is a coroutine, so ``main`` is async and driven by ``asyncio.run``.
 The factory itself is a plain (non-``async``) function -- the release read a
@@ -83,8 +100,11 @@ is *called*, not awaited.
 
 ``main`` drives the deploy twice, exactly like an operation example: a
 ``dry=True`` preview first, then the real apply. The dry pass plans the request
-wave and parks on the ``checkpoint`` barrier (``run_waves`` stops there: the
-notification read needs a real apply report), so nothing is applied.
+wave and then parks -- an Ubuntu host on the role's ``checkpoint`` barrier
+(``run_waves`` stops there: the notification read needs a real apply report), a
+RedHat host one step earlier, on the ``FileExists`` read that gates its port
+label. Either way nothing is applied.
+
 Convergence is what the offline pytest suite pins: on a rerun against a
 converged host every request reports no change, the notification set is empty,
 and the handler wave never appears -- the package is installed, the config
@@ -125,8 +145,9 @@ fact-gated requests. On Ubuntu the purge would take ``/etc/redis/redis.conf`` on
 its own; the explicit removal is there for the RedHat half, where ``dnf`` leaves
 a ``%config`` file behind. The RedHat half ends with one request more: it drops
 the ``tcp/6380`` label the prerequisite added, once the daemon that needed it is
-gone. The ``semanage`` package itself stays -- a distro tool the host may well
-have had before, like the solr example's.
+gone -- and it runs ``semanage``, so it relies on that package having stayed
+behind. The package itself stays: a distro tool the host may well have had
+before, like the solr example's.
 
 Three things are deliberately kept. The configuration directory and the daemon's
 user and group are the packaging's own, which the role only re-modes; the RDB
@@ -286,11 +307,13 @@ async def main() -> None:
             On an enforcing Enterprise Linux host the daemon cannot bind
             ``DEMO_PORT`` as the policy stands: ``redis_t`` may only
             ``name_bind`` ports labelled ``redis_port_t``, so the service fails at
-            start with ``bind: Permission denied``. Two requests, then the role's
-            own -- the label has to exist before the ``systemd.service`` start.
-            The guard reads only ``host.family``, so it takes the same branch in
-            the plan and the apply phase, and Ubuntu and off-target hosts are
-            untouched by it.
+            start with ``bind: Permission denied``. Three requests, then the
+            role's own -- the label has to exist before the ``systemd.service``
+            start, and the ``FileExists`` barrier in the middle is what keeps the
+            label's own ``semanage port -ln`` read out of the dry preview, where
+            the install above it has not run. The guard reads only
+            ``host.family``, so it takes the same branch in the plan and the apply
+            phase, and Ubuntu and off-target hosts are untouched by it.
             """
             if host.family == "RedHat":
                 yield op(
@@ -299,6 +322,12 @@ async def main() -> None:
                     packages=(SEMANAGE_PACKAGE,),
                     sudo=True,
                 )
+                # Barrier, not belt-and-braces: ``selinux.port`` below reads the
+                # port table through ``semanage``, which the request above only
+                # just installed. A dry preview never applies, so without this
+                # park the read shells a missing binary and fails the pass with
+                # exit 127 -- the same plan-time gate the haproxy example needs.
+                yield fact(files.FileExists, "/usr/sbin/semanage")
                 yield op(
                     selinux.port,
                     name=f"Allow the daemon to bind tcp/{DEMO_PORT}",
@@ -309,13 +338,14 @@ async def main() -> None:
                 )
             yield from role(host)
 
-        # Dry preview: the request wave is planned, then the run parks on the
-        # checkpoint barrier -- the notification read needs a real apply report,
-        # so the handler wave stays unplanned (like Ansible's --check skipping
-        # handlers). Nothing is applied. run_waves owns the hosts and closes
-        # them.
+        # Dry preview: the request wave is planned, then the run parks -- the
+        # Ubuntu hosts on the checkpoint barrier, the RedHat hosts on the
+        # FileExists read that gates the port label. The notification read needs a
+        # real apply report, so the handler wave stays unplanned (like Ansible's
+        # --check skipping handlers). Nothing is applied. run_waves owns the hosts
+        # and closes them.
         report, _hosts = await run_waves(inventory, deploy, dry=True)
-        print("\n== Wave tree (dry preview, parked at the checkpoint) ==")
+        print("\n== Wave tree (dry preview, parked at the first barrier) ==")
         print(report.tree())
 
         # Real run: the configure wave (package install, configuration

@@ -14,14 +14,18 @@
 # :func:`~reemote.rolevars.resolve_vars`.
 #
 # Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` OS families -- the two the
-# upstream role's ``vars/<OS>.yml`` pair ships (its meta platforms name Debian,
-# Ubuntu, RedHat and CentOS; there is no Alpine vars file, so no Alpine target
-# here). A host outside the families returns before its first ``yield`` and
-# emits no requests, no barriers and no log lines at all. The vars split is by
-# OS family *and*, inside the RedHat family, by Enterprise Linux release: RHEL
-# 10 retired Redis for Valkey, so one ``fact(LinuxDistribution)`` barrier reads
-# the major version there and selects the *target* the frozen tables below are
-# keyed on (D8).
+# upstream role resolves names for. Its ``include_vars`` keys on
+# ``ansible_facts.os_family`` and ships ``vars/Debian.yml``, ``vars/RedHat.yml``
+# and ``vars/Archlinux.yml``, so an Ubuntu host is served by the *Debian* table
+# and the Archlinux one is the only branch reemote leaves out (there is no
+# pacman module). The Galaxy meta platforms are Fedora, Debian, Ubuntu and
+# Archlinux; neither they nor the vars tables mention Alpine, so there is no
+# Alpine target here. A host outside the families returns before its first
+# ``yield`` and emits no requests, no barriers and no log lines at all. The vars
+# split is by OS family *and*, inside the RedHat family, by Enterprise Linux
+# release: RHEL 10 retired Redis for Valkey, so one ``fact(LinuxDistribution)``
+# barrier reads the major version there and selects the *target* the frozen
+# tables below are keyed on (D8).
 #
 # The stream is two waves and one checkpoint on Ubuntu, three and one checkpoint
 # on RedHat:
@@ -82,8 +86,8 @@
 #   module reports a change on owner/group/mode drift too (the java/memcached
 #   companion precedent).
 # * the RedHat path is now a target (D4): a Phase 0 decision widened to the
-#   two families the upstream vars tables ship. ``redis_enablerepo`` is live
-#   only on the RedHat install request -- it threads
+#   two families the upstream vars tables resolve for. ``redis_enablerepo`` is
+#   live only on the RedHat install request -- it threads
 #   ``dnf.packages(enable_repos=...)`` and is omitted when empty (Ansible's
 #   ``default(omit, true)``), the git role's precedent. The Archlinux branch
 #   stays scoped out: reemote ships no pacman.
@@ -158,10 +162,12 @@ from ..stages import Deploy, StageItem, checkpoint, fact
 
 # --- role constants (defaults/main.yml + vars/<OS>.yml, both target families) --
 
-#: The families the role runs on -- the two the upstream ``vars/<OS>.yml`` pair
-#: ships (plus Archlinux, which reemote does not cover). Anything else returns
-#: before its first ``yield`` and emits no requests, no barriers and no log
-#: lines at all.
+#: The families the role runs on -- two of the three ``os_family`` values the
+#: upstream ``include_vars`` dispatches a table for (``vars/Debian.yml`` is what
+#: an Ubuntu host resolves to, ``vars/RedHat.yml`` the Enterprise Linux one).
+#: ``vars/Archlinux.yml`` is the third, and reemote ships no pacman. Anything
+#: else returns before its first ``yield`` and emits no requests, no barriers and
+#: no log lines at all.
 TARGET_FAMILIES: tuple[str, ...] = ("Ubuntu", "RedHat")
 
 #: The Enterprise Linux major version from which the RedHat family's Redis
@@ -565,11 +571,11 @@ def release_major(info: dict[str, Any]) -> int:
 def redis_target(family: str, info: dict[str, Any] | None = None) -> str:
     """The table key one host's names, paths and modes are looked up under (D8).
 
-    A family name is its own key on Ubuntu, exactly the ``vars/Ubuntu.yml``
-    dispatch the role shipped, and so on RedHat below
-    :data:`VALKEY_MIN_MAJOR`. From that release up the RedHat arm's key is
-    :data:`VALKEY_TARGET`, because RHEL 10 replaced Redis with Valkey and no
-    repository resolves the name ``redis`` any more.
+    A family name is its own key on Ubuntu -- upstream has no ``vars/Ubuntu.yml``,
+    an Ubuntu host lands on ``vars/Debian.yml`` through its ``os_family`` -- and
+    so on RedHat below :data:`VALKEY_MIN_MAJOR`. From that release up the RedHat
+    arm's key is :data:`VALKEY_TARGET`, because RHEL 10 replaced Redis with
+    Valkey and no repository resolves the name ``redis`` any more.
 
     Raises:
         ValueError: A RedHat host with no distribution read -- the barrier was
