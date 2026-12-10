@@ -22,21 +22,6 @@
 | Ubuntu 24.04 | `ubuntu24` | Ubuntu 24.04.5 LTS (noble) | Ubuntu |
 | Ubuntu 26.04 | `ubuntu26` | Ubuntu 26.04.1 LTS (resolute) | Ubuntu |
 
-## Column totals
-
-| Column | ✅ | ❌ | 🕒 | ⚠️ | Not run | Verdicts |
-| --- | --- | --- | --- | --- | --- | --- |
-| CentOS 9 | 707 | 6 | 1 | 0 | 352 | 714 |
-| Alma 10.3 | 717 | 24 | 0 | 1 | 324 | 742 |
-| Alpine 3.22 | 345 | 18 | 0 | 0 | 703 | 363 |
-| Alpine 3.25 | 346 | 4 | 0 | 0 | 716 | 350 |
-| Ubuntu 22.04 | 714 | 5 | 2 | 66 | 279 | 787 |
-| Ubuntu 24.04 | 727 | 6 | 2 | 0 | 331 | 735 |
-| Ubuntu 26.04 | 721 | 12 | 1 | 24 | 308 | 758 |
-| **RedHat** (2 hosts) | 1424 | 30 | 1 | 1 | 676 | 1456 |
-| **Alpine** (2 hosts) | 691 | 22 | 0 | 0 | 1419 | 713 |
-| **Ubuntu** (3 hosts) | 2162 | 23 | 5 | 90 | 918 | 2280 |
-
 ## Matrix
 
 ### `examples/actions`
