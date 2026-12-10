@@ -7,7 +7,8 @@
 | ✅ | The example executed successfully on that OS |
 | ❌ | The example did not execute successfully on that OS |
 | 🕒 | The example was still running when its budget expired |
-| (blank) | The example did not run on that OS: family guard, eligibility filter or skipped roster |
+| ⚠️ | The example could not complete on that OS for a reason outside itself — the host lost DNS resolution mid-sweep, or state left by an earlier row (a half-configured package, a snap store proxy) or by an earlier host in the same row blocked it — not a verdict on the example |
+| (blank) | The example did not run on that OS: family guard, eligibility filter, skipped roster, or the row was killed before its log named that host |
 
 ## Tested operating systems
 
@@ -21,6 +22,21 @@
 | Ubuntu 24.04 | `ubuntu24` | Ubuntu 24.04.5 LTS (noble) | Ubuntu |
 | Ubuntu 26.04 | `ubuntu26` | Ubuntu 26.04.1 LTS (resolute) | Ubuntu |
 
+## Column totals
+
+| Column | ✅ | ❌ | 🕒 | ⚠️ | Not run | Verdicts |
+| --- | --- | --- | --- | --- | --- | --- |
+| CentOS 9 | 707 | 6 | 1 | 0 | 352 | 714 |
+| Alma 10.3 | 717 | 24 | 0 | 1 | 324 | 742 |
+| Alpine 3.22 | 345 | 18 | 0 | 0 | 703 | 363 |
+| Alpine 3.25 | 346 | 4 | 0 | 0 | 716 | 350 |
+| Ubuntu 22.04 | 714 | 5 | 2 | 66 | 279 | 787 |
+| Ubuntu 24.04 | 727 | 6 | 2 | 0 | 331 | 735 |
+| Ubuntu 26.04 | 721 | 12 | 1 | 24 | 308 | 758 |
+| **RedHat** (2 hosts) | 1424 | 30 | 1 | 1 | 676 | 1456 |
+| **Alpine** (2 hosts) | 691 | 22 | 0 | 0 | 1419 | 713 |
+| **Ubuntu** (3 hosts) | 2162 | 23 | 5 | 90 | 918 | 2280 |
+
 ## Matrix
 
 ### `examples/actions`
@@ -28,13 +44,13 @@
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**action_in_deploy_guard.py**](https://github.com/kimjarvis/reemote/blob/main/examples/actions/action_in_deploy_guard.py) |  |  |  |  |  |  |  |
-| [**action_script.py**](https://github.com/kimjarvis/reemote/blob/main/examples/actions/action_script.py) | ✅ | ✅ |  |  |  |  |  |
-| [**action_shell.py**](https://github.com/kimjarvis/reemote/blob/main/examples/actions/action_shell.py) | ✅ | ✅ |  |  |  |  |  |
-| [**action_shell_env.py**](https://github.com/kimjarvis/reemote/blob/main/examples/actions/action_shell_env.py) | ✅ | ✅ |  |  |  |  |  |
-| [**action_shell_sudo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/actions/action_shell_sudo.py) | ✅ | ✅ |  |  |  |  |  |
+| [**action_script.py**](https://github.com/kimjarvis/reemote/blob/main/examples/actions/action_script.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**action_shell.py**](https://github.com/kimjarvis/reemote/blob/main/examples/actions/action_shell.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**action_shell_env.py**](https://github.com/kimjarvis/reemote/blob/main/examples/actions/action_shell_env.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**action_shell_sudo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/actions/action_shell_sudo.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**action_wait_for_connection.py**](https://github.com/kimjarvis/reemote/blob/main/examples/actions/action_wait_for_connection.py) |  |  |  |  |  |  |  |
-| [**deploy_action_deploy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/actions/deploy_action_deploy.py) | ✅ | ✅ |  |  |  |  |  |
-| [**deprovision_actions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/actions/deprovision_actions.py) | ✅ | ✅ |  |  |  |  |  |
+| [**deploy_action_deploy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/actions/deploy_action_deploy.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**deprovision_actions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/actions/deprovision_actions.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/demonstrations/composition`
 
@@ -69,9 +85,11 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**privilege_doas.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/privilege/privilege_doas.py) | ✅ | ✅ |  |  |  |  |  |
-| [**privilege_su.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/privilege/privilege_su.py) | ✅ | ✅ |  |  |  |  |  |
-| [**privilege_sudo_pw.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/privilege/privilege_sudo_pw.py) | ✅ | ✅ |  |  |  |  |  |
+| [**deprovision_privilege.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/privilege/deprovision_privilege.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**privilege_doas.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/privilege/privilege_doas.py) |  |  | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**privilege_su.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/privilege/privilege_su.py) | ❌ | ❌ |  |  |  |  |  |
+| [**privilege_sudo_pw.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/privilege/privilege_sudo_pw.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**provision_privilege.py**](https://github.com/kimjarvis/reemote/blob/main/examples/demonstrations/privilege/provision_privilege.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/demonstrations/waves`
 
@@ -157,8 +175,8 @@
 | [**caddy_config_validation.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_config_validation.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**caddy_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_packages.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**caddy_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_service.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**caddy_service_enabled.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_service_enabled.py) |  |  |  |  |  |  |  |
-| [**caddy_service_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_service_state.py) |  |  |  |  |  |  |  |
+| [**caddy_service_enabled.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_service_enabled.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**caddy_service_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_service_state.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**caddy_validate.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_validate.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**caddy_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/caddy_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**deploy_caddy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/caddy/deploy_caddy.py) |  |  |  |  | ✅ | ✅ | ✅ |
@@ -192,7 +210,7 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**crowdsec_acquis_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/crowdsec/crowdsec_acquis_config.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**crowdsec_acquis_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/crowdsec/crowdsec_acquis_config.py) |  |  |  |  |  |  | ⚠️ |
 | [**crowdsec_bouncer.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/crowdsec/crowdsec_bouncer.py) |  |  |  |  |  |  |  |
 | [**crowdsec_collections.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/crowdsec/crowdsec_collections.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**crowdsec_decisions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/crowdsec/crowdsec_decisions.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
@@ -217,7 +235,7 @@
 | [**dnf_installed_modules.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_installed_modules.py) | ✅ | ✅ |  |  |  |  |  |
 | [**dnf_key.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_key.py) | ✅ | ✅ |  |  |  |  |  |
 | [**dnf_makecache.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_makecache.py) | ✅ | ✅ |  |  |  |  |  |
-| [**dnf_module.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_module.py) | ✅ | ✅ |  |  |  |  |  |
+| [**dnf_module.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_module.py) | ✅ |  |  |  |  |  |  |
 | [**dnf_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_packages.py) | ✅ | ✅ |  |  |  |  |  |
 | [**dnf_repo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_repo.py) | ✅ | ✅ |  |  |  |  |  |
 | [**dnf_repo_list.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/dnf/dnf_repo_list.py) | ✅ | ✅ |  |  |  |  |  |
@@ -231,22 +249,22 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**deprovision_docker_compose_v2.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/deprovision_docker_compose_v2.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**deprovision_docker_compose_v2.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/deprovision_docker_compose_v2.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**docker_compose_v2_compose.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/docker_compose_v2_compose.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**docker_compose_v2_project_services.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/docker_compose_v2_project_services.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**docker_compose_v2_projects.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/docker_compose_v2_projects.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**docker_compose_v2_pull_or_build.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/docker_compose_v2_pull_or_build.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**docker_compose_v2_rendered_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/docker_compose_v2_rendered_config.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**docker_compose_v2_service_exec.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/docker_compose_v2_service_exec.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**docker_compose_v2_up_check.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/docker_compose_v2_up_check.py) |  |  |  |  |  |  |  |
+| [**docker_compose_v2_up_check.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/docker_compose_v2_up_check.py) |  |  |  |  |  |  | ⚠️ |
 | [**docker_compose_v2_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/docker_compose_v2_version.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**provision_docker_compose_v2.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/provision_docker_compose_v2.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**provision_docker_compose_v2.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/docker_compose_v2/provision_docker_compose_v2.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/modules/fail2ban`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**deprovision_fail2ban.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/deprovision_fail2ban.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**deprovision_fail2ban.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/deprovision_fail2ban.py) | ❌ |  |  |  |  |  |  |
 | [**ensure_ip_banned.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/ensure_ip_banned.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**ensure_ip_unbanned.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/ensure_ip_unbanned.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**fail2ban_banned_ips.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fail2ban/fail2ban_banned_ips.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
@@ -261,7 +279,7 @@
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_files.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/files/deprovision_files.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**dnf_put_get.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/files/dnf_put_get.py) | ✅ | ✅ |  |  |  |  |  |
+| [**dnf_put_get.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/files/dnf_put_get.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**files_block.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/files/files_block.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**files_copy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/files/files_copy.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**files_directory.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/files/files_directory.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -339,15 +357,15 @@
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_fluent_bit.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/deprovision_fluent_bit.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**fluent_bit_buffer_stats.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_buffer_stats.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**fluent_bit_config_check.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_config_check.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**fluent_bit_configure.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_configure.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**fluent_bit_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_install.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**fluent_bit_pipeline_include.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_pipeline_include.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**fluent_bit_plugins.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_plugins.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**fluent_bit_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_service.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**fluent_bit_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**provision_fluent_bit.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/provision_fluent_bit.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**fluent_bit_buffer_stats.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_buffer_stats.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**fluent_bit_config_check.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_config_check.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**fluent_bit_configure.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_configure.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**fluent_bit_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_install.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**fluent_bit_pipeline_include.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_pipeline_include.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**fluent_bit_plugins.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_plugins.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**fluent_bit_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_service.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**fluent_bit_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/fluent_bit_version.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**provision_fluent_bit.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/fluent_bit/provision_fluent_bit.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/modules/gem`
 
@@ -356,7 +374,7 @@
 | [**deprovision_gem.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/gem/deprovision_gem.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**gem_gem_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/gem/gem_gem_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**gem_gem_remote_versions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/gem/gem_gem_remote_versions.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**gem_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/gem/gem_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**gem_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/gem/gem_packages.py) |  |  |  |  |  |  | ⚠️ |
 | [**provision_gem.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/gem/provision_gem.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/git`
@@ -395,7 +413,7 @@
 | [**go_go_module_info.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_go_module_info.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**go_go_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_go_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**go_go_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_go_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**go_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_packages.py) |  |  |  |  |  |  |  |
+| [**go_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/go_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**provision_go.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/go/provision_go.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/modules/gpg`
@@ -446,8 +464,8 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_incus.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/deprovision_incus.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**incus_ensure_instance.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_ensure_instance.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**incus_ensure_network.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_ensure_network.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**incus_ensure_profile.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_ensure_profile.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**incus_ensure_network.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_ensure_network.py) |  |  |  |  |  |  |  |
+| [**incus_ensure_profile.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_ensure_profile.py) |  |  |  |  |  |  |  |
 | [**incus_ensure_storage_pool.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_ensure_storage_pool.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**incus_incus_instances.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_incus_instances.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**incus_incus_networks.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/incus/incus_incus_networks.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -469,7 +487,7 @@
 | [**iptables_ip6tables_tables.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/iptables/iptables_ip6tables_tables.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**iptables_ip6tables_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/iptables/iptables_ip6tables_version.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**iptables_ip_sets.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/iptables/iptables_ip_sets.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**iptables_ipset.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/iptables/iptables_ipset.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**iptables_ipset.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/iptables/iptables_ipset.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**iptables_iptables_chains.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/iptables/iptables_iptables_chains.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**iptables_iptables_modules.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/iptables/iptables_iptables_modules.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**iptables_iptables_persistence.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/iptables/iptables_iptables_persistence.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
@@ -481,7 +499,7 @@
 | [**iptables_policy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/iptables/iptables_policy.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**iptables_restore.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/iptables/iptables_restore.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**iptables_rule.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/iptables/iptables_rule.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**iptables_rule_icmp.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/iptables/iptables_rule_icmp.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**iptables_rule_icmp.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/iptables/iptables_rule_icmp.py) | ✅ |  |  |  | ✅ | ✅ | ✅ |
 | [**iptables_save.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/iptables/iptables_save.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**iptables_zero.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/iptables/iptables_zero.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**provision_iptables.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/iptables/provision_iptables.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
@@ -505,25 +523,25 @@
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_lxc.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/deprovision_lxc.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**lxc_attach.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_attach.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**lxc_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_config.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**lxc_container.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_container.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**lxc_lxc_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_lxc_config.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**lxc_lxc_config_file.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_lxc_config_file.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**lxc_lxc_config_path.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_lxc_config_path.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**lxc_lxc_container_info.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_lxc_container_info.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**lxc_lxc_containers.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_lxc_containers.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**lxc_lxc_snapshots.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_lxc_snapshots.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**lxc_lxc_templates.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_lxc_templates.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**lxc_snapshot.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_snapshot.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**lxc_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_state.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**provision_lxc.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/provision_lxc.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**lxc_attach.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_attach.py) |  | ❌ |  |  |  |  |  |
+| [**lxc_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_config.py) |  | ❌ |  |  |  |  |  |
+| [**lxc_container.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_container.py) |  | ❌ |  |  |  |  |  |
+| [**lxc_lxc_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_lxc_config.py) |  | ❌ |  |  |  |  |  |
+| [**lxc_lxc_config_file.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_lxc_config_file.py) |  | ❌ |  |  |  |  |  |
+| [**lxc_lxc_config_path.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_lxc_config_path.py) |  | ❌ |  |  |  |  |  |
+| [**lxc_lxc_container_info.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_lxc_container_info.py) |  | ❌ |  |  |  |  |  |
+| [**lxc_lxc_containers.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_lxc_containers.py) |  | ❌ |  |  |  |  |  |
+| [**lxc_lxc_snapshots.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_lxc_snapshots.py) |  | ❌ |  |  |  |  |  |
+| [**lxc_lxc_templates.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_lxc_templates.py) |  | ❌ |  |  |  |  |  |
+| [**lxc_snapshot.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_snapshot.py) |  | ❌ |  |  |  |  |  |
+| [**lxc_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/lxc_state.py) |  | ❌ |  |  |  |  |  |
+| [**provision_lxc.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxc/provision_lxc.py) |  | ❌ |  |  |  |  |  |
 
 ### `examples/modules/lxd`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**deprovision_lxd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxd/deprovision_lxd.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**deprovision_lxd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxd/deprovision_lxd.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**lxd_container.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxd/lxd_container.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**lxd_image.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxd/lxd_image.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**lxd_image_alias.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/lxd/lxd_image_alias.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
@@ -561,7 +579,7 @@
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_mysql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/mysql/deprovision_mysql.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**mysql_database.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/mysql/mysql_database.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**mysql_database.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/mysql/mysql_database.py) |  |  |  |  |  |  | ⚠️ |
 | [**mysql_dump.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/mysql/mysql_dump.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**mysql_index.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/mysql/mysql_index.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**mysql_kill.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/mysql/mysql_kill.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
@@ -594,18 +612,21 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**netplan_absent.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/netplan/netplan_absent.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**netplan_apply.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/netplan/netplan_apply.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**netplan_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/netplan/netplan_config.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**netplan_netplan_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/netplan/netplan_netplan_config.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**netplan_netplan_file.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/netplan/netplan_netplan_file.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**netplan_netplan_files.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/netplan/netplan_netplan_files.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**netplan_netplan_renderer.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/netplan/netplan_netplan_renderer.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**deprovision_netplan.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/netplan/deprovision_netplan.py) | ✅ | ✅ |  |  |  |  |  |
+| [**netplan_absent.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/netplan/netplan_absent.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**netplan_apply.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/netplan/netplan_apply.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**netplan_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/netplan/netplan_config.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**netplan_netplan_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/netplan/netplan_netplan_config.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**netplan_netplan_file.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/netplan/netplan_netplan_file.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**netplan_netplan_files.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/netplan/netplan_netplan_files.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**netplan_netplan_renderer.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/netplan/netplan_netplan_renderer.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**provision_netplan.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/netplan/provision_netplan.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/modules/nftables`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
+| [**deprovision_nftables.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/nftables/deprovision_nftables.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**nftables_chain.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/nftables/nftables_chain.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**nftables_chains.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/nftables/nftables_chains.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**nftables_example_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/nftables/nftables_example_common.py) |  |  |  |  |  |  |  |
@@ -618,16 +639,17 @@
 | [**nftables_sets.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/nftables/nftables_sets.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**nftables_table.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/nftables/nftables_table.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**nftables_tables.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/nftables/nftables_tables.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**provision_nftables.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/nftables/provision_nftables.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/modules/npm`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_npm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/deprovision_npm.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**npm_npm_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/npm_npm_packages.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**npm_outdated.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/npm_outdated.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**npm_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/npm_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**provision_npm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/provision_npm.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**npm_npm_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/npm_npm_packages.py) |  |  |  |  | ⚠️ |  |  |
+| [**npm_outdated.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/npm_outdated.py) |  |  |  |  | ⚠️ |  |  |
+| [**npm_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/npm_packages.py) |  |  |  |  | ⚠️ |  |  |
+| [**provision_npm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/npm/provision_npm.py) |  |  |  |  | ⚠️ |  |  |
 
 ### `examples/modules/openrc`
 
@@ -651,7 +673,7 @@
 | [**pam_u2f_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_config.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**pam_u2f_configure.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_configure.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**pam_u2f_enable_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_enable_service.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**pam_u2f_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_install.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**pam_u2f_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_install.py) |  |  |  |  | ⚠️ |  |  |
 | [**pam_u2f_installed.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_installed.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**pam_u2f_mappings.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_mappings.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**pam_u2f_service_rule.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pam_u2f/pam_u2f_service_rule.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -662,25 +684,25 @@
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_pip.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/deprovision_pip.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**pip_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/pip_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**pip_venv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/pip_venv.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**pip_virtualenv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/pip_virtualenv.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**provision_pip.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/provision_pip.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**pip_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/pip_packages.py) |  |  |  |  | ⚠️ |  |  |
+| [**pip_venv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/pip_venv.py) |  |  |  |  | ⚠️ |  |  |
+| [**pip_virtualenv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/pip_virtualenv.py) |  |  |  |  | ⚠️ |  |  |
+| [**provision_pip.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pip/provision_pip.py) |  |  |  |  | ⚠️ |  |  |
 
 ### `examples/modules/pnpm`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**deprovision_pnpm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/deprovision_pnpm.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**pnpm_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_install.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**pnpm_modules_up_to_date.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_modules_up_to_date.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**pnpm_outdated.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_outdated.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**pnpm_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**pnpm_packages_op.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_packages_op.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**pnpm_run.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_run.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**pnpm_update.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_update.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**pnpm_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**provision_pnpm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/provision_pnpm.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**deprovision_pnpm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/deprovision_pnpm.py) |  |  |  |  | ❌ |  |  |
+| [**pnpm_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_install.py) | ✅ | ✅ |  |  |  | ✅ | ✅ |
+| [**pnpm_modules_up_to_date.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_modules_up_to_date.py) | ✅ | ✅ |  |  |  | ✅ | ✅ |
+| [**pnpm_outdated.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_outdated.py) | ✅ | ✅ |  |  |  | ✅ | ✅ |
+| [**pnpm_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_packages.py) | ✅ | ✅ |  |  |  | ✅ | ✅ |
+| [**pnpm_packages_op.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_packages_op.py) | ✅ | ✅ | ✅ | ✅ |  | ✅ | ✅ |
+| [**pnpm_run.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_run.py) | ✅ | ✅ |  |  |  | ✅ | ✅ |
+| [**pnpm_update.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_update.py) | ✅ | ✅ |  |  |  | ✅ | ✅ |
+| [**pnpm_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/pnpm_version.py) | ✅ | ✅ |  |  |  | ✅ | ✅ |
+| [**provision_pnpm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/pnpm/provision_pnpm.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/modules/podman`
 
@@ -693,54 +715,54 @@
 | [**podman_container_exec.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_container_exec.py) |  |  | ❌ |  |  |  |  |
 | [**podman_image.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_image.py) |  |  | ❌ |  |  |  |  |
 | [**podman_network.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_network.py) |  |  | ❌ |  |  |  |  |
-| [**podman_podman_container_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_container_inspect.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**podman_podman_image_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_image_inspect.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**podman_podman_images.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_images.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**podman_podman_networks.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_networks.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**podman_podman_pods.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_pods.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**podman_podman_ps.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_ps.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**podman_podman_quadlets.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_quadlets.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**podman_podman_system_info.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_system_info.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**podman_podman_volumes.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_volumes.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**podman_podman_container_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_container_inspect.py) |  |  | ❌ |  |  |  |  |
+| [**podman_podman_image_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_image_inspect.py) |  |  | ❌ |  |  |  |  |
+| [**podman_podman_images.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_images.py) |  |  | ❌ |  |  |  |  |
+| [**podman_podman_networks.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_networks.py) |  |  | ❌ |  |  |  |  |
+| [**podman_podman_pods.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_pods.py) |  |  | ❌ |  |  |  |  |
+| [**podman_podman_ps.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_ps.py) |  |  | ❌ |  |  |  |  |
+| [**podman_podman_quadlets.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_quadlets.py) |  |  | ❌ |  |  |  |  |
+| [**podman_podman_system_info.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_system_info.py) |  |  | ❌ |  |  |  |  |
+| [**podman_podman_volumes.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_podman_volumes.py) |  |  | ❌ |  |  |  |  |
 | [**podman_prune.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_prune.py) |  |  | ❌ |  |  |  |  |
 | [**podman_volume.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/podman_volume.py) |  |  | ❌ |  |  |  |  |
-| [**provision_podman_runtime.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/provision_podman_runtime.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**provision_podman_runtime.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/podman/provision_podman_runtime.py) |  |  | ❌ |  |  |  |  |
 
 ### `examples/modules/postgresql`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_postgresql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/deprovision_postgresql.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_database.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_database.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_dump.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_dump.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_extension.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_extension.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_index.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_index.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_load.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_load.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_membership.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_membership.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_postgresql_connections.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_connections.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_postgresql_databases.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_databases.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_postgresql_default_privileges.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_default_privileges.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_postgresql_extensions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_extensions.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_postgresql_indexes.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_indexes.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_postgresql_privileges.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_privileges.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_postgresql_publications.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_publications.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_postgresql_replication.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_replication.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_postgresql_role_memberships.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_role_memberships.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_postgresql_roles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_roles.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_postgresql_schemas.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_schemas.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_postgresql_settings.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_settings.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_postgresql_subscriptions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_subscriptions.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_postgresql_tables.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_tables.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_postgresql_tablespaces.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_tablespaces.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_privilege.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_privilege.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_publication.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_publication.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_role.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_role.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_schema.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_schema.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_setting.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_setting.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_sql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_sql.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_subscription.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_subscription.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**postgresql_tablespace.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_tablespace.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**provision_postgresql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/provision_postgresql.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**postgresql_database.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_database.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_dump.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_dump.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_extension.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_extension.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_index.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_index.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_load.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_load.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_membership.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_membership.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_postgresql_connections.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_connections.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_postgresql_databases.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_databases.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_postgresql_default_privileges.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_default_privileges.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_postgresql_extensions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_extensions.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_postgresql_indexes.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_indexes.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_postgresql_privileges.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_privileges.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_postgresql_publications.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_publications.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_postgresql_replication.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_replication.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_postgresql_role_memberships.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_role_memberships.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_postgresql_roles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_roles.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_postgresql_schemas.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_schemas.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_postgresql_settings.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_settings.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_postgresql_subscriptions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_subscriptions.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_postgresql_tables.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_tables.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_postgresql_tablespaces.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_postgresql_tablespaces.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_privilege.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_privilege.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_publication.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_publication.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_role.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_role.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_schema.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_schema.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_setting.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_setting.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_sql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_sql.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_subscription.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_subscription.py) |  |  |  |  | ⚠️ |  |  |
+| [**postgresql_tablespace.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/postgresql_tablespace.py) |  |  |  |  | ⚠️ |  |  |
+| [**provision_postgresql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/postgresql/provision_postgresql.py) |  |  |  |  | ⚠️ |  |  |
 
 ### `examples/modules/quadlet`
 
@@ -754,40 +776,40 @@
 | [**quadlet_quadlet_generator_path.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_quadlet_generator_path.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**quadlet_quadlet_lint.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_quadlet_lint.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**quadlet_quadlet_units.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_quadlet_units.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**quadlet_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_service.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**quadlet_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_service.py) |  |  |  |  |  | ❌ |  |
 | [**quadlet_unit.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_unit.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**quadlet_user_linger_enabled.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_user_linger_enabled.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**quadlet_validate.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_validate.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**quadlet_validate.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/quadlet/quadlet_validate.py) | ✅ | ✅ |  |  |  | ✅ | ✅ |
 
 ### `examples/modules/ruff`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_ruff.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/deprovision_ruff.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**provision_ruff.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/provision_ruff.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**ruff_check.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/ruff_check.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**ruff_check_issues.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/ruff_check_issues.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**provision_ruff.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/provision_ruff.py) |  |  |  |  | ⚠️ |  |  |
+| [**ruff_check.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/ruff_check.py) |  |  |  |  |  |  | ⚠️ |
+| [**ruff_check_issues.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/ruff_check_issues.py) |  |  |  |  |  |  | ⚠️ |
 | [**ruff_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/ruff_config.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**ruff_fix.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/ruff_fix.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**ruff_format.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/ruff_format.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**ruff_format_diff.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/ruff_format_diff.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**ruff_installed.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/ruff_installed.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**ruff_path.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/ruff_path.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**ruff_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/ruff_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**ruff_fix.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/ruff_fix.py) |  |  |  |  |  |  | ⚠️ |
+| [**ruff_format.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/ruff_format.py) |  |  |  |  |  |  | ⚠️ |
+| [**ruff_format_diff.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/ruff_format_diff.py) |  |  |  |  |  |  | ⚠️ |
+| [**ruff_installed.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/ruff_installed.py) |  |  |  |  |  |  | ⚠️ |
+| [**ruff_path.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/ruff_path.py) |  |  |  |  |  |  | ⚠️ |
+| [**ruff_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ruff/ruff_version.py) |  |  |  |  |  |  | ⚠️ |
 
 ### `examples/modules/rustup`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_rustup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/deprovision_rustup.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**provision_rustup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/provision_rustup.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**rustup_components.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_components.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**rustup_rustup_components.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_rustup_components.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**rustup_rustup_default_toolchain.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_rustup_default_toolchain.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**rustup_rustup_targets.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_rustup_targets.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**rustup_rustup_toolchains.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_rustup_toolchains.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**rustup_targets.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_targets.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**rustup_toolchains.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_toolchains.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**provision_rustup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/provision_rustup.py) |  |  |  |  | ⚠️ |  |  |
+| [**rustup_components.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_components.py) |  |  |  |  | ⚠️ |  |  |
+| [**rustup_rustup_components.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_rustup_components.py) |  |  |  |  | ⚠️ |  |  |
+| [**rustup_rustup_default_toolchain.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_rustup_default_toolchain.py) |  |  |  |  | ⚠️ |  |  |
+| [**rustup_rustup_targets.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_rustup_targets.py) |  |  |  |  | ⚠️ |  |  |
+| [**rustup_rustup_toolchains.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_rustup_toolchains.py) |  |  |  |  | ⚠️ |  |  |
+| [**rustup_targets.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_targets.py) |  |  |  |  | ⚠️ |  |  |
+| [**rustup_toolchains.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/rustup/rustup_toolchains.py) |  |  |  |  | ⚠️ |  |  |
 
 ### `examples/modules/selinux`
 
@@ -823,7 +845,7 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_server.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/deprovision_server.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**provision.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/provision.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**provision_server.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/provision_server.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**provision_server.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/provision_server.py) |  |  |  |  | ⚠️ |  |  |
 | [**server_arch.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_arch.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**server_authorized_keys.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_authorized_keys.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**server_date.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_date.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -841,7 +863,7 @@
 | [**server_kernel.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_kernel.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**server_kernel_modules.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_kernel_modules.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**server_kernel_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_kernel_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**server_kill.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_kill.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**server_kill.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_kill.py) |  |  |  |  | ⚠️ |  |  |
 | [**server_last.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_last.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**server_linux_distribution.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_linux_distribution.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**server_linux_gui.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_linux_gui.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -856,7 +878,7 @@
 | [**server_op_sysctl.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_op_sysctl.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**server_op_timezone.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_op_timezone.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**server_op_user.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_op_user.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**server_op_wait.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_op_wait.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**server_op_wait.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_op_wait.py) |  |  |  |  | ⚠️ |  |  |
 | [**server_port.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_port.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**server_processes.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_processes.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**server_python_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_python_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
@@ -867,10 +889,10 @@
 | [**server_user.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_user.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**server_user_authorized_keys.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_user_authorized_keys.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**server_users.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_users.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**server_wait_host.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_wait_host.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**server_wait_url.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_wait_url.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**server_wait_host.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_wait_host.py) |  |  |  |  | ⚠️ |  |  |
+| [**server_wait_url.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_wait_url.py) |  |  |  |  | ⚠️ |  |  |
 | [**server_which.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/server_which.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**wait_for_httpd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/wait_for_httpd.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**wait_for_httpd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/server/wait_for_httpd.py) |  |  |  |  | ⚠️ |  |  |
 
 ### `examples/modules/snap`
 
@@ -879,7 +901,7 @@
 | [**deprovision_snap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/deprovision_snap.py) | ✅ | ✅ |  |  |  |  |  |
 | [**provision_snap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/provision_snap.py) | ✅ | ✅ |  |  |  |  |  |
 | [**snap_options.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_options.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**snap_package.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_package.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**snap_package.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_package.py) |  | ❌ |  |  |  |  |  |
 | [**snap_snap_options.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_snap_options.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**snap_snap_package.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_snap_package.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**snap_snap_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/snap/snap_snap_packages.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
@@ -889,18 +911,18 @@
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_step_ca.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/deprovision_step_ca.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**provision_step_ca.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/provision_step_ca.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**step_ca_cert_info.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_cert_info.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**step_ca_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_config.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**step_ca_configure_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_configure_service.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**step_ca_ensure_directories.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_ensure_directories.py) |  | ❌ |  |  |  |  |  |
-| [**step_ca_ensure_provisioner.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_ensure_provisioner.py) |  |  |  |  |  |  |  |
-| [**step_ca_ensure_user.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_ensure_user.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**step_ca_initialize_ca.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_initialize_ca.py) |  | ❌ |  |  |  |  |  |
-| [**step_ca_initialized.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_initialized.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**step_ca_install_binaries.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_install_binaries.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**step_ca_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**step_cli_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_cli_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**provision_step_ca.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/provision_step_ca.py) |  |  |  |  | ⚠️ |  |  |
+| [**step_ca_cert_info.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_cert_info.py) |  |  |  |  | ⚠️ |  |  |
+| [**step_ca_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_config.py) |  |  |  |  | ⚠️ |  |  |
+| [**step_ca_configure_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_configure_service.py) |  |  |  |  | ⚠️ |  |  |
+| [**step_ca_ensure_directories.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_ensure_directories.py) |  |  |  |  | ⚠️ |  |  |
+| [**step_ca_ensure_provisioner.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_ensure_provisioner.py) |  |  |  |  | ⚠️ |  |  |
+| [**step_ca_ensure_user.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_ensure_user.py) |  |  |  |  | ⚠️ |  |  |
+| [**step_ca_initialize_ca.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_initialize_ca.py) |  |  |  |  | ⚠️ |  |  |
+| [**step_ca_initialized.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_initialized.py) |  |  |  |  | ⚠️ |  |  |
+| [**step_ca_install_binaries.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_install_binaries.py) |  |  |  |  | ⚠️ |  |  |
+| [**step_ca_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_ca_version.py) |  |  |  |  | ⚠️ |  |  |
+| [**step_cli_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/step_ca/step_cli_version.py) |  |  |  |  | ⚠️ |  |  |
 
 ### `examples/modules/sysctl`
 
@@ -936,17 +958,17 @@
 | [**systemd_mask.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_mask.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**systemd_preset.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_preset.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**systemd_reset_failed.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_reset_failed.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**systemd_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_service.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**systemd_systemd_dependencies.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_dependencies.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**systemd_systemd_enabled.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_enabled.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**systemd_systemd_failed_units.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_failed_units.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**systemd_systemd_status.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_status.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**systemd_systemd_system_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_system_state.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**systemd_systemd_timers.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_timers.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**systemd_systemd_unit_files.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_unit_files.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**systemd_systemd_unit_properties.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_unit_properties.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**systemd_systemd_unit_status.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_unit_status.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**systemd_systemd_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_version.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**systemd_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_service.py) |  |  |  |  |  |  |  |
+| [**systemd_systemd_dependencies.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_dependencies.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**systemd_systemd_enabled.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_enabled.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**systemd_systemd_failed_units.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_failed_units.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**systemd_systemd_status.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_status.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**systemd_systemd_system_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_system_state.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**systemd_systemd_timers.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_timers.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**systemd_systemd_unit_files.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_unit_files.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**systemd_systemd_unit_properties.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_unit_properties.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**systemd_systemd_unit_status.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_unit_status.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**systemd_systemd_version.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_systemd_version.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**systemd_sysusers.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_sysusers.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**systemd_tmpfiles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd/systemd_tmpfiles.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 
@@ -967,12 +989,12 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_systemd_networkd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/deprovision_systemd_networkd.py) | ✅ | ✅ |  |  |  |  |  |
 | [**provision_systemd_networkd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/provision_systemd_networkd.py) | ✅ | ✅ |  |  |  |  |  |
-| [**systemd_networkd_link_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_link_state.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**systemd_networkd_link_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_link_state.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**systemd_networkd_network_unit.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_network_unit.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**systemd_networkd_networkd_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_networkd_config.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**systemd_networkd_networkd_links.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_networkd_links.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**systemd_networkd_networkd_unit_file.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_networkd_unit_file.py) |  | ✅ |  |  | ✅ | ✅ |  |
-| [**systemd_networkd_networkd_units.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_networkd_units.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**systemd_networkd_networkd_config.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_networkd_config.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**systemd_networkd_networkd_links.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_networkd_links.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**systemd_networkd_networkd_unit_file.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_networkd_unit_file.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**systemd_networkd_networkd_units.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_networkd_units.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**systemd_networkd_reconfigure_links.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_reconfigure_links.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**systemd_networkd_reload.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/systemd_networkd/systemd_networkd_reload.py) |  |  |  |  | ✅ | ✅ | ✅ |
 
@@ -1000,7 +1022,7 @@
 | [**ufw_logging.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_logging.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**ufw_reset.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_reset.py) | ✅ | ✅ |  |  |  |  |  |
 | [**ufw_rule.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_rule.py) | ✅ | ✅ |  |  |  |  |  |
-| [**ufw_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_state.py) | ✅ | ✅ |  |  |  |  |  |
+| [**ufw_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_state.py) |  | ❌ |  |  |  |  |  |
 | [**ufw_ufw_applications.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_ufw_applications.py) | ✅ | ✅ |  |  |  |  |  |
 | [**ufw_ufw_rules.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_ufw_rules.py) | ✅ | ✅ |  |  |  |  |  |
 | [**ufw_ufw_status.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_ufw_status.py) | ✅ | ✅ |  |  |  |  |  |
@@ -1011,19 +1033,19 @@
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**deprovision_uv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/deprovision_uv.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**provision_uv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/provision_uv.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**uv_available_pythons.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_available_pythons.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**uv_info.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_info.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**uv_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**uv_packages_op.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_packages_op.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**provision_uv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/provision_uv.py) |  |  |  |  |  |  | ⚠️ |
+| [**uv_available_pythons.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_available_pythons.py) |  |  |  |  |  |  | ⚠️ |
+| [**uv_info.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_info.py) |  |  |  |  |  |  | ⚠️ |
+| [**uv_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_packages.py) |  |  |  |  |  |  | ⚠️ |
+| [**uv_packages_op.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_packages_op.py) |  |  |  |  |  |  | ⚠️ |
 | [**uv_packages_venv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_packages_venv.py) |  |  |  |  |  |  |  |
-| [**uv_pythons.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_pythons.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**uv_pythons_op.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_pythons_op.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**uv_tools.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_tools.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**uv_tools_op.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_tools_op.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**uv_tools_update_shell.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_tools_update_shell.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**uv_tools_upgrade_all.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_tools_upgrade_all.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**uv_venv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_venv.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**uv_pythons.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_pythons.py) |  |  |  |  |  |  | ⚠️ |
+| [**uv_pythons_op.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_pythons_op.py) |  |  |  |  |  |  | ⚠️ |
+| [**uv_tools.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_tools.py) |  |  |  |  |  |  | ⚠️ |
+| [**uv_tools_op.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_tools_op.py) |  |  |  |  |  |  | ⚠️ |
+| [**uv_tools_update_shell.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_tools_update_shell.py) |  |  |  |  |  |  | ⚠️ |
+| [**uv_tools_upgrade_all.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_tools_upgrade_all.py) |  |  |  |  |  |  | ⚠️ |
+| [**uv_venv.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/uv/uv_venv.py) |  |  |  |  |  |  | ⚠️ |
 
 ### `examples/modules/wireguard`
 
@@ -1044,13 +1066,13 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**zabbix_api.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/zabbix/zabbix_api.py) |  |  |  |  |  |  |  |
+| [**zabbix_api.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/zabbix/zabbix_api.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/modules/zfs`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**deprovision_zfs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/zfs/deprovision_zfs.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**deprovision_zfs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/zfs/deprovision_zfs.py) |  |  |  |  |  |  | ❌ |
 | [**provision_zfs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/zfs/provision_zfs.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**zfs_clone.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/zfs/zfs_clone.py) |  | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**zfs_dataset.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/zfs/zfs_dataset.py) |  | ✅ |  |  | ✅ | ✅ | ✅ |
@@ -1071,7 +1093,7 @@
 | [**bootstrap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/alpine/bootstrap.py) |  |  | ✅ | ✅ |  |  |  |
 | [**configure.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/alpine/configure.py) |  |  | ✅ | ✅ |  |  |  |
 | [**fallback.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/alpine/fallback.py) |  |  | ✅ | ✅ |  |  |  |
-| [**firewall.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/alpine/firewall.py) |  |  |  |  |  |  |  |
+| [**firewall.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/alpine/firewall.py) |  |  | ✅ | ✅ |  |  |  |
 | [**hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/alpine/hello.py) |  |  | ✅ | ✅ |  |  |  |
 | [**inventory_summary.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/alpine/inventory_summary.py) |  |  | ✅ | ✅ |  |  |  |
 | [**restart_ssh.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/alpine/restart_ssh.py) |  |  | ✅ | ✅ |  |  |  |
@@ -1082,44 +1104,44 @@
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**caddy_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/caddy_article_common.py) |  |  |  |  |  |  |  |
-| [**hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/hello.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**https_site.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/https_site.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**inspect_caddy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/inspect_caddy.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/install.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**reverse_proxy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/reverse_proxy.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**static_site.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/static_site.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**validate.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/validate.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**vendor_repo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/vendor_repo.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/hello.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**https_site.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/https_site.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**inspect_caddy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/inspect_caddy.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/install.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**reverse_proxy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/reverse_proxy.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**static_site.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/static_site.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**validate.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/validate.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**vendor_repo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/caddy/vendor_repo.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/articles/crontab`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**crontab_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/crontab_article_common.py) |  |  |  |  |  |  |  |
-| [**environment.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/environment.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**inspect_crontab.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/inspect_crontab.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**remove.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/remove.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**remove_system.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/remove_system.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**schedule.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/schedule.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**seed_maintenance.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/seed_maintenance.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**special_time.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/special_time.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**stage_jobs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/stage_jobs.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**system_cron.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/system_cron.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**update.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/update.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**environment.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/environment.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**inspect_crontab.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/inspect_crontab.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**remove.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/remove.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**remove_system.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/remove_system.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**schedule.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/schedule.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**seed_maintenance.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/seed_maintenance.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**special_time.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/special_time.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**stage_jobs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/stage_jobs.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**system_cron.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/system_cron.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**update.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crontab/update.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/articles/crowdsec`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**crowdsec_agents.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_agents.py) |  | ❌ |  |  |  |  |  |
+| [**crowdsec_agents.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_agents.py) |  | ✅ |  |  |  |  |  |
 | [**crowdsec_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_article_common.py) |  |  |  |  |  |  |  |
-| [**crowdsec_bootstrap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_bootstrap.py) |  | ✅ |  |  |  | ✅ |  |
+| [**crowdsec_bootstrap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_bootstrap.py) |  |  |  |  |  |  |  |
 | [**crowdsec_bouncers.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_bouncers.py) |  |  |  |  |  |  |  |
 | [**crowdsec_decisions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_decisions.py) |  |  |  |  |  | ✅ |  |
 | [**crowdsec_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_hello.py) |  | ✅ |  |  |  | ✅ |  |
 | [**crowdsec_hub.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_hub.py) |  |  |  |  |  | ✅ |  |
 | [**crowdsec_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_inspect.py) |  | ✅ |  |  |  | ✅ |  |
-| [**crowdsec_tunnel.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_tunnel.py) |  | ✅ |  |  |  | ✅ |  |
+| [**crowdsec_tunnel.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/crowdsec_tunnel.py) |  | ❌ |  |  |  |  |  |
 | [**fail2ban_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/fail2ban_article_common.py) |  |  |  |  |  |  |  |
 | [**fail2ban_bans.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/fail2ban_bans.py) |  |  |  |  |  |  | ❌ |
 | [**fail2ban_check_filters.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/crowdsec/fail2ban_check_filters.py) |  |  |  |  | ✅ | ✅ | ✅ |
@@ -1139,10 +1161,10 @@
 | [**dnf_article_maintenance.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_maintenance.py) | ✅ | ✅ |  |  |  |  |  |
 | [**dnf_article_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_packages.py) | ✅ | ✅ |  |  |  |  |  |
 | [**dnf_article_repositories.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_repositories.py) | ✅ | ✅ |  |  |  |  |  |
-| [**dnf_article_rpm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_rpm.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**dnf_article_rpm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_rpm.py) |  |  |  |  |  |  |  |
 | [**dnf_article_server.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_server.py) | ✅ | ✅ |  |  |  |  |  |
 | [**dnf_article_streams.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_streams.py) | ✅ | ✅ |  |  |  |  |  |
-| [**dnf_article_versions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_versions.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**dnf_article_versions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/dnf/dnf_article_versions.py) | ✅ | ✅ |  |  |  |  |  |
 
 ### `examples/articles/docker_compose_v2`
 
@@ -1176,16 +1198,16 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**firewalld_advanced.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_advanced.py) |  |  |  |  | ❌ | ❌ | ❌ |
-| [**firewalld_application.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_application.py) |  |  |  |  | ❌ | ❌ | ❌ |
+| [**firewalld_advanced.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_advanced.py) |  |  |  |  |  |  | ❌ |
+| [**firewalld_application.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_application.py) |  |  |  |  |  |  | ❌ |
 | [**firewalld_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_article_common.py) |  |  |  |  |  |  |  |
-| [**firewalld_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_cleanup.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**firewalld_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_cleanup.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**firewalld_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_hello.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**firewalld_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_inspect.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**firewalld_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_inspect.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**firewalld_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_install.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**firewalld_rules.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_rules.py) |  |  |  |  | ❌ | ❌ | ❌ |
-| [**firewalld_runtime.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_runtime.py) |  |  |  |  | ❌ | ❌ | ❌ |
-| [**firewalld_zones.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_zones.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**firewalld_rules.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_rules.py) |  |  |  |  |  |  | ❌ |
+| [**firewalld_runtime.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_runtime.py) |  |  |  |  |  |  | ❌ |
+| [**firewalld_zones.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/firewalld/firewalld_zones.py) |  |  |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/articles/fluent_bit`
 
@@ -1193,72 +1215,72 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**fluent_bit_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_article_common.py) |  |  |  |  |  |  |  |
 | [**fluent_bit_bootstrap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_bootstrap.py) |  |  |  |  |  |  |  |
-| [**fluent_bit_cpu.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_cpu.py) | ✅ | ✅ |  |  |  |  |  |
-| [**fluent_bit_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_hello.py) | ✅ | ✅ |  |  |  |  |  |
-| [**fluent_bit_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_inspect.py) | ✅ | ✅ |  |  |  |  |  |
-| [**fluent_bit_logs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_logs.py) | ✅ | ✅ |  |  |  |  |  |
-| [**fluent_bit_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_service.py) | ✅ | ✅ |  |  |  |  |  |
+| [**fluent_bit_cpu.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_cpu.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**fluent_bit_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_hello.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**fluent_bit_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_inspect.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**fluent_bit_logs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_logs.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**fluent_bit_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/fluent_bit/fluent_bit_service.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/articles/incus`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**incus_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_article_common.py) |  |  |  |  |  |  |  |
-| [**incus_bootstrap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_bootstrap.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**incus_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_hello.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**incus_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_inspect.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**incus_instances.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_instances.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**incus_network.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_network.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**incus_pools.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_pools.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**incus_power.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_power.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**incus_profile.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_profile.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**incus_bootstrap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_bootstrap.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**incus_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_hello.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**incus_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_inspect.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**incus_instances.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_instances.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**incus_network.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_network.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**incus_pools.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_pools.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**incus_power.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_power.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**incus_profile.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/incus/incus_profile.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/articles/iptables`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**iptables_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_article_common.py) |  |  |  |  |  |  |  |
-| [**iptables_baseline.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_baseline.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**iptables_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_cleanup.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**iptables_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_hello.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**iptables_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_inspect.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**iptables_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_install.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**iptables_ipv6.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_ipv6.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**iptables_nat.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_nat.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**iptables_rate_limit.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_rate_limit.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**iptables_rendered.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_rendered.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**iptables_services.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_services.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**iptables_snapshot.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_snapshot.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**iptables_baseline.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_baseline.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**iptables_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_cleanup.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**iptables_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_hello.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**iptables_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_inspect.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**iptables_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_install.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**iptables_ipv6.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_ipv6.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**iptables_nat.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_nat.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**iptables_rate_limit.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_rate_limit.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**iptables_rendered.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_rendered.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**iptables_services.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_services.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**iptables_snapshot.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/iptables/iptables_snapshot.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/articles/linux`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**caddy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/caddy.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**commands.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/commands.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**caddy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/caddy.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**commands.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/commands.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**conditional.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/conditional.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**deploy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/deploy.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**facts.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/facts.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/hello.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**deploy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/deploy.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**facts.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/facts.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/hello.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**linux_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/linux_article_common.py) |  |  |  |  |  |  |  |
-| [**packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/packages.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**reboot.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/reboot.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/packages.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**reboot.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/reboot.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**smtp.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/linux/smtp.py) |  |  |  |  |  |  |  |
 
 ### `examples/articles/logrotate`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**app_rule.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/app_rule.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**inspect_logrotate.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/inspect_logrotate.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**install_package.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/install_package.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**app_rule.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/app_rule.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**inspect_logrotate.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/inspect_logrotate.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**install_package.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/install_package.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**logrotate_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/logrotate_article_common.py) |  |  |  |  |  |  |  |
-| [**multi_app.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/multi_app.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**remove_rules.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/remove_rules.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**rotate_now.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/rotate_now.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**size_based.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/size_based.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**stage_logs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/stage_logs.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**timer_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/timer_state.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**multi_app.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/multi_app.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**remove_rules.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/remove_rules.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**rotate_now.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/rotate_now.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**size_based.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/size_based.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**stage_logs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/stage_logs.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**timer_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/logrotate/timer_state.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/articles/migrate`
 
@@ -1305,17 +1327,17 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**configure_global.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/configure_global.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**deploy_2fa.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/deploy_2fa.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**enable_sshd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/enable_sshd.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**enable_sudo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/enable_sudo.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**exempt_accounts.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/exempt_accounts.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**inspect_u2f.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/inspect_u2f.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**install_u2f.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/install_u2f.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**configure_global.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/configure_global.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**deploy_2fa.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/deploy_2fa.py) |  |  |  | ❌ |  |  |  |
+| [**enable_sshd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/enable_sshd.py) |  |  |  | ❌ |  |  |  |
+| [**enable_sudo.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/enable_sudo.py) |  |  |  | ❌ |  |  |  |
+| [**exempt_accounts.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/exempt_accounts.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**inspect_u2f.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/inspect_u2f.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**install_u2f.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/install_u2f.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**pam_u2f_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/pam_u2f_article_common.py) |  |  |  |  |  |  |  |
-| [**restart_sshd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/restart_sshd.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**rollback.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/rollback.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**sync_mappings.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/sync_mappings.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**restart_sshd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/restart_sshd.py) |  |  |  | ❌ |  |  |  |
+| [**rollback.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/rollback.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sync_mappings.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/pam_u2f/sync_mappings.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/articles/podman`
 
@@ -1323,13 +1345,13 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**podman_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_article_common.py) |  |  |  |  |  |  |  |
 | [**podman_build.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_build.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**podman_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_cleanup.py) |  |  |  |  | ❌ |  |  |
+| [**podman_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_cleanup.py) |  |  |  |  |  |  |  |
 | [**podman_container.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_container.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**podman_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_hello.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**podman_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_inspect.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**podman_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_install.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**podman_linger.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_linger.py) |  |  |  |  | ❌ |  |  |
-| [**podman_quadlet.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_quadlet.py) |  |  |  |  | ❌ |  |  |
+| [**podman_linger.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_linger.py) |  |  |  |  | ✅ |  |  |
+| [**podman_quadlet.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_quadlet.py) |  |  |  |  | ❌ | ❌ | ❌ |
 | [**podman_resources.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/podman/podman_resources.py) |  |  |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/articles/rust`
@@ -1348,54 +1370,54 @@
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**step_ca_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_article_common.py) |  |  |  |  |  |  |  |
-| [**step_ca_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_hello.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**step_ca_initialize.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_initialize.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**step_ca_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_inspect.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**step_ca_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_install.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**step_ca_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_hello.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**step_ca_initialize.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_initialize.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**step_ca_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_inspect.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**step_ca_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_install.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**step_ca_provisioners.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_provisioners.py) |  |  |  |  |  |  |  |
-| [**step_ca_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_service.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**step_ca_standdown.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_standdown.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**step_ca_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_service.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**step_ca_standdown.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/step_ca/step_ca_standdown.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/articles/sysctl`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**sysctl_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_article_common.py) |  |  |  |  |  |  |  |
-| [**sysctl_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_cleanup.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**sysctl_dropin_edit.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_dropin_edit.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**sysctl_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_hello.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**sysctl_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_inspect.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**sysctl_network_profile.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_network_profile.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**sysctl_one_parameter.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_one_parameter.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**sysctl_security_profile.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_security_profile.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**sysctl_staged_apply.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_staged_apply.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**sysctl_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_cleanup.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_dropin_edit.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_dropin_edit.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_hello.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_inspect.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_network_profile.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_network_profile.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_one_parameter.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_one_parameter.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_security_profile.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_security_profile.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**sysctl_staged_apply.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/sysctl/sysctl_staged_apply.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 
 ### `examples/articles/systemd_networkd`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**systemd_networkd_activate.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_activate.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**systemd_networkd_activate.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_activate.py) |  | ❌ |  |  |  |  |  |
 | [**systemd_networkd_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_article_common.py) |  |  |  |  |  |  |  |
-| [**systemd_networkd_bond.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_bond.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**systemd_networkd_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_cleanup.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**systemd_networkd_dhcp.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_dhcp.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**systemd_networkd_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_hello.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**systemd_networkd_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_inspect.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**systemd_networkd_rendered.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_rendered.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**systemd_networkd_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_service.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**systemd_networkd_static.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_static.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**systemd_networkd_bond.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_bond.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**systemd_networkd_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_cleanup.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**systemd_networkd_dhcp.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_dhcp.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**systemd_networkd_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_hello.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**systemd_networkd_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_inspect.py) | ❌ | ❌ |  |  |  |  |  |
+| [**systemd_networkd_rendered.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_rendered.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**systemd_networkd_service.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_service.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**systemd_networkd_static.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_static.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/articles/tailscale`
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**tailscale_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_article_common.py) |  |  |  |  |  |  |  |
-| [**tailscale_connect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_connect.py) |  |  |  |  |  |  |  |
-| [**tailscale_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_hello.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**tailscale_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_inspect.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**tailscale_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_install.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**tailscale_subnet_router.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_subnet_router.py) |  |  |  |  |  |  |  |
-| [**wireguard_tunnel.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/wireguard_tunnel.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**tailscale_connect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_connect.py) |  | ❌ |  |  |  |  |  |
+| [**tailscale_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_hello.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**tailscale_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_inspect.py) | ❌ | ❌ |  |  | ❌ | ❌ | ❌ |
+| [**tailscale_install.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_install.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**tailscale_subnet_router.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_subnet_router.py) |  | ❌ |  |  |  |  |  |
+| [**wireguard_tunnel.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/wireguard_tunnel.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 
 ### `examples/articles/uv`
 
@@ -1403,11 +1425,11 @@
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | [**uv_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_article_common.py) |  |  |  |  |  |  |  |
 | [**uv_bootstrap.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_bootstrap.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**uv_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_cleanup.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**uv_cleanup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_cleanup.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**uv_environment.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_environment.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**uv_hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_hello.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**uv_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_inspect.py) |  |  |  |  | ❌ | ❌ | ❌ |
-| [**uv_maintenance.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_maintenance.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**uv_inspect.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_inspect.py) |  |  |  |  |  |  | ❌ |
+| [**uv_maintenance.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_maintenance.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**uv_packages.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_packages.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**uv_python.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_python.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**uv_tools.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/uv/uv_tools.py) |  |  |  |  | ✅ | ✅ | ✅ |
@@ -1416,12 +1438,12 @@
 
 | Example | CentOS 9 | Alma 10.3 | Alpine 3.22 | Alpine 3.25 | Ubuntu 22.04 | Ubuntu 24.04 | Ubuntu 26.04 |
 | --- | --- | --- | --- | --- | --- | --- | --- |
-| [**deprovision_website.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/deprovision_website.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/hello.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**https.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/https.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**nginx.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/nginx.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**operations.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/operations.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**static_site.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/static_site.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**deprovision_website.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/deprovision_website.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**hello.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/hello.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**https.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/https.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**nginx.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/nginx.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**operations.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/operations.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**static_site.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/static_site.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**web_app.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/web_app.py) |  |  |  |  |  |  |  |
 | [**website.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/website.py) |  |  |  |  |  |  |  |
 | [**website_article_common.py**](https://github.com/kimjarvis/reemote/blob/main/examples/articles/website/website_article_common.py) |  |  |  |  |  |  |  |
@@ -1437,61 +1459,61 @@
 | [**certbot.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/certbot.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**clamav.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/clamav.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**composer.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/composer.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**composing_roles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/composing_roles.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**composing_roles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/composing_roles.py) |  |  |  |  | 🕒 | 🕒 | 🕒 |
 | [**containerd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/containerd.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**daemonize.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/daemonize.py) | ✅ |  |  |  | ✅ | ✅ |  |
-| [**datadog.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/datadog.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**docker.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/docker.py) |  |  |  |  |  |  |  |
+| [**datadog.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/datadog.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**docker.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/docker.py) |  |  |  |  |  | ❌ |  |
 | [**dotfiles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/dotfiles.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**drush.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/drush.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**elasticsearch.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/elasticsearch.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**elasticsearch_curator.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/elasticsearch_curator.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**elasticsearch_curator.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/elasticsearch_curator.py) |  | ⚠️ |  |  |  |  | ❌ |
 | [**exim.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/exim.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**firewall.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/firewall.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**fluentd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/fluentd.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**git.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/git.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**github_users.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/github_users.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**gitlab.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/gitlab.py) | ✅ |  |  |  |  | ✅ |  |
+| [**gitlab.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/gitlab.py) | 🕒 |  |  |  | 🕒 | 🕒 |  |
 | [**glusterfs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/glusterfs.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**go.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/go.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**haproxy.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/haproxy.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**helm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/helm.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**helm.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/helm.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**hosts.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/hosts.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**htpasswd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/htpasswd.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**java.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/java.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**kibana.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kibana.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**kubectl.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kubectl.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**kubernetes.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kubernetes.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**logstash.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/logstash.py) | 🕒 | 🕒 |  |  | 🕒 | 🕒 | 🕒 |
-| [**mailhog.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/mailhog.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**kubernetes.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/kubernetes.py) | ✅ |  |  |  | ✅ | ✅ | ✅ |
+| [**logstash.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/logstash.py) | ❌ | ❌ |  |  | ❌ | ❌ | ❌ |
+| [**mailhog.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/mailhog.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**memcached.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/memcached.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**minio.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/minio.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**minio.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/minio.py) | ❌ | ❌ |  |  |  |  |  |
 | [**munin_node.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/munin_node.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**nfs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nfs.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**nginx.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nginx.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
-| [**node_exporter.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/node_exporter.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**nodejs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nodejs.py) |  |  |  |  |  |  | ❌ |
+| [**nginx.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nginx.py) |  |  |  |  | ✅ | ✅ | ✅ |
+| [**node_exporter.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/node_exporter.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
+| [**nodejs.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nodejs.py) |  |  |  |  | ❌ |  |  |
 | [**ntp.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/ntp.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**nut_client.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nut_client.py) |  |  |  |  |  |  | ❌ |
+| [**nut_client.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/nut_client.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**packer.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/packer.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**passenger.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/passenger.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**php.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php.py) |  |  |  |  | ✅ | ✅ | ✅ |
-| [**php_memcached.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_memcached.py) |  |  |  |  |  |  |  |
+| [**php.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**php_memcached.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_memcached.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**php_mysql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_mysql.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**php_pecl.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_pecl.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**php_pgsql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_pgsql.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**php_redis.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_redis.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**php_versions.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_versions.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**php_xdebug.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/php_xdebug.py) |  |  |  |  | ✅ | ✅ |  |
-| [**pip.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/pip.py) |  |  |  |  |  | ❌ |  |
+| [**pip.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/pip.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**postfix.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/postfix.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**postgresql.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/postgresql.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**rabbitmq.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/rabbitmq.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |  |
+| [**rabbitmq.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/rabbitmq.py) | ✅ | ✅ |  |  | ✅ | ✅ |  |
 | [**redis.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/redis.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**repo_epel.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/repo_epel.py) | ✅ | ✅ |  |  |  |  |  |
 | [**repo_remi.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/repo_remi.py) | ✅ | ✅ |  |  |  |  |  |
-| [**ruby.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/ruby.py) | ❌ |  |  |  |  |  |  |
-| [**rustup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/rustup.py) |  |  |  |  | 🕒 |  |  |
+| [**ruby.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/ruby.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+| [**rustup.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/rustup.py) | ✅ | ✅ |  |  |  | ✅ | ✅ |
 | [**samba.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/samba.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**security.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/security.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**solr.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/solr.py) |  |  |  |  |  |  |  |
@@ -1502,3 +1524,4 @@
 | [**users.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/users.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**varnish.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/varnish.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
 | [**zabbix_agent.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/zabbix_agent.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
+

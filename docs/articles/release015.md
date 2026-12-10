@@ -1,37 +1,33 @@
 # Reemote 0.1.5
 
-This is a large but still minor release.  A lot of new functionality has been added but existing applications using the library require no code changes.
+This is a large but minor release.  Existing applications using the library require no code changes.
 
-Release `0.1.5` contains fifty-two module namespaces, seventy-one roles, and twenty-seven articles that walk a reader from the canonical quickstart to a persistent-host deployment.
+## New modules
 
-The execution model is unchanged: you write an ordinary Python generator that yields operations, gather typed facts from the targets, and use the preview to read the plan and changes before anything is sent to the hosts. Reemote needs only a POSIX shell and an SSH or container connection.  Python is not needed on the managed hosts.
-
-## Welcome on-board
-
-Join me in welcoming Qihao Guo and Kai Li to the downstream team.
-
-To match the rapid, and accelerating, pace of upstream development, we are growing our engineering capacity. Qihao and Kai will be focusing on helping us catch up on the three-month backlog of upstream changes and streamlining how we track and integrate future updates. Welcome aboard!
-
-## Module namespaces with no pyinfra equivalent
-
-Each namespace below was checked against the module names in pyinfra's `facts/` and `operations/` trees, and each one is a subject pyinfra does not manage.
-
-Twenty-seven of the fifty-two namespaces sit beside a pyinfra module of the same name: `apk`, `apt`, `cargo`, `crontab`, `dnf`, `files`, `flatpak`, `gem`, `git`, `go`, `gpg`, `hardware`, `iptables`, `lxd`, `mysql`, `npm`, `openrc`, `pip`, `pnpm`, `podman`, `postgresql`, `selinux`, `server`, `snap`, `systemd`, `uv` and `zfs`. Two more manage a subject pyinfra reaches through a differently named module — `sysctl`, which pyinfra ships as `server.sysctl`, and `docker_compose_v2`, which pyinfra ships inside `docker`. The twenty-three below have no pyinfra equivalent at all.
+Thirty-two of the fifty-two namespaces under `reemote.modules` are new since release 0.1.4.
 
 | Module | What it manages |
 | --- | --- |
 | [buildx](https://reemote.org/modules/buildx/) | Docker Buildx builders: availability, the builder listing, the active builder and cache disk usage, then builder creation and removal, `--builder` selection, cache pruning and `docker buildx build` runs. |
 | [caddy](https://reemote.org/modules/caddy/) | Caddy web servers: the installed version, Caddyfile validation, service and enabled state, the Debian package, the validated configuration file and its systemd lifecycle. |
+| [cargo](https://reemote.org/modules/cargo/) | Rust crates installed with `cargo install`: the installed set, the latest published versions and one `CARGO_HOME`'s config, then crate reconciles, git sources, feature/lockfile selection and cache cleanup. |
+| [crontab](https://reemote.org/modules/crontab/) | Scheduled cron entries: per-user crontab tables and system files such as those under `/etc/cron.d`, each entry reconciled against the current table or file. |
 | [crowdsec](https://reemote.org/modules/crowdsec/) | CrowdSec through `cscli`: version, decisions, bouncers, machines, Hub collections and Hub status, then adding and removing decisions, enrolling bouncers and machines, Hub upgrades and acquisition configuration. |
+| [docker_compose_v2](https://reemote.org/modules/docker_compose_v2/) | Docker Compose stacks: project and service inventory, the rendered config and the Compose version, then `up -d` reconciles, overlay files, image pulls and builds, one-off `run --rm` commands and readiness waits. |
 | [fail2ban](https://reemote.org/modules/fail2ban/) | Fail2ban jails, banned addresses and per-jail status, with idempotent runtime ban and unban and a configuration reload. |
-| [firewalld](https://reemote.org/modules/firewalld/) | firewalld zones, services, ports, protocols, rich rules, ipsets, source bindings, interface assignment, masquerade and port forwarding, ICMP handling, lockdown and panic mode, across both the runtime and permanent scopes. |
 | [fluent_bit](https://reemote.org/modules/fluent_bit/) | Fluent Bit version, configuration validity, compiled plugins and buffer statistics, plus the vendor-repository package install, classic pipeline configuration and includes and the systemd or OpenRC service. |
+| [gem](https://reemote.org/modules/gem/) | RubyGems packages: installed gems and their remote versions, then reconciled installs, upgrades and removals system-wide or into the invoking user's gem directory. |
+| [go](https://reemote.org/modules/go/) | Go binaries installed with `go install`: installed tools, the active toolchain version and target, `go env`, side-by-side SDKs, module metadata and embedded build info, then package installs and removals, cache cleanup and builds. |
 | [incus](https://reemote.org/modules/incus/) | Incus instances, storage pools, networks and profiles, read as raw JSON facts and reconciled by `ensure_*` operations that never destroy unmanaged state. |
 | [logrotate](https://reemote.org/modules/logrotate/) | The installed release, the stanzas parsed from `/etc/logrotate.conf` and every drop-in, and last-rotation timestamps; validated drop-in writes, a forced rotation and the `logrotate.timer` unit. |
 | [lxc](https://reemote.org/modules/lxc/) | Classic liblxc containers — not LXD: the `lxc-ls` inventory, runtime info, available templates, effective and raw configuration, lifecycle, configuration reconciliation, `lxc.attach` and snapshots. |
 | [netplan](https://reemote.org/modules/netplan/) | Ubuntu netplan: the merged configuration text, the renderer and drop-in listing, `0600` YAML drop-in writes validated with `netplan generate`, drop-in removal and a self-rolling-back apply. |
 | [nftables](https://reemote.org/modules/nftables/) | Native nftables as structured JSON facts — tables, chains, rules and sets — with operations for each resource, set elements included, plus atomic whole-ruleset loading. |
+| [npm](https://reemote.org/modules/npm/) | npm packages: installed top-level packages and pending updates globally or in one project, then reconciled installs, updates and removals with version pins. |
 | [pam_u2f](https://reemote.org/modules/pam_u2f/) | pam-u2f installation, the global module options, centralized FIDO2/U2F credential mappings and per-service PAM rules. |
+| [pip](https://reemote.org/modules/pip/) | Python packages installed with pip: the environment's frozen packages, then reconciled installs, upgrades, force-reinstalls, requirement files and removals, plus virtual-environment creation. |
+| [pnpm](https://reemote.org/modules/pnpm/) | pnpm packages: installed top-level packages, lockfile-versus-`node_modules` drift, pending registry updates and the client version, then reconciled adds, updates, removals and project installs. |
+| [podman](https://reemote.org/modules/podman/) | Podman inventory and resources: system info, containers, images, pods, networks and volumes, with container, image, volume and network management plus build, prune, compose and exec helpers. |
 | [quadlet](https://reemote.org/modules/quadlet/) | Podman Quadlet source units (`.container`, `.volume`, `.network`, `.pod`, `.kube`, `.image`, `.build`), the systemd units the generator writes, lint results, directory ownership, user lingering and the generated services. |
 | [ruff](https://reemote.org/modules/ruff/) | Ruff on a remote host: version and executable path, JSON diagnostics and formatting diffs, then installation, TOML configuration, autofix, formatting and a lint gate. |
 | [rustup](https://reemote.org/modules/rustup/) | rustup toolchains: the default toolchain and the installed set, installed target triples and components, with operations that converge each of the three. |
@@ -40,13 +36,14 @@ Twenty-seven of the fifty-two namespaces sit beside a pyinfra module of the same
 | [systemd_journald](https://reemote.org/modules/systemd_journald/) | systemd-journald effective configuration, storage mode, disk usage and verification status, then drop-in configuration, persistence, rotation, flushing and journal vacuuming. |
 | [systemd_networkd](https://reemote.org/modules/systemd_networkd/) | systemd-networkd `.network`, `.netdev` and `.link` unit files, the manager configuration, `networkctl` link state and the reload that applies them. |
 | [tailscale](https://reemote.org/modules/tailscale/) | Tailscale daemon and node state — addresses, peer count, preferences, status — then node configuration, authentication from a supplied key, connection state and IP forwarding. |
-| [ufw](https://reemote.org/modules/ufw/) | UFW rules, firewall state, logging level, default policy, a full reset and the packaged application profiles. |
+| [uv](https://reemote.org/modules/uv/) | Python tooling through `uv`: environments, install layout and version, `uv tool` projects, present and downloadable interpreters, then package reconciles, tool management and Python downloads. |
 | [wireguard](https://reemote.org/modules/wireguard/) | WireGuard interfaces and peers as live facts, key-pair generation that preserves existing keys, root-owned `0600` wg-quick configuration, peer-only sync without a tunnel restart, and the service. |
 | [zabbix](https://reemote.org/modules/zabbix/) | A Zabbix server over JSON-RPC from the **control node** rather than the target: host groups, monitored hosts and interfaces, and host macros. |
+| [zfs](https://reemote.org/modules/zfs/) | ZFS pools, datasets, filesystems, snapshots and volumes read as facts, then managed datasets, snapshots, volumes, clones and their properties; pool layout stays out of scope. |
 
 ## Roles
 
-Each of the seventy-one roles is a library module under `reemote.roles`: a factory that takes a typed variables model and returns one resumable generator per host, so a role is imported, called, composed and tested like any other part of the library.  Each row names the Ansible role the port migrated.
+Each of the seventy-one roles is a library module under `reemote.roles`.  Each row names the Ansible role the port migrated.
 
 | Role | What it does | Adapted from Ansible role |
 | --- | --- | --- |
@@ -127,7 +124,7 @@ The [roles catalogue](https://reemote.org/roles/) carries the rest of the detail
 
 ## Articles
 
-Twenty-seven long-form articles share a common format: the canonical container quickstart first, then an inventory of real SSH hosts, then runnable examples in execution order, each with a script in the repository and an offline pytest gate. Every one of them ends by previewing the change, applying it and re-running for convergence.  These articles are also published to hashnode and dev.to.  
+These articles are also published to hashnode and dev.to.  
 
 | Article | What it covers |
 | --- | --- |
@@ -163,7 +160,7 @@ Twenty-seven long-form articles share a common format: the canonical container q
 
 Coverage on real machines is recorded in the [example test matrix](https://reemote.org/matrix/): 1,079 files under [`examples/`](https://github.com/kimjarvis/reemote/tree/main/examples), swept across seven hosts running seven distribution releases — CentOS Stream 9, AlmaLinux 10.3, Alpine 3.22 and 3.25, and Ubuntu 22.04, 24.04 and 26.04.
 
-The library ships with 12603 pytests.
+The library ships with 12,603 pytests.
 
 - Reemote documentation: <https://reemote.org/>
 - Source: <https://github.com/kimjarvis/reemote/tree/main>

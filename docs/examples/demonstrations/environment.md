@@ -3,7 +3,7 @@
 Scripts under `examples/demonstrations/environment/` — scenarios that cross
 module boundaries to show the [`op`][reemote.core.op] meta-parameter
 `env`, the operation counterpart of the `env` keyword the
-[actions](../../actions/actions.md) take and the equivalent of Ansible's
+[actions](../../actions.md) take and the equivalent of Ansible's
 task-level `environment:`. Where the
 [privilege demonstrations](privilege.md) control *who* runs a command, these
 control *what the command sees*: variables set in the environment of the

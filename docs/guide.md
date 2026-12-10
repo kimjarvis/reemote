@@ -26,7 +26,7 @@ The documentation is small and deliberately layered:
 | **Home** ([index](index.md)) | An under-a-minute introduction: install, one docker-connector inventory, one script, dry run and apply. |
 | **Guide** (this page) | The one-hour progression from a first script to the execution model and extension points. |
 | **API Reference → Modules** | One page per subject area — [files](modules/files.md), [apt](modules/apt.md), [dnf](modules/dnf.md), [systemd](modules/systemd.md), [server](modules/server.md) and more. Each page lists the facts and operations of that namespace with their signatures, arguments, return types and the exceptions they raise. |
-| **API Reference → Actions** ([actions](actions/actions.md)) | The immediate-execution escape hatch: bespoke commands, staged scripts, connection waits. |
+| **API Reference → Actions** ([actions](actions.md)) | The immediate-execution escape hatch: bespoke commands, staged scripts, connection waits. |
 | **API Reference → Connectors** ([ssh](connectors/ssh.md), [docker](connectors/docker.md)) | How a host connects — SSH by default, or a local Docker/Podman container. |
 
 The reference pages are generated from the library's own docstrings, so they always match the code you have installed. The narrative pages (Home, Guide) explain the model; the reference pages explain the individual facts and operations.

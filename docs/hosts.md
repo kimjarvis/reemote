@@ -343,7 +343,7 @@ every host whose credentials were rejected is reported at once.
 ### Raw-result seams for actions
 
 The fail-fast paths above serve facts and operations, where a non-zero exit is
-a problem the library must surface. [Actions](actions/actions.md) need the opposite:
+a problem the library must surface. [Actions](actions.md) need the opposite:
 the command's own exit status must travel back as *data*, so the caller decides
 what a bespoke command's failure means. Two raw-result seams provide that
 without re-interpreting the outcome:

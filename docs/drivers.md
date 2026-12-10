@@ -129,7 +129,7 @@ run_prepare ──► materialize() ──► (changed, reason, commands)   [pla
 run_apply   ──► materialize() ──► await send_command() per cmd  [host mutated]
 ```
 
-This invariant also powers the **in-deploy guard** for [actions](actions/actions.md).
+This invariant also powers the **in-deploy guard** for [actions](actions.md).
 `run_prepare` and `run_apply` are wrapped by `_deploy_phase`, which sets a
 `ContextVar` for their duration (propagating into the per-host tasks
 `asyncio.gather` spawns) and resets it cleanly even when a phase raises. Only

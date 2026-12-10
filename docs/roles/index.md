@@ -970,7 +970,7 @@ The worked example is
 which composes `apache` and `php` and consumes their outputs to drive the parent —
 including the detail above, that a dry pass never publishes outputs because the
 body parks on the first barrier before the capture line runs. The barrier and
-`scoped` contract is [Barriers](../stages.md); the variables channel — model
+`scoped` contract is [Stages](../stages.md); the variables channel — model
 defaults, then the entry's role mapping, then call-site `overrides` — is
 [Role variables](../rolevars.md#precedence).
 

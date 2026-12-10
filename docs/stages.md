@@ -1,6 +1,4 @@
-# Barriers
-
-<!---
+# Stages
 
 `reemote.stages` holds the stream types the wave-loop driver
 [`run_waves`][reemote.drivers.run_waves] consumes. A *role* is a deploy
@@ -14,18 +12,18 @@ A barrier parks the generator until the driver executes it and resumes the body
 with the result via `gen.send(value)`. There are four, because they are the four
 things a **synchronous** generator body cannot do for itself: read a fact, run an
 action, close a wave and read its report, and await control-side IO.
-[`Barrier`][reemote.stages.Barrier] is the union of the four — a PEP 604 union,
+`Barrier` is the union of the four — a PEP 604 union,
 so the driver classifies an item with one `isinstance` — and
-[`StageItem`][reemote.stages.StageItem] widens it with `OperationRequest`.
-[`Deploy`][reemote.stages.Deploy] is the per-host generator signature a factory
+`StageItem` widens it with `OperationRequest`.
+`Deploy` is the per-host generator signature a factory
 returns; an `async def` factory returns exactly this type once awaited.
 
 | Barrier | Constructor | Sends back | Host contact |
 |---|---|---|---|
-| [`FactRequest`][reemote.stages.FactRequest] | [`fact`][reemote.stages.fact] | the fact's value | one host |
-| [`ActionRequest`][reemote.stages.ActionRequest] | [`act`][reemote.stages.act] | a [`Result`][reemote.actions.Result] | one host |
-| [`CheckpointRequest`][reemote.stages.CheckpointRequest] | [`checkpoint`][reemote.stages.checkpoint] | the wave's [`ApplyReport`][reemote.drivers.ApplyReport], sliced to scope | none |
-| [`ControlRequest`][reemote.stages.ControlRequest] | [`control`][reemote.stages.control] | the coroutine's return value | controller |
+| [`FactRequest`][reemote.stages.FactRequest] | `fact` | the fact's value | one host |
+| [`ActionRequest`][reemote.stages.ActionRequest] | `act` | a [`Result`][reemote.actions.Result] | one host |
+| [`CheckpointRequest`][reemote.stages.CheckpointRequest] | `checkpoint` | the wave's [`ApplyReport`][reemote.drivers.ApplyReport], sliced to scope | none |
+| [`ControlRequest`][reemote.stages.ControlRequest] | `control` | the coroutine's return value | controller |
 
 ## The four barriers
 
@@ -40,7 +38,7 @@ returns; an `async def` factory returns exactly this type once awaited.
 - **`act(Shell, command="apache2 -v")`** runs an action now and sends the
   outcome back. A non-zero exit is **data** in the
   [`Result`][reemote.actions.Result], not an exception, matching the
-  [action contract](actions/actions.md); transport and privilege failures still
+  [action contract](actions.md); transport and privilege failures still
   raise. Because a barrier is executed by the driver *outside* the pull, a
   `gather_action(...)` call written directly in the body still raises
   `ActionInDeployError` — the in-deploy guard is held during pulls only.
@@ -61,7 +59,7 @@ returns; an `async def` factory returns exactly this type once awaited.
 
 ## Scope, not name
 
-[`scoped`][reemote.stages.scoped] tags every item a deploy yields with a report
+`scoped` tags every item a deploy yields with a report
 path:
 
 ```python
@@ -69,7 +67,7 @@ yield from scoped("apache", apache(v))(host)
 ```
 
 It stamps `("apache",)` onto the front of each item's `scope` tuple, so the
-report tree and a [`checkpoint`][reemote.stages.checkpoint] slice can tell which
+report tree and a `checkpoint` slice can tell which
 role emitted an item — **without** rewriting
 [`OperationRequest.name`][reemote.core.OperationRequest], which
 [`changed_hosts`][reemote.handlers.changed_hosts] matches on. `scope` is
@@ -107,8 +105,6 @@ outcome may depend on requests that were planned but never applied. See
 [Roles are resumable deploys](guide.md#roles-are-resumable-deploys) for the
 narrative.
 
---->
-
 ::: reemote.stages
     options:
       # Skip the ``reemote.stages`` module root heading; the four barrier
@@ -120,6 +116,7 @@ narrative.
         - ActionRequest
         - CheckpointRequest
         - ControlRequest
+        - RoleRecursionError
       # Render each barrier's signature and docstring only; the frozen dataclass
       # fields (fact_cls, action_cls, func, scope, name, args, kwargs) are already
       # described in the class signature and are not part of the documented API.

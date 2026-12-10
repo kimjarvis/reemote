@@ -127,31 +127,19 @@ plugins:
               - "!^(close_wave|mark_unknown)$" # WaveReport driver-internal bookkeeping (signatures reference the private WaveRuntime), not consumer API
 
 nav:
-  - Home: index.md
-  - Guide: guide.md
-#  - Migrating: migrating.md
-#  - Articles:
-#      - Tutorials:
-#        - Website: articles/website.md
-#      - Introductions:
-#        - General: articles/introduction.md
-#        - Alpine: articles/alpine.md
-#        - CentOS: articles/centos.md
-#        - Ubuntu: articles/ubuntu.md
-#      - Ansible to Python: articles/migrating.md
-
-#  - Examples:
-#      - Overview: examples.md
-#      - Modules:
+  - Home: home.md
   - API Reference:
-#      - Drivers: drivers.md
-#      - Core: core.md
-#      - Commands: commands.md
-#      - Hosts: hosts.md
-#      - Exceptions: exceptions.md
+      - API Components:
+        - Actions: actions.md
+        - Handlers: handlers.md
+        - Stages: stages.md
+        - Drivers: drivers.md
+        - Core: core.md
+        - Commands: commands.md
+        - Hosts: hosts.md
+        - Role Variables: rolevars.md
       # Groups mirror the categories in docs/modules/index.md.
       - Modules:
-#          - Overview: modules/index.md
           - Package Managers:
             - apk: modules/apk.md
             - apt: modules/apt.md
@@ -214,19 +202,14 @@ nav:
           - Monitoring:
             - fluent_bit: modules/fluent_bit.md
             - zabbix: modules/zabbix.md
-      - Actions: actions/actions.md
       - Connectors:
           - docker: connectors/docker.md
           - ssh: connectors/ssh.md
-      - Handlers: handlers.md
-      - Barriers: stages.md
-#      - Role Variables: rolevars.md
   # Migrated Ansible roles, now first-class library citizens: one page per role
   # under docs/roles/, fronted by the docs/roles/index.md catalogue. The legacy
   # Examples -> Roles pages and their examples/roles/* monoliths are retired.
   # Groups mirror the "Roles by type" categories in docs/roles/index.md.
       - Roles:
-#          - Overview: roles/index.md
           - Web Servers:
             - apache: roles/apache.md
             - apache_php_fpm: roles/apache_php_fpm.md
@@ -307,14 +290,13 @@ nav:
             - dotfiles: roles/dotfiles.md
           - Time Synchronisation:
             - ntp: roles/ntp.md
-
+      - Migrating Ansible roles: migrating.md
 
   - Articles:
       - General:
-        - Configuration Management 1: articles/linux.md
-        - Configuration Management 2: articles/website.md
+        - Configuration Management: articles/linux.md
+        - Configure a website: articles/website.md
         - Migrating Ansible Roles: articles/migrate.md
-        - Release 0.1.5: articles/release015.md
       - Connectors:
         - Docker connector: articles/docker_connector.md
       - Modules:
@@ -341,57 +323,71 @@ nav:
         - systemd_networkd: articles/systemd_networkd.md
         - Tailscale and WireGuard: articles/tailscale.md
         - Managing Python on servers using Python: articles/uv.md
+
+  - Examples:
+      # One page per module directory under examples/modules/, in the same
+      # order as the mkdocstrings paths list above.
+      - Modules:
+          - apk: examples/modules/apk.md
+          - apt: examples/modules/apt.md
+          - buildx: examples/modules/buildx.md
+          - caddy: examples/modules/caddy.md
+          - cargo: examples/modules/cargo.md
+          - crontab: examples/modules/crontab.md
+          - crowdsec: examples/modules/crowdsec.md
+          - dnf: examples/modules/dnf.md
+          - docker_compose_v2: examples/modules/docker_compose_v2.md
+          - fail2ban: examples/modules/fail2ban.md
+          - files: examples/modules/files.md
+          - firewalld: examples/modules/firewalld.md
+          - flatpak: examples/modules/flatpak.md
+          - fluent_bit: examples/modules/fluent_bit.md
+          - gem: examples/modules/gem.md
+          - git: examples/modules/git.md
+          - go: examples/modules/go.md
+          - gpg: examples/modules/gpg.md
+          - hardware: examples/modules/hardware.md
+          - incus: examples/modules/incus.md
+          - iptables: examples/modules/iptables.md
+          - logrotate: examples/modules/logrotate.md
+          - lxc: examples/modules/lxc.md
+          - lxd: examples/modules/lxd.md
+          - mysql: examples/modules/mysql.md
+          - netplan: examples/modules/netplan.md
+          - nftables: examples/modules/nftables.md
+          - npm: examples/modules/npm.md
+          - openrc: examples/modules/openrc.md
+          - pam_u2f: examples/modules/pam_u2f.md
+          - pip: examples/modules/pip.md
+          - pnpm: examples/modules/pnpm.md
+          - podman: examples/modules/podman.md
+          - postgresql: examples/modules/postgresql.md
+          - quadlet: examples/modules/quadlet.md
+          - ruff: examples/modules/ruff.md
+          - rustup: examples/modules/rustup.md
+          - selinux: examples/modules/selinux.md
+          - server: examples/modules/server.md
+          - snap: examples/modules/snap.md
+          - step_ca: examples/modules/step_ca.md
+          - sysctl: examples/modules/sysctl.md
+          - sysctl_d: examples/modules/sysctl_d.md
+          - systemd: examples/modules/systemd.md
+          - systemd_journald: examples/modules/systemd_journald.md
+          - systemd_networkd: examples/modules/systemd_networkd.md
+          - tailscale: examples/modules/tailscale.md
+          - ufw: examples/modules/ufw.md
+          - uv: examples/modules/uv.md
+          - wireguard: examples/modules/wireguard.md
+          - zabbix: examples/modules/zabbix.md
+          - zfs: examples/modules/zfs.md
+      - Demonstrations:
+          - Actions: examples/actions.md
+          - Composition: examples/demonstrations/composition.md
+          - Connectors: examples/demonstrations/connectors.md
+          - Environment: examples/demonstrations/environment.md
+          - Privilege: examples/demonstrations/privilege.md
+          - Waves: examples/demonstrations/waves.md
+
   - Test Matrix: matrix.md
-
-
-
-#  - Examples:
-#      - Overview: examples.md
-#      - Actions: examples/actions.md
-#      - Modules:
-#          - apk: examples/modules/apk.md
-#          - apt: examples/modules/apt.md
-#          - cargo: examples/modules/cargo.md
-#          - caddy: examples/modules/caddy.md
-#          - crontab: examples/modules/crontab.md
-#          - dnf: examples/modules/dnf.md
-#          - docker_compose_v2: examples/modules/docker_compose_v2.md
-#          - fail2ban: examples/modules/fail2ban.md
-#          - files: examples/modules/files.md
-#          - firewalld: examples/modules/firewalld.md
-#          - flatpak: examples/modules/flatpak.md
-#          - fluent_bit: examples/modules/fluent_bit.md
-#          - gem: examples/modules/gem.md
-#          - git: examples/modules/git.md
-#          - go: examples/modules/go.md
-#          - gpg: examples/modules/gpg.md
-#          - hardware: examples/modules/hardware.md
-#          - iptables: examples/modules/iptables.md
-#          - lxd: examples/modules/lxd.md
-#          - mysql: examples/modules/mysql.md
-#          - npm: examples/modules/npm.md
-#          - openrc: examples/modules/openrc.md
-#          - pam_u2f: examples/modules/pam_u2f.md
-#          - pip: examples/modules/pip.md
-#          - pnpm: examples/modules/pnpm.md
-#          - podman: examples/modules/podman.md
-#          - postgresql: examples/modules/postgresql.md
-#          - rustup: examples/modules/rustup.md
-#          - selinux: examples/modules/selinux.md
-#          - server: examples/modules/server.md
-#          - snap: examples/modules/snap.md
-#          - step_ca: examples/modules/step_ca.md
-#          - sysctl: examples/modules/sysctl.md
-#          - sysctl_d: examples/modules/sysctl_d.md
-#          - systemd: examples/modules/systemd.md
-#          - ufw: examples/modules/ufw.md
-#          - uv: examples/modules/uv.md
-#          - wireguard: examples/modules/wireguard.md
-#      - Demonstrations:
-#          - Composition: examples/demonstrations/composition.md
-#          - Connectors: examples/demonstrations/connectors.md
-#          - Environment: examples/demonstrations/environment.md
-#          - Privilege: examples/demonstrations/privilege.md
-#          - Waves: examples/demonstrations/waves.md
 
 

@@ -1,7 +1,5 @@
 # Actions
 
-<!---
-
 `reemote.actions` is the escape hatch for acting on servers **outside the
 deploy model** — the pragmatic cases the deploy model cannot serve: bespoke
 software with no [fact](guide.md#facts) to read it and no
@@ -15,7 +13,7 @@ the target servers *now* and hands back what happened.
 Actions are conceptually **orthogonal** to the prepare/apply model, and the
 split is *enforced*, not conventional. They are deliberately not facts, not
 operations, and not part of any `modules/` namespace: they live in their own
-[`reemote.actions`][reemote.actions] module and are driven by their own
+`reemote.actions` module and are driven by their own
 fan-out, [`gather_action`][reemote.actions.gather_action].
 
 ## Where actions belong
@@ -305,8 +303,6 @@ split; see the [example](examples/actions.md#deploy-action-deploy).
 
 ## Reference
 
---->
-
 ## shell Actions
 
 ::: reemote.actions
@@ -316,12 +312,15 @@ split; see the [example](examples/actions.md#deploy-action-deploy).
         - Shell
         - Script
         - WaitForConnection
-
-[//]: # (        - gather_action)
-
-[//]: # (        - ActionInDeployError)
-
-[//]: # (        - ConnectionTimeoutError)
+        - gather_action
+        - ActionInDeployError
+        - ConnectionTimeoutError
+      # Render each member's signature and docstring only; ConnectionTimeoutError's
+      # attributes (failures, host_names) and its aggregate classmethod are already
+      # described in the class docstring and are not separate doc sections.
+      filters:
+        - "!^_"
+        - "!^(failures|host_names|aggregate)$"
 
 ## shell Returns
 

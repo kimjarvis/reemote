@@ -20,7 +20,7 @@ list or carry one request per family. Two scripts contact
 [Waiting for connections after a reboot](#waiting-for-connections-after-a-reboot).
 See the [Examples overview](../examples.md)
 for the shared "connects for real" warning and the error-reporting contract,
-and the [Actions reference](../actions/actions.md) for the feature itself.
+and the [Actions reference](../actions.md) for the feature itself.
 
 ## Running a bespoke command
 

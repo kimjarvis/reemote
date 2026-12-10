@@ -62,7 +62,7 @@ reading only static data, so both phases reach the same decision (see
 
 The `env` meta-parameter is the environment of the command the operation runs
 on the target — Ansible's task-level `environment:`, and the request-level
-counterpart of the `env` keyword the [actions](actions/actions.md) take. A
+counterpart of the `env` keyword the [actions](actions.md) take. A
 mapping or a sequence of `(key, value)` pairs is accepted and normalised at
 construction to a sorted tuple of pairs, which is what keeps a request built
 with a plain `dict` hashable for
