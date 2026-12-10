@@ -19,9 +19,11 @@ from reemote import (
     OperationRequest,
     StringCommand,
     apt,
+    dnf,
     files,
     pip,
     run,
+    selinux,
     systemd,
     validate_inventory,
 )
@@ -44,12 +46,22 @@ EXAMPLE_NAMES = (
     "https",
     "website",
     "website_article_common",
+    "deprovision_website",
 )
+# The directory's three support modules: the shared deploys, the preview/apply
+# plumbing, and the sweep-boundary teardown. None is an indexed article example,
+# and none carries the module-level ``INVENTORY`` roster the scripts import.
+SUPPORT_MODULES = {"website", "website_article_common", "deprovision_website"}
 
 
 # A stand-in roster, so the runner mechanics are proved whatever inventory
-# the reader happens to have brought.
-STAND_IN_INVENTORY = [{"host": "ubuntu", "family": "Ubuntu", "connection": {}}]
+# the reader happens to have brought. Both served families are named, because a
+# reader who only runs Enterprise Linux still gets a preview.
+STAND_IN_INVENTORY = [
+    {"host": "web1", "family": "Ubuntu", "connection": {}},
+    {"host": "alma", "family": "RedHat", "connection": {}},
+]
+
 
 @pytest.fixture(scope="module")
 def examples():
@@ -78,6 +90,17 @@ def host() -> SimulatedHost:
     )
 
 
+@pytest.fixture
+def redhat_host() -> SimulatedHost:
+    """An Enterprise Linux stand-in: same site data, dnf and SELinux seams."""
+    return SimulatedHost(
+        name="alma",
+        family="RedHat",
+        extra={"site_domain": "www.example.com", "certbot_email": "ops@example.com"},
+        python_versions={"python3": {"major": 3, "minor": 12, "micro": 1}},
+    )
+
+
 def drain(factory, host: Host, **kwargs) -> list[OperationRequest]:
     requests = list(factory(host, **kwargs))
     assert requests, f"{factory.__name__} built no requests"
@@ -89,6 +112,15 @@ def drain(factory, host: Host, **kwargs) -> list[OperationRequest]:
 
 def names(requests: list[OperationRequest]) -> set[str]:
     return {request.name for request in requests}
+
+
+def guarded(requests: list[OperationRequest], predicate) -> set[str]:
+    """The names of the requests one family predicate confines.
+
+    ``OperationRequest`` normalizes ``when`` to a tuple of guards, so the check is
+    membership rather than identity.
+    """
+    return {request.name for request in requests if predicate in (request.when or ())}
 
 
 def section(text: str, heading: str) -> str:
@@ -133,7 +165,7 @@ def test_all_python_fences_parse_and_every_script_is_indexed():
         ast.parse(block, filename=f"website.md:python-{index}")
 
     for name in EXAMPLE_NAMES:
-        if name in {"website", "website_article_common"}:
+        if name in SUPPORT_MODULES:
             continue
         assert f"[`{name}.py`]" in text, name
         assert f"examples/articles/website/{name}.py" in text, name
@@ -170,21 +202,43 @@ def test_article_inventory_validates_and_preserves_website_metadata():
     assert host.family == "Ubuntu"
     assert host.extra["site_domain"] == "www.example.com"
     assert host.extra["certbot_email"] == "ops@example.com"
+    # The documented roster names both served families, so a reader who only runs
+    # Enterprise Linux still copies an inventory the examples select.
+    assert [Host.from_inventory(entry).family for entry in inventory] == [
+        "Ubuntu",
+        "RedHat",
+    ]
     assert '"site_kind": "app"' in text
     assert "app_domain" in text
 
 
-def test_every_script_selects_only_the_repository_ubuntu_hosts(examples):
+def test_every_script_selects_the_repository_ubuntu_and_redhat_hosts(examples):
     inventory = json.loads((REPO_ROOT / "inventory.json").read_text(encoding="utf-8"))
-    ubuntu = [entry for entry in inventory if entry["family"] == "Ubuntu"]
-    # An inventory with no Ubuntu host is valid: the examples do nothing.
+    supported = [
+        entry
+        for entry in inventory
+        if entry["family"] in {"Ubuntu", "RedHat"}
+    ]
+    # An inventory with no host of a served family is valid: the examples do nothing.
     for name, module in examples.items():
-        if name not in {"website", "website_article_common"}:
-            assert module.INVENTORY == ubuntu, name
+        if name not in SUPPORT_MODULES:
+            assert module.INVENTORY == supported, name
             assert all(
                 entry["connection"].get("connector", "ssh") == "ssh"
                 for entry in module.INVENTORY
             )
+
+
+def test_family_predicates_widen_to_redhat_and_exclude_alpine(examples):
+    common = examples["website_article_common"]
+    ubuntu = SimulatedHost(name="web1", family="Ubuntu")
+    redhat = SimulatedHost(name="alma", family="RedHat")
+    alpine = SimulatedHost(name="alpine", family="Alpine")
+    assert common.SUPPORTED_FAMILIES == ("Ubuntu", "RedHat")
+    assert common.is_ubuntu_or_redhat(ubuntu) and common.is_ubuntu_or_redhat(redhat)
+    assert not common.is_ubuntu_or_redhat(alpine)
+    assert common.is_ubuntu(ubuntu) and not common.is_ubuntu(redhat)
+    assert common.is_redhat(redhat) and not common.is_redhat(ubuntu)
 
 
 def test_privileged_examples_elevate_every_request(examples, host):
@@ -388,7 +442,7 @@ async def test_operations_main_reads_facts_closes_hosts_and_selects_file_action(
     monkeypatch.setattr(module.Host, "from_inventory", lambda entry: fake_host)
 
     async def fake_fact(hosts, fact):
-        assert hosts == [fake_host]
+        assert hosts == [fake_host] * len(module.INVENTORY)
         assert fact is module.server.LinuxName
         calls.append("fact")
         return {"web1": "Ubuntu"}
@@ -405,7 +459,7 @@ async def test_operations_main_reads_facts_closes_hosts_and_selects_file_action(
     await module.main()
     assert calls == [
         "fact",
-        "closed",
+        *["closed"] * len(module.INVENTORY),
         "Remove hello file" if remove else "Create hello file",
     ]
 
@@ -462,15 +516,67 @@ def test_nginx_base_orders_install_before_default_site_removal(examples, host):
     assert [request.func for request in requests] == [
         apt.update,
         apt.packages,
+        dnf.packages,
         files.link,
         systemd.service,
     ]
     assert requests[1].kwargs["packages"] == ("nginx",)
-    assert requests[2].kwargs["path"] == "/etc/nginx/sites-enabled/default"
-    assert requests[2].kwargs["present"] is False
-    assert requests[3].kwargs["service"] == "nginx"
-    assert requests[3].kwargs["running"] is True
-    assert requests[3].kwargs["enabled"] is True
+    assert requests[2].kwargs["packages"] == ("nginx",)
+    assert requests[3].kwargs["path"] == "/etc/nginx/sites-enabled/default"
+    assert requests[3].kwargs["present"] is False
+    assert requests[4].kwargs["service"] == "nginx"
+    assert requests[4].kwargs["running"] is True
+    assert requests[4].kwargs["enabled"] is True
+    # The apt half of the pair, and the default-site link, are Ubuntu-only.
+    assert guarded(requests, examples["website_article_common"].is_ubuntu) == {
+        "Refresh apt indexes",
+        "Install nginx",
+        "Disable default site",
+    }
+
+
+def test_nginx_base_installs_through_dnf_on_redhat(examples, redhat_host):
+    requests = drain(examples["website"].nginx_base, redhat_host)
+    common = examples["website_article_common"]
+    assert guarded(requests, common.is_redhat) == {"Install nginx"}
+    dnf_install = next(
+        request
+        for request in requests
+        if request.func is dnf.packages and request.name == "Install nginx"
+    )
+    assert dnf_install.kwargs["packages"] == ("nginx",)
+    # The Enterprise Linux package ships no sites-enabled symlink to unlink: the
+    # Debian half of every pair is still built, but guarded off the RedHat host.
+    assert guarded(requests, common.is_ubuntu) == {
+        "Refresh apt indexes",
+        "Install nginx",
+        "Disable default site",
+    }
+    assert guarded(requests, common.is_ubuntu_or_redhat) == {"Run nginx"}
+
+
+def test_site_paths_follow_the_family_layout(examples, host, redhat_host):
+    """Debian/Ubuntu writes a pair, Enterprise Linux one ``conf.d`` drop-in."""
+    module = examples["website"]
+    domain = "www.example.com"
+    assert module.site_file("Ubuntu", domain) == f"/etc/nginx/sites-available/{domain}"
+    assert module.site_link("Ubuntu", domain) == f"/etc/nginx/sites-enabled/{domain}"
+    assert module.site_file("RedHat", domain) == f"/etc/nginx/conf.d/{domain}.conf"
+    assert module.site_link("RedHat", domain) is None
+
+    ubuntu = {r.name: r for r in drain(module.home_deploy, host)}
+    assert ubuntu["Write nginx site"].kwargs["dest"] == (
+        f"/etc/nginx/sites-available/{domain}"
+    )
+    assert ubuntu["Enable nginx site"].kwargs["path"] == (
+        f"/etc/nginx/sites-enabled/{domain}"
+    )
+    redhat = drain(module.home_deploy, redhat_host)
+    assert names(redhat) == (names(list(ubuntu.values())) - {"Enable nginx site"})
+    by_name = {request.name: request for request in redhat}
+    assert by_name["Write nginx site"].kwargs["dest"] == (
+        f"/etc/nginx/conf.d/{domain}.conf"
+    )
 
 
 async def test_complete_static_and_app_deploys_converge(examples):
@@ -683,7 +789,7 @@ async def test_challenge_reload_checks_configuration_and_enabled_link(
 ):
     module = examples["website"]
     domain = "www.example.com"
-    available, enabled = module.acme_paths(domain)
+    available, enabled = module.acme_paths("Ubuntu", domain)
     expected = module.render_site(module.ACME_TEMPLATE, domain)
     host = SimulatedHost(
         name="web1",
@@ -708,13 +814,45 @@ async def test_challenge_reload_checks_configuration_and_enabled_link(
         assert any(command.shell().startswith("ln -s ") for command in commands)
 
 
+@pytest.mark.parametrize(
+    ("contents_match", "should_reload"),
+    [
+        pytest.param(True, False, id="conf-d-file-current"),
+        pytest.param(False, True, id="conf-d-file-missing-or-changed"),
+    ],
+)
+async def test_challenge_reload_watches_only_the_file_on_redhat(
+    examples, contents_match, should_reload
+):
+    """Without a ``sites-enabled`` layer, the written drop-in is the activation."""
+    module = examples["website"]
+    domain = "www.example.com"
+    available, enabled = module.acme_paths("RedHat", domain)
+    assert enabled is None
+    expected = module.render_site(module.ACME_TEMPLATE, domain)
+    host = SimulatedHost(
+        name="alma",
+        family="RedHat",
+        remote_files={available: expected.encode()} if contents_match else {},
+    )
+
+    ctx = OpContext(host=host, facts=FactCache(host, phase="prepare"))
+    commands = [command async for command in module.reload_challenge(ctx, domain)]
+    assert ctx.changed is should_reload
+    if should_reload:
+        assert commands[-1].shell() == "systemctl reload nginx"
+    else:
+        assert commands == []
+    assert not any(command.shell().startswith("ln -s ") for command in commands)
+
+
 @pytest.mark.parametrize("link_state", ["missing", "broken", "incorrect"])
 async def test_complete_https_deploy_repairs_challenge_link_and_reloads(
     examples, link_state
 ):
     module = examples["website"]
     domain = "www.example.com"
-    available, enabled = module.acme_paths(domain)
+    available, enabled = module.acme_paths("Ubuntu", domain)
     cert = f"/etc/letsencrypt/live/{domain}/fullchain.pem"
     host = SimulatedHost(
         name="web1",
@@ -911,12 +1049,182 @@ def test_https_cli_keeps_apply_opt_in(examples):
     assert enabled.domain == "www.example.com"
 
 
+def test_app_deploy_confines_dnf_and_selinux_to_redhat(examples, redhat_host):
+    module = examples["website"]
+    common = examples["website_article_common"]
+    requests = drain(module.app_deploy, redhat_host, secret="test-secret")
+    assert guarded(requests, common.is_redhat) == {
+        "Install nginx",
+        "Install Python runtime",
+        "Allow nginx through socket group",
+        "Install SELinux policy tools",
+        "Map the app socket to the httpd type",
+        "Relabel the app socket directory",
+    }
+    assert guarded(requests, common.is_ubuntu) == {
+        "Refresh apt indexes",
+        "Install nginx",
+        "Install Python runtime",
+        "Allow nginx through socket group",
+        "Disable default site",
+    }
+    by_name: dict[str, list[OperationRequest]] = {}
+    for request in requests:
+        by_name.setdefault(request.name, []).append(request)
+    python = {
+        request.func.__module__.split(".")[-1]: request.kwargs["packages"]
+        for request in by_name["Install Python runtime"]
+    }
+    assert python == {"apt": ("python3", "python3-venv"), "dnf": ("python3", "python3-pip")}
+    # Each family's nginx account is granted the socket group, under one name.
+    assert {
+        request.kwargs["user"] for request in by_name["Allow nginx through socket group"]
+    } == {"www-data", "nginx"}
+    order = [request.name for request in requests]
+    # The relabel follows the unit start, which is what creates the directory and
+    # binds the socket that the confined nginx domain then needs to reach.
+    assert order.index("Run app") < order.index("Relabel the app socket directory")
+    mapping = by_name["Map the app socket to the httpd type"][0]
+    assert mapping.func is selinux.file_context_mapping
+    assert mapping.kwargs["target"] == "/run/reemote-app(/.*)?"
+    assert mapping.kwargs["se_type"] == "httpd_var_run_t"
+    assert by_name["Relabel the app socket directory"][0].func is selinux.restorecon
+
+
+async def test_app_deploy_skips_the_enterprise_linux_requests_on_ubuntu(
+    examples, host
+):
+    module = examples["website"]
+    inventory = [{"host": host.name, "family": "Ubuntu", "connection": {}}]
+    deploy = lambda host: module.app_deploy(host, secret="test-secret")
+    _, report, _ = await run(inventory, deploy, host_factory=lambda _: host)
+    assert {entry.name for entry in report.log if entry.skipped} == {
+        "Install nginx",
+        "Install Python runtime",
+        "Allow nginx through socket group",
+        "Install SELinux policy tools",
+        "Map the app socket to the httpd type",
+        "Relabel the app socket directory",
+    }
+    assert all(not entry.changed for entry in report.log if entry.skipped)
+
+
+async def test_complete_app_deploy_converges_on_redhat(examples, redhat_host):
+    module = examples["website"]
+    inventory = [{"host": redhat_host.name, "family": "RedHat", "connection": {}}]
+    deploy = lambda host: module.app_deploy(host, secret="test-secret")
+    _, first, _ = await run(inventory, deploy, host_factory=lambda _: redhat_host)
+    assert all(not entry.skipped or not entry.changed for entry in first.log)
+    assert {"nginx", "certbot", "python3-pip"} & set(redhat_host.packages) == {
+        "nginx",
+        "python3-pip",
+    }
+    assert redhat_host.apt_packages == {}  # the dnf path never touches apt state
+    assert (
+        redhat_host.selinux_fcontext_mappings["/run/reemote-app(/.*)?"]["type"]
+        == "httpd_var_run_t"
+    )
+    site = redhat_host.remote_files["/etc/nginx/conf.d/www.example.com.conf"].decode()
+    assert "proxy_pass http://unix:/run/reemote-app/app.sock;" in site
+    assert "/etc/nginx/sites-enabled/www.example.com" not in redhat_host.links
+    assert redhat_host.services["nginx.service"] == "active"
+    assert redhat_host.services["reemote-app.service"] == "active"
+
+    _, second, _ = await run(inventory, deploy, host_factory=lambda _: redhat_host)
+    # Only the deliberately stateless relabel reports a change, the Enterprise
+    # Linux counterpart of the apt index refresh on the Ubuntu host.
+    assert [entry.name for entry in second.log if entry.changed] == [
+        "Relabel the app socket directory"
+    ]
+
+
+async def test_complete_static_deploy_is_quiet_on_redhat(examples, redhat_host):
+    """The static stage carries no stateless request on Enterprise Linux.
+
+    There is no dnf index refresh in ``nginx_base``, so a converged RedHat host
+    reports nothing at all on the second apply -- the point the article's
+    convergence section makes about the two families.
+    """
+    module = examples["website"]
+    inventory = [{"host": redhat_host.name, "family": "RedHat", "connection": {}}]
+    _, first, _ = await run(
+        inventory, module.home_deploy, host_factory=lambda _: redhat_host
+    )
+    assert all(not entry.skipped or not entry.changed for entry in first.log)
+    assert (
+        redhat_host.remote_files["/var/www/www.example.com/index.html"]
+        == module.INDEX_HTML.encode()
+    )
+    site = redhat_host.remote_files["/etc/nginx/conf.d/www.example.com.conf"].decode()
+    assert "listen 80;" in site
+    assert redhat_host.links == {}
+
+    _, second, _ = await run(
+        inventory, module.home_deploy, host_factory=lambda _: redhat_host
+    )
+    assert [entry.name for entry in second.log if entry.changed] == []
+
+
+async def test_https_deploy_on_redhat_leads_certbot_with_epel(examples, redhat_host):
+    module = examples["website"]
+    redhat_host.extra["https"] = True
+    inventory = [{"host": redhat_host.name, "family": "RedHat", "connection": {}}]
+    _, report, _ = await run(
+        inventory, module.https_deploy, host_factory=lambda _: redhat_host
+    )
+    order = [entry.name for entry in report.log if not entry.skipped]
+    assert order.index("Install EPEL repository") < order.index("Install Certbot")
+    assert {"epel-release", "certbot"} <= set(redhat_host.packages)
+    challenge = next(
+        entry
+        for entry in report.log
+        if entry.name == "Write ACME challenge site" and not entry.skipped
+    )
+    assert challenge.changed
+    assert (
+        redhat_host.remote_files["/etc/nginx/conf.d/www.example.com-acme.conf"].decode()
+        == module.render_site(module.ACME_TEMPLATE, "www.example.com")
+    )
+
+
+def test_deprovision_barriers_run_on_both_families(examples, redhat_host, host):
+    """The teardown names each family's own paths and reverses its own changes."""
+    teardown = examples["deprovision_website"]
+    assert teardown.FAMILIES == ("Ubuntu", "RedHat")
+    ubuntu = [request.name for request in teardown.remove_site_files(host)]
+    redhat = [request.name for request in teardown.remove_site_files(redhat_host)]
+    assert set(ubuntu) - set(redhat) == {
+        "Disable site www.example.com",
+        "Disable ACME site www.example.com",
+    }
+    assert teardown.site_file("RedHat", "www.example.com") == (
+        "/etc/nginx/conf.d/www.example.com.conf"
+    )
+    mapping = next(
+        request
+        for request in teardown.remove_site_files(redhat_host)
+        if request.func is selinux.file_context_mapping
+    )
+    assert mapping.kwargs["present"] is False
+    assert mapping.kwargs["target"] == "/run/reemote-app(/.*)?"
+    packages = {
+        request.func.__module__.split(".")[-1]: request.kwargs["packages"]
+        for request in teardown.remove_packages(redhat_host)
+    }
+    assert packages == {
+        "apt": ("nginx", "certbot", "python3-venv"),
+        "dnf": ("nginx", "certbot", "python3-pip"),
+    }
+
+
 def test_article_index_follows_inventory_and_nav_links_website():
     text = ARTICLE.read_text(encoding="utf-8")
-    assert text.index("## Inventory for real Ubuntu hosts") < text.index(
-        "## Runnable examples for the inventory Ubuntu host"
+    assert text.index("## Inventory for real Ubuntu and RedHat hosts") < text.index(
+        "## Runnable examples for the inventory Ubuntu and RedHat hosts"
     )
-    index = section(text, "## Runnable examples for the inventory Ubuntu host")
+    index = section(
+        text, "## Runnable examples for the inventory Ubuntu and RedHat hosts"
+    )
     assert "git clone https://github.com/kimjarvis/reemote.git" in index
     assert "--apply" in index
     assert "tests/test_website_article_examples.py" in text

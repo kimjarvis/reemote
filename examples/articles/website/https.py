@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Deploy the selected website with optional HTTPS on the real Ubuntu hosts.
+"""Deploy the selected website with optional HTTPS on Ubuntu and RedHat hosts.
 
 It accepts a ``--domain`` and, when any inventory entry is an app site,
 requires an explicit Flask secret before contacting a host, then runs

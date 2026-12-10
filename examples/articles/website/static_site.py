@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Publish a static website on the real Ubuntu inventory hosts.
+"""Publish a static website on the real Ubuntu and RedHat inventory hosts.
 
 It runs ``website.home_deploy`` -- the nginx base followed by the rendered
 landing-page site -- then reloads nginx only for the hosts ``nginx_changed``

@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Gather a typed fact, then create or remove a file on the real Ubuntu hosts.
+"""Gather a typed fact, then create or remove a file on the Ubuntu and RedHat hosts.
 
 It first ``gather_fact``-s ``server.LinuxName`` across the hosts and prints
 each distribution, then, depending on a ``--remove`` flag, deploys either
