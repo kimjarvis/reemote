@@ -59,6 +59,17 @@ from reemote.roles.php import (
     INSTALL_HANDLER_NAMES,
     OPCACHE_PATTERN,
     PACKAGE_GATE_NAMES,
+    REDHAT_APC_CONF_FILENAME,
+    REDHAT_CONF_PATHS,
+    REDHAT_EXT_PATHS,
+    REDHAT_FPM_CONF_PATH,
+    REDHAT_FPM_DAEMON,
+    REDHAT_OPCACHE_CONF_FILENAME,
+    REDHAT_PACKAGES,
+    REDHAT_POOL_CONF_PATH,
+    REDHAT_POOL_USER,
+    REDHAT_WEBSERVER_DAEMON,
+    TARGET_FAMILIES,
     UBUNTU_PHP_VERSIONS,
     WEBSERVER_HANDLER_NAMES,
     PhpFpmPool,
@@ -74,6 +85,7 @@ from reemote.roles.php import (
     render_php_ini,
     render_www_conf,
     resolve_php,
+    split_enablerepo,
     stray_configs,
 )
 from reemote.rolevars import RoleVarsError, resolve_vars
@@ -98,6 +110,25 @@ APC_FILE = "20-apcu.ini"
 OPCACHE_FILE = "10-opcache.ini"
 PACKAGED_APCU = f"{E_FPM}/{APC_FILE}"
 PACKAGED_OPCACHE = f"{E_APACHE}/{OPCACHE_FILE}"
+
+# --- RedHat-arm fixtures (vars/RedHat.yml shape, unversioned) ------------------
+
+#: A Rocky 9 ``LinuxDistribution`` read: the family that selects the RedHat branch
+#: of :func:`resolve_php`, whose ``version`` then resolves to ``None``.
+ROCKY = {"name": "Rocky", "family": "RedHat", "major": 9, "minor": 0, "release_meta": {}}
+RH_CONF_PATHS = REDHAT_CONF_PATHS
+RH_EXT_PATHS = REDHAT_EXT_PATHS
+RH_APC_FILE = REDHAT_APC_CONF_FILENAME
+RH_OPCACHE_FILE = REDHAT_OPCACHE_CONF_FILENAME
+RH_POOL_DIR = "/etc/php-fpm.d"
+RH_POOL_FILE = REDHAT_POOL_CONF_PATH
+RH_WEBSERVER_DAEMON = REDHAT_WEBSERVER_DAEMON
+RH_FPM_DAEMON = REDHAT_FPM_DAEMON
+#: RedHat has no cache refresh and no packaged-ini cleanup, so its whole stream is
+#: the one install request plus the shared-name handler.
+RH_INSTALL_NAMES = ("Ensure PHP packages are installed",)
+RH_WEBSERVER_HANDLER = f"Restart {RH_WEBSERVER_DAEMON} (handler)"
+RH_FPM_HANDLER = f"Restart {RH_FPM_DAEMON} (handler)"
 
 # The pre-state stray configs the FindInFiles sweep must classify: two removals
 # (a direct, non-hidden hit and one grep matched mid-line) and two keeps (a
@@ -151,10 +182,14 @@ BASE_BARRIERS = [
 
 
 def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
-    """A two-host inventory: one Ubuntu target, one CentOS host that must be skipped.
+    """A two-host inventory: one Ubuntu target, one Alpine host that must be skipped.
 
-    The role variables ride on the entry's ``roles`` mapping under ``"php"``,
-    written with the model's bare field names, which is what
+    Both ``"Ubuntu"`` and ``"RedHat"`` are target families (a RedHat host runs in
+    the section at the foot of this file), so only a third family -- ``Alpine``,
+    which the original role ships no path for -- proves the guard. The RedHat
+    target is kept out of this inventory so the pinned Ubuntu trees below stay
+    byte-valid. The role variables ride on the entry's ``roles`` mapping under
+    ``"php"``, written with the model's bare field names, which is what
     ``resolve_vars(PhpVars, "php", inventory)`` binds, so a test changes
     a variable exactly the way an operator does. The base entry exercises the
     non-default branches: FPM enabled (pools, service, the chained handler), a
@@ -184,7 +219,7 @@ def make_inventory(**overrides: Any) -> list[dict[str, Any]]:
         entry,
         {
             "host": "web1",
-            "family": "RedHat",
+            "family": "Alpine",
             "connection": {"address": "192.0.2.11", "username": "admin"},
         },
     ]
@@ -803,9 +838,11 @@ async def test_disabled_extension_is_not_deleted_on_install():
 async def test_non_ubuntu_host_emits_nothing():
     """The family guard is the body's opening ``if``, not a ``when`` on each op.
 
-    A host outside the ``"Ubuntu"`` family returns before the first barrier, so
-    it records no request and no barrier -- where the old example logged each of
-    its requests on that host as ``[skipped: when guard ...]``.
+    A host outside both target families -- here the ``Alpine`` entry, which the
+    original role ships no path for -- returns before the first barrier, so it
+    records no request and no barrier -- where the old example logged each of its
+    requests on that host as ``[skipped: when guard ...]``. RedHat *is* now a
+    target family and gets its own section at the foot of this file.
     """
     inventory = make_inventory()
     hosts = make_hosts(inventory)
@@ -819,6 +856,10 @@ async def test_non_ubuntu_host_emits_nothing():
     assert skipped.grep_files == {}
     assert skipped.services == {}
     assert captured["web1"] == PhpOutputs(version=None)
+    # The guard is a set, not a single family: RedHat is now a target (proved in
+    # the RedHat arm at the foot of this file), Alpine is the genuinely-absent one.
+    assert "RedHat" in TARGET_FAMILIES
+    assert "Alpine" not in TARGET_FAMILIES
 
 
 # --- the FPM branch -----------------------------------------------------------
@@ -1849,3 +1890,278 @@ async def test_tree_snapshot():
 
     second = await run_role(inventory, hosts)
     assert second.tree() == CONVERGED_TREE
+
+
+# --- the RedHat arm (vars/RedHat.yml, unversioned) -----------------------------
+#
+# Kept in its own single-host section rather than added to :func:`make_inventory`
+# so the pinned Ubuntu trees above stay byte-valid: a second target host would
+# emit its own wave lines into every snapshot. The RedHat family is proved the
+# same way as the sibling ``test_php_redis`` suite -- through structured asserts
+# (packages, request kwargs, log order), not a second whole-report tree.
+
+
+def seed_redhat(host: SimulatedHost) -> None:
+    """Pre-state: a stock Rocky 9 machine with PHP not yet installed.
+
+    The RedHat twin of :func:`seed`, and deliberately *not* that helper: the
+    Ubuntu seeding stamps a ``Debian`` distribution and the whole versioned
+    ``/etc/php/8.3`` tree, which would send an EL host down the apt branch. Here
+    every store starts empty -- packages, files and services -- so the first pass
+    builds the flat ``/etc`` tree, the second converges, and an accidental apt
+    request surfaces as a non-empty ``apt_packages``.
+    """
+    host.linux_distribution = dict(ROCKY)
+    host.packages = {}
+    host.apt_packages = {}
+    host.apt_update_stamp = None
+    host.remote_files = {}
+    host.existing_files = set()
+    host.file_stats = {}
+    host.links = {}
+    host.link_stats = {}
+    host.directory_stats = {}
+    host.grep_files = {}
+    host.services = {}
+    host.enabled_services = set()
+
+
+def make_redhat_inventory(**overrides: Any) -> list[dict[str, Any]]:
+    """A one-host RedHat inventory mirroring the Ubuntu entry's default branches.
+
+    FPM is enabled and the memory limit tuned exactly as :func:`make_inventory`'
+    entry does, so the RedHat arm exercises the same branches -- pools, the FPM
+    service task, the chained webserver handler -- through the unversioned
+    ``vars/RedHat.yml`` shape.
+    """
+    entry: dict[str, Any] = {
+        "host": "rocky",
+        "family": "RedHat",
+        "connection": {
+            "address": "192.0.2.12",
+            "username": "supervisor",
+            "key_path": "~/.ssh/id_ed25519",
+        },
+        "tags": ["redhat_host", "dnf_package_manager"],
+        "roles": {"php": {"enable_php_fpm": True, "memory_limit": "512M"}},
+    }
+    entry["roles"]["php"].update(overrides)
+    return [entry]
+
+
+def make_redhat_hosts(
+    inventory: list[dict[str, Any]], *, redhat: dict[str, Any] = ROCKY
+) -> dict[str, SimulatedHost]:
+    """Materialize the RedHat entry with the EL distribution seeded on the host.
+
+    ``redhat`` is the host's ``LinuxDistribution`` answer and it is load-bearing:
+    :func:`resolve_php` dispatches on the *fact's* family, never on the inventory
+    entry's ``family`` field, so seeding the Ubuntu distribution here would take
+    the apt branch even though the entry says RedHat.
+    """
+    hosts: dict[str, SimulatedHost] = {}
+    for entry in inventory:
+        host = SimulatedHost.from_inventory(entry)
+        seed_redhat(host)
+        host.linux_distribution = dict(redhat)
+        hosts[host.name] = host
+    return hosts
+
+
+async def test_redhat_first_pass_installs_via_dnf():
+    """The EL arm runs ``dnf.packages`` once -- no apt cache refresh, no purge knob.
+
+    ``setup-RedHat.yml`` is a single dnf task: unlike the Debian path it neither
+    refreshes the cache nor carries ``no_install_recommends``, so the whole install
+    wave is the one shared-name request and the apt store stays empty.
+    """
+    inventory = make_redhat_inventory()
+    hosts = make_redhat_hosts(inventory)
+    report = await run_role(inventory, hosts)
+    host = hosts["rocky"]
+
+    # The unversioned vars/RedHat.yml names land in the dnf store; apt is untouched.
+    assert set(host.packages) >= {"php", "php-fpm", "php-opcache", "php-pecl-apcu"}
+    assert host.apt_packages == {}
+    assert entries_named(report, "Update apt cache") == []
+
+    kwargs = request_kwargs(report, "Ensure PHP packages are installed")
+    assert kwargs["packages"] == REDHAT_PACKAGES
+    assert "no_recommends" not in kwargs
+    assert kwargs["enable_repos"] == ()
+    assert entry_named(report, "Ensure PHP packages are installed", "rocky").changed
+
+
+async def test_redhat_writes_the_unversioned_tree_and_runs_the_handlers():
+    """Everything after the barrier derives from the RedHat resolution, not a version.
+
+    The managed ``php.ini`` sits at ``/etc/php.ini``, the two extension inis in
+    ``/etc/php.d`` under the EL filenames, the pool in ``/etc/php-fpm.d`` running as
+    ``apache``, and the FPM unit is the plain ``php-fpm`` -- the whole flat layout
+    ``vars/RedHat.yml`` ships, with both handlers chained off the changed install.
+    """
+    inventory = make_redhat_inventory()
+    hosts = make_redhat_hosts(inventory)
+    report = await run_role(inventory, hosts)
+    host = hosts["rocky"]
+
+    assert text(host, "/etc/php.ini").startswith("[PHP]\n")
+    assert "memory_limit = 512M\n" in text(host, "/etc/php.ini")
+    assert text(host, f"/etc/php.d/{RH_APC_FILE}").startswith("extension=apcu.so\n")
+    assert text(host, f"/etc/php.d/{RH_OPCACHE_FILE}").startswith(
+        "zend_extension=opcache.so\n"
+    )
+
+    pool = text(host, RH_POOL_FILE)
+    assert "user = apache\ngroup = apache\n" in pool
+    assert "listen.owner = apache\nlisten.group = apache\n" in pool
+
+    # The FPM unit the configure task manages is the unversioned ``php-fpm``.
+    assert host.services["php-fpm.service"] == "active"
+    assert "php-fpm.service" in host.enabled_services
+
+    handlers = [
+        entry.name
+        for entry in report.merged().log
+        if entry.host == "rocky" and entry.name.endswith("(handler)")
+    ]
+    assert handlers == [RH_WEBSERVER_HANDLER, RH_FPM_HANDLER]
+
+
+async def test_redhat_enablerepo_defaults_to_no_flag():
+    """The default ``php_enablerepo`` is empty, so dnf gets ``enable_repos=()``.
+
+    The Debian task never carried the knob and :class:`PhpVars`' field default is
+    ``\"\"``, which :func:`split_enablerepo` turns into the empty tuple that
+    :func:`~reemote.modules.dnf.packages` renders as no ``--enablerepo`` at all.
+    """
+    inventory = make_redhat_inventory()
+    hosts = make_redhat_hosts(inventory)
+    report = await run_role(inventory, hosts)
+
+    assert request_kwargs(report, "Ensure PHP packages are installed")["enable_repos"] == ()
+
+
+async def test_redhat_enablerepo_splits_into_enable_repos():
+    """``php_enablerepo: \"remi,epel\"`` -> ``enable_repos=(\"remi\", \"epel\")`` on the dnf run."""
+    inventory = make_redhat_inventory(enablerepo="remi,epel")
+    hosts = make_redhat_hosts(inventory)
+    report = await run_role(inventory, hosts)
+
+    assert request_kwargs(report, "Ensure PHP packages are installed")["enable_repos"] == (
+        "remi",
+        "epel",
+    )
+
+
+async def test_redhat_skips_the_packaged_cleanup_even_on_a_changed_install():
+    """``setup-RedHat.yml`` ships no packaged-ini delete, so the cleanup wave is empty.
+
+    Forcing the install to report a change (dropping one package) proves it is the
+    *family*, not the changed gate, that quiets the wave: :func:`packaged_cleanup_plan`
+    returns an empty plan on RedHat, so neither ``Delete ... configuration file``
+    request name ever appears even though ``package_changed`` is non-empty.
+    """
+    inventory = make_redhat_inventory()
+    hosts = make_redhat_hosts(inventory)
+    await run_role(inventory, hosts)
+    host = hosts["rocky"]
+    del host.packages["php-gd"]
+    second = await run_role(inventory, hosts)
+
+    assert entry_named(second, "Ensure PHP packages are installed", "rocky").changed
+    assert entries_named(second, CLEANUP_NAMES[0]) == []
+    assert entries_named(second, CLEANUP_NAMES[1]) == []
+
+
+async def test_redhat_captures_no_version():
+    """EL resolves no PHP version, so the composed output carries ``version=None``.
+
+    The Debian arm keys its whole config off the resolved version; the RedHat tree
+    is unversioned, so :class:`PhpOutputs` reports ``None`` -- the value php-xdebug
+    leans on, alongside its own family guard. The extension conf paths it hands back
+    are RedHat's ``/etc/php.d``.
+    """
+    inventory = make_redhat_inventory()
+    hosts = make_redhat_hosts(inventory)
+    _report, captured = await run_and_capture(inventory, hosts)
+
+    assert captured["rocky"].version is None
+    assert captured["rocky"].extension_conf_paths == RH_EXT_PATHS
+
+
+async def test_redhat_second_pass_converges():
+    """A rerun changes nothing: dnf sees the names present, every file byte-identical.
+
+    The pool directory the first pass created is there now, so its ``FileExists``
+    read answers True and no create request appears; nothing changes, so nothing
+    notifies and the handler wave is gone -- the same convergence the Ubuntu tree
+    pins, proved structurally for the RedHat arm.
+    """
+    inventory = make_redhat_inventory()
+    hosts = make_redhat_hosts(inventory)
+    await run_role(inventory, hosts)
+    second = await run_role(inventory, hosts)
+
+    assert changed_entries(second) == []
+    assert "configure done \u2192 0 hosts notified" in second.tree()
+
+
+def test_resolve_php_takes_the_redhat_branch():
+    """A RedHat read yields the unversioned ``vars/RedHat.yml`` shape."""
+    rv = resolve_php(PhpVars(), ROCKY)
+    assert rv.version is None
+    assert rv.family == "RedHat"
+    assert rv.enable_repos == ()
+    assert rv.packages == REDHAT_PACKAGES
+    assert rv.conf_paths == RH_CONF_PATHS
+    assert rv.ext_paths == RH_EXT_PATHS
+    assert rv.apc_filename == RH_APC_FILE
+    assert rv.opcache_filename == RH_OPCACHE_FILE
+    assert (rv.webserver_daemon, rv.fpm_daemon) == (RH_WEBSERVER_DAEMON, RH_FPM_DAEMON)
+    assert rv.fpm_conf_path == REDHAT_FPM_CONF_PATH
+    assert rv.pool_conf_path == RH_POOL_FILE
+    assert (rv.pool_user, rv.pool_group) == (REDHAT_POOL_USER, REDHAT_POOL_USER)
+    assert rv.distribution_name == "Rocky"
+
+
+def test_resolve_php_redhat_extra_appends_and_enablerepo_splits():
+    """The RedHat arm honours ``packages_extra`` and ``enablerepo`` as Debian does."""
+    rv = resolve_php(
+        PhpVars(packages_extra=("php-intl",), enablerepo=" remi , epel "), ROCKY
+    )
+    assert rv.packages == REDHAT_PACKAGES + ("php-intl",)
+    assert rv.enable_repos == ("remi", "epel")
+
+
+def test_install_plan_carries_the_redhat_family_and_repos():
+    """install_plan forwards family + enable_repos so install() can branch blind."""
+    v = PhpVars(enablerepo="remi")
+    rv = resolve_php(v, ROCKY)
+    plan = install_plan(v, rv)
+    assert plan.family == "RedHat"
+    assert plan.enable_repos == ("remi",)
+
+
+def test_packaged_cleanup_plan_is_empty_on_redhat():
+    """``setup-RedHat.yml`` has no packaged-ini delete, so the plan is empty."""
+    rv = resolve_php(PhpVars(), ROCKY)
+    plan = packaged_cleanup_plan(PhpVars(), rv)
+    assert plan.apc_removals == ()
+    assert plan.opcache_removals == ()
+
+
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [
+        ("", ()),
+        ("remi", ("remi",)),
+        ("remi,epel", ("remi", "epel")),
+        (" remi , epel ", ("remi", "epel")),
+        ("remi,,epel", ("remi", "epel")),
+        ("remi,", ("remi",)),
+    ],
+)
+def test_split_enablerepo(value, expected):
+    """Comma-split, whitespace-trimmed, blank parts dropped -- the redis helper."""
+    assert split_enablerepo(value) == expected

@@ -103,12 +103,26 @@ stream because the gem removals cannot: each ``gem.packages`` request reads the
 the loop sits behind a ``fact(FileExists, GEM_BIN)`` barrier, and the undo needs
 the same one to avoid probing for ``gem`` on a host that never had it. The
 barrier's answer only steers which requests follow, and every one of them is
-fact-gated, so an already-clean host plans nothing. On a host where the
-distribution ships Bundler itself -- an Enterprise Linux RPM gem living
-outside the writable ``gem`` store -- the ``Remove Bundler.`` request reports
-a skip with a reason instead of failing the teardown: that copy belongs to the
-package manager, and tearing it down is the package removal at the end of the
-stream's job, not gem's (issue #120).
+fact-gated, so an already-clean host plans nothing.
+
+The ``Bundler`` removal, unlike the ``install_gems`` ones, is gated further -- on
+what this run actually installed rather than on what the host happens to have:
+like the ``pip`` example's restore pass, ``main`` records, per host, the
+``(gem name, scope)`` pair of every ``GemInstallCommand`` the apply phase really
+sent, and the undo hands Bundler back only when its pair is in that record. An
+``install_gems`` entry needs no such gate -- nothing but this role's own loop
+puts one on the machine -- but a distribution's ``ruby``/``rubygems`` install
+often ships Bundler itself: an Enterprise Linux ``rubygem-bundler`` RPM, say, so
+the role's ``Install Bundler.`` line no-ops and reports it present. That copy
+lives at ``/usr/share/gems``, while ``gem uninstall``, run as root, resolves its
+install directory to the writable ``/usr/local/share/gems`` the distribution's
+built-in gem default names, and refuses the RPM's copy outright ("bundler is not
+installed in GEM_HOME") -- what this gate keeps the teardown from dying on. That
+Bundler belongs to the package manager, and tearing it down is the package
+removal at the end of the stream's job, not gem's (the same boundary issue #120
+draws inside ``gem.packages``' own removal gate, for a default gem). A host the
+run never reported -- the apply died or was interrupted before any record
+existed -- keeps no entry and falls back to the unconditional Bundler removal.
 """
 
 import asyncio
@@ -119,6 +133,7 @@ from pathlib import Path
 from typing import Any
 
 from reemote import (
+    ApplyReport,
     CommandError,
     Host,
     HostConnectionError,
@@ -163,6 +178,42 @@ RUBY_OVERRIDES = {
 # deploy resolves them too -- both passes read the same :data:`FAMILIES` answer.
 _UNDO_VARS = RubyVars(**RUBY_OVERRIDES)
 
+# Per host, the ``(gem name, user_install)`` pairs whose install the apply phase
+# really sent. ``main`` fills this from the finished run just before the undo
+# pass reads it; a host with no entry was never reported -- the apply raised or
+# was interrupted before any record existed -- and its undo falls back to the
+# unconditional Bundler removal, since nothing is known about what landed.
+_GEMS_INSTALLED_BY_DEPLOY: dict[str, frozenset[tuple[str, bool]]] = {}
+
+
+def deployed_gem_installs(report: ApplyReport) -> dict[str, frozenset[tuple[str, bool]]]:
+    """Group the gems one finished apply really installed, per host.
+
+    ``LogEntry.commands`` holds only the commands the driver executed, so a
+    request that no-oped contributes nothing -- which is exactly the Enterprise
+    Linux case the gate exists for: the ``rubygem-bundler`` RPM already ships
+    Bundler, the role's own install line reports it present, and the undo must
+    not queue a removal of it. ``GemInstallCommand.packages`` holds gem's own
+    ``<pkg>`` or ``<pkg>:<version>`` install tokens -- the operation translates
+    reemote's ``=`` pin into that spelling -- so the bare name is everything
+    before the last ``:``. The scope flag rides alongside, since a name
+    installed into the system store and into the login user's own directory is
+    two different presences to hand back. Only the install direction is
+    recorded: an upgrade (``latest=True``) acts on a gem the host already had.
+    """
+    pairs: dict[str, set[tuple[str, bool]]] = {}
+    hosts: set[str] = set()
+    for entry in report.log:
+        # Every host the run reported gets an entry, even one that installed
+        # nothing -- a missing key is how the undo spots a host it cannot explain.
+        hosts.add(entry.host)
+        for command in entry.commands:
+            if isinstance(command, gem.GemInstallCommand):
+                for package in command.packages:
+                    name = package.rpartition(":")[0] or package
+                    pairs.setdefault(entry.host, set()).add((name, command.user_install))
+    return {host: frozenset(pairs.get(host, ())) for host in hosts}
+
 
 def undo_ruby(host: Host) -> Generator[StageItem, Any]:
     """Hand everything the role installed back: profile, gems, group, packages.
@@ -172,10 +223,19 @@ def undo_ruby(host: Host) -> Generator[StageItem, Any]:
     because each one reads the ``GemPackages`` fact while being planned. When the
     answer is no the packages are still handed back: the demo may have stopped
     after wave 0, and a removal of something absent is fact-gated to no line.
+    Only the Bundler removal reads :data:`_GEMS_INSTALLED_BY_DEPLOY` too: unlike
+    an ``install_gems`` entry, which only this role ever puts on the machine,
+    Enterprise Linux and Ubuntu both ship Bundler as part of the
+    ``ruby``/``rubygems`` package itself, so the role's own ``Install Bundler.``
+    line often no-ops -- and a gem the apply never sent an install command for
+    is not this run's to hand back, and ``gem uninstall`` refuses an RPM-owned
+    copy besides. A host with no record was never reported at all, and its
+    Bundler removal stays unconditional.
     """
     if host.family not in FAMILIES:
         return
     profile = FAMILIES[host.family]
+    created = _GEMS_INSTALLED_BY_DEPLOY.get(host.name)
     yield op(
         files.file,
         name="Remove the RubyGems PATH profile",
@@ -185,7 +245,15 @@ def undo_ruby(host: Host) -> Generator[StageItem, Any]:
     )
     gem_bin = yield fact(files.FileExists, GEM_BIN)
     if gem_bin:
-        if _UNDO_VARS.install_bundler:
+        # The install no-oped on a host whose distribution already ships Bundler
+        # as an RPM/deb gem outside the store ``gem uninstall`` reaches: handing
+        # it back is the package removal at the end of the stream's job, not
+        # gem's, and asking gem for it outright only fails the teardown. A host
+        # with no record at all (the apply died before any record) keeps the
+        # unconditional removal.
+        if _UNDO_VARS.install_bundler and (
+            created is None or ("bundler", False) in created
+        ):
             yield op(
                 gem.packages,
                 name="Remove Bundler.",
@@ -293,6 +361,11 @@ async def main() -> None:
         report, _hosts = await run_waves(inventory, deploy)
         print("\n== Wave tree (apply phase) ==")
         print(report.tree())
+        # Arm the undo pass below with the gems this run really installed, so it
+        # leaves a Bundler the base image already shipped -- an Enterprise Linux
+        # ``rubygem-bundler`` RPM, say -- alone instead of handing back something
+        # it never added.
+        _GEMS_INSTALLED_BY_DEPLOY.update(deployed_gem_installs(report.merged()))
         demo_ok = True
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's

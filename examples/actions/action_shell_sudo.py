@@ -1,45 +1,50 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: run an elevated bespoke command with a sudo password.
+"""Example: run an elevated bespoke command, sudo on Debian/EL and doas on Alpine.
 
 This is a *usage* example, not part of the library. It is the action analogue
 of ``examples/demonstrations/privilege/privilege_sudo_pw.py``: same inventory
-``privilege`` section supplying the run-as user and password, but driving
-``action.Shell`` through ``gather_action`` instead of a two-phase deploy.
+``privilege`` section supplying the run-as target (and, for sudo, the password),
+but driving ``action.Shell`` through ``gather_action`` instead of a two-phase
+deploy. The one difference is that the escalator now follows the host's family
+-- sudo on Ubuntu/RedHat, passwordless doas on the Alpine hosts.
 
 The elevation contract is identical to an operation's:
 
-- The call only *asks* to elevate with ``sudo=True``. It never names a user or
-  a password -- those are privilege parameters and come from the inventory's
-  ``privilege`` section alone (``sudo_user``, ``sudo_password``). Letting a
-  caller choose them would be a security risk.
-- With a ``sudo_password`` configured, the transport elevates through
-  ``sudo -A`` against a small askpass helper it generates on the host, so the
-  password is supplied without a TTY (asyncssh channels are non-interactive).
-  Without one, elevation assumes passwordless sudo.
+- The call only *asks* to elevate (``sudo=True`` or ``doas=True``). It never
+  names a user or a password -- those are privilege parameters and come from the
+  inventory's ``privilege`` section alone (``sudo_user``/``sudo_password``, or
+  ``doas_user``). Letting a caller choose them would be a security risk.
+- With a ``sudo_password`` configured, the transport elevates a sudo request
+  through ``sudo -A`` against a small askpass helper it generates on the host,
+  so the password is supplied without a TTY (asyncssh channels are
+  non-interactive). A doas request is passwordless: it runs ``doas -n``, which
+  needs a ``permit nopass`` rule for the login user in ``/etc/doas.conf``.
 
-The script runs ``id`` twice on each target-family host (Ubuntu, RedHat):
-once unprivileged (reporting the login user) and once with ``sudo=True``
-(reporting root). Both come back as
+The script runs ``id`` twice on every host in the inventory -- Alpine, Ubuntu
+and RedHat alike: once unprivileged (reporting the login user) and once
+elevated (reporting root). Both come back as
 ``Result`` objects; the elevated one rides the raw-result privileged path
 (``run_shell_privileged_result``), so the command's own exit status is data --
-but a *rejected credential* is different. If sudo refuses the password, that is
-sudo's OWN authentication failure, not the bespoke command's outcome, and it
+but a *rejected credential* is different. If the escalator refuses, that is its
+OWN authentication failure, not the bespoke command's outcome, and it
 raises ``PrivilegeError`` (the privilege counterpart of ``HostConnectionError``)
 rather than travelling back as an exit status. ``main`` catches it and prints
 one line naming the host, keeping the exit status and stderr as ``__cause__``.
 
-The hosts come from ``inventory.json`` in the current working directory, parsed as
-JSON and validated with ``validate_inventory``. ``is_target``
-(``host.family in ("Ubuntu", "RedHat")``) filters the host list before the
-``gather_action`` fan-out -- an action has no ``when`` meta-parameter -- so only
-the Ubuntu and RedHat hosts are contacted. The ``privilege`` section this demo
-needs is not in the shared file, so ``main`` attaches it to the loaded
-target-family entries: privilege stays an *inventory* parameter, never a caller
-one. Alpine entries stay the visible skip: the demo Alpine hosts authenticate
-elevation through ``doas`` rather than ``sudo``, which is a different example
-shape (see ``examples/demonstrations/privilege/privilege_doas.py``).
+The hosts come from ``inventory.json`` in the current working directory, parsed
+as JSON and validated with ``validate_inventory``. The escalator is chosen from
+each host's ``family`` rather than filtering the host list: ``sudo=True`` is
+sent to the Ubuntu and RedHat hosts (which ship sudo and carry the fleet-wide
+password), and passwordless ``doas=True`` to the Alpine hosts (stock Alpine
+ships no sudo binary; doas is reemote's passwordless escalator, so there is no
+credential to attach -- see the doas demonstration at
+``examples/demonstrations/privilege/privilege_doas.py``). Because an action
+fan-out forwards one escalation flag per call, ``main`` groups the hosts by
+escalator and issues two ``gather_action`` calls for the elevated pass. The
+``privilege`` section is likewise attached per family -- an *inventory*
+parameter, never a caller one.
 
 The password is plain text in the inventory -- the only supported form -- and
 never reaches the ``Result`` or any log: it lives only in the execution string
@@ -66,31 +71,26 @@ from reemote import (
     validate_inventory,
 )
 
-# The shared inventory in the current working directory -- the same inventory.json the
-# library's other examples read.
-# The privilege section this demo attaches to the loaded target-family
-# inventory entries (the shared file carries none). The login user's
-# ``sudo_password`` authenticates elevation; ``sudo_user`` is the run-AS target
-# -- ``root`` here, because only root may read /etc/shadow. ``root`` is sudo's
-# own default target, so the command sent is a bare ``sudo id`` with no
-# ``-u root``. The call supplies neither user nor password. Both demo families
-# (Ubuntu, RedHat) carry this fleet-wide sudo credential; the Alpine entries do
-# not, because those hosts use ``doas`` instead of ``sudo``.
-PRIVILEGE = {"sudo_user": "root", "sudo_password": "qsefth*4"}
+# The escalation each family uses. Ubuntu and RedHat ship ``sudo`` and carry the
+# fleet-wide password credential; the demo Alpine hosts are ``doas``-only
+# (stock Alpine ships no ``sudo`` binary), and reemote runs doas passwordless as
+# ``doas -n``, so there is no credential to supply. The escalator is chosen from
+# ``host.family`` -- every family is visited, nothing is skipped.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
 
-# The families this fan-out visits. Both systemd-bearing families ship ``sudo``
-# on the demo fleet; Alpine is deliberately out (see the module docstring).
-TARGET_FAMILIES: tuple[str, ...] = ("Ubuntu", "RedHat")
+# The privilege section attached per family to the loaded inventory entries (the
+# shared file carries none). ``sudo_user``/``sudo_password`` authenticate a sudo
+# request; ``doas_user`` is the run-AS target of a passwordless ``doas -n``
+# request. Both are ``root`` (only root may read /etc/shadow), which is each
+# escalator's own default, so the sent command is a bare ``sudo id``/``doas -n
+# id``. The call itself supplies neither user nor credential.
+SUDO_PRIVILEGE = {"sudo_user": "root", "sudo_password": "qsefth*4"}
+DOAS_PRIVILEGE = {"doas_user": "root"}
 
 
-def is_target(host: Host) -> bool:
-    """Family guard: the host's family is one this fan-out visits.
-
-    Reads only the host's static ``family`` field. Actions have no ``when``
-    meta-parameter, so the guard is applied by filtering the host list before
-    the ``gather_action`` fan-out.
-    """
-    return host.family in TARGET_FAMILIES
+def is_doas(host: Host) -> bool:
+    """Whether the host's family escalates with doas rather than sudo."""
+    return BECOME_METHODS.get(host.family) == "doas"
 
 
 async def main() -> None:
@@ -106,40 +106,51 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    # The shared inventory carries no privilege section; attach this demo's to
-    # the target-family entries, so elevation stays an inventory parameter and
-    # the credential is scoped to the group that actually elevates.
+    # The shared inventory carries no privilege section; attach the escalator
+    # this demo needs to every entry, chosen from its family, so elevation
+    # stays an inventory parameter and the credential is scoped to the sudo
+    # group only (Alpine's doas is passwordless).
     for entry in inventory:
-        if entry.get("family") in TARGET_FAMILIES:
-            entry["privilege"] = dict(PRIVILEGE)
+        if BECOME_METHODS.get(entry.get("family")) == "doas":
+            entry["privilege"] = dict(DOAS_PRIVILEGE)
+        else:
+            entry["privilege"] = dict(SUDO_PRIVILEGE)
 
     print("== Inventory loaded from inventory.json ==")
-    all_hosts = [Host.from_inventory(entry) for entry in inventory]
-    # The family guard: gather_action has no `when`, so filter the host list
-    # before the fan-out -- only the target-family hosts are ever contacted.
-    hosts = [host for host in all_hosts if is_target(host)]
-    skipped = [host.name for host in all_hosts if not is_target(host)]
-    print(f"== Skipped (family guard is_target): {', '.join(skipped)} ==")
+    hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
-        # Unprivileged: id reports the login user (admin).
+        # Unprivileged: id reports the login user, on every host.
         plain = await gather_action(hosts, Shell, command="id")
 
-        # Elevated: sudo=True asks for elevation; the inventory's sudo_user
-        # and sudo_password supply the target and credential via askpass. id
-        # now reports root. The Result carries the command's own outcome.
-        elevated = await gather_action(hosts, Shell, command="id", sudo=True)
+        # Elevated: the escalator follows the family. sudo families elevate
+        # with sudo=True (askpass against the configured password); Alpine uses
+        # passwordless doas=True. gather_action forwards ONE flag per call, so
+        # the two groups are gathered separately, then merged back in host
+        # order. id now reports root; the Result carries the command's outcome.
+        sudo_hosts = [host for host in hosts if not is_doas(host)]
+        doas_hosts = [host for host in hosts if is_doas(host)]
+        elevated_by_name: dict = {}
+        if sudo_hosts:
+            elevated_by_name.update(
+                await gather_action(sudo_hosts, Shell, command="id", sudo=True)
+            )
+        if doas_hosts:
+            elevated_by_name.update(
+                await gather_action(doas_hosts, Shell, command="id", doas=True)
+            )
+        elevated = {host.name: elevated_by_name[host.name] for host in hosts}
     except HostConnectionError as exc:
         # The host could not be reached over SSH at all.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except PrivilegeError as exc:
-        # The host was reached but rejected the configured sudo credential.
+        # The host was reached but its escalator refused the credential.
         # One line naming the host -- not sudo's three "Sorry, try again."
         # retries; the exit status and stderr stay on exc.__cause__.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    for label, results in (("id (unprivileged)", plain), ("id (sudo=True)", elevated)):
+    for label, results in (("id (unprivileged)", plain), ("id (elevated)", elevated)):
         print(f"== {label} ==")
         for name, result in results.items():
             print(

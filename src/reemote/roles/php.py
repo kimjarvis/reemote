@@ -3,18 +3,22 @@
 
 # """The PHP role (migrated from ``geerlingguy.php``).
 # 
-# Installs and configures PHP on Ubuntu hosts: the apt cache refresh and the
-# version-specific PHP packages, the packaged APCu/OpCache ini cleanup, the
-# configuration directories and a rendered ``php.ini`` in every conf path, the
+# Installs and configures PHP on Ubuntu and RedHat hosts: the apt cache refresh
+# and the version-specific PHP packages, the packaged APCu/OpCache ini cleanup,
+# the configuration directories and a rendered ``php.ini`` in every conf path, the
 # stray-extension-config sweep and the role's own ini files, the optional PHP-FPM
 # pools and service, and the role's two chained handlers (``restart webserver`` ->
 # ``restart php-fpm``). :func:`php` is the whole task list and :class:`PhpVars` is
 # ``defaults/main.yml``, bound from the inventory entry's ``php`` role
 # mapping by :func:`~reemote.rolevars.resolve_vars`.
-# 
-# Target: hosts in the ``"Ubuntu"`` OS family. The role's RHEL/CentOS branch and
-# the opt-in ``php_install_from_source`` path are out of scope, so its
-# ``include_vars`` OS dispatch collapses to the frozen Ubuntu version table below.
+#
+# Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` OS families, matching the
+# original role's ``meta/main.yml``. The Debian path keeps the version-keyed
+# ``include_vars`` table; the RedHat path is the unversioned ``vars/RedHat.yml``
+# branch (a ``dnf.packages`` transaction over ``php*`` packages, the flat ``/etc``
+# conf tree, ``httpd``/``php-fpm`` daemons). The opt-in
+# ``php_install_from_source`` path stays out of scope, and Alpine -- which the
+# upstream role has no task or vars file for -- is a clean no-op.
 # 
 # The stream carries one wave per barrier group (design doc section 5.7): twelve
 # waves for a fresh FPM-enabled Ubuntu host, eleven once it converges -- the
@@ -90,9 +94,11 @@
 # * the packaged ``conf.d`` ini files are symlinks, so removals use
 #   ``files.file(present=False, force=True)``: the ``File`` fact reads a symlink as
 #   a non-file, and ``force`` is what lets the removal touch it.
-# * ``php_enablerepo`` (RHEL-only) and ``php_executable`` (source path) are carried
-#   as variables and do nothing here, documented as inert rather than silently
-#   omitted, so an existing inventory still binds.
+# * ``php_enablerepo`` (RedHat-only) now maps to ``dnf.packages(enable_repos=…``
+#   on the EL install transaction, split on commas; the Debian branch ignores it
+#   (upstream ``setup-Debian.yml`` never carried the knob). ``php_executable``
+#   (source path) stays carried and inert, documented as such so an existing
+#   inventory still binds.
 # * the role's variable validation becomes pydantic validation: the three enums are
 #   :data:`~typing.Literal` fields, the bool gates are ``bool`` fields (Jinja's
 #   truthiness is what pydantic's lax coercion implements), a pool needs
@@ -110,7 +116,7 @@ from pydantic import BaseModel, ConfigDict, ValidationInfo, field_validator
 from ..core import op
 from ..handlers import changed_hosts, service_handler
 from ..hosts import Host
-from ..modules import apt, files, systemd
+from ..modules import apt, dnf, files, systemd
 from ..modules.files import FileExists, FindInFiles
 from ..modules.server import LinuxDistribution
 from ..rolevars import VarsSet
@@ -205,6 +211,44 @@ FPM_HANDLER_NAMES = frozenset({"Create fpm pools"})
 #: wave reports is selected against, so that the three answers union (§16.6).
 WEBSERVER_HANDLER_NAMES = INSTALL_HANDLER_NAMES | CLEANUP_HANDLER_NAMES | CONFIGURE_HANDLER_NAMES
 
+# --- RedHat branch (vars/RedHat.yml + setup-RedHat.yml) -----------------------
+
+#: The families this role acts on, matching the original ``meta/main.yml``
+#: (Debian/Ubuntu and RedHat). ``Alpine`` is deliberately excluded: the upstream
+#: role ships no Alpine path, so a host in that family is a clean no-op.
+TARGET_FAMILIES = ("Ubuntu", "RedHat")
+
+#: ``vars/RedHat.yml``'s ``__php_packages`` -- the unversioned EL package names.
+#: None of them interpolate a PHP version, unlike :func:`resolve_php`'s Debian
+#: list, which is why the RedHat resolution carries ``version=None``.
+REDHAT_PACKAGES = (
+    "php",
+    "php-cli",
+    "php-common",
+    "php-devel",
+    "php-fpm",
+    "php-gd",
+    "php-ldap",
+    "php-mbstring",
+    "php-opcache",
+    "php-pear",
+    "php-pecl-apcu",
+    "php-xml",
+)
+
+#: ``vars/RedHat.yml``'s per-family ``__php_*`` defaults, verbatim. The webserver
+#: unit is ``httpd``, the FPM unit the plain ``php-fpm`` (no version), the conf
+#: tree is the flat ``/etc`` layout EL ships, and the pool runs as ``apache``.
+REDHAT_WEBSERVER_DAEMON = "httpd"
+REDHAT_FPM_DAEMON = "php-fpm"
+REDHAT_CONF_PATHS = ("/etc",)
+REDHAT_EXT_PATHS = ("/etc/php.d",)
+REDHAT_APC_CONF_FILENAME = "50-apc.ini"
+REDHAT_OPCACHE_CONF_FILENAME = "10-opcache.ini"
+REDHAT_FPM_CONF_PATH = "/etc/fpm"
+REDHAT_POOL_CONF_PATH = "/etc/php-fpm.d/www.conf"
+REDHAT_POOL_USER = "apache"
+
 
 # --- variables ---------------------------------------------------------------
 
@@ -275,7 +319,9 @@ class PhpVars(BaseModel):
 
     model_config = ConfigDict(frozen=True, extra="forbid", coerce_numbers_to_str=True)
 
-    #: RHEL-only, out of scope: kept so an existing inventory binds and noops.
+    #: ``php_enablerepo`` -- RedHat-only. Split on commas into
+    #: :func:`dnf.packages`' ``enable_repos`` on the EL install transaction; the
+    #: Debian branch ignores it (upstream's ``setup-Debian.yml`` has no such knob).
     enablerepo: str = ""
     #: ``command: which {{ php_executable }}`` belongs to the source path: inert.
     executable: str = "php"
@@ -414,11 +460,20 @@ class PhpResolution:
     Built once, right after the distribution barrier, by :func:`resolve_php`.
     Every path, filename and daemon name the four stages manage to derive lives
     here, so no renderer or deploy ever re-derives one.
+
+    The Ubuntu path resolves ``version`` and derives every version-keyed name
+    from it; the RedHat path resolves no version (its ``vars/RedHat.yml``
+    packages and paths are unversioned), so ``version`` is ``None`` there. The
+    resolved OS family rides along in ``family`` (``"Debian"`` or ``"RedHat"``,
+    the :func:`LinuxDistribution` reading) so :func:`install_plan` and
+    :func:`packaged_cleanup_plan` branch on it without re-reading the fact.
     """
 
-    version: str
+    version: str | None
     distribution_name: str
+    family: str
     packages: tuple[str, ...]
+    enable_repos: tuple[str, ...]
     conf_paths: tuple[str, ...]
     ext_paths: tuple[str, ...]
     apc_filename: str
@@ -434,12 +489,14 @@ class PhpResolution:
 
 @dataclass(frozen=True)
 class PhpInstallPlan:
-    """The install stage's frozen input: the package list and its apt flags."""
+    """The install stage's frozen input: the package list and its manager flags."""
 
     packages: tuple[str, ...]
     present: bool
     latest: bool
     no_recommends: bool
+    family: str
+    enable_repos: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -556,6 +613,19 @@ def daemon_names(v: PhpVars, version: str) -> tuple[str, str]:
     return v.webserver_daemon or "apache2", v.fpm_daemon or f"php{version}-fpm"
 
 
+def split_enablerepo(value: str) -> tuple[str, ...]:
+    """``php_enablerepo: "remi,epel"`` -> ``("remi", "epel")`` (RedHat only).
+
+    Blank parts and surrounding whitespace are dropped, so the empty default (and
+    a trailing comma) yields ``()`` -- which :func:`~reemote.modules.dnf.packages`
+    renders as no ``--enablerepo`` flag at all, matching the upstream yum task's
+    ``default(omit, true)``. The Debian side never reads it (upstream's
+    ``setup-Debian.yml`` carries no ``enablerepo``), so this feeds only the
+    :func:`install` dnf branch.
+    """
+    return tuple(part.strip() for part in value.split(",") if part.strip())
+
+
 def resolve_php(v: PhpVars, distribution: dict[str, Any]) -> PhpResolution:
     """Resolve :attr:`PhpVars` and the gathered distribution into one frozen set.
 
@@ -565,7 +635,34 @@ def resolve_php(v: PhpVars, distribution: dict[str, Any]) -> PhpResolution:
     PCRE development package changes and the two packages that release does not
     publish (``-imap``, ``-opcache``) are left out of the list rather than
     removed from it, so every earlier release keeps its exact order.
+
+    A ``RedHat``-family read takes the ``vars/RedHat.yml`` branch instead: an
+    unversioned package list, the flat ``/etc`` conf tree, ``httpd``/``php-fpm``
+    daemons and the ``apache`` pool user, with ``version=None`` (nothing on EL is
+    version-keyed). Its ``php_enablerepo`` is split into ``enable_repos`` here --
+    the Debian branch leaves it empty, as upstream's ``setup-Debian.yml`` never
+    carried the knob.
     """
+    if distribution.get("family") == "RedHat":
+        base_packages = v.packages if v.packages is not None else REDHAT_PACKAGES
+        return PhpResolution(
+            version=None,
+            distribution_name=distribution.get("name") or "",
+            family="RedHat",
+            packages=tuple(base_packages) + v.packages_extra,
+            enable_repos=split_enablerepo(v.enablerepo),
+            conf_paths=tuple(v.conf_paths or REDHAT_CONF_PATHS),
+            ext_paths=tuple(v.extension_conf_paths or REDHAT_EXT_PATHS),
+            apc_filename=v.apc_conf_filename or REDHAT_APC_CONF_FILENAME,
+            opcache_filename=v.opcache_conf_filename or REDHAT_OPCACHE_CONF_FILENAME,
+            opcache_zend_extension=v.opcache_zend_extension or OPCACHE_ZEND_EXTENSION,
+            webserver_daemon=v.webserver_daemon or REDHAT_WEBSERVER_DAEMON,
+            fpm_daemon=v.fpm_daemon or REDHAT_FPM_DAEMON,
+            fpm_conf_path=v.fpm_conf_path or REDHAT_FPM_CONF_PATH,
+            pool_conf_path=v.fpm_pool_conf_path or REDHAT_POOL_CONF_PATH,
+            pool_user=v.fpm_pool_user or REDHAT_POOL_USER,
+            pool_group=v.fpm_pool_group or REDHAT_POOL_USER,
+        )
     version = php_version(v, distribution)
     bundled_opcache = _version_tuple(version) >= OPCACHE_REMOVED_FROM
     base = [
@@ -607,7 +704,9 @@ def resolve_php(v: PhpVars, distribution: dict[str, Any]) -> PhpResolution:
     return PhpResolution(
         version=version,
         distribution_name=distribution.get("name") or "",
+        family=distribution.get("family") or "Debian",
         packages=packages,
+        enable_repos=(),
         conf_paths=tuple(conf_paths),
         ext_paths=tuple(ext_paths),
         apc_filename=v.apc_conf_filename or "20-apcu.ini",
@@ -990,13 +1089,20 @@ def render_www_conf(pool: PhpFpmPool, rv: PhpResolution) -> str:
 
 
 def install_plan(v: PhpVars, rv: PhpResolution) -> PhpInstallPlan:
-    """The install stage's input: the package list and its apt flags."""
+    """The install stage's input: the package list and its manager flags.
+
+    The resolved ``family`` and ``enable_repos`` ride straight from
+    :func:`resolve_php`, so :func:`install` knows whether to run the apt trio or
+    the dnf transaction without re-reading the distribution.
+    """
     state = v.packages_state
     return PhpInstallPlan(
         packages=rv.packages,
         present=state != "absent",
         latest=state == "latest",
         no_recommends=not v.install_recommends,
+        family=rv.family,
+        enable_repos=rv.enable_repos,
     )
 
 
@@ -1005,8 +1111,12 @@ def packaged_cleanup_plan(v: PhpVars, rv: PhpResolution) -> PhpCleanupPlan:
 
     ``setup-Debian.yml`` deletes these only when the package install changed
     *and* the extension is enabled -- the changed gate is applied by the deploy
-    (a frozen ``changed_hosts`` set), the enable gate here.
+    (a frozen ``changed_hosts`` set), the enable gate here. ``setup-RedHat.yml``
+    ships no such task at all, so the RedHat branch is empty: the EL packaged
+    inis are left where the package put them.
     """
+    if rv.family == "RedHat":
+        return PhpCleanupPlan(apc_removals=(), opcache_removals=())
     apc = (
         tuple(f"{ext}/{rv.apc_filename}" for ext in rv.ext_paths) if v.enable_apc else ()
     )
@@ -1064,9 +1174,10 @@ def configure_plan(
         else ()
     )
     fpm_service = None
-    # The role's service task is guarded by ``distribution != "Debian"``; on
-    # the Ubuntu target that is always true, but the gathered name keeps it
-    # faithful for a Debian host that slips into the group.
+    # The role's service task is guarded by ``distribution != "Debian"``; both
+    # target families name themselves ``Ubuntu``/``Rocky``/etc rather than
+    # ``Debian``, so the guard is true for them and stays faithful for a Debian
+    # host that slips into the group.
     if v.enable_php_fpm and rv.distribution_name != "Debian":
         state = v.fpm_state
         fpm_service = PhpFpmService(
@@ -1098,17 +1209,33 @@ def configure_plan(
 
 
 def install(plan: PhpInstallPlan) -> Deploy:
-    """``tasks/setup-Debian.yml``: the apt cache refresh and the PHP packages.
+    """``setup-Debian.yml`` / ``setup-RedHat.yml``: get PHP installed.
 
-    Branch-free with respect to facts: the package list and the present/latest
-    flags come from the resolved variables. The cache refresh is
-    ``apt.update(cache_valid_time=86400)`` -- idempotent within the window via
-    the ``AptUpdateStamp`` fact, so a converged re-run reports no change
-    (Ansible's ``update_cache=yes cache_valid_time=86400``). Only the package
-    install notifies, and it is also the gate the cleanup stage reads.
+    Branch-free with respect to facts: the package list, the present/latest flags
+    and the family all come from the resolved variables. The Debian path is the
+    apt trio -- the cache refresh ``apt.update(cache_valid_time=86400)``
+    (idempotent within the window via the ``AptUpdateStamp`` fact, Ansible's
+    ``update_cache=yes cache_valid_time=86400``) and ``apt.packages`` carrying
+    ``no_recommends``. The RedHat path is the single ``dnf.packages`` transaction
+    ``setup-RedHat.yml`` runs -- no cache refresh and no recommends knob (upstream
+    has neither), with ``enable_repos`` exactly as the yum task carried
+    ``enablerepo``. Both keep the one request name
+    ``"Ensure PHP packages are installed"``, so the cleanup gate and the install
+    handler channel stay shared across families.
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
+        if plan.family == "RedHat":
+            yield op(
+                dnf.packages,
+                name="Ensure PHP packages are installed",
+                packages=plan.packages,
+                present=plan.present,
+                latest=plan.latest,
+                enable_repos=plan.enable_repos,
+                sudo=True,
+            )
+            return
         yield op(
             apt.update,
             name="Update apt cache",
@@ -1339,7 +1466,7 @@ def handler(
 
 
 def php(v: VarsSet[PhpVars]) -> Deploy:
-    """Install and configure PHP on Ubuntu hosts, and run its handlers.
+    """Install and configure PHP on Ubuntu and RedHat hosts, and run its handlers.
 
     Args:
         v: The role's resolved variables, one :class:`PhpVars` per host
@@ -1347,8 +1474,10 @@ def php(v: VarsSet[PhpVars]) -> Deploy:
 
     Returns:
         A deploy for :func:`~reemote.run_waves` that returns :class:`PhpOutputs`
-        for every host it runs -- including a host outside the target family,
-        whose outputs carry ``version=None``.
+        for every host it runs -- including a host outside the target families
+        (e.g. Alpine), whose outputs carry ``version=None``. A RedHat host runs
+        too, but resolves no PHP version, so its outputs also carry
+        ``version=None`` (only the version-keyed Debian config does not apply).
 
     Raises:
         ValueError: ``php_default_version_debian`` or the resolved version is not
@@ -1358,7 +1487,7 @@ def php(v: VarsSet[PhpVars]) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any, PhpOutputs]:
         hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        if host.family not in TARGET_FAMILIES:
             # The outputs still have to be published: a composing role captures
             # this return value with `yield from` (and checks for the None).
             return PhpOutputs(version=None)

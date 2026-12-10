@@ -58,29 +58,48 @@ Run it with::
 
 ``main`` drives the deploy twice, exactly like an operation example: a
 ``dry=True`` preview first, then the real apply. The dry pass is one wave deep
--- ``run_waves`` plans the setup requests (the ``build-essential`` toolchain,
-the tarball extraction), parks on the ``fact(server.Which)`` barrier and stops
+-- ``run_waves`` plans the setup requests (the family's toolchain, the tarball
+extraction), parks on the ``fact(server.Which)`` barrier and stops
 (``barrier: which daemonize -> unknown until run``), gathering nothing and
-applying nothing. A converged rerun is the honest preview: run the whole
-program a second time and the toolchain request is a no-op, the ``creates:``
-gate skips the extraction, and the ``PATH`` probe finds ``daemonize``, so the
-build barrier is never emitted at all.
+applying nothing. A converged pass is the honest preview: run the deploy again
+over a host the undo pass never touched and the toolchain request is a no-op,
+the ``creates:`` gate skips the extraction, and the ``PATH`` probe finds
+``daemonize``, so the build barrier is never emitted at all -- the shape the
+second ``run_waves`` reports in the offline suite. The program's own undo pass
+removes the binary and the tree when it ends, so the next full run builds again.
 
 The real run needs outbound HTTPS to ``github.com`` on the *controller* (the
 tarball is fetched control-side and spooled to the host), and the build wave
-compiles as root on the host. Hosts outside the ``"Ubuntu"`` family emit
-nothing at all -- the role's family guard is its body's opening ``if``, so such
-a host returns before its first ``yield`` and appears in no wave. The RedHat
-and Alpine entries of the shipped inventory are therefore skipped.
+compiles as root on the host. Hosts outside the ``"Ubuntu"`` and ``"RedHat"``
+families emit nothing at all -- the role's family guard is its body's opening
+``if``, so such a host returns before its first ``yield`` and appears in no
+wave. The Alpine entries of the shipped inventory are therefore skipped, and
+the one request that differs between the served families is the toolchain that
+opens the deploy: ``build-essential`` through ``apt`` on Ubuntu, ``gcc`` and
+``make`` through ``dnf`` on RedHat. Everything after it -- the tarball, the
+``PATH`` read, the ``configure``/``make`` chain -- is the same shell on both.
+
+The compiler capability gate
+----------------------------
+
+Upstream ``daemonize.c`` calls ``initgroups()`` without ``#include <grp.h>``, so
+a default compiler that treats an implicit function declaration as an error
+aborts the build. Both rules below name such a release, and the gate drops
+those hosts from the deploy rather than letting them fail mid-wave: Ubuntu 26.04
+``resolute`` (gcc 15) and Enterprise Linux 10 (gcc 14, verified on the demo
+host, where the build stops on exactly that diagnostic). EL9 (gcc 11) and the
+older Ubuntu releases only warn, so they build. The read is one ``/etc/os-release``
+line per target host; a host the probe cannot answer for stays in, because the
+rule is about the distribution's default compiler, not about the probe.
 
 Sharing the demo host
 ---------------------
 
-The ``ubuntu`` demo host also runs the other role examples. This role leaves a
-compiled ``/usr/sbin/daemonize`` (plus the source tree under ``/root``) on the
-host, which no other role reads. To undo a real run::
+The demo hosts also run the other role examples. This role leaves a compiled
+``/usr/sbin/daemonize`` (plus the source tree under ``/root``) on each host it
+serves, which no other role reads. To undo a real run::
 
-    ssh <user>@<ubuntu-host> 'sudo rm -f /usr/sbin/daemonize && sudo rm -rf /root/daemonize-release-*'
+    ssh <user>@<host> 'sudo rm -f /usr/sbin/daemonize && sudo rm -rf /root/daemonize-release-*'
 
 Undoing the demo
 ----------------
@@ -93,7 +112,7 @@ build was given -- and the source tree the ``files.unarchive`` request unpacked
 into the workspace, objects and all. The tarball needs no removal:
 ``files.unarchive`` spools it and cleans the spool up behind itself.
 
-``build-essential`` is deliberately left installed. The role asks for it as a
+The toolchain is deliberately left installed. The role asks for it as a
 declarative prerequisite rather than as the demo's payload, and the same sweep
 that runs this example runs ``passenger``, ``php_xdebug`` and ``ruby``, each of
 which builds something. Purging a compiler collection here would have a
@@ -129,7 +148,7 @@ from reemote import (
     validate_inventory,
 )
 from reemote.roles import DaemonizeVars, daemonize
-from reemote.roles.daemonize import resolve_daemonize
+from reemote.roles.daemonize import TARGET_FAMILIES, resolve_daemonize
 
 # Common role variables handed to ``resolve_vars`` as call-site ``overrides``.
 # They use the model's bare field names (``version``) -- the same names the
@@ -143,8 +162,31 @@ DAEMONIZE_OVERRIDES: dict[str, str] = {}
 #: ``initgroups()`` without ``#include <grp.h>``, so the build aborts.
 GCC_C23_CODENAMES = frozenset({"resolute"})
 
-#: Shell command the capability gate runs on each Ubuntu host.
-GCC_C23_PROBE = '. /etc/os-release && echo "$VERSION_CODENAME"'
+#: Enterprise Linux majors whose default gcc is 14 or newer, i.e. the same
+#: strictness: EL10 ships gcc 14 (the build aborts on the missing
+#: ``initgroups()`` prototype there too), EL9 ships gcc 11, which warns.
+GCC_C23_EL_MAJORS = frozenset({"10"})
+
+#: Shell command the capability gate runs on each host in either target family:
+#: the ``os-release`` fields both rules read, in one line. ``$VERSION_CODENAME``
+#: is empty on an Enterprise Linux image that does not define it.
+GCC_C23_PROBE = '. /etc/os-release && echo "$ID $VERSION_ID $VERSION_CODENAME"'
+
+
+def gcc_is_strict(family: str, release: str) -> bool:
+    """Whether one host's distribution release ships a C23-strict default gcc.
+
+    ``release`` is the probe's ``"<id> <version_id> <codename>"`` line. An
+    unreadable line answers ``False`` -- the gate drops a host on evidence, not
+    on a missing fact.
+    """
+    fields = release.split()
+    if len(fields) < 2:
+        return False
+    if family == "Ubuntu":
+        codename = fields[2] if len(fields) > 2 else ""
+        return codename in GCC_C23_CODENAMES
+    return fields[1].split(".")[0] in GCC_C23_EL_MAJORS
 
 
 async def daemonize_capable(
@@ -152,23 +194,23 @@ async def daemonize_capable(
 ) -> list[dict[str, Any]] | None:
     """Inventory entries whose gcc can compile the daemonize source.
 
-    Only Ubuntu hosts are probed (the role's family guard drops others).
-    Returns ``None`` when no Ubuntu entry exists (nothing to gate);
-    otherwise the full inventory minus hosts on a C23-strict release.
+    Only the ``TARGET_FAMILIES`` entries are probed (the role's family guard
+    drops others). Returns ``None`` when no such entry exists (nothing to
+    gate); otherwise the full inventory minus hosts on a C23-strict release.
     """
-    ubuntu = [e for e in entries if e.get("family") == "Ubuntu"]
-    if not ubuntu:
+    targets = [e for e in entries if e.get("family") in TARGET_FAMILIES]
+    if not targets:
         return None
     blocked: set[str] = set()
-    hosts = [Host.from_inventory(e) for e in ubuntu]
+    hosts = [Host.from_inventory(e) for e in targets]
     try:
         results = await gather_action(hosts, Shell, command=GCC_C23_PROBE)
     finally:
         await asyncio.gather(*(h.aclose() for h in hosts))
-    for e in ubuntu:
+    for e in targets:
         result = results[e["host"]]
-        stdout = (result["stdout"] if result else "").strip()
-        if result and stdout in GCC_C23_CODENAMES:
+        release = (result["stdout"] if result else "").strip()
+        if result and gcc_is_strict(e["family"], release):
             blocked.add(e["host"])
     return [e for e in entries if e["host"] not in blocked]
 
@@ -187,7 +229,7 @@ def undo_daemonize(host: Host) -> Generator[OperationRequest]:
     host -- unlike the deploy, whose ``server.Which`` probe decides whether
     the build runs at all.
     """
-    if host.family != "Ubuntu":
+    if host.family not in TARGET_FAMILIES:
         return
     yield op(
         files.file,
@@ -207,10 +249,12 @@ def undo_daemonize(host: Host) -> Generator[OperationRequest]:
 
 
 async def undo_demo(inventory: list[dict[str, Any]]) -> None:
-    """Run the undo deploy over the Ubuntu hosts the role actually served."""
-    entries = [entry for entry in inventory if entry.get("family") == "Ubuntu"]
+    """Run the undo deploy over the target-family hosts the role actually served."""
+    entries = [
+        entry for entry in inventory if entry.get("family") in TARGET_FAMILIES
+    ]
     if not entries:
-        print("\n== Undo pass: no Ubuntu entries, nothing to hand back ==")
+        print("\n== Undo pass: no Ubuntu or RedHat entries, nothing to hand back ==")
         return
     await run(entries, undo_daemonize)
     print("\n== Undo pass: the daemonize binary and its build tree removed ==")
@@ -229,16 +273,18 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in entries))
 
-        # Capability gate (issue #120 section 4): Ubuntu 26.04 resolute
-        # defaults to gcc-15 / C23 where implicit function declarations are
-        # hard errors -- the upstream daemonize.c calls initgroups() without
-        # #include <grp.h>, so the build aborts. Skip such hosts cleanly.
+        # Capability gate (issue #120 section 4, extended to the role's RedHat
+        # half): a release whose default gcc treats an implicit function
+        # declaration as an error -- Ubuntu 26.04 resolute (gcc 15), Enterprise
+        # Linux 10 (gcc 14) -- cannot build the upstream ``daemonize.c``, which
+        # calls ``initgroups()`` without ``#include <grp.h>``. Skip such hosts
+        # cleanly instead of failing their build wave.
         capable = await daemonize_capable(entries)
         if capable is not None:
-            if not any(e.get("family") == "Ubuntu" for e in capable):
+            if not any(e.get("family") in TARGET_FAMILIES for e in capable):
                 print(
-                    "\n== Skipped: every Ubuntu host in this inventory runs a "
-                    "gcc-15/C23 release that cannot build daemonize =="
+                    "\n== Skipped: every Ubuntu and RedHat host in this inventory "
+                    "runs a C23-strict release that cannot build daemonize =="
                 )
                 return
             entries = capable

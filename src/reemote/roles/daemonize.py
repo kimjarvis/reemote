@@ -4,24 +4,31 @@
 # """The daemonize role (migrated from ``geerlingguy.daemonize``).
 #
 # Builds and installs the ``daemonize`` utility from its GitHub release
-# tarball on Ubuntu hosts: the ``build-essential`` toolchain the role's README
-# names as a prerequisite, the ``release-<version>`` tarball extracted into
-# the workspace behind Ansible's ``creates:`` gate, and -- only on a host
+# tarball on Ubuntu and RedHat hosts: the family's build toolchain the role's
+# README names as a prerequisite, the ``release-<version>`` tarball extracted
+# into the workspace behind Ansible's ``creates:`` gate, and -- only on a host
 # where the binary is not already on ``PATH`` -- the ``./configure`` /
 # ``make`` / ``make install`` build as root. :func:`daemonize` is the whole
 # of ``tasks/main.yml`` (four tasks, no handlers, no templates) and
 # :class:`DaemonizeVars` is ``defaults/main.yml``, bound from the inventory
 # entry's ``daemonize`` role mapping by :func:`~reemote.rolevars.resolve_vars`.
 #
-# Target: hosts in the ``"Ubuntu"`` OS family. The role ships no ``vars/``
-# dispatch and its ``meta/main.yml`` names Ubuntu, Debian and GenericUNIX;
-# the ``gcc``/``make`` prerequisite is installed here with ``apt`` (D5), so
-# the Debian family is the only one migrated and a host outside it is
-# skipped, not mapped onto another package manager.
+# Target: the ``"Ubuntu"`` and ``"RedHat"`` OS families
+# (:data:`TARGET_FAMILIES`). The role ships no ``vars/`` dispatch, and its
+# ``tasks/main.yml`` is package-manager-agnostic (download, unpack, ``which``,
+# ``configure``/``make``), so what a family contributes is only the toolchain
+# the README asks the operator for -- ``apt-get install build-essential`` on
+# the Debian side, ``yum install make automake gcc gcc-c++ kernel-devel`` on
+# the RedHat side -- and molecule's own pre-tasks install the same two shapes
+# (``build-essential`` for ``Debian``, the ``@Development tools`` group for
+# ``RedHat``). The generic Ansible task is a package module, so the
+# prerequisite is issued through the family's own manager here (D5); a host in
+# neither family is skipped, not mapped onto a third package manager.
 #
 # The stream carries two waves (design doc section 5):
 #
-# 0. :func:`setup` -- ``apt.packages`` (the toolchain) and
+# 0. :func:`setup` -- the family's package request (``apt.packages`` on
+#    Ubuntu, ``dnf.packages`` on RedHat, the toolchain) and
 #    ``files.unarchive`` (the tarball, ``creates=<src_dir>/INSTALL``) --
 #    closed by ``fact(server.Which)``, the read the role's ``register:
 #    daemonize_installed`` task performed.
@@ -41,9 +48,12 @@
 # Deviations from the Ansible role, all deliberate:
 #
 # * D1: the host-family guard is the body's opening ``if``, not a ``when=``
-#   on every request: a host outside the ``"Ubuntu"`` family returns before
+#   on every request: a host outside :data:`TARGET_FAMILIES` returns before
 #   its first ``yield``, so it emits no requests, no barriers and no log
-#   entries at all.
+#   entries at all. Upstream's ``meta/main.yml`` omits Enterprise Linux, but
+#   the README's requirement line, molecule's RedHat pre-task and its default
+#   ``rockylinux9`` image all name the family, and the task list itself is
+#   manager-agnostic -- so RedHat is parity here, not an extension.
 # * D2: the ``get_url`` task and the ``unarchive`` task collapse into one
 #   ``files.unarchive`` request. The role downloaded the tarball into
 #   ``{{ workspace }}`` and then unpacked that remote file
@@ -63,12 +73,20 @@
 #   directory is an inline ``cd <src_dir> &&``; the three commands become one
 #   ``&&`` chain, which stops on the first failure exactly like Ansible's
 #   loop does, and the whole chain runs as one root shell.
-# * D5: the ``build-essential`` install is **new**. The role only documents
-#   the toolchain as a README prerequisite -- an operator who lacked ``gcc``
-#   got a failing ``configure`` -- so naming the dependency in the deploy is
-#   strictly more faithful to the role's stated requirement than leaving it
-#   out. It is fact-gated (``apt.packages`` reads ``AptPackages``), so a host
-#   that already has the toolchain reports no change and runs no install.
+# * D5: the toolchain install is **new**. The role only documents it as a
+#   README prerequisite -- an operator who lacked ``gcc`` got a failing
+#   ``configure`` -- so naming the dependency in the deploy is strictly more
+#   faithful to the role's stated requirement than leaving it out. Each family
+#   gets its own manager and its own minimal set: ``build-essential`` on Ubuntu
+#   (the README's Debian line, molecule's pre-task list) and ``gcc``+``make``
+#   on RedHat (the README's ``yum`` line, narrowed to the two the build
+#   actually invokes -- ``automake``, ``gcc-c++`` and ``kernel-devel`` are
+#   unused by a tree that ships a hand-written ``configure`` and one C target).
+#   Both requests are fact-gated (``apt.packages`` reads ``AptPackages``,
+#   ``dnf.packages`` reads ``DnfPackages``), so a host that already has the
+#   toolchain reports no change and runs no install. ``tar`` needs no entry:
+#   it is in both families' base image, and it is what ``files.unarchive``
+#   runs to extract the spooled tarball.
 # * D6: the role's ``ignore_errors: "{{ ansible_check_mode }}"`` is dropped.
 #   It exists so a ``--check`` run (which applies nothing, so the source tree
 #   is absent) does not fail on the build; reemote's ``dry=True`` preview
@@ -92,7 +110,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from ..actions import Shell
 from ..core import op
 from ..hosts import CommandError, Host
-from ..modules import apt, files, server
+from ..modules import apt, dnf, files, server
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, act, fact
 
@@ -114,11 +132,32 @@ INSTALL_PATH = "/usr"
 #: URL and the source directory together.
 TARBALL_URL = "https://github.com/bmc/daemonize/archive/release-{version}.tar.gz"
 
-#: The toolchain the role's README demands (``apt-get install build-essential``
-#: on the Debian family). Installed as a declarative prerequisite (D5), which
-#: is what lets a host with no compiler converge on the second pass instead of
-#: failing the build the way the Ansible role does.
-BUILD_PACKAGES = ("build-essential",)
+#: The families the role runs on; anything else returns before its first
+#: ``yield``. Parity with what upstream actually serves -- ``meta/main.yml``
+#: names Ubuntu and Debian (the role's ``apt`` half) and GenericUNIX, while
+#: the README's requirement line, molecule's ``RedHat`` pre-tasks and its
+#: default ``rockylinux9`` image cover the ``dnf`` half. Alpine is absent
+#: upstream and therefore here.
+TARGET_FAMILIES = ("Ubuntu", "RedHat")
+
+#: The Ubuntu toolchain the role's README demands (``apt-get install
+#: build-essential``), molecule's ``Debian`` pre-task list too. Installed as a
+#: declarative prerequisite (D5), which is what lets a host with no compiler
+#: converge on the second pass instead of failing the build the way the
+#: Ansible role does.
+UBUNTU_BUILD_PACKAGES = ("build-essential",)
+
+#: The RedHat half of the same prerequisite (D5): the README spells it
+#: ``yum install make automake gcc gcc-c++ kernel-devel``, and molecule
+#: installs the ``@Development tools`` group; the build itself invokes only
+#: ``gcc`` and ``make``, so those are the two names requested.
+REDHAT_BUILD_PACKAGES = ("gcc", "make")
+
+
+def build_packages(family: str) -> tuple[str, ...]:
+    """The family's toolchain names -- the ``vars``-free half of D5."""
+    return REDHAT_BUILD_PACKAGES if family == "RedHat" else UBUNTU_BUILD_PACKAGES
+
 
 #: The two stable request names -- the role's own task names, verbatim
 #: (trailing periods included). Nothing here notifies a handler, so the names
@@ -140,8 +179,8 @@ class DaemonizeVars(BaseModel):
     The model is frozen, so it stays hashable through the deploy body
     (:class:`~reemote.rolevars.VarsSet` is closed over by the factory), and
     every field is a scalar because nothing here reaches ``op()`` as a
-    sequence -- the one package tuple is the module constant
-    :data:`BUILD_PACKAGES`.
+    sequence -- the package tuples are the module constants
+    :data:`UBUNTU_BUILD_PACKAGES` and :data:`REDHAT_BUILD_PACKAGES`.
     """
 
     model_config = ConfigDict(frozen=True, extra="forbid")
@@ -240,14 +279,16 @@ def setup(plan: DaemonizePlan) -> Deploy:
     ``unarchive`` pair as one request (D2): the URL is fetched control-side as
     binary, spooled, extracted and cleaned up, with ``creates=<src_dir>/INSTALL``
     resolving Ansible's ``creates:`` gate in-operation -- a converged host is a
-    no-op and never fetches. The toolchain request that precedes it is D5.
+    no-op and never fetches. The toolchain request that precedes it is D5, and
+    it is the deploy's only family-dependent line: the generic Ansible package
+    task dispatches per family, and so does the request here.
     """
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         yield op(
-            apt.packages,
+            dnf.packages if host.family == "RedHat" else apt.packages,
             name=TOOLCHAIN_NAME,
-            packages=BUILD_PACKAGES,
+            packages=build_packages(host.family),
             present=True,
             sudo=True,
         )
@@ -286,7 +327,7 @@ def build(plan: DaemonizePlan) -> Deploy:
 
 
 def daemonize(v: VarsSet[DaemonizeVars]) -> Deploy:
-    """Build and install the ``daemonize`` utility on Ubuntu hosts.
+    """Build and install the ``daemonize`` utility on Ubuntu and RedHat hosts.
 
     Args:
         v: The role's resolved variables, one :class:`DaemonizeVars` per host
@@ -308,7 +349,7 @@ def daemonize(v: VarsSet[DaemonizeVars]) -> Deploy:
 
     def deploy(host: Host) -> Generator[StageItem, Any]:
         hv = v.for_host(host)
-        if host.family != "Ubuntu":
+        if host.family not in TARGET_FAMILIES:
             return None
 
         plan = resolve_daemonize(hv)

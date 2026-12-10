@@ -4,7 +4,9 @@
 """Example: read one netplan file's raw text with ``netplan.NetplanFile``.
 
 The script reads and validates ``inventory.json``, materializes its entries
-with ``Host.from_inventory`` and filters to the ``"Ubuntu"`` family. It first
+with ``Host.from_inventory`` and filters to the ``"Ubuntu"`` and ``"RedHat"``
+families, awaiting ``provision_netplan`` so a ``/etc/netplan`` directory exists on
+the RedHat hosts. It first
 gathers ``NetplanFiles`` to learn which drop-ins each host has, then reads the
 **last** file per host -- the highest-numbered one, i.e. the drop-in that wins
 where two files set the same key -- with ``NetplanFile.process``. The path
@@ -41,14 +43,23 @@ from reemote import (
     InventoryError,
     NetplanFile,
     NetplanFiles,
+    PrivilegeError,
     gather_fact,
     validate_inventory,
 )
 
+# The netplan provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_netplan`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_netplan import provision_netplan
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family."""
-    return host.family == "Ubuntu"
+
+def is_netplan_host(host: Host) -> bool:
+    """``when`` guard: the host runs netplan (the ``Ubuntu`` or ``RedHat`` family)."""
+    return host.family in ("Ubuntu", "RedHat")
 
 
 async def main() -> None:
@@ -60,10 +71,15 @@ async def main() -> None:
         print(", ".join(entry["host"] for entry in inventory))
 
         all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        hosts = [host for host in all_hosts if is_ubuntu(host)]
+        hosts = [host for host in all_hosts if is_netplan_host(host)]
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:
-            print("\n== Skipped (when guard is_ubuntu): " + ", ".join(skipped) + " ==")
+            print(
+                "\n== Skipped (when guard is_netplan_host): " + ", ".join(skipped) + " =="
+            )
+
+        # Ensure the generator (and /etc/netplan) is present on RedHat.
+        await provision_netplan(inventory)
 
         paths = await gather_fact(hosts, NetplanFiles)
         targets = [(host, paths[host.name][-1]) for host in hosts if paths[host.name]]
@@ -80,7 +96,7 @@ async def main() -> None:
     except InventoryError as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
-    except (CommandError, HostConnectionError) as exc:
+    except (CommandError, HostConnectionError, PrivilegeError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     finally:

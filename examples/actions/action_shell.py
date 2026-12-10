@@ -19,14 +19,11 @@ about -- driven through ``gather_action``, the action counterpart of
 3. Each ``Result`` is a tiny ``TypedDict`` -- ``exit_status``, ``stdout``,
    ``stderr``; success is ``exit_status == 0``.
 
-The fan-out is family-guarded: ``is_target`` (``host.family in ("Ubuntu",
-"RedHat")``) filters the host list BEFORE ``gather_action``, because an action
-fan-out has no ``when`` meta-parameter -- the action counterpart of guarding
-facts by filtering before ``gather_fact``. Only the Ubuntu and RedHat hosts
-are contacted; the ``alpine`` entries (OpenRC, and the roster's sudo-less
-box) are reported as skipped. The commands themselves -- ``uname -r`` and
-``cat`` of an absent path -- are POSIX and would run identically on Alpine,
-so the tuple is a demonstration choice, not a capability limit.
+Nothing here is family-specific: the two commands -- ``uname -r`` and ``cat``
+of an absent path -- are plain POSIX, so the fan-out runs against the WHOLE
+host list, Alpine, Ubuntu and RedHat alike. An action fan-out has no ``when``
+meta-parameter, but there is nothing to branch on, so no host-list filter is
+applied and no host is skipped -- the de-guard-by-deletion case.
 
 The key difference from a fact or an operation: an action interprets NOTHING.
 A non-zero exit is *data in the Result*, not an exception. The second command
@@ -62,24 +59,6 @@ from reemote import (
     validate_inventory,
 )
 
-# The shared inventory in the current working directory -- the same inventory.json the
-# library's other examples read.
-# The families the fan-out visits. Ubuntu and RedHat both carry sudo and a
-# systemd-managed sshd, so a widening past ``is_redhat`` costs nothing; the
-# Alpine hosts on the demo roster are left as the visible skip so the filter
-# still has something to filter out.
-TARGET_FAMILIES: tuple[str, ...] = ("Ubuntu", "RedHat")
-
-
-def is_target(host: Host) -> bool:
-    """Family guard: the host's family is one this fan-out visits.
-
-    Reads only the host's static ``family`` field. Actions have no ``when``
-    meta-parameter, so the guard is applied by filtering the host list before
-    the ``gather_action`` fan-out.
-    """
-    return host.family in TARGET_FAMILIES
-
 
 def report(label: str, results: dict) -> None:
     """Print each host's Result for one action command, in inventory order."""
@@ -106,15 +85,12 @@ async def main() -> None:
         raise SystemExit(1) from exc
 
     print("== Inventory loaded from inventory.json ==")
-    all_hosts = [Host.from_inventory(entry) for entry in inventory]
-    # The family guard: gather_action has no `when`, so filter the host list
-    # before the fan-out -- only the target-family hosts are ever contacted.
-    hosts = [host for host in all_hosts if is_target(host)]
-    skipped = [host.name for host in all_hosts if not is_target(host)]
-    print(f"== Skipped (family guard is_target): {', '.join(skipped)} ==")
+    # No family guard: the commands are POSIX, so the fan-out runs on every
+    # host in the inventory -- Alpine, Ubuntu and RedHat alike.
+    hosts = [Host.from_inventory(entry) for entry in inventory]
     try:
         # A command that succeeds: the kernel version, captured on stdout.
-        # gather_action runs it on the target-family hosts concurrently and
+        # gather_action runs it on every host concurrently and
         # returns a {host.name: Result} mapping; the await is the barrier
         # ensuring every host has finished before we move on.
         uname = await gather_action(hosts, Shell, command="uname -r")

@@ -5,8 +5,9 @@
 
 The script reads and validates ``inventory.json``, builds a branch-free deploy
 that manages ``/etc/netplan/99-reemote-example.yaml``, and runs reemote's
-two-phase model over real SSH. Every request carries ``when=is_ubuntu`` (netplan
-is Ubuntu's generator) and ``sudo=True`` (``/etc/netplan`` is root-owned).
+two-phase model over real SSH. Every request carries ``when=is_netplan_host``
+(the ``Ubuntu`` and ``RedHat`` families -- netplan is Ubuntu's generator and the
+EPEL RPM on Enterprise Linux) and ``sudo=True`` (``/etc/netplan`` is root-owned).
 
 ``netplan.config`` holds the *whole file*: the ``content`` string is written
 verbatim, so a dict or a Jinja2 template is dumped/rendered control-side and
@@ -68,9 +69,18 @@ PATH = "/etc/netplan/99-reemote-example.yaml"
 CONTENT = "network:\n  version: 2\n"
 
 
-def is_ubuntu(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family."""
-    return host.family == "Ubuntu"
+# The netplan provisioning helper sits beside this script; add its directory to
+# sys.path so ``import provision_netplan`` resolves whether the example is run
+# by path or imported by the offline example harness.
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+from provision_netplan import provision_netplan
+
+
+def is_netplan_host(host: Host) -> bool:
+    """``when`` guard: the host runs netplan (the ``Ubuntu`` or ``RedHat`` family)."""
+    return host.family in ("Ubuntu", "RedHat")
 
 
 def deploy(host: Host) -> Generator[OperationRequest]:
@@ -86,7 +96,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         content=CONTENT,
         validate=False,
         sudo=True,
-        when=is_ubuntu,
+        when=is_netplan_host,
     )
     yield op(
         netplan.config,
@@ -95,14 +105,14 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         content=CONTENT,
         validate=False,
         sudo=True,
-        when=is_ubuntu,
+        when=is_netplan_host,
     )
     yield op(
         netplan.absent,
         name="Remove netplan drop-in",
         path=PATH,
         sudo=True,
-        when=is_ubuntu,
+        when=is_netplan_host,
     )
 
 
@@ -112,6 +122,9 @@ async def main() -> None:
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # Ensure the generator and /etc/netplan exist before the write/run.
+        await provision_netplan(inventory)
 
         # --dry: prepare phase only. Facts are gathered over SSH (read-only) so
         # the plan reflects each host's real state; no mutating command is sent.

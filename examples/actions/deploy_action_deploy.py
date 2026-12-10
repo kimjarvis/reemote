@@ -12,18 +12,19 @@ paragraph below.)
 The scenario is "install nginx, probe it with a bespoke command, then
 configure it only where the probe succeeded":
 
-1. ``install_nginx`` -- a branch-free deploy that only installs the package.
-   Both phases trivially yield the same single request. The ``is_redhat``
-   family guard is composed onto it with ``sub_deploy(..., when=is_redhat)``,
-   so the inner operation carries no ``when`` of its own.
-2. An ACTION between the runs: ``gather_action(redhat_hosts, Shell,
+1. ``install_nginx`` -- a deploy that installs the ``nginx`` package with each
+   family's own manager: one request per family, each carrying its own static
+   ``when`` guard (``dnf``/``apt`` with ``sudo`` on RedHat and Ubuntu, ``apk``
+   with the passwordless ``doas`` the demo Alpine hosts ship on Alpine). Every
+   host resolves exactly one of the three guards against its static
+   ``family``, so both phases yield the same single request per host.
+2. An ACTION between the runs: ``gather_action(hosts, Shell,
    command="nginx -v")`` runs a command the library knows nothing about and
    returns a ``{host.name: Result}`` mapping. ``nginx -v`` prints its version
    to stderr and exits 0 where nginx is installed (127 where it is not), so
    each ``Result``'s ``exit_status`` reports whether the install actually put
-   nginx on the box. The host list is filtered by ``is_redhat`` BEFORE the
-   fan-out -- an action has no ``when`` meta-parameter -- so the probe only
-   touches the RedHat hosts.
+   nginx on the box. The probe fans out over the WHOLE host list -- an action
+   has no ``when`` meta-parameter, and nginx is now installed on every family.
    The apply-phase join of run 1 is the barrier: every host has finished
    installing before any host's probe runs; the awaited ``gather_action`` is
    itself a barrier, so every probe has finished before run 2 is built.
@@ -32,9 +33,9 @@ configure it only where the probe succeeded":
    ``probe.get(host.name)`` and the exit status -- an ordinary lookup on a
    snapshot taken BEFORE this deploy's prepare phase -- so the generator is a
    pure function of static input: prepare and apply resolve the branch
-   identically and the determinism guard holds. The staged put additionally
-   carries ``when=is_redhat``, guarding the request (and its facts) on the
-   hosts the probe never visited.
+   identically and the determinism guard holds. The staged ``files.put`` rides
+   the connection's scp channel (family-invariant, never elevated) and runs on
+   every host the probe found nginx on.
 
 This is exactly the two-deploy split, with an action ``Result`` playing the
 role the ``DnfPackages`` fact snapshot plays there. The action is the escape
@@ -43,10 +44,11 @@ between deploys, branching on it is determinism-safe. Branching on a LIVE
 action inside a deploy is both illegal (the in-deploy guard raises
 ``ActionInDeployError``) and impossible (a sync generator cannot await).
 
-The hosts come from ``inventory.json`` in the current working directory, parsed as
-JSON and validated with ``validate_inventory``, so the RedHat hosts run the deploys
-and the probe while the ``alpine`` and ``ubuntu`` entries skip -- their requests are
-never materialized and the probe never contacts them.
+The hosts come from ``inventory.json`` in the current working directory, parsed
+as JSON and validated with ``validate_inventory``, so every family runs the
+installs, the probe and the configure pass. The deploy is widened rather than
+filtered: each request picks the tool its family actually has (dnf/apt/apk,
+sudo/doas) instead of skipping hosts on a single-family guard.
 
 The configure step stages the config with ``files.put`` to ``/tmp``: transfers
 ride the connection's scp channel as the login user and are never elevated.
@@ -91,6 +93,8 @@ from reemote import (
     PrivilegeError,
     Result,
     Shell,
+    apk,
+    apt,
     dnf,
     files,
     format_log,
@@ -98,7 +102,6 @@ from reemote import (
     gather_action,
     op,
     run,
-    sub_deploy,
     validate_inventory,
 )
 
@@ -114,32 +117,53 @@ NGINX_CONF = io.StringIO(
 # as the login user. Moving it into /etc/nginx would need an elevated op.
 STAGED_CONF = "/tmp/nginx.conf"
 
-# The shared inventory in the current working directory -- the same inventory.json the
-# library's other examples read; the default host_factory materializes each
-# entry into a plain Host connecting over asyncssh.
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
 
-    Reads only the host's static ``family`` field, so it is deterministic across
-    the prepare and apply phases. The action probe between the deploys has no
-    ``when`` meta-parameter, so it reuses this predicate as a host-list filter.
-    """
+def is_redhat(host: Host) -> bool:
+    """``when`` guard: the host belongs to the ``"RedHat"`` OS family (dnf)."""
     return host.family == "RedHat"
 
 
+def is_ubuntu(host: Host) -> bool:
+    """``when`` guard: the host belongs to the ``"Ubuntu"`` OS family (apt)."""
+    return host.family == "Ubuntu"
+
+
+def is_alpine(host: Host) -> bool:
+    """``when`` guard: the host is on the ``"Alpine"`` family (apk, doas-only)."""
+    return host.family == "Alpine"
+
+
 def install_nginx(host: Host) -> Generator[OperationRequest]:
-    """Deploy 1: install only, branch-free, so both phases yield one request.
+    """Deploy 1: install nginx with the family's own package manager.
 
-    The operation carries no ``when``: the ``is_redhat`` family guard is
-    composed onto the whole deploy below.
+    One request per family, each with its own static ``when`` guard, so every
+    host installs nginx with the tool it has: ``dnf``/``apt`` (elevated with
+    ``sudo``) on RedHat and Ubuntu, ``apk`` (elevated with the passwordless
+    ``doas`` the demo Alpine hosts ship) on Alpine. ``host.family`` is inventory
+    data, so the guard resolves identically in the prepare and apply phases and
+    a skipped request is never materialized -- its facts are not read either.
     """
-    yield op(dnf.packages, name="Install nginx", packages=("nginx",), sudo=True)
-
-
-# The family guard, composed once at the outermost level: the install runs only
-# on a RedHat host, and a skipped request is never materialized, so its
-# facts are never read on the other hosts either.
-install_nginx = sub_deploy(install_nginx, when=is_redhat)
+    yield op(
+        dnf.packages,
+        name="Install nginx",
+        packages=("nginx",),
+        sudo=True,
+        when=is_redhat,
+    )
+    yield op(
+        apt.packages,
+        name="Install nginx",
+        packages=("nginx",),
+        sudo=True,
+        when=is_ubuntu,
+    )
+    yield op(
+        apk.packages,
+        name="Install nginx",
+        packages=("nginx",),
+        doas=True,
+        when=is_alpine,
+    )
 
 
 def build_configure_nginx(
@@ -150,8 +174,8 @@ def build_configure_nginx(
     The returned generator branches on ``probe.get(host.name)`` and its
     ``exit_status`` -- an ordinary dict lookup on a snapshot taken BEFORE this
     deploy's prepare phase -- so both phases resolve the branch identically.
-    The probe only visited the RedHat hosts, so ``.get`` yields ``None``
-    for every other host and the branch stays closed there. Running the
+    The probe visited every host, so ``.get`` returns a ``Result`` for each and
+    the branch opens only where the probe found nginx (exit 0). Running the
     action live here instead would trip the in-deploy guard (and could not be
     awaited in a sync generator anyway).
     """
@@ -164,13 +188,15 @@ def build_configure_nginx(
                 name="Stage nginx.conf",
                 src=NGINX_CONF,
                 dest=STAGED_CONF,
-                when=is_redhat,
             )
 
     return configure_nginx
 
 
 async def main() -> None:
+    # The shared inventory in the current working directory -- the same
+    # inventory.json the library's other examples read; the default host_factory
+    # materializes each entry into a plain Host connecting over asyncssh.
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
         validate_inventory(inventory)
@@ -194,13 +220,12 @@ async def main() -> None:
         print(format_log(report))
 
         # The ACTION between deploys: a bespoke probe no fact models.
-        # gather_action re-connects the (closed) hosts, runs `nginx -v` on the
-        # selected ones concurrently, returns {host.name: Result}, and closes
-        # them again. The action fan-out has no `when`, so the family guard is
-        # a host-list filter: only the RedHat hosts are probed. The await is
-        # the barrier before run 2 is built.
-        redhat_hosts = [host for host in hosts if is_redhat(host)]
-        probe = await gather_action(redhat_hosts, Shell, command="nginx -v")
+        # gather_action re-connects the (closed) hosts, runs `nginx -v` on every
+        # one concurrently, returns {host.name: Result}, and closes them again.
+        # nginx is now installed on all three families, so the probe touches the
+        # whole host list -- no `when`, and no family filter. The await is the
+        # barrier before run 2 is built.
+        probe = await gather_action(hosts, Shell, command="nginx -v")
         print("\n== Between deploys: action probe (nginx -v) ==")
         for name, result in probe.items():
             # nginx -v writes its version to stderr; ok is exit_status == 0.

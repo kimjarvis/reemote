@@ -90,7 +90,7 @@ and outputs.
 | [packer](packer.md) | Packer — the `unzip` prerequisite and the release zip extracted straight into the bin directory behind the task's own `creates:` gate |
 | [postfix](postfix.md) | Postfix — the one `postfix` package (apt or dnf), the two `main.cf` directives with their `0644` mode companion, the started and enabled unit, and one restart handler |
 | [supervisor](supervisor.md) | Supervisor — the pip-installed `supervisor` package, the `0755` log/config directories, the rendered `supervisord.conf`, the present/absent program `conf.d` files, the rendered systemd unit, and one restart handler |
-| [daemonize](daemonize.md) | daemonize — the `build-essential` toolchain, the release tarball extracted behind a `creates:` gate, and the `configure`/`make`/`make install` build gated on a `PATH` probe |
+| [daemonize](daemonize.md) | daemonize — the family's build toolchain (`build-essential` via apt, `gcc`/`make` via dnf), the release tarball extracted behind a `creates:` gate, and the `configure`/`make`/`make install` build gated on a `PATH` probe |
 | [go](go.md) | Go — the `go version` probe that gates everything, the checksum-pinned release tarball staged in `download_dest` and unpacked into `/usr/local`, and the one unconditional `/etc/profile.d` `$PATH` line |
 | [exim](exim.md) | Exim — the family's package and unit (`exim4` via apt, `exim` via dnf from EPEL), the Debian-only `dc_*` pair plus the optional `primary_hostname` line in that family's config file with their `0644` mode companion, the started and enabled unit, and one restart handler |
 | [rustup](rustup.md) | rustup — the build-toolchain requirement packages and the family's Rust packages through apt or dnf (the `rustup` deb on Ubuntu, from 24.04 onward (D8), the AppStream `rust`/`cargo`/`rustfmt`/`clippy` set on RedHat), gated by a `FileExists` barrier ahead of the `cargo install` crate list and, on Ubuntu only, the default toolchain |
@@ -198,7 +198,7 @@ and outputs.
 | [clamav](clamav.md) | [`geerlingguy.clamav`](https://github.com/geerlingguy/ansible-role-clamav) | Ubuntu, RedHat | 4 fresh / 2 converged; RedHat 5 fresh / 3 converged (4 when the packages are already installed) | none | no | 1 |
 | [mailhog](mailhog.md) | [`geerlingguy.mailhog`](https://github.com/geerlingguy/ansible-role-mailhog) | Ubuntu, RedHat | exactly 2 (both families) | none | no | 1 |
 | [supervisor](supervisor.md) | [`geerlingguy.supervisor`](https://github.com/geerlingguy/ansible-role-supervisor) | Ubuntu, RedHat | 2 changed / 1 converged (both families) | none | **yes** | 1 |
-| [daemonize](daemonize.md) | [`geerlingguy.daemonize`](https://github.com/geerlingguy/ansible-role-daemonize) | Ubuntu | 2 fresh / 1 converged | none | no | 1 |
+| [daemonize](daemonize.md) | [`geerlingguy.daemonize`](https://github.com/geerlingguy/ansible-role-daemonize) | Ubuntu, RedHat | 2 fresh / 1 converged (both families) | none | no | 1 |
 | [varnish](varnish.md) | [`geerlingguy.varnish`](https://github.com/geerlingguy/ansible-role-varnish) | Ubuntu, RedHat | 3 changed / 2 converged; RedHat 4 changed / 3 converged (the extra wave is the gated cache refresh) | none | **yes** | 1 |
 | [htpasswd](htpasswd.md) | [`geerlingguy.htpasswd`](https://github.com/geerlingguy/ansible-role-htpasswd) | Ubuntu, RedHat | `1 + P` (`P` credential paths, both families); 1 install-only | none | no | 1 |
 | [gitlab](gitlab.md) | [`geerlingguy.gitlab`](https://github.com/geerlingguy/ansible-role-gitlab) | Ubuntu, RedHat | 8 fresh / 4 converged (both families) | none | **yes** | 1 |
@@ -553,13 +553,17 @@ role: one barrier, one request wave, no checkpoint.
   dispatch and no extra barrier — only `vars/RedHat-7.yml` differs, and its two
   `/usr/bin` paths are carried as overridable `bin_path`/`ctl_bin_path`
   variables rather than a release read.
-- **[daemonize](daemonize.md)** — the `build-essential` toolchain the role's README
-  names as a prerequisite, the release tarball extracted into the workspace behind
+- **[daemonize](daemonize.md)** — the build toolchain the role's README names as a
+  prerequisite (`build-essential` via apt, `gcc`+`make` via dnf), the release
+  tarball extracted into the workspace behind
   Ansible's `creates:` gate, and — only on a host where the binary is not already
   on `PATH` — the `configure`/`make`/`make install` build as root. The single-fact,
   no-checkpoint build case: one `fact(server.Which)` read is the role's
   `register` + `when: rc != 0`, so a host that already built the binary never
   emits the build wave — and there are no handlers for a checkpoint to feed.
+  Both families run the same stream; the package request is the only
+  family-dependent line, and the example gates a host whose default compiler
+  rejects the upstream source (Ubuntu 26.04, EL10) rather than patching the build.
 - **[varnish](varnish.md)** — the packagecloud dependencies, key and repository
   derived from `varnish_version` and the read release: a URL-signed deb822
   `.sources` file on Ubuntu, or `/etc/yum.repos.d/varnishcache_<repo>.repo` on

@@ -1439,7 +1439,7 @@
 | [**composer.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/composer.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**composing_roles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/composing_roles.py) | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ | ✅ |
 | [**containerd.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/containerd.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
-| [**daemonize.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/daemonize.py) |  |  |  |  | ✅ | ✅ |  |
+| [**daemonize.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/daemonize.py) | ✅ |  |  |  | ✅ | ✅ |  |
 | [**datadog.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/datadog.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**docker.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/docker.py) |  |  |  |  |  |  |  |
 | [**dotfiles.py**](https://github.com/kimjarvis/reemote/blob/main/examples/roles/dotfiles.py) | ✅ | ✅ |  |  | ✅ | ✅ | ✅ |
