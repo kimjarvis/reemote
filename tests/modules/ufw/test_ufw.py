@@ -378,6 +378,48 @@ async def test_ufw_rules_inactive_reads_files():
     assert any("### tuple ###" in s for s in host.shells)
 
 
+async def test_ufw_rules_inactive_reads_el_paths():
+    """EPEL ufw keeps its rulesets under /var/lib/ufw, not /etc/ufw.
+
+    The file read names both package layouts in one listing, so the
+    stored tuples an RHEL-family host writes parse into the same entries
+    the Debian paths give -- v4 first, then its v6 twin, the family marker
+    keyed off the path.
+    """
+    host = MappingShellHost(
+        {
+            "ufw status numbered": "Status: inactive\n",
+            "### tuple ###": (
+                "/var/lib/ufw/user.rules:### tuple ### allow tcp 22 "
+                "0.0.0.0/0 any 0.0.0.0/0 in\n"
+                "/var/lib/ufw/user.rules:### tuple ### allow udp 5353 "
+                "224.0.0.251 any 0.0.0.0/0 mDNS - in\n"
+                "/var/lib/ufw/user6.rules:### tuple ### allow tcp 22 "
+                "::/0 any ::/0 in\n"
+            ),
+        }
+    )
+    rules = await UfwRules.process(host)
+    assert rules[0] == rule_row(number=1, v6=False)
+    # The stored application profile rides in the same listing.
+    assert rules[1] == rule_row(
+        number=2, port="", protocol="", app="mDNS", to_addr="224.0.0.251"
+    )
+    assert rules[2] == rule_row(number=1, v6=True) | {"number": 3}
+    # Both roots ride in one listing, each pair ordered v4 before its v6
+    # twin (the order ``ufw status numbered`` prints).
+    listing = next(s for s in host.shells if "### tuple ###" in s)
+    paths = (
+        "/etc/ufw/user.rules",
+        "/etc/ufw/user6.rules",
+        "/var/lib/ufw/user.rules",
+        "/var/lib/ufw/user6.rules",
+    )
+    assert [listing.index(path) for path in paths] == sorted(
+        listing.index(path) for path in paths
+    )
+
+
 def test_parse_tuple_line_shapes():
     """A tuple line parses the action/ports/protocol/addresses/direction; an
     interface rides the ``_<iface>`` suffix and a comment the hex token."""
@@ -434,12 +476,70 @@ def test_parse_tuple_line_source_port_and_route_interfaces():
     )
 
 
+def test_parse_tuple_line_application_profiles():
+    """The profile spelling ufw stores reads equal to its numbered row.
+
+    ``ufw allow SSH`` writes a nine-field tuple -- ``<dapp> <sapp> <ifaces>``
+    with ``-`` for the side that has no profile and ``%20`` inside a spaced
+    name -- and ufw's non-verbose listing prints the profile where the port
+    would go, with no ``/proto`` on either side. So the stored line reads
+    the same entry the listing gives, which is what the rule operation
+    matches a delete against.
+    """
+    ssh = _parse_tuple_line(
+        "### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 SSH - in",
+        v6=False,
+        number=6,
+    )
+    assert ssh == rule_row(number=6, port="", protocol="", app="SSH")
+
+    nginx = _parse_tuple_line(
+        "### tuple ### allow tcp 80,443 0.0.0.0/0 any 0.0.0.0/0 "
+        "Nginx%20Full - in",
+        v6=False,
+        number=6,
+    )
+    listed = _parse_rule_line(
+        "[ 6] Nginx Full                 ALLOW IN    Anywhere"
+    )
+    assert nginx is not None and listed is not None
+    assert nginx == listed | {"number": 6}
+
+    # A source-side profile keeps the destination port (the listing shows
+    # it) but gives up both the source port and the protocol.
+    source = _parse_tuple_line(
+        "### tuple ### allow tcp 22 0.0.0.0/0 any 192.0.2.0/24 - OpenSSH in",
+        v6=False,
+        number=1,
+    )
+    assert source == rule_row(
+        number=1, protocol="", from_addr="192.0.2.0/24", from_port=""
+    )
+
+
 def test_parse_tuple_line_rejects_unmodeled():
     """A non-tuple line, an unknown direction or a broken comment hex -> None."""
     assert _parse_tuple_line("# anything else", v6=False, number=1) is None
     assert (
         _parse_tuple_line(
             "### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 fwd",
+            v6=False,
+            number=1,
+        )
+        is None
+    )
+    assert (
+        _parse_tuple_line(
+            "### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 in comment=zz",
+            v6=False,
+            number=1,
+        )
+        is None
+    )
+    # More trailing fields than ufw ever writes (6..9 fields total).
+    assert (
+        _parse_tuple_line(
+            "### tuple ### allow tcp 22 0.0.0.0/0 any 0.0.0.0/0 a b c d",
             v6=False,
             number=1,
         )

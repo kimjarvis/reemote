@@ -1000,7 +1000,7 @@
 | [**ufw_logging.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_logging.py) |  |  |  |  | ✅ | ✅ | ✅ |
 | [**ufw_reset.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_reset.py) | ✅ | ✅ |  |  |  |  |  |
 | [**ufw_rule.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_rule.py) | ✅ | ✅ |  |  |  |  |  |
-| [**ufw_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_state.py) |  | ❌ |  |  |  |  |  |
+| [**ufw_state.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_state.py) | ✅ | ✅ |  |  |  |  |  |
 | [**ufw_ufw_applications.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_ufw_applications.py) | ✅ | ✅ |  |  |  |  |  |
 | [**ufw_ufw_rules.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_ufw_rules.py) | ✅ | ✅ |  |  |  |  |  |
 | [**ufw_ufw_status.py**](https://github.com/kimjarvis/reemote/blob/main/examples/modules/ufw/ufw_ufw_status.py) | ✅ | ✅ |  |  |  |  |  |

@@ -52,9 +52,11 @@ stored ruleset through the ``UfwRules`` fact *after* the install and
 *before* the demo, and a restore pass driven from a ``finally`` deletes
 each demo rule that was not already present. Because the demo hosts run
 ufw without the firewall active, the rules live as ``### tuple ###``
-entries in ``/etc/ufw/user.rules`` -- which the ``UfwRules`` fact now
-reads back even while ``ufw status`` prints no numbered rows -- so both
-the capture and the delete see the real on-disk ruleset. An
+entries in the host's stored ruleset -- ``/etc/ufw/user.rules`` on
+Debian/Ubuntu packaging, ``/var/lib/ufw/user.rules`` on the RHEL-family
+EPEL build -- which the ``UfwRules`` fact now reads back even while
+``ufw status`` prints no numbered rows, so both the capture and the
+delete see the real on-disk ruleset. An
 already-present rule (or a rule whose delete finds nothing) plans a
 no-op rather than a failing ``ufw delete``. Even an interrupted demo
 therefore hands the host back its original firewall configuration.
