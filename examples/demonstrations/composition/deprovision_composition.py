@@ -45,8 +45,10 @@ redis (``redis-server``/``redis``/``valkey`` plus ``redis-openrc``) and the boot
 symlink it links stay: the ``redis`` role in ``examples/roles`` owns that service
 on these hosts, and removing a package another tree re-creates is the same
 "leaves the package installed" reasoning as ``deprovision_systemd``. So does the
-``epel-release`` ``composed_repo_ordering`` installs -- a shared repository package
-the modules tree needs, exactly as ``deprovision_netplan`` keeps it. The tool
+``epel-release`` ``composed_repo_ordering`` installs -- repository metadata the
+``examples/modules`` tree both adds and drops for reasons of its own, since
+``provision_caddy`` opens with it and ``deprovision_ruff`` closes with it, and this
+script has no business racing another tree over a shared repo file. The tool
 packages -- ``htop``/``wget``, the ``strace``/``tcpdump``/``telnet`` sets the
 per-host, environment and family-tag demos install -- come from the base
 repositories and cost nothing to keep. ``conf_d_cleanup`` leaves its four
