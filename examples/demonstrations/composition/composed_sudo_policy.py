@@ -7,52 +7,63 @@ This is a *usage* example, not part of the library. It builds on
 ``dnf_packages.py`` (same two-phase ``run`` flow over the real asyncssh
 transport) and shows the third composition scenario: role functions written
 elsewhere -- here, as if by a colleague targeting a root login -- that carry
-no ``sudo`` flags at all, adopted under a site policy that connects as an
+no elevation flags at all, adopted under a site policy that connects as an
 ordinary user and elevates everywhere.
 
 The inventory is read from the ``inventory.json`` in the current working directory
-(validated up front with ``validate_inventory``), which holds RedHat-family hosts
-alongside hosts in other families. The same ``sub_deploy`` wrapper that sets the
-elevation policy also carries ``when=is_redhat``, so the redis role is eligible only on
-the RedHat hosts; the driver skips it -- without reading the ``DnfPackages`` fact -- on
-the Alpine and Ubuntu hosts. Privilege and eligibility are independent axes: ``sudo``
-fills the unflagged requests (inner-wins), while ``when`` restricts who may run them at
-all (conjunction).
+(validated up front with ``validate_inventory``), and every host in it takes part.
+The same ``sub_deploy`` wrapper that sets the elevation policy also carries
+``when=is_supported``, so a host of a family this example does not know is skipped
+-- without its package fact being read -- while Ubuntu, RedHat and Alpine hosts all
+run the role. Privilege and eligibility are independent axes: the policy fills the
+unflagged requests (inner-wins), while ``when`` restricts who may run them at all
+(conjunction).
 
-``sub_deploy(role_redis, sudo=True)`` retro-fits the policy without editing
-the role: ``sudo=True`` is a *forced-elevation* policy that fills in every
-request which has no opinion of its own. ``sudo``/``su`` are a tri-state
-(``reemote.core.Privilege``: ``ON``/``OFF``/``UNSET``), so the inheritance
-rule is *inner wins* -- a request that already set ``sudo=True`` (``ON``)
-passes through untouched, an unflagged one (``UNSET``) is elevated by the
-policy, and a request that deliberately set ``sudo=False`` (``OFF``) opts out
-and stays unprivileged. That opt-out is exactly what a plain bool could not
-express: a bool cannot tell "run this one unprivileged" from "never flagged",
-so a ``sudo=True`` wrapper elevated both. The wrapping is a pure request-stream
-transform (``dataclasses.replace`` over the frozen ``OperationRequest``), so
-prepare and apply flatten identically and the determinism guard holds.
+One detail the original single-host spelling hid: elevation is not one switch.
+Ubuntu and RedHat hosts have ``sudo``, a stock Alpine image has no ``sudo`` binary
+at all -- only a passwordless ``doas`` -- so ``sub_deploy(sudo=True)`` could never
+elevate the whole fleet. The policy is therefore *composed per host*, inside a
+deploy body that asks the host's static ``family`` which tool to name:
+
+    sub_deploy(role_redis, ..., **privilege_kwargs(host.family))
+
+``sub_deploy(role_redis, doas=True)`` -- like its ``sudo`` twin -- retro-fits the
+policy without editing the role: it is a *forced-elevation* policy that fills in
+every request which has no opinion of its own. Each axis is tri-state
+(``reemote.core.Privilege``: ``ON``/``OFF``/``UNSET``), so the inheritance rule is
+*inner wins* -- a request that already asked to be elevated (``ON``) passes through
+untouched, an unflagged one (``UNSET``) is elevated by the policy, and a request
+that deliberately opted out (``OFF``) stays unprivileged. That opt-out is exactly
+what a plain bool could not express: a bool cannot tell "run this one unprivileged"
+from "never flagged", so a forced-elevation wrapper elevated both. The wrapping is
+a pure request-stream transform (``dataclasses.replace`` over the frozen
+``OperationRequest``), so prepare and apply flatten identically and the determinism
+guard holds.
 
 The role below shows all three states: the install omits the flag (``UNSET``,
-elevated by the policy), the boot link already asks for ``sudo=True`` (``ON``,
-preserved), and a healthcheck marker deliberately sets ``sudo=False`` (``OFF``)
-to stay unprivileged even under the site-wide policy -- it only touches a
-world-writable path, so it needs no root. In the run log the elevated commands
-render with their ``sudo`` prefix (``$ sudo dnf install -y redis``, or
-``-y valkey`` on EL10) and the opt-out does not (``$ touch /tmp/redis-managed``),
-since ``format_log`` maps descriptors through the same ``command_shell`` the real
-transport uses.
+elevated by the policy), the boot artifact already asks to be elevated (``ON``,
+preserved), and a healthcheck marker deliberately opts out (``OFF``) and stays
+unprivileged even under the site-wide policy -- it only touches a world-writable
+path, so it needs no root. In the run log the elevated commands render with their
+tool prefix (``$ sudo dnf install -y redis`` on EL9, ``-y valkey`` on EL10,
+``$ doas apk add redis redis-openrc`` on Alpine) and the opt-out does not
+(``$ touch /tmp/redis-managed``), since ``format_log`` maps descriptors through the
+same ``command_shell`` the real transport uses.
 
-That package name is the one detail that is not scenery: Enterprise Linux 10
-dropped the ``redis`` RPM in favour of ``valkey``, a Redis-compatible fork
-whose unit is ``valkey.service``, so the install, the unit and the boot link all
-follow the release. ``host.family`` reads the same ``"RedHat"`` on EL9 and EL10,
-and the release cannot be read inside the role -- this is the two-phase ``run``
-driver, which has no barriers, and neither ``sub_deploy`` nor ``compose`` will
-accept one. So :func:`resolve_redis_targets` reads ``server.LinuxDistribution``
-once, control-side, before the first ``run``, and the role looks the answer up
-per host. Because the table is filled before both phases, they still flatten to
-the same stream and the determinism guard holds; a host with no entry -- an
-offline plan, a non-RedHat host the guard skips -- falls back to ``redis``.
+Even the boot artifact is family-dependent, which is why the role looks up a per
+family *triple* rather than one path pair: systemd records an enable as a symlink
+into ``multi-user.target.wants``, OpenRC as a symlink into a runlevel directory,
+and the package names differ too. Enterprise Linux 10 is the one detail no family
+table can answer -- it dropped the ``redis`` RPM in favour of ``valkey``, a
+Redis-compatible fork whose unit is ``valkey.service`` -- and ``host.family`` reads
+the same ``"RedHat"`` on EL9 and EL10. The release cannot be read inside the role
+either: this is the two-phase ``run`` driver, which has no barriers, and neither
+``sub_deploy`` nor ``compose`` will accept one. So :func:`resolve_redis_targets`
+reads ``server.LinuxDistribution`` once, control-side, before the first ``run``, and
+the role looks the answer up per host. Because the table is filled before both
+phases, they still flatten to the same stream and the determinism guard holds; a
+host with no entry -- an offline plan, or a non-RedHat host, whose family table
+already has the right names -- falls back to that family's default.
 
 Run it with::
 
@@ -73,7 +84,8 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
-    compose,
+    apk,
+    apt,
     dnf,
     files,
     format_log,
@@ -86,67 +98,118 @@ from reemote import (
     validate_inventory,
 )
 
-# Where the distro ships the unit, and where ``systemctl enable`` records it. Both
-# requests below address the unit by file name, which follows the package name.
+# The package manager per OS family, selected from the host's static
+# ``family``: a host is never addressed by a manager it does not have.
+PACKAGE_MODULES = {"Ubuntu": apt.packages, "RedHat": dnf.packages, "Alpine": apk.packages}
+
+# The escalation tool per OS family: a stock Alpine image ships no ``sudo`` at
+# all -- only a passwordless ``doas``.
+BECOME_METHODS = {"Ubuntu": "sudo", "RedHat": "sudo", "Alpine": "doas"}
+
+# Where systemd ships the unit and where ``systemctl enable`` records it, and the
+# OpenRC equivalents: ``/etc/init.d`` holds the init script a package installs,
+# ``/etc/runlevels/default`` the symlink that starts it at boot.
 UNIT_DIR = "/usr/lib/systemd/system"
 WANTS_DIR = "/etc/systemd/system/multi-user.target.wants"
+INIT_DIR = "/etc/init.d"
+RUNLEVEL_DIR = "/etc/runlevels/default"
 
-# ``(dnf package name, systemd unit stem)`` the role installs, per host, filled
-# in by :func:`resolve_redis_targets`. EL10 renamed the package and the unit with
-# it, so the pair cannot be a constant; the default is the EL9-and-earlier answer
-# and stands in for any host whose release was never resolved.
-REDIS_TARGET_DEFAULT = ("redis", "redis")
-REDIS_TARGETS: dict[str, tuple[str, str]] = {}
+# The healthcheck marker the role touches unprivileged. Named here rather than
+# inline because it is this directory's own scratch file, and
+# ``deprovision_composition.py`` imports it -- so the teardown cannot drift from
+# the write, the same way ``handler_restart``'s drop-in path is shared.
+MARKER_PATH = "/tmp/redis-managed"
+
+# Per family: the packages to install, then the ``(link, target)`` pair that
+# enables the service at boot. Alpine splits the init script into its own
+# ``redis-openrc`` subpackage, so the service needs two packages before the
+# symlink it links to exists.
+BOOT_TARGETS: dict[str, tuple[tuple[str, ...], str, str]] = {
+    "Ubuntu": (("redis-server",), f"{WANTS_DIR}/redis-server.service", f"{UNIT_DIR}/redis-server.service"),
+    "RedHat": (("redis",), f"{WANTS_DIR}/redis.service", f"{UNIT_DIR}/redis.service"),
+    "Alpine": (("redis", "redis-openrc"), f"{RUNLEVEL_DIR}/redis", f"{INIT_DIR}/redis"),
+}
+
+# ``(packages, link, target)`` resolved per host by :func:`resolve_redis_targets`
+# -- only for the family whose answer is release-dependent. An entry overrides the
+# family default entirely, and stands in for both phases because it is filled
+# before either of them runs.
+REDIS_TARGETS: dict[str, tuple[tuple[str, ...], str, str]] = {}
+
+#: The families this deploy knows how to serve; every host in the demo
+#: inventory is one of them, so nothing is skipped for being unknown.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat", "Alpine")
 
 
-def is_redhat(host: Host) -> bool:
-    """``when`` guard: the host belongs to the ``"RedHat"`` OS family.
+def privilege_kwargs(family: str, *, elevate: bool = True) -> dict[str, bool]:
+    """``op``'s escalation meta-parameter for this family's tool.
+
+    Exactly one of ``sudo``/``doas``/``su`` is ever named, so a request states
+    one opinion about elevation; ``elevate=False`` is how a request states the
+    opposite one on that same axis instead of on a tool it does not have.
+    """
+    return {BECOME_METHODS.get(family, "sudo"): elevate}
+
+
+def is_supported(host: Host) -> bool:
+    """``when`` guard: the host runs a family this deploy was written for.
 
     Reads only static inventory data (``host.family``, set by the ``"family"``
     key of the inventory entry), never a mutable fact, and stays a stable
     module-level function -- the two rules every ``when`` predicate follows
     so both deploy phases reach the same eligibility decision. The redis role
-    installs through ``dnf``, so the guard keeps it (and the facts it reads)
-    off the Alpine and Ubuntu hosts.
+    now dispatches manager, tool and paths per family, so the guard states the
+    deploy's supported set rather than naming one family.
     """
-    return host.family == "RedHat"
+    return host.family in SUPPORTED_FAMILIES
 
 
 def role_redis(host: Host) -> Generator[OperationRequest]:
-    """A colleague's role, written for a root login: mostly no sudo flags.
+    """A colleague's role, written for a root login: mostly no elevation flags.
 
     Do not "fix" it by sprinkling ``sudo=True`` through the body -- the
     point of the example is that the elevation policy lives at the
-    composition site, not inside the role. The one ``sudo=False`` below is
-    not a fix either: it is a deliberate opt-out for the single command that
-    must stay unprivileged, which the tri-state lets the policy honour.
+    composition site, not inside the role. The two flagged requests below are
+    not fixes either: the boot artifact is the author's own ``ON``, which the
+    policy preserves, and the marker is a deliberate ``OFF`` for the single
+    command that must stay unprivileged, which the tri-state lets the policy
+    honour. Both name the *family's* tool, because opting out of ``sudo`` on a
+    host that elevates with ``doas`` would say nothing at all.
 
     The step names are release-independent, the way a colleague would write
-    them; only the package and the unit it owns change (see
-    :func:`resolve_redis_targets`).
+    them; only the packages and the boot artifact they link change (see
+    :data:`BOOT_TARGETS` and :func:`resolve_redis_targets`).
     """
-    package, service = REDIS_TARGETS.get(host.name, REDIS_TARGET_DEFAULT)
-    yield op(dnf.packages, name="Install redis", packages=(package,))
+    packages, link, target = REDIS_TARGETS.get(host.name) or BOOT_TARGETS[host.family]
+    yield op(PACKAGE_MODULES[host.family], name="Install redis", packages=packages)
     yield op(
         files.link,
         name="Enable redis at boot",
-        path=f"{WANTS_DIR}/{service}.service",
-        target=f"{UNIT_DIR}/{service}.service",
-        sudo=True,  # the author did flag this one; the policy preserves it
+        path=link,
+        target=target,
+        **privilege_kwargs(host.family),  # the author did flag this one; preserved
     )
     yield op(
         files.file,
         name="Write healthcheck marker",
-        path="/tmp/redis-managed",
+        path=MARKER_PATH,
         present=True,
-        sudo=False,  # deliberate opt-out: stays unprivileged under the policy
+        # deliberate opt-out: stays unprivileged under the site-wide policy
+        **privilege_kwargs(host.family, elevate=False),
     )
 
 
-# The policy statement: everything this role yields runs elevated, and only
-# on the RedHat hosts -- ``sudo`` fills the unflagged requests (inner-wins),
-# ``when`` restricts eligibility (conjunction), both at the composition site.
-deploy = compose(sub_deploy(role_redis, name_prefix="redis", sudo=True, when=is_redhat))
+# The policy statement, composed per host: everything the role yields runs
+# elevated with the tool that host actually has, and only on a supported family
+# -- the flag fills the unflagged requests (inner-wins), ``when`` restricts
+# eligibility (conjunction), and both are set at the composition site.
+def deploy(host: Host) -> Generator[OperationRequest]:
+    yield from sub_deploy(
+        role_redis,
+        name_prefix="redis",
+        when=is_supported,
+        **privilege_kwargs(host.family),
+    )(host)
 
 
 async def resolve_redis_targets(inventory: list[dict[str, Any]]) -> None:
@@ -160,9 +223,9 @@ async def resolve_redis_targets(inventory: list[dict[str, Any]]) -> None:
     RedHat entries are materialized, ``server.LinuxDistribution`` is gathered
     across them once, and the hosts are closed again, since the ``run`` passes
     below open their own connections. Every entry whose ``major`` parses to ten
-    or higher gets the ``valkey`` pair; a missing or unparseable major keeps the
+    or higher gets the ``valkey`` triple; a missing or unparseable major keeps the
     historical ``redis`` name. Hosts in other families are never contacted and
-    never entered, because the ``when`` guard skips the role on them anyway.
+    never entered, because :data:`BOOT_TARGETS` already answers for them.
 
     An unreachable RedHat host raises ``HostConnectionError`` before anything is
     deployed; the caller's error handling is the example's own.
@@ -181,8 +244,10 @@ async def resolve_redis_targets(inventory: list[dict[str, Any]]) -> None:
             is_el10 = major is not None and int(major) >= 10
         except (TypeError, ValueError):
             is_el10 = False
-        REDIS_TARGETS[entry["host"]] = (
-            ("valkey", "valkey") if is_el10 else REDIS_TARGET_DEFAULT
+        REDIS_TARGETS[entry["host"]] = BOOT_TARGETS["RedHat"] if not is_el10 else (
+            ("valkey",),
+            f"{WANTS_DIR}/valkey.service",
+            f"{UNIT_DIR}/valkey.service",
         )
 
 
@@ -200,14 +265,14 @@ async def main() -> None:
             print("\n== Redis package per RedHat host ==")
             print(
                 ", ".join(
-                    f"{name}={package}"
-                    for name, (package, _unit) in sorted(REDIS_TARGETS.items())
+                    f"{name}={packages[0]}"
+                    for name, (packages, _link, _target) in sorted(REDIS_TARGETS.items())
                 )
             )
 
         # --dry: prepare phase only. The plan already carries the wrapper's
-        # names and privilege flags; no mutating command is sent. On the
-        # non-RedHat hosts every step is [skipped: when guard is_redhat].
+        # names and privilege flags; no mutating command is sent. On a host of
+        # an unsupported family every step is [skipped: when guard is_supported].
         plans, _, _hosts = await run(inventory, deploy, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
