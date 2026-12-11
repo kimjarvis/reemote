@@ -24,7 +24,7 @@ stay the module namespaces; inside ``roles/postgresql.py`` the module is aliased
 ``roles/rustup.py`` (``from ..modules import rustup as rustup_mod``).
 ``tests/roles/test_exports.py`` pins both facts.
 
-The template-rendering roles (``apache``, ``datadog``, ``elasticsearch``,
+The template-rendering roles (``apache``, ``caddy``, ``datadog``, ``elasticsearch``,
 ``elasticsearch_curator``, ``firewall``, ``fluentd``, ``gitlab``, ``haproxy``,
 ``kibana``, ``kubernetes``, ``logstash``, ``memcached``, ``minio``,
 ``munin_node``, ``nginx``, ``ntp``, ``passenger``, ``postgresql``, ``redis``,
@@ -49,6 +49,7 @@ from .apache import ApacheOutputs, ApacheVars, apache
 from .apache_php_fpm import ApachePhpFpmVars, apache_php_fpm
 from .aws_inspector import AwsInspectorVars, aws_inspector
 from .backup import BackupVars, backup
+from .caddy import CaddyVars, caddy
 from .certbot import Cert, CertbotVars, certbot
 from .clamav import ClamavVars, ConfigChange, clamav
 from .composer import ComposerVars, composer
@@ -138,6 +139,7 @@ __all__: list[str] = [
     "ApacheVars",
     "AwsInspectorVars",
     "BackupVars",
+    "CaddyVars",
     "Cert",
     "CertbotVars",
     "ClamavVars",
@@ -235,6 +237,7 @@ __all__: list[str] = [
     "apache_php_fpm",
     "aws_inspector",
     "backup",
+    "caddy",
     "certbot",
     "clamav",
     "composer",

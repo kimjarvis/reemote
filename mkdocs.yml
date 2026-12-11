@@ -213,6 +213,7 @@ nav:
           - Web Servers:
             - apache: roles/apache.md
             - apache_php_fpm: roles/apache_php_fpm.md
+            - caddy: roles/caddy.md
             - nginx: roles/nginx.md
             - haproxy: roles/haproxy.md
             - passenger: roles/passenger.md
