@@ -33,7 +33,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The seventy-one roles group by what they configure. The [catalogue](#the-catalogue)
+The seventy-two roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -43,6 +43,7 @@ and outputs.
 | --- | --- |
 | [apache](apache.md) | Apache httpd — apt or dnf install, ports, mods (Debian symlinks, RedHat `LoadModule` stubs), rendered vhosts, service state, one restart handler |
 | [apache_php_fpm](apache_php_fpm.md) | Apache PHP-FPM — the `proxy.load`/`proxy_fcgi.load` enable symlinks and the gated `restart apache` handler |
+| [caddy](caddy.md) | Caddy — the `sha512`-pinned GitHub release tarball unpacked and the binary installed into place behind a version probe, the service account and config/cert/log directories, a `Caddyfile`, the Jinja2-rendered `caddy.service` unit, the optional `cap_net_bind_service` `getcap`/`setcap` grant, and two handlers (`Restart caddy` and `Reload caddy`) |
 | [nginx](nginx.md) | nginx — the optional official PPA, vhosts, a `nginx -t`-validated `nginx.conf`, service state, two handler channels |
 | [haproxy](haproxy.md) | HAProxy — the one `haproxy` package (apt or dnf), the Debian `ENABLED=1` line behind a `FileExists` gate, a `haproxy -c`-validated `haproxy.cfg` with its mode companion, service state, one restart handler |
 | [passenger](passenger.md) | Passenger — the Phusion key and apt repository, `nginx` plus `libnginx-mod-http-passenger`, the module enable symlink, the CPU-count-fed `nginx.conf` and one application vhost, one restart handler |
@@ -195,6 +196,7 @@ and outputs.
 | [node_exporter](node_exporter.md) | [`geerlingguy.node_exporter`](https://github.com/geerlingguy/ansible-role-node_exporter) | Ubuntu, RedHat | 3 fresh (4 resolving `latest`) / 3 converged (both families) | none | no | 1 |
 | [ruby](ruby.md) | [`geerlingguy.ruby`](https://github.com/geerlingguy/ansible-role-ruby) | Ubuntu, RedHat | 2 (both families; the dnf half carries one more wave-0 request) | none | no | 1 |
 | [apache_php_fpm](apache_php_fpm.md) | [`geerlingguy.apache-php-fpm`](https://github.com/geerlingguy/ansible-role-apache-php-fpm) | Ubuntu | 2 fresh / 1 converged | none | no | 1 |
+| [caddy](caddy.md) | [`mholt/caddy-ansible`](https://github.com/mholt/caddy-ansible) | Ubuntu, RedHat | 3 fresh (4 resolving `latest`, 5 with a `setcap` read) / 3 converged (both families) | none | **yes** | 1 |
 | [clamav](clamav.md) | [`geerlingguy.clamav`](https://github.com/geerlingguy/ansible-role-clamav) | Ubuntu, RedHat | 4 fresh / 2 converged; RedHat 5 fresh / 3 converged (4 when the packages are already installed) | none | no | 1 |
 | [mailhog](mailhog.md) | [`geerlingguy.mailhog`](https://github.com/geerlingguy/ansible-role-mailhog) | Ubuntu, RedHat | exactly 2 (both families) | none | no | 1 |
 | [supervisor](supervisor.md) | [`geerlingguy.supervisor`](https://github.com/geerlingguy/ansible-role-supervisor) | Ubuntu, RedHat | 2 changed / 1 converged (both families) | none | **yes** | 1 |
