@@ -28,8 +28,8 @@ operation-module namespaces re-exported at the top level, so roles live only und
 The template-rendering roles (``apache``, ``caddy``, ``datadog``, ``elasticsearch``,
 ``elasticsearch_curator``, ``firewall``, ``fluentd``, ``gitlab``, ``haproxy``,
 ``kibana``, ``kubernetes``, ``logrotate``, ``logstash``, ``memcached``, ``minio``,
-``munin_node``, ``nginx``, ``ntp``, ``passenger``, ``postgresql``, ``redis``,
-``supervisor``, ``systemd``, ``varnish``, ``zabbix_agent``) import
+``munin_node``, ``netplan``, ``nginx``, ``ntp``, ``passenger``, ``postgresql``,
+``redis``, ``supervisor``, ``systemd``, ``varnish``, ``zabbix_agent``) import
 jinja2 and PyYAML only through :mod:`reemote.roles._render`, the single import
 site for them, which needs the ``reemote[templates]`` extra (§17.4). Nothing in
 this package pulls that module in at import time, so ``import reemote.roles``
@@ -100,6 +100,7 @@ from .munin_node import (
     MuninPlugin,
     munin_node,
 )
+from .netplan import NetplanVars, netplan
 from .nfs import NfsVars, nfs
 from .nginx import NginxVars, nginx
 from .node_exporter import NodeExporterVars, node_exporter
@@ -202,6 +203,7 @@ __all__: list[str] = [
     "MuninInstallPlugin",
     "MuninNodeVars",
     "MuninPlugin",
+    "NetplanVars",
     "NfsVars",
     "NginxVars",
     "NodeExporterVars",
@@ -287,6 +289,7 @@ __all__: list[str] = [
     "memcached",
     "minio",
     "munin_node",
+    "netplan",
     "nfs",
     "nginx",
     "node_exporter",

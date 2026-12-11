@@ -277,6 +277,7 @@ nav:
             - swap: roles/swap.md
             - systemd: roles/systemd.md
             - nut_client: roles/nut_client.md
+            - netplan: roles/netplan.md
             - backup: roles/backup.md
             - logrotate: roles/logrotate.md
           - Security and Certificates:
