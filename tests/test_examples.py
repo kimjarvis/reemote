@@ -193,6 +193,11 @@ DRIVER_ONLY_ENTRYPOINTS = {
     # Cleanup reads bindings before yielding any mutation. Its complete wave
     # path and request construction run in test_firewalld_article_examples.py.
     ("examples/articles/firewalld/firewalld_cleanup.py", "build_deploy"),
+    # The CrowdSec teardown only speaks for hosts tagged into the fleet, and the
+    # harness's stand-in host carries no tags, so a drain plans nothing at all.
+    # Both families' waves -- and the zero-delta rerun -- are exercised by the
+    # fleet fixture in test_crowdsec_article_examples.py.
+    ("examples/articles/crowdsec/crowdsec_deprovision.py", "deploy"),
     ("examples/actions/action_in_deploy_guard.py", "illegal_deploy"),
     # Every parent request in the outputs-relay demo is built *after* the
     # scoped child's fact barrier, so a break-at-barrier drain reaches none of

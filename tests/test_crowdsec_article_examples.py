@@ -30,13 +30,14 @@ ARTICLE = ROOT / "docs/articles/crowdsec.md"
 NAMES = (
     "crowdsec_article_common",
     "crowdsec_hello",
-    "crowdsec_bootstrap",
+    "crowdsec_provision",
     "crowdsec_tunnel",
     "crowdsec_hub",
     "crowdsec_agents",
     "crowdsec_bouncers",
     "crowdsec_decisions",
     "crowdsec_inspect",
+    "crowdsec_deprovision",
 )
 PYTHON_FENCE = re.compile(r"```python\n(.*?)\n```", re.DOTALL)
 
@@ -121,7 +122,16 @@ def build_fleet(examples, entries, monkeypatch, tmp_path):
             assert common.INTERFACE in host.wireguard_interfaces
             if common.CREDENTIALS not in host.remote_files:
                 enrollments.append(host.name)
+                # Model the write as the existence marker and metadata the
+                # elevated umask actually produces, so a later fact-based read
+                # -- the teardown's removal among them -- sees the file.
                 host.remote_files[common.CREDENTIALS] = b"password: secret-on-target\n"
+                host.existing_files.add(common.CREDENTIALS)
+                host.file_stats[common.CREDENTIALS] = {
+                    "mode": 600,
+                    "user": "root",
+                    "group": "root",
+                }
                 hub.elevated_crowdsec_machines[f"reemote-{host.name}"] = {
                     "machineId": f"reemote-{host.name}",
                     "ipAddress": host.extra["wg_address"].split("/")[0],
@@ -394,9 +404,10 @@ async def test_preview_never_mutates_or_executes_actions(examples, fleet):
         "crowdsec_agents",
         "crowdsec_bouncers",
         "crowdsec_decisions",
+        "crowdsec_deprovision",
     ):
         await examples[name].main(args)
-    await examples["crowdsec_bootstrap"].main(
+    await examples["crowdsec_provision"].main(
         [*args, "--repo-key", str(fleet.key_path)]
     )
     assert not fleet.actions
@@ -405,7 +416,7 @@ async def test_preview_never_mutates_or_executes_actions(examples, fleet):
 
 
 async def test_tunnel_missing_public_key_closes_hosts_without_apply(examples, fleet):
-    with pytest.raises(ValueError, match="apply bootstrap first"):
+    with pytest.raises(ValueError, match="apply the provisioner first"):
         await examples["crowdsec_tunnel"].main(
             ["--inventory", str(fleet.inventory_path), "--apply"]
         )
@@ -566,11 +577,12 @@ def test_family_gate_in_the_deploy_factories(examples, inventory, family, emits)
     hub = common.hub_entry(inventory)
     host = Host.from_inventory({**inventory[1], "family": family})
     deploys = [
-        examples["crowdsec_bootstrap"].build_deploy(inventory, b"public"),
+        examples["crowdsec_provision"].build_deploy(inventory, b"public"),
         examples["crowdsec_tunnel"].build_deploy(
             inventory, {entry["host"]: "AAA=" for entry in inventory}
         ),
         examples["crowdsec_bouncers"].build_deploy(hub, False),
+        examples["crowdsec_deprovision"].deploy,
         lambda host: common.detection_config(host, hub),
         lambda host: examples["crowdsec_agents"].registration(host, hub),
     ]
@@ -603,20 +615,20 @@ async def test_redhat_fleet_installs_with_dnf_and_converges(
     """The documented workflow on the other supported family, end to end."""
     await replay(examples, redhat_fleet, "crowdsec-initial-workflow")
     fleet = redhat_fleet
-    bootstrap = examples["crowdsec_bootstrap"]
+    provision = examples["crowdsec_provision"]
     assert len(fleet.enrollments) == len(fleet.inventory) - 1
     for host in fleet.hosts.values():
-        repo = host.remote_files[f"/etc/yum.repos.d/{bootstrap.REPO_NAME}.repo"]
-        for url in (bootstrap.REPO_KEY_URL, *bootstrap.PACKAGE_KEY_URLS):
+        repo = host.remote_files[f"/etc/yum.repos.d/{provision.REPO_NAME}.repo"]
+        for url in (provision.REPO_KEY_URL, *provision.PACKAGE_KEY_URLS):
             assert url.encode() in repo, url
         assert b"repo_gpgcheck = 1" in repo or b"repo_gpgcheck=1" in repo
         # The deb half of the dispatch is never reached: no keyring, no sources.
-        assert bootstrap.KEYRING not in host.remote_files
+        assert provision.KEYRING not in host.remote_files
         assert not any(
             path.startswith("/etc/apt/sources.list.d/") for path in host.remote_files
         )
         assert b"_SYSTEMD_UNIT=sshd.service" in host.remote_files[fleet.common.ACQUIS]
-        assert bootstrap.EPEL_PACKAGES[0] in host.packages
+        assert provision.EPEL_PACKAGES[0] in host.packages
     # Enterprise Linux ships wireguard-tools from EPEL, and one dnf transaction
     # cannot see a repository file that same transaction installs: the enable has
     # to be its own earlier request.
@@ -632,6 +644,101 @@ async def test_redhat_fleet_installs_with_dnf_and_converges(
     assert "secret-on-target" not in output
     fleet.reports.clear()
     await replay(examples, fleet, "crowdsec-rerun-workflow")
+    assert all(
+        not entry.changed
+        for dry, report in fleet.reports
+        if not dry
+        for entry in report.merged().log
+    )
+
+
+async def test_deprovision_uninstalls_the_article_and_keeps_the_rest(
+    examples, fleet
+):
+    """The teardown inverts the provisioner on Ubuntu, then converges on rerun."""
+    await replay(examples, fleet, "crowdsec-initial-workflow")
+    bouncers = examples["crowdsec_bouncers"]
+    for host in fleet.hosts.values():
+        host.remote_files[bouncers.OVERRIDE] = (
+            b"api_key: externally-provisioned-fixture\n"
+        )
+    args = ["--inventory", str(fleet.inventory_path), "--apply"]
+    await bouncers.main([*args, "--ack-firewall"])
+    provision = examples["crowdsec_provision"]
+    deprovision = examples["crowdsec_deprovision"]
+    fleet.reports.clear()
+    await deprovision.main(args)
+    for host in fleet.hosts.values():
+        assert (
+            f"/etc/apt/sources.list.d/{provision.REPO_NAME}.list"
+            not in host.remote_files
+        )
+        assert provision.KEYRING not in host.remote_files
+        assert "crowdsec" not in host.apt_packages
+        assert bouncers.ENFORCEMENT[1] not in host.apt_packages
+        for path in deprovision.OWNED_FILES:
+            assert path not in host.remote_files, path
+        assert fleet.common.ACQUIS_DIR not in host.directory_stats
+        assert host.services["crowdsec.service"] == "inactive"
+        assert "crowdsec.service" not in host.enabled_services
+        # What the article does not own outlives it: the general-purpose tools,
+        # the distribution's own firewall backend, the running tunnel, and the
+        # bouncer key this suite was never given.
+        assert "wireguard-tools" in host.apt_packages
+        assert bouncers.ENFORCEMENT[0] in host.apt_packages
+        assert bouncers.OVERRIDE in host.remote_files
+        config_path = f"/etc/wireguard/{fleet.common.INTERFACE}.conf"
+        assert config_path in host.remote_files
+        assert fleet.common.INTERFACE in host.wireguard_interfaces
+    # Removing what is already gone has to stay silent, and the wave-3 daemon
+    # reload is requested only after a real unit-file removal.
+    fleet.reports.clear()
+    await deprovision.main(args)
+    assert all(
+        not entry.changed
+        for dry, report in fleet.reports
+        if not dry
+        for entry in report.merged().log
+    )
+
+
+async def test_deprovision_on_redhat_removes_the_repo_and_keeps_epel(
+    examples, redhat_fleet
+):
+    """The dnf leg drops the ``.repo`` file but leaves EPEL enabled."""
+    await replay(examples, redhat_fleet, "crowdsec-initial-workflow")
+    fleet = redhat_fleet
+    provision = examples["crowdsec_provision"]
+    deprovision = examples["crowdsec_deprovision"]
+    args = ["--inventory", str(fleet.inventory_path), "--apply"]
+    await deprovision.main(args)
+    for host in fleet.hosts.values():
+        assert (
+            f"/etc/yum.repos.d/{provision.REPO_NAME}.repo" not in host.remote_files
+        )
+        assert "crowdsec" not in host.packages
+        assert deprovision.REMOVED_PACKAGES[1] not in host.packages
+        # ``epel-release`` is the distribution's own repository package: this
+        # article only ever installed it, and removing it would take the whole
+        # EPEL catalogue with it.
+        assert provision.EPEL_PACKAGES[0] in host.packages
+        assert "wireguard-tools" in host.packages
+    fleet.reports.clear()
+    await deprovision.main(args)
+    assert all(
+        not entry.changed
+        for dry, report in fleet.reports
+        if not dry
+        for entry in report.merged().log
+    )
+
+
+async def test_deprovision_of_an_untouched_fleet_changes_nothing(examples, fleet):
+    """Each removal reads its own state, so a never-provisioned host plans nothing."""
+    await examples["crowdsec_deprovision"].main(
+        ["--inventory", str(fleet.inventory_path), "--apply"]
+    )
+    assert all(not host.remote_files for host in fleet.hosts.values())
     assert all(
         not entry.changed
         for dry, report in fleet.reports
