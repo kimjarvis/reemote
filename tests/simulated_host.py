@@ -67,7 +67,7 @@ a real asyncssh transport is missing:
   / ``gpg_key_details`` / ``gpg_keyrings``
   / ``gpg_keys`` / ``gpg_secret_keys`` / ``gpg_trust`` / ``gpg_verify``
   / ``os_group_details`` / ``os_groups`` / ``has_gui``
-  / ``home_directories`` / ``os_hostname`` / ``ip6tables_chains``
+  / ``home_directories`` / ``os_fqdn`` / ``os_hostname`` / ``ip6tables_chains``
   / ``ip6tables_ordered_rules`` / ``ip6tables_persistence`` / ``ip6tables_rules``
   / ``ip6tables_tables`` / ``ip6tables_version`` / ``ipsets``
   / ``iptables_chains`` / ``iptables_modules`` / ``iptables_ordered_rules``
@@ -2374,6 +2374,15 @@ class SimulatedHost(Host):
     # with "" keying the login user (the bare ``~``). An absent user reads as
     # None, like the shell failing to expand ``~user`` for an unknown user.
     home_directories: dict[str, str] = field(default_factory=dict)
+    # The machine's fully qualified domain name (``hostname -f``), backing
+    # ``HostFqdn``. Named ``os_fqdn`` to stay distinct from ``Host.name`` (the
+    # inventory label) and from the ``os_hostname`` short name. Defaults to
+    # the baseline's own fixture hostname -- the guarded probe always answers
+    # something, and a host without a resolvable domain answers its short
+    # name -- while a fixed default keeps
+    # simulated reads deterministic; tests seed a qualified name when they
+    # need one.
+    os_fqdn: str = "my-host.net"
     # The machine's hostname (``uname -n``), backing ``Hostname``. Named
     # ``os_hostname`` to stay distinct from ``Host.name`` (the inventory
     # label) and the inventory's ``connection.hostname`` address alias.

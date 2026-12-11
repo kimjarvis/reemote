@@ -59,6 +59,7 @@ back as an error `Result` (exit 127), never an exception. See the
         - Groups
         - HasGui
         - Home
+        - HostFqdn
         - Hostname
         - HttpEndpoint
         - HttpEndpointInfo
@@ -109,7 +110,7 @@ back as an error `Result` (exit 127), never an exception. See the
 `reemote.modules.server.server` combines the server facts and the server
 operations in a single source, so the read side (`Arch`, `AuthorizedKeys`,
 `AuthorizedKeysFile`,
-`Date`, `Env`, `EtcHosts`, `FipsEnabled`, `Fstab`, `GroupDetails`, `Groups`, `HasGui`, `Home`, `Hostname`, `InitSystem`, `Kernel`, `KernelModules`,
+`Date`, `Env`, `EtcHosts`, `FipsEnabled`, `Fstab`, `GroupDetails`, `Groups`, `HasGui`, `Home`, `HostFqdn`, `Hostname`, `InitSystem`, `Kernel`, `KernelModules`,
 `KernelVersion`, `Last`, `LinuxDistribution`, `LinuxGui`, `LinuxName`,
 `Locales`, `LsbRelease`, `Mounts`, `Port`, `Processes`, `PythonVersion`,
 `SshKeyPair`, `TcpEndpoint`, `Timezone`, `Uptime`, `User`, `Users`, `Which`)
@@ -236,7 +237,16 @@ mirroring the baseline's `server.Home`; the username is validated rather than
 quoted, so an unsafe one raises `ValueError`. Empty output reads as `None`,
 and so does an unexpanded `~user` echo — the shell's answer for an unknown
 user, which the baseline returns as the literal string; reemote deliberately
-maps it to `None` so a missing user never masquerades as a path. `Hostname`
+maps it to `None` so a missing user never masquerades as a path. `HostFqdn`
+takes no arguments: it runs a guarded
+`hostname -f 2>/dev/null || uname -n` probe and returns the server's fully
+qualified domain name (e.g. `web1.example.net`) — an original reemote fact
+giving Ansible's `ansible_fqdn` parity, since `Hostname` mirrors the
+baseline's `uname -n` and answers the short name on a host whose FQDN
+differs. The `|| uname -n` fallback answers when `hostname -f` fails — a
+host without a resolvable domain, the name Ansible's pipeline takes from
+`ansible_nodename` — so the read never errors; the first non-blank line is
+the answer and empty output reads as `""`, just like `Hostname`. `Hostname`
 takes no arguments: it runs `uname -n` and returns the server's hostname
 string (e.g. `my-host.net`), mirroring the baseline's `server.Hostname`; the
 first non-blank line is the answer and empty output (the command failed)

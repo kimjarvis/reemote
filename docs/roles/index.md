@@ -138,6 +138,7 @@ and outputs.
 | [firewall](firewall.md) | iptables firewall — the once-per-machine flush gate, the rendered `/etc/firewall.bash` script and its unit, service state, one restart handler |
 | [certbot](certbot.md) | Certbot — the family's package install (apt by release, or dnf behind the RedHat `crb` setup), the configured certificates (standalone or webroot) and the renewal cron entry |
 | [htpasswd](htpasswd.md) | htpasswd — the family's Apache utilities (`apache2-utils` or `httpd-tools`) and `name:hash` entries in root-owned password files, merged by a verify-then-keep read with control-side `$apr1$`/`{SHA}` hashing |
+| [fail2ban](fail2ban.md) | fail2ban — the family's package pair (apt, or dnf with `fail2ban-firewalld`), the per-option `ini_file` loops into `fail2ban.local`, `jail.local` and `action.d/<action>.local` each with its `0640` mode companion, the auth-log file, the started/enabled unit, and one restart handler behind the sender's `HostFqdn` read |
 
 ### Accounts
 
@@ -228,6 +229,7 @@ and outputs.
 | [backup](backup.md) | [`geerlingguy.backup`](https://github.com/geerlingguy/ansible-role-backup) | Ubuntu, RedHat | `1` on every pass, both families — no barrier at all | none | no | 1 |
 | [php_pgsql](php_pgsql.md) | [`geerlingguy.php-pgsql`](https://github.com/geerlingguy/ansible-role-php-pgsql) | Ubuntu, RedHat | 3 changed / 2 converged (both families — no repository wave to lose) | none | no | 1 |
 | [rustup](rustup.md) | [`hurricanehrndz.rustup`](https://github.com/hurricanehrndz/ansible-rustup) | Ubuntu, RedHat | 2 fresh / 2 converged (both families; `1` while the family's binary is absent) | none | no | 1 |
+| [fail2ban](fail2ban.md) | [`robertdebock.fail2ban`](https://github.com/robertdebock/ansible-role-fail2ban) | Ubuntu, RedHat | 3 fresh / 2 converged (2 / 1 with `sender` set) | none | no | 1 |
 
 ## Reading the columns
 
@@ -898,6 +900,20 @@ role: one barrier, one request wave, no checkpoint.
   upstream path at all, so parity excludes it — and the toolchains and crates
   land in the connecting user's home (no `rustup_user`), while the two package
   requests elevate.
+- **[fail2ban](fail2ban.md)** — the `fail2ban` package (plus
+  `fail2ban-firewalld` on RedHat, D10), the eleven base `ini_file` options the
+  role's two `vars/main.yml` lists render into `fail2ban.local` and
+  `jail.local` — plus the user lists and one `action.d/<action>.local` per
+  action item — each file paired with a notifying `files.file` mode
+  companion, the fact-gated `/var/log/auth.log` request, the started/enabled
+  unit, and one restart handler. The asserted-variables role: upstream's
+  ten-gate `assert.yml` playbook is entirely `Fail2banVars` — `Literal`
+  enums, `bantime >= -1 and != 0` validators — so a bad value raises before
+  the first connection (D8), and its `root@{{ ansible_facts['fqdn'] }}`
+  sender default is the one inter-task read, a `fact(HostFqdn)` barrier that
+  runs *only* while `sender` is unset and costs that host no wave
+  otherwise (D2). Three fresh waves, two once converged; two and one with an
+  explicit sender.
 
 ## Running one
 
