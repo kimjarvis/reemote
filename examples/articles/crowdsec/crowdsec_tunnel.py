@@ -43,7 +43,7 @@ async def public_keys(inventory):
         for name, key in keys.items():
             if not key or len(base64.b64decode(key, validate=True)) != 32:
                 raise ValueError(
-                    f"{name}: missing/invalid public key; apply bootstrap first"
+                    f"{name}: missing/invalid public key; apply the provisioner first"
                 )
         if len(set(keys.values())) != len(keys):
             raise ValueError(

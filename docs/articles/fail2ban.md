@@ -293,7 +293,7 @@ def reload_changed(host, notified=frozenset()):
         )
 ```
 
-The caller obtains `notified` from `changed_hosts(report, CONFIG_NAMES)` after apply, not from the speculative preview. A global reload includes newly enabled jails. `reload_config` is stateless: it always changes when requested. The notification set supplies convergence by requesting it only when necessary. See [handlers](https://reemote.org/handlers/), [actions](https://reemote.org/actions/actions/) and the [two-phase driver](https://reemote.org/drivers/).
+The caller obtains `notified` from `changed_hosts(report, CONFIG_NAMES)` after apply, not from the speculative preview. A global reload includes newly enabled jails. `reload_config` is stateless: it always changes when requested. The notification set supplies convergence by requesting it only when necessary. See [handlers](https://reemote.org/handlers/), [actions](https://reemote.org/actions/) and the [two-phase driver](https://reemote.org/drivers/).
 
 Validation happens **after installing the files but before activating them**. Fail2ban validates a configuration directory tree, not a single spooled jail fragment. This is not a transactional deployment: invalid files remain on disk, and an already-running daemon keeps its previously loaded policy. Do not reboot or independently restart it while repairing the configuration. Fix the input or conflicting local file, then rerun example 3 with the same desired options plus `--apply --reload`. The explicit reload also recovers after an interrupted or failed handler when file contents already match. A preview prints the file plan and explains the later validation/service steps; it cannot certify uninstalled configuration.
 

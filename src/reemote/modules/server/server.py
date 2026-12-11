@@ -18,7 +18,9 @@
 # keyed by name with each group's ``gid`` and members, backing
 # ``server.group``'s gid reconciliation), ``HasGui`` (whether a known
 # desktop-session binary is installed), ``Home`` (a user's home directory, resolved by shell
-# tilde expansion), ``Hostname`` (the server's hostname from ``uname -n``),
+# tilde expansion), ``HostFqdn`` (the server's fully qualified domain name,
+# ``hostname -f`` with a ``uname -n`` fallback), ``Hostname`` (the server's
+# hostname from ``uname -n``),
 # ``Kernel`` (the kernel name from ``uname -s``), ``KernelModules`` (the
 # loaded kernel modules from ``/proc/modules``),
 # ``KernelVersion`` (the kernel release from ``uname -r``),
@@ -1530,6 +1532,69 @@ class Home:
             return homes.get(user)
         # Real transport: `echo ~user` over asyncssh.
         stdout = await host.run_shell(shell)
+        return cls.parse(stdout.splitlines())
+
+
+class HostFqdn:
+    """The server's fully qualified domain name (e.g. ``web1.example.net``).
+
+    **Commands:**
+
+    ```bash
+    hostname -f 2>/dev/null || uname -n
+    ```
+
+    **Returns:**
+
+    ```python
+    str
+    ```
+
+    **Raises:**
+
+    ```python
+    HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/server/server_host_fqdn.py``.
+    """
+
+    # Original reemote fact giving Ansible's ``ansible_fqdn`` parity: the
+    # qualified name the machine reports for itself. ``Hostname`` mirrors the
+    # baseline's ``uname -n``, which answers the *short* name on a host whose
+    # FQDN differs, so a role that needs the qualified name -- to build a mail
+    # sender address, say -- cannot use it. The command is guarded: ``hostname
+    # -f`` exits non-zero on a host without a resolvable domain (and when the
+    # ``hostname`` binary is missing), and the ``|| uname -n`` fallback then
+    # answers what Ansible's pipeline resolves to from ``ansible_nodename``
+    # when ``ansible_fqdn`` is empty. The first non-blank line is the answer;
+    # empty output (both spellings failed) maps to ``""``, like ``Hostname``.
+
+    #: Shell used to gather the fully qualified domain name over SSH.
+    COMMAND = "hostname -f 2>/dev/null || uname -n"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> str:
+        """Parse the probe output into the fully qualified domain name.
+
+        The first non-blank line is the answer; anything after it is ignored.
+        """
+        for line in output:
+            stripped = line.strip()
+            if stripped:
+                return stripped
+        return ""
+
+    @classmethod
+    async def process(cls, host: Host) -> str:
+        fqdn = getattr(host, "os_fqdn", None)
+        if fqdn is not None:
+            # SimulatedHost seam: read the in-memory state directly.
+            # str is immutable, so no copy is needed.
+            return fqdn
+        # Real transport: the guarded FQDN probe over asyncssh.
+        stdout = await host.run_shell(cls.COMMAND)
         return cls.parse(stdout.splitlines())
 
 
@@ -8375,6 +8440,7 @@ __all__ = [
     "Groups",
     "HasGui",
     "Home",
+    "HostFqdn",
     "Hostname",
     "HttpEndpoint",
     "HttpEndpointInfo",

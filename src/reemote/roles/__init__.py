@@ -16,10 +16,11 @@ consumes them -- an outputs dataclass (§17.2). This ``__init__`` re-exports
 those public names explicitly. It is **never** star-imported into
 ``reemote/__init__.py``: a role name would otherwise shadow a module namespace.
 
-The collisions are handled deliberately. ``reemote.postgresql``, ``reemote.git``
-and ``reemote.go`` already name operation-module namespaces re-exported at the
-top level, so roles live only under ``reemote.roles`` and the top-level names
-stay the module namespaces; inside ``roles/postgresql.py`` the module is aliased
+The collisions are handled deliberately. ``reemote.postgresql``, ``reemote.git``,
+``reemote.go`` and ``reemote.fail2ban`` already name operation-module
+namespaces re-exported at the top level, so roles live only under
+``reemote.roles`` and the top-level names stay the module namespaces; inside
+``roles/postgresql.py`` the module is aliased
 (``from reemote.modules import postgresql as pg``), as it is in
 ``roles/rustup.py`` (``from ..modules import rustup as rustup_mod``).
 ``tests/roles/test_exports.py`` pins both facts.
@@ -66,6 +67,7 @@ from .elasticsearch_curator import (
     elasticsearch_curator,
 )
 from .exim import EximVars, exim
+from .fail2ban import ActionSetting, Fail2banVars, IniSetting, fail2ban
 from .firewall import FirewallVars, ForwardedPort, firewall
 from .fluentd import FluentdVars, fluentd
 from .git import GitVars, git
@@ -134,6 +136,7 @@ from .varnish import VarnishVars, varnish
 from .zabbix_agent import ZabbixAgentVars, zabbix_agent
 
 __all__: list[str] = [
+    "ActionSetting",
     "ApacheOutputs",
     "ApachePhpFpmVars",
     "ApacheVars",
@@ -158,6 +161,7 @@ __all__: list[str] = [
     "ElasticsearchVars",
     "EpelVars",
     "EximVars",
+    "Fail2banVars",
     "FirewallVars",
     "FluentdVars",
     "ForwardedPort",
@@ -176,6 +180,7 @@ __all__: list[str] = [
     "HostsVars",
     "HtpasswdCredential",
     "HtpasswdVars",
+    "IniSetting",
     "JavaVars",
     "KibanaVars",
     "KubectlChecksum",
@@ -251,6 +256,7 @@ __all__: list[str] = [
     "elasticsearch",
     "elasticsearch_curator",
     "exim",
+    "fail2ban",
     "firewall",
     "fluentd",
     "git",

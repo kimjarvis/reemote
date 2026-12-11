@@ -285,6 +285,7 @@ nav:
             - firewall: roles/firewall.md
             - certbot: roles/certbot.md
             - htpasswd: roles/htpasswd.md
+            - fail2ban: roles/fail2ban.md
           - Accounts:
             - users: roles/users.md
             - github_users: roles/github_users.md
