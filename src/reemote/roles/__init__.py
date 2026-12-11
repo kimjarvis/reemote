@@ -146,6 +146,7 @@ from .users import DeletedUserSpec, GroupSpec, UserSpec, UsersVars, users
 from .varnish import VarnishVars, varnish
 from .wireguard import WireguardOutputs, WireguardVars, wireguard
 from .zabbix_agent import ZabbixAgentVars, zabbix_agent
+from .zfs import ZfsOutputs, ZfsVars, zfs
 
 __all__: list[str] = [
     "ActionSetting",
@@ -263,6 +264,8 @@ __all__: list[str] = [
     "WireguardOutputs",
     "WireguardVars",
     "ZabbixAgentVars",
+    "ZfsOutputs",
+    "ZfsVars",
     "apache",
     "apache_php_fpm",
     "aws_inspector",
@@ -345,4 +348,5 @@ __all__: list[str] = [
     "varnish",
     "wireguard",
     "zabbix_agent",
+    "zfs",
 ]

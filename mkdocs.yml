@@ -276,6 +276,7 @@ nav:
           - Base System:
             - hosts: roles/hosts.md
             - swap: roles/swap.md
+            - zfs: roles/zfs.md
             - systemd: roles/systemd.md
             - systemd_journald: roles/systemd_journald.md
             - systemd_networkd: roles/systemd_networkd.md
