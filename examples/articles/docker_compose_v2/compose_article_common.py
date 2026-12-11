@@ -3,9 +3,11 @@
 
 """Shared SSH inventory, project identity and preview-first article runner.
 
-This helper loads ``inventory.json``, keeps only ``Ubuntu`` entries and raises
-``InventoryError`` for any non-SSH connector, treating an empty selection as a
-valid no-op. It freezes the article's project identity (``PROJECT_DIRECTORY``,
+This helper loads ``inventory.json``, keeps only the ``Ubuntu`` and ``RedHat``
+entries the suite supports (``SUPPORTED_FAMILIES``) and raises
+``InventoryError`` for any non-SSH connector among them, treating an empty
+selection as a valid no-op. It freezes the article's project identity
+(``PROJECT_DIRECTORY``,
 ``PROJECT_NAME``, the two ``COMPOSE_FILES`` overlays and ``HEALTH_URL``),
 offers ``parse_args`` with an optional ``--apply`` and ``--release``, and an
 ``execute`` that prints a dry ``run`` plan before applying on request.
@@ -26,22 +28,30 @@ COMPOSE_FILES = (
 )
 HEALTH_URL = "http://127.0.0.1:18080/health"
 
+# The inventory families the article runs on; anything else (the Alpine demo
+# entries) is skipped without being contacted. Both families drive the plain
+# ``docker``/``docker compose`` CLI the namespace shells out to, and both take
+# passwordless ``sudo`` as the escalator.
+SUPPORTED_FAMILIES = ("Ubuntu", "RedHat")
+
 
 def load_inventory(path=INVENTORY_PATH):
     inventory = json.loads(Path(path).read_text(encoding="utf-8"))
     validate_inventory(inventory)
-    selected = [entry for entry in inventory if entry["family"] == "Ubuntu"]
-    # An inventory with no Ubuntu host is a valid no-op.
+    selected = [entry for entry in inventory if entry["family"] in SUPPORTED_FAMILIES]
+    # An inventory with no supported host is a valid no-op.
     if any(entry["connection"].get("connector", "ssh") != "ssh" for entry in selected):
-        raise InventoryError("These examples require persistent Ubuntu SSH hosts")
+        raise InventoryError("These examples require persistent Ubuntu/RedHat SSH hosts")
     return selected
 
 
 INVENTORY = load_inventory()
 
 
-def is_ubuntu(host):
-    return host.family == "Ubuntu"
+def is_docker_host(host):
+    # The named multi-family predicate the suite's ``when=`` guards take: true
+    # exactly where ``provision_docker_compose_v2.py`` installs Docker.
+    return host.family in SUPPORTED_FAMILIES
 
 
 def parse_args(description, argv=None, *, releases=False, read_only=False):
@@ -59,7 +69,7 @@ async def execute(deploy, *, apply_changes=False, inventory=None):
     targets = INVENTORY if inventory is None else inventory
     print("Hosts:", ", ".join(entry["host"] for entry in targets))
     if not targets:
-        print("No Ubuntu hosts in the inventory; nothing to do.")
+        print("No Ubuntu/RedHat hosts in the inventory; nothing to do.")
         return None
     plans, report, _ = await run(targets, deploy, dry=True)
     print(format_plan(plans))

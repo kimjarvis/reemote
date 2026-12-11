@@ -6,8 +6,8 @@
 A single ``docker_compose_v2.service_exec`` request runs a short inline Python
 that connects to the ``redis`` service and asserts ``ping()`` succeeds, in a
 fresh ``web`` container with ``no_deps=True`` so nothing is started that is not
-already up. It is ``sudo`` and guarded ``when=is_ubuntu``, and the whole run is
-read-only even under ``--apply``.
+already up. It is ``sudo`` and guarded ``when=is_docker_host``, and the whole
+run is read-only even under ``--apply``.
 
 Run it with::
 
@@ -28,7 +28,7 @@ from compose_article_common import (
     PROJECT_DIRECTORY,
     PROJECT_NAME,
     execute,
-    is_ubuntu,
+    is_docker_host,
     parse_args,
 )
 
@@ -51,7 +51,7 @@ def deploy(host):
         ),
         no_deps=True,
         sudo=True,
-        when=is_ubuntu,
+        when=is_docker_host,
     )
 
 

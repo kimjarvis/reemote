@@ -4,16 +4,23 @@ Scripts under `examples/modules/docker_compose_v2/` cover the four facts and fou
 operations of the [`docker_compose_v2`](../../modules/docker_compose_v2.md) module.
 Every example reads the shared `inventory.json` in the current working directory
 and validates it before any host is materialized, then filters it to the
-`Ubuntu` (Docker) hosts this suite supports; with no matching host the example
-prints a notice and exits 0 rather than failing. Fact examples gather over real
-SSH connections, close every host in `finally`, and print results in inventory
-order. Operation examples build a branch-free
+`Ubuntu` and `RedHat` (Docker) hosts this suite supports; with no matching host
+the example prints a notice and exits 0 rather than failing. Fact examples
+gather over real SSH connections, close every host in `finally`, and print
+results in inventory order. Operation examples build a branch-free
 `deploy` generator, print a dry-run plan, then apply it and print the log.
 
 These examples provision their own prerequisites: each one awaits
-`provision_docker_compose_v2`, which installs the Ubuntu archive Docker engine
-and Compose plugin and seeds the demo project under `/srv/app` only where its
+`provision_docker_compose_v2`, which installs the family's Docker engine and
+Compose plugin — the Ubuntu archive pair, or the vendor CE set over its own dnf
+channel on RedHat — and seeds the demo project under `/srv/app` only where its
 files are still absent, so an operator's own project there is never replaced.
+Every RedHat entry first answers the provisioner's read-only capability probe,
+and a host whose kernel fails it is named with a skip line — through
+`drop_blocked` — and then left alone, so no example reaches the missing binary.
+The article suite's role-based
+`provision_docker_compose_v2.py` installs the vendor CE set instead; the two
+designs coexist.
 The helper is keyed by family: `Ubuntu` takes the archive pair, `RedHat` lays
 down the vendor's CE stable channel with `dnf.repo` -- under this example's own
 repository id rather than the vendor's `docker-ce-stable`, which the docker
@@ -25,7 +32,7 @@ program its NAT rules and no package installs (the EL10 altarch kernel gap the
 `deprovision_docker_compose_v2` twin reverses the same table, repo file included.
 `Alpine` has no entry in either table: its Docker needs `doas` and an OpenRC
 unit, and neither demo Alpine kernel can load a module until it reboots. Every
-example still filters its inventory to `Ubuntu`, so today only that arm runs.
+example filters its inventory to `Ubuntu` and `RedHat`, so both arms run.
 Elevated examples use `sudo=True`; remove it for rootless Docker. The pytest
 suite never runs them against the network.
 

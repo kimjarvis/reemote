@@ -33,9 +33,8 @@ module tree on disk, so no module can be loaded at all until the host reboots.
 An example provisioner does not reboot a shared host to get there, and the
 suite's own ``SUPPORTED_FAMILIES`` filter already skips that family.
 
-On Ubuntu the two packages come from the archive (the same choice the
-``examples/articles/docker_compose_v2/bootstrap.py`` script makes), so no vendor
-repository and no per-release codename logic is needed:
+On Ubuntu the two packages come from the archive, so no vendor repository and
+no per-release codename logic is needed:
 ``docker-compose-v2`` *is* Compose v2, which is what the namespace drives.
 Enterprise Linux carries no such pair -- a scoped ``dnf`` query on the demo
 hosts offers only EPEL's ``podman-compose`` -- so the RedHat deploy authors the
@@ -104,7 +103,8 @@ from reemote import (
 
 # The Ubuntu archive package pair: the Docker engine and the Compose v2 plugin. A
 # module-level tuple so the request kwargs stay hashable and identical in the
-# prepare and apply phases. The articles' bootstrap.py installs the same set.
+# prepare and apply phases. The article suite's role-based provisioner installs
+# the vendor CE set instead; the two designs coexist (see the module docstring).
 UBUNTU_DOCKER_PACKAGES = ("docker.io", "docker-compose-v2")
 
 # The vendor's Enterprise Linux channel, spelled the way ``dnf.repo`` wants it: a
