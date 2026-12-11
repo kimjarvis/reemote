@@ -129,6 +129,7 @@ from .samba import SambaVars, samba
 from .security import SecurityVars, security
 from .solr import SolrVars, solr
 from .ssh_chroot_jail import SshChrootJailVars, ssh_chroot_jail
+from .step_ca import StepCaOutputs, StepCaVars, step_ca
 from .supervisor import Program, SupervisorVars, supervisor
 from .swap import SwapVars, swap
 from .systemd import SystemdVars, UnitSpec, systemd
@@ -233,6 +234,8 @@ __all__: list[str] = [
     "SecurityVars",
     "SolrVars",
     "SshChrootJailVars",
+    "StepCaOutputs",
+    "StepCaVars",
     "SupervisorVars",
     "SwapVars",
     "SystemdVars",
@@ -311,6 +314,7 @@ __all__: list[str] = [
     "security",
     "solr",
     "ssh_chroot_jail",
+    "step_ca",
     "supervisor",
     "swap",
     "systemd",

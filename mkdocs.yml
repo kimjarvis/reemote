@@ -285,6 +285,7 @@ nav:
             - clamav: roles/clamav.md
             - firewall: roles/firewall.md
             - certbot: roles/certbot.md
+            - step_ca: roles/step_ca.md
             - htpasswd: roles/htpasswd.md
             - fail2ban: roles/fail2ban.md
           - Accounts:
