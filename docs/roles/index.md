@@ -33,7 +33,7 @@ driver that understands barriers; `run()` is not.
 
 ## Roles by type
 
-The seventy-two roles group by what they configure. The [catalogue](#the-catalogue)
+The seventy-six roles group by what they configure. The [catalogue](#the-catalogue)
 below is the full reference, with each role's source, target family, wave count
 and outputs.
 
@@ -253,8 +253,9 @@ and outputs.
   `PhpOutputs` — the PHP version and extension paths it used to carry as a copied
   constant. Every other role returns `None`, and does so on its family-guard's
   early return too.
-- **`reemote[templates]`** is needed by the twenty-four roles that render configuration
-  through Jinja2 or PyYAML — `apache`, `datadog`, `elasticsearch`,
+- **`reemote[templates]`** is needed by the twenty-five roles that render
+  configuration through Jinja2 or PyYAML — `apache`, `caddy`, `datadog`,
+  `elasticsearch`,
   `elasticsearch_curator`, `firewall`, `fluentd`, `gitlab`, `haproxy`, `kibana`,
   `kubernetes`, `logrotate`, `logstash`,
   `memcached`, `minio`, `munin_node`, `nginx`, `ntp`, `passenger`, `postgresql`,
