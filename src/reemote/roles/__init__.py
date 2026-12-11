@@ -16,17 +16,18 @@ consumes them -- an outputs dataclass (§17.2). This ``__init__`` re-exports
 those public names explicitly. It is **never** star-imported into
 ``reemote/__init__.py``: a role name would otherwise shadow a module namespace.
 
-The collisions are handled deliberately. ``reemote.postgresql``, ``reemote.git``
-and ``reemote.go`` already name operation-module namespaces re-exported at the
-top level, so roles live only under ``reemote.roles`` and the top-level names
-stay the module namespaces; inside ``roles/postgresql.py`` the module is aliased
+The collisions are handled deliberately. ``reemote.postgresql``, ``reemote.git``,
+``reemote.go`` and ``reemote.logrotate`` already name operation-module
+namespaces re-exported at the top level, so roles live only under
+``reemote.roles`` and the top-level names stay the module namespaces; inside
+``roles/postgresql.py`` the module is aliased
 (``from reemote.modules import postgresql as pg``), as it is in
 ``roles/rustup.py`` (``from ..modules import rustup as rustup_mod``).
 ``tests/roles/test_exports.py`` pins both facts.
 
 The template-rendering roles (``apache``, ``datadog``, ``elasticsearch``,
 ``elasticsearch_curator``, ``firewall``, ``fluentd``, ``gitlab``, ``haproxy``,
-``kibana``, ``kubernetes``, ``logstash``, ``memcached``, ``minio``,
+``kibana``, ``kubernetes``, ``logrotate``, ``logstash``, ``memcached``, ``minio``,
 ``munin_node``, ``nginx``, ``ntp``, ``passenger``, ``postgresql``, ``redis``,
 ``supervisor``, ``systemd``, ``varnish``, ``zabbix_agent``) import
 jinja2 and PyYAML only through :mod:`reemote.roles._render`, the single import
@@ -86,6 +87,7 @@ from .kubernetes import (
     KubernetesVars,
     kubernetes,
 )
+from .logrotate import LogrotateEntry, LogrotateVars, logrotate
 from .logstash import LogstashVars, logstash
 from .mailhog import MailhogVars, mailhog
 from .memcached import MemcachedVars, memcached
@@ -182,6 +184,8 @@ __all__: list[str] = [
     "KubernetesPackage",
     "KubernetesPodNetwork",
     "KubernetesVars",
+    "LogrotateEntry",
+    "LogrotateVars",
     "LogstashVars",
     "MailhogVars",
     "MemcachedVars",
@@ -263,6 +267,7 @@ __all__: list[str] = [
     "kibana",
     "kubectl",
     "kubernetes",
+    "logrotate",
     "logstash",
     "mailhog",
     "memcached",
