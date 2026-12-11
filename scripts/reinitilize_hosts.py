@@ -55,20 +55,24 @@ into the cloud-init user-data it generates: ``hostname: alma10`` plus
 ``fqdn: alma10.example.com``. What the guest then writes to ``/etc/hostname``
 depends on the cloud-init in the image, which is why the fleet was inconsistent:
 the EL guests shipped cloud-init 24.4, which prefers the FQDN, so ``alma10``
-answered as ``alma10.example.com``, while Ubuntu 26.04's cloud-init 26.2 prefers
-the short name. The configuration phase therefore deletes ``searchdomain``
-besides setting ``name``: with no search domain PVE emits ``fqdn: alma10``, and
-every cloud-init writes the plain name, so an in-guest ``uname -n`` matches the
-inventory alias on all three families. PVE rebuilds that ISO on ``qm start``
-whenever the config is newer than the attached one -- ``qm set`` by itself leaves
-the ISO alone, and ``qm reboot`` never detaches it -- so a clone this script has
-just configured reseeds itself, but a guest that already existed needs a cold
-cycle: ``--reseed`` stops and starts the selected guests after configuring them,
-which is also what the recipe's own ``qm stop``/``qm start`` pair does. It is a
-request rather than a reconciliation -- it cycles every named guest whether or not
-the seed has drifted -- so pass it only when the seed is known stale. The Alpine
-images run no cloud-init at all; their hostname comes from the image and already
-matches.
+answered as ``alma10.example.com``, while Ubuntu 26.04's cloud-init 26.2 and the
+Alpine image's 26.2.1 prefer the short name. The configuration phase therefore
+deletes ``searchdomain`` besides setting ``name``: with no search domain PVE emits
+``fqdn: alma10``, and every cloud-init writes the plain name, so an in-guest
+``uname -n`` matches the inventory alias on all three families. PVE rebuilds that
+ISO on ``qm start`` whenever the config is newer than the attached one: ``qm set``
+by itself leaves it alone, and ``qm reboot`` never detaches it. A clone this script
+has just configured therefore reseeds itself, but a guest that already existed
+needs a cold cycle: ``--reseed`` stops and then starts the selected guests, which
+is the recipe's own ``qm stop``/``qm start`` pair. It is a request rather than a
+reconciliation: it cycles every named guest whether or not the seed has drifted,
+so pass it only when the seed is known stale. The two Alpine guests needed no
+cycle -- they already answered as ``alpine325``, and clearing the key on them only
+brings their user-data into line with the rest of the fleet. What a delete on a
+*running* guest does leave behind is worth knowing: PVE copies the old value into
+a ``[special:cloudinit]`` section of the conf, which ``qm config`` does not print,
+so the config phase sees no drift and converges -- only the next cold start clears
+the section.
 
 ``--guest NAME`` (repeatable) narrows the run to the named guests: their old
 VMIDs are the only ones retired, and the guests that are not named are not
