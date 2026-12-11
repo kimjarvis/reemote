@@ -700,4 +700,4 @@ def test_article_index_follows_inventory_and_nav_links_linux():
     assert "--apply" in index
     assert "--confirm-reboot" in index
     nav = (REPO_ROOT / "mkdocs.yml").read_text(encoding="utf-8")
-    assert re.search(r"^\s+- Configuration Management 1: articles/linux\.md$", nav, re.MULTILINE)
+    assert re.search(r"^\s+- Configuration Management: articles/linux\.md$", nav, re.MULTILINE)
