@@ -128,6 +128,7 @@ from .ssh_chroot_jail import SshChrootJailVars, ssh_chroot_jail
 from .supervisor import Program, SupervisorVars, supervisor
 from .swap import SwapVars, swap
 from .systemd import SystemdVars, UnitSpec, systemd
+from .tailscale import TailscaleOutputs, TailscaleVars, tailscale
 from .users import DeletedUserSpec, GroupSpec, UserSpec, UsersVars, users
 from .varnish import VarnishVars, varnish
 from .zabbix_agent import ZabbixAgentVars, zabbix_agent
@@ -226,6 +227,8 @@ __all__: list[str] = [
     "SupervisorVars",
     "SwapVars",
     "SystemdVars",
+    "TailscaleOutputs",
+    "TailscaleVars",
     "UnitSpec",
     "UserSpec",
     "UsersVars",
@@ -301,6 +304,7 @@ __all__: list[str] = [
     "supervisor",
     "swap",
     "systemd",
+    "tailscale",
     "users",
     "varnish",
     "zabbix_agent",
