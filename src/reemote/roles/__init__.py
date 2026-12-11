@@ -135,6 +135,12 @@ from .supervisor import Program, SupervisorVars, supervisor
 from .swap import SwapVars, swap
 from .systemd import SystemdVars, UnitSpec, systemd
 from .systemd_journald import JournaldVars, systemd_journald
+from .systemd_networkd import (
+    NetdevSpec,
+    NetworkSpec,
+    SystemdNetworkdVars,
+    systemd_networkd,
+)
 from .tailscale import TailscaleOutputs, TailscaleVars, tailscale
 from .users import DeletedUserSpec, GroupSpec, UserSpec, UsersVars, users
 from .varnish import VarnishVars, varnish
@@ -206,7 +212,9 @@ __all__: list[str] = [
     "MuninInstallPlugin",
     "MuninNodeVars",
     "MuninPlugin",
+    "NetdevSpec",
     "NetplanVars",
+    "NetworkSpec",
     "NfsVars",
     "NginxVars",
     "NodeExporterVars",
@@ -244,6 +252,7 @@ __all__: list[str] = [
     "StepCaVars",
     "SupervisorVars",
     "SwapVars",
+    "SystemdNetworkdVars",
     "SystemdVars",
     "TailscaleOutputs",
     "TailscaleVars",
@@ -330,6 +339,7 @@ __all__: list[str] = [
     "swap",
     "systemd",
     "systemd_journald",
+    "systemd_networkd",
     "tailscale",
     "users",
     "varnish",

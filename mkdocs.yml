@@ -278,6 +278,7 @@ nav:
             - swap: roles/swap.md
             - systemd: roles/systemd.md
             - systemd_journald: roles/systemd_journald.md
+            - systemd_networkd: roles/systemd_networkd.md
             - nut_client: roles/nut_client.md
             - netplan: roles/netplan.md
             - backup: roles/backup.md
