@@ -1,6 +1,6 @@
 ---
 name: sweep-examples
-description: Run the full live example sweep against the demo hosts directory by directory, after a per-host preflight that verifies connectivity, package-lock state, and outbound egress for every entry in inventory.json, and running each directory's deprovisioning scripts when leaving it if it has any, a 60-second default per-script timeout and a 300-second budget for known-slow scripts and deprovisioners. Requires an open GitHub issue ticket for the sweep; new problems are recorded to the ticket as they are observed, event-driven -- an update is posted only when the sweep has found something new to report, never on a fixed schedule. Use when asked to sweep, re-sweep, or re-run all examples on a host or branch, to clean sweep residue off the demo host, or to refresh the docs/matrix.md test matrix after a sweep. A full sweep runs every *.py under examples/ across all five trees (actions, articles, demonstrations, modules, roles); never calls deprovision_* scripts except at the directory boundary.
+description: Run the full live example sweep against the demo hosts directory by directory, after a per-host preflight that verifies connectivity, package-lock state, and outbound egress for every entry in inventory.json, and re-initializing all the hosts via scripts/reinitilize_hosts.py when leaving a directory, a 60-second default per-script timeout and a 300-second budget for known-slow scripts and the re-initialization. Requires an open GitHub issue ticket for the sweep; new problems are recorded to the ticket as they are observed, event-driven -- an update is posted only when the sweep has found something new to report, never on a fixed schedule. Use when asked to sweep, re-sweep, or re-run all examples on a host or branch, to clean sweep residue off the demo host, or to refresh the docs/matrix.md test matrix after a sweep. A full sweep runs every *.py under examples/ across all five trees (actions, articles, demonstrations, modules, roles); never runs the directories' deprovision_* scripts.
 ---
 
 # Sweeping the examples with per-directory teardown
@@ -11,12 +11,15 @@ no tree treated as optional; the only files not run are non-program assets stage
 into a container (e.g. an application runtime), never an example script.
 Scripts run as real subprocesses
 against the hosts in `inventory.json` (re-read it fresh every session -- the
-addresses drift). Each directory finishes with a **deprovisioning boundary**:
-**when leaving a directory, run its `deprovision_*.py` scripts, if such scripts
-exist** -- every one of them, in name order, after its last example. A directory
-with no such script has no boundary teardown; it is then the examples themselves
-that have to satisfy the port-80 invariant below. Deprovision scripts are
-**never** imported or awaited by examples -- this sweep is their only caller.
+addresses drift). Each directory finishes with a **re-initialization boundary**:
+**when leaving a directory, run `scripts/reinitilize_hosts.py`**, which
+re-initializes **all** the hosts in `inventory.json` back to their baseline state
+-- after its last example has reported. The directories' own `deprovision_*.py`
+scripts are **not** run at the boundary (see **Deprovisioning semantics** below);
+they are neither imported nor awaited by examples, and this sweep never calls
+them. Because the whole roster is reset at every boundary, the port-80 invariant
+below is re-established by the re-initialization rather than by a per-directory
+teardown.
 
 ## The sweep issue ticket
 
@@ -124,7 +127,9 @@ Within one directory, in order:
 1. Every `*.py` except `deprovision_*` (and `__pycache__`), sorted by name.
    `provision_*.py` helpers stay in this set -- examples await them, and a
    standalone await is idempotent.
-2. Then every `deprovision_*.py`, sorted by name.
+2. Then the boundary teardown: `scripts/reinitilize_hosts.py` once, which
+   re-initializes every host in `inventory.json`. The directory's own
+   `deprovision_*.py` scripts are skipped -- they are never run.
 
 Write one results line per script,
 `[{index}/{total}] {PASS|FAIL|TIMEOUT} exit={code} {secs:6.1f}s {relpath}`,
@@ -144,8 +149,9 @@ stalled heartbeat rather than silence.
 ## Timeout policy
 
 - **Default 60s** per script.
-- **300s** for the known-slow set (measured: last full sweep's timeouts and
-  its passes above 40s) -- every `deprovision_*.py`, plus:
+- **300s** for the boundary `scripts/reinitilize_hosts.py` and the known-slow set
+  (measured: last full sweep's timeouts and
+  its passes above 40s) -- plus:
   `modules/cargo/cargo_packages.py`, `modules/lxd/lxd_container.py`,
   `modules/snap/snap_package.py`, `modules/firewalld/firewalld_service.py`,
   `modules/zfs/provision_zfs.py`, `modules/dnf/dnf_group.py`,
@@ -216,65 +222,26 @@ stalled heartbeat rather than silence.
 
 ## Deprovisioning semantics
 
-Any directory may carry its own boundary teardown -- `examples/modules/<dir>/`
-(the rule's origin: `examples/modules/caddy/deprovision_caddy.py` mirrors
-`deploy_caddy.py`), and the article and script trees too
-(`examples/articles/website/deprovision_website.py`,
-`examples/modules/systemd/deprovision_systemd.py`):
+The directory-boundary teardown is **not** the directories' own `deprovision_*.py`
+scripts. When leaving a directory -- after its last example has reported -- run
+`scripts/reinitilize_hosts.py`, which re-initializes **all** the hosts in
+`inventory.json` back to their pre-sweep baseline state:
 
-- Imports the provisioner's package/repo/user constants from the sibling
-  module so the reversal set is exactly the install set, and reverses **all**
-  its action kinds: fixtures and seeded files first (they need the server),
-  then plugin/unit removals, then stop+disable services, then package removals
-  (`*.packages present=False`; apt may pass `purge=True`), then repository and
-  keyring files, then user/group grants and shell side-effects (`/snap`
-  symlink, PATH wrappers, `~/.rustup` trees, loopback pool images).
-- Removes only what *its own directory* installed. A directory that started a
-  daemon other examples also restart -- the systemd directory's Apache, the
-  article's application tree -- stops and disables it but leaves the package
-  installed, because purging a daemon another directory may still need takes
-  the host below its pre-sweep state.
-- Removal of a name the host never had is a fact-gated no-op, so deprovision
-  needs no distro-major probe: the union of every name any branch of the
-  provisioner could install goes in one tuple.
-- **Tool-presence barrier first:** when the teardown drives a CLI its own
-  provisioner installed, open on a `Which("<tool>")`-style read and return when it
-  answers ``None`` -- after the package pass the binary is gone, so a re-run would
-  otherwise report `command not found` instead of "already clean". Order the
-  remaining reads the same way: a listing command that exits non-zero for an
-  absent fixture (`lxc-snapshot -L` for a container that does not exist) must be
-  preceded by the existence read that gates on it.
-- **Fact parsers swallow empty-listing sentinels.** `lxc-snapshot -L` prints the
-  literal line `No snapshots` with exit 0, so a parser that takes the first word
-  invents a snapshot named `No` and turns "nothing to drop" into a doomed
-  destroy. Check every fact parse against the real CLI's nothing-to-report output,
-  not just the populated one.
-- **Carrier order is the boundary's job.** A teardown may assume what its own
-  directory provisioned is still installed (`pnpm` needs `npm`), which holds only
-  because each directory is torn down at its own boundary. Running the whole
-  `deprovision_*` set as one alphabetical batch breaks it (`deprovision_npm` sorts
-  before `deprovision_pnpm`); such an rc=1 is a runner artifact -- restore the
-  carrier with its own `provision_*.py` and re-run the teardown, which is then
-  expected to converge.
-- **Base-image exception:** packages every demo image ships (evidence: AlmaLinux
-  install-time of the image build) -- `util-linux`, `procps`, `curl`, the
-  `gnupg` pair, the core `python3` -- are documented and KEPT; removing them is
-  a change the provisioner never made and would drag core dependents. Check the
-  same stamp on **every name a teardown passes to `*.packages present=False`**:
-  a name the provisioner installs that the image already shipped still counts as
-  pre-existing. Removals cascade -- a named package that orphans its own
-  dependencies takes them with it (the December `undo_samba` named
-  `samba-common`, installed with the image, and lost `samba-core-libs`,
-  `samba-ndr-libs`, `sssd-common`, `sssd-kcm` and `sssd-krb5-common` with it,
-  which had to be reinstalled).
-  Preview the real set with `dnf remove --assumeno <names>` before applying.
-- **Newer state than the sweep is held, not reversed.** Compare the install-time
-  of each removal candidate against the sweep's own transaction window
-  (`dnf history list`): a package another session installed after the sweep
-  finished -- and any service re-provisioned in that window -- is live state, so
-  the teardown is judged and reported as held rather than run.
-- Idempotent and safe to re-run: converged-clean hosts plan no requests, and a
-  second run of a finished teardown exits 0 (see the tool-presence barrier above).
+- Invoke it as a subprocess like any other sweep script
+  (`[.venv/bin/python, "-u", "scripts/reinitilize_hosts.py"]` with `cwd=ROOT`),
+  on the 300s known-slow budget, and write one results line for it
+  (`{PASS|FAIL|TIMEOUT}` with the `reinitilize_hosts` name) so the ticket can
+  attribute a teardown failure to the directory being left.
+- It targets every host in the freshly read `inventory.json`, not just the hosts
+  the directory's examples touched; a failure on any single host is recorded as
+  a problem for the sweep and posted to the ticket when the poll surfaces it.
+- **Do not run the `deprovision_*.py` scripts found in the directories.** They
+  are skipped in the walk (not executed at the boundary, not imported or awaited
+  by examples); the re-initialization script is the only teardown the sweep
+  performs.
+- Idempotent and safe to re-run: a directory that left no residue costs only the
+  re-initialization pass, and a second run of the script on converged hosts
+  exits 0.
 
 ## The port-80 invariant
 
@@ -285,40 +252,42 @@ on `:80` (`modules/server/server_op_wait.py`, `server_wait_host.py`,
 `server_wait_url.py`, anything that starts a second server) then dies on
 `could not bind to address [::]:80`.
 
-Whichever directory put a server on `:80` owns taking it down, at whichever
-boundary is right for it:
+The boundary re-initialization owns this automatically: `scripts/reinitilize_hosts.py`
+returns every host to its pre-sweep baseline as the sweep leaves a directory, so
+nothing the previous directory put on `:80` survives the boundary. The web-serving
+state each directory leaves behind -- and which the re-initialization must therefore
+clear -- is:
 
-- `examples/articles/website/` installs nginx and so purges it, at a
-  `deprovision_website.py` boundary.
-- `examples/modules/systemd/` only starts the Apache unit
-  (`deprovision_systemd.py`: stop+disable, plus the drop-in the directory
-  wrote; no package transaction).
-- `examples/modules/caddy/` and `examples/modules/server/` already free the
-  port through their existing deprovisioners.
-- `examples/actions/` installs nginx through `deploy_action_deploy.py`, so
-  `deprovision_actions.py` stops+disables the unit, deletes the staged `/tmp`
-  payload and hands the install set back.
+- `examples/articles/website/` installs nginx, which the re-initialization removes.
+- `examples/modules/systemd/` only starts the Apache unit (stop+disable, plus the
+  drop-in the directory wrote; no package transaction).
+- `examples/modules/caddy/` and `examples/modules/server/` start servers whose
+  `:80` state the re-initialization reverts.
+- `examples/actions/` installs nginx through `deploy_action_deploy.py`; the
+  re-initialization stops+disables the unit, deletes the staged `/tmp` payload and
+  hands the install set back.
 - `examples/demonstrations/composition/` *starts* nginx -- `handler_restart.py`
   has `Install demo config` in `NOTIFYING`, so its handler runs
-  `systemd.service(running=True)` on a package that was only installed -- so
-  `deprovision_composition.py` takes the unit down, then the drop-in, the staged
-  file and the package.
-- `examples/roles/` has no boundary script, so its web-serving roles take the
-  unit down inside their own undo pass -- `apache.py`, `composing_roles.py`,
-  `php.py`, `php_mysql.py`, `php_pgsql.py`, `php_memcached.py`, `php_redis.py`,
-  `php_xdebug.py`, `php_pecl.py`, `apache_php_fpm.py` and `passenger.py` each end
-  with a `systemd.service(running=False, enabled=False)` request naming the unit
-  their own role resolves (`apache2`/`httpd`, `nginx` in `passenger.py`), after
-  any config restore pass (the restore's own handler restart would otherwise put
-  the unit back on `:80`). `php_pecl.py` is the exception that names the units in
-  a literal map: its role has no webserver variable and no handler, so there the
-  request is the directory-wide guarantee rather than a reversal. The package is
-  never purged by these passes -- only the daemon the demo's handler started is
-  stopped.
+  `systemd.service(running=True)` on a package that was only installed -- so the
+  re-initialization takes the unit down, then the drop-in, the staged file and the
+  package.
+- `examples/roles/` additionally self-undoes inside each example's own `finally`
+  pass (see **Roles differ** below), with the boundary re-initialization as the
+  backstop; its web-serving roles take the unit down inside their own undo pass --
+  `apache.py`, `composing_roles.py`, `php.py`, `php_mysql.py`, `php_pgsql.py`,
+  `php_memcached.py`, `php_redis.py`, `php_xdebug.py`, `php_pecl.py`,
+  `apache_php_fpm.py` and `passenger.py` each end with a
+  `systemd.service(running=False, enabled=False)` request naming the unit their own
+  role resolves (`apache2`/`httpd`, `nginx` in `passenger.py`), after any config
+  restore pass (the restore's own handler restart would otherwise put the unit back
+  on `:80`). `php_pecl.py` is the exception that names the units in a literal map:
+  its role has no webserver variable and no handler, so there the request is the
+  directory-wide guarantee rather than a reversal. The package is never purged by
+  these passes -- only the daemon the demo's handler started is stopped.
 
-When a sweep's residue check finds `:80` occupied, attribute it to the last
-directory that ran and fix the owning teardown rather than adding a global
-cleanup step.
+When a sweep's residue check finds `:80` occupied after a boundary, attribute it to
+the last directory that ran and extend the re-initialization script's coverage rather
+than adding a separate per-directory teardown.
 
 ## Roles differ: self-undo, no directory deprovisioner
 
@@ -353,7 +322,8 @@ raises `DeployRequestError` for the request you meant to hold.
 
 1. Solo re-run every 124-killed script at 300s and re-tally.
 2. Host residue check: `ls /etc/yum.repos.d`, new RPMs by install-time,
-   listening ports -- anything left is a deprovision gap: fix or file it.
+   listening ports -- anything left after the boundary re-initialization is a
+   re-initialization gap: fix or file it.
 3. Report per-directory pass/fail/timeout counts, cluster failures by their
    shared upstream error string, and attribute environment classes only after
    re-probing egress (firewall residue has masqueraded as an outage).
