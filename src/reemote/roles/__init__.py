@@ -16,8 +16,10 @@ consumes them -- an outputs dataclass (§17.2). This ``__init__`` re-exports
 those public names explicitly. It is **never** star-imported into
 ``reemote/__init__.py``: a role name would otherwise shadow a module namespace.
 
-The collisions are handled deliberately. ``reemote.postgresql``, ``reemote.git``,
-``reemote.go``, ``reemote.fail2ban`` and ``reemote.logrotate`` already name
+The collisions are handled deliberately. Sixteen role names -- ``caddy``,
+``fail2ban``, ``git``, ``go``, ``logrotate``, ``netplan``, ``pip``,
+``postgresql``, ``rustup``, ``step_ca``, ``systemd``, ``systemd_journald``,
+``systemd_networkd``, ``tailscale``, ``wireguard`` and ``zfs`` -- already name
 operation-module namespaces re-exported at the top level, so roles live only under
 ``reemote.roles`` and the top-level names stay the module namespaces; inside
 ``roles/postgresql.py`` the module is aliased
