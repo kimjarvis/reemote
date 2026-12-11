@@ -22,7 +22,7 @@
 # The stream is two waves, **plus one ahead of them while the sender default
 # must be read** (design doc section 5):
 #
-# (0) when :attr:`Fail2banVars.sender` is null, a ``fact(HostFqdn)`` barrier --
+# (0) when :attr:`Fail2banVars.sender` is null, a ``fact(Fqdn)`` barrier --
 #     the role's ``root@{{ ansible_facts['fqdn'] }}`` default, and the only
 #     read the play took between tasks (D2). A host whose sender is set parks
 #     on nothing here, so the wave count is host-dependent.
@@ -45,8 +45,9 @@
 # * **D1** the host-family guard is the body's opening ``if``: a host outside
 #   the ``"Ubuntu"`` and ``"RedHat"`` families returns before it yields
 #   anything, so it emits no requests, no barriers and no log lines.
-# * **D2** ``ansible_facts['fqdn']`` becomes a :class:`~reemote.modules.server.
-#   HostFqdn` fact barrier -- ``server.Hostname`` is the baseline's
+# * **D2** ``ansible_facts['fqdn']`` becomes a
+#   :class:`~reemote.modules.server.Fqdn` fact barrier -- ``server.Hostname``
+#   is the baseline's
 #   ``uname -n``, which is the *short* name -- and the barrier runs only when
 #   ``sender`` is unset, so a host with an explicit sender costs no wave. If
 #   the guarded probe still answers nothing (both spellings failed), the
@@ -109,7 +110,7 @@ from ..core import op
 from ..handlers import changed_hosts, service_handler
 from ..hosts import Host
 from ..modules import apt, dnf, files, systemd
-from ..modules.server import HostFqdn
+from ..modules.server import Fqdn
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, checkpoint, fact
 
@@ -220,7 +221,7 @@ class Fail2banVars(BaseModel):
     destemail: str = "root@localhost"
     #: ``fail2ban_sender``. The role's default is
     #: ``root@{{ ansible_facts['fqdn'] }}`` -- ``None`` here runs the
-    #: :class:`~reemote.modules.server.HostFqdn` barrier and builds it (D2);
+    #: :class:`~reemote.modules.server.Fqdn` barrier and builds it (D2);
     #: a set value writes straight through and costs no wave.
     sender: str | None = None
     #: ``fail2ban_configuration``: extra items for ``fail2ban.local``, after
@@ -482,7 +483,7 @@ def fail2ban(v: VarsSet[Fail2banVars]) -> Deploy:
             # The role's default sender is built from ansible_facts['fqdn'];
             # the barrier closes its own wave, and it sits ahead of every
             # request so nothing separates configure from its checkpoint (D2).
-            fqdn = yield fact(HostFqdn)
+            fqdn = yield fact(Fqdn)
             sender = f"root@{fqdn}" if fqdn else "root@localhost"
 
         # One request stream: install, then configure. No barrier sits between

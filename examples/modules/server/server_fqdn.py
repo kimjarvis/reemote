@@ -1,7 +1,7 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Example: gather the ``server.HostFqdn`` fact on real hosts of every family.
+"""Example: gather the ``server.Fqdn`` fact on real hosts of every family.
 
 This is a *usage* example, not part of the library. Like
 ``examples/modules/server/server_hostname.py``, it reads a single **fact**
@@ -21,23 +21,22 @@ two-phase execution model:
    predicate could only ever have narrowed the host list before the fan-out;
    with nothing to exclude, every materialized host is connected and
    gathered. Hosts in the ``\"Alpine\"``, ``\"Ubuntu\"`` and ``\"RedHat\"``
-   families all answer the same guarded command, and no name appears on a
+   families all answer the same command, and no name appears on a
    ``== Skipped ... ==`` line.
-4. Gather ``HostFqdn`` on every inventory host at once with the driver's
+4. Gather ``Fqdn`` on every inventory host at once with the driver's
    ``gather_fact`` helper -- it fans the fact's ``process`` coroutine out
    across the inventory with ``asyncio.gather`` and returns a
-   host-name-keyed mapping -- then print each host's domain name string with
-   ``json.dumps(..., indent=2)``.
+   host-name-keyed mapping -- then print each host's fully qualified domain
+   name with ``json.dumps(..., indent=2)``.
 
-``HostFqdn`` is an original reemote fact giving Ansible's ``ansible_fqdn``
-parity: it runs ``hostname -f 2>/dev/null || uname -n`` and returns the
-fully qualified domain name the machine reports for itself (e.g.
-``web1.example.net``). The ``uname -n`` fallback answers on a host without a
-resolvable domain -- where ``hostname -f`` exits non-zero, or the
-``hostname`` binary is missing -- which is the same answer Ansible's fact
-pipeline takes from ``ansible_nodename`` there. It differs from
-``server.Hostname``, which mirrors the baseline's plain ``uname -n`` and
-therefore answers the *short* name on a host whose FQDN differs.
+``Fqdn`` runs ``hostname -f`` and returns the first line (e.g.
+``my-host.net``): the spelling the host's own resolver canonicalizes its
+hostname to. Where ``server.Hostname`` reports what the kernel calls itself
+(``uname -n``), this is the name every local mapping and DNS lookup answers
+to -- the two differ on a host whose kernel name is the short label and
+whose FQDN lives only in ``/etc/hosts``. A name that does not resolve is
+data, not an error: the guarded probe falls back to ``uname -n``, and only
+when both spellings answer nothing does the fact read as ``""``.
 
 Every host's connection is closed with ``aclose`` once the facts are gathered.
 ``gather_fact`` and ``process`` are coroutines, so ``main`` is async and driven
@@ -48,7 +47,7 @@ there to target your machines.
 
 Run it with::
 
-    uv run python examples/modules/server/server_host_fqdn.py
+    uv run python examples/modules/server/server_fqdn.py
 """
 
 import asyncio
@@ -58,9 +57,9 @@ from pathlib import Path
 
 from reemote import (
     CommandError,
+    Fqdn,
     Host,
     HostConnectionError,
-    HostFqdn,
     InventoryError,
     gather_fact,
     validate_inventory,
@@ -79,11 +78,11 @@ async def main() -> None:
         # so no host is filtered out of the fan-out below and none is skipped.
         hosts = [Host.from_inventory(entry) for entry in inventory]
         # Gather the fact across every inventory host concurrently: gather_fact
-        # fans HostFqdn.process out with asyncio.gather and returns a
+        # fans Fqdn.process out with asyncio.gather and returns a
         # host-name-keyed mapping, so both SSH round-trips overlap instead of
-        # running one host at a time. process runs the guarded probe and
-        # returns the qualified name from its first output line.
-        fqdn = await gather_fact(hosts, HostFqdn)
+        # running one host at a time. process runs ``hostname -f`` and returns
+        # the FQDN string from its first output line.
+        fqdn = await gather_fact(hosts, Fqdn)
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that
@@ -108,7 +107,7 @@ async def main() -> None:
         await asyncio.gather(*(host.aclose() for host in hosts))
     # Print in inventory order (gather_fact keys the results by host name).
     for host in hosts:
-        print(f"== {host.name}: server.HostFqdn ==")
+        print(f"== {host.name}: server.Fqdn ==")
         print(json.dumps(fqdn[host.name], indent=2))
 
 

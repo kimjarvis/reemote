@@ -16,7 +16,7 @@ Supported OSs: Ubuntu, RedHat
 
 `fail2ban` is the smallest of the migrated roles that still uses every wave
 kind: one request wave, one `checkpoint` for the handler, and — only while
-`sender` is unset — one `fact(HostFqdn)` wave ahead of them, the one read the
+`sender` is unset — one `fact(Fqdn)` wave ahead of them, the one read the
 play took between tasks. Its configure stage is a *list of ini options*, not a
 template: three `community.general.ini_file` loops write
 `/etc/fail2ban/fail2ban.local`, `/etc/fail2ban/jail.local` and one
@@ -32,7 +32,7 @@ the install — disappears into `Fail2banVars` (D8).
 ```python
 sender = hv.sender
 if sender is None:
-    fqdn = yield fact(HostFqdn)                      # wave 0, only by default (D2)
+    fqdn = yield fact(Fqdn)                      # wave 0, only by default (D2)
     sender = f"root@{fqdn}" if fqdn else "root@localhost"
 yield from install(hv, family)(host)                 # wave 1, one stream:
 plan = configure_plan(hv, sender)                    #   install + configure
@@ -58,11 +58,11 @@ yield from handler(notified)(host)                   # wave 2, only when notifie
 | `stat: /var/log/auth.log` + `when` + `file: state=touch` | one fact-gated `op(files.file, path=AUTH_LOG, mode="0640")` | deviation (D5) |
 | `service: name=fail2ban state=started enabled=true` | `op(systemd.service, service="fail2ban", running=True, enabled=True)` | covered |
 | `handlers/main.yml: service: state=restarted` | `service_handler(notified, ("fail2ban",), action="restarted")` | covered (D6) |
-| `fail2ban_sender: root@{{ ansible_facts['fqdn'] }}` | `yield fact(HostFqdn)` when `sender` is unset | barrier (D2) |
+| `fail2ban_sender: root@{{ ansible_facts['fqdn'] }}` | `yield fact(Fqdn)` when `sender` is unset | barrier (D2) |
 
 Two library facts came together for this migration: `files.ini_option` (the
 `ini_file` semantics, content-idempotent) was already shipped, and the
-`HostFqdn` fact — `hostname -f 2>/dev/null || uname -n`, the Ansible
+`Fqdn` fact — `hostname -f 2>/dev/null || uname -n`, the Ansible
 `fqdn`-with-`nodename`-fallback read — is new with it (D2). No remaining gap
 was filed.
 
@@ -106,7 +106,7 @@ gymnastics.
 | `findtime` | `int` | `600` | `fail2ban_findtime` |
 | `maxretry` | `int` | `5` | `fail2ban_maxretry` |
 | `destemail` | `str` | `root@localhost` | `fail2ban_destemail` |
-| `sender` | `str \| None` | `null` → `root@` + the `HostFqdn` barrier (D2) | `fail2ban_sender` |
+| `sender` | `str \| None` | `null` → `root@` + the `Fqdn` barrier (D2) | `fail2ban_sender` |
 | `configuration` | `tuple[IniSetting, …]` | `()` | `fail2ban_configuration` |
 | `jail_configuration` | `tuple[IniSetting, …]` | `()` | `fail2ban_jail_configuration` |
 | `action_configurations` | `tuple[ActionSetting, …]` | `()` | `fail2ban_action_configurations` |
@@ -157,8 +157,8 @@ uv run python examples/roles/fail2ban.py
 
 The shipped `inventory.json` carries no `fail2ban` role mapping, so every value
 is `defaults/main.yml` as migrated — bantime `600`, loglevel `INFO`, the
-localhost ignore pair — and the default sender runs the `HostFqdn` barrier, so
-the dry preview parks there (`barrier: HostFqdn → unknown until run`) and
+localhost ignore pair — and the default sender runs the `Fqdn` barrier, so
+the dry preview parks there (`barrier: Fqdn → unknown until run`) and
 applies nothing. Set `sender` in the mapping and the preview plans the whole
 request wave instead.
 
@@ -173,7 +173,7 @@ restart where a value actually moved.
 `main()` maps the failure modes (bad inventory, a rejected variable,
 `CommandError`, `HostConnectionError`, `PrivilegeError`) to a one-line stderr
 message and exit 1. The body itself raises nothing: unlike `apache`, there is
-no probe whose answer the body branches on — the `HostFqdn` fact's guarded
+no probe whose answer the body branches on — the `Fqdn` fact's guarded
 command cannot fail a host that answers at all, and an empty answer falls back
 to `root@localhost` (D2).
 
@@ -199,7 +199,7 @@ not appended — so the wave count is **host-dependent**:
 
 | Wave | Item | Why |
 | --- | --- | --- |
-| (0) | `fact(HostFqdn)` | only while `sender` is unset — the role's `root@{{ ansible_facts['fqdn'] }}` default (D2); a host with `sender` set never parks here |
+| (0) | `fact(Fqdn)` | only while `sender` is unset — the role's `root@{{ ansible_facts['fqdn'] }}` default (D2); a host with `sender` set never parks here |
 | (0, or 1) | `install` + `configure` as one stream: the package request, the ini writes with each file's paired mode convergence, the auth-log `files.file`, the started/enabled service task — closed by `checkpoint("configure done")` | no barrier may sit between a notifying request and its checkpoint, and none needs to: the driver applies each request before pulling the next, so installs precede writes that need them |
 | next | `handler`: `service_handler(notified, ("fail2ban",), action="restarted")` | only on the hosts that checkpoint selected |
 
@@ -231,7 +231,7 @@ never touches. Fresh host, first pass — the fqdn barrier is wave 0 alone:
 ```text
 (root)
   wave 0
-    barrier: HostFqdn → my-host.net
+    barrier: Fqdn → my-host.net
   wave 1
     ubuntu: Install fail2ban         [changed: 1 package(s) to install]
         $ sudo DEBIAN_FRONTEND=noninteractive apt-get -y … install fail2ban
@@ -271,7 +271,7 @@ entirely**:
 ```text
 (root)
   wave 0
-    barrier: HostFqdn → my-host.net
+    barrier: Fqdn → my-host.net
   wave 1
     ubuntu: Install fail2ban         [no change: all packages present]
     ubuntu: Configure /etc/fail2ban/fail2ban.local [Definition] loglevel [no change: content already up to date (/etc/fail2ban/fail2ban.local)]
@@ -282,7 +282,7 @@ entirely**:
 ```
 
 With `sender` set, wave 0 simply is the request wave — two waves, one barrier
-(`configure done`), no `HostFqdn` line anywhere. The Alpine host appears in no
+(`configure done`), no `Fqdn` line anywhere. The Alpine host appears in no
 tree: no barrier record, no request line.
 
 ## 8. Deliberate deviations from the Ansible role
@@ -290,7 +290,7 @@ tree: no barrier record, no request line.
 | # | Deviation | Why |
 | --- | --- | --- |
 | D1 | A host outside the `"Ubuntu"`/`"RedHat"` families emits **nothing at all** | the family guard is the body's opening `if`, not a `when=` on each request; `vars/<OS>.yml`'s one dispatchable value, the package list, freezes into two constants |
-| D2 | `ansible_facts['fqdn']` became the **`HostFqdn` fact barrier**, run only when `sender` is unset | `server.Hostname` is the *short* name (`uname -n`); the new fact is the guarded `hostname -f 2>/dev/null \|\| uname -n`, the same fallback chain. If both spellings answer nothing the sender falls back to `root@localhost` — the role would have rendered a bare `root@` |
+| D2 | `ansible_facts['fqdn']` became the **`Fqdn` fact barrier**, run only when `sender` is unset | `server.Hostname` is the *short* name (`uname -n`); the new fact is the guarded `hostname -f 2>/dev/null \|\| uname -n`, the same fallback chain. If both spellings answer nothing the sender falls back to `root@localhost` — the role would have rendered a bare `root@` |
 | D3 | `vars/main.yml`'s two base lists became **pure functions of the resolved variables** | `configure_plan` renders the Jinja (`str()` on ints, `" ".join` on `ignoreip`, the sender string), appends each user list after its base list, and keeps the role's last-write-wins for a repeated option |
 | D4 | Each managed file gets a **paired `files.file` mode request** | `files.ini_option` is content-idempotent, so a `chmod 644` on `jail.local` would never be converged by the ini writes alone; both halves carry the notify, like `apache`'s transform/chmod pairing |
 | D5 | `stat` + conditional `touch` became **one fact-gated `files.file`** | it creates and modes a missing `/var/log/auth.log` like the role, but *converges* the mode on an existing file the role would have left alone; the path stays literal on RedHat, where the distro logs to `secure` — exactly as the role does |

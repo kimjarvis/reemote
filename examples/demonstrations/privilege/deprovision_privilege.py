@@ -5,12 +5,13 @@
 
 This is a *usage* example, not part of the library. It is the teardown twin of
 ``provision_privilege.py`` and reverses what that helper installs as well as what
-the two widened demos leave behind::
+the three widened demos leave behind::
 
     sudo rm /etc/doas.conf && sudo apt-get purge -y opendoas doas   # Ubuntu
     doas apk delete sudo nano                              # Alpine
     sudo dnf -y remove nano                                # RedHat
     sudo apt-get -y --reinstall --force-confmiss install nano  # Ubuntu, nanorc gone
+    sudo userdel -r reemote_su_demo                        # every family
 
 Three things were installed on the fleet, and each one is judged on whether the
 image shipped it. ``sudo`` is a provisioning delta on Alpine alone -- a stock
@@ -54,11 +55,15 @@ Either way, a passwordless rule created for a demo and left in place after the
 tool that reads it is gone is exactly the kind of silent grant a teardown exists to
 prevent.
 
-Nothing here reverses the demos' *other* state, and that is deliberate: the two
-RedHat hosts keep the ``httpd`` install ``privilege_su.py`` still demonstrates on
-them, because ``httpd-core`` is pinned by packages later trees install. The
-invariant this script protects is the one that breaks other examples -- no bound
-port ``80``, no lingering escalation grant, no tool the image did not ship.
+The su demonstration's state is the account itself: ``teardown_su`` removes
+``reemote_su_demo`` and its home on every family (and any credential spool a
+crashed provisioning run left in ``/tmp``), because a login account is a
+bigger footprint than any package. Nothing here reverses the ``httpd``
+install that older revisions of ``privilege_su.py`` left on the two RedHat
+hosts -- ``httpd-core`` is pinned by packages later trees install -- and that
+is deliberate. The invariant this script protects is the one that breaks other
+examples -- no bound port ``80``, no lingering escalation grant, no tool the
+image did not ship, and no account this directory created.
 
 The module is runnable on its own::
 
@@ -87,6 +92,7 @@ from reemote import (
     gather_action,
     op,
     run,
+    server,
     validate_inventory,
 )
 
@@ -98,6 +104,8 @@ from provision_privilege import (
     DOAS_PACKAGES,
     NANO_PACKAGES,
     NANORC,
+    SU_CREDENTIAL_SPOOL,
+    SU_DEMO_USER,
     SUDO_PACKAGES,
 )
 
@@ -195,6 +203,39 @@ DEPROVISIONERS: dict[str, Deploy] = {
 }
 
 
+def su_removal_flags(host: Host) -> dict[str, bool]:
+    """The escalator that can remove the demo account on this family.
+
+    ``doas`` on Alpine -- this teardown still has the image's own tool even
+    after sudo is purged -- and ``sudo`` on the two families that ship it.
+    """
+    return {"doas": True} if host.family == "Alpine" else {"sudo": True}
+
+
+def teardown_su(host: Host) -> Generator[OperationRequest]:
+    """Remove the su demo account, its home and any leftover credential spool.
+
+    The account is the su demonstration's whole footprint: ``server.user`` with
+    ``present=False`` and ``remove_home=True`` deletes the user and the home
+    the demo wrote into. The spool removal needs no elevation -- the file is
+    login-user-owned -- and is a no-op on a host where nothing crashed.
+    """
+    yield op(
+        files.file,
+        name=f"Remove {SU_CREDENTIAL_SPOOL}",
+        path=SU_CREDENTIAL_SPOOL,
+        present=False,
+    )
+    yield op(
+        server.user,
+        name="Remove the su demonstration account",
+        user=SU_DEMO_USER,
+        present=False,
+        remove_home=True,
+        **su_removal_flags(host),
+    )
+
+
 async def _hosts_by_probe(
     entries: list[dict[str, Any]], probe: str
 ) -> tuple[list[dict[str, Any]], list[dict[str, Any]]]:
@@ -266,14 +307,16 @@ async def _purge_orphan_doas(entries: list[dict[str, Any]]) -> None:
 async def deprovision_privilege(inventory: list[dict[str, Any]]) -> None:
     """Undo the provisioning and the vehicle on every family that was changed.
 
-    The mirror of ``provision_privilege``: group by ``family``, run that family's
-    teardown deploy, then the two Ubuntu-only restore steps the transactions
-    cannot express. Prints nothing -- the caller owns the output -- and the same
+    The mirror of ``provision_privilege``: first the su demonstration's
+    account and its home on every family, then each family's tool teardown
+    deploy, then the two Ubuntu-only restore steps the transactions cannot
+    express. Prints nothing -- the caller owns the output -- and the same
     error contract applies: ``HostConnectionError`` / ``PrivilegeError`` for
     transport and escalation failures, ``CommandError`` naming the host for a
     failing command. A host that never gained anything plans no change and sends
     nothing.
     """
+    await run(inventory, teardown_su)
     for family, deploy in DEPROVISIONERS.items():
         entries = [entry for entry in inventory if entry.get("family") == family]
         if entries:
@@ -317,7 +360,8 @@ async def main() -> None:
 
     print(
         "== grants and tools gone (sudo back to Alpine's doas-only state, doas and "
-        "its grant gone from Ubuntu, nano gone where it was installed) =="
+        "its grant gone from Ubuntu, nano gone where it was installed, and the su "
+        "demonstration account gone from every family) =="
     )
 
 

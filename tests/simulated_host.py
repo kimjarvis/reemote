@@ -2375,13 +2375,15 @@ class SimulatedHost(Host):
     # None, like the shell failing to expand ``~user`` for an unknown user.
     home_directories: dict[str, str] = field(default_factory=dict)
     # The machine's fully qualified domain name (``hostname -f``), backing
-    # ``HostFqdn``. Named ``os_fqdn`` to stay distinct from ``Host.name`` (the
-    # inventory label) and from the ``os_hostname`` short name. Defaults to
-    # the baseline's own fixture hostname -- the guarded probe always answers
-    # something, and a host without a resolvable domain answers its short
-    # name -- while a fixed default keeps
-    # simulated reads deterministic; tests seed a qualified name when they
-    # need one.
+    # ``Fqdn``: the spelling the host's own resolver answers with, which a
+    # short ``os_hostname`` does not carry. Named ``os_fqdn`` to stay distinct
+    # from ``Host.name`` (the inventory label) and from the ``os_hostname``
+    # short name. Defaults to the same fixture name as ``os_hostname`` -- the
+    # guarded probe always answers something, and a fixed default keeps
+    # simulated reads deterministic. Seed a short ``os_hostname`` beside a
+    # dotted ``os_fqdn`` to model a host whose FQDN lives only in the
+    # ``/etc/hosts`` mapping (or an empty ``os_fqdn`` for a name that does
+    # not resolve at all).
     os_fqdn: str = "my-host.net"
     # The machine's hostname (``uname -n``), backing ``Hostname``. Named
     # ``os_hostname`` to stay distinct from ``Host.name`` (the inventory

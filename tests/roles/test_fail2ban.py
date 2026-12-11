@@ -20,7 +20,7 @@ migration makes, pinned here:
   queue the restart (D6).
 
 The barrier shape is the other half of the picture: with the default
-``sender`` the body parks on one ``fact(HostFqdn)`` barrier before any request
+``sender`` the body parks on one ``fact(Fqdn)`` barrier before any request
 (D2), so a first pass runs three waves; with ``sender`` set the fact barrier
 disappears and the stream is two waves. ``dry`` previews park on the first
 barrier they meet and apply nothing.
@@ -650,7 +650,7 @@ async def test_dry_preview_with_sender_plans_but_applies_nothing():
 # fake it (§16.6).
 FIRST_PASS_TREE = """(root)
   wave 0
-    barrier: HostFqdn → my-host.net
+    barrier: Fqdn → my-host.net
   wave 1
     ubuntu: Install fail2ban         [changed: 1 package(s) to install]
         $ sudo DEBIAN_FRONTEND=noninteractive apt-get -y -o Dpkg::Options::="--force-confdef" -o Dpkg::Options::="--force-confold" install fail2ban
@@ -697,7 +697,7 @@ FIRST_PASS_TREE = """(root)
 
 CONVERGED_TREE = """(root)
   wave 0
-    barrier: HostFqdn → my-host.net
+    barrier: Fqdn → my-host.net
   wave 1
     ubuntu: Install fail2ban         [no change: all packages present]
     ubuntu: Configure /etc/fail2ban/fail2ban.local [Definition] loglevel [no change: content already up to date (/etc/fail2ban/fail2ban.local)]
@@ -717,7 +717,7 @@ CONVERGED_TREE = """(root)
 
 DRY_PREVIEW_TREE = """(root)
   wave 0
-    barrier: HostFqdn → unknown until run"""
+    barrier: Fqdn → unknown until run"""
 
 
 async def test_first_pass_tree_is_stable():

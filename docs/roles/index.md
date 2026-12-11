@@ -146,7 +146,7 @@ and outputs.
 | [certbot](certbot.md) | Certbot — the family's package install (apt by release, or dnf behind the RedHat `crb` setup), the configured certificates (standalone or webroot) and the renewal cron entry |
 | [step_ca](step_ca.md) | Step CA — the `step`/`step-ca` release archives fetched and digest-verified control-side, the service account and password file, the `STEPPATH` layout with its `.step` symlink, the one-time `step ca init`, the rendered unit and one restart handler |
 | [htpasswd](htpasswd.md) | htpasswd — the family's Apache utilities (`apache2-utils` or `httpd-tools`) and `name:hash` entries in root-owned password files, merged by a verify-then-keep read with control-side `$apr1$`/`{SHA}` hashing |
-| [fail2ban](fail2ban.md) | fail2ban — the family's package pair (apt, or dnf with `fail2ban-firewalld`), the per-option `ini_file` loops into `fail2ban.local`, `jail.local` and `action.d/<action>.local` each with its `0640` mode companion, the auth-log file, the started/enabled unit, and one restart handler behind the sender's `HostFqdn` read |
+| [fail2ban](fail2ban.md) | fail2ban — the family's package pair (apt, or dnf with `fail2ban-firewalld`), the per-option `ini_file` loops into `fail2ban.local`, `jail.local` and `action.d/<action>.local` each with its `0640` mode companion, the auth-log file, the started/enabled unit, and one restart handler behind the sender's `Fqdn` read |
 | [wireguard](wireguard.md) | WireGuard VPN — the family's package install (apt `wireguard` plus the obsolete DKMS removal, or dnf `wireguard-tools`) and the kernel module, the keypair generated and preserved on the target, the secret-free spool-and-insert config rendered from typed peers, the `wg-quick@<iface>` unit state, and one two-arm syncconf/restart handler |
 
 ### Accounts
@@ -952,7 +952,7 @@ role: one barrier, one request wave, no checkpoint.
   ten-gate `assert.yml` playbook is entirely `Fail2banVars` — `Literal`
   enums, `bantime >= -1 and != 0` validators — so a bad value raises before
   the first connection (D8), and its `root@{{ ansible_facts['fqdn'] }}`
-  sender default is the one inter-task read, a `fact(HostFqdn)` barrier that
+  sender default is the one inter-task read, a `fact(Fqdn)` barrier that
   runs *only* while `sender` is unset and costs that host no wave
   otherwise (D2). Three fresh waves, two once converged; two and one with an
   explicit sender.

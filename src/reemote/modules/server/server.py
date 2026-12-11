@@ -13,13 +13,13 @@
 # ``/etc/fstab`` lines keyed by mount point, device for a ``none`` swap
 # line), ``FipsEnabled``
 # (whether the kernel is running in FIPS mode, from
-# ``/proc/sys/crypto/fips_enabled``), ``Groups`` (the
+# ``/proc/sys/crypto/fips_enabled``), ``Fqdn`` (the server's fully qualified
+# domain name, ``hostname -f`` with a ``uname -n`` fallback), ``Groups`` (the
 # group names listed in ``/etc/group``), ``GroupDetails`` (the same file
 # keyed by name with each group's ``gid`` and members, backing
 # ``server.group``'s gid reconciliation), ``HasGui`` (whether a known
 # desktop-session binary is installed), ``Home`` (a user's home directory, resolved by shell
-# tilde expansion), ``HostFqdn`` (the server's fully qualified domain name,
-# ``hostname -f`` with a ``uname -n`` fallback), ``Hostname`` (the server's
+# tilde expansion), ``Hostname`` (the server's
 # hostname from ``uname -n``),
 # ``Kernel`` (the kernel name from ``uname -s``), ``KernelModules`` (the
 # loaded kernel modules from ``/proc/modules``),
@@ -1065,6 +1065,72 @@ class FipsEnabled:
         return cls.parse(stdout.splitlines())
 
 
+class Fqdn:
+    """The server's fully qualified domain name (e.g. ``my-host.net``).
+
+    **Commands:**
+
+    ```bash
+    hostname -f 2>/dev/null || uname -n
+    ```
+
+    **Returns:**
+
+    ```python
+    str
+    ```
+
+    **Raises:**
+
+    ```python
+    HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/server/server_fqdn.py``.
+    """
+
+    # Ansible's ``ansible_fqdn`` counterpart: the name the host's own
+    # resolver canonicalizes its hostname to. Where ``Hostname`` reports
+    # what the kernel calls itself (``uname -n``), this is the spelling every
+    # local mapping and DNS lookup answers to -- the two differ on a host
+    # whose kernel name is the short label and whose FQDN lives only in
+    # ``/etc/hosts``. ``hostname -f`` exits non-zero when the name does not
+    # resolve, so the command is guarded with ``|| uname -n``: an unresolvable
+    # host answers with its kernel name -- what Ansible's pipeline resolves to
+    # from ``ansible_nodename``, and what the ``hosts`` role has already read
+    # through ``Hostname``, so its dotted test is unaffected. Only when both
+    # spellings fail does the read come back ``""``: a failed probe is data,
+    # never a raised error.
+
+    #: Shell used to gather the FQDN over SSH.
+    COMMAND = "hostname -f 2>/dev/null || uname -n"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> str:
+        """Parse ``hostname -f`` output into the FQDN string.
+
+        The first non-blank line is the answer; anything after it is ignored
+        (``hostname -f`` prints exactly one line).
+        """
+        for line in output:
+            stripped = line.strip()
+            if stripped:
+                return stripped
+        return ""
+
+    @classmethod
+    async def process(cls, host: Host) -> str:
+        fqdn = getattr(host, "os_fqdn", None)
+        if fqdn is not None:
+            # SimulatedHost seam: read the in-memory state directly.
+            # str is immutable, so no copy is needed.
+            return fqdn
+        # Real transport: `hostname -f` over asyncssh.
+        stdout = await host.run_shell(cls.COMMAND)
+        return cls.parse(stdout.splitlines())
+
+
 class FstabEntry(TypedDict):
     """
     Attributes:
@@ -1532,69 +1598,6 @@ class Home:
             return homes.get(user)
         # Real transport: `echo ~user` over asyncssh.
         stdout = await host.run_shell(shell)
-        return cls.parse(stdout.splitlines())
-
-
-class HostFqdn:
-    """The server's fully qualified domain name (e.g. ``web1.example.net``).
-
-    **Commands:**
-
-    ```bash
-    hostname -f 2>/dev/null || uname -n
-    ```
-
-    **Returns:**
-
-    ```python
-    str
-    ```
-
-    **Raises:**
-
-    ```python
-    HostConnectionError
-    ```
-
-    Examples:
-        Examples can be found in ``examples/modules/server/server_host_fqdn.py``.
-    """
-
-    # Original reemote fact giving Ansible's ``ansible_fqdn`` parity: the
-    # qualified name the machine reports for itself. ``Hostname`` mirrors the
-    # baseline's ``uname -n``, which answers the *short* name on a host whose
-    # FQDN differs, so a role that needs the qualified name -- to build a mail
-    # sender address, say -- cannot use it. The command is guarded: ``hostname
-    # -f`` exits non-zero on a host without a resolvable domain (and when the
-    # ``hostname`` binary is missing), and the ``|| uname -n`` fallback then
-    # answers what Ansible's pipeline resolves to from ``ansible_nodename``
-    # when ``ansible_fqdn`` is empty. The first non-blank line is the answer;
-    # empty output (both spellings failed) maps to ``""``, like ``Hostname``.
-
-    #: Shell used to gather the fully qualified domain name over SSH.
-    COMMAND = "hostname -f 2>/dev/null || uname -n"
-
-    @classmethod
-    def parse(cls, output: Iterable[str]) -> str:
-        """Parse the probe output into the fully qualified domain name.
-
-        The first non-blank line is the answer; anything after it is ignored.
-        """
-        for line in output:
-            stripped = line.strip()
-            if stripped:
-                return stripped
-        return ""
-
-    @classmethod
-    async def process(cls, host: Host) -> str:
-        fqdn = getattr(host, "os_fqdn", None)
-        if fqdn is not None:
-            # SimulatedHost seam: read the in-memory state directly.
-            # str is immutable, so no copy is needed.
-            return fqdn
-        # Real transport: the guarded FQDN probe over asyncssh.
-        stdout = await host.run_shell(cls.COMMAND)
         return cls.parse(stdout.splitlines())
 
 
@@ -8428,6 +8431,7 @@ __all__ = [
     "EtcHosts",
     "EtcHostsInstallCommand",
     "EtcHostsUploadCommand",
+    "Fqdn",
     "Fstab",
     "FstabEntry",
     "FstabInstallCommand",
@@ -8440,7 +8444,6 @@ __all__ = [
     "Groups",
     "HasGui",
     "Home",
-    "HostFqdn",
     "Hostname",
     "HttpEndpoint",
     "HttpEndpointInfo",

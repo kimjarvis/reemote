@@ -21,13 +21,13 @@ This is a *usage* example, not part of the library. The role itself lives in
 3. Build the deploy -- ``fail2ban(vars_set)`` is the role's whole task list,
    one per-host generator -- and drive it with ``run_waves``, the
    barrier-aware driver: the default sender is read from each host through a
-   ``fact(HostFqdn)`` barrier *inside* the body, and the handler is a
+   ``fact(Fqdn)`` barrier *inside* the body, and the handler is a
    ``checkpoint`` barrier, not a separate ``run()`` call. ``run_waves`` owns
    the host connections and closes them itself.
 
 The program then runs the deploy twice: a ``dry=True`` preview first, then the
 real apply, printing ``report.tree()`` after each. With default variables the
-preview parks on the fqdn barrier (``barrier: HostFqdn → unknown until run``)
+preview parks on the fqdn barrier (``barrier: Fqdn → unknown until run``)
 and applies nothing; set ``sender`` in the inventory's ``fail2ban`` mapping and
 the preview plans the whole request wave instead. Convergence is what the
 apply is measured against: re-run it against a host the role already served
@@ -91,7 +91,7 @@ async def main() -> None:
         deploy = fail2ban(vars_set)
 
         # Dry preview. With the default sender each body parks on the
-        # HostFqdn barrier -- the fqdn is gathered over SSH (read-only) so the
+        # Fqdn barrier -- the fqdn is gathered over SSH (read-only) so the
         # plan reflects the real host -- and nothing is applied.
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview, one wave deep) ==")

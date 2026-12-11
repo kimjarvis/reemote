@@ -10,11 +10,11 @@ The read-only fact-gathering examples (`server_arch.py`, reading `Arch`,
 `server_date.py`, reading `Date`,
 `server_env.py`, reading `Env` for `PATH` and `HOME`,
 `server_fips_enabled.py`, reading `FipsEnabled`,
+`server_fqdn.py`, reading `Fqdn`,
 `server_group_details.py`, reading `GroupDetails`,
 `server_groups.py`, reading `Groups`,
 `server_has_gui.py`, reading `HasGui`, `server_home.py`, reading `Home`
-for the login user and for `root`, `server_host_fqdn.py`, reading
-`HostFqdn`, `server_hostname.py`, reading
+for the login user and for `root`, `server_hostname.py`, reading
 `Hostname`, `server_init_system.py`, reading `InitSystem`,
 `server_kernel.py`, reading `Kernel`,
 `server_kernel_modules.py`, reading `KernelModules`,

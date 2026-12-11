@@ -29,7 +29,7 @@ and the ``os_groups``/``os_group_details`` ``SimulatedHost`` seams), the
 the real-transport path, session-binary parsing edge cases, and the
 ``SimulatedHost`` seam), the ``Home`` fact (the baseline's own fixtures over the
 real-transport path, unexpanded-tilde handling, tilde-username validation,
-and the ``SimulatedHost`` seam), the ``HostFqdn`` fact (the guarded
+and the ``SimulatedHost`` seam), the ``Fqdn`` fact (the guarded
 ``hostname -f``/``uname -n`` probe over the real-transport path, parsing
 edge cases, and the ``SimulatedHost`` seam), the ``Hostname`` fact (the
 baseline's own fixture over the real-transport path, parsing edge cases, and the
@@ -200,6 +200,7 @@ from reemote.modules.server.server import (
     EtcHostsInstallCommand,
     EtcHostsUploadCommand,
     FipsEnabled,
+    Fqdn,
     Fstab,
     FstabInstallCommand,
     FstabUploadCommand,
@@ -213,7 +214,6 @@ from reemote.modules.server.server import (
     Groups,
     HasGui,
     Home,
-    HostFqdn,
     Hostname,
     HttpEndpoint,
     HttpEndpointInfo,
@@ -880,6 +880,55 @@ async def test_fips_enabled_resolves_the_postgresql_auth_method_ternary():
     assert auth_methods == {"web1": "scram-sha-256", "web2": "md5"}
 
 
+# --- Fqdn ---------------------------------------------------------------------
+
+
+async def test_fqdn_reads_the_resolver_answer():
+    host = CannedShellHost("my-host.net\n")
+    assert await Fqdn.process(host) == "my-host.net"
+    assert host.shells == ["hostname -f 2>/dev/null || uname -n"]
+
+
+def test_fqdn_command_is_guarded():
+    # ``hostname -f`` exits non-zero on a host without a resolvable domain
+    # (and when the binary is missing); the ``uname -n`` fallback keeps the
+    # read total, answering with the name Ansible takes from
+    # ``ansible_nodename``.
+    assert Fqdn.COMMAND.startswith("hostname -f 2>/dev/null")
+    assert Fqdn.COMMAND.endswith("|| uname -n")
+
+
+def test_fqdn_parse_takes_the_first_non_blank_line():
+    assert Fqdn.parse(["web1.example.net"]) == "web1.example.net"
+    assert Fqdn.parse(["", "  my-host.net  ", "ignored"]) == "my-host.net"
+    assert Fqdn.parse([]) == ""
+
+
+async def test_fqdn_is_empty_when_the_name_does_not_resolve():
+    # Both halves of the guarded probe answered nothing: an unresolvable
+    # FQDN is data ("no answer"), not an error.
+    assert await Fqdn.process(CannedShellHost("")) == ""
+
+
+async def test_fqdn_reads_the_simulated_seam():
+    host = SimulatedHost(name="h", os_fqdn="db1.example.net")
+    assert await Fqdn.process(host) == "db1.example.net"
+    # The seam defaults to the same fixture name as `os_hostname`: a
+    # simulated machine always answers `hostname -f`, deterministically.
+    assert await Fqdn.process(SimulatedHost(name="h")) == "my-host.net"
+
+
+async def test_fqdn_gather_fact_across_hosts():
+    hosts = [
+        SimulatedHost(name="web1", os_fqdn="web1.example.net"),
+        SimulatedHost(name="web2", os_fqdn="web2.example.net"),
+    ]
+    assert await gather_fact(hosts, Fqdn) == {
+        "web1": "web1.example.net",
+        "web2": "web2.example.net",
+    }
+
+
 # --- Groups --------------------------------------------------------------------
 
 
@@ -1170,56 +1219,6 @@ async def test_home_gather_fact_forwards_the_user():
     assert await gather_fact(hosts, Home, "admin") == {
         "web1": "/home/admin",
         "web2": "/Users/admin",
-    }
-
-
-# --- HostFqdn --------------------------------------------------------------------
-
-
-async def test_host_fqdn_parses_guarded_probe_output():
-    # No pyinfra baseline exists for an FQDN fact (server.Hostname is
-    # ``uname -n``); the reemote fact runs ``hostname -f 2>/dev/null ||
-    # uname -n`` and answers the first line.
-    host = CannedShellHost("web1.example.net\n")
-    assert await HostFqdn.process(host) == "web1.example.net"
-    assert host.shells == ["hostname -f 2>/dev/null || uname -n"]
-
-
-def test_host_fqdn_parse_takes_the_first_non_blank_line():
-    assert HostFqdn.parse(["web1.example.net"]) == "web1.example.net"
-    assert HostFqdn.parse(["", "  db.example.org  ", "ignored"]) == "db.example.org"
-    assert HostFqdn.parse([]) == ""
-
-
-async def test_host_fqdn_is_empty_on_empty_output():
-    # Both halves of the guarded probe failed -- the command never raises,
-    # the answer is just empty, like Hostname.
-    assert await HostFqdn.process(CannedShellHost("")) == ""
-
-
-def test_host_fqdn_command_is_guarded():
-    # ``hostname -f`` exits non-zero on a host without a resolvable domain
-    # (and when the binary is missing); the fallback keeps the read total.
-    assert HostFqdn.COMMAND.startswith("hostname -f 2>/dev/null")
-    assert HostFqdn.COMMAND.endswith("|| uname -n")
-
-
-async def test_host_fqdn_reads_the_simulated_seam():
-    host = SimulatedHost(name="h", os_fqdn="db1.example.net")
-    assert await HostFqdn.process(host) == "db1.example.net"
-    # The seam defaults to the fixture hostname: an unqualified host answers
-    # the fallback, deterministically.
-    assert await HostFqdn.process(SimulatedHost(name="h")) == "my-host.net"
-
-
-async def test_host_fqdn_gather_fact_across_hosts():
-    hosts = [
-        SimulatedHost(name="web1", os_fqdn="web1.example.net"),
-        SimulatedHost(name="web2", os_fqdn="web2.example.org"),
-    ]
-    assert await gather_fact(hosts, HostFqdn) == {
-        "web1": "web1.example.net",
-        "web2": "web2.example.org",
     }
 
 

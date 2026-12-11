@@ -7,7 +7,7 @@ Adapted from Ansible role: [`ajsalminen/ansible-role-hosts`](https://github.com/
 Supported OSs: Ubuntu, RedHat, Alpine
 
 <!---
-| Waves | 2 (barrier + requests); 1 when `hosts_content` or the address is set |
+| Waves | 2 (barrier + requests); one or two extra name barriers (`Hostname`, then `Fqdn` when the kernel name carries no dot) when the `host` label is short (D10); 1 when `hosts_content` supplies the body |
 | Outputs | none — the deploy returns `None` |
 | Extra deps | none (`reemote[templates]` is not needed — the templates render in plain Python) |
 | Offline test | [`tests/roles/test_hosts.py`](https://github.com/kimjarvis/reemote/blob/main/tests/roles/test_hosts.py) |
@@ -37,6 +37,7 @@ matter are the target and whether the mapping is direct:
 | `template: src=hostname.j2 dest=/etc/hostname owner=root group=root mode=0644` | control-side render → `files.install` + companion `files.file` | recipe |
 | `template: src=hosts.j2 dest=/etc/hosts …` | control-side render → `files.install` + companion `files.file` | recipe |
 | `{{ ansible_default_ipv4.address }}` in `hosts_default_ipv4_hosts` | `yield fact(DefaultIpv4Address)` | barrier |
+| `hosts_default_ipv4_hosts`'s `(inventory_hostname, inventory_hostname_short)` pair | `yield fact(server.Hostname)` (+ `fact(server.Fqdn)` when the kernel name carries no dot) + `canonical_hostnames` when the inventory label is short | deviation (D10) |
 | `with_first_found` per-host template lookup | `hostname_content` / `hosts_content` verbatim override | deviation (D4) |
 | `hosts_override_hosts_template` / `server_override_hosts` branch | scoped out — covered by D4's override | deviation (D5) |
 
@@ -82,7 +83,7 @@ name passed to `resolve_vars` binds the entry's `hosts` role mapping.
 | --- | --- | --- | --- |
 | `ipv4_loopback` | `HostsEntry` | `127.0.0.1 localhost.localdomain localhost` | `hosts_ipv4_loopback_hosts` |
 | `default_ipv4_address` | `str \| None` | `null` → the `DefaultIpv4Address` barrier | `ansible_default_ipv4.address` |
-| `default_ipv4_hostnames` | `tuple[str, ...] \| None` | `null` → `(host name, short name)` | the `hosts_default_ipv4_hosts` template |
+| `default_ipv4_hostnames` | `tuple[str, ...] \| None` | `null` → `(fqdn, short)` derived (D10) | the `hosts_default_ipv4_hosts` template |
 | `additional_hosts` | `tuple[HostsEntry, ...]` | `()` | `hosts_additional_hosts` |
 | `file_group` | `str` | `root` | `hosts_file_group` |
 | `become_method` | `str \| None` | `null` → `sudo` on Ubuntu/RedHat, `doas` on Alpine | `ansible_become_method` (D9) |
@@ -94,7 +95,12 @@ name passed to `resolve_vars` binds the entry's `hosts` role mapping.
 Precedence is `model defaults < inventory role mapping < overrides`. A `null`
 address keeps the fact read — the `ansible_default_ipv4.address` equivalent —
 and a set one replaces it, skipping the barrier; `default_ipv4_hostnames`
-replaces the whole name tuple of the default-route line. `HostsEntry` is
+replaces the whole name tuple of the default-route line, and a `null` one
+derives the pair from the host: the label when it is dotted, otherwise the
+running kernel name (`uname -n`, its own barrier) and — when that carries no
+dot — the resolver's `hostname -f` answer (`server.Fqdn`, a second barrier),
+whichever read is dotted (D10).
+`HostsEntry` is
 itself frozen (`address` plus ordered `hostnames`, the first canonical), so
 the model stays hashable through the deploy. Validation is fail-fast: an
 empty address or hostname group, an empty `default_ipv4_address` and an empty
@@ -133,11 +139,13 @@ From the repository root:
 uv run python examples/roles/hosts.py
 ```
 
-The `dry=True` pass is a one-wave preview: the role's first item is the
-`DefaultIpv4Address` barrier (unless a variable supplies the address or the
-whole body), so the run parks there (`barrier: DefaultIpv4Address → unknown
-until run`), reads no state and applies no request — the converged rerun
-below is the real preview, and it is cheap.
+The `dry=True` pass is a one-wave preview: the role's first item is a barrier
+(unless a variable supplies the body or the derived pair), so the run parks
+there — `barrier: Hostname → unknown until run` where the pair derives from
+the host (D10, a one-word `host` label; a second `Fqdn` barrier follows when
+the kernel name carries no dot), else `barrier:
+DefaultIpv4Address → unknown until run` — reads no state and applies no
+request; the converged rerun below is the real preview, and it is cheap.
 
 `main()` prints the wave tree and maps the role's failure modes (bad
 inventory, `ValueError` from a host with no default route and no override,
@@ -160,6 +168,14 @@ requests:
 | --- | --- | --- |
 | 0 | `fact(DefaultIpv4Address)` | the role's `{{ ansible_default_ipv4.address }}` — the interface carrying the default route, per host, so the read is a barrier; skipped when `default_ipv4_address` or `hosts_content` supplies the value |
 | 1 | `install(...)` then `configure(...)`: `files.install(/etc/hostname)`, `files.file(/etc/hostname)`, `files.install(/etc/hosts)`, `files.file(/etc/hosts)` | the role's two template tasks, in the role's order (`hostname.yml` before `hosts.yml`) |
+
+A one-word `host` label leads with the name reads its default-route line's
+canonical spelling derives from (D10): `fact(server.Hostname)` — `uname -n`
+— and, when the kernel name carries no dot, `fact(server.Fqdn)` —
+`hostname -f` — so its stream is three or four waves: the one or two name
+barriers, the address barrier, then the requests. The reads are gated to
+exactly that path: a dotted label, an explicit `default_ipv4_hostnames` pair
+or a verbatim `hosts_content` skips them.
 
 There is **no checkpoint**: the role has no handlers and nothing reads an
 outcome mid-play. A host whose `host.family` is outside the three target
@@ -236,6 +252,7 @@ the tree at wave 0.
 | D7 | `hosts_default_hosts \| union(hosts_additional_hosts)` becomes plain concatenation | the defaults are structurally unique; a duplicate an operator adds is rendered as asked |
 | D8 | The template task's `owner`/`group`/`mode` are re-applied by a companion `files.file` | `files.install` idempotence is content-only, so without the pair an owner/mode drift would never converge — where Ansible's `template` fixes it on the next run |
 | D9 | `become: true` becomes the family's escalation **tool** (`sudo` on Ubuntu/RedHat, `doas` on Alpine), overridable per inventory with `become_method` | `op()` takes `sudo`/`doas`/`su` as separate meta-parameters and the driver renders them literally, so a hard-coded `sudo=True` dies on a stock Alpine image — which ships no sudo, only a passwordless `doas` — with `sh: sudo: not found` (exit 127) |
+| D10 | The default-route line's `(canonical, short)` pair is taken from the **host** when the inventory label is short: `fact(server.Hostname)` (`uname -n`) and, when the kernel name carries no dot, `fact(server.Fqdn)` (`hostname -f`) — whichever read is dotted supplies the FQDN the label hides | upstream's `hosts_default_ipv4_hosts` default renders `(inventory_hostname, inventory_hostname_short)`, and with a one-word `host` label that is one spelling twice — the FQDN never enters the file and `hostname -f` stops resolving after the run (sweep row 1020). The dual read covers both host states: a dotted `uname -n` answers alone, and an undotted one defers to the resolver's answer. `default_ipv4_hostnames` still overrides the pair whole |
 
 ## 9. Scoped out
 

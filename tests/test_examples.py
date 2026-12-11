@@ -54,8 +54,9 @@ import types
 
 import pytest
 
-from reemote import Host, Result
+from reemote import Host, Result, VarsSet
 from reemote.core import OperationRequest
+from reemote.roles import FirewallVars
 from reemote.stages import Barrier, CheckpointRequest
 
 REPO_ROOT = pathlib.Path(__file__).resolve().parent.parent
@@ -175,6 +176,21 @@ SNAPSHOT_ARGS = {
         "examples/modules/quadlet/quadlet_validate.py",
         "make_deploy",
     ): lambda name: {name: "/usr/libexec/podman/quadlet"},
+    # The firewall undo deletes the nat redirects the demo inserted, so it
+    # resolves the same variables the demo's overrides build: one TCP and one
+    # UDP forward make both protocol loops build their twin chain deletes.
+    (
+        "examples/roles/firewall.py",
+        "undo_firewall",
+    ): lambda name: VarsSet(
+        "firewall",
+        {
+            name: FirewallVars(
+                forwarded_tcp_ports=({"src": 8080, "dest": 80},),
+                forwarded_udp_ports=({"src": 5353, "dest": 53},),
+            )
+        },
+    ),
 }
 
 
@@ -1095,6 +1111,67 @@ def test_the_apt_proxy_demo_runs_one_host_per_family(tmp_path: pathlib.Path):
     # The five commands one Ubuntu host contributes: the sources upload, its
     # elevated install, the index refresh, the agent install, the curl install.
     assert narrow["run"].count("\n    $ ") == 5
+
+
+# --- the firewall demo's nat hand-back ---------------------------------------
+
+
+def test_the_firewall_undo_deletes_the_redirects_it_inserted():
+    """The undo's deletes are the exact inverse of the template's ``-I`` pair.
+
+    The nat half of ``firewall.bash`` inserts two redirects per forwarded port;
+    the hand-back must delete both chains' rules with the same match spec --
+    ``extras`` carries the ``--dport`` text so a port range renders as the
+    script wrote it -- and gate each delete on the fact, so a host that never
+    carried the rules plans nothing. The stream order is what a re-run depends
+    on: the service stops before its redirects go, and both files are removed
+    before the reload that forgets the unit.
+    """
+    module = import_example(EXAMPLES_ROOT / "roles" / "firewall.py")
+    vars_set = VarsSet(
+        "firewall",
+        {
+            "web1": FirewallVars(
+                forwarded_tcp_ports=({"src": 8080, "dest": 80},),
+                forwarded_udp_ports=({"src": 5353, "dest": 53},),
+            )
+        },
+    )
+    requests = requests_in(
+        list(module.undo_firewall(vars_set)(Host(name="web1", family="Ubuntu")))
+    )
+
+    assert [request.name for request in requests] == [
+        "Stop and disable the firewall service.",
+        "Delete the tcp 8080 redirect from PREROUTING.",
+        "Delete the tcp 8080 redirect from OUTPUT.",
+        "Delete the udp 5353 redirect from PREROUTING.",
+        "Delete the udp 5353 redirect from OUTPUT.",
+        "Remove the firewall unit file.",
+        "Remove the firewall script.",
+        "Reload systemd after removing the firewall unit.",
+    ]
+    deletes = [r for r in requests if r.kwargs.get("table") == "nat"]
+    # The twin deletes per port: the same match spec, OUTPUT wearing the -o lo
+    # the template gave it -- and every one a fact-gated removal, so a host
+    # without the rule plans nothing.
+    assert [
+        (
+            request.kwargs["chain"],
+            request.kwargs["protocol"],
+            request.kwargs.get("out_interface"),
+            request.kwargs["extras"],
+            request.kwargs["to_ports"],
+        )
+        for request in deletes
+    ] == [
+        ("PREROUTING", "tcp", None, "--dport 8080", "80"),
+        ("OUTPUT", "tcp", "lo", "--dport 8080", "80"),
+        ("PREROUTING", "udp", None, "--dport 5353", "53"),
+        ("OUTPUT", "udp", "lo", "--dport 5353", "53"),
+    ]
+    assert all(request.kwargs["jump"] == "REDIRECT" for request in deletes)
+    assert all(request.kwargs["present"] is False for request in deletes)
 
 
 # --- the empty-inventory contract -------------------------------------------

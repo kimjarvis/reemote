@@ -41,6 +41,8 @@ from reemote.roles.minio import (
     ENV_PATH,
     GETPUT_POLICY_JSON,
     PACKAGE_SPOOL,
+    SELINUX_FILE_TYPE,
+    SEMANAGE_PACKAGE,
     UNIT_PATH,
     MinioPlan,
     ResolvedPolicy,
@@ -79,6 +81,13 @@ INSTALL_NAMES = (
     f"Create dirs. {BACKUP_DIR}",
     "Spool minio.tar.gz",
     "Unpack minio.tar.gz",
+)
+#: The D13 labelling pass names, in stream order, spliced between the install
+#: requests and the configure stream on an enforcing RedHat host only.
+SELINUX_NAMES = (
+    "Install policycoreutils-python-utils",
+    f"Map the SELinux file context for {INSTALL_DIR}",
+    f"Relabel {INSTALL_DIR} for SELinux",
 )
 CONFIGURE_NAMES = ("Add environment file", "Add systemd file", "Start minio service")
 HANDLER_NAMES = (
@@ -226,7 +235,11 @@ def seed(host: SimulatedHost, *, shells: bool = True, address: str = "192.0.2.10
 
     Family-agnostic: every command the role emits (``groupadd``, ``useradd``,
     ``mkdir``, ``tar``, ``systemctl``, ``mc`` via ``sudo -u minio -H``) is
-    identical on Ubuntu and RedHat, so the same seed drives both.
+    identical on Ubuntu and RedHat, so the same seed drives both. The D13
+    labelling pass needs no extra seeding: its ``sestatus`` read, the
+    ``semanage`` database and the ``restorecon`` relabel all ride in-memory
+    seams (``selinux_mode`` defaults to enforcing, ``packages`` and
+    ``selinux_fcontext_mappings`` start empty).
 
     The package members, the open console port and every seeded ``mc`` script
     (under its elevated rendering: ``sudo `` + the verbatim script) are the
@@ -518,17 +531,9 @@ def test_guard_returns_empty_outputs(tmp_path):
     assert stop.value.value == MinioOutputs(service="", install_dir="", endpoint="")
 
 
-async def test_redhat_host_deploys_the_same_standalone_stream(tmp_path):
-    """A one-host RedHat inventory converges through the identical Ubuntu stream.
-
-    Every command the role emits is family-agnostic; only the D1 guard decides
-    whether the host is served, so the RedHat first pass produces the same
-    request names, the same feature acts and the same no-change rerun as the
-    Ubuntu primary -- in standalone mode so the six ``mc`` barriers all fire.
-    """
-    package_path = tmp_path / "minio.tar.gz"
-    package_path.write_bytes(b"fake-tarball")
-    inventory = [
+def make_rhel_inventory(package_path: Any) -> list[dict[str, Any]]:
+    """A one-host RedHat inventory: standalone mode, with its dnf tag."""
+    return [
         {
             "host": "rhel1",
             "family": "RedHat",
@@ -545,6 +550,23 @@ async def test_redhat_host_deploys_the_same_standalone_stream(tmp_path):
             },
         },
     ]
+
+
+async def test_redhat_host_deploys_the_same_standalone_stream(tmp_path):
+    """A one-host RedHat inventory converges through the Ubuntu stream plus D13.
+
+    Every command the role emits is family-agnostic; only the D1 guard decides
+    whether the host is served, so the RedHat first pass produces the same
+    request names as the Ubuntu primary -- in standalone mode so the six ``mc``
+    barriers all fire -- with the D13 labelling pass spliced in after the
+    unarchive (the enforcing default of the ``selinux_mode`` seam is the
+    interesting half). The pass provisions its own labeller, so the
+    ``policycoreutils-python-utils`` request rides the stream, and
+    ``restorecon``'s deliberate statelessness (it always reports changed) is
+    the one entry the converged rerun still logs.
+    """
+    inventory = make_rhel_inventory(tmp_path / "minio.tar.gz")
+    (tmp_path / "minio.tar.gz").write_bytes(b"fake-tarball")
     hosts = {"rhel1": SimulatedHost.from_inventory(inventory[0])}
     seed(hosts["rhel1"], address="192.0.2.30")
 
@@ -552,6 +574,7 @@ async def test_redhat_host_deploys_the_same_standalone_stream(tmp_path):
     host = hosts["rhel1"]
     assert [e.name for e in changed_entries(first) if e.host == "rhel1"] == [
         *INSTALL_NAMES,
+        *SELINUX_NAMES,
         *CONFIGURE_NAMES,
         *HANDLER_NAMES,
         *FEATURE_NAMES,
@@ -561,10 +584,66 @@ async def test_redhat_host_deploys_the_same_standalone_stream(tmp_path):
     assert host.services["minio.service"] == "active"
     assert host.services[SYNC_UNIT] == "active"
 
+    # D13's persistent half: the bin_t rule for the install tree, with the
+    # labeller the pass self-provisions already in the package store.
+    rule = host.selinux_fcontext_mappings[f"{INSTALL_DIR}(/.*)?"]
+    assert rule["type"] == SELINUX_FILE_TYPE
+    assert SEMANAGE_PACKAGE in host.packages
+
     second = await run_role(inventory, hosts)
-    assert changed_entries(second) == []
-    # D9: the mc shells re-run; everything else reports no change.
-    assert len(barriers(second, "rhel1")) == len(ACT_NAMES) + 1
+    # Converged but for the stateless restorecon: the mapping request
+    # re-plans to no change and the labeller stays installed.
+    assert [e.name for e in changed_entries(second)] == [
+        f"Relabel {INSTALL_DIR} for SELinux"
+    ]
+    # D9: the mc shells re-run; the D13 mode read and the checkpoint close
+    # the first two waves before them.
+    assert len(barriers(second, "rhel1")) == len(ACT_NAMES) + 2
+
+    # The dry preview parks at the wave-0 fact, not at the checkpoint: a fact
+    # is a read, and dry stops before the first barrier -- nothing past the
+    # mode read is even planned.
+    preview = await run_role(inventory, hosts, dry=True)
+    tree = preview.tree()
+    assert "barrier: Read the SELinux mode → unknown until run" in tree
+    assert f"Relabel {INSTALL_DIR} for SELinux" not in tree
+
+
+@pytest.mark.parametrize("runtime_mode", ["permissive", "disabled"])
+async def test_redhat_host_skips_the_labelling_pass_when_selinux_is_off(
+    tmp_path, runtime_mode
+):
+    """D13's self-skip: nothing is labelled when sestatus reports no enforcement.
+
+    The ``Mode`` read gates the whole pass -- no labeller, no fcontext rule,
+    no relabel -- so a permissive or disabled EL host streams exactly the
+    Ubuntu names, and the mode read itself still parks its barrier.
+    """
+    inventory = make_rhel_inventory(tmp_path / "minio.tar.gz")
+    (tmp_path / "minio.tar.gz").write_bytes(b"fake-tarball")
+    hosts = {"rhel1": SimulatedHost.from_inventory(inventory[0])}
+    seed(hosts["rhel1"], address="192.0.2.30")
+    hosts["rhel1"].selinux_mode = {
+        "mode": runtime_mode,
+        "config_mode": "enforcing",
+        "policy": "targeted",
+    }
+
+    report = await run_role(inventory, hosts)
+    host = hosts["rhel1"]
+    assert [e.name for e in changed_entries(report) if e.host == "rhel1"] == [
+        *INSTALL_NAMES,
+        *CONFIGURE_NAMES,
+        *HANDLER_NAMES,
+        *FEATURE_NAMES,
+    ]
+    assert [type(b).__name__ for b in barriers(report, "rhel1")[:2]] == [
+        "FactRequest",
+        "CheckpointRequest",
+    ]
+    # The pass wrote nothing: no labeller package, no persistent rule.
+    assert SEMANAGE_PACKAGE not in host.packages
+    assert host.selinux_fcontext_mappings == {}
 
 
 async def test_missing_package_source_raises_before_any_request(tmp_path):
