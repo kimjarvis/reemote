@@ -126,6 +126,7 @@ and outputs.
 | [swap](swap.md) | Swap file — the `/etc/fstab` entry, the file built at the wanted size (`dd`, `0600`, `mkswap`), activated and deactivated around removals and resizes, and `vm.swappiness` in a sysctl drop-in |
 | [systemd](systemd.md) | systemd units — the load path, the rendered unit or drop-in file, the two reload handlers, each unit's running and enabled state, and the opt-in uninstall |
 | [nut_client](nut_client.md) | NUT client — the one `nut-client` package (apt, or dnf from EPEL), the `MONITOR` line in the family's `upsmon.conf` and `MODE=netclient` in its `nut.conf`, each a `files.transform` with its `0640` mode companion, the unit started and enabled, one restart handler |
+| [netplan](netplan.md) | netplan — the `netplan.io` deb (or EPEL's `netplan` RPM via an `epel-release`-first transaction), the deep-merged YAML drop-in written `0600`, the tunnel `ip_forward` sysctl, and the `generate`/`apply` handler chain as data-carrying `act` barriers inside the default cloud-init backup/rollback recovery block |
 | [backup](backup.md) | Rsync backups — the `backup_user` home directory, the rendered `backup.sh` and `backup-exclude.txt` each with its attribute companion, the named cron entry in the table the login user or `root` owns, and an optional `/etc/ssh/ssh_known_hosts` line |
 
 ### Security and certificates
@@ -228,6 +229,7 @@ and outputs.
 | [backup](backup.md) | [`geerlingguy.backup`](https://github.com/geerlingguy/ansible-role-backup) | Ubuntu, RedHat | `1` on every pass, both families — no barrier at all | none | no | 1 |
 | [php_pgsql](php_pgsql.md) | [`geerlingguy.php-pgsql`](https://github.com/geerlingguy/ansible-role-php-pgsql) | Ubuntu, RedHat | 3 changed / 2 converged (both families — no repository wave to lose) | none | no | 1 |
 | [rustup](rustup.md) | [`hurricanehrndz.rustup`](https://github.com/hurricanehrndz/ansible-rustup) | Ubuntu, RedHat | 2 fresh / 2 converged (both families; `1` while the family's binary is absent) | none | no | 1 |
+| [netplan](netplan.md) | [`mrlesmithjr/ansible-netplan`](https://github.com/mrlesmithjr/ansible-netplan) | Ubuntu, RedHat | recovery 6 fresh / 4 converged; no-recovery 2 fresh / 1 converged | none | **yes** | 2 |
 
 ## Reading the columns
 
@@ -820,6 +822,19 @@ role: one barrier, one request wave, no checkpoint.
   where a transform does write, its spool-and-install command already ends in
   `chmod 640`, so the paired `files.file` reports no change and only a
   content-free mode drift notifies through it.
+- **[netplan](netplan.md)** — netplan YAML, applied under the upstream role's
+  recovery block: the family's package transaction (`netplan.io`, or
+  `epel-release` then the `netplan` RPM with `update=True`), the drop-in
+  deep-merged and dumped control-side through the `reemote[templates]` YAML
+  seam, the tunnel `net.ipv4.ip_forward` sysctl, and the `netplan generate` →
+  `netplan apply` handler chain. The recovery role: because a request's
+  `CommandError` escapes `run_waves` uncatchably, recovery mode runs the chain
+  as `act(Shell, sudo=True)` barriers whose non-zero exit is data — a failure
+  branches into the rescue deploy (restore the cloud-init backup, remove the
+  failed file, re-apply, wait 120s) and then raises the upstream `fail` text —
+  while `enable_recovery: false` collapses to the plain `checkpoint` + gated
+  apply-request idiom. The rerun claims split accordingly: no-recovery fully
+  converges; recovery re-runs only its backup/cleanup transients.
 - **[go](go.md)** — the Go toolchain from Google's release tarball: the
   `/usr/local/go/bin/go version` probe as an `act` barrier, the gated removal of a
   stale tree, the checksum-pinned download staged under `download_dest` and
