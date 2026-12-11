@@ -283,6 +283,7 @@ nav:
             - clamav: roles/clamav.md
             - firewall: roles/firewall.md
             - certbot: roles/certbot.md
+            - step_ca: roles/step_ca.md
             - htpasswd: roles/htpasswd.md
           - Accounts:
             - users: roles/users.md
