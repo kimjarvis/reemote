@@ -549,7 +549,13 @@ guaranteed no-op once the first cleanup left nothing purgable. The
 `apk_repository.py` script demonstrates `apk.repository`: it ensures the
 community repository line — unprivileged spool transfer plus elevated install
 in one request — yielding the same request twice so the second is a guaranteed
-no-op once the first install landed. The `apk_update.py` script demonstrates
+no-op once the first install landed. The URL is pinned per host, from the
+release that host's own `ApkRepositories` snapshot names rather than the CDN's
+`latest-stable` alias, and the script reverses the write before it exits (with
+one `apk.update` after it), because mixing two Alpine releases in one
+repositories file makes apk resolve packages against a soname nothing
+configured provides. `deprovision_apk.py` clears any leftover alias line at the
+directory boundary. The `apk_update.py` script demonstrates
 the stateless `apk.update` operation: it refreshes repository indexes on every
 run, optionally with `--no-cache`.
 The `apk_upgrade.py` script demonstrates `apk.upgrade`: it yields the same

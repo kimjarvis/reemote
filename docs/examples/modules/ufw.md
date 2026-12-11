@@ -72,9 +72,57 @@ executed against the shared demo hosts**; it is self-undoing, so a real
 run returns the firewall to the captured active flag. The requests are
 flagged `sudo=True`.
 
+Two things keep that hand-back honest, because *enabling* is the one ufw
+mutation a host can fail half-way. ufw restores its ruleset chain by chain,
+and its rule files are legacy x_tables: on a booted kernel that cannot load
+the `xt_conntrack` match, `iptables-restore` answers
+`RULE_APPEND failed (No such file or directory)` — which reads like a missing
+chain and is really an unloadable match — *after* ufw has already created its
+chains, and `ufw disable` cannot flush chains from a restore that never
+finished. Nor does a completed enable clean up after itself: `ufw disable`
+deactivates the unit, flushes the rules and reports `inactive`, and leaves all
+eighteen `ufw-*` user chains loaded. So `ufw_state.py` leads with a read-only
+`modprobe -n xt_conntrack` probe (it resolves the module and loads nothing) and
+prints `== Skipped (host): reason ==` for every host whose kernel answers no,
+dropping it from the install, the capture, the demo and the restore alike — the
+same recipe the [classic LXC examples](lxc.md) use, and just as necessary: on
+this rig one Enterprise Linux host's trimmed kernel fails the probe while its
+sibling passes it, so no family guard can express it. And after the restore pass
+it deletes the chains the demo made, then counts them back
+(`iptables -S | grep -c '^-N ufw'`), so a run that still finds `ufw-*` chains
+prints an `ERROR:` naming each host and its count and exits non-zero rather than
+reporting a clean hand-back. The deletion is the sweep
+`deprovision_ufw.py` owns, imported rather than duplicated — see below.
+
 ::: ufw_state
     options:
       members: []
+
+## Clearing the residue: the boundary teardown
+
+`deprovision_ufw.py` is the directory's boundary teardown — the scripts here
+install their own tool and are each self-undoing, so this directory has no
+provisioner, and until now no teardown either. Its sweep is the one
+`ufw_state.py` imports into its own undo pass; running the file by itself is how
+chains left by an aborted or interrupted run get cleared, and it is what a
+full-directory sweep calls on the way out. The script makes one guarded elevated
+`Shell` action disable an active firewall, then walk `iptables` and `ip6tables`
+across the `filter`, `nat`, `mangle` and `raw` tables deleting the rules that jump
+into a `ufw`-prefixed chain before flushing and removing the chains themselves
+(the order x_tables requires), and print a line for any table that still holds one
+so it exits non-zero instead of claiming the host is clean. Nothing else is
+touched —
+the built-in chains, their `ACCEPT` policies and the `DOCKER`/`KUBE`/netavark
+chains other directories own are never flushed, so no run of this teardown can
+lock the sweep out of a host, and a host with no `ufw-*` chains (the normal case,
+and every re-run) walks the same command and changes nothing. The packages
+*deliberately stay*: a disabled ufw carries no rules, chains or service state,
+and no other firewall directory's teardown erases the package it installed
+either — compare the [`iptables` examples](iptables.md), whose teardown removes
+only the `ipset` the provisioner really adds and keeps the image-owned
+`iptables`. `dnf`/`apt` removals are the class of change worth making only when
+the transaction is scoped and proven, and erasing an RPM a later directory may
+assume is present is the risk this one refuses.
 
 ## Setting a default policy
 

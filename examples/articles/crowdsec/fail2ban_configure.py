@@ -26,6 +26,7 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from fail2ban_article_common import (
+    INSTALL_STEP,
     INVENTORY,
     argument_parser,
     checked_action,
@@ -181,7 +182,7 @@ async def configure(
         )
         return
     # Fail2ban validates a directory tree, not an individual spooled jail file.
-    await checked_action("fail2ban-client -t")
+    await checked_action("fail2ban-client -t", needs=INSTALL_STEP)
     await execute(service, apply_changes=True)
     notified = changed_hosts(report, CONFIG_NAMES)
     if force_reload:

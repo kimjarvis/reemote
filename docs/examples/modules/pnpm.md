@@ -24,6 +24,16 @@ provisioner. The provisioner also gates Ubuntu 22.04 out by release major — th
 release's archive Node cannot parse pnpm's installer — and each example prints a
 `== Skipped (host): reason ==` line for it before planning or gathering.
 
+`deprovision_pnpm.py` is the directory's boundary teardown, walking the same five
+steps back in the opposite order. The global uninstall rides `npm.packages`, which
+shells `npm ls -g --depth=0 --json`, so the teardown opens that step with a
+`Which("npm")` read and drops every host answering `None` from the two steps that
+need the client: a host whose provisioning never installed npm — 22.04 is gated
+out of it, and a failed bring-up leaves the others short too — then converges as a
+no-op instead of aborting at exit 127 with the staged project and the PATH wrapper
+still on the host. The config, project and wrapper steps need no npm and run on
+every eligible host, each guarded on its own subject existing.
+
 ## Reading globally installed packages
 
 `PnpmPackages` runs `pnpm --global list --depth=0 --json` and reports sorted

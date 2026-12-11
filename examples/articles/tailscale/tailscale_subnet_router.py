@@ -18,9 +18,12 @@ host already carries the drop-in.
 
 The node must already be authenticated — ``configure_node`` refuses to run when
 the backend state is not ``Running``, and ``tailscale_connect.py`` gets it there.
-Routes such as ``192.0.2.0/24`` are documentation examples from the reserved
-example range; replace them with the subnet your tailnet manages, and enable it
-in the admin console before the routes carry traffic.
+The client itself is provisioned: this row passes ``provision=True``, so the
+harness installs the package and starts ``tailscaled`` ahead of the preview rather
+than assuming a binary that the tailscale examples' own teardown removed. Routes
+such as ``192.0.2.0/24`` are documentation examples from the reserved example
+range; replace them with the subnet your tailnet manages, and enable it in the
+admin console before the routes carry traffic.
 
 Run it with::
 
@@ -67,7 +70,12 @@ def deploy(host):
 
 async def main(argv=None):
     args = parser(__doc__).parse_args(argv)
-    await execute(load_inventory(args.inventory), deploy, apply_changes=args.apply)
+    await execute(
+        load_inventory(args.inventory),
+        deploy,
+        apply_changes=args.apply,
+        provision=True,
+    )
 
 
 if __name__ == "__main__":

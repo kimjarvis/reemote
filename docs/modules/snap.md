@@ -72,8 +72,13 @@ missing client or a known absent/empty namespace reads as `{}`.
 missing or changed assignments. `options` accepts `key=value`, applied to every
 requested package, and `snap:key=value`, applied only to that snap. Duplicate
 keys use the last requested value. Malformed assignments and prefixes naming a
-snap outside `packages` raise `ValueError`; empty requests are no-ops. Use
-`packages=("system",)` for snapd configuration. Ordinary snaps must already be
+snap outside `packages` raise `ValueError`; empty requests are no-ops. An empty
+value is snapd's own unset form: `proxy.http=` clears the option, and the fact
+reads the key back as `""` (snapd keeps the name), so the request converges. Use
+`packages=("system",)` for snapd configuration — and reverse such a write in the
+same deploy or in the teardown after it, because `system` changes how every later
+store transaction on the host reaches the store rather than how one snap behaves.
+Ordinary snaps must already be
 installed; configuration writes require elevation. Fact reads try the login
 user first and retry snapd's access-denied response with the host-selected
 escalation tool, using `-d` to force JSON document output. The `-s` flag forces

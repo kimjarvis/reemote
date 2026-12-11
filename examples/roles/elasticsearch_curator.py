@@ -61,8 +61,31 @@ PyYAML 6.0.1, RECORD file not found. Hint: The package was installed by
 debian`` -- a distro package pip has no manifest to remove. ``CURATOR_OVERRIDES``
 therefore pass ``--ignore-installed``, the one argument that resolves the
 conflict on both families' pip (and, unlike ``--break-system-packages``, one
-Enterprise Linux's pip knows). A PEP 668 host still needs the third channel the
-role documents: see the pip note under "Installing and running".
+Enterprise Linux's pip knows). A PEP 668 host needs a *different* answer -- the
+marker refuses the install before pip ever reaches that conflict -- and this
+program does not invent one for somebody else's hosts: it declines them. See the
+channel gate below.
+
+The PEP 668 channel gate
+------------------------
+
+An externally managed interpreter (PEP 668: Ubuntu 23.04+, Debian 12+) refuses
+``pip install`` into the system site-packages, and the role is faithful to
+upstream in installing into exactly that interpreter (deviation D8). The two
+levers the role documents -- a virtualenv's ``pip_executable``, or
+``--break-system-packages`` in ``pip_extra_args`` -- each change what a real
+deployment ends up with, so the demo picks neither silently:
+:func:`curator_supported` asks every target-family host's own interpreter whether
+its stdlib carries the ``EXTERNALLY-MANAGED`` marker and drops the hosts that do
+-- unless the entry's ``elasticsearch_curator`` mapping or the call-site
+overrides supply a channel for them -- naming them in a
+``== Skipped (PEP 668, no pip channel): ... ==`` line. The channel test reads
+the same two inputs in the same precedence ``resolve_vars`` applies, so a site
+that has set one keeps its host in the run; and a host the probe cannot answer
+for is *kept*, because a decline should rest on evidence rather than on a
+missing fact. Dropping the host happens before the deploy is built, so it emits
+no wave, no request and no error -- the same shape the ``daemonize`` example's
+capability gate has.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 and never touches the network -- this example uses the *default* factory
@@ -85,7 +108,10 @@ interpreter, and the role is faithful to that (deviation D8), so on a PEP 668
 host (Ubuntu 23.04+, Debian 12+) the system pip refuses an unmanaged install
 exactly as the play would: give ``pip_executable`` a virtualenv's pip, or
 ``pip_extra_args`` ``--break-system-packages``, in the inventory's
-``elasticsearch_curator`` mapping to install there anyway. Note that
+``elasticsearch_curator`` mapping to install there anyway. This example supplies
+neither, so it declines the hosts that carry the marker (see the channel gate
+above) instead of failing them; a host with no marker -- Ubuntu 22.04 and the
+Enterprise Linux images here -- runs the whole demo. Note that
 ``pip_extra_args`` reaches only the ``elasticsearch-curator`` install, because
 upstream's dependency task passes no ``extra_args``.
 
@@ -135,15 +161,22 @@ entry -- so the pass is explicit, and its order is the one thing worth
 explaining.
 
 Everything that needs no host read comes first, which is also the order that
-keeps the host consistent at every point of the pass. The cron entry leads:
+keeps the host consistent at every point of the pass. The cron entry leads the
+requests:
 ``crontab.crontab`` keys it by its ``cron_name`` marker, so the entry can be
 named without knowing where its config files live, and removing it before the
 binary means no schedule is ever left calling a deleted ``/usr/local/bin/curator``.
-Then the two pip distributions -- ``elasticsearch-curator`` and the ``argparse``
-dependency the role installed next to it -- through the same executable the
-install used, derived from ``pip_package`` exactly as the role derives it.
-Finally, on RedHat, the composed ``repo_epel`` prerequisite: the release package
-and the GPG keys, the same pair the ``munin_node`` example hands back.
+After it comes one tolerant probe -- the ``server.Which`` barrier, which asks
+whether the pip executable this pass would run exists at all, so an aborted
+deploy (one that never reached a host's setup wave, or one whose distro pip has
+since been removed) hands back nothing pip-related there rather than raising
+``command not found`` from inside the teardown and turning one fault host into
+two -- then the two pip distributions: the ``elasticsearch-curator`` install and
+the ``argparse`` dependency the role installed next to it, through the same
+executable the install used, derived from ``pip_package`` exactly as the role
+derives it, and only on the hosts the probe found that executable on. Finally, on
+RedHat, the composed ``repo_epel`` prerequisite: the release package and the GPG
+keys, the same pair the ``munin_node`` example hands back.
 
 The configuration files come last because they cannot come earlier: the default
 ``config_directory`` is ``~/.curator``, and the ``~`` belongs to the account
@@ -172,11 +205,13 @@ from reemote import (
     HostConnectionError,
     InventoryError,
     PrivilegeError,
+    Shell,
     StageItem,
     crontab,
     dnf,
     fact,
     files,
+    gather_action,
     op,
     pip,
     resolve_vars,
@@ -225,6 +260,71 @@ def is_redhat(host: Host) -> bool:
     return host.family == "RedHat"
 
 
+#: The ``pip`` argument that crosses PEP 668 on a distribution whose pip knows
+#: the flag -- one of the two channels the role documents, the other being an
+#: explicit ``pip_executable`` pointing at a virtualenv's pip.
+BREAK_SYSTEM_PACKAGES = "--break-system-packages"
+
+#: Shell the channel gate runs on every host in the role's two families: exit 0
+#: when the interpreter's own stdlib carries the PEP 668 ``EXTERNALLY-MANAGED``
+#: marker -- the state in which a bare ``pip install`` into it is refused -- and
+#: exit 1 when it does not. The path comes from ``sysconfig`` rather than a glob
+#: because Enterprise Linux keeps its stdlib under ``/usr/lib64``, where a
+#: ``/usr/lib`` glob finds no marker even once one is installed. The probe is
+#: unprivileged, and a host with no ``python3`` fails it; the gate reads that as
+#: "no evidence to decline", not as "externally managed".
+PEP668_PROBE = (
+    'python3 -c "import os, sysconfig; '
+    "raise SystemExit(0 if os.path.exists(os.path.join("
+    "sysconfig.get_path('stdlib'), 'EXTERNALLY-MANAGED')) else 1)"
+    '"'
+)
+
+
+def pip_channel_is_open(entry: dict[str, Any]) -> bool:
+    """Whether one inventory entry already supplies a pip channel for itself.
+
+    The two the role documents: an explicit ``pip_executable``, or
+    :data:`BREAK_SYSTEM_PACKAGES` in ``pip_extra_args``. The entry's
+    ``elasticsearch_curator`` mapping is read directly and overlaid with the
+    call-site ``CURATOR_OVERRIDES`` in the precedence
+    :func:`~reemote.rolevars.resolve_vars` applies, because the gate runs before
+    the variables are.
+    """
+    merged = {**(entry.get("elasticsearch_curator") or {}), **CURATOR_OVERRIDES}
+    extra_args = merged.get("pip_extra_args") or ""
+    return bool(merged.get("pip_executable")) or BREAK_SYSTEM_PACKAGES in extra_args
+
+
+async def curator_supported(
+    entries: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], list[str]]:
+    """Entries this demo can install on, plus the host names it declines.
+
+    Only the ``TARGET_FAMILIES`` entries are probed -- the role's family guard
+    never serves the others, so they are neither declined nor contacted. An entry
+    is declined when its interpreter carries the PEP 668 marker *and*
+    :func:`pip_channel_is_open` answers no for it; everything else is handed back
+    untouched and in order. The hosts this read builds are closed before it
+    returns: a pre-run read must not leave an idle SSH session behind.
+    """
+    targets = [entry for entry in entries if entry.get("family") in TARGET_FAMILIES]
+    if not targets:
+        return entries, []
+    hosts = [Host.from_inventory(entry) for entry in targets]
+    try:
+        results = await gather_action(hosts, Shell, command=PEP668_PROBE)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    declined = [
+        entry["host"]
+        for entry in targets
+        if not pip_channel_is_open(entry)
+        and (results.get(entry["host"]) or {}).get("exit_status") == 0
+    ]
+    return [entry for entry in entries if entry["host"] not in declined], declined
+
+
 # The variables the undo runs on: the demo's overrides re-validated
 # by the model, so the cron schedule, the config directory and the pip
 # executable this pass names are the ones the deploy applied.
@@ -234,13 +334,15 @@ _UNDO_VARS = ElasticsearchCuratorVars(**CURATOR_OVERRIDES)
 def undo_elasticsearch_curator(host: Host) -> Generator[StageItem, Any]:
     """Drop the cron entry, the two distributions, then the files.
 
-    One barrier, deliberately late: only the two files and their
-    directory need the elevated home, so every request that can be
-    planned without a host read runs ahead of it and converges in the
-    first wave.
+    Two barriers, both deliberately late: the ``server.Which`` read that gates
+    the pip removal on the executable actually being there, and the ``Home``
+    read the files need. Every request that can be planned without a host read
+    runs ahead of the first one, so a converged host still hands everything
+    back in the first wave.
     """
     if host.family not in TARGET_FAMILIES:
         return
+    pip_command = _UNDO_VARS.pip_executable or derive_executable(_UNDO_VARS.pip_package)
     for job in _UNDO_VARS.cron_jobs:
         yield op(
             crontab.crontab,
@@ -250,14 +352,23 @@ def undo_elasticsearch_curator(host: Host) -> Generator[StageItem, Any]:
             present=False,
             sudo=True,
         )
-    yield op(
-        pip.packages,
-        name="Remove Curator and its argparse dependency.",
-        packages=(CURATOR_PACKAGE, ARGPARSE_PACKAGE),
-        pip=_UNDO_VARS.pip_executable or derive_executable(_UNDO_VARS.pip_package),
-        present=False,
-        sudo=True,
-    )
+    # The tool-presence barrier (issue #135 problem 16): the pass drives the same
+    # executable the install used, and a host that never received it -- because
+    # the demo aborted on another host ahead of its own setup wave, or because
+    # the distro package has since been removed -- has no ``pip3`` to run. Ask
+    # first, so the teardown reports "no pip to hand back" instead of raising
+    # ``command not found`` and turning one fault host into two. It sits after
+    # the cron entry, which needs no read to name its marker.
+    has_pip = yield fact(server.Which, pip_command)
+    if has_pip:
+        yield op(
+            pip.packages,
+            name="Remove Curator and its argparse dependency.",
+            packages=(CURATOR_PACKAGE, ARGPARSE_PACKAGE),
+            pip=pip_command,
+            present=False,
+            sudo=True,
+        )
     if host.family == "RedHat":
         yield op(
             dnf.packages,
@@ -317,6 +428,23 @@ async def main() -> None:
         validate_inventory(inventory)
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
+
+        # The channel gate: a PEP 668 host this program was given no channel for
+        # is declined before the deploy is built, naming the host instead of
+        # carrying its refused install into the undo pass (see the docstring).
+        # ``inventory`` takes the filtered list, so the undo finally below hands
+        # back exactly the hosts the deploy served.
+        inventory, declined = await curator_supported(inventory)
+        if declined:
+            print(
+                "\n== Skipped (PEP 668, no pip channel): " + ", ".join(declined) + " =="
+            )
+        if not any(entry.get("family") in TARGET_FAMILIES for entry in inventory):
+            print(
+                "\n== Skipped: every Ubuntu and RedHat host in this inventory is a "
+                "PEP 668 host with no pip channel =="
+            )
+            return
 
         # Resolve the role's variables before any host is contacted: the
         # inventory's elasticsearch_curator role mapping, overlaid with the

@@ -104,6 +104,7 @@ def inventory():
 @pytest.fixture
 def fleet(examples, inventory, monkeypatch, tmp_path):
     commands = []
+    provisioned = []
 
     class FleetHost(SimulatedHost):
         def execute_command(self, cmd, **kwargs):
@@ -113,6 +114,9 @@ def fleet(examples, inventory, monkeypatch, tmp_path):
     hosts = {entry["host"]: FleetHost.from_inventory(entry) for entry in inventory}
     for host in hosts.values():
         monkeypatch.setattr(host, "aclose", AsyncMock())
+        # The article's host is one the tailscale provisioner has prepared, so the
+        # CLI sits on its PATH: that is the presence ``tailscale_inspect`` probes.
+        host.command_paths["tailscale"] = "/usr/bin/tailscale"
 
     calls = []
 
@@ -123,8 +127,16 @@ def fleet(examples, inventory, monkeypatch, tmp_path):
         calls.append((dry, result))
         return result
 
+    async def provision(entries):
+        # The module examples' provisioner adds the vendor repository and installs
+        # from it, which is exactly the network fetch the offline suite must avoid.
+        # What is under test here is that the rows ask for the pass, so the recorder
+        # notes the host names it was handed.
+        provisioned.append([entry["host"] for entry in entries])
+
     common = examples[NAMES[0]]
     monkeypatch.setattr(common, "run", driver)
+    monkeypatch.setattr(common, "provision_tailscale", provision)
     factory = SimpleNamespace(from_inventory=lambda entry: hosts[entry["host"]])
     monkeypatch.setattr(examples["tailscale_inspect"], "Host", factory)
     monkeypatch.setenv("TAILSCALE_AUTH_KEY", AUTH_KEY)
@@ -134,6 +146,7 @@ def fleet(examples, inventory, monkeypatch, tmp_path):
         hosts=hosts,
         commands=commands,
         calls=calls,
+        provisioned=provisioned,
         inventory=inventory,
         path=path,
         common=common,
@@ -453,6 +466,62 @@ async def test_configure_node_refuses_an_unauthenticated_host(examples, fleet):
     # backend_state stays at its Stopped default; configure_node must not proceed.
     with pytest.raises(OperationError, match="authenticate the node"):
         await invoke(examples, fleet, "tailscale_subnet_router", "--apply")
+
+
+CLI_ROWS = ("tailscale_connect", "tailscale_subnet_router")
+SELF_CONTAINED_ROWS = ("tailscale_hello", "tailscale_install", "wireguard_tunnel")
+
+
+@pytest.mark.parametrize("name", CLI_ROWS)
+async def test_rows_running_the_cli_provision_ahead_of_the_preview(
+    examples, fleet, name, capsys
+):
+    # The rows that shell out to ``tailscale`` ask for the client first, and the pass
+    # lands before the preview -- which is the phase whose fact read is what fails on
+    # a host with no binary.
+    seed_running(next(iter(fleet.hosts.values())))
+    await invoke(examples, fleet, name)
+    assert fleet.provisioned == [[entry["host"] for entry in fleet.inventory]]
+    assert [dry for dry, _ in fleet.calls] == [True]
+    assert not fleet.commands
+    # The pass is the one change a preview makes, so it is announced, not silent.
+    assert capsys.readouterr().out.startswith(
+        "== Provisioning tailscale (provision_tailscale.py) ==\n"
+    )
+
+
+@pytest.mark.parametrize("name", SELF_CONTAINED_ROWS)
+async def test_rows_that_never_name_the_cli_ask_no_one_to_provision(examples, fleet, name):
+    await invoke(examples, fleet, name)
+    assert not fleet.provisioned
+
+
+async def test_inspect_reports_a_host_with_no_client_as_skipped(examples, fleet, capsys):
+    # The read-only row probes for the binary instead of installing it: a host the
+    # tailscale teardown returned to its pre-provision state is named, not fatal.
+    next(iter(fleet.hosts.values())).command_paths.clear()
+    rows = await invoke(examples, fleet, "tailscale_inspect")
+    assert rows == {}
+    out = capsys.readouterr().out
+    assert "== Skipped (no tailscale client): ubuntu ==" in out
+    assert "No selected host carries the tailscale client; nothing to read." in out
+    assert not fleet.commands
+
+
+async def test_inspect_check_refuses_a_fleet_it_could_not_read(examples, fleet):
+    # An empty table is not a ready tailnet: the gate exists to catch exactly that.
+    next(iter(fleet.hosts.values())).command_paths.clear()
+    with pytest.raises(SystemExit) as raised:
+        await invoke(examples, fleet, "tailscale_inspect", "--check")
+    assert raised.value.code == 1
+
+
+async def test_inspect_reads_the_host_that_carries_the_client(examples, fleet, capsys):
+    seed_fleet_view(next(iter(fleet.hosts.values())))
+    rows = await invoke(examples, fleet, "tailscale_inspect")
+    assert list(rows) == ["ubuntu"]
+    assert rows["ubuntu"]["backend_state"] == "Running"
+    assert "== Skipped" not in capsys.readouterr().out
 
 
 async def test_wireguard_config_uploads_a_secret_free_template(examples, fleet):

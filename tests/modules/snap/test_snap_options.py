@@ -493,13 +493,16 @@ async def test_options_example_deploy_converges_offline():
         host = SimulatedHost(name="h", family="Ubuntu")
         runtimes, plans = await run_prepare([host], example_deploy)
         report = await run_apply(runtimes, plans=plans)
-        assert [entry.changed for entry in report.log] == [True, True, False, False]
+        # Five requests: the two writes, their two no-op repeats, and the trailing
+        # unset, which is a change because it clears what the second request wrote.
+        assert [entry.changed for entry in report.log] == [True, True, False, False, True]
+        assert example_module.PROXY_URL in str(report.log[1].commands)
+        # ``system`` is snapd's own namespace, so the placeholder proxy would outlive
+        # the row and break every later store transaction: the example leaves both
+        # keys empty rather than set.
         assert host.snap_options == {
             "lxd": {"daemon.user.group": "lxd"},
-            "system": {
-                "proxy.http": "http://proxy.example.com:3128/",
-                "proxy.https": "http://proxy.example.com:3128/",
-            },
+            "system": {"proxy.http": "", "proxy.https": ""},
         }
     finally:
         example_module.INSTALLED.pop("h", None)
@@ -516,16 +519,14 @@ async def test_options_example_skips_a_host_without_the_snap():
     host = SimulatedHost(name="h", family="Ubuntu")
     runtimes, plans = await run_prepare([host], example_deploy)
     report = await run_apply(runtimes, plans=plans)
-    assert [entry.changed for entry in report.log] == [False, True, False, False]
+    assert [entry.changed for entry in report.log] == [False, True, False, False, True]
     assert [entry.reason for entry in report.log] == [
         "when guard has_lxd",
         "2 option(s) to set for system",
         "when guard has_lxd",
         "snap options already configured",
+        "2 option(s) to set for system",
     ]
-    assert host.snap_options == {
-        "system": {
-            "proxy.http": "http://proxy.example.com:3128/",
-            "proxy.https": "http://proxy.example.com:3128/",
-        }
-    }
+    # The unset runs on this host too -- it is guarded on the family, not on the snap --
+    # so the namespace ends empty-valued rather than pointing at the placeholder.
+    assert host.snap_options == {"system": {"proxy.http": "", "proxy.https": ""}}

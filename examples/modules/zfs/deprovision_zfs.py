@@ -7,8 +7,8 @@ This is a *usage* example, not part of the library. It is the teardown twin of
 ``provision_zfs.py``, walking its steps back in the opposite order::
 
     zpool destroy -f tank                     # only if the pool is online
-    modprobe -r zfs                           # only if the module is loaded
     losetup -d <loop>; rm -f /var/tmp/reemote-zfs.img
+    modprobe -r zfs || report held            # only if the module is loaded
     sudo apt-get purge -y zfsutils-linux                       # Ubuntu
     sudo dnf -y remove zfs zfs-release epel-release            # RedHat
 
@@ -20,10 +20,25 @@ action being reversed, so leaving the pool metadata in the backing image would
 not return the host below it, and destroy also takes every dataset the sibling
 examples made under ``tank/``. The destroy is guarded on ``zpool`` existing
 *and* answering for ``tank`` (after a reboot the pool simply is not imported),
-the module unload on ``zfs`` appearing in ``/proc/modules`` (``modprobe -r``
-of an unloaded module errors), the loop detach on ``losetup -j`` rows for the
-backing image, and the image delete on the file existing -- a never-
+the loop detach on ``losetup -j`` rows for the backing image, the image delete on
+the file existing, and the module unload on ``zfs`` appearing in
+``/proc/modules`` (``modprobe -r`` of an unloaded module errors) -- a never-
 provisioned host walks the guards and exits 0 having changed nothing.
+
+The unload is deliberately the *last* step and the only non-fatal one, and that
+ordering is the whole point. Under ``set -e`` a step that fails takes the rest of
+the chain with it, and OpenZFS is entitled to fail ``modprobe -r`` on a host that
+has nothing left to hold: destroy the last pool and the module can keep a baseline
+reference for as long as its own ``z_taskq`` threads exist, which no wait drains
+and no dependency the sweep created explains. Unloading first would therefore let
+a benign refusal hide the two things the sweep really allocated -- the loop
+attachment and its 256 MiB root-owned backing file. Releasing those first and
+demoting the unload to *reported* is what keeps ``set -e`` useful for the
+destructive half (an abandoned live pool is a genuine failure) without turning a
+retained module into a leak: the action prints ``MODULE HELD refcnt=<n>`` and
+:func:`deprovision_zfs` returns those hosts so ``main`` reports them, exiting 0.
+A module the kernel would not release is not sweep state, and saying so is the
+honest signal.
 
 Then the packages, keyed by family like the installs they reverse: Ubuntu
 purges ``zfsutils-linux``; RedHat removes the union of the ``zfs`` meta, the
@@ -80,17 +95,24 @@ from provision_zfs import (
 REDHAT_REMOVED_PACKAGES = (*REDHAT_ZFS_PACKAGES, "zfs-release", "epel-release")
 
 # The pool-side reversal as one guarded action (see the docstring): destroy the
-# online pool, unload the module, detach every loop attachment of the backing
-# image, drop the image. ``set -e`` so a real failure surfaces instead of
-# hiding behind the trailing guards; each half first tests that it applies.
+# online pool, release the storage the sweep allocated, then try the module
+# unload. ``set -e`` so a real failure surfaces instead of hiding behind the
+# trailing guards; each half first tests that it applies, and only the unload is
+# allowed to fail -- it reports itself as ``MODULE HELD`` instead.
 POOL_TEARDOWN_COMMAND = (
     "sh -c 'set -e; "
     "if command -v zpool >/dev/null 2>&1 && zpool list tank >/dev/null 2>&1; "
     "then zpool destroy -f tank; fi; "
-    "if grep -qw zfs /proc/modules; then modprobe -r zfs; fi; "
     f'for L in $(losetup -j {POOL_IMAGE} | cut -d: -f1); do losetup -d "$L"; done; '
-    f"if [ -f {POOL_IMAGE} ]; then rm -f {POOL_IMAGE}; fi'"
+    f"if [ -f {POOL_IMAGE} ]; then rm -f {POOL_IMAGE}; fi; "
+    "if grep -qw zfs /proc/modules; then modprobe -r zfs || "
+    'echo "MODULE HELD refcnt=$(cat /sys/module/zfs/refcnt 2>/dev/null)"; fi\''
 )
+
+
+# What the guarded pool teardown prints for a host whose module the kernel would
+# not release, and what :func:`_held_hosts` looks for in its stdout.
+HELD_MARKER = "MODULE HELD"
 
 
 def remove_zfs_apt(host: Host) -> Generator[OperationRequest]:
@@ -124,8 +146,14 @@ DEPROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
 }
 
 
-async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
-    """Fan one elevated ``Shell`` command out over ``entries`` and check its exit."""
+async def _run_shell(entries: list[dict[str, Any]], command: str) -> dict[str, dict]:
+    """Fan one elevated ``Shell`` command out over ``entries``, check it, return it.
+
+    The exit status is the only thing a caller has to have right -- a non-zero
+    result is raised as a ``CommandError`` naming the host -- but the teardown also
+    reads what the command *printed*, so the raw per-host results come back rather
+    than nothing.
+    """
     hosts = [Host.from_inventory(entry) for entry in entries]
     try:
         results = await gather_action(hosts, Shell, command=command, sudo=True)
@@ -134,26 +162,46 @@ async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
     for name, result in results.items():
         if result["exit_status"] != 0:
             raise CommandError(name, f"sudo {command}", result["exit_status"], result["stderr"])
+    return results
 
 
-async def deprovision_zfs(inventory: list[dict[str, Any]]) -> None:
+def _held_hosts(results: dict[str, dict]) -> dict[str, str]:
+    """Map each host that refused the unload to the reference it reported.
+
+    A host whose ``modprobe -r zfs`` printed :data:`HELD_MARKER` still has the
+    module loaded -- with no pool, no dataset and no mount left, which is OpenZFS
+    holding its own taskq reference rather than state this sweep allocated. That
+    is reported, not failed: the value carries the refcount the action read so the
+    banner can name it.
+    """
+    held: dict[str, str] = {}
+    for name, result in results.items():
+        for line in (result["stdout"] or "").splitlines():
+            if line.startswith(HELD_MARKER):
+                held[name] = line.removeprefix(HELD_MARKER).strip() or "refcnt unknown"
+    return held
+
+
+async def deprovision_zfs(inventory: list[dict[str, Any]]) -> dict[str, str]:
     """Tear the ``tank`` pool and OpenZFS back down on Ubuntu and RedHat.
 
-    The mirror of ``provision_zfs`` in reverse: pool/module/storage first
-    (those steps need the tools still installed), then each family's package
-    removal. Same error contract as the provisioner; other families are never
-    contacted.
+    The mirror of ``provision_zfs`` in reverse: pool/storage first (those steps
+    need the tools still installed), then each family's package removal. Same
+    error contract as the provisioner; other families are never contacted. Returns
+    the hosts whose module the kernel kept, so ``main`` can say so.
     """
     eligible = [entry for entry in inventory if entry.get("family") in DEPROVISIONERS]
     if not eligible:
-        return
+        return {}
 
-    await _run_shell(eligible, POOL_TEARDOWN_COMMAND)
+    pool_results = await _run_shell(eligible, POOL_TEARDOWN_COMMAND)
+    held = _held_hosts(pool_results)
 
     for family, deploy in DEPROVISIONERS.items():
         entries = [entry for entry in inventory if entry.get("family") == family]
         if entries:
             await run(entries, deploy)
+    return held
 
 
 async def main() -> None:
@@ -181,10 +229,14 @@ async def main() -> None:
 
     print(f"== Deprovisioning zfs on: {', '.join(hosts)} ==")
     try:
-        await deprovision_zfs(inventory)
+        held = await deprovision_zfs(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+
+    if held:
+        detail = ", ".join(f"{name} ({refcnt})" for name, refcnt in sorted(held.items()))
+        print(f"== Held (zfs module retained, no pools left): {detail} ==")
 
     print("== zfs removed (host back to its pre-provision state) ==")
 

@@ -463,6 +463,30 @@ async def test_action_failure_is_visible_and_closes_connections(
     assert all(close.await_count == 1 for close in closes)
 
 
+async def test_labelled_check_blames_the_seeding_script_not_the_missing_cli(
+    examples, lab
+):
+    common = examples["fail2ban_article_common"]
+    absent = Result(
+        exit_status=127,
+        stdout="",
+        stderr="sudo: 'fail2ban-client': command not found",
+    )
+    for host in lab.hosts.values():
+        host.shell_results["sudo fail2ban-client ping"] = absent
+    # Without the label the raw symptom is the whole message, as before.
+    with pytest.raises(RuntimeError, match="one: fail2ban-client ping: sudo:"):
+        await common.checked_action("fail2ban-client ping")
+    pattern = "one: fail2ban is not ready; run fail2ban_install.py --apply first"
+    with pytest.raises(RuntimeError, match=pattern):
+        await common.checked_action(
+            "fail2ban-client ping", needs=common.INSTALL_STEP
+        )
+    # The dependant's own precheck carries the label through.
+    with pytest.raises(RuntimeError, match=pattern):
+        await examples["fail2ban_inspect"].inspect_hosts()
+
+
 async def test_ban_unban_and_inspection_use_persistent_elevated_state(examples, lab):
     bans = examples["fail2ban_bans"]
     for host in lab.hosts.values():

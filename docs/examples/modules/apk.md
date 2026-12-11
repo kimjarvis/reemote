@@ -266,20 +266,30 @@ mode `0644` and removes the spool. Because the transform works on the real
 content, the file's other lines and comments survive verbatim and a line
 the file already carries is never written twice. The script ensures the
 `community` repository — the source of most everyday Alpine packages
-beyond `main`, and the proposal's motivating case — using the CDN's
-`latest-stable` alias so no release is hard-coded; its docstring says to
-audit the configured sources with the read-only `apk_apk_repositories.py`
-fact example first and pin the URL to the hosts' release when they track a
-fixed one, because the presence check compares whole entries and mixing
-releases in one file invites dependency trouble. The same request is
-yielded twice — the second is a guaranteed no-op in the apply phase once
-the first install landed (both plan as changes when the line is missing).
-The removal direction (`present=False`) is left to the reader: it spools
-the file text without any line the escaped pattern matches, and because
-that same match gates the append, removing a bare URL also drops a tagged
-line carrying it while adding a line the file already carries writes
-nothing. Refreshing the package index after a change is out of the
-operation's scope — sequence an `apk update` after it when needed.
+beyond `main`, and the proposal's motivating case — with the URL pinned
+**per host**: a read-only `ApkRepositories` snapshot (the
+`apk_apk_repositories.py` fact example) is taken before the deploy, the
+release is read out of the versioned line the host already carries
+(`/v3.22/main`, whichever mirror that line points at), and the source is
+rebuilt on the canonical CDN base. The `latest-stable` alias is deliberately
+avoided: it is only safe on a host that already tracks it, and on a
+fixed-release host it writes a second, newer package set into the same file.
+apk then prefers the newer candidate for a shared package name and asks for a
+soname no configured repository provides — a failure that surfaces hundreds of
+scripts later, in some other directory's `apk add`. A host whose sources name
+no single release, or whose file already carries the pinned URL in any tag
+form, is left alone. The same request is yielded twice — the second is a
+guaranteed no-op in the apply phase once the first install landed (both plan
+as changes when the line is missing) — and the script then reverses itself:
+`present=False` on the same `src` spools the file text without any line the
+escaped pattern matches, and the reversal is narrowed to exactly the hosts the
+snapshot found the URL absent on, because that same contains-match would
+otherwise delete a repository the base image configured. One `apk.update`
+follows it, since refreshing the index is out of the operation's scope, and a
+final fact read proves the hand-back. `deprovision_apk.py` is the directory
+boundary's safety net for an interrupted run: it reads `ApkRepositories` as a
+barrier and drops every `latest-stable` line a versioned line already covers,
+leaving a genuine alias — and every versioned and `edge` line — alone.
 
 Like the other apk examples, this script reads the shared project-root
 `inventory.json` (validated up front with `validate_inventory`) and every

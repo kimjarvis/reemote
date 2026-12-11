@@ -50,30 +50,49 @@ anything is sent.
 
 The line ensured here is the ``community`` repository -- the source of
 most everyday Alpine packages beyond the minimal ``main`` set, and the
-proposal's motivating case (packages like libvirt live there). The URL
-uses the CDN's ``latest-stable`` alias so the example does not hard-code a
-release; **match it to your hosts first**: run the read-only
-``apk_apk_repositories.py`` fact example to see the configured sources,
-and pin ``COMMUNITY_URL`` to the hosts' release (``v3.19``, ``v3.20``, ...,
-from ``/etc/alpine-release``) when they track a fixed one -- the presence
-check compares whole entries, so a differently-versioned community line
-already in the file does not count as this one, and mixing releases in one
-file is asking for dependency trouble. If the exact line is already
-configured, both requests below are no-ops and nothing is written.
+proposal's motivating case (packages like libvirt live there). Its URL is
+**pinned per host, to the release that host already runs**: one read-only
+``ApkRepositories`` snapshot (the fact ``apk_apk_repositories.py``
+demonstrates) is taken before the deploy, the release is read out of any
+versioned source the file names (``/v3.22/main``, whichever CDN mirror that
+line happens to point at), and the source is rebuilt on the canonical base
+as ``https://dl-cdn.alpinelinux.org/alpine/v<release>/community``. The
+alias ``latest-stable`` is deliberately not used, even though it costs no
+read: the alias is only safe on a host that already tracks it, and on a
+fixed-release host it writes a second repository set from a *newer* Alpine
+into the same file. apk then prefers the newer candidate for a shared
+package name and asks for a soname no configured repository provides -- a
+failure that surfaces hundreds of scripts later, in some other directory's
+``apk add``, naming nothing near this file. A host whose sources name no
+single release -- an ``edge`` box, or one already mixing two -- is reported
+and left alone rather than pinned to a guess, and so is a host whose file
+already carries the pinned URL, since the line there is exactly the one the
+example would add. The presence check compares whole ``url``/``tag``
+entries, but the removal below matches on the URL alone, so "already
+carries" is tested as a *contains* match over every configured line, tagged
+variants included: such a host has nothing to add and something to lose.
 
 The script yields the *same* request twice to show idempotence across the
 two phases: the prepare phase plans both as changes when the line is
 missing (nothing is sent in prepare, so both compare against the same
 pre-deployment state), while the apply phase installs on the first and
 reports the second as a no-op, because the fresh per-step fact cache now
-sees the line the first install added. The removal direction is left to the
-reader: ``present=False`` on the same ``src`` spools the file text without
-the matching line -- the match is a *contains* match, so removing a bare
-URL also drops a tagged line carrying it, and the same match gates the
-append, so adding a line the file already carries writes nothing; gate
-removals on the exact line when both variants are configured. Refreshing
-the package index after a change is out of the operation's scope --
-sequence an ``apk update`` (e.g. ``server.shell``) after it when needed.
+sees the line the first install added. A host the snapshot left alone yields
+nothing at all -- the factory consults the frozen snapshot, never a live
+fact, so both phases schedule identically. It then **reverses itself**: a
+third deploy runs ``present=False`` on the same ``src``, which spools the
+file text without any line the pattern matches, leaving every other line and
+comment intact. That reversal is narrowed rather than blanket, because an
+unconditional removal of the pinned URL would delete a repository a
+fixed-release host's own base image configured: it closes over the very
+mapping deploy 1 used, which holds only the hosts the snapshot found the URL
+*absent* on -- exactly the set this example wrote. One ``apk.update`` follows
+it, since refreshing the index is out of the operation's scope and an index
+still naming a removed repository is residue of its own. A final fact read
+proves the hand-back: the URL is gone from every host that got it, and the
+configured list is entry-for-entry what the first snapshot read on every host
+that was left alone. What this script cannot undo -- an interrupted run -- is
+what ``deprovision_apk.py`` exists for at the directory boundary.
 
 Writing ``/etc/apk/repositories`` needs root, so the requests are flagged
 ``doas=True`` and the driver elevates the install command. ``doas`` rather
@@ -116,11 +135,15 @@ Run it with::
 
 import asyncio
 import json
+import re
 import sys
-from collections.abc import Generator
+from collections.abc import Callable, Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
+    ApkRepositories,
+    ApkRepository,
     CommandError,
     Host,
     HostConnectionError,
@@ -130,16 +153,21 @@ from reemote import (
     apk,
     format_log,
     format_plan,
+    gather_fact,
     op,
     run,
     validate_inventory,
 )
 
-# The repository line to ensure. The CDN's "latest-stable" alias avoids
-# hard-coding a release; pin it to the hosts' Alpine release (v3.19, v3.20,
-# ...) when they track a fixed one -- see the module docstring.
-COMMUNITY_URL = "https://dl-cdn.alpinelinux.org/alpine/latest-stable/community"
+# The canonical CDN base the pinned line is built on. Only the release
+# segment is decided per host, from that host's own configured sources, so no
+# host is ever handed a repository for a release it does not run -- see the
+# module docstring.
+CDN_BASE = "https://dl-cdn.alpinelinux.org/alpine"
 
+# One "/v<major>.<minor>/" segment inside a repository URL names the Alpine
+# release that line serves, whichever mirror it points at.
+RELEASE_RE = re.compile(r"/v(\d+\.\d+)/")
 
 
 def is_alpine(host: Host) -> bool:
@@ -156,39 +184,137 @@ def is_alpine(host: Host) -> bool:
     return host.family == "Alpine"
 
 
-def deploy(host: Host) -> Generator[OperationRequest]:
-    """Ensure the community repository -- twice, to show idempotence.
+def community_source(repositories: list[ApkRepository]) -> str | None:
+    """Pin the community repository to the release *repositories* name.
 
-    Branch-free, so the request sequence is identical in the prepare and
-    apply phases (a branch on a mutable fact would raise DeterminismError),
-    and identical on every host: eligibility is expressed with the
-    ``when=is_alpine`` guard each request carries, not with an ``if``. The
-    first request installs the line if it is missing; the second carries
-    the same arguments and is a guaranteed no-op in the apply phase,
-    because the first install is already visible through the fresh per-step
-    fact cache.
+    The host's own configured lines decide the release: ``/v3.22/main`` and
+    ``/v3.22/community`` both name 3.22, so the pinned source is
+    ``https://dl-cdn.alpinelinux.org/alpine/v3.22/community``. Only the release is
+    read from the file -- the base is the canonical CDN, which is why the line can
+    still be a genuine addition on a host that installs from some other mirror of
+    the same release. ``None`` means there is no honest answer: an ``edge`` box
+    names no ``/v<release>/`` segment at all, and a host whose sources already
+    name two releases must not be pinned to either of them.
+    """
+    releases = {
+        match.group(1)
+        for entry in repositories
+        if (match := RELEASE_RE.search(entry["url"])) is not None
+    }
+    if len(releases) != 1:
+        return None
+    return f"{CDN_BASE}/v{next(iter(releases))}/community"
+
+
+def carries_url(repositories: list[ApkRepository], src: str) -> bool:
+    """Whether any configured line already names *src*, in any tag form.
+
+    Deliberately wider than the whole-entry comparison ``apk.repository`` uses for
+    presence, and deliberately the same shape as its removal: the line pattern is
+    anchored with ``^.*``/``.*$``, so dropping a bare URL also drops a tagged line
+    carrying it. A host already reaching the pinned URL through such a line has
+    nothing to add here, and a later removal would take away a repository the host
+    configured itself -- so it is left alone entirely.
+    """
+    return any(src in entry["url"] for entry in repositories)
+
+
+def build_community_deploy(
+    sources: dict[str, str],
+) -> Callable[[Host], Generator[OperationRequest]]:
+    """Deploy 1 factory: ensure each pinned host's own community line, twice.
+
+    The returned generator looks up ``sources.get(host.name)`` -- a plain dict
+    lookup on the snapshot taken before the deploy -- so both phases resolve the
+    same ``src`` and the determinism guard holds. A host the snapshot skipped (no
+    single release to pin to, or the URL already configured) has no entry and
+    yields nothing at all, which a branch on a live fact could not promise. The
+    requests still carry ``when=is_alpine``, so the inventory's systemd hosts stay
+    skipped by the driver.
 
     The repositories file is root-owned, so both requests are flagged
-    ``doas=True`` (the host has no ``sudo``): the driver elevates each
-    request's install command over SSH with passwordless ``doas -n``, while
-    its scp spool stays unprivileged.
+    ``doas=True`` (the host has no ``sudo``): the driver elevates each request's
+    install command over SSH with passwordless ``doas -n``, while its scp spool
+    stays unprivileged.
     """
-    yield op(
-        apk.repository,
-        name="Ensure the community repository",
-        src=COMMUNITY_URL,
-        present=True,
-        doas=True,
-        when=is_alpine,
-    )
-    yield op(
-        apk.repository,
-        name="Re-ensure the community repository (no-op)",
-        src=COMMUNITY_URL,
-        present=True,
-        doas=True,
-        when=is_alpine,
-    )
+
+    def ensure_community(host: Host) -> Generator[OperationRequest]:
+        src = sources.get(host.name)
+        if src is None:
+            return
+        yield op(
+            apk.repository,
+            name="Ensure the community repository",
+            src=src,
+            present=True,
+            doas=True,
+            when=is_alpine,
+        )
+        yield op(
+            apk.repository,
+            name="Re-ensure the community repository (no-op)",
+            src=src,
+            present=True,
+            doas=True,
+            when=is_alpine,
+        )
+
+    return ensure_community
+
+
+def build_restore_deploy(
+    sources: dict[str, str],
+) -> Callable[[Host], Generator[OperationRequest]]:
+    """Deploy 2 factory: hand back exactly the lines deploy 1 wrote.
+
+    The same frozen mapping, so the hosts named here are precisely the hosts whose
+    snapshot lacked the URL -- the reversal can never take away a repository a base
+    image configured on its own. ``present=False`` spools the file text without the
+    matching line; the ``apk.update`` after it refreshes the index, which the
+    repository operation leaves out of scope and which would otherwise be residue
+    of its own. ``apk.update`` is stateless and always runs, so it is only issued
+    on a host this deploy is named for -- a host whose line was never added keeps
+    its index untouched.
+    """
+
+    def restore_repositories(host: Host) -> Generator[OperationRequest]:
+        src = sources.get(host.name)
+        if src is None:
+            return
+        yield op(
+            apk.repository,
+            name="Drop the community repository this example added",
+            src=src,
+            present=False,
+            doas=True,
+            when=is_alpine,
+        )
+        yield op(
+            apk.update,
+            name="Refresh the apk index after the removal",
+            doas=True,
+            when=is_alpine,
+        )
+
+    return restore_repositories
+
+
+async def _read_repositories(
+    inventory: list[dict[str, Any]],
+) -> dict[str, list[ApkRepository]]:
+    """One unprivileged ``ApkRepositories`` pass over the Alpine hosts only.
+
+    ``gather_fact`` has no ``when`` parameter, so the predicate filters the
+    materialized hosts before the fan-out -- a skipped host is never connected,
+    exactly as a skipped request is never materialized. Every connection opened
+    here is closed again, whatever the gather raises.
+    """
+    hosts = [Host.from_inventory(entry) for entry in inventory]
+    try:
+        alpine_hosts = [host for host in hosts if is_alpine(host)]
+        return await gather_fact(alpine_hosts, ApkRepositories)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
 
 
 async def main() -> None:
@@ -198,20 +324,71 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
+        # The snapshot, taken before anything is written: both the release to pin
+        # and the set of hosts that need no line at all come from this one read.
+        snapshot = await _read_repositories(inventory)
+        skipped = sorted(
+            entry["host"] for entry in inventory if entry["host"] not in snapshot
+        )
+        if skipped:
+            print("== Skipped (when guard is_alpine): " + ", ".join(skipped) + " ==")
+        if not snapshot:
+            print("\n== No host in the 'Alpine' family; nothing to do ==")
+            return
+
+        sources: dict[str, str] = {}
+        print("\n== Pinned per host (pre-deploy snapshot) ==")
+        for name, repositories in snapshot.items():
+            src = community_source(repositories)
+            if src is None:
+                print(f"{name}: sources name no single release; left alone")
+            elif carries_url(repositories, src):
+                print(f"{name}: {src} already configured; left alone")
+            else:
+                print(f"{name}: {src} missing, will be added and taken back")
+                sources[name] = src
+        if not sources:
+            print("\n== Nothing to ensure; no host needs the pinned line ==")
+            return
+
+        # Build both deploys ONCE, before either phase of either run: each closes
+        # over the same frozen mapping, so the two phases agree by construction.
+        ensure = build_community_deploy(sources)
+        restore = build_restore_deploy(sources)
+
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
         # that mutates a host is sent. A request the ``when`` guard rejects is
         # planned as [skipped: when guard is_alpine] without materializing it,
         # so its fact is not read on that host either.
-        plans, _, _hosts = await run(inventory, deploy, dry=True)
+        plans, _, _hosts = await run(inventory, ensure, dry=True)
         print("\n== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
+        plans, report, _hosts = await run(inventory, ensure)
         print("\n== Run log (apply phase) ==")
         assert report is not None
         print(format_log(report))
+
+        # The reversal: present=False on the same src, then one index refresh.
+        _plans, report, _hosts = await run(inventory, restore)
+        print("\n== Run log (reversal) ==")
+        assert report is not None
+        print(format_log(report))
+
+        # The proof, read the same way as the snapshot: the line is gone where it
+        # was added, and the configured list is untouched everywhere else.
+        after = await _read_repositories(inventory)
+        print("\n== Post-reversal check ==")
+        for name in sorted(after):
+            src = sources.get(name)
+            if src is None:
+                assert after[name] == snapshot[name], f"{name}: left-alone host changed"
+                print(f"{name}: untouched")
+                continue
+            assert not carries_url(after[name], src), f"{name}: {src} survived"
+            print(f"{name}: {src} gone")
     except (OSError, json.JSONDecodeError) as exc:
         # The inventory file is missing, unreadable or not valid JSON. Python's
         # own message already names the file and the reason, so print just that

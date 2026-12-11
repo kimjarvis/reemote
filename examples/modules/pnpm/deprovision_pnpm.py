@@ -8,6 +8,7 @@ This is a *usage* example, not part of the library. It is the teardown twin of
 
     pnpm config delete global-bin-dir     # the user's ~/.npmrc entry
     sudo rm -rf /opt/demo-pnpm-app        # the staged project
+    command -v npm || true                # is there a client to ride
     sudo npm uninstall -g pnpm            # the global client
     sudo apt-get purge -y nodejs npm      # what provision_npm installed first
     sudo dnf -y remove nodejs npm         # (RedHat spelling of the same)
@@ -15,8 +16,20 @@ This is a *usage* example, not part of the library. It is the teardown twin of
 
 ``provision_pnpm`` starts by awaiting ``provision_npm`` -- Node.js and the npm
 client are part of this directory's provisioning -- so they are part of its
-teardown too: no later module directory needs them (npm sorts before pnpm in
-the sweep walk). The steps run in dependency order: the ``~/.npmrc`` setting
+teardown too. That is a claim about *this* directory's footprint, not about the
+sweep walk: every directory is torn down at its own boundary, so
+``deprovision_npm.py`` has already run by the time this one does, and whether
+these packages are still installed is a question the host answers rather than
+one the walk order settles. Hence the ``command -v npm`` read ahead of the
+uninstall step: ``npm.packages`` shells out to ``npm ls -g --depth=0 --json``, so
+on a host that never received the client -- an earlier provisioning that failed
+there -- the request exits 127 and aborts the teardown halfway, stranding the
+``/opt/demo-pnpm-app`` tree and the ``/usr/sbin/pnpm`` wrapper on every host that
+*did* get the stack. The two steps that need npm, the global uninstall and the
+family package removal it rode, therefore run only where the read found it; a
+host without the client converges as a no-op. The other three steps run on every
+eligible host, because none of them needs npm and each is guarded on its own
+subject existing. The steps run in dependency order: the ``~/.npmrc`` setting
 goes first because deleting it needs the ``pnpm`` binary, and is guarded on
 its existing; then one ``files.directory`` request with ``present=False``
 takes back the whole ``/opt/demo-pnpm-app`` tree (manifest, lockfile and
@@ -48,10 +61,12 @@ from reemote import (
     OperationRequest,
     PrivilegeError,
     Shell,
+    Which,
     apt,
     dnf,
     files,
     gather_action,
+    gather_fact,
     npm,
     op,
     run,
@@ -154,13 +169,37 @@ async def _run_shell(
             raise CommandError(name, f"{prefix}{command}", result["exit_status"], result["stderr"])
 
 
+async def _hosts_with_npm(entries: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Keep only the entries whose host can still run ``npm``.
+
+    ``Which("npm")`` is the same presence read the provisioners use: it shells
+    ``command -v npm || true`` unprivileged and reads ``None`` for an unavailable
+    name. A host that never got the client has nothing to uninstall *through*, so
+    it is dropped from the two steps that need it and printed, which is what makes
+    a re-run of this script report "already clean" instead of exiting 127.
+    """
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        found = await gather_fact(hosts, Which, "npm")
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    present = [entry for entry in entries if found.get(entry["host"])]
+    missing = sorted(entry["host"] for entry in entries if not found.get(entry["host"]))
+    if missing:
+        print("== Skipped (no npm to uninstall through): " + ", ".join(missing) + " ==")
+    return present
+
+
 async def deprovision_pnpm(inventory: list[dict[str, Any]]) -> None:
     """Tear the pnpm stack back down on the Ubuntu and RedHat hosts.
 
     The mirror of ``provision_pnpm`` in reverse: un-set the user config, remove
     the staged project, uninstall the client, then each family's Node.js
     package removal, ending with the guarded wrapper cleanup. Other families
-    are never contacted. Same error contract as the provisioner.
+    are never contacted. Only the npm-dependent middle two steps are narrowed to
+    the hosts where ``Which("npm")`` found a client; the config, project and
+    wrapper steps need no npm and run everywhere. Same error contract as the
+    provisioner.
     """
     eligible = [entry for entry in inventory if entry.get("family") in DEPROVISIONERS]
     if not eligible:
@@ -168,10 +207,15 @@ async def deprovision_pnpm(inventory: list[dict[str, Any]]) -> None:
 
     await _run_shell(eligible, GLOBAL_BIN_UNSET_COMMAND)
     await run(eligible, remove_project)
-    await run(eligible, uninstall_pnpm)
+
+    # The presence read belongs to the uninstall step alone: the tree and the
+    # wrapper still need taking back on a host that has no npm.
+    npm_entries = await _hosts_with_npm(eligible)
+    if npm_entries:
+        await run(npm_entries, uninstall_pnpm)
 
     for family, deploy in DEPROVISIONERS.items():
-        entries = [entry for entry in inventory if entry.get("family") == family]
+        entries = [entry for entry in npm_entries if entry.get("family") == family]
         if entries:
             await run(entries, deploy)
 

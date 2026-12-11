@@ -20,8 +20,12 @@ module offers:
   stock file comments every row.
 
 None of the reads needs elevation, and each ``gather_fact`` fans out across the
-hosts concurrently. Pass ``--check`` to exit nonzero until every unit this
-article manages is present.
+hosts concurrently. Three of the four need no tool beyond a shell; ``NetworkdLinks``
+is the one that shells out to ``networkctl``, which a default Enterprise Linux
+install does not carry -- so the row probes for it first and reads the links only
+where the command exists, naming the hosts it skips. The file and configuration
+facts are gathered on every host either way. Pass ``--check`` to exit nonzero until
+every unit this article manages is present.
 
 Run it with::
 
@@ -47,15 +51,23 @@ from systemd_networkd_article_common import (
     MANAGED_PATHS,
     MANAGED_UNITS,
     NETWORK_DIR,
+    capture_networkctl,
+    has_networkctl,
     load_inventory,
     parser,
 )
 
 
 async def collect(hosts):
-    """Gather the four fact groups across the hosts and align them per host."""
+    """Gather the four fact groups across the hosts and align them per host.
+
+    ``NetworkdLinks`` is the only read that needs ``networkctl``, so it is gathered
+    over the hosts the probe found the command on; the others run on every host.
+    """
     units = await gather_fact(hosts, NetworkdUnits)
-    links = await gather_fact(hosts, NetworkdLinks)
+    await capture_networkctl(hosts)
+    cli_hosts = [host for host in hosts if has_networkctl(host)]
+    links = await gather_fact(cli_hosts, NetworkdLinks) if cli_hosts else {}
     config = await gather_fact(hosts, NetworkdConfig)
     managed = {}
     for name, path in zip(MANAGED_UNITS, MANAGED_PATHS):
@@ -65,7 +77,8 @@ async def collect(hosts):
     for host in hosts:
         rows[host.name] = {
             "units": units[host.name],
-            "links": links[host.name],
+            "links": links.get(host.name, {}),
+            "links_read": has_networkctl(host),
             "config": config[host.name],
             "managed": {name: flags[host.name] for name, flags in managed.items()},
         }
@@ -104,7 +117,9 @@ async def main(argv=None):
         print("managed units:")
         for unit, present in row["managed"].items():
             print(f"  {NETWORK_DIR}/{unit}: {'present' if present else 'absent'}")
-        print("links known to networkctl:")
+        print("links known to networkctl:" if row["links_read"] else "links:")
+        if not row["links_read"]:
+            print("  (networkctl is not installed here; the read was skipped)")
         for link, info in sorted(row["links"].items()):
             state = info["administrative_state"] or "?"
             flag = "up" if info["up"] else "down"

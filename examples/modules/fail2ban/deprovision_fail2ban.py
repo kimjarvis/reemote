@@ -9,7 +9,8 @@ This is a *usage* example, not part of the library. It is the teardown twin of
     sudo systemctl disable --now fail2ban     # the unit bring-up
     sudo rm /etc/fail2ban/jail.d/reemote-demo.conf   # the seeded jail fragment
     sudo apt-get purge -y fail2ban            # Ubuntu install
-    sudo dnf -y remove fail2ban fail2ban-firewalld   # RedHat install
+    sudo dnf remove -y --setopt=clean_requirements_on_remove=False \
+        fail2ban fail2ban-firewalld           # RedHat install
 
 Order mirrors the install's dependency chain in reverse. The server must be
 running to have been talked to, but nothing needs it once the jail fragment
@@ -20,7 +21,15 @@ the unit state), then removes the suite's own ``jail.d`` fragment -- the file
 ``present=False`` so only *this* config piece goes, not the package-owned tree
 beside it -- and finally the packages, per family: the Ubuntu purge and the
 union of the two Enterprise Linux RPMs the provisioner installed in one
-transaction (``fail2ban`` and its ``fail2ban-firewalld`` action). A host that
+transaction (``fail2ban`` and its ``fail2ban-firewalld`` action). The EL request
+pins that transaction to the two RPMs with
+``extra_uninstall_args="--setopt=clean_requirements_on_remove=False"``: dnf's
+default additionally erases dependencies it pulled in that nothing wants any
+more, and a single failing scriptlet in such a dragged-in package -- the
+``ipset`` ``PREUN`` on CentOS Stream 9 -- aborts the whole removal, leaving
+fail2ban installed and the rest of the teardown unrun. An orphaned dependency is
+the safer residue, the same reasoning the ``iptables`` directory applies to the
+netfilter tooling its teardown leaves behind. A host that
 never provisioned plans no change on every step, bans and all: the kernel-side
 ban state dies with the server anyway. No repository was ever added, so none
 needs removing. Alpine has no entry, as in the provisioner's table.
@@ -100,12 +109,21 @@ def remove_fail2ban_apt(host: Host) -> Generator[OperationRequest]:
 
 
 def remove_fail2ban_dnf(host: Host) -> Generator[OperationRequest]:
-    """RedHat: remove both RPMs the one install transaction added."""
+    """RedHat: remove both RPMs the one install transaction added.
+
+    ``clean_requirements_on_remove=False`` keeps the transaction to those two
+    RPMs. Left at its default, dnf also erases the dependencies it dragged in --
+    ``ipset`` among them -- and one failing scriptlet in a package the suite
+    never named aborts the removal outright, so fail2ban stays installed and the
+    steps after it never run. An orphaned dependency left installed is the
+    cheaper outcome.
+    """
     yield op(
         dnf.packages,
         name="Remove fail2ban and fail2ban-firewalld",
         packages=EL_PACKAGES,
         present=False,
+        extra_uninstall_args="--setopt=clean_requirements_on_remove=False",
         sudo=True,
     )
 

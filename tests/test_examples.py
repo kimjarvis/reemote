@@ -116,6 +116,17 @@ SNAPSHOT_ARGS = {
         "examples/modules/lxd/lxd_image_alias.py",
         "build_alias_image",
     ): lambda name: {name: "0" * 64},
+    # Both apk repository deploys close over the same per-host pinned source,
+    # read off the pre-deploy ApkRepositories snapshot; one versioned URL is the
+    # shape community_source() returns.
+    (
+        "examples/modules/apk/apk_repository.py",
+        "build_community_deploy",
+    ): lambda name: {name: "https://dl-cdn.alpinelinux.org/alpine/v3.22/community"},
+    (
+        "examples/modules/apk/apk_repository.py",
+        "build_restore_deploy",
+    ): lambda name: {name: "https://dl-cdn.alpinelinux.org/alpine/v3.22/community"},
     # The SELinux kernel example snapshots one consistent Boolean per host; True
     # makes both its flip-and-no-op demo and its restore pass build requests.
     (
@@ -193,6 +204,12 @@ DRIVER_ONLY_ENTRYPOINTS = {
     # Cleanup reads bindings before yielding any mutation. Its complete wave
     # path and request construction run in test_firewalld_article_examples.py.
     ("examples/articles/firewalld/firewalld_cleanup.py", "build_deploy"),
+    # The apk boundary teardown leads with the ApkRepositories barrier, because
+    # which alias lines may go is decided per host from the file's own content; a
+    # break-at-barrier drain therefore reaches no request. Its op literals are
+    # covered by the static hashability scan above, and the whole wave path by the
+    # live sweep of examples/modules/apk/.
+    ("examples/modules/apk/deprovision_apk.py", "strip_alias_repositories"),
     ("examples/actions/action_in_deploy_guard.py", "illegal_deploy"),
     # Every parent request in the outputs-relay demo is built *after* the
     # scoped child's fact barrier, so a break-at-barrier drain reaches none of

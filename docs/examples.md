@@ -116,7 +116,15 @@ sub-directory. Pick a page from the navigation, or start from this table:
     host's own configuration. The
     [`apk` examples](examples/modules/apk.md) and the
     [`openrc` examples](examples/modules/openrc.md) guard on `is_alpine`
-    instead (the single `alpine` host), the
+    instead (the single `alpine` host; `apk_repository.py` pins its community
+    line to the release each Alpine host's own `ApkRepositories` snapshot
+    names and takes that line back before it exits, rather than writing the
+    CDN's `latest-stable` alias — an alias in a fixed-release host's file makes
+    apk prefer a newer candidate for a shared package name, one requiring a
+    soname no configured repository provides, and the failure surfaces hundreds
+    of scripts later in some other directory's `apk add` — and the directory's
+    `deprovision_apk.py` strips any leftover alias line a versioned line
+    already covers), the
     [`apt` examples](examples/modules/apt.md) on `is_ubuntu` (the single
     `ubuntu` host), the
     [`netplan` examples](examples/modules/netplan.md) on `is_netplan_host`
@@ -162,7 +170,11 @@ sub-directory. Pick a page from the navigation, or start from this table:
     hosts whose sudo `secure_path` cannot see npm's global bin directory, points
     pnpm's global bin directory at a `PATH` entry the login user owns, and stages
     the `/opt/demo-pnpm-app` project its `package.json` describes, so the
-    `alpine` host is skipped), the
+    `alpine` host is skipped; its `deprovision_pnpm.py` teardown reads
+    `Which("npm")` before the two steps that ride the client, since
+    `npm.packages` shells `npm ls -g` — a host that never received npm, because
+    the release gate excludes 22.04 from provisioning or a bring-up failed, then
+    converges as a no-op instead of aborting the teardown at exit 127), the
     [`mysql` examples](examples/modules/mysql.md) on `is_mysql_host` (Ubuntu and
     RedHat: their provisioning helper installs the distro `mysql-server`
     package and brings the daemon up — `mysql` on Ubuntu, `mysqld` on RedHat —
@@ -234,7 +246,12 @@ sub-directory. Pick a page from the navigation, or start from this table:
     carries no `kernel-core` pin: where the running kernel does not provide the
     symbols that module needs, `drop_blocked` skips the host with the reason it
     gave and installs nothing on it — the two CentOS Stream 9 demo hosts are
-    skipped this way. The operation
+    skipped this way. Its `deprovision_zfs.py` teardown releases the loopback
+    device and its backing image *before* attempting `modprobe -r zfs`, because
+    OpenZFS keeps a taskq reference after the last pool is destroyed and a fatal
+    unload would strand 256 MiB of sweep state behind a benign refusal; a module
+    the kernel kept is printed as `== Held (...) ==` on an otherwise clean exit.
+    The operation
     examples apply for real after the dry plan and mutate datasets, snapshots or
     volumes, so review the plan before running them),
     the `podman` examples carry no family guard at all (their sibling
@@ -303,8 +320,12 @@ sub-directory. Pick a page from the navigation, or start from this table:
     the bridge's DHCP — brings up the `lxcbr0` bridge the default container
     config names, and creates and starts the `web-01` the scripts operate on, so
     the `alpine` host is skipped: its demo kernel ships no `bridge` module for a
-    container to start into. Container operations apply for real after the dry
-    pass, so review the plan before running them), the
+    container to start into. Within the two families a read-only
+    `modprobe iptable_nat && modprobe xt_MASQUERADE` runs before any install, so
+    an EL10 altarch kernel that cannot carry the bridge is set aside and printed
+    as skipped rather than failing every step after it. Container operations
+    apply for real after the dry pass, so review the plan before running them),
+    the
     `docker_compose_v2` examples guard on `SUPPORTED_FAMILIES` —
     Ubuntu only (their sibling `provision_docker_compose_v2.py` installs the
     archive's `docker.io` and `docker-compose-v2` packages, enables the `docker`

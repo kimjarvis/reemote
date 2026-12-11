@@ -56,6 +56,22 @@ guest's DISCOVER before dnsmasq answers it, so the ``IPV4`` column an example
 prints can read empty there -- nothing in this suite needs the address, only the
 running container.
 
+Some Enterprise Linux kernels cannot carry that bridge at all, and the helper
+asks before it installs anything. ``/usr/libexec/lxc/lxc-net`` programs the
+bridge through the *legacy* x_tables front end -- ``MASQUERADE``, ``udp``,
+``tcp``, ``CHECKSUM`` -- and the trimmed ``_v2`` kernel build on the AlmaLinux 10
+demo host ships no ``xt_*`` module and no ``iptable_nat``, so the unit fails with
+``iptables: Bad rule (does a matching rule exist in that chain?)`` and leaves no
+``lxcbr0`` behind it. No container can start into a bridge that cannot exist, so
+installing the tools there would only produce thirteen failures that name a
+kernel. One read-only ``modprobe`` probe therefore runs per RedHat host first, and
+a host whose kernel answers no is set aside before a package is sent to it: the
+helper returns it in a *blocked* mapping, and :func:`drop_blocked` prints
+``== Skipped (host): reason ==`` and hands the caller the entries it may drive.
+That is the shape the zfs and docker_compose_v2 helpers already use for the same
+class of host gap, and it keeps one host's kernel from costing every other column
+of a run.
+
 The service step rides a *second* deploy because a deploy gathers its facts
 before any of its commands run, and ``lxc-net.service`` is only on the host once
 the package manager has put it there. Both families ship the unit as a
@@ -109,7 +125,7 @@ example in one process, where a reused basename would resolve
 import asyncio
 import json
 import sys
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -162,6 +178,27 @@ BRIDGE_UNIT = "lxc-net"
 BRIDGE_NAME = "lxcbr0"
 BRIDGE_PROBE_COMMAND = f"ip link show {BRIDGE_NAME}"
 BRIDGE_SETUP_COMMAND = "/usr/libexec/lxc/lxc-net start"
+
+# The one question the EL10 kernel gap makes worth asking before anything is
+# installed, and the read the bridge script's own failure answers: a bare
+# ``modprobe`` per module, chained so the exit status *is* the verdict. Nothing
+# masks it with an ``|| echo``, and loading a module a kernel already has loaded
+# (or carries built in) costs nothing.
+LXC_NET_PROBE = "modprobe iptable_nat && modprobe xt_MASQUERADE"
+
+# The per-family capability probes, run before that family's install deploy.
+# Ubuntu has none: the missing-module gap is an EL10 altarch kernel one, and
+# probing a family that cannot fail would only add a connection and the chance of
+# a false skip.
+CAPABILITY_PROBES: dict[str, str] = {"RedHat": LXC_NET_PROBE}
+
+# Stand-in reason for a blocked host that printed none: the exit status is the
+# verdict, the text is only ever the detail. modprobe does write a ``FATAL`` line,
+# but it writes it to stderr, so :func:`_check_capability` reads that first.
+BLOCKED_REASON = (
+    "the running kernel cannot load iptable_nat/xt_MASQUERADE, which lxc-net "
+    f"needs to bring up the {BRIDGE_NAME} bridge containers attach to"
+)
 
 # The demo container the examples share. The name and template arguments match
 # ``lxc_container.py`` so the helper provisions with the very operation that
@@ -348,7 +385,58 @@ async def _start_bridge(entries: list[dict[str, Any]]) -> None:
         await _run_shell(missing, BRIDGE_SETUP_COMMAND)
 
 
-async def provision_lxc(inventory: list[dict[str, Any]]) -> None:
+async def _check_capability(
+    entries: list[dict[str, Any]], command: str
+) -> dict[str, str]:
+    """Fan ``command`` out over ``entries`` and return the hosts that answered no.
+
+    A question about the booted kernel rather than a mutation, so a non-zero exit
+    is the expected answer and nothing is raised for it: each blocked host maps to
+    the last non-empty line of its own stderr -- what ``modprobe`` writes as its
+    ``FATAL`` reason -- falling back to :data:`BLOCKED_REASON` when the host failed
+    silently. Fresh ``Host`` objects, every connection closed in the ``finally`` so
+    the probe never leaks a session; connection and privilege failures still raise,
+    as they do for the other ``gather_action`` calls here.
+    """
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        results = await gather_action(hosts, Shell, command=command, sudo=True)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    blocked: dict[str, str] = {}
+    for name, result in results.items():
+        if result["exit_status"] == 0:
+            continue
+        lines = [
+            line.strip()
+            for line in (result["stderr"] or "").splitlines()
+            if line.strip()
+        ]
+        blocked[name] = lines[-1] if lines else BLOCKED_REASON
+    return blocked
+
+
+def drop_blocked(
+    inventory: list[dict[str, Any]], blocked: Mapping[str, str]
+) -> list[dict[str, Any]]:
+    """Return the entries an example may drive, naming each skipped host and why.
+
+    ``blocked`` is what :func:`provision_lxc` returned. Each blocked host in
+    ``inventory`` gets its own ``== Skipped (host): reason ==`` line -- the
+    driver-side skip :func:`is_lxc_host` cannot produce, because a family name
+    cannot speak for one host's kernel -- and the survivors keep their inventory
+    order. An empty ``blocked`` prints nothing and copies the inventory through.
+    """
+    if not blocked:
+        return list(inventory)
+    for entry in inventory:
+        name = entry["host"]
+        if name in blocked:
+            print(f"== Skipped ({name}): {blocked[name]} ==")
+    return [entry for entry in inventory if entry["host"] not in blocked]
+
+
+async def provision_lxc(inventory: list[dict[str, Any]]) -> dict[str, str]:
     """Install classic LXC, bring up its bridge and create the demo container.
 
     The shared prerequisite every lxc example awaits before its own gather or
@@ -356,28 +444,49 @@ async def provision_lxc(inventory: list[dict[str, Any]]) -> None:
     before anything is contacted, so a host of another family is never
     materialized. Per supported family the barriers, in order, are:
 
-    1. the install deploy (``apt``/``dnf``; the RedHat one carries the
+    1. the read-only kernel capability probe (:data:`CAPABILITY_PROBES`, RedHat
+       only), whose hosts answer no being set aside before anything is installed;
+    2. the install deploy (``apt``/``dnf``; the RedHat one carries the
        EPEL step first), driven to completion by ``run``;
-    2. the service deploy (:data:`STARTERS`), a separate ``run`` because a
+    3. the service deploy (:data:`STARTERS`), a separate ``run`` because a
        deploy's facts are read before any of its commands execute;
-    3. the probe-gated ``lxc-net start`` shell step, which only sends anything to
+    4. the probe-gated ``lxc-net start`` shell step, which only sends anything to
        a host whose unit did not bring the bridge up on its own;
-    4. the fixture deploy (:func:`ensure_lxc_container`), last within the same
+    5. the fixture deploy (:func:`ensure_lxc_container`), last within the same
        family group, because a container cannot start into a bridge that does
        not exist yet.
 
-    Returns nothing and prints nothing -- it is a pure helper; the caller (an
+    Returns a mapping of every host the capability probe blocked to the reason its
+    own probe gave -- empty when nothing was blocked. Pass it straight to
+    :func:`drop_blocked`, which prints the skip lines and hands back the entries an
+    example may drive; awaiting the helper alone, as the read-only examples do, is
+    still correct, since a blocked host is never installed and never contacted
+    again.
+
+    Prints nothing -- it is a pure helper; the caller (an
     example's ``main`` or this module's) owns the output. With no supported host
     in the inventory this is a no-op. The fixture pass downloads a rootfs on the
     host's first run, so the first call is the slow one; every later call reads
     ``LxcContainers`` and sends nothing. A non-zero shell exit or a failed
     transaction raises ``CommandError`` naming the host; an unreachable host or
-    a rejected credential raises ``HostConnectionError`` / ``PrivilegeError``.
+    a rejected credential raises ``HostConnectionError`` / ``PrivilegeError``. A
+    failed *capability probe* raises nothing -- it is a skip.
     """
+    blocked: dict[str, str] = {}
     for family, deploy in PROVISIONERS.items():
         entries = [entry for entry in inventory if entry.get("family") == family]
         if not entries:
             continue
+        # The capability probe goes first: a kernel that cannot load the modules
+        # the bridge script reaches for takes the packages happily and then fails
+        # to start the unit, so it is asked before anything is installed.
+        probe = CAPABILITY_PROBES.get(family)
+        if probe:
+            answers = await _check_capability(entries, probe)
+            blocked.update(answers)
+            entries = [entry for entry in entries if entry["host"] not in answers]
+            if not entries:
+                continue
         await run(entries, deploy)
         starter = STARTERS.get(family)
         if starter is not None:
@@ -386,6 +495,7 @@ async def provision_lxc(inventory: list[dict[str, Any]]) -> None:
         # Inside the family group: the container of this family's hosts needs
         # this family's bridge, which the two steps above just made.
         await run(entries, ensure_lxc_container)
+    return blocked
 
 
 async def main() -> None:
@@ -420,13 +530,18 @@ async def main() -> None:
         return
 
     try:
-        await provision_lxc(inventory)
+        blocked = await provision_lxc(inventory)
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
         # The library reports every host-level failure as a typed error whose
         # message names the host and the failing command. Print that message
         # -- no traceback -- and exit non-zero so the failure stays visible.
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
+
+    if blocked:
+        # Name the hosts the kernel probe set aside, in the same lines the
+        # sibling examples print (see :func:`drop_blocked`).
+        drop_blocked(inventory, blocked)
 
     print(
         f"== classic LXC ready (the tools are installed, {BRIDGE_NAME} is up "

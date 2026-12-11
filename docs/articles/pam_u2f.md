@@ -172,7 +172,7 @@ git clone https://github.com/kimjarvis/reemote.git
 cd reemote
 ```
 
-The scripts under [`examples/articles/pam_u2f/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/pam_u2f/) load that inventory whole: every family takes part, and an inventory that happens to hold no hosts is a clean no-op rather than an error. Elevated requests pick the escalation tool per family through `**privilege_kwargs(host.family)`, and the module's own install operation already selects `apt-get`/`dnf`/`apk` on the target, so the same deploy body runs on all three. Mutating scripts preview by default and require `--apply`. The one exception is the `restart_sshd.py` example, whose `systemd.service` request carries a `when=is_systemd_host` guard so it skips the OpenRC Alpine hosts — a capability block, not a missing package.
+The scripts under [`examples/articles/pam_u2f/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/pam_u2f/) load that inventory whole: every family takes part, and an inventory that happens to hold no hosts is a clean no-op rather than an error. Elevated requests pick the escalation tool per family through `**privilege_kwargs(host.family)`, and the module's own install operation already selects `apt-get`/`dnf`/`apk` on the target, so the same deploy body runs on all three. Mutating scripts preview by default and require `--apply`. Two `when` guards then carry the per-host boundaries. The `restart_sshd.py` restart skips the OpenRC Alpine hosts through `when=is_systemd_host` — a capability block, not a missing package — and the four rows that edit a PAM stack probe `FileExists` and `PamU2fInstalled` before planning, so a host with no `/etc/pam.d/<service>` or no `pam_u2f.so` plans `[skipped: when guard can_protect_sudo]` rather than failing the batch for the hosts that can carry the rule.
 
 | Example | Article concept |
 | --- | --- |
@@ -402,6 +402,14 @@ One ``pam_u2f.enable_pam_u2f_service`` request inserts the article's
 ``privilege_kwargs(host.family)``. It is the sudo companion to the sshd row,
 reusing the same ``AUTHFILE`` the mappings script installs.
 
+**Host prerequisite.** The operation refuses to create a missing
+``/etc/pam.d/sudo``, and a rule naming a module the host does not have denies
+sudo rather than hardening it, so the snapshot probe fills ``when=can_protect_sudo``
+ahead of the preview: a host missing either plans ``[skipped: when guard
+can_protect_sudo]`` instead of failing the run for the hosts that pass. On a stock
+Alpine image that is the expected answer -- no sudo package means no
+``/etc/pam.d/sudo`` at all. Run ``install_u2f.py --apply`` first for the module.
+
 Run it with::
 
     uv run python examples/articles/pam_u2f/enable_sudo.py
@@ -419,6 +427,7 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from pam_u2f_article_common import (
     INVENTORY,
+    can_protect_sudo,
     execute,
     parse_apply_flag,
     privilege_kwargs,
@@ -436,19 +445,22 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Require U2F for sudo",
         service="sudo",
         rule=SUDO_RULE,
+        when=can_protect_sudo,
         **privilege_kwargs(host.family),
     )
 
 
 async def main() -> None:
-    await execute(deploy, apply_changes=parse_apply_flag(__doc__))
+    await execute(
+        deploy, apply_changes=parse_apply_flag(__doc__), protects=("sudo",)
+    )
 
 
 if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-Keep an independent root session open for the whole `--apply` step, and test `sudo` from a second session before closing it. If the target's `/etc/pam.d/sudo` does not exist, the operation raises rather than creating one.
+Keep an independent root session open for the whole `--apply` step, and test `sudo` from a second session before closing it. The operation refuses to invent a missing `/etc/pam.d/sudo`, and a rule naming a module PAM cannot load denies sudo rather than hardening it, so the script probes both ahead of the preview: a host missing either plans `when=can_protect_sudo` as skipped while the hosts that pass are still protected.
 
 
 ## Protect SSH logins
@@ -469,6 +481,14 @@ authentication methods to key plus keyboard-interactive and enabling that
 prompt while leaving the rest of the file intact. Both elevate with
 ``privilege_kwargs``.
 
+**Host prerequisite.** The PAM request carries ``when=can_protect_sshd``, filled by
+the snapshot probe ``execute`` runs ahead of the preview: the service file has to
+exist -- the operation will not invent one -- and ``pam_u2f.so`` has to be
+installed, or the line denies logins instead of protecting them. A host missing
+either plans ``[skipped: when guard can_protect_sshd]`` rather than failing the
+batch; the sshd_config transform is not guarded, since editing that file needs
+neither. Run ``install_u2f.py --apply`` first for the module.
+
 Run it with::
 
     uv run python examples/articles/pam_u2f/enable_sshd.py
@@ -486,6 +506,7 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from pam_u2f_article_common import (
     INVENTORY,
+    can_protect_sshd,
     execute,
     parse_apply_flag,
     privilege_kwargs,
@@ -536,6 +557,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Require U2F for sshd",
         service="sshd",
         rule=SSHD_RULE,
+        when=can_protect_sshd,
         **become,
     )
     yield op(
@@ -549,14 +571,16 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
 
 async def main() -> None:
-    await execute(deploy, apply_changes=parse_apply_flag(__doc__))
+    await execute(
+        deploy, apply_changes=parse_apply_flag(__doc__), protects=("sshd",)
+    )
 
 
 if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-`set_ssh_option` replaces an active directive or uncomments a matching default; `require_key_and_second_factor` applies two such edits. Both are module-level, pure functions — required so the plan and apply phases produce identical, hashable requests, and so a second run finds the file already in its desired state. This is a container-lab-safe pattern, not a licence to lock yourself out: apply it from a console or a second, already-authenticated session, and keep the old session open until the new one proves the change did not break the way you log in.
+`set_ssh_option` replaces an active directive or uncomments a matching default; `require_key_and_second_factor` applies two such edits. Both are module-level, pure functions — required so the plan and apply phases produce identical, hashable requests, and so a second run finds the file already in its desired state. Only the PAM request is guarded `when=can_protect_sshd`; the `sshd_config` transform runs on every host, since editing that file needs neither the service file nor the module. This is a container-lab-safe pattern, not a licence to lock yourself out: apply it from a console or a second, already-authenticated session, and keep the old session open until the new one proves the change did not break the way you log in.
 
 ## Exempt service accounts
 
@@ -676,6 +700,12 @@ hosts that changed, and a second ``run`` restarts sshd for those alone through
 ``systemd.service``. The restart is guarded ``when=is_systemd_host`` because
 OpenRC Alpine hosts carry no unit to restart.
 
+Because it drives ``enable_sshd``'s deploy directly rather than through the shared
+``execute``, it runs the same snapshot probe first: ``capture_services`` fills the
+``when=can_protect_sshd`` guard, so a host with no ``/etc/pam.d/sshd`` or no
+``pam_u2f.so`` plans as skipped instead of raising, and the restart pass then only
+ever sees hosts whose second factor really changed.
+
 Run it with::
 
     uv run python examples/articles/pam_u2f/restart_sshd.py
@@ -702,7 +732,12 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from enable_sshd import INVENTORY
 from enable_sshd import deploy as enable_sshd_deploy
-from pam_u2f_article_common import is_systemd_host, parse_apply_flag, privilege_kwargs
+from pam_u2f_article_common import (
+    capture_services,
+    is_systemd_host,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
 __all__ = ["CHANGED_NAMES", "INVENTORY", "main", "restart"]
 
@@ -729,6 +764,8 @@ def restart(host: Host, notified: frozenset[str]) -> Generator[OperationRequest]
 
 async def main() -> None:
     apply_changes = parse_apply_flag(__doc__)
+    # Fill the snapshots enable_sshd's ``when`` guard reads before either phase runs.
+    await capture_services(("sshd",))
 
     plans, _report, _hosts = await run(INVENTORY, enable_sshd_deploy, dry=True)
     print("== Dry run ==")
@@ -755,7 +792,7 @@ if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-`running=None` asks for a restart without a start/stop assertion first; `restarted=True` acts only on a unit the state fact already reports running. The request carries `when=is_systemd_host` so it plans nothing on the OpenRC Alpine hosts, which have no systemd unit for sshd — manage that trigger through the [openrc](https://reemote.org/modules/openrc/) module instead. A lambda used **outside** a yielded request, like the one passed to `run()` above, is fine; a lambda stored inside an operation argument would break the determinism guard.
+`running=None` asks for a restart without a start/stop assertion first; `restarted=True` acts only on a unit the state fact already reports running. The request carries `when=is_systemd_host` so it plans nothing on the OpenRC Alpine hosts, which have no systemd unit for sshd — manage that trigger through the [openrc](https://reemote.org/modules/openrc/) module instead. Because this script drives `enable_sshd`'s deploy instead of the shared `execute`, it calls `capture_services` first, so the PAM pass carries the same `can_protect_sshd` guard and a skipped host never reaches the restart list. A lambda used **outside** a yielded request, like the one passed to `run()` above, is fine; a lambda stored inside an operation argument would break the determinism guard.
 
 ## Inspect the result
 
@@ -950,6 +987,15 @@ compose into one role-style run. Every step keeps its own family-aware
 escalation, and the combined deploy runs through the shared preview-first
 ``execute``.
 
+The two PAM steps keep their ``can_protect_*`` guards, so ``execute`` is told that
+this row protects both ``sudo`` and ``sshd``: the snapshots behind those guards are
+filled before the preview, and a host missing either service file or the module
+plans as skipped while the hosts that can carry the rules still run. The guard
+reads the state *ahead* of the run, so on a host that still needs the package the
+first ``--apply`` installs it and leaves both rules skipped, and the next run
+protects them -- the conservative order, since a rule naming a module PAM cannot
+load denies login.
+
 Run it with::
 
     uv run python examples/articles/pam_u2f/deploy_2fa.py
@@ -988,14 +1034,16 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
 
 async def main() -> None:
-    await execute(deploy, apply_changes=parse_apply_flag(__doc__))
+    await execute(
+        deploy, apply_changes=parse_apply_flag(__doc__), protects=("sudo", "sshd")
+    )
 
 
 if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-Each nested deploy already carries its own `when=is_ubuntu` guard, so composing them with `yield from` adds no new branching. The requests stay separate and named, which means the plan still shows nine distinct lines rather than one opaque blob, and `changed_hosts` can still address any of them by name from a handler run.
+Each nested deploy keeps its own guards and per-family escalation, so composing them with `yield from` adds no new branching. The two PAM rows arrive with their `can_protect_sudo`/`can_protect_sshd` guards, and `main` tells `execute` which services this row protects so the snapshots are filled once, ahead of the preview. The requests stay separate and named, which means the plan still shows nine distinct lines rather than one opaque blob, and `changed_hosts` can still address any of them by name from a handler run.
 
 ## Test the examples, then check convergence
 
@@ -1017,7 +1065,7 @@ uv run python examples/articles/pam_u2f/exempt_accounts.py --apply
 uv run python examples/articles/pam_u2f/inspect_u2f.py
 ```
 
-Rerun the mutating steps above, except `sync_mappings.py` with placeholder credentials, to confirm each reports no change. `deploy_2fa.py --apply` reaches the same converged state from a clean host in one pass, and a second `deploy_2fa.py --apply` reports none. When you are done, remove the article's changes:
+Rerun the mutating steps above, except `sync_mappings.py` with placeholder credentials, to confirm each reports no change. `deploy_2fa.py --apply` reaches the same converged state in one pass on a host that already has `pam_u2f.so` and both service files, and a second `deploy_2fa.py --apply` reports no change there. On a host that still needs the package the guard reads the state ahead of the run, so its first pass installs the module and leaves the two PAM rows skipped, and the next pass protects them. When you are done, remove the article's changes:
 
 ```bash
 uv run python examples/articles/pam_u2f/rollback.py --apply

@@ -3,7 +3,8 @@
 
 """Read active jails and their counters on real hosts; never change ban state.
 
-After a ``fail2ban-client ping`` precheck it gathers ``fail2ban.Fail2banJails``
+After a ``fail2ban-client ping`` precheck -- which names the install step when
+the daemon is unavailable -- it gathers ``fail2ban.Fail2banJails``
 per host and then ``Fail2banJailStatus`` for each jail, printing the counters
 as JSON. It is purely a fact reader -- no operation is deployed -- so it
 reports ban state without altering it, and every host is closed in the
@@ -25,11 +26,11 @@ from reemote import Host, fail2ban, gather_fact
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from fail2ban_article_common import INVENTORY, checked_action
+from fail2ban_article_common import INSTALL_STEP, INVENTORY, checked_action
 
 
 async def inspect_hosts():
-    await checked_action("fail2ban-client ping")
+    await checked_action("fail2ban-client ping", needs=INSTALL_STEP)
     hosts = [Host.from_inventory(entry) for entry in INVENTORY]
     try:
         jails = await gather_fact(hosts, fail2ban.Fail2banJails, sudo=True)

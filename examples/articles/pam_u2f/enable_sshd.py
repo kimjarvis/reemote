@@ -10,6 +10,14 @@ authentication methods to key plus keyboard-interactive and enabling that
 prompt while leaving the rest of the file intact. Both elevate with
 ``privilege_kwargs``.
 
+**Host prerequisite.** The PAM request carries ``when=can_protect_sshd``, filled by
+the snapshot probe ``execute`` runs ahead of the preview: the service file has to
+exist -- the operation will not invent one -- and ``pam_u2f.so`` has to be
+installed, or the line denies logins instead of protecting them. A host missing
+either plans ``[skipped: when guard can_protect_sshd]`` rather than failing the
+batch; the sshd_config transform is not guarded, since editing that file needs
+neither. Run ``install_u2f.py --apply`` first for the module.
+
 Run it with::
 
     uv run python examples/articles/pam_u2f/enable_sshd.py
@@ -27,6 +35,7 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from pam_u2f_article_common import (
     INVENTORY,
+    can_protect_sshd,
     execute,
     parse_apply_flag,
     privilege_kwargs,
@@ -77,6 +86,7 @@ def deploy(host: Host) -> Generator[OperationRequest]:
         name="Require U2F for sshd",
         service="sshd",
         rule=SSHD_RULE,
+        when=can_protect_sshd,
         **become,
     )
     yield op(
@@ -90,7 +100,9 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
 
 async def main() -> None:
-    await execute(deploy, apply_changes=parse_apply_flag(__doc__))
+    await execute(
+        deploy, apply_changes=parse_apply_flag(__doc__), protects=("sshd",)
+    )
 
 
 if __name__ == "__main__":

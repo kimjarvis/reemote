@@ -694,11 +694,19 @@ async def options(
             ``key=value`` form, applied to every named snap, or
             ``snap:key=value`` form, applied only to the named snap. Array-valued
             assignments are canonicalized to compact JSON before comparison.
-            Prefer tuples when building requests via ``op()``.
+            An empty value is snapd's own unset form: ``proxy.http=`` clears the
+            option. Prefer tuples when building requests via ``op()``.
         **kwargs: Additional keyword arguments.
 
     Yields:
         Command: One ``snap set -s`` command per namespace whose values differ.
+
+    .. note::
+        A write to ``system`` configures snapd itself rather than one snap, so it
+        changes how every later store transaction on the host reaches the store --
+        a placeholder proxy there fails unrelated installs with
+        ``proxyconnect tcp: ... no such host``. Reverse such a write in the same
+        deploy, or in the teardown that follows it.
 
     **Raises:**
 
@@ -729,15 +737,26 @@ async def options(
             sudo=True,
         )
 
-        # Configure snapd's global system namespace
+        # Configure snapd's global system namespace (fleet-wide: every later store
+        # transaction on the host routes through it, so unset it again with an empty
+        # value, as the last request below does)
         yield op(
             snap.options,
             name="Configure snapd proxy",
             packages=("system",),
             options=(
-                "proxy.http=http://proxy.example.com:3128/",
-                "proxy.https=http://proxy.example.com:3128/",
+                "proxy.http=http://snap-proxy.invalid:3128/",
+                "proxy.https=http://snap-proxy.invalid:3128/",
             ),
+            sudo=True,
+        )
+
+        # Clear it again -- an empty value is snapd's unset form
+        yield op(
+            snap.options,
+            name="Unset the snapd proxy",
+            packages=("system",),
+            options=("proxy.http=", "proxy.https="),
             sudo=True,
         )
         ```

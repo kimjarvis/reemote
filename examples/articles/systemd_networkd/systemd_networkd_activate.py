@@ -29,6 +29,14 @@ converged answer for it is "send nothing". ``link_state`` also takes a link
 down (``up=False``); doing that to the interface carrying your SSH session
 drops the connection.
 
+Every request here speaks ``networkctl``, and a default Enterprise Linux install
+ships no such command: the row asks the harness to ``probe`` for the CLI and adds
+``has_networkctl`` to each ``when`` guard. Both happen ahead of the preview, which is
+the phase whose ``NetworkdLinks`` read would otherwise exit 127, so a host without the
+command is named (``== Skipped (no networkctl): ... ==``) and its requests plan as
+skipped rather than failing the batch. The unit files stay readable there —
+``systemd_networkd_inspect.py`` still lists them.
+
 Run it with::
 
     uv run python examples/articles/systemd_networkd/systemd_networkd_activate.py
@@ -45,6 +53,7 @@ from reemote import op, systemd_networkd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from systemd_networkd_article_common import (
     execute,
+    has_networkctl,
     is_ubuntu_or_redhat,
     load_inventory,
     parser,
@@ -64,7 +73,7 @@ def build_deploy(interface=DEFAULT_INTERFACE, renew=False):
             name=f"Keep {interface} up",
             interface=interface,
             sudo=True,
-            when=is_ubuntu_or_redhat,
+            when=(is_ubuntu_or_redhat, has_networkctl),
         )
         if renew:
             yield op(
@@ -73,14 +82,14 @@ def build_deploy(interface=DEFAULT_INTERFACE, renew=False):
                 interfaces=(interface,),
                 renew=True,
                 sudo=True,
-                when=is_ubuntu_or_redhat,
+                when=(is_ubuntu_or_redhat, has_networkctl),
             )
         else:
             yield op(
                 systemd_networkd.reload,
                 name="Re-read networkd unit files",
                 sudo=True,
-                when=is_ubuntu_or_redhat,
+                when=(is_ubuntu_or_redhat, has_networkctl),
             )
 
     return deploy
@@ -105,7 +114,12 @@ async def main(argv=None):
         "interface carrying the session."
     )
     deploy = build_deploy(interface=args.interface, renew=args.renew)
-    await execute(load_inventory(args.inventory), deploy, apply_changes=args.apply)
+    await execute(
+        load_inventory(args.inventory),
+        deploy,
+        apply_changes=args.apply,
+        probe=True,
+    )
 
 
 if __name__ == "__main__":

@@ -21,6 +21,7 @@ _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from fail2ban_article_common import (
+    INSTALL_STEP,
     INVENTORY,
     argument_parser,
     checked_action,
@@ -50,7 +51,7 @@ async def main():
         "state", nargs="?", default="unban", choices=("ban", "unban")
     )
     args = parser.parse_args()
-    await checked_action("fail2ban-client status sshd")
+    await checked_action("fail2ban-client status sshd", needs=INSTALL_STEP)
     await execute(
         lambda host: deploy(host, args.state == "ban"), apply_changes=args.apply
     )

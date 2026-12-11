@@ -19,8 +19,11 @@ source::
 
 Re-running the script on a connected node sends nothing: the first operation is a
 no-op once the backend state is ``Running``, and the second agrees the node is
-already connected. The node is assumed to have Tailscale installed and
-``tailscaled`` running, which ``tailscale_install.py`` arranges.
+already connected. The node also needs Tailscale installed and ``tailscaled``
+running, so this row passes ``provision=True`` instead of assuming the package is
+ambient: the harness applies the tailscale provisioner ahead of the preview,
+because the preview's own status read is a ``tailscale status --json`` that exits
+127 on a host with no client.
 
 Run it with::
 
@@ -64,7 +67,12 @@ def deploy(host):
 
 async def main(argv=None):
     args = parser(__doc__).parse_args(argv)
-    await execute(load_inventory(args.inventory), deploy, apply_changes=args.apply)
+    await execute(
+        load_inventory(args.inventory),
+        deploy,
+        apply_changes=args.apply,
+        provision=True,
+    )
 
 
 if __name__ == "__main__":

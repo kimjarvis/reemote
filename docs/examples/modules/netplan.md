@@ -14,7 +14,14 @@ RedHat hosts; `Alpine` is excluded on capability, not convenience — the `apk` 
 answer `No matching packages found` for `netplan`, and the vendor ships no Alpine build
 — so an Alpine host has nothing to report, is skipped by the guard with a visible
 reason, and is never contacted by the provisioner. The directory's `deprovision_netplan.py`
-takes the RedHat `netplan` RPM back off (the Ubuntu deb is base-image-owned and kept).
+takes the RedHat `netplan` RPM back off (the Ubuntu deb is base-image-owned and kept)
+and, before that removal, probes name service on every netplan host with
+`getent hosts pypi.org`: a host that no longer resolves — `netplan try` re-takes the
+lease on the interface carrying its own SSH session, and on some hosts the re-take
+never hands the DNS scope back to `resolved` — gets one `networkctl reload` (only
+where `systemd-networkd` runs) and a re-probe, with any host still nameless reported
+as a warning rather than raised. That self-check is what keeps an apply-induced
+resolver fault inside this directory instead of leaking it to the ones that run next.
 The three config-reading facts elevate *themselves* — a `0600` root-owned
 file is invisible to the login user, so the fact probes `sudo -n` and falls back
 to the inventory-selected escalation tool — which is why the gather examples pass

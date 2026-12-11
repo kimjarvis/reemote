@@ -26,7 +26,12 @@ the unit's own ExecStop takes ``lxcbr0`` down with it), then the packages come
 out per family: the Ubuntu pair purge, and on RedHat the union of the install
 set and the EPEL release that made it resolvable (the bridge script left no
 file to clean; it is the package's own payload). The Alpine host is never
-contacted, exactly as in provisioning -- it has no ``LXC_FAMILIES`` entry.
+contacted, exactly as in provisioning -- it has no ``LXC_FAMILIES`` entry. A
+RedHat host the kernel capability probe set aside is walked all the same, because
+every half above is guarded: where nothing was installed, ``Which`` finds no
+``lxc-ls`` so the fixture pass returns at its first barrier, the absent
+``lxc-net`` unit already reads stopped and disabled, and the transaction names
+packages the host never had.
 
 Clearing the snapshots first is not decoration: ``lxc-destroy`` refuses a
 container that has any (``web-01 has snapshots``, exit 1), and ``lxc_snapshot.py``

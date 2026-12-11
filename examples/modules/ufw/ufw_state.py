@@ -49,6 +49,25 @@ RHEL ufw backend, so the shared hosts are never actually shut; the undo
 pattern is what keeps the example safe to run alongside the others. Even
 an interrupted demo therefore returns the host to its original state.
 
+Two guards keep a kernel that cannot carry ufw from being *asked* to enable
+it. A partially-applied ``ufw --force enable`` is not self-cleaning: the
+restore pass runs ``ufw disable``, and ufw reports inactive, yet the user
+chains it had already created stay loaded -- on a kernel that passes the probe
+as well as on one that fails it, because ``ufw disable`` deactivates the unit
+and flushes rules but never deletes the chains a restore created. So ``main``
+first asks the booted kernel one read-only question -- can it load
+``xt_conntrack``, the match every ufw rule file uses (``modprobe -n`` resolves
+the module and loads nothing) -- and prints a ``== Skipped (host): reason ==``
+line for each host that answers no, dropping it from every pass so nothing is
+installed or enabled there. That is not a family claim: on this rig one
+Enterprise Linux host's trimmed kernel fails the probe while its sibling passes
+it. After the restore pass the script deletes the chains the demo made, using
+the directory's one teardown (:func:`deprovision_ufw.sweep_chains`), then counts
+them back: a run that still finds ``ufw-*`` chains says so and exits non-zero
+instead of reporting a clean hand-back. Sweeping here is what makes the demo
+self-undoing like its siblings; running ``deprovision_ufw.py`` on its own stays
+the way to clear chains an interrupted run left behind.
+
 Every request carries ``when=is_redhat``, the declarative eligibility guard: the
 predicate reads only **static** inventory data -- ``host.family``, set by the
 ``\"family\"`` key of the inventory entry -- and is a stable module-level function, so
@@ -69,6 +88,7 @@ import json
 import sys
 from collections.abc import Generator
 from pathlib import Path
+from typing import Any
 
 from reemote import (
     CommandError,
@@ -77,11 +97,13 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    Shell,
     UfwRules,
     UfwStatus,
     dnf,
     format_log,
     format_plan,
+    gather_action,
     gather_fact,
     op,
     run,
@@ -89,8 +111,37 @@ from reemote import (
     validate_inventory,
 )
 
+_HERE = Path(__file__).resolve().parent
+if str(_HERE) not in sys.path:
+    sys.path.insert(0, str(_HERE))
+# The directory owns one chain teardown; the demo calls it on the way out so a
+# normal run leaves nothing for the boundary script to find.
+from deprovision_ufw import sweep_chains
+
 # The lockout guard opened before the enable and removed on the way out.
 SSH_GUARD = {"port": 22, "protocol": "tcp", "comment": "ufw_state ssh guard"}
+
+# The one question worth asking before anything is installed or enabled. ufw's
+# rule files are legacy x_tables, so a booted kernel that cannot load the
+# ``conntrack`` match cannot carry the ruleset ``ufw --force enable`` restores;
+# ``modprobe -n`` only resolves the module, so the probe mutates nothing. One
+# match stands in for the set -- a kernel missing it is missing them all.
+UFW_RULE_PROBE = "modprobe -n xt_conntrack"
+
+# Stand-in reason for a host that failed the probe without printing one:
+# ``modprobe`` writes its ``FATAL`` line to stderr, which
+# :func:`probe_rule_support` reads first, and the exit status is the verdict.
+BLOCKED_REASON = (
+    "the running kernel cannot load xt_conntrack, which every ufw rule file "
+    "needs, so `ufw --force enable` would fail part-way and leave its chains loaded"
+)
+
+# The residue a half-applied enable keeps: the user chains ufw created before
+# its rule restore failed. ``ufw disable`` deactivates the unit and flushes the
+# rules it can reach, but not chains from a restore that never finished, so the
+# example counts them itself. ``grep -c`` answers ``0`` for no match, hence the
+# trailing ``|| true`` -- the exit status is data here, the number is the answer.
+CHAIN_COUNT_COMMAND = "iptables -S 2>/dev/null | grep -c '^-N ufw' || true"
 
 
 def _port_token(port: int | str | tuple) -> str:
@@ -153,6 +204,84 @@ def is_redhat(host: Host) -> bool:
     so both deploy phases reach the same eligibility decision.
     """
     return host.family == "RedHat"
+
+
+async def probe_rule_support(entries: list[dict[str, Any]]) -> dict[str, str]:
+    """Ask each host's booted kernel whether it can carry ufw's rule files.
+
+    Fans :data:`UFW_RULE_PROBE` out as one elevated ``Shell`` action and returns
+    the hosts that answered no, mapped to the reason. A question about the kernel
+    rather than a mutation, so a non-zero exit is the expected answer and nothing
+    is raised for it: each blocked host maps to the last non-empty line of its own
+    stderr, falling back to :data:`BLOCKED_REASON` when it failed silently. Fresh
+    ``Host`` objects, every connection closed in the ``finally`` so the probe
+    never leaks a session; an unreachable host or a rejected credential still
+    raises, as it does for the other ``gather_action`` calls here.
+    """
+    if not entries:
+        return {}
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        results = await gather_action(
+            hosts, Shell, command=UFW_RULE_PROBE, sudo=True
+        )
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    blocked: dict[str, str] = {}
+    for name, result in results.items():
+        if result["exit_status"] == 0:
+            continue
+        lines = [
+            line.strip()
+            for line in (result["stderr"] or "").splitlines()
+            if line.strip()
+        ]
+        blocked[name] = lines[-1] if lines else BLOCKED_REASON
+    return blocked
+
+
+def drop_blocked(
+    inventory: list[dict[str, Any]], blocked: dict[str, str]
+) -> list[dict[str, Any]]:
+    """Return the entries the demo may drive, naming each skipped host and why.
+
+    Each blocked host gets its own ``== Skipped (host): reason ==`` line -- the
+    per-host report the ``when=is_redhat`` guard cannot produce, because a family
+    name cannot speak for one host's kernel -- and the survivors keep their
+    inventory order. An empty ``blocked`` prints nothing and copies the inventory
+    through.
+    """
+    if not blocked:
+        return list(inventory)
+    for entry in inventory:
+        name = entry["host"]
+        if name in blocked:
+            print(f"== Skipped ({name}): {blocked[name]} ==")
+    return [entry for entry in inventory if entry["host"] not in blocked]
+
+
+async def count_loaded_chains(entries: list[dict[str, Any]]) -> dict[str, int]:
+    """Count the ``ufw-*`` chains still loaded in each host's filter table.
+
+    The hand-back check :meth:`main` runs after its restore pass. The read is
+    masked to ``0``, so a host with no ``iptables`` or no ufw chains answers zero
+    and plans no complaint; a non-zero ``exit_status`` from the pipeline itself is
+    reported rather than treated as a count.
+    """
+    if not entries:
+        return {}
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        results = await gather_action(
+            hosts, Shell, command=CHAIN_COUNT_COMMAND, sudo=True
+        )
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    counts: dict[str, int] = {}
+    for name, result in results.items():
+        text = (result["stdout"] or "").strip()
+        counts[name] = int(text) if text.isdigit() else 0
+    return counts
 
 
 def install(host: Host) -> Generator[OperationRequest]:
@@ -255,6 +384,8 @@ def restore_deploy(host: Host) -> Generator[OperationRequest]:
 
 async def main() -> None:
     hosts: list[Host] = []
+    entries: list[dict[str, Any]] = []
+    demo_entries: list[dict[str, Any]] = []
     restore_needed = False
     try:
         inventory = json.loads(Path("inventory.json").read_text(encoding="utf-8"))
@@ -262,19 +393,29 @@ async def main() -> None:
         print("== Inventory loaded from inventory.json ==")
         print(", ".join(entry["host"] for entry in inventory))
 
+        # Kernel probe first, so a host that cannot carry ufw's rule files is
+        # never asked to: it is dropped from every pass below, which means
+        # nothing is installed on it and no half-filled chains are created.
+        blocked = await probe_rule_support(
+            [entry for entry in inventory if entry.get("family") == "RedHat"]
+        )
+        entries = drop_blocked(inventory, blocked)
+        demo_entries = [
+            entry for entry in entries if entry.get("family") == "RedHat"
+        ]
+
         # Materialize the RedHat hosts up front so the capture can read
         # their state through the inventory's own connections (closed
         # below), before the demo mutates it.
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
-        hosts = [host for host in all_hosts if is_redhat(host)]
-        skipped = [host.name for host in all_hosts if host not in hosts]
+        hosts = [Host.from_inventory(entry) for entry in demo_entries]
+        skipped = [entry["host"] for entry in entries if entry not in demo_entries]
         if skipped:
             print("\n== Skipped (when guard is_redhat): " + ", ".join(skipped) + " ==")
 
         # Prerequisite run: install the EPEL repo and ufw (idempotent,
         # sudo=True). Installing leaves the firewall inactive and its
         # ruleset untouched, so nothing here needs undoing.
-        await run(inventory, install)
+        await run(entries, install)
 
         # Capture the active flag and the stored ruleset now that ufw is
         # installed -- before the demo enables or opens anything. The
@@ -294,12 +435,12 @@ async def main() -> None:
         # --dry: prepare phase only. Facts are still gathered over SSH (read-only)
         # so the plan reflects each host's real pre-deployment state; no command
         # that mutates a host is sent.
-        plans, _, _hosts = await run(inventory, deploy, dry=True)
+        plans, _, _hosts = await run(entries, deploy, dry=True)
         print("== Plan (prepare phase, --dry) ==")
         print(format_plan(plans))
 
         # Real run: prepare, then apply in lockstep across hosts over SSH.
-        plans, report, _hosts = await run(inventory, deploy)
+        plans, report, _hosts = await run(entries, deploy)
         print("\n== Run log (apply phase) ==")
         assert report is not None
         print(format_log(report))
@@ -330,7 +471,7 @@ async def main() -> None:
         if restore_needed:
             print("\n== Restore pass (undo the demo) ==")
             try:
-                _, restore_report, _ = await run(inventory, restore_deploy)
+                _, restore_report, _ = await run(entries, restore_deploy)
                 assert restore_report is not None
                 print(format_log(restore_report))
             except (CommandError, HostConnectionError, PrivilegeError) as exc:
@@ -338,6 +479,34 @@ async def main() -> None:
                 # exit non-zero even when the demo itself succeeded.
                 print(f"\nERROR: restore pass failed: {exc}", file=sys.stderr)
                 raise SystemExit(1) from exc
+        # The hand-back check: disabling ufw is not the same as its chains being
+        # gone, because a restore leaves the chains it created behind. Delete them
+        # with the directory's own teardown, then count them, and refuse to report
+        # a clean run while any remain -- the same non-zero exit the failed restore
+        # above takes, so a demo that errored and left state behind still reads as
+        # an error to the caller.
+        if demo_entries:
+            try:
+                residue = await sweep_chains(demo_entries)
+                counts = await count_loaded_chains(demo_entries)
+            except (CommandError, HostConnectionError, PrivilegeError) as exc:
+                print(f"\nERROR: chain check failed: {exc}", file=sys.stderr)
+                raise SystemExit(1) from exc
+            left = {name: count for name, count in counts.items() if count}
+            if left or residue:
+                detail = ", ".join(
+                    f"{name} ({left[name]} chain(s))"
+                    if name in left
+                    else f"{name} ({', '.join(sorted(residue[name]))})"
+                    for name in sorted(set(left) | set(residue))
+                )
+                print(
+                    "\nERROR: ufw chains still loaded after the restore pass: "
+                    f"{detail}; examples/modules/ufw/deprovision_ufw.py clears them",
+                    file=sys.stderr,
+                )
+                raise SystemExit(1)
+            print("\n== No ufw-* chains remain (host back to its pre-demo state) ==")
 
 
 if __name__ == "__main__":

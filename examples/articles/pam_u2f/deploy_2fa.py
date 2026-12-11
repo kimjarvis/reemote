@@ -10,6 +10,15 @@ compose into one role-style run. Every step keeps its own family-aware
 escalation, and the combined deploy runs through the shared preview-first
 ``execute``.
 
+The two PAM steps keep their ``can_protect_*`` guards, so ``execute`` is told that
+this row protects both ``sudo`` and ``sshd``: the snapshots behind those guards are
+filled before the preview, and a host missing either service file or the module
+plans as skipped while the hosts that can carry the rules still run. The guard
+reads the state *ahead* of the run, so on a host that still needs the package the
+first ``--apply`` installs it and leaves both rules skipped, and the next run
+protects them -- the conservative order, since a rule naming a module PAM cannot
+load denies login.
+
 Run it with::
 
     uv run python examples/articles/pam_u2f/deploy_2fa.py
@@ -48,7 +57,9 @@ def deploy(host: Host) -> Generator[OperationRequest]:
 
 
 async def main() -> None:
-    await execute(deploy, apply_changes=parse_apply_flag(__doc__))
+    await execute(
+        deploy, apply_changes=parse_apply_flag(__doc__), protects=("sudo", "sshd")
+    )
 
 
 if __name__ == "__main__":

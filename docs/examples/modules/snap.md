@@ -75,6 +75,20 @@ fleet no host currently ships the lxd snap, so that half renders
 `[skipped: when guard has_lxd]` and the system half acts. Like the package
 example, the script is offline-tested as well as swept.
 
+A third request clears the proxy again, with empty values — snapd's own unset form,
+rendered `snap set -s system 'proxy.http=' 'proxy.https='`. That reversal is not
+cosmetic: `system` is snapd-wide, so a placeholder proxy left in place makes every
+later store transaction on the host fail with `proxyconnect tcp: … no such host` —
+including the directory's own next row and the `uv` and `ruff` provisioners, which
+install a snap. The placeholder is therefore an RFC 2606 reserved name
+(`snap-proxy.invalid`) rather than one that could be mistaken for a live proxy. The
+boundary teardown `deprovision_snap.py` clears the same two keys, on both families and
+ahead of the RedHat package removal: on Enterprise Linux the setting would otherwise
+disappear only by accident, with the package, while on Ubuntu the base-image rule keeps
+snapd installed and nothing else would reverse it. That step is gated on a
+`SnapOptions('system')` snapshot, so a host with no proxy set receives no request and a
+second, already-clean run of the teardown converges without writing.
+
 ::: snap_options
     options:
       members: []

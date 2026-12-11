@@ -7,6 +7,7 @@ This is a *usage* example, not part of the library. It is the teardown twin of
 ``provision_snap.py``, reversing its three actions on the only family that
 helper touches::
 
+    sudo snap set -s system proxy.http= proxy.https=  # what the examples set
     sudo systemctl disable --now snapd snapd.socket  # the bring-up's enable
     sudo rm /snap                                    # the bring-up's symlink
     sudo dnf -y remove snapd epel-release            # the two installs
@@ -16,6 +17,19 @@ entry in ``provision_snap``'s table: Ubuntu ships snapd in its base image (the
 provisioner installs nothing there, so the teardown must remove nothing --
 purging it would be a change provisioning never made, against the base-image
 KEEP rule), and the snap examples skip Alpine outright.
+
+One step runs on both families, ahead of that table. ``snap_options.py`` writes
+snapd's own ``system`` namespace, and a proxy is fleet-wide state rather than a
+per-snap setting: while ``proxy.https`` names a host that does not exist, every
+later store transaction fails with ``proxyconnect tcp: ... no such host`` -- the
+next row of its own directory, and the ``uv`` and ``ruff`` provisioners. On RedHat
+the setting would have disappeared by accident, with the package; on Ubuntu it
+survives the boundary precisely because the KEEP rule forbids removing snapd, so
+this teardown clears it wherever the client is installed. The unset runs through
+``snap.options`` with empty values -- snapd's documented unset form -- and is
+gated on a pre-deploy ``SnapOptions('system')`` snapshot: a host with no proxy set
+receives no request at all, which is what lets a second, already-clean run of this
+script converge instead of writing.
 
 Within the RedHat deploy the order mirrors the install's reverse: the two
 ``systemd.service`` requests stop and disable the client's units first (the
@@ -47,10 +61,13 @@ from reemote import (
     OperationRequest,
     PrivilegeError,
     Shell,
+    SnapOptions,
     dnf,
     gather_action,
+    gather_fact,
     op,
     run,
+    snap,
     systemd,
     validate_inventory,
 )
@@ -65,6 +82,66 @@ from provision_snap import EPEL_PACKAGES, SNAPD_PACKAGES
 # nothing. ``rm`` (not ``rm -rf``): the test proves it is a link, and removing
 # a link must never recurse into the directory it points at.
 SNAP_LINK_CLEANUP_COMMAND = "sh -c 'if [ -L /snap ]; then rm /snap; fi'"
+
+# Every family the snap examples touch, i.e. every family that has a ``snap``
+# client to talk to snapd with. ``provision_snap`` installs it on RedHat and
+# Ubuntu ships it, while Alpine is skipped outright.
+SNAP_FAMILIES = ("Ubuntu", "RedHat")
+
+# The two snapd-wide keys ``snap_options.py`` sets in the ``system`` namespace.
+PROXY_KEYS = ("proxy.http", "proxy.https")
+
+# An empty value is snapd's documented unset, and ``snap.options`` renders exactly
+# that; the tuple is built from the names so the read below and the write here
+# cannot drift apart.
+UNSET_PROXY_OPTIONS = tuple(f"{key}=" for key in PROXY_KEYS)
+
+# ``host.name`` -> that host has a proxy set in snapd's ``system`` namespace.
+# Filled in control-side by :func:`main` from the ``SnapOptions`` fact before the
+# unset deploy runs, so :func:`carries_proxy` reads a snapshot rather than a
+# mutable fact and stays equal in both phases.
+PROXIED: dict[str, bool] = {}
+
+
+def carries_proxy(host: Host) -> bool:
+    """``when`` guard: the snapshot says this host really has the proxy set."""
+    return PROXIED.get(host.name) is True
+
+
+def unset_system_proxy(host: Host) -> Generator[OperationRequest]:
+    """Clear the fleet-wide proxy ``snap_options.py`` wrote, if it is set.
+
+    One ``snap.options`` request on snapd's own namespace, elevated because the
+    configuration is root-owned. The guard is what makes a host that never had the
+    setting converge as a skip rather than as a write.
+    """
+    yield op(
+        snap.options,
+        name="Unset the snapd system proxy",
+        packages=("system",),
+        options=UNSET_PROXY_OPTIONS,
+        sudo=True,
+        when=carries_proxy,
+    )
+
+
+async def _read_proxied(entries: list[dict[str, Any]]) -> dict[str, bool]:
+    """Read one host -> boolean map for :data:`PROXIED`, control-side.
+
+    ``SnapOptions('system')`` is ``snap get -d system`` flattened to dotted keys,
+    and reads ``{}`` on a host with no snapd at all, so this asks only the families
+    the examples act on. A key set to the empty string is already unset: snapd
+    keeps the name after ``snap set -s system proxy.http=``, so the test is on a
+    non-empty value rather than on the key existing.
+    """
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        options = await gather_fact(hosts, SnapOptions, "system")
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    return {
+        name: any(options[name].get(key) for key in PROXY_KEYS) for name in options
+    }
 
 
 def remove_snapd_dnf(host: Host) -> Generator[OperationRequest]:
@@ -126,14 +203,31 @@ async def _clean_link(entries: list[dict[str, Any]]) -> None:
 
 
 async def deprovision_snap(inventory: list[dict[str, Any]]) -> None:
-    """Tear snapd back down on every RedHat inventory host.
+    """Tear snapd state back down on every Ubuntu and RedHat inventory host.
 
-    The mirror of ``provision_snap``: ``run`` the removal deploy, then the
-    elevated symlink cleanup; entries of any other family are left alone. Same
-    error contract: ``HostConnectionError`` / ``PrivilegeError`` for transport
-    and escalation failures, ``CommandError`` naming the host for a failing
-    transaction or shell.
+    The fleet-wide ``system`` proxy goes first, on both families: the read and the
+    unset both need the ``snap`` client, which the RedHat deploy below removes. Then
+    the mirror of ``provision_snap``: ``run`` the removal deploy, then the elevated
+    symlink cleanup; entries of any other family are left alone. Same error
+    contract: ``HostConnectionError`` / ``PrivilegeError`` for transport and
+    escalation failures, ``CommandError`` naming the host for a failing transaction
+    or shell.
     """
+    eligible = [entry for entry in inventory if entry.get("family") in SNAP_FAMILIES]
+    if eligible:
+        PROXIED.clear()
+        PROXIED.update(await _read_proxied(eligible))
+        untouched = sorted(
+            entry["host"] for entry in eligible if not PROXIED.get(entry["host"])
+        )
+        if untouched:
+            print(
+                "== Skipped (no snapd system proxy set): "
+                + ", ".join(untouched)
+                + " =="
+            )
+        await run(eligible, unset_system_proxy)
+
     removed: list[dict[str, Any]] = []
     for family, deploy in DEPROVISIONERS.items():
         entries = [entry for entry in inventory if entry.get("family") == family]
@@ -162,10 +256,10 @@ async def main() -> None:
     hosts = [
         entry["host"]
         for entry in inventory
-        if entry.get("family") in DEPROVISIONERS
+        if entry.get("family") in SNAP_FAMILIES
     ]
     if not hosts:
-        print("\n== No host in the 'RedHat' family; nothing to deprovision ==")
+        print("\n== No host in the 'Ubuntu' or 'RedHat' family; nothing to deprovision ==")
         return
 
     print(f"== Deprovisioning snapd on: {', '.join(hosts)} ==")
@@ -175,7 +269,10 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== snapd removed (host back to its pre-provision state) ==")
+    print(
+        "== snapd state reversed (proxy cleared, package removed where "
+        "provisioning installed it; host back to its pre-provision state) =="
+    )
 
 
 if __name__ == "__main__":

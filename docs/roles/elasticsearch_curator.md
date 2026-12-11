@@ -186,8 +186,10 @@ uv run python examples/roles/elasticsearch_curator.py
 The runner passes two call-site `overrides` — two cluster endpoints, so the
 rendered `hosts:` line is visibly the template's own flow-style list rather than
 the default's single entry, and `pip_extra_args="--ignore-installed"`, which is
-what lets the pip install write a PEP 668 host whose distro-owned PyYAML has no
-`RECORD` file. It also composes the EPEL prerequisite: on a RHEL-family host
+what lets the pip install overwrite a distro-owned `PyYAML` that has no `RECORD`
+file. It is *not* the answer to PEP 668: the marker refuses the install before
+pip looks at any dependency, which is why the runner also gates on it (below).
+It also composes the EPEL prerequisite: on a RHEL-family host
 `scoped("epel", repo_epel(epel_vars))` runs ahead of the role, because the role's
 `--enablerepo=epel` package request needs the repository to exist. The
 `dry=True` pass is a one-wave preview: the role's
@@ -195,6 +197,20 @@ first item is the distribution read that gates the Ubuntu wheel request (and on
 RedHat `repo_epel`'s own distribution read comes first), so the
 run parks there (`barrier: distribution → unknown until run`) and applies no
 request.
+
+Before either pass runs, `curator_supported` asks each Ubuntu and RedHat host's own
+interpreter whether its stdlib carries the `EXTERNALLY-MANAGED` marker — through
+`sysconfig`, since Enterprise Linux keeps its stdlib under `/usr/lib64` where an
+`/usr/lib` glob finds nothing either way — and drops the hosts that do, unless the
+entry's `elasticsearch_curator` mapping or the overrides give one of the two
+channels §2 names. A declined host is out of the inventory before the deploy is
+built, so it emits no wave and no error, only a
+`== Skipped (PEP 668, no pip channel): … ==` line. The undo pass carries the
+matching courtesy: a `server.Which` read of the derived pip executable sits
+between the cron entry and the two distributions, so a host that never received
+pip hands back no `pip3` command rather than raising *command not found* from
+inside the teardown — which is how one host's aborted install used to publish a
+second fault host.
 
 **Run the program twice.** The live Ubuntu 24.04 run converged on every request
 but one: the pip package, the directory, both files at their modes and the cron

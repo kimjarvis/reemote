@@ -227,6 +227,36 @@ def test_example_names_do_not_shadow_standard_library_modules(examples):
         assert name not in sys.stdlib_module_names, name
 
 
+# The two PAM rows carry the article's per-host ``when`` guard; no other request does.
+GUARDED_REQUESTS = {
+    "Require U2F for sudo": "can_protect_sudo",
+    "Require U2F for sshd": "can_protect_sshd",
+}
+
+
+@pytest.fixture(autouse=True)
+def unfilled_guard_snapshots(examples):
+    """Start each test with the PAM probe unanswered.
+
+    ``SERVICE_FILES``/``MODULE`` are module-level snapshots a live run fills over
+    SSH before planning, so tests have to begin with them empty -- the offline state
+    where every guard refuses -- and mark the hosts they mean to protect.
+    """
+    common = examples["pam_u2f_article_common"]
+    common.SERVICE_FILES.clear()
+    common.MODULE.clear()
+    yield
+
+
+def mark_ready(examples, host: SimulatedHost, *services: str, module: bool = True) -> None:
+    """Record what ``capture_services`` would have probed, without opening SSH."""
+    common = examples["pam_u2f_article_common"]
+    for service in services:
+        common.SERVICE_FILES.setdefault(service, {})[host.name] = True
+    if module:
+        common.MODULE[host.name] = True
+
+
 def test_real_host_cli_examples_start_without_connecting(examples):
     for name in EXAMPLE_NAMES:
         if name in {"pam_u2f_article_common", "inspect_u2f"}:
@@ -279,7 +309,12 @@ def test_article_inventory_validates_and_loads_every_host(examples):
 def test_deploys_build_hashable_family_escalating_requests(examples, host, example_name):
     requests = drain(examples[example_name].deploy, host)
     common = examples["pam_u2f_article_common"]
-    assert all(request.when == () for request in requests)
+    for request in requests:
+        guard = GUARDED_REQUESTS.get(request.name)
+        if guard is None:
+            assert request.when == (), (example_name, request.name)
+        else:
+            assert request.when == (getattr(common, guard),), (example_name, request.name)
     assert all(
         escalation(request) == common.BECOME_METHODS[host.family] for request in requests
     )
@@ -325,6 +360,7 @@ async def test_sync_mappings_converges(examples, host):
 
 async def test_enable_sudo_converges(examples, host):
     seed_file(host, "/etc/pam.d/sudo", PAM_STACK, 644)
+    mark_ready(examples, host, "sudo")
     first = await apply(host, examples["enable_sudo"].deploy)
     second = await apply(host, examples["enable_sudo"].deploy)
     assert first.log[0].changed
@@ -336,6 +372,7 @@ async def test_enable_sudo_converges(examples, host):
 async def test_enable_sshd_converges(examples, host):
     seed_file(host, "/etc/pam.d/sshd", PAM_STACK, 644)
     seed_file(host, examples["enable_sshd"].SSHD_CONFIG_PATH, SSHD_CONFIG, 644)
+    mark_ready(examples, host, "sshd")
 
     first = await apply(host, examples["enable_sshd"].deploy)
     second = await apply(host, examples["enable_sshd"].deploy)
@@ -411,6 +448,7 @@ async def test_restart_sshd_uses_changed_hosts_and_only_restarts_changed(
     restart = examples["restart_sshd"]
     seed_file(host, "/etc/pam.d/sshd", PAM_STACK, 644)
     seed_file(host, sshd.SSHD_CONFIG_PATH, SSHD_CONFIG, 644)
+    mark_ready(examples, host, "sshd")
 
     first = await apply(host, sshd.deploy)
     notified = changed_hosts(first, restart.CHANGED_NAMES)
@@ -430,14 +468,35 @@ async def test_restart_sshd_uses_changed_hosts_and_only_restarts_changed(
 
 def test_restart_sshd_defines_both_runs(examples):
     source = (EXAMPLE_DIR / "restart_sshd.py").read_text(encoding="utf-8")
+    # The probe has to precede the preview, or the guard reads an empty snapshot.
+    assert source.index('capture_services(("sshd",))') < source.index(
+        "await run(INVENTORY, enable_sshd_deploy, dry=True)"
+    )
     assert "await run(INVENTORY, enable_sshd_deploy)" in source
     assert "await run(INVENTORY, lambda host: restart(host, notified))" in source
+
+
+def test_the_pam_rows_probe_the_services_they_guard(examples):
+    # Each row names exactly the services whose requests carry a guard, so no row
+    # pays for a probe it cannot use and none plans against an unfilled snapshot.
+    expected = {
+        "enable_sudo.py": 'protects=("sudo",)',
+        "enable_sshd.py": 'protects=("sshd",)',
+        "deploy_2fa.py": 'protects=("sudo", "sshd")',
+    }
+    for name, marker in expected.items():
+        source = (EXAMPLE_DIR / name).read_text(encoding="utf-8")
+        assert marker in source, name
+    for name in ("install_u2f.py", "configure_global.py", "sync_mappings.py"):
+        source = (EXAMPLE_DIR / name).read_text(encoding="utf-8")
+        assert "protects=" not in source, name
 
 
 async def test_deploy_2fa_composes_every_request_and_converges(examples, host):
     seed_file(host, "/etc/pam.d/sshd", PAM_STACK, 644)
     seed_file(host, "/etc/pam.d/sudo", PAM_STACK, 644)
     seed_file(host, examples["enable_sshd"].SSHD_CONFIG_PATH, SSHD_CONFIG, 644)
+    mark_ready(examples, host, "sudo", "sshd")
 
     first = await apply(host, examples["deploy_2fa"].deploy)
     second = await apply(host, examples["deploy_2fa"].deploy)
@@ -499,6 +558,7 @@ async def test_documented_order_replays_converged_state_without_changes(examples
     seed_file(host, "/etc/pam.d/sshd", PAM_STACK, 644)
     seed_file(host, "/etc/pam.d/sudo", PAM_STACK, 644)
     seed_file(host, examples["enable_sshd"].SSHD_CONFIG_PATH, SSHD_CONFIG, 644)
+    mark_ready(examples, host, "sudo", "sshd")
 
     factories = (
         examples["install_u2f"].deploy,
@@ -543,14 +603,103 @@ def test_converged_deploy_plans_no_changes(examples, host):
 
 async def test_widened_examples_run_on_every_supported_family(examples):
     # The Ubuntu-only ``when`` guard is gone: a RedHat and an Alpine host now
-    # converge the same PAM requests rather than skipping them outright.
+    # converge the same PAM requests rather than skipping them outright. The
+    # per-host snapshot guard stays orthogonal -- it refuses only a host whose
+    # service file or module is missing, which this inventory does not have.
     for family in ("RedHat", "Alpine"):
         host = SimulatedHost(name=f"host-{family.lower()}", family=family)
         seed_file(host, "/etc/pam.d/sudo", PAM_STACK, 644)
+        mark_ready(examples, host, "sudo")
         first = await apply(host, examples["enable_sudo"].deploy)
         assert first.log[0].changed, family
         second = await apply(host, examples["enable_sudo"].deploy)
         assert not second.log[0].changed, family
+
+
+async def test_a_host_the_probe_refuses_is_skipped_not_failed(examples, host):
+    """The library's missing-stack raise becomes a planned skip behind ``when=``."""
+    common = examples["pam_u2f_article_common"]
+    sudo = examples["enable_sudo"]
+    seed_file(host, "/etc/pam.d/sudo", PAM_STACK, 644)
+
+    # Nothing probed -- the offline state -- so the guard reads the host as unready.
+    assert common.can_protect_sudo(host) is False
+    unprobed = await apply(host, sudo.deploy)
+    assert unprobed.log[0].skipped is True
+    assert not unprobed.log[0].changed
+    assert host.remote_files["/etc/pam.d/sudo"].decode() == PAM_STACK
+
+    # The stack exists but pam_u2f.so does not: the rule would deny sudo, so still
+    # skipped, and the untouched file is the whole point of the guard.
+    mark_ready(examples, host, "sudo", module=False)
+    assert common.can_protect_sudo(host) is False
+    assert (await apply(host, sudo.deploy)).log[0].skipped is True
+    assert host.remote_files["/etc/pam.d/sudo"].decode() == PAM_STACK
+
+    # Both snapshots answer, and the row behaves like the converging test above.
+    mark_ready(examples, host, "sudo")
+    assert common.can_protect_sudo(host) is True
+    first = await apply(host, sudo.deploy)
+    assert first.log[0].changed and not first.log[0].skipped
+    assert not (await apply(host, sudo.deploy)).log[0].changed
+    assert (
+        host.remote_files["/etc/pam.d/sudo"].decode()
+        == PAM_STACK + sudo.SUDO_RULE + "\n"
+    )
+
+
+async def test_the_sshd_guard_covers_only_the_pam_request(examples, host):
+    """Editing sshd_config needs neither the service file nor the module."""
+    common = examples["pam_u2f_article_common"]
+    sshd = examples["enable_sshd"]
+    seed_file(host, "/etc/pam.d/sshd", PAM_STACK, 644)
+    seed_file(host, sshd.SSHD_CONFIG_PATH, SSHD_CONFIG, 644)
+
+    report = await apply(host, sshd.deploy)
+    assert entry_names(report) == [
+        "Require U2F for sshd",
+        "Require key plus second factor in sshd",
+    ]
+    assert report.log[0].skipped is True
+    assert report.log[1].skipped is False and report.log[1].changed
+    sshd_config = host.remote_files[sshd.SSHD_CONFIG_PATH].decode()
+    assert "AuthenticationMethods publickey,keyboard-interactive" in sshd_config
+    assert host.remote_files["/etc/pam.d/sshd"].decode() == PAM_STACK
+    assert common.can_protect_sshd(host) is False
+
+
+async def test_capture_services_fills_the_snapshots_and_closes(
+    examples, monkeypatch, capsys
+):
+    from reemote import FileExists, PamU2fInstalled
+
+    common = examples["pam_u2f_article_common"]
+    probed = SimulatedHost(name="ubuntu", family="Ubuntu")
+    monkeypatch.setattr(common, "INVENTORY", STAND_IN_INVENTORY)
+    monkeypatch.setattr(
+        common, "Host", SimpleNamespace(from_inventory=lambda _entry: probed)
+    )
+
+    async def fake_gather(hosts, request, *args, **kwargs):
+        if request is PamU2fInstalled:
+            return {host.name: True for host in hosts}
+        assert request is FileExists
+        # Only the sudo stack exists, the state an Alpine host is really in.
+        return {host.name: args[0] == "/etc/pam.d/sudo" for host in hosts}
+
+    monkeypatch.setattr(common, "gather_fact", fake_gather)
+    aclose = AsyncMock(wraps=probed.aclose)
+    monkeypatch.setattr(probed, "aclose", aclose)
+
+    await common.capture_services(("sudo", "sshd"))
+
+    assert aclose.await_count == 1
+    assert common.can_protect_sudo(probed) is True
+    assert common.can_protect_sshd(probed) is False
+    output = capsys.readouterr().out
+    assert '"module": true' in output
+    assert "== Skipped (no /etc/pam.d/sshd): ubuntu ==" in output
+    assert "== Skipped (no pam_u2f.so)" not in output
 
 
 def test_restart_sshd_skips_the_openrc_alpine_hosts(examples):

@@ -91,6 +91,19 @@ writes: the operation scripts are correct but need an unconfined sudo
 domain (or permissive SELinux) to apply, while the version facts only read
 `--version` and pass as-is.
 
+The directory's `deprovision_iptables.py` teardown removes `ipset` on both families
+and deliberately keeps `iptables`. The base-image rule it follows is per image, not
+per family — the question is whether the package was there before the directory
+ran — and every demo image ships the `iptables` deb or RPM (a freshly initialised
+Ubuntu host answers `/usr/sbin/iptables` present and `ipset` absent, exactly the
+gap the provisioner records), so the `iptables` half of provisioning is a fact-gated
+no-op on a converged host and purging it would leave the host *below* its
+pre-sweep state. It would also break other directories that never install it:
+podman's netavark selects the iptables firewall driver — 1.4.0, Ubuntu 24.04's
+packaged version, does — and a container then fails network setup with
+`netavark: No such file or directory`, while the firewalld examples and
+`examples/roles/firewall.py` shell the client out directly.
+
 ## Creating a custom chain
 
 The chain operation: `iptables.chain` mirrors the baseline's operation, creating

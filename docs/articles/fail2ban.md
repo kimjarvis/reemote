@@ -347,7 +347,7 @@ Example 5 replaces shell-output parsing with typed facts:
 # fail2ban_inspect.py: inspect_hosts
 
 async def inspect_hosts():
-    await checked_action("fail2ban-client ping")
+    await checked_action("fail2ban-client ping", needs=INSTALL_STEP)
     hosts = [Host.from_inventory(entry) for entry in INVENTORY]
     try:
         jails = await gather_fact(hosts, fail2ban.Fail2banJails, sudo=True)
@@ -370,7 +370,7 @@ async def inspect_hosts():
 uv run python examples/articles/crowdsec/fail2ban_inspect.py
 ```
 
-The initial jail-list read fans out across hosts; detail reads then visit each host's active jails. The resulting JSON carries current and total failure/ban counters plus banned addresses. `gather_fact` does not own the connections, so the `finally` block closes them. The initial checked ping fails visibly if the daemon is unavailable. Treat a missing expected jail as an operational problem, not as proof that no one is attacking.
+The initial jail-list read fans out across hosts; detail reads then visit each host's active jails. The resulting JSON carries current and total failure/ban counters plus banned addresses. `gather_fact` does not own the connections, so the `finally` block closes them. The initial checked ping fails visibly if the daemon is unavailable, naming the install step rather than the missing executable. Treat a missing expected jail as an operational problem, not as proof that no one is attacking.
 
 For a controlled runtime test, example 6 is deliberately restricted to `192.0.2.123`, an address reserved for documentation. It never accepts your management IP as a CLI argument:
 

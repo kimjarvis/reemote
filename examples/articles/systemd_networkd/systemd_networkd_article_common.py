@@ -8,13 +8,30 @@ writes ``.network``/``.netdev``/``.link`` files under ``/etc/systemd/network`` a
 reconciles the ``systemd-networkd.service`` unit, both of which ship with systemd
 on each family, while Alpine is excluded because it runs OpenRC and has no
 networkd to drive.
+
+The two rows that name ``networkctl`` ask for one more thing: the CLI itself. The
+unit *files* are readable everywhere the daemon is, but ``networkctl`` is not part
+of every Enterprise Linux install, and a row that shells out to it would then die
+on *command not found* (exit 127) instead of reporting a host the daemon is not
+configured through. ``has_networkctl`` is the guard those rows carry, and
+``capture_networkctl`` is the probe that fills it: one cheap presence read per row,
+announced in its output, so the absent CLI is a named skip rather than a failure.
 """
 
 import argparse
+import asyncio
 import json
 from pathlib import Path
 
-from reemote import format_log, format_plan, run, validate_inventory
+from reemote import (
+    Host,
+    Which,
+    format_log,
+    format_plan,
+    gather_fact,
+    run,
+    validate_inventory,
+)
 
 INVENTORY_PATH = Path(__file__).resolve().parents[3] / "inventory.json"
 
@@ -48,6 +65,12 @@ BOND_UNITS = (
 MANAGED_UNITS = (STATIC_UNIT, *LAB_UNITS, *DHCP_UNITS, *BOND_UNITS)
 MANAGED_PATHS = tuple(f"{NETWORK_DIR}/{name}" for name in MANAGED_UNITS)
 
+# Which hosts carry the ``networkctl`` CLI, filled by ``capture_networkctl`` ahead of
+# any plan that guards on it. The read is host-keyed and deliberately closed over by
+# the predicate below, because a ``when`` guard must be a stable module-level name --
+# the same one the preview and the apply of one row resolve to.
+NETWORKCTL: dict[str, bool] = {}
+
 
 def parser(description, *, mutating=True):
     cli = argparse.ArgumentParser(description=description)
@@ -74,10 +97,51 @@ def is_ubuntu_or_redhat(host):
     return host.family in SUPPORTED_FAMILIES
 
 
-async def execute(inventory, deploy, *, apply_changes):
+def has_networkctl(host):
+    """Whether the probe found ``networkctl`` on this host.
+
+    ``is True`` rather than a plain truthiness test: a host the probe never reached,
+    or one that dropped out of the snapshot, is treated as lacking the CLI, so its
+    requests skip instead of failing the batch on a 127.
+    """
+    return NETWORKCTL.get(host.name) is True
+
+
+async def capture_networkctl(hosts):
+    """Record which of ``hosts`` carry ``networkctl``, and name the ones that do not.
+
+    The presence read is ``command -v networkctl`` (``Which``), which needs no
+    elevation and never fails, so this pass costs one round trip per host and turns
+    the missing-CLI case into a reported skip. Callers that already own their hosts
+    (the read-only row) pass them in; ``execute`` opens and closes its own.
+    """
+    if not hosts:
+        return {}
+    found = await gather_fact(hosts, Which, "networkctl")
+    NETWORKCTL.update({name: bool(path) for name, path in found.items()})
+    missing = sorted(name for name, path in found.items() if not path)
+    if missing:
+        print("== Skipped (no networkctl): " + ", ".join(missing) + " ==")
+    return dict(NETWORKCTL)
+
+
+async def execute(inventory, deploy, *, apply_changes, probe=False):
+    """Preview the deploy, then apply it only when asked.
+
+    ``probe`` is passed by the row whose every request names ``networkctl``, and it
+    runs ahead of the preview rather than only under ``--apply``: the preview is the
+    phase that reads ``NetworkdLinks`` over SSH, so on a host without the CLI that
+    read-only pass is what fails -- with exit 127 rather than a plan.
+    """
     if not inventory:
         print("No Ubuntu or RedHat hosts in the inventory; nothing to do.")
         return None
+    if probe:
+        hosts = [Host.from_inventory(entry) for entry in inventory]
+        try:
+            await capture_networkctl(hosts)
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
     plans, report, _ = await run(inventory, deploy, dry=True)
     print("== Preview ==")
     print(format_plan(plans))

@@ -175,7 +175,7 @@ git clone https://github.com/kimjarvis/reemote.git
 cd reemote
 ```
 
-The scripts under [`examples/articles/tailscale/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/tailscale/) load that inventory, select only entries whose `family` is `Ubuntu` or `RedHat` — Alpine is left out because it boots OpenRC rather than systemd, so the `tailscaled` and `wg-quick@` units have nothing to reconcile — and use `sudo` for the root-owned state. Mutating scripts preview by default and require `--apply`; the inspection script is read-only. They share one helper, [`tailscale_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_article_common.py), which holds the package, unit and path constants, the family selection and package-manager dispatch, and the preview/apply driver.
+The scripts under [`examples/articles/tailscale/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/tailscale/) load that inventory, select only entries whose `family` is `Ubuntu` or `RedHat` — Alpine is left out because it boots OpenRC rather than systemd, so the `tailscaled` and `wg-quick@` units have nothing to reconcile — and use `sudo` for the root-owned state. Mutating scripts preview by default and require `--apply`; the inspection script is read-only. They share one helper, [`tailscale_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/tailscale/tailscale_article_common.py), which holds the package, unit and path constants, the family selection and package-manager dispatch, and the preview/apply driver. Every row that shells out to `tailscale` asks that driver for a `provision` pass, so the client and its daemon are on the host before the read-only phase tries to read them.
 
 | Example | Article concept |
 | --- | --- |
@@ -268,6 +268,8 @@ Preview only; pass --apply to change the hosts.
 ## Install Tailscale and bring up its daemon
 
 Installing a daemon is ordinary package and service work, so it is composed from the modules that already own those jobs rather than a dedicated installer: the family's own package manager — [`apt`](https://reemote.org/modules/apt/) on Ubuntu, `dnf` on RedHat — installs the `tailscale` package and the [systemd](https://reemote.org/modules/systemd/) module starts and enables its `tailscaled` unit. When the host's default sources do not carry `tailscale`, add the vendor signing key and repository as two requests ahead of the package — `apt.key`/`apt.repo` on Ubuntu, a `dnf.repo` on RedHat; that fetch touches the network, so it is shown by the module reference rather than run by the offline suite. The two requests below are the whole install, and everything the later examples depend on rests on them: an installed package and a running, enabled daemon.
+
+The later rows do not wait for you to apply this one. A host's default sources rarely carry `tailscale`, so provisioning is the module examples' [`provision_tailscale.py`](https://github.com/kimjarvis/reemote/blob/main/examples/modules/tailscale/provision_tailscale.py) — the vendor repository per Ubuntu codename or Enterprise Linux major version, then the package, then the unit — and each row that names the CLI awaits it ahead of its own preview. That is also why the preview below is safe to read on a clean host: the article's prerequisite is applied, not assumed.
 
 ```python
 # tailscale_install.py
@@ -420,8 +422,11 @@ source::
 
 Re-running the script on a connected node sends nothing: the first operation is a
 no-op once the backend state is ``Running``, and the second agrees the node is
-already connected. The node is assumed to have Tailscale installed and
-``tailscaled`` running, which ``tailscale_install.py`` arranges.
+already connected. The node also needs Tailscale installed and ``tailscaled``
+running, so this row passes ``provision=True`` instead of assuming the package is
+ambient: the harness applies the tailscale provisioner ahead of the preview,
+because the preview's own status read is a ``tailscale status --json`` that exits
+127 on a host with no client.
 
 Run it with::
 
@@ -465,16 +470,22 @@ def deploy(host):
 
 async def main(argv=None):
     args = parser(__doc__).parse_args(argv)
-    await execute(load_inventory(args.inventory), deploy, apply_changes=args.apply)
+    await execute(
+        load_inventory(args.inventory),
+        deploy,
+        apply_changes=args.apply,
+        provision=True,
+    )
 
 
 if __name__ == "__main__":
     asyncio.run(main())
 ```
 
-On a node that has never joined, both requests report work — the backend is `Stopped`, so it must authenticate, and a stopped node must be brought up:
+The row first provisions the client — the one pass it makes without `--apply`, announced in its own header — and then previews. On a node that has never joined, both requests report work: the backend is `Stopped`, so it must authenticate, and a stopped node must be brought up:
 
 ```text
+== Provisioning tailscale (provision_tailscale.py) ==
 == Preview ==
 ubuntu: Authenticate the Tailscale node [changed: Tailscale state is Stopped, will authenticate with the supplied key]
 ubuntu: Connect the Tailscale node [changed: Tailscale is Stopped, will up]
@@ -491,9 +502,10 @@ ubuntu: Authenticate the Tailscale node [changed: Tailscale state is Stopped, wi
 ubuntu: Connect the Tailscale node [no change: Tailscale already connected]
 ```
 
-Run against the now-connected node, both requests are no-ops and the spool is gone:
+Run against the now-connected node, the provisioning pass sends nothing and both requests are no-ops; the spool is gone:
 
 ```text
+== Provisioning tailscale (provision_tailscale.py) ==
 == Preview ==
 ubuntu: Authenticate the Tailscale node [no change: Tailscale is already authenticated and running]
 ubuntu: Connect the Tailscale node [no change: Tailscale already connected]
@@ -504,7 +516,7 @@ ubuntu: Connect the Tailscale node [no change: Tailscale already connected]
 
 ## Advertise a subnet route
 
-A subnet router does two independent jobs, and the module keeps them separate. `tailscale.configure_node` reconciles the node's advertised routes with a single `tailscale set`, comparing each requested preference against `TailscalePrefs` first, and `tailscale.configure_ip_forwarding` makes sure the kernel will actually forward the traffic. The node must already be authenticated — `configure_node` refuses to run when the backend state is not `Running`, which the join above gets it there. Routes such as `192.0.2.0/24` are documentation values from the reserved example range; replace them with your subnet and enable it in the admin console before it carries traffic.
+A subnet router does two independent jobs, and the module keeps them separate. `tailscale.configure_node` reconciles the node's advertised routes with a single `tailscale set`, comparing each requested preference against `TailscalePrefs` first, and `tailscale.configure_ip_forwarding` makes sure the kernel will actually forward the traffic. The node must already be authenticated — `configure_node` refuses to run when the backend state is not `Running`, which the join above gets it there. The client binary is provisioned the same way it is for the join, so the row reads a logged-out node rather than a missing command. Routes such as `192.0.2.0/24` are documentation values from the reserved example range; replace them with your subnet and enable it in the admin console before it carries traffic.
 
 ```python
 # tailscale_subnet_router.py
@@ -528,9 +540,12 @@ host already carries the drop-in.
 
 The node must already be authenticated — ``configure_node`` refuses to run when
 the backend state is not ``Running``, and ``tailscale_connect.py`` gets it there.
-Routes such as ``192.0.2.0/24`` are documentation examples from the reserved
-example range; replace them with the subnet your tailnet manages, and enable it
-in the admin console before the routes carry traffic.
+The client itself is provisioned: this row passes ``provision=True``, so the
+harness installs the package and starts ``tailscaled`` ahead of the preview rather
+than assuming a binary that the tailscale examples' own teardown removed. Routes
+such as ``192.0.2.0/24`` are documentation examples from the reserved example
+range; replace them with the subnet your tailnet manages, and enable it in the
+admin console before the routes carry traffic.
 
 Run it with::
 
@@ -577,7 +592,12 @@ def deploy(host):
 
 async def main(argv=None):
     args = parser(__doc__).parse_args(argv)
-    await execute(load_inventory(args.inventory), deploy, apply_changes=args.apply)
+    await execute(
+        load_inventory(args.inventory),
+        deploy,
+        apply_changes=args.apply,
+        provision=True,
+    )
 
 
 if __name__ == "__main__":
@@ -595,9 +615,10 @@ ubuntu: Enable kernel forwarding [changed: IP forwarding disabled (net.ipv4.ip_f
     $ sudo sysctl -w net.ipv6.conf.all.forwarding=1
 ```
 
-Re-run against the same host and both requests find the preferences and the sysctls already match, so nothing is sent:
+Re-run against the same host, the provisioning pass sends nothing and both requests find the preferences and the sysctls already match, so nothing is sent:
 
 ```text
+== Provisioning tailscale (provision_tailscale.py) ==
 == Preview ==
 ubuntu: Advertise the subnet route [no change: Tailscale preferences already match the requested values]
 ubuntu: Enable kernel forwarding [no change: IPv4 and requested IPv6 forwarding already enabled]
@@ -787,8 +808,10 @@ operations compared against:
 
 Every fact reads through the same two-tier probe the operations use, so an
 elevated ``tailscale status --json`` answers even when the login user cannot run
-it. Pass ``--check`` to exit nonzero until each host reports the tailnet
-``Running`` — the readiness gate between a node being installed and usable.
+it. Each host is first checked for the client itself: a missing binary would fail
+the whole read rather than answer empty, so a host without one is skipped and
+named. Pass ``--check`` to exit nonzero until each *inspected* host reports the
+tailnet ``Running`` — the readiness gate between a node being installed and usable.
 
 Run it with::
 
@@ -807,6 +830,7 @@ from reemote import (
     TailscalePeerCount,
     TailscalePrefs,
     TailscaleStatus,
+    Which,
     WireguardInterfaces,
     gather_fact,
 )
@@ -845,6 +869,31 @@ def tailnets_are_up(rows):
     return all(row["backend_state"] == "Running" for row in rows.values())
 
 
+async def with_client(inventory):
+    """Keep the entries whose host carries the ``tailscale`` command.
+
+    Every fact below shells out to the client, so on a host that has none the
+    read-only gather fails outright -- *command not found* on
+    ``tailscale status --json`` -- instead of reporting a node that has no tailnet.
+    ``Which`` is the same presence read the provisioners use, so a host without the
+    client is named in the output rather than silently dropped: run this script's
+    sibling ``tailscale_install.py`` with ``--apply``, or the module examples'
+    ``provision_tailscale.py``, to put the binary back.
+    """
+    hosts = [Host.from_inventory(entry) for entry in inventory]
+    try:
+        found = await gather_fact(hosts, Which, "tailscale")
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    present = [entry for entry in inventory if found.get(entry["host"])]
+    missing = sorted(
+        entry["host"] for entry in inventory if not found.get(entry["host"])
+    )
+    if missing:
+        print("== Skipped (no tailscale client): " + ", ".join(missing) + " ==")
+    return present
+
+
 async def main(argv=None):
     cli = parser(__doc__, mutating=False)
     cli.add_argument(
@@ -853,18 +902,25 @@ async def main(argv=None):
         help="exit nonzero until every host reports the tailnet as Running",
     )
     args = cli.parse_args(argv)
-    inventory = load_inventory(args.inventory)
-    hosts = [Host.from_inventory(entry) for entry in inventory]
-    try:
-        rows = await collect(hosts)
-    finally:
-        await asyncio.gather(*(host.aclose() for host in hosts))
+    inventory = await with_client(load_inventory(args.inventory))
+    rows = {}
+    if inventory:
+        hosts = [Host.from_inventory(entry) for entry in inventory]
+        try:
+            rows = await collect(hosts)
+        finally:
+            await asyncio.gather(*(host.aclose() for host in hosts))
+    else:
+        print("No selected host carries the tailscale client; nothing to read.")
 
     for name, row in rows.items():
         print(f"== {name} ==")
         print(json.dumps(row, indent=2))
 
     if args.check:
+        if not rows:
+            print("no host carries the tailscale client; nothing was inspected")
+            raise SystemExit(1)
         if not tailnets_are_up(rows):
             down = [name for name, row in rows.items() if row["backend_state"] != "Running"]
             print(f"tailnet not up on: {', '.join(down)}")

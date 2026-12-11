@@ -9,6 +9,12 @@ hosts that changed, and a second ``run`` restarts sshd for those alone through
 ``systemd.service``. The restart is guarded ``when=is_systemd_host`` because
 OpenRC Alpine hosts carry no unit to restart.
 
+Because it drives ``enable_sshd``'s deploy directly rather than through the shared
+``execute``, it runs the same snapshot probe first: ``capture_services`` fills the
+``when=can_protect_sshd`` guard, so a host with no ``/etc/pam.d/sshd`` or no
+``pam_u2f.so`` plans as skipped instead of raising, and the restart pass then only
+ever sees hosts whose second factor really changed.
+
 Run it with::
 
     uv run python examples/articles/pam_u2f/restart_sshd.py
@@ -35,7 +41,12 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from enable_sshd import INVENTORY
 from enable_sshd import deploy as enable_sshd_deploy
-from pam_u2f_article_common import is_systemd_host, parse_apply_flag, privilege_kwargs
+from pam_u2f_article_common import (
+    capture_services,
+    is_systemd_host,
+    parse_apply_flag,
+    privilege_kwargs,
+)
 
 __all__ = ["CHANGED_NAMES", "INVENTORY", "main", "restart"]
 
@@ -62,6 +73,8 @@ def restart(host: Host, notified: frozenset[str]) -> Generator[OperationRequest]
 
 async def main() -> None:
     apply_changes = parse_apply_flag(__doc__)
+    # Fill the snapshots enable_sshd's ``when`` guard reads before either phase runs.
+    await capture_services(("sshd",))
 
     plans, _report, _hosts = await run(INVENTORY, enable_sshd_deploy, dry=True)
     print("== Dry run ==")

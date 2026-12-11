@@ -13,9 +13,14 @@ anything: the helper installs the liblxc tools, brings up the `lxcbr0` bridge th
 default container config names, and creates and starts the `web-01` the examples
 work on. It knows the `"Ubuntu"` and `"RedHat"` families only, so each script
 carries the matching `is_lxc_host` guard and the `alpine` host is skipped — that
-demo kernel ships no `bridge` module for a container to start into. Elevated
-requests use `sudo=True`; replace that with the appropriate inventory privilege
-when using `su` or `doas`. The helper is also runnable on its own with
+demo kernel ships no `bridge` module for a container to start into. Within those
+families the helper asks the booted kernel first: a read-only
+`modprobe iptable_nat && modprobe xt_MASQUERADE` answers whether lxc-net can
+program the bridge at all, and a host that says no — the EL10 altarch `_v2`
+kernel ships no `xt_*` module — is set aside before a package is sent, every
+script reporting it through `drop_blocked` as `== Skipped (host): reason ==`.
+Elevated requests use `sudo=True`; replace that with the appropriate inventory
+privilege when using `su` or `doas`. The helper is also runnable on its own with
 `uv run python examples/modules/lxc/provision_lxc.py`. The pytest suite imports
 the scripts but never runs them against the network.
 

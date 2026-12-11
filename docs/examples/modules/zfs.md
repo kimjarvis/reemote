@@ -115,3 +115,23 @@ volume with its raw property values.
 ::: zfs_zfs_volumes
     options:
       members: []
+
+## Removing OpenZFS: the boundary teardown
+
+`deprovision_zfs.py` is that provisioning's mirror, and the order of its one
+guarded `Shell` action matters: destroy the online `tank` pool, detach every
+loopback attachment of the backing image, delete the image, and only *then* try
+`modprobe -r zfs`. The whole chain runs under `set -e`, and OpenZFS is entitled
+to refuse that unload — destroy the last pool and the module can keep a baseline
+reference for as long as its own `z_taskq` threads exist, which no wait drains
+and no dependency the examples created explains. Unloading first would let that
+benign refusal hide the two things the sweep really allocated: a `/dev/loop`
+device and a 256 MiB root-owned `/var/tmp/reemote-zfs.img` left behind with the
+host below its pre-provision state in every other respect. So the storage
+halves always run and the unload is *reported* rather than fatal — the action
+prints `MODULE HELD refcnt=<n>` and the teardown answers
+`== Held (zfs module retained, no pools left): <host> ==` and still exits `0`.
+Then the packages, keyed by family like the installs they reverse: Ubuntu purges
+`zfsutils-linux`, RedHat removes the `zfs` meta with the `zfs-release` RPM that
+carried its repository and the `epel-release` the repo step installed first, and
+a never-provisioned host walks the same guards and changes nothing.

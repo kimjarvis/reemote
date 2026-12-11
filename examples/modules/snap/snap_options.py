@@ -15,8 +15,17 @@ show convergence: prepare plans both pairs as changes against the original
 state, while apply reports the second request in each pair as a no-op after the
 first write is visible through the next step's fresh fact cache.
 
-The two requests are guarded differently, because only one of them is about
-snapd itself. ``system`` is snapd's own namespace and needs no package install,
+A third request then takes the proxy back off. ``system`` is snapd's own namespace,
+so that write is not scoped to one snap: every later store transaction on the host
+routes through the placeholder URL and fails with ``proxyconnect tcp: dial tcp:
+lookup ...: no such host``, which is a much larger blast radius than the row that
+made the write. The directory's boundary teardown cannot clear it on Ubuntu, where
+snapd belongs to the base image and so outlives the sweep, so the example reverses
+its own change -- an empty value is snapd's documented unset form, and the same
+operation renders it as ``snap set -s system 'proxy.http=' 'proxy.https='``.
+
+The two configuration requests are guarded differently, because only one of them is
+about snapd itself. ``system`` is snapd's own namespace and needs no package install,
 so the proxy request runs wherever the client does -- ``is_ubuntu_or_redhat``.
 The ``lxd`` request additionally carries ``has_lxd``: ``snap set -s lxd ...`` on
 a host that has snapd but no lxd snap answers ``error: snap "lxd" not found``,
@@ -91,6 +100,18 @@ def has_lxd(host: Host) -> bool:
     return INSTALLED.get(host.name) is True
 
 
+# The placeholder proxy the ``system`` request writes. RFC 2606 reserves the
+# ``.invalid`` top-level domain, so the name cannot be mistaken for a reachable
+# proxy -- which matters, because the setting is fleet-wide until the reversal below
+# clears it: snapd sends every later store transaction through it.
+PROXY_URL = "http://snap-proxy.invalid:3128/"
+
+# snapd's unset form is an empty value. ``_parse_option`` matches ``key=value`` with
+# ``value`` allowed empty, so the very operation that wrote the two keys clears them,
+# and a second run of this script converges against the empty values it left behind.
+UNSET_PROXY_OPTIONS = ("proxy.http=", "proxy.https=")
+
+
 async def _gather_installed(inventory: list[dict]) -> dict[str, bool]:
     """Read one host -> boolean map for :data:`INSTALLED`, control-side.
 
@@ -130,8 +151,8 @@ def deploy(host: Host) -> Generator[OperationRequest]:
             name="Configure snapd system proxy",
             packages=("system",),
             options=(
-                "proxy.http=http://proxy.example.com:3128/",
-                "proxy.https=http://proxy.example.com:3128/",
+                f"proxy.http={PROXY_URL}",
+                f"proxy.https={PROXY_URL}",
             ),
             sudo=True,
             when=is_ubuntu_or_redhat,
@@ -139,6 +160,19 @@ def deploy(host: Host) -> Generator[OperationRequest]:
     )
     yield from requests
     yield from requests
+    # The reversal, once: the proxy write above is snapd-wide, so leaving it set
+    # would break the next store transaction on the host -- this directory's own
+    # ``snap_package.py`` row, and the ``uv`` and ``ruff`` provisioners, which install
+    # the ``astral-uv`` snap. ``lxd``'s namespace needs no such step: the setting is
+    # scoped to a snap, and removing that snap takes its configuration with it.
+    yield op(
+        snap.options,
+        name="Unset the snapd system proxy",
+        packages=("system",),
+        options=UNSET_PROXY_OPTIONS,
+        sudo=True,
+        when=is_ubuntu_or_redhat,
+    )
 
 
 async def main() -> None:

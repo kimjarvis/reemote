@@ -51,7 +51,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_lxc import provision_lxc
+from provision_lxc import drop_blocked, provision_lxc
 
 
 def is_lxc_host(host: Host) -> bool:
@@ -78,12 +78,18 @@ async def main() -> None:
         # family, so the example provisions it -- and the web-01 container this
         # fact reads -- before gathering (see provision_lxc.py).
         print("== Provisioning classic LXC (provision_lxc.py) ==")
-        await provision_lxc(inventory)
+        blocked = await provision_lxc(inventory)
 
-        # Materialize every inventory entry up front, then guard the gather
-        # below: a skipped host never reaches the fan-out at all, exactly as a
-        # skipped request is never materialized by the driver.
-        all_hosts = [Host.from_inventory(entry) for entry in inventory]
+        # A host whose kernel cannot carry the bridge was set aside before any
+        # package was installed, so it is dropped here too. Then materialize
+        # every surviving entry up front, and guard the gather below: a skipped
+        # host never reaches the fan-out at all, exactly as a skipped request is
+        # never materialized by the driver.
+        entries = drop_blocked(inventory, blocked)
+        if not entries:
+            print("== No host can carry the LXC bridge; nothing to do ==")
+            return
+        all_hosts = [Host.from_inventory(entry) for entry in entries]
         hosts = [host for host in all_hosts if is_lxc_host(host)]
         skipped = [host.name for host in all_hosts if host not in hosts]
         if skipped:

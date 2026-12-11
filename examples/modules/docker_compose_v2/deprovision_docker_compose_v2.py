@@ -15,10 +15,12 @@ Deprovisioning is the reemote equivalent of::
     docker compose --project-directory /srv/app --project-name app down   # while the files exist
     sudo rm -f /srv/app/compose.yaml /srv/app/compose.prod.yaml /srv/app/manage.py
     sudo rmdir /srv/app                    # only when left empty (the uv suite shares it)
+    sudo systemctl stop docker.service docker.socket
     sudo apt-get purge -y docker.io docker-compose-v2          # Ubuntu
     sudo dnf -y remove docker-ce docker-ce-cli containerd.io docker-compose-plugin
     sudo rm -f /etc/yum.repos.d/reemote-docker-ce.repo        # RedHat
     sudo rm -rf /var/lib/docker            # image storage the packages leave
+    sudo systemctl daemon-reload && sudo systemctl reset-failed docker.service docker.socket
 
 The teardown mirrors :func:`provision_docker_compose_v2.provision_docker_compose_v2`
 family by family: the two shell steps run over every supported host at once, and
@@ -40,7 +42,10 @@ example's own ``reemote-docker-ce.repo`` and leaves the vendor's multi-section
 fact the installer rode: a host that never carried Docker plans no change.
 Removing the packages stops and disables the daemon on both families -- dpkg
 purges the socket-activated units, and the CE rpm's own scriptlet does it on the
-way out -- so no separate service step is needed. The image storage under
+way out -- but neither one *releases* them: dockerd is socket-activated, so the
+teardown takes ``docker.socket`` down itself before the package step (see
+:data:`SOCKET_QUIESCE_COMMAND`) and clears any failed state afterwards (see
+:data:`UNIT_STATE_RESET_COMMAND`). The image storage under
 ``/var/lib/docker`` is not package payload -- Docker creates it
 on its first pull, and on Enterprise Linux it is a *different* tree from podman's
 ``/var/lib/containers`` -- so one guarded elevated ``Shell`` action removes it last;
@@ -122,6 +127,34 @@ STORAGE_CLEANUP_COMMAND = (
     "sh -c 'if [ -d /var/lib/docker ]; then rm -rf /var/lib/docker; fi'"
 )
 
+# Take both socket-activated units down *before* the packages go (issue #135
+# problem 17). Dockerd is socket-activated, and removing the package while
+# ``docker.socket`` is still the running unit is what leaves systemd reporting
+# "Socket unit configuration has changed while unit has been running, no open
+# socket file descriptor left": the unit stays live but non-functional, then
+# burns its start limit, so every later ``systemctl start docker.service`` on
+# the host fails with "Unit docker.socket failed to load properly" -- a
+# teardown residue that reads as an OS fault two hundred scripts later. The
+# package scriptlets stop and disable the daemon but do not release the socket
+# unit, so this step owns it. Both names are stopped together (ordering is
+# systemd's: stopping the socket takes the dependent service with it), and the
+# guards keep a host that never carried Docker a no-op instead of an error.
+SOCKET_QUIESCE_COMMAND = (
+    "sh -c 'systemctl stop docker.service docker.socket 2>/dev/null; true'"
+)
+
+# The last step, and the other half of the same rule: a transaction that did
+# leave either unit ``failed`` (an aborted install, a kill mid-``up``) has to be
+# handed back clean, because ``reset-failed`` is the only verb that clears the
+# start-limit counter a ``failed`` unit keeps. ``daemon-reload`` first so
+# systemd forgets the purged unit files, and both are guarded for the same
+# reason as the step above: on a host with no docker at all there is nothing to
+# reset, and that is success, not failure.
+UNIT_STATE_RESET_COMMAND = (
+    "sh -c 'systemctl daemon-reload 2>/dev/null; "
+    "systemctl reset-failed docker.service docker.socket 2>/dev/null; true'"
+)
+
 
 def remove_docker_apt(host: Host) -> Generator[OperationRequest]:
     """Ubuntu: purge the Docker engine and Compose plugin with ``apt.packages``.
@@ -184,9 +217,10 @@ async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
     """Fan one elevated ``Shell`` command out over ``entries`` and check it.
 
     Every step is elevated, mirroring the seeding: the ``down`` and the unseed
-    touch root-owned state under ``/srv``, and the storage cleanup removes
-    ``/var/lib/docker``. Each command carries its own ``sh -c`` so the whole
-    compound body lands inside one escalation.
+    touch root-owned state under ``/srv``, the two systemd steps talk to the
+    unit manager, and the storage cleanup removes ``/var/lib/docker``. Each
+    command carries its own ``sh -c`` so the whole compound body lands inside one
+    escalation.
     """
     hosts = [Host.from_inventory(entry) for entry in entries]
     try:
@@ -203,8 +237,9 @@ async def deprovision_docker_compose_v2(inventory: list[dict[str, Any]]) -> None
 
     The mirror of ``provision_docker_compose_v2.provision_docker_compose_v2``:
     Ubuntu and RedHat entries only -- every other family is left alone -- project
-    ``down`` and the unseed over both families at once, then each family's own
-    package teardown from :data:`DEPROVISIONERS`, then the shared storage cleanup.
+    ``down``, the unseed and the socket quiesce over both families at once, then
+    each family's own package teardown from :data:`DEPROVISIONERS`, then the
+    shared storage cleanup and the unit-state reset.
     Same error contract: unreachable hosts and rejected escalations raise
     ``HostConnectionError`` / ``PrivilegeError``, a failing transaction or shell
     raises ``CommandError`` naming the host.
@@ -216,11 +251,13 @@ async def deprovision_docker_compose_v2(inventory: list[dict[str, Any]]) -> None
         return
     await _run_shell(supported, PROJECT_DOWN_COMMAND)
     await _run_shell(supported, PROJECT_CLEANUP_COMMAND)
+    await _run_shell(supported, SOCKET_QUIESCE_COMMAND)
     for family, deploy in DEPROVISIONERS.items():
         entries = [entry for entry in inventory if entry.get("family") == family]
         if entries:
             await run(entries, deploy)
     await _run_shell(supported, STORAGE_CLEANUP_COMMAND)
+    await _run_shell(supported, UNIT_STATE_RESET_COMMAND)
 
 
 async def main() -> None:

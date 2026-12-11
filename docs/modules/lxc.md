@@ -84,6 +84,11 @@ tools, brings up the `lxcbr0` bridge the default container config names, and
 creates and starts the `web-01` the scripts operate on, on the `"Ubuntu"` and
 `"RedHat"` families. Hosts in the `"Alpine"` family are skipped by each script's
 `is_lxc_host` guard, because that demo kernel ships no `bridge` module for a
-container to start into.
+container to start into. The helper also asks the booted kernel before it
+installs anything — a read-only `modprobe iptable_nat && modprobe xt_MASQUERADE`,
+the modules `lxc-net` programs the bridge through — so an Enterprise Linux host
+whose kernel cannot carry `lxcbr0` (the EL10 altarch `_v2` build ships no `xt_*`
+module) is set aside and reported as skipped instead of failing every step that
+follows the install.
 
 --->

@@ -1,6 +1,6 @@
 # Use systemd_networkd to manage network services in Python
 
-systemd-networkd is the network manager that ships inside systemd. It reads plain-text INI unit files from `/etc/systemd/network`: a `.network` file decides what happens to the links it matches — addresses, routes, DHCP behaviour, enslavement to a master — a `.netdev` file creates a virtual device such as a bond, a VLAN or a bridge, and a `.link` file, applied by systemd-udevd rather than by the daemon, renames or reconfigures the device itself before any of that. The `networkctl` command exposes the running state: reload the files, reconfigure a link, bring one up or down, renew a lease. On Ubuntu server it is the backend netplan renders into, which means even hosts that "use netplan" end their configuration journey in exactly these unit files; Enterprise Linux ships the same daemon inside systemd, though a default install leaves it disabled in favour of NetworkManager.
+systemd-networkd is the network manager that ships inside systemd. It reads plain-text INI unit files from `/etc/systemd/network`: a `.network` file decides what happens to the links it matches — addresses, routes, DHCP behaviour, enslavement to a master — a `.netdev` file creates a virtual device such as a bond, a VLAN or a bridge, and a `.link` file, applied by systemd-udevd rather than by the daemon, renames or reconfigures the device itself before any of that. The `networkctl` command exposes the running state: reload the files, reconfigure a link, bring one up or down, renew a lease. On Ubuntu server it is the backend netplan renders into, which means even hosts that "use netplan" end their configuration journey in exactly these unit files; Enterprise Linux keeps the same directories and the same file format, but ships the daemon separately from systemd — and on the EL9 and EL10 hosts these examples ran against neither `systemd-networkd.service` nor the `networkctl` command is installed, which is why the daemon-driven rows below report those hosts as skipped instead of failing.
 
 Reemote is a pure-Python configuration-management library. Instead of a domain-specific language, you write an ordinary Python generator that yields operations against a host, gather typed facts from the target, and await a two-phase run that previews the whole plan before it changes anything. The [systemd_networkd module](https://reemote.org/modules/systemd_networkd/) is written in that spirit: it owns the unit files under `/etc/systemd/network` and the `networkctl` calls that act on them, and nothing else. It needs no agent, no interpreter and no template file on the managed machine — only the systemd every Linux distribution already ships, plus a POSIX shell and an SSH connection.
 
@@ -193,7 +193,7 @@ git clone https://github.com/kimjarvis/reemote.git
 cd reemote
 ```
 
-The scripts under [`examples/articles/systemd_networkd/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/systemd_networkd/) load that inventory, select only entries whose `family` is `Ubuntu` or `RedHat`, and use `sudo` for the root-owned state. Mutating scripts preview by default and require `--apply`; the inspection script is read-only. They share one helper, [`systemd_networkd_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_article_common.py), which holds the managed-unit list and the preview/apply driver.
+The scripts under [`examples/articles/systemd_networkd/`](https://github.com/kimjarvis/reemote/tree/main/examples/articles/systemd_networkd/) load that inventory, select only entries whose `family` is `Ubuntu` or `RedHat`, and use `sudo` for the root-owned state. Mutating scripts preview by default and require `--apply`; the inspection script is read-only. They share one helper, [`systemd_networkd_article_common.py`](https://github.com/kimjarvis/reemote/blob/main/examples/articles/systemd_networkd/systemd_networkd_article_common.py), which holds the managed-unit list and the preview/apply driver. The two rows that drive the daemon through `networkctl` also ask that helper to probe for the command, so a host that ships without it is reported as skipped rather than failing the batch. The write rows deliberately carry no such guard: staging a unit file is a plain file operation that stays useful wherever the daemon will eventually be installed, and only the reload chained to a real change needs the CLI — so applying one of them on a host without `networkctl` writes the file and then stops at that chained reload.
 
 | Example | Article concept |
 | --- | --- |
@@ -1051,8 +1051,12 @@ module offers:
   stock file comments every row.
 
 None of the reads needs elevation, and each ``gather_fact`` fans out across the
-hosts concurrently. Pass ``--check`` to exit nonzero until every unit this
-article manages is present.
+hosts concurrently. Three of the four need no tool beyond a shell; ``NetworkdLinks``
+is the one that shells out to ``networkctl``, which a default Enterprise Linux
+install does not carry -- so the row probes for it first and reads the links only
+where the command exists, naming the hosts it skips. The file and configuration
+facts are gathered on every host either way. Pass ``--check`` to exit nonzero until
+every unit this article manages is present.
 
 Run it with::
 
@@ -1078,15 +1082,23 @@ from systemd_networkd_article_common import (
     MANAGED_PATHS,
     MANAGED_UNITS,
     NETWORK_DIR,
+    capture_networkctl,
+    has_networkctl,
     load_inventory,
     parser,
 )
 
 
 async def collect(hosts):
-    """Gather the four fact groups across the hosts and align them per host."""
+    """Gather the four fact groups across the hosts and align them per host.
+
+    ``NetworkdLinks`` is the only read that needs ``networkctl``, so it is gathered
+    over the hosts the probe found the command on; the others run on every host.
+    """
     units = await gather_fact(hosts, NetworkdUnits)
-    links = await gather_fact(hosts, NetworkdLinks)
+    await capture_networkctl(hosts)
+    cli_hosts = [host for host in hosts if has_networkctl(host)]
+    links = await gather_fact(cli_hosts, NetworkdLinks) if cli_hosts else {}
     config = await gather_fact(hosts, NetworkdConfig)
     managed = {}
     for name, path in zip(MANAGED_UNITS, MANAGED_PATHS):
@@ -1096,7 +1108,8 @@ async def collect(hosts):
     for host in hosts:
         rows[host.name] = {
             "units": units[host.name],
-            "links": links[host.name],
+            "links": links.get(host.name, {}),
+            "links_read": has_networkctl(host),
             "config": config[host.name],
             "managed": {name: flags[host.name] for name, flags in managed.items()},
         }
@@ -1135,7 +1148,9 @@ async def main(argv=None):
         print("managed units:")
         for unit, present in row["managed"].items():
             print(f"  {NETWORK_DIR}/{unit}: {'present' if present else 'absent'}")
-        print("links known to networkctl:")
+        print("links known to networkctl:" if row["links_read"] else "links:")
+        if not row["links_read"]:
+            print("  (networkctl is not installed here; the read was skipped)")
         for link, info in sorted(row["links"].items()):
             state = info["administrative_state"] or "?"
             flag = "up" if info["up"] else "down"
@@ -1201,11 +1216,11 @@ manager configuration:
 every managed unit is present
 ```
 
-Before the first example ran, the same command listed no units and `--check` reported `incomplete on: ubuntu` with exit status 1 — the shape you want in a pipeline that must not proceed against a half-configured host. `NetworkdLinks` is the fact to watch after a real change: its `network_file` column names the unit each link actually matched, whether that file lives in `/etc/systemd/network` or in netplan's rendered `/run/systemd/network`.
+Before the first example ran, the same command listed no units and `--check` reported `incomplete on: ubuntu` with exit status 1 — the shape you want in a pipeline that must not proceed against a half-configured host. `NetworkdLinks` is the fact to watch after a real change: its `network_file` column names the unit each link actually matched, whether that file lives in `/etc/systemd/network` or in netplan's rendered `/run/systemd/network`. It is also the only one of the four reads that needs `networkctl`, so the row asks for the command first: on a host that lacks it the listing and the manager configuration still come back, the link block prints `(networkctl is not installed here; the read was skipped)`, and the host is named in a `== Skipped (no networkctl): … ==` line. The `--check` gate is file-based, so it keeps working there.
 
 ## Drive the running daemon
 
-Everything so far went through files, with a reload chained to the writes that needed one. This example stands apart: it commands the running daemon directly — `link_state` to reconcile a link's kernel up flag, then `reload` or `reconfigure_links` to push configuration onto live links. It is the only example that acts on live links without staging any file at all, so it previews by default, prints its own advisory, and its `--apply` is meant for a machine you can reach out of band. The default interface is `lo`, which is always up, so its `link_state` reports no change even on an empty host:
+Everything so far went through files, with a reload chained to the writes that needed one. This example stands apart: it commands the running daemon directly — `link_state` to reconcile a link's kernel up flag, then `reload` or `reconfigure_links` to push configuration onto live links. It is the only example that acts on live links without staging any file at all, so it previews by default, prints its own advisory, and its `--apply` is meant for a machine you can reach out of band. The default interface is `lo`, which is always up, so its `link_state` reports no change even on an empty host. Every request in it also runs `networkctl`, so the row passes `probe=True` and guards each request with `has_networkctl` beside the family guard: the probe is a single unprivileged `command -v` ahead of the preview — the phase that would otherwise exit 127 on a host with no CLI — and such a host plans `[skipped: when guard has_networkctl]` under a `== Skipped (no networkctl): … ==` line instead of failing:
 
 ```python
 # systemd_networkd_activate.py
@@ -1240,6 +1255,14 @@ converged answer for it is "send nothing". ``link_state`` also takes a link
 down (``up=False``); doing that to the interface carrying your SSH session
 drops the connection.
 
+Every request here speaks ``networkctl``, and a default Enterprise Linux install
+ships no such command: the row asks the harness to ``probe`` for the CLI and adds
+``has_networkctl`` to each ``when`` guard. Both happen ahead of the preview, which is
+the phase whose ``NetworkdLinks`` read would otherwise exit 127, so a host without the
+command is named (``== Skipped (no networkctl): ... ==``) and its requests plan as
+skipped rather than failing the batch. The unit files stay readable there —
+``systemd_networkd_inspect.py`` still lists them.
+
 Run it with::
 
     uv run python examples/articles/systemd_networkd/systemd_networkd_activate.py
@@ -1256,6 +1279,7 @@ from reemote import op, systemd_networkd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from systemd_networkd_article_common import (
     execute,
+    has_networkctl,
     is_ubuntu_or_redhat,
     load_inventory,
     parser,
@@ -1275,7 +1299,7 @@ def build_deploy(interface=DEFAULT_INTERFACE, renew=False):
             name=f"Keep {interface} up",
             interface=interface,
             sudo=True,
-            when=is_ubuntu_or_redhat,
+            when=(is_ubuntu_or_redhat, has_networkctl),
         )
         if renew:
             yield op(
@@ -1284,14 +1308,14 @@ def build_deploy(interface=DEFAULT_INTERFACE, renew=False):
                 interfaces=(interface,),
                 renew=True,
                 sudo=True,
-                when=is_ubuntu_or_redhat,
+                when=(is_ubuntu_or_redhat, has_networkctl),
             )
         else:
             yield op(
                 systemd_networkd.reload,
                 name="Re-read networkd unit files",
                 sudo=True,
-                when=is_ubuntu_or_redhat,
+                when=(is_ubuntu_or_redhat, has_networkctl),
             )
 
     return deploy
@@ -1316,7 +1340,12 @@ async def main(argv=None):
         "interface carrying the session."
     )
     deploy = build_deploy(interface=args.interface, renew=args.renew)
-    await execute(load_inventory(args.inventory), deploy, apply_changes=args.apply)
+    await execute(
+        load_inventory(args.inventory),
+        deploy,
+        apply_changes=args.apply,
+        probe=True,
+    )
 
 
 if __name__ == "__main__":

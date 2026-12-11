@@ -55,7 +55,7 @@ from reemote import (
 _HERE = Path(__file__).resolve().parent
 if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
-from provision_lxc import provision_lxc
+from provision_lxc import drop_blocked, provision_lxc
 
 
 def is_lxc_host(host: Host) -> bool:
@@ -96,12 +96,18 @@ async def main() -> None:
         # family, so the example provisions it -- and the web-01 container this
         # deploy works on -- before anything is planned (see provision_lxc.py).
         print("== Provisioning classic LXC (provision_lxc.py) ==")
-        await provision_lxc(inventory)
-        plans, report, _hosts = await run(inventory, deploy, dry=True)
+        blocked = await provision_lxc(inventory)
+        # A host whose kernel cannot carry the bridge was set aside before any
+        # package was installed; drop it from the entries this example drives.
+        entries = drop_blocked(inventory, blocked)
+        if not entries:
+            print("== No host can carry the LXC bridge; nothing to do ==")
+            return
+        plans, report, _hosts = await run(entries, deploy, dry=True)
         print("== Plan (dry run) ==")
         print(format_plan(plans))
         assert report is None
-        plans, report, _hosts = await run(inventory, deploy)
+        plans, report, _hosts = await run(entries, deploy)
         print("\n== Apply log ==")
         assert report is not None
         print(format_log(report))

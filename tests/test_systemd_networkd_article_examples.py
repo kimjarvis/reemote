@@ -148,6 +148,9 @@ def fleet(examples, inventory, monkeypatch, tmp_path):
     for host in hosts.values():
         monkeypatch.setattr(host, "aclose", AsyncMock())
         seed_links(host)
+        # The article's host is one the daemon is driven through: ``networkctl`` sits
+        # on its PATH, which is the presence ``has_networkctl`` guards on.
+        host.command_paths["networkctl"] = "/usr/bin/networkctl"
 
     calls = []
 
@@ -162,6 +165,8 @@ def fleet(examples, inventory, monkeypatch, tmp_path):
     monkeypatch.setattr(common, "run", driver)
     factory = SimpleNamespace(from_inventory=lambda entry: hosts[entry["host"]])
     monkeypatch.setattr(examples["systemd_networkd_inspect"], "Host", factory)
+    # The harness opens its own hosts for the presence probe; reuse the same ones.
+    monkeypatch.setattr(common, "Host", factory)
     path = tmp_path / "inventory.json"
     path.write_text(json.dumps(inventory))
     return SimpleNamespace(
@@ -172,6 +177,18 @@ def fleet(examples, inventory, monkeypatch, tmp_path):
         path=path,
         common=common,
     )
+
+
+@pytest.fixture(autouse=True)
+def unfilled_networkctl_snapshot(examples):
+    """Start each test with the probe unrun, so a guard cannot ride on a neighbour."""
+    examples[NAMES[0]].NETWORKCTL.clear()
+    yield
+
+
+def mark_cli(examples, *names: str) -> None:
+    """Record what ``capture_networkctl`` would have probed, without opening SSH."""
+    examples[NAMES[0]].NETWORKCTL.update({name: True for name in names})
 
 
 def section(text: str, heading: str) -> str:
@@ -562,6 +579,7 @@ async def test_activate_splits_converging_and_stateless_requests(examples, fleet
 async def test_link_state_refuses_an_unknown_interface(examples, fleet):
     module = examples["systemd_networkd_activate"]
     host = next(iter(fleet.hosts.values()))
+    mark_cli(examples, host.name)
     with pytest.raises(OperationError, match="not known to networkctl"):
         await run(
             fleet.inventory,
@@ -593,6 +611,66 @@ async def test_inspection_reads_the_four_facts(examples, fleet):
     fleet.commands.clear()
     await invoke(examples, fleet, "systemd_networkd_inspect")
     assert not fleet.commands
+
+
+async def test_activate_probes_for_the_cli_it_names(examples, fleet, capsys):
+    # Every request in this row runs networkctl, so the row asks the harness for the
+    # presence read and carries it as a guard -- ahead of the preview, whose
+    # NetworkdLinks read is what would otherwise exit 127.
+    module = examples["systemd_networkd_activate"]
+    host = next(iter(fleet.hosts.values()))
+    requests = list(module.build_deploy()(host))
+    assert all(
+        fleet.common.has_networkctl in request.when for request in requests
+    )
+    await invoke(examples, fleet, "systemd_networkd_activate")
+    assert fleet.common.NETWORKCTL == {host.name: True}
+    assert "== Skipped" not in capsys.readouterr().out
+
+
+async def test_activate_skips_every_request_without_the_cli(examples, fleet, capsys):
+    # A default Enterprise Linux install has no networkctl: the row reports the host
+    # and plans its requests as skips instead of failing on a 127.
+    host = next(iter(fleet.hosts.values()))
+    host.command_paths.clear()
+    await invoke(examples, fleet, "systemd_networkd_activate", "--apply")
+    out = capsys.readouterr().out
+    assert "== Skipped (no networkctl): ubuntu ==" in out
+    assert "[skipped: when guard has_networkctl]" in out
+    assert fleet.common.NETWORKCTL == {host.name: False}
+    assert not networkctl_commands(fleet)
+    assert not any(entry.changed for entry in fleet.calls[-1][1][1].log)
+
+
+async def test_rows_that_never_name_the_cli_send_no_probe(examples, fleet, capsys):
+    # The write rows converge files; only the daemon verbs need the tool, so the
+    # preview of a write row does not open a connection to ask about it.
+    await invoke(examples, fleet, "systemd_networkd_static")
+    assert not fleet.common.NETWORKCTL
+    assert "== Skipped" not in capsys.readouterr().out
+
+
+async def test_inspection_reads_the_files_where_networkctl_is_absent(examples, fleet, capsys):
+    # The CLI is one of the four facts' tools, not a precondition for the row: the
+    # unit listing and the manager config still come back, and the skip is reported.
+    host = next(iter(fleet.hosts.values()))
+    await invoke(examples, fleet, "systemd_networkd_static", "--apply")
+    host.command_paths.clear()
+    result = await invoke(examples, fleet, "systemd_networkd_inspect")
+    row = result[host.name]
+    assert row["links_read"] is False
+    assert row["links"] == {}
+    assert list(row["units"]) == [fleet.common.STATIC_UNIT]
+    assert not all(row["managed"].values())
+    out = capsys.readouterr().out
+    assert "== Skipped (no networkctl): ubuntu ==" in out
+    assert "(networkctl is not installed here; the read was skipped)" in out
+    # The managed-unit gate is file-based, so it still passes once the units land.
+    for name in WRITE_EXAMPLES:
+        await invoke(examples, fleet, name, "--apply")
+    assert examples["systemd_networkd_inspect"].managed_are_present(
+        await invoke(examples, fleet, "systemd_networkd_inspect", "--check")
+    )
 
 
 @pytest.mark.parametrize(

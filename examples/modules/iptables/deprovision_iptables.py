@@ -1,25 +1,35 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-"""Deprovision iptables/ipset on the demo hosts after the iptables examples.
+"""Deprovision the sweep-installed netfilter packages on the demo hosts.
 
 This is a *usage* example, not part of the library. It is the teardown twin of
 ``provision_iptables.py``. That helper asks each family's package manager for
 ``("iptables", "ipset")``; the teardown reverses the same transaction with
-``present=False`` (``purge=True`` on apt)::
+``present=False`` (``purge=True`` on apt), less the one name the keep rule below
+excludes::
 
-    sudo apt-get purge -y iptables ipset   # Ubuntu
-    sudo dnf -y remove ipset               # RedHat (iptables kept, see below)
+    sudo apt-get purge -y ipset    # Ubuntu
+    sudo dnf -y remove ipset       # RedHat
 
-One family-scoped difference, following the base-image rule of the sweep
-contract: on Enterprise Linux the ``iptables`` RPM belongs to the image -- the
-AlmaLinux install-time evidence shows ``ipset`` arriving with the sweep while
-``iptables`` predates it, so on a converged host the provisioner's ``iptables``
-half was itself a fact-gated no-op. Removing it would be a change provisioning
-never made (and would drag ``nftables``-adjacent dependents), so the RedHat
-request names only ``ipset``. The Ubuntu half keeps the full pair. Neither
-family's ruleset state needs a step: ``iptables``/``ipset`` rules live in the
-kernel, and the examples flush what they add.
+One package-scoped difference, following the base-image rule of the sweep
+contract. That rule answers a per-image question -- was this package here before
+this directory ran -- rather than a per-family one, and for ``iptables`` the answer
+is yes on every demo image: the AlmaLinux install-time evidence shows ``ipset``
+arriving with the sweep while ``iptables`` predates it, and the Ubuntu images ship
+the deb carrying the very binary this directory's examples read, so a freshly
+initialised Ubuntu host answers ``/usr/sbin/iptables`` present and ``ipset``
+absent -- which is also what the provisioner's own docstring records ("the Ubuntu
+host lacks ``ipset``"). Provisioning's ``iptables`` half was therefore a fact-gated
+no-op on both families, and purging it would leave the hosts not at but *below*
+their pre-sweep state, taking away a dependency other directories never install:
+podman's netavark reaches for the ``iptables`` binary when it selects the iptables
+firewall driver -- 1.4.0, the Ubuntu 24.04 packaged version, does -- and a container
+without it dies in network setup with ``netavark: No such file or directory``, and
+the firewalld examples and ``examples/roles/firewall.py`` shell the client out
+directly. Both removal tuples therefore name only ``ipset``. Neither family's
+ruleset state needs a step: ``iptables``/``ipset`` rules live in the kernel, and
+the examples flush what they add.
 
 The module is runnable on its own::
 
@@ -52,18 +62,22 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 from provision_iptables import IPTABLES_PACKAGES
 
-# The one name the RedHat teardown removes: the ``iptables`` RPM of the install
-# set is base-image-owned on Enterprise Linux (see the module docstring), so it
-# stays; ``ipset`` is what the provisioner actually adds there.
-REDHAT_REMOVED_PACKAGES = ("ipset",)
+# The install-set name every demo image owns, so no family's teardown names it
+# for removal (see the module docstring): purging the ``iptables`` deb or RPM would
+# put a host below its pre-provision state and break netavark's network setup.
+KEEP_PACKAGES = ("iptables",)
+
+# What each family's teardown actually removes: the install set minus the
+# image-owned name, i.e. the ``ipset`` the provisioner really adds.
+REMOVED_PACKAGES = tuple(name for name in IPTABLES_PACKAGES if name not in KEEP_PACKAGES)
 
 
-def remove_iptables_apt(host: Host) -> Generator[OperationRequest]:
-    """Purge both debs (one branch-free, fact-gated request)."""
+def remove_ipset_apt(host: Host) -> Generator[OperationRequest]:
+    """Purge the ipset deb (one branch-free, fact-gated request)."""
     yield op(
         apt.packages,
-        name="Remove iptables and ipset",
-        packages=IPTABLES_PACKAGES,
+        name="Remove ipset",
+        packages=REMOVED_PACKAGES,
         present=False,
         purge=True,
         sudo=True,
@@ -75,7 +89,7 @@ def remove_ipset_dnf(host: Host) -> Generator[OperationRequest]:
     yield op(
         dnf.packages,
         name="Remove ipset",
-        packages=REDHAT_REMOVED_PACKAGES,
+        packages=REMOVED_PACKAGES,
         present=False,
         sudo=True,
     )
@@ -84,18 +98,20 @@ def remove_ipset_dnf(host: Host) -> Generator[OperationRequest]:
 # Each family's teardown deploy, keyed exactly like provision_iptables' table:
 # Ubuntu and RedHat only, no Alpine entry.
 DEPROVISIONERS: dict[str, Callable[[Host], Generator[OperationRequest]]] = {
-    "Ubuntu": remove_iptables_apt,
+    "Ubuntu": remove_ipset_apt,
     "RedHat": remove_ipset_dnf,
 }
 
 
 async def deprovision_iptables(inventory: list[dict[str, Any]]) -> None:
-    """Remove the sweep-installed iptables packages on supported hosts.
+    """Remove the sweep-installed ipset package on supported hosts.
 
     The mirror of ``provision_iptables``: group by ``family``, ``run`` that
-    family's removal deploy, leave unknown families alone. Same error contract:
-    ``HostConnectionError`` / ``PrivilegeError`` for transport and escalation
-    failures, ``CommandError`` naming the host for a failing transaction.
+    family's removal deploy, leave unknown families alone. The two deploys
+    remove the same name, because the other install-set member belongs to every
+    demo image. Same error contract: ``HostConnectionError`` /
+    ``PrivilegeError`` for transport and escalation failures, ``CommandError``
+    naming the host for a failing transaction.
     """
     for family, deploy in DEPROVISIONERS.items():
         entries = [entry for entry in inventory if entry.get("family") == family]
@@ -133,7 +149,10 @@ async def main() -> None:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
 
-    print("== iptables teardown done (host back to its pre-provision state) ==")
+    print(
+        "== ipset removed, iptables kept (image-owned; "
+        "host back to its pre-provision state) =="
+    )
 
 
 if __name__ == "__main__":
