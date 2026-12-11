@@ -125,6 +125,7 @@ and outputs.
 | [hosts](hosts.md) | Hostname and hosts file — the rendered `/etc/hostname` and `/etc/hosts` (loopback, default-route, additional entries, the IPv6 block), each with its metadata companion |
 | [swap](swap.md) | Swap file — the `/etc/fstab` entry, the file built at the wanted size (`dd`, `0600`, `mkswap`), activated and deactivated around removals and resizes, and `vm.swappiness` in a sysctl drop-in |
 | [systemd](systemd.md) | systemd units — the load path, the rendered unit or drop-in file, the two reload handlers, each unit's running and enabled state, and the opt-in uninstall |
+| [systemd_journald](systemd_journald.md) | journald — the `systemd` package, both journal units running and enabled, the drop-in directory and the persistent or volatile store (2755, `systemd-journal`) behind a `systemd-tmpfiles` act barrier, the settings-tuple `[Journal]` drop-in, and one restart handler over both units |
 | [nut_client](nut_client.md) | NUT client — the one `nut-client` package (apt, or dnf from EPEL), the `MONITOR` line in the family's `upsmon.conf` and `MODE=netclient` in its `nut.conf`, each a `files.transform` with its `0640` mode companion, the unit started and enabled, one restart handler |
 | [backup](backup.md) | Rsync backups — the `backup_user` home directory, the rendered `backup.sh` and `backup-exclude.txt` each with its attribute companion, the named cron entry in the table the login user or `root` owns, and an optional `/etc/ssh/ssh_known_hosts` line |
 
@@ -228,6 +229,7 @@ and outputs.
 | [backup](backup.md) | [`geerlingguy.backup`](https://github.com/geerlingguy/ansible-role-backup) | Ubuntu, RedHat | `1` on every pass, both families — no barrier at all | none | no | 1 |
 | [php_pgsql](php_pgsql.md) | [`geerlingguy.php-pgsql`](https://github.com/geerlingguy/ansible-role-php-pgsql) | Ubuntu, RedHat | 3 changed / 2 converged (both families — no repository wave to lose) | none | no | 1 |
 | [rustup](rustup.md) | [`hurricanehrndz.rustup`](https://github.com/hurricanehrndz/ansible-rustup) | Ubuntu, RedHat | 2 fresh / 2 converged (both families; `1` while the family's binary is absent) | none | no | 1 |
+| [systemd_journald](systemd_journald.md) | [`linux-system-roles/journald`](https://github.com/linux-system-roles/journald) | Ubuntu, RedHat | 3 fresh / 2 converged (both families) | none | no | 1 |
 
 ## Reading the columns
 
@@ -405,6 +407,14 @@ role: one barrier, one request wave, no checkpoint.
   gate on each item's own `changed`. Its one `fact(Users)` read — the unit
   owner's home and uid — appears only under a per-user unit, so two hosts on the
   same variables can run two and three waves.
+- **[systemd_journald](systemd_journald.md)** — the `systemd` package, the two
+  journal units, the drop-in directory and the persistent or volatile store,
+  the `[Journal]` drop-in and the `Restart journald services` handler over both
+  units. The barrier-as-`command:` case: the upstream `systemd-tmpfiles --create`
+  task becomes the `act(Shell)` that closes the directory wave — its exit is
+  data, so the body carries the fail gate — and the template is a settings
+  tuple rendered by the shipped `systemd_journald.config` operation, which is
+  why this role needs no `reemote[templates]` at all.
 - **[glusterfs](glusterfs.md)** — the `dirmngr` and `software-properties-common`
   prerequisites, the optional Gluster PPA, the reinstall-on-PPA-add removal
   split, the server and client packages and the `glusterd` unit's
