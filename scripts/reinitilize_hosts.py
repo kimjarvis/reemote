@@ -11,12 +11,17 @@ shell recipe that does the same with ``qm stop``/``qm destroy --purge``/
 
 The inventory is hard-coded: one host, the node itself, logged in as ``root``.
 It is not read from ``inventory.json`` -- the node is the tool this script
-drives, and the seven guests the script creates are what that file describes.
-``--write-inventory PATH`` emits that roster, derived from the table below, so
-the two cannot drift. It needs no connection and does nothing else. Only the
-seven derived entries are written -- ``inventory.json`` also carries keys no
-guest implies (``tags``, ``crowdsec_role``, ``wg_address``) -- so the output is
-for comparison, not a wholesale replacement for that file.
+drives, and the guests the script creates are what that file describes. Every run
+prints that roster to the console as indented JSON, derived from the table below
+so the two cannot drift, and ``--print-inventory`` prints *only* that document --
+no connection and no other output -- so it can be redirected::
+
+    uv run python scripts/reinitilize_hosts.py --print-inventory
+
+Only the derived guest entries are ever emitted, not the node's own entry, and
+``inventory.json`` also carries keys no guest implies (``tags``,
+``crowdsec_role``, ``wg_address``) -- so redirecting the output over that file
+would drop them.
 
 Each guest's VMID is its address's last octet (``alma10`` at 192.168.0.111 is
 VMID 111), derived from the same MAC the DHCP table binds. That is a deliberate
@@ -28,12 +33,15 @@ time, so the script could never report "nothing to do". A pinned VMID is what
 makes a second run converge: the clone sees its target, the config and disk see
 no drift, and the guest is already up.
 
-The work spans three runs rather than one deploy, because ``run()`` materializes
-every request against the facts as they were *before* it: a clone, a config
-change or a start issued in the same deploy as the destroy that precedes them
-would each read a guest that is not there yet, and raise. A ``dry=True`` preview
-is planning, which reports those as plan lines instead, so the default run shows
-the entire intent as one flow before anything is sent.
+The work spans one run per phase rather than one deploy, because ``run()``
+materializes every request against the facts as they were *before* it: a clone, a
+config change or a start issued in the same deploy as the destroy that precedes
+them would each read a guest that is not there yet, and raise. A ``dry=True``
+preview is planning, which reports those as plan lines instead, so the default
+run shows the entire intent as one flow before anything is sent. The same is why
+``--reseed`` stops the guests in a phase of its own ahead of the start -- inside
+one deploy the start would still read the running status the stop was planned
+against, and report nothing to do.
 
 The guest name is likewise set by ``qm.config`` rather than by the clone's
 ``vm_name``: ``qm clone`` refuses a name another guest on the node already
@@ -42,22 +50,50 @@ holds, and before the retire phase runs that name is still on VMID 100.
 The images in the table are provenance -- the cloud images the templates were
 imported from. This script imports nothing; it clones what is already there.
 
-Nothing is sent unless ``--apply`` is given. After a real run the guests boot
-with ``ip=dhcp`` through cloud-init, so they answer SSH a few seconds after
-``qm start`` returns. Run it with::
+Every template also carries ``searchdomain: example.com``, and PVE folds that
+into the cloud-init user-data it generates: ``hostname: alma10`` plus
+``fqdn: alma10.example.com``. What the guest then writes to ``/etc/hostname``
+depends on the cloud-init in the image, which is why the fleet was inconsistent:
+the EL guests shipped cloud-init 24.4, which prefers the FQDN, so ``alma10``
+answered as ``alma10.example.com``, while Ubuntu 26.04's cloud-init 26.2 prefers
+the short name. The configuration phase therefore deletes ``searchdomain``
+besides setting ``name``: with no search domain PVE emits ``fqdn: alma10``, and
+every cloud-init writes the plain name, so an in-guest ``uname -n`` matches the
+inventory alias on all three families. PVE rebuilds that ISO on ``qm start``
+whenever the config is newer than the attached one -- ``qm set`` by itself leaves
+the ISO alone, and ``qm reboot`` never detaches it -- so a clone this script has
+just configured reseeds itself, but a guest that already existed needs a cold
+cycle: ``--reseed`` stops and starts the selected guests after configuring them,
+which is also what the recipe's own ``qm stop``/``qm start`` pair does. It is a
+request rather than a reconciliation -- it cycles every named guest whether or not
+the seed has drifted -- so pass it only when the seed is known stale. The Alpine
+images run no cloud-init at all; their hostname comes from the image and already
+matches.
+
+``--guest NAME`` (repeatable) narrows the run to the named guests: their old
+VMIDs are the only ones retired, and the guests that are not named are not
+touched at all -- which is how a rebuild is redone for the two that came up with
+the wrong hostname. Nothing is sent unless ``--apply`` is given. After a real run
+the guests boot with ``ip=dhcp`` through cloud-init, so they answer SSH a few
+seconds after ``qm start`` returns. Run it with::
 
     uv run python scripts/reinitilize_hosts.py
     uv run python scripts/reinitilize_hosts.py --apply
-    uv run python scripts/reinitilize_hosts.py --write-inventory /tmp/guests.json
+    uv run python scripts/reinitilize_hosts.py --print-inventory
+
+To reseed two guests the node already has::
+
+    uv run python scripts/reinitilize_hosts.py --apply --reseed \
+        --guest alma10 --guest centos9
 """
 
 import argparse
 import asyncio
+import functools
 import json
 import sys
-from collections.abc import Callable, Generator
+from collections.abc import Callable, Generator, Iterable
 from dataclasses import dataclass
-from pathlib import Path
 
 from reemote import (
     CommandError,
@@ -99,8 +135,9 @@ SU = False
 DOAS = False
 
 # The VMIDs the roster held before this rebuild, in the order the recipe lists
-# them. Destroying an absent guest is a no-op, so the list is kept verbatim
-# rather than derived: it is what has to go, not what happens to be there.
+# them -- positionally parallel to ``GUESTS``, which is what ``old_vmid`` reads.
+# Destroying an absent guest is a no-op, so the list is kept verbatim rather than
+# derived: it is what has to go, not what happens to be there.
 RETIRED_VMIDS = (100, 101, 102, 103, 104, 105, 106)
 
 NETWORK = "192.168.0"
@@ -108,6 +145,10 @@ KEY_PATH = "~/.ssh/id_ed25519"
 BRIDGE = "vmbr0"
 DRIVE = "scsi0"
 DISK_SIZE = "32G"
+
+# Dropped from every guest so cloud-init is handed a hostname with no domain
+# attached to it; see the ``searchdomain`` discussion at the top of this file.
+DROP_KEYS = ("searchdomain",)
 
 # The login each family's cloud image creates: ``supervisor`` for the RedHat and
 # Ubuntu images, whose cloud-init sets it, and ``alpine`` for the Alpine ones.
@@ -201,6 +242,28 @@ def vmid_of(guest: Guest) -> int:
     return octet(guest.mac)
 
 
+def old_vmid(guest: Guest) -> int:
+    """The VMID ``guest`` held before this rebuild, from the parallel table."""
+    return RETIRED_VMIDS[GUESTS.index(guest)]
+
+
+def selected_guests(names: list[str] | None) -> tuple[Guest, ...]:
+    """The guests this run touches -- the whole roster unless names are given.
+
+    ``argparse`` has already rejected an unknown name against ``choices``, so
+    every name here maps to exactly one entry of the table.
+    """
+    if not names:
+        return GUESTS
+    by_name = {guest.name: guest for guest in GUESTS}
+    return tuple(by_name[name] for name in names)
+
+
+def _join(values: Iterable[int]) -> str:
+    """VMIDs as a phase title can carry them: ``100, 101``."""
+    return ", ".join(str(value) for value in values)
+
+
 def guest_inventory() -> list[dict]:
     """The ``inventory.json`` roster this table implies, validated on the way out.
 
@@ -225,15 +288,17 @@ def guest_inventory() -> list[dict]:
     return inventory
 
 
-def retire_vms(host: Host) -> Generator[OperationRequest]:
+def retire_vms(host: Host, *, guests: tuple[Guest, ...]) -> Generator[OperationRequest]:
     """Destroy the previous roster, stopping each guest that is still up.
 
     ``present=False`` is ``qm destroy --purge``, and the operation yields the
     ``qm stop`` it needs first because ``qm destroy`` refuses a running guest.
     A VMID that is already gone reports no change, which is what lets the script
-    be run twice.
+    be run twice, and which is why a narrowed run retires only the old numbers of
+    the guests it names.
     """
-    for vmid in RETIRED_VMIDS:
+    for guest in guests:
+        vmid = old_vmid(guest)
         yield op(
             qm.vm,
             name=f"Retire VM {vmid}",
@@ -246,15 +311,18 @@ def retire_vms(host: Host) -> Generator[OperationRequest]:
         )
 
 
-def clone_templates(host: Host) -> Generator[OperationRequest]:
+def clone_templates(
+    host: Host, *, guests: tuple[Guest, ...]
+) -> Generator[OperationRequest]:
     """Clone each template to the VMID its address implies.
 
     The name stays out of the clone on purpose: ``qm.clone`` refuses a name
     another guest on the node holds, and the facts this phase reads were taken
     before the retire phase ran. ``configure_guests`` names each clone once the
-    old guest is gone, from the same table.
+    old guest is gone, from the same table. A VMID the node has already built
+    reports no change rather than re-cloning over it.
     """
-    for guest in GUESTS:
+    for guest in guests:
         yield op(
             qm.clone,
             name=f"Clone VM {guest.template} as {guest.name}",
@@ -267,16 +335,20 @@ def clone_templates(host: Host) -> Generator[OperationRequest]:
         )
 
 
-def configure_guests(host: Host) -> Generator[OperationRequest]:
-    """Name each clone, bind its MAC, grow its disk, and bring it up.
+def configure_guests(
+    host: Host, *, guests: tuple[Guest, ...]
+) -> Generator[OperationRequest]:
+    """Name each clone, bind its MAC, drop its search domain, grow its disk.
 
-    Three loops rather than one guest at a time, because a phase applies its
+    Two loops rather than one guest at a time, because a phase applies its
     requests in order: every guest is configured and resized while it is still
-    stopped, and only then started, which is the order the recipe uses and the
-    one ``qm set`` is happiest with. ``net0`` is spelled exactly as ``qm config``
-    prints it, so the second run of this script finds no drift.
+    stopped, and ``start_guests`` brings them up afterwards, which is the order
+    the recipe uses and the one ``qm set`` is happiest with. ``net0`` is spelled
+    exactly as ``qm config`` prints it, so the second run of this script finds no
+    drift -- and ``searchdomain`` is deleted in the same command, since it is what
+    turns the guest's cloud-init hostname into an FQDN.
     """
-    for guest in GUESTS:
+    for guest in guests:
         yield op(
             qm.config,
             name=f"Name and wire {guest.name}",
@@ -285,11 +357,12 @@ def configure_guests(host: Host) -> Generator[OperationRequest]:
                 f"name={guest.name}",
                 f"net0=virtio={guest.mac},bridge={BRIDGE}",
             ),
+            delete_keys=DROP_KEYS,
             sudo=SUDO,
             su=SU,
             doas=DOAS,
         )
-    for guest in GUESTS:
+    for guest in guests:
         yield op(
             qm.disk,
             name=f"Grow {guest.name} to {DISK_SIZE}",
@@ -300,7 +373,38 @@ def configure_guests(host: Host) -> Generator[OperationRequest]:
             su=SU,
             doas=DOAS,
         )
-    for guest in GUESTS:
+
+
+def cut_power(host: Host, *, guests: tuple[Guest, ...]) -> Generator[OperationRequest]:
+    """Stop the selected guests so their next start rebuilds the cloud-init seed.
+
+    ``force=True`` is ``qm stop`` rather than ``qm shutdown``: the shutdown needs
+    the guest to answer, and this node has ``guest-exec`` disabled, so the forced
+    stop is both the reliable one and the one the recipe uses.
+    """
+    for guest in guests:
+        yield op(
+            qm.state,
+            name=f"Stop {guest.name} to reseed it",
+            vmid=vmid_of(guest),
+            running=False,
+            force=True,
+            sudo=SUDO,
+            su=SU,
+            doas=DOAS,
+        )
+
+
+def start_guests(
+    host: Host, *, guests: tuple[Guest, ...]
+) -> Generator[OperationRequest]:
+    """Bring the guests up.
+
+    ``qm start`` is where PVE writes a cloud-init config back out to the attached
+    seed drive when the two have drifted apart, so this is the phase that actually
+    reseeds a guest.
+    """
+    for guest in guests:
         yield op(
             qm.state,
             name=f"Start {guest.name}",
@@ -312,32 +416,76 @@ def configure_guests(host: Host) -> Generator[OperationRequest]:
         )
 
 
-PHASES: tuple[tuple[str, Callable[[Host], Generator[OperationRequest]]], ...] = (
-    ("Retiring VMs 100-106", retire_vms),
-    ("Cloning the templates", clone_templates),
-    ("Configuring and starting the guests", configure_guests),
-)
+#: What ``run()`` wants from a phase: a callable taking the host.
+Phase = Callable[[Host], Generator[OperationRequest]]
 
 
-def reinitialize(host: Host) -> Generator[OperationRequest]:
+def phases(guests: tuple[Guest, ...], reseed: bool) -> tuple[tuple[str, Phase], ...]:
+    """The run as ordered phases, each applied in its own ``run()``.
+
+    Every phase is bound to ``guests``, so ``--guest`` narrows all of them at
+    once. The start is always last; ``--reseed`` puts a stop phase ahead of it,
+    which is the only way the cold cycle survives the pre-deploy facts a single
+    deploy would read.
+    """
+    built: list[tuple[str, Phase]] = [
+        (
+            f"Retiring VMs {_join(old_vmid(guest) for guest in guests)}",
+            _bound(retire_vms, guests),
+        ),
+        ("Cloning the templates", _bound(clone_templates, guests)),
+        ("Configuring the guests", _bound(configure_guests, guests)),
+    ]
+    if reseed:
+        built.append(
+            ("Stopping the guests to reseed cloud-init", _bound(cut_power, guests))
+        )
+    built.append(("Starting the guests", _bound(start_guests, guests)))
+    return tuple(built)
+
+
+def _bound(
+    phase: Callable[..., Generator[OperationRequest]], guests: tuple[Guest, ...]
+) -> Phase:
+    """Bind ``guests`` to a phase so it is a ``host``-only deploy function."""
+    return functools.partial(phase, guests=guests)
+
+
+def whole_flow(guests: tuple[Guest, ...], reseed: bool) -> Phase:
     """Every phase as one deploy -- the shape a preview shows.
 
     The apply does not run this: it runs each phase in its own ``run()``, so a
     phase reads facts its predecessor already changed. A preview sends nothing,
     so the whole flow can be planned at once, and the requests that need a guest
-    an earlier request creates report a plan line saying so.
+    an earlier request creates report a plan line saying so. The one thing a
+    preview cannot show is what ``--reseed`` buys: planned against one snapshot
+    of the node, the start that follows the stop reports the guest already
+    running, so only the stop is listed.
     """
-    for _, phase in PHASES:
-        yield from phase(host)
+
+    def flow(host: Host) -> Generator[OperationRequest]:
+        for _, phase in phases(guests, reseed):
+            yield from phase(host)
+
+    return flow
+
+
+def show_roster(guests: tuple[Guest, ...]) -> None:
+    """Print the guest entries as ``inventory.json`` would hold them.
+
+    The whole roster every time -- that is the document the file is reconciled
+    against -- followed by the guests this particular run touches.
+    """
+    print("== Guest inventory ==")
+    print(json.dumps(guest_inventory(), indent=2))
+    print(f"\nGuests this run touches: {', '.join(guest.name for guest in guests)}")
 
 
 async def show_guests(label: str) -> None:
     """Print the node's ``qm list``, outside any deploy, as read-only context."""
     host = Host.from_inventory(NODE)
     try:
-        gathered = await gather_fact(
-            [host], qm.QemuVms, sudo=SUDO, su=SU, doas=DOAS
-        )
+        gathered = await gather_fact([host], qm.QemuVms, sudo=SUDO, su=SU, doas=DOAS)
     finally:
         await host.aclose()
     vms = gathered[host.name]
@@ -359,29 +507,41 @@ def parser() -> argparse.ArgumentParser:
     cli = argparse.ArgumentParser(description="Rebuild the demo guests on the node.")
     cli.add_argument("--apply", action="store_true", help="change the node")
     cli.add_argument(
-        "--write-inventory",
-        type=Path,
-        metavar="PATH",
-        help="write the guest roster this table implies to PATH and exit",
+        "--reseed",
+        action="store_true",
+        help="stop then start the guests so cloud-init rebuilds their seed",
+    )
+    cli.add_argument(
+        "--guest",
+        dest="guests",
+        action="append",
+        choices=[guest.name for guest in GUESTS],
+        metavar="NAME",
+        help="touch only this guest (repeatable; default: every guest)",
+    )
+    cli.add_argument(
+        "--print-inventory",
+        action="store_true",
+        help="print the guest roster this table implies as JSON and exit",
     )
     return cli
 
 
 async def main() -> None:
     args = parser().parse_args()
+    guests = selected_guests(args.guests)
     try:
-        if args.write_inventory is not None:
-            roster = guest_inventory()
-            args.write_inventory.write_text(
-                json.dumps(roster, indent=2) + "\n", encoding="utf-8"
-            )
-            print(f"Wrote {len(roster)} hosts to {args.write_inventory}")
+        if args.print_inventory:
+            print(json.dumps(guest_inventory(), indent=2))
             return
 
+        show_roster(guests)
         await show_guests("Before")
 
         if not args.apply:
-            plans, _, _ = await run(INVENTORY, reinitialize, dry=True)
+            plans, _, _ = await run(
+                INVENTORY, whole_flow(guests, args.reseed), dry=True
+            )
             print("\n== Preview (dry=True; nothing is sent) ==")
             print(format_plan(plans))
             print(
@@ -390,14 +550,14 @@ async def main() -> None:
             )
             return
 
-        for title, phase in PHASES:
+        for title, phase in phases(guests, args.reseed):
             print(f"\n== {title} ==")
             _, report, _ = await run(INVENTORY, phase)
             assert report is not None
             print(format_log(report))
 
         await show_guests("After")
-    except (OSError, json.JSONDecodeError, InventoryError) as exc:
+    except (OSError, InventoryError) as exc:
         print(f"\nERROR: {exc}", file=sys.stderr)
         raise SystemExit(1) from exc
     except (CommandError, HostConnectionError, PrivilegeError) as exc:
