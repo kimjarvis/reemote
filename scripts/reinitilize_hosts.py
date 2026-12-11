@@ -89,6 +89,17 @@ To reseed two guests the node already has::
 
     uv run python scripts/reinitilize_hosts.py --apply --reseed \
         --guest alma10 --guest centos9
+
+Because the clone phase short-circuits on a VMID the node already holds, a plain
+``--apply`` on a roster that is already built (the live guests now sit at VMIDs
+111-117, while the retire phase still names the old 100-106) plans zero changes and
+rebuilds nothing. ``--reset`` turns the run into a genuine whole-fleet rebuild: the
+retire phase destroys each guest's current VMID (``qm destroy --purge``, which frees
+the name too) so the clone phase re-clones it fresh from its template. It is
+destructive -- every in-guest change on the selected guests is erased -- so it is
+opt-in, and it only takes effect together with ``--apply``::
+
+    uv run python scripts/reinitilize_hosts.py --apply --reset
 """
 
 import argparse
@@ -292,7 +303,9 @@ def guest_inventory() -> list[dict]:
     return inventory
 
 
-def retire_vms(host: Host, *, guests: tuple[Guest, ...]) -> Generator[OperationRequest]:
+def retire_vms(
+    host: Host, *, guests: tuple[Guest, ...], reset: bool = False
+) -> Generator[OperationRequest]:
     """Destroy the previous roster, stopping each guest that is still up.
 
     ``present=False`` is ``qm destroy --purge``, and the operation yields the
@@ -300,6 +313,12 @@ def retire_vms(host: Host, *, guests: tuple[Guest, ...]) -> Generator[OperationR
     A VMID that is already gone reports no change, which is what lets the script
     be run twice, and which is why a narrowed run retires only the old numbers of
     the guests it names.
+
+    With ``reset`` the phase also destroys each guest's *current* VMID before the
+    clone phase runs, which is the only way to force a real rebuild: the clone
+    short-circuits on a VMID the node already holds, so retiring 111-117 here frees
+    them for a fresh clone in the next phase. That is the whole point of ``--reset``,
+    and it is destructive to every in-guest change on those guests.
     """
     for guest in guests:
         vmid = old_vmid(guest)
@@ -313,6 +332,19 @@ def retire_vms(host: Host, *, guests: tuple[Guest, ...]) -> Generator[OperationR
             su=SU,
             doas=DOAS,
         )
+        if reset:
+            live = vmid_of(guest)
+            if live != vmid:
+                yield op(
+                    qm.vm,
+                    name=f"Rebuild -- destroy live VM {live}",
+                    vmid=live,
+                    present=False,
+                    purge=True,
+                    sudo=SUDO,
+                    su=SU,
+                    doas=DOAS,
+                )
 
 
 def clone_templates(
@@ -424,18 +456,24 @@ def start_guests(
 Phase = Callable[[Host], Generator[OperationRequest]]
 
 
-def phases(guests: tuple[Guest, ...], reseed: bool) -> tuple[tuple[str, Phase], ...]:
+def phases(
+    guests: tuple[Guest, ...], reseed: bool, reset: bool = False
+) -> tuple[tuple[str, Phase], ...]:
     """The run as ordered phases, each applied in its own ``run()``.
 
     Every phase is bound to ``guests``, so ``--guest`` narrows all of them at
     once. The start is always last; ``--reseed`` puts a stop phase ahead of it,
     which is the only way the cold cycle survives the pre-deploy facts a single
-    deploy would read.
+    deploy would read. ``--reset`` widens the retire phase to each guest's current
+    VMID, freeing it so the clone phase re-clones from template instead of skipping.
     """
+    retire_label = f"Retiring VMs {_join(old_vmid(guest) for guest in guests)}"
+    if reset:
+        retire_label += f" and live VMs {_join(vmid_of(guest) for guest in guests)}"
     built: list[tuple[str, Phase]] = [
         (
-            f"Retiring VMs {_join(old_vmid(guest) for guest in guests)}",
-            _bound(retire_vms, guests),
+            retire_label,
+            functools.partial(retire_vms, guests=guests, reset=reset),
         ),
         ("Cloning the templates", _bound(clone_templates, guests)),
         ("Configuring the guests", _bound(configure_guests, guests)),
@@ -455,7 +493,7 @@ def _bound(
     return functools.partial(phase, guests=guests)
 
 
-def whole_flow(guests: tuple[Guest, ...], reseed: bool) -> Phase:
+def whole_flow(guests: tuple[Guest, ...], reseed: bool, reset: bool = False) -> Phase:
     """Every phase as one deploy -- the shape a preview shows.
 
     The apply does not run this: it runs each phase in its own ``run()``, so a
@@ -468,7 +506,7 @@ def whole_flow(guests: tuple[Guest, ...], reseed: bool) -> Phase:
     """
 
     def flow(host: Host) -> Generator[OperationRequest]:
-        for _, phase in phases(guests, reseed):
+        for _, phase in phases(guests, reseed, reset):
             yield from phase(host)
 
     return flow
@@ -516,6 +554,12 @@ def parser() -> argparse.ArgumentParser:
         help="stop then start the guests so cloud-init rebuilds their seed",
     )
     cli.add_argument(
+        "--reset",
+        action="store_true",
+        help="DESTRUCTIVE: destroy each guest's current VMID before re-cloning it "
+        "from its template, forcing a genuine rebuild (only with --apply)",
+    )
+    cli.add_argument(
         "--guest",
         dest="guests",
         action="append",
@@ -544,7 +588,7 @@ async def main() -> None:
 
         if not args.apply:
             plans, _, _ = await run(
-                INVENTORY, whole_flow(guests, args.reseed), dry=True
+                INVENTORY, whole_flow(guests, args.reseed, args.reset), dry=True
             )
             print("\n== Preview (dry=True; nothing is sent) ==")
             print(format_plan(plans))
@@ -554,7 +598,7 @@ async def main() -> None:
             )
             return
 
-        for title, phase in phases(guests, args.reseed):
+        for title, phase in phases(guests, args.reseed, args.reset):
             print(f"\n== {title} ==")
             _, report, _ = await run(INVENTORY, phase)
             assert report is not None
