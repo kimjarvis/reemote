@@ -106,6 +106,7 @@ operations; typed entry shapes describe returned data, not extra commands.
 | [lxc](lxc.md) | Classic LXC containers — listing, runtime info, templates, effective/raw configuration, lifecycle, config reconciliation, attach and snapshots |
 | [lxd](lxd.md) | LXD instances, images, profiles, projects, networks, storage pools/volumes, snapshots, operations |
 | [podman](podman.md) | Podman system information, containers, images, volumes, pods, quadlets and networks — raw JSON facts |
+| [qm](qm.md) | Proxmox VE guests through the node's own `qm`/`pvesh` — inventory, status, config and snapshot facts; creation, cloning, power state, config keys, drive sizing and snapshot rollback |
 | [quadlet](quadlet.md) | Podman Quadlet systemd-generator units (`.container`/`.volume`/`.network`/`.pod`/`.kube`/`.image`/`.build`) — source files, generated units, lint, and lifecycle |
 
 ## Monitoring

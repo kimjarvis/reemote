@@ -198,6 +198,7 @@ nav:
             - lxc: modules/lxc.md
             - lxd: modules/lxd.md
             - podman: modules/podman.md
+            - qm: modules/qm.md
             - quadlet: modules/quadlet.md
           - Monitoring:
             - fluent_bit: modules/fluent_bit.md

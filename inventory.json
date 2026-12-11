@@ -19,7 +19,7 @@
       "key_path": "~/.ssh/id_ed25519"
     }
   },
-    {
+  {
     "host": "ubuntu26",
     "family": "Ubuntu",
     "connection": {

@@ -107,7 +107,9 @@ a real asyncssh transport is missing:
   / ``postgres_indexes`` / ``postgres_privileges`` / ``postgres_publications``
   / ``postgres_replication`` / ``postgres_role_memberships`` / ``postgres_roles``
   / ``postgres_schemas`` / ``postgres_settings`` / ``postgres_subscriptions``
-  / ``postgres_tables`` / ``postgres_tablespaces`` / ``python_versions``
+  / ``postgres_tables`` / ``postgres_tablespaces`` / ``qemu_vms``
+  / ``qemu_vm_status`` / ``qemu_vm_config`` / ``qemu_vm_snapshots``
+  / ``qemu_next_vm_id`` / ``python_versions``
   / ``ruff_check_issues`` / ``ruff_format_diff`` / ``ruff_path`` / ``ruff_version``
   / ``rustup_components`` / ``rustup_targets`` / ``rustup_toolchains``
   / ``selinux_booleans`` / ``selinux_file_contexts``
@@ -249,7 +251,10 @@ a real asyncssh transport is missing:
   ``PostgresqlPublications``, ``PostgresqlReplication``,
   ``PostgresqlRoleMemberships``, ``PostgresqlRoles``, ``PostgresqlSchemas``,
   ``PostgresqlSettings``, ``PostgresqlSubscriptions``, ``PostgresqlTables``,
-  ``PostgresqlTablespaces``, ``RuffCheckIssues``, ``RuffFormatDiff``,
+  ``PostgresqlTablespaces``, ``QemuVms``, ``QemuVmStatus``, ``QemuVmConfig``,
+  ``QemuVmSnapshots`` and ``QemuNextVmId`` (each reads its ``qemu_*`` seam or
+  ``elevated_qemu_*`` counterpart),
+  ``RuffCheckIssues``, ``RuffFormatDiff``,
   ``RuffPath``, ``RuffVersion``, ``RustupComponents``, ``RustupDefaultToolchain``
   (which projects the ``rustup_toolchains`` store through
   ``RustupToolchains``), ``RustupTargets``, ``RustupToolchains`` (whose store
@@ -808,6 +813,15 @@ from reemote.modules.postgresql.postgresql import (
     PostgresqlTablespaceCommand,
     _normalize_object,
 )
+from reemote.modules.qm.qm import (
+    _DRIVE_NAME,
+    QemuCommand,
+    QemuVm,
+    _drive_size,
+    _drive_size_set,
+    _format_size,
+    _parse_size,
+)
 from reemote.modules.quadlet.quadlet import (
     QUADLET_SUFFIXES,
     QuadletDirectoryCommand,
@@ -1077,6 +1091,14 @@ def _select_rustup_toolchain(name: str, keys: Iterable[str]) -> str | None:
     alias differently than ``rustup.toolchains`` compares it.
     """
     return next((key for key in keys if _toolchain_matches(name, key)), None)
+
+
+#: The guest config keys a ``qm clone`` does not carry over. ``digest`` never
+#: reaches ``qm config`` at all, ``parent``/``snaptime``/``vmstate`` describe the
+#: source's snapshot tree (which a full clone leaves behind) and ``template`` is
+#: cleared because the clone is an ordinary guest -- ``clone_vm`` drops exactly
+#: these, so a cloned row converges like the real one.
+_QEMU_CLONE_DROPPED = frozenset({"digest", "parent", "snaptime", "template", "vmstate"})
 
 
 @dataclass
@@ -2862,6 +2884,43 @@ class SimulatedHost(Host):
     postgres_tables: dict[str, list[PostgresqlTable]] = field(default_factory=dict)
     # Tablespaces and their locations, backing ``PostgresqlTablespaces``.
     postgres_tablespaces: list[PostgresqlTablespace] = field(default_factory=list)
+    # Simulated Proxmox VE: the ``qm list`` inventory plus the per-guest
+    # status, config and snapshot reads. The listing is keyed by VMID and
+    # holds the parsed ``QemuVm`` rows the fact returns (name, status,
+    # mem_mib, bootdisk_gib, pid); the three per-guest seams are keyed by
+    # VMID too, and an absent key is how each fact reports "this node has no
+    # such guest" (None). Elevated requests read the parallel
+    # ``elevated_qemu_*`` stores, because ``qm`` and ``pvesh`` both talk to
+    # the local PGD socket as the invoking user. Every fact copies what it
+    # returns, so a test can seed these directly. The ``execute_command`` arm
+    # maintains them as the corresponding ``qm`` commands would: a create or
+    # a clone fills the listing row, the config and a ``stopped`` status, the
+    # power verbs move the status (and the ``mem_mib``/``pid`` columns),
+    # ``qm set`` edits the config and follows a ``name=`` change into the
+    # listing, a resize rewrites the drive's ``size=`` property, a rollback
+    # re-points ``parent`` and prunes the snapshots after it, and a destroy
+    # drops every trace of the guest.
+    qemu_vms: dict[int, QemuVm] = field(default_factory=dict)
+    elevated_qemu_vms: dict[int, QemuVm] = field(default_factory=dict)
+    # One guest's QMP status (``qm status``), backing ``QemuVmStatus``.
+    qemu_vm_status: dict[int, str] = field(default_factory=dict)
+    elevated_qemu_vm_status: dict[int, str] = field(default_factory=dict)
+    # One guest's effective configuration (``qm config``), backing
+    # ``QemuVmConfig``.
+    qemu_vm_config: dict[int, dict[str, str]] = field(default_factory=dict)
+    elevated_qemu_vm_config: dict[int, dict[str, str]] = field(default_factory=dict)
+    # One guest's snapshot names (``qm listsnapshot`` without the ``current``
+    # pseudo entry), backing ``QemuVmSnapshots``.
+    qemu_vm_snapshots: dict[int, list[str]] = field(default_factory=dict)
+    elevated_qemu_vm_snapshots: dict[int, list[str]] = field(default_factory=dict)
+    # The next free VMID (``pvesh get /cluster/nextid``), backing
+    # ``QemuNextVmId``. Defaults to the datacenter's lower bound -- a real
+    # cluster always answers, and a fixed default keeps simulated reads
+    # deterministic. A read-only seam: creating a guest does not consume the
+    # prediction (``qm create`` with an explicit VMID is what the module
+    # issues), so no command arm touches it.
+    qemu_next_vm_id: int = 100
+    elevated_qemu_next_vm_id: int = 100
     # Decoded SMBIOS tables (section title -> the field dict the fact
     # returns), backing ``SmbiosInfo``. Each field value is a raw string,
     # except a multi-item field (e.g. ``Characteristics``) whose value is
@@ -4324,6 +4383,8 @@ class SimulatedHost(Host):
                 self.manage_lxd_storage_pool(cmd)
             case LxdStorageVolumeCommand():
                 self.manage_lxd_storage_volume(cmd)
+            case QemuCommand() as qemu_cmd:
+                self.manage_qemu_vm(qemu_cmd, elevated)
             case FlatpakInstallCommand(packages=packages, method=method):
                 self.install_flatpak_packages(packages, method)
             case FlatpakRemoveCommand(packages=packages, method=method):
@@ -5639,6 +5700,219 @@ class SimulatedHost(Host):
                     snapshot for snapshot in snapshots[name] if snapshot != cmd.snapshot_name
                 ]
         # attach/restart have no additional fact-visible effect in this model.
+
+    def _qemu_stores(
+        self, elevated: bool
+    ) -> tuple[
+        dict[int, QemuVm],
+        dict[int, str],
+        dict[int, dict[str, str]],
+        dict[int, list[str]],
+    ]:
+        """The selected identity's four Proxmox guest stores."""
+        prefix = "elevated_" if elevated else ""
+        return (
+            getattr(self, f"{prefix}qemu_vms"),
+            getattr(self, f"{prefix}qemu_vm_status"),
+            getattr(self, f"{prefix}qemu_vm_config"),
+            getattr(self, f"{prefix}qemu_vm_snapshots"),
+        )
+
+    @staticmethod
+    def _qemu_mem_mib(config: dict[str, str]) -> float:
+        """The ``qm list`` MEMORY column for one guest config, in MiB."""
+        memory = config.get("memory", "")
+        return float(memory) if memory.isdigit() else 512.0
+
+    @staticmethod
+    def _qemu_bootdisk_gib(config: dict[str, str]) -> float:
+        """The ``qm list`` BOOTDISK column for one guest config, in GiB.
+
+        ``qm`` prints the *boot* disk only, and which drive that is depends on
+        the ``boot`` order; the simulation takes the first attached drive of
+        the usual creation order, which is what a guest built by
+        ``qm.vm``/``qm.clone`` has.
+        """
+        for drive in ("scsi0", "virtio0", "sata0", "ide0"):
+            size = _drive_size(config.get(drive, ""))
+            if size:
+                return round(size / 1024**3, 2)
+        return 0.0
+
+    @staticmethod
+    def _qemu_drive_value(vmid: int, key: str, value: str) -> str:
+        """Expand a ``storage:SIZE`` drive argument the way ``qm`` stores it.
+
+        ``qm create scsi0=local-lvm:32G`` writes
+        ``local-lvm:vm-100-disk-0,size=32G``, and that printed form is what
+        ``qm config`` answers and ``qm.disk`` reads the current size from, so
+        the seam normalizes on write. A value that already names a volume (or
+        carries a ``size=`` property) is stored verbatim.
+        """
+        if not _DRIVE_NAME.fullmatch(key):
+            return value
+        volume, separator, tail = value.partition(":")
+        if not separator or _drive_size(value) is not None:
+            return value
+        requested, _, rest = tail.partition(",")
+        try:
+            size = _parse_size(requested)
+        except ValueError:
+            return value
+        index = key[-1] if key[-1].isdigit() else "0"
+        stored = f"{volume}:vm-{vmid}-disk-{index},size={_format_size(size)}"
+        return f"{stored},{rest}" if rest else stored
+
+    def _qemu_power(
+        self,
+        vmid: int,
+        status: str,
+        vms: dict[int, QemuVm],
+        statuses: dict[int, str],
+        configs: dict[int, dict[str, str]],
+    ) -> None:
+        """Move one guest to ``status`` in both places ``qm`` reports it."""
+        statuses[vmid] = status
+        row = vms.get(vmid)
+        if row is None:
+            return
+        running = status == "running"
+        row["status"] = status
+        row["pid"] = vmid + 1000 if running else None
+        row["mem_mib"] = self._qemu_mem_mib(configs.get(vmid, {})) if running else 0.0
+
+    def manage_qemu_vm(self, cmd: QemuCommand, elevated: bool = False) -> None:
+        """Mirror one ``qm`` descriptor into the selected identity's guest state.
+
+        Every action keeps the four stores consistent, because the module's
+        facts are four separate reads of the same guest: ``QemuVms`` lists,
+        ``QemuVmStatus`` powers, ``QemuVmConfig`` configures and
+        ``QemuVmSnapshots`` snapshots. ``create`` and ``clone`` register a
+        stopped guest with ``qm``'s own defaults (``cores=1``, ``memory=512``,
+        a ``vmbr0`` ``net0``) plus the requested options; a clone drops the
+        internal snapshot keys and the ``template`` flag and renames its
+        disks, exactly as ``clone_vm`` does. ``destroy`` removes all four
+        entries -- ``--purge`` only decides whether backups and templates go
+        too, and the simulation tracks neither. An unknown guest changes
+        nothing, which is how ``qm`` answers (it dies), so a test that wants
+        to see an operation refuse does seed the seams itself.
+        """
+        vms, statuses, configs, snapshots = self._qemu_stores(elevated)
+        vmid = cmd.vmid
+        options = dict(cmd.options)
+        if cmd.action == "create":
+            config = {
+                key: self._qemu_drive_value(vmid, key, value)
+                for key, value in options.items()
+            }
+            config.setdefault("cores", "1")
+            config.setdefault("memory", "512")
+            config.setdefault("net0", "virtio,bridge=vmbr0")
+            configs[vmid] = config
+            snapshots[vmid] = []
+            vms[vmid] = {
+                "name": config.get("name") or f"VM {vmid}",
+                "status": "stopped",
+                "mem_mib": 0.0,
+                "bootdisk_gib": self._qemu_bootdisk_gib(config),
+                "pid": None,
+            }
+            statuses[vmid] = "stopped"
+            return
+        if cmd.action == "clone":
+            source = configs.get(vmid)
+            if source is None or cmd.new_id is None:
+                return
+            new_id = cmd.new_id
+            config = {
+                key: self._qemu_drive_value(new_id, key, value).replace(
+                    f"vm-{vmid}-", f"vm-{new_id}-"
+                )
+                for key, value in source.items()
+                if key not in _QEMU_CLONE_DROPPED
+            }
+            if options.get("name"):
+                config["name"] = options["name"]
+            else:
+                config.pop("name", None)
+            if options.get("storage"):
+                config = {
+                    key: (
+                        f"{options['storage']}:{value.partition(':')[2]}"
+                        if _DRIVE_NAME.fullmatch(key) and ":" in value
+                        else value
+                    )
+                    for key, value in config.items()
+                }
+            configs[new_id] = config
+            # A full clone carries no snapshot tree; a linked clone follows the
+            # template, which is the only guest that can be cloned that way.
+            snapshots[new_id] = (
+                [] if options.get("full") == "1" else list(snapshots.get(vmid, []))
+            )
+            vms[new_id] = {
+                "name": config.get("name") or f"VM {new_id}",
+                "status": "stopped",
+                "mem_mib": 0.0,
+                "bootdisk_gib": self._qemu_bootdisk_gib(config),
+                "pid": None,
+            }
+            statuses[new_id] = "stopped"
+            return
+        if cmd.action == "destroy":
+            vms.pop(vmid, None)
+            statuses.pop(vmid, None)
+            configs.pop(vmid, None)
+            snapshots.pop(vmid, None)
+            return
+        config = configs.get(vmid)
+        if config is None:
+            return
+        if cmd.action in {"start", "reboot", "resume"}:
+            self._qemu_power(vmid, "running", vms, statuses, configs)
+        elif cmd.action in {"stop", "shutdown"}:
+            self._qemu_power(vmid, "stopped", vms, statuses, configs)
+        elif cmd.action == "set":
+            for key, value in options.items():
+                config[key] = self._qemu_drive_value(vmid, key, value)
+            for key in cmd.delete_keys:
+                config.pop(key, None)
+        elif cmd.action == "disk_resize":
+            drive = cmd.drive or ""
+            value = config.get(drive, "")
+            current = _drive_size(value)
+            if current is not None and cmd.size:
+                grown = current + _parse_size(cmd.size)
+                config[drive] = _drive_size_set(value, grown)
+        elif cmd.action == "disk_unlink":
+            config.pop(cmd.drive or "", None)
+        elif cmd.action == "snapshot":
+            names = snapshots.setdefault(vmid, [])
+            if cmd.snapshot_name not in names:
+                names.append(cmd.snapshot_name)
+            if options.get("vmstate") == "1":
+                config["vmstate"] = "1"
+            config.setdefault("snaptime", "1700000000")
+        elif cmd.action == "delsnapshot":
+            snapshots[vmid] = [
+                name for name in snapshots.get(vmid, []) if name != cmd.snapshot_name
+            ]
+        elif cmd.action == "rollback":
+            names = snapshots.setdefault(vmid, [])
+            if cmd.snapshot_name in names:
+                names[:] = names[: names.index(cmd.snapshot_name) + 1]
+            config["parent"] = cmd.snapshot_name or config.get("parent", "")
+            self._qemu_power(
+                vmid,
+                "running" if options.get("start") == "1" else "stopped",
+                vms,
+                statuses,
+                configs,
+            )
+        row = vms.get(vmid)
+        if row is not None:
+            row["name"] = config.get("name") or f"VM {vmid}"
+            row["bootdisk_gib"] = self._qemu_bootdisk_gib(config)
 
     def install_apt_repo_file(self, spool: str, dest: str) -> None:
         """Record a simulated ``apt.repo`` install of the spooled sources text.

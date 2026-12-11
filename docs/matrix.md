@@ -17,7 +17,7 @@
 | CentOS 9 | `centos9` | CentOS Stream 9 | RedHat |
 | Alma 10.3 | `alma10` | AlmaLinux 10.3 (Mauve Lion) | RedHat |
 | Alpine 3.22 | `alpine322` | Alpine Linux 3.22.8 | Alpine |
-| Alpine 3.25 | `alpine25` | Alpine Linux v3.25 | Alpine |
+| Alpine 3.25 | `alpine325` | Alpine Linux v3.25 | Alpine |
 | Ubuntu 22.04 | `ubuntu22` | Ubuntu 22.04.5 LTS (jammy) | Ubuntu |
 | Ubuntu 24.04 | `ubuntu24` | Ubuntu 24.04.5 LTS (noble) | Ubuntu |
 | Ubuntu 26.04 | `ubuntu26` | Ubuntu 26.04.1 LTS (resolute) | Ubuntu |
