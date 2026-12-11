@@ -278,6 +278,7 @@ nav:
             - systemd: roles/systemd.md
             - nut_client: roles/nut_client.md
             - backup: roles/backup.md
+            - logrotate: roles/logrotate.md
           - Security and Certificates:
             - security: roles/security.md
             - ssh_chroot_jail: roles/ssh_chroot_jail.md

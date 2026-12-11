@@ -128,6 +128,7 @@ and outputs.
 | [systemd](systemd.md) | systemd units — the load path, the rendered unit or drop-in file, the two reload handlers, each unit's running and enabled state, and the opt-in uninstall |
 | [nut_client](nut_client.md) | NUT client — the one `nut-client` package (apt, or dnf from EPEL), the `MONITOR` line in the family's `upsmon.conf` and `MODE=netclient` in its `nut.conf`, each a `files.transform` with its `0640` mode companion, the unit started and enabled, one restart handler |
 | [backup](backup.md) | Rsync backups — the `backup_user` home directory, the rendered `backup.sh` and `backup-exclude.txt` each with its attribute companion, the named cron entry in the table the login user or `root` owns, and an optional `/etc/ssh/ssh_known_hosts` line |
+| [logrotate](logrotate.md) | Log rotation — the package, the rendered `/etc/logrotate.conf`, one `/etc/logrotate.d/<name>` file per managed entry and the removal of the `absent` ones, the `logrotate.timer` unit's state and its hourly drop-in, with the `daemon-reload` the Ansible task never ran |
 
 ### Security and certificates
 
@@ -232,6 +233,7 @@ and outputs.
 | [php_pgsql](php_pgsql.md) | [`geerlingguy.php-pgsql`](https://github.com/geerlingguy/ansible-role-php-pgsql) | Ubuntu, RedHat | 3 changed / 2 converged (both families — no repository wave to lose) | none | no | 1 |
 | [rustup](rustup.md) | [`hurricanehrndz.rustup`](https://github.com/hurricanehrndz/ansible-rustup) | Ubuntu, RedHat | 2 fresh / 2 converged (both families; `1` while the family's binary is absent) | none | no | 1 |
 | [fail2ban](fail2ban.md) | [`robertdebock.fail2ban`](https://github.com/robertdebock/ansible-role-fail2ban) | Ubuntu, RedHat | 3 fresh / 2 converged (2 / 1 with `sender` set) | none | no | 1 |
+| [logrotate](logrotate.md) | [`robertdebock.logrotate`](https://github.com/robertdebock/ansible-role-logrotate) | Ubuntu, RedHat, Alpine | `1` on every pass, all three families — no barrier at all | none | **yes** | 1 |
 
 ## Reading the columns
 
@@ -248,10 +250,10 @@ and outputs.
   `PhpOutputs` — the PHP version and extension paths it used to carry as a copied
   constant. Every other role returns `None`, and does so on its family-guard's
   early return too.
-- **`reemote[templates]`** is needed by the twenty-three roles that render configuration
+- **`reemote[templates]`** is needed by the twenty-four roles that render configuration
   through Jinja2 or PyYAML — `apache`, `datadog`, `elasticsearch`,
   `elasticsearch_curator`, `firewall`, `fluentd`, `gitlab`, `haproxy`, `kibana`,
-  `kubernetes`, `logstash`,
+  `kubernetes`, `logrotate`, `logstash`,
   `memcached`, `minio`, `munin_node`, `nginx`, `ntp`, `passenger`, `postgresql`,
   `redis`, `supervisor`, `systemd`, `varnish` and
   `zabbix_agent`, the list
@@ -916,6 +918,22 @@ role: one barrier, one request wave, no checkpoint.
   runs *only* while `sender` is unset and costs that host no wave
   otherwise (D2). Three fresh waves, two once converged; two and one with an
   explicit sender.
+- **[logrotate](logrotate.md)** — the rotation package, the rendered
+  `/etc/logrotate.conf`, one `/etc/logrotate.d/<name>` file per managed entry and
+  the removal of the entries declared `absent`, the `logrotate.timer` unit's
+  running and enabled state, and the `OnCalendar=hourly` timer drop-in. The
+  **largest barrier-free** role in the corpus: eight tasks, two templates and no
+  `handlers/main.yml` at all, so upstream reads nothing between its steps and the
+  whole task list is a single request wave on every family — the package is
+  present before the unit it starts, and every write precedes every removal (D4).
+  Both templates are vendored and rendered control-side rather than routed through
+  `logrotate.rule`, which types fifteen of `entry.j2`'s twenty-four keys and would
+  silently drop the other nine (D3); `community.general.ini_file` becomes a
+  `systemd.dropin`, which *does* chain the `daemon-reload` the Ansible task never
+  ran (D6); and the role's 24 `assert.yml` gates fire as pydantic validators in
+  `resolve_vars`, before the first connection (D2). The unit name is a frozen
+  `SERVICE_BY_FAMILY` constant, not a variable — Ubuntu rotates by timer, RedHat
+  and Alpine by cron, so on those two the wave stops after the configuration (D1).
 
 ## Running one
 
