@@ -52,6 +52,7 @@ back as an error `Result` (exit 127), never an exception. See the
         - Env
         - EtcHosts
         - FipsEnabled
+        - Fqdn
         - Fstab
         - FstabEntry
         - GroupDetails
@@ -109,7 +110,7 @@ back as an error `Result` (exit 127), never an exception. See the
 `reemote.modules.server.server` combines the server facts and the server
 operations in a single source, so the read side (`Arch`, `AuthorizedKeys`,
 `AuthorizedKeysFile`,
-`Date`, `Env`, `EtcHosts`, `FipsEnabled`, `Fstab`, `GroupDetails`, `Groups`, `HasGui`, `Home`, `Hostname`, `InitSystem`, `Kernel`, `KernelModules`,
+`Date`, `Env`, `EtcHosts`, `FipsEnabled`, `Fqdn`, `Fstab`, `GroupDetails`, `Groups`, `HasGui`, `Home`, `Hostname`, `InitSystem`, `Kernel`, `KernelModules`,
 `KernelVersion`, `Last`, `LinuxDistribution`, `LinuxGui`, `LinuxName`,
 `Locales`, `LsbRelease`, `Mounts`, `Port`, `Processes`, `PythonVersion`,
 `SshKeyPair`, `TcpEndpoint`, `Timezone`, `Uptime`, `User`, `Users`, `Which`)
@@ -240,7 +241,18 @@ maps it to `None` so a missing user never masquerades as a path. `Hostname`
 takes no arguments: it runs `uname -n` and returns the server's hostname
 string (e.g. `my-host.net`), mirroring the baseline's `server.Hostname`; the
 first non-blank line is the answer and empty output (the command failed)
-reads as `""`, just like `Arch`. `InitSystem` takes no arguments: it runs a
+reads as `""`, just like `Arch`. `Fqdn` takes no arguments: it runs
+`hostname -f 2>/dev/null || true` and returns the fully qualified domain name
+the host's own resolver canonicalizes its hostname to (e.g. `my-host.net`) —
+Ansible's `ansible_fqdn` counterpart. Where `Hostname` reports what the kernel
+calls itself, this is the spelling every local mapping and DNS lookup answers
+to; the two differ on a host whose kernel name is the short label and whose
+FQDN lives only in `/etc/hosts`. `hostname -f` exits non-zero when the name
+does not resolve, and a failed read must be data (the `hosts` role falls back
+to the kernel name) rather than a raised error, so the command is guarded with
+`|| true` and empty output reads as `""`, just like `Arch`. The `hosts` role
+reads both spellings to derive its default-route line (D10).
+`InitSystem` takes no arguments: it runs a
 guarded PID 1 probe — the `/run/systemd/system` runtime marker systemd itself
 uses, the `/sbin/openrc` binary marker, `/proc/1/comm`, the resolved
 `/proc/1/exe` and the `initctl --version` banner — and returns which init

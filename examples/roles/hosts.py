@@ -23,9 +23,10 @@ no framework:
    just model defaults < the inventory role mapping.
 3. Build the deploy -- ``hosts(vars_set)`` is the role's whole task list, one
    per-host generator -- and drive it with ``run_waves``, the barrier-aware
-   driver a role needs: the default-route address read the ``/etc/hosts`` entry
-   interpolates is a barrier *inside* the body, not a separate ``run()`` call.
-   ``run_waves`` owns the host connections and closes them itself.
+   driver a role needs: the host's own name spellings and default-route address
+   the ``/etc/hosts`` entry interpolates are barriers *inside* the body, not a
+   separate ``run()`` call. ``run_waves`` owns the host connections and closes
+   them itself.
 
 Unlike the pytest suite -- which injects the test framework's ``SimulatedHost``
 and never touches the network -- this example uses the *default* factory
@@ -47,12 +48,15 @@ with::
 
 ``main`` drives the deploy twice, exactly like an operation example: a
 ``dry=True`` preview first, then the real apply. The dry pass is one wave deep
--- and because the role's first item on the default path is the
-``DefaultIpv4Address`` barrier, it parks there at once (``barrier:
-DefaultIpv4Address -> unknown until run``), reading no state and applying no
-request. A converged rerun is the honest preview: run the whole program a
-second time and it reports no change, because both files already hold the
-rendered content and their owner/group/mode already match.
+-- and because the role's first item on the default path is a barrier, it
+parks there at once, reading no state and applying no request: ``barrier:
+Hostname -> unknown until run`` where the entry line's pair is derived from
+the host (deviation D10 -- a one-word ``host`` label; a second ``Fqdn``
+barrier follows when the kernel name carries no dot), else ``barrier:
+DefaultIpv4Address -> unknown until run``. A converged rerun is the honest
+preview: run the whole program a second time and it reports no change, because
+both files already hold the rendered content and their owner/group/mode
+already match.
 
 What the role manages is the two *files*; the live kernel hostname is not
 changed (the new name applies on reboot), exactly like the Ansible role. The
@@ -91,7 +95,15 @@ whole body -- that is what the template task did upstream, and what
 ``files.install`` does here -- and nothing in the inventory records what was there
 first. What the demo leaves behind is at least a complete, resolvable file: the
 loopback entry, the host's own address under both its spellings, and the fixed
-IPv6 block, so name resolution survives. A site whose ``/etc/hosts`` carried extra
+IPv6 block, so name resolution survives. The two spellings are the *host's*, not
+the label's (deviation D10): a one-word ``host`` label would render its own name
+twice and leave the kernel's ``uname -n`` unmapped -- so ``hostname -f`` stops
+resolving after the demo -- and on that path the role reads the running kernel
+name (``uname -n``) and, when it carries no dot, the resolver's answer
+(``hostname -f``), rendering ``(fqdn, short)`` from whichever is dotted
+(``ubuntu22.example.com
+ubuntu22`` for the ``ubuntu22`` entry). A dotted label is already canonical and
+keeps upstream's label-derived pair. A site whose ``/etc/hosts`` carried extra
 entries has to restore them from its own copy, which is the general rule for this
 example: run it on a host you own.
 
@@ -198,10 +210,12 @@ async def main() -> None:
         # A plain (non-async) factory, so it is called, not awaited.
         deploy = hosts(vars_set)
 
-        # Dry preview: one wave deep. On the default path the role's first item
-        # is the DefaultIpv4Address barrier, so the run parks there before
-        # reading any address and applies no request. run_waves owns the hosts
-        # it materializes and closes them itself.
+        # Dry preview: one wave deep. On the default path the role's first
+        # item is a barrier -- the name read the entry pair derives from
+        # (D10, short labels; a second Fqdn barrier when the kernel name
+        # carries no dot), else the DefaultIpv4Address read -- so the run
+        # parks there before reading anything and applies no request.
+        # run_waves owns the hosts it materializes and closes them itself.
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview, one wave deep) ==")
         print(report.tree())

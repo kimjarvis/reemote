@@ -67,7 +67,7 @@ a real asyncssh transport is missing:
   / ``gpg_key_details`` / ``gpg_keyrings``
   / ``gpg_keys`` / ``gpg_secret_keys`` / ``gpg_trust`` / ``gpg_verify``
   / ``os_group_details`` / ``os_groups`` / ``has_gui``
-  / ``home_directories`` / ``os_hostname`` / ``ip6tables_chains``
+  / ``home_directories`` / ``os_fqdn`` / ``os_hostname`` / ``ip6tables_chains``
   / ``ip6tables_ordered_rules`` / ``ip6tables_persistence`` / ``ip6tables_rules``
   / ``ip6tables_tables`` / ``ip6tables_version`` / ``ipsets``
   / ``iptables_chains`` / ``iptables_modules`` / ``iptables_ordered_rules``
@@ -2374,6 +2374,15 @@ class SimulatedHost(Host):
     # with "" keying the login user (the bare ``~``). An absent user reads as
     # None, like the shell failing to expand ``~user`` for an unknown user.
     home_directories: dict[str, str] = field(default_factory=dict)
+    # The machine's fully qualified domain name (``hostname -f``), backing
+    # ``Fqdn``: the spelling the host's own resolver answers with, which a
+    # short ``os_hostname`` does not carry. Defaults to the same fixture name
+    # as ``os_hostname`` -- a simulated machine answers both reads with one
+    # dotted name, deterministically. Seed a short ``os_hostname`` beside a
+    # dotted ``os_fqdn`` to model a host whose FQDN lives only in the
+    # ``/etc/hosts`` mapping (or an empty ``os_fqdn`` for a name that does
+    # not resolve at all).
+    os_fqdn: str = "my-host.net"
     # The machine's hostname (``uname -n``), backing ``Hostname``. Named
     # ``os_hostname`` to stay distinct from ``Host.name`` (the inventory
     # label) and the inventory's ``connection.hostname`` address alias.

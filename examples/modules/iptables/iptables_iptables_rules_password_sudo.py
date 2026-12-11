@@ -44,8 +44,8 @@ actually elevates. The suite as a whole is netfilter-scoped (the
 ``"Ubuntu"`` and ``"RedHat"`` families only, never ``"Alpine"``, whose
 kernel has no netfilter); this example narrows it to RedHat alone, so the
 Ubuntu and Alpine hosts both land on the skip line. Edit the shared file
-there to target your machines and put the login user's real password in
-``PRIVILEGE``.
+there to target your machines and export ``REEMOTE_SUDO_PASSWORD`` with the
+login user's real password.
 
 Run it with::
 
@@ -54,6 +54,7 @@ Run it with::
 
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -73,8 +74,15 @@ from reemote import (
 # authenticates the elevated re-read of the ruleset; ``sudo_user`` is the
 # run-AS target -- ``root`` here, because only root may dump the live rules.
 # ``root`` is sudo's own default target, so the elevated command is a bare
-# ``sudo iptables-save``. The gather_fact call itself supplies neither.
-PRIVILEGE = {"sudo_user": "root", "sudo_password": "qsefth*4"}
+# ``sudo iptables-save``. The gather_fact call itself supplies neither. The
+# password is the login user's own: it comes from the operator's
+# ``REEMOTE_SUDO_PASSWORD`` environment variable, and the placeholder below is
+# a documented non-secret default, never a real credential -- the demo fleet's
+# sudo is passwordless (cloud-init's ``NOPASSWD: ALL``), so the value is inert
+# there and only ever consulted on a host whose sudoers really demands one.
+SUDO_PASSWORD_ENV = "REEMOTE_SUDO_PASSWORD"
+SUDO_PASSWORD = os.environ.get(SUDO_PASSWORD_ENV, "<login user's password>")
+PRIVILEGE = {"sudo_user": "root", "sudo_password": SUDO_PASSWORD}
 
 
 def is_redhat(host: Host) -> bool:

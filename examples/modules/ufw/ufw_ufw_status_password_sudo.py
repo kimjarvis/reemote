@@ -43,8 +43,8 @@ parsed as JSON and validated with ``validate_inventory``; ``is_redhat``
 manage the EPEL-installed ufw on the RHEL-family demo hosts -- and the
 ``privilege`` section is attached only to those entries so the credential
 is scoped to the group that actually elevates. Edit the shared file there
-to target your machines and put the login user's real password in
-``PRIVILEGE``.
+to target your machines and export ``REEMOTE_SUDO_PASSWORD`` with the login
+user's real password.
 
 Run it with::
 
@@ -53,6 +53,7 @@ Run it with::
 
 import asyncio
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -73,8 +74,15 @@ from reemote import (
 # run-AS target -- ``root`` here, because only root may read the live ufw
 # state. ``root`` is sudo's own default target, so the elevated command is a
 # bare ``sudo ufw status verbose``. The gather_fact call itself supplies
-# neither user nor password.
-PRIVILEGE = {"sudo_user": "root", "sudo_password": "qsefth*4"}
+# neither user nor password. The password is the login user's own: it comes
+# from the operator's ``REEMOTE_SUDO_PASSWORD`` environment variable, and the
+# placeholder below is a documented non-secret default, never a real
+# credential -- the demo fleet's sudo is passwordless (cloud-init's
+# ``NOPASSWD: ALL``), so the value is inert there and only ever consulted on
+# a host whose sudoers really demands one.
+SUDO_PASSWORD_ENV = "REEMOTE_SUDO_PASSWORD"
+SUDO_PASSWORD = os.environ.get(SUDO_PASSWORD_ENV, "<login user's password>")
+PRIVILEGE = {"sudo_user": "root", "sudo_password": SUDO_PASSWORD}
 
 
 def is_redhat(host: Host) -> bool:

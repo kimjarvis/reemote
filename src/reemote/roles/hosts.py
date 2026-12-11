@@ -31,6 +31,12 @@
 # 1. the requests: the two installs and their metadata companions, in the
 #    role's task order (``hostname.yml`` before ``hosts.yml``).
 #
+# A short inventory label adds one or two barriers in front of those two
+# (D10): the ``fact(server.Hostname)`` read -- plus ``fact(server.Fqdn)`` when
+# the kernel name carries no dot -- the default-route line's canonical
+# spelling is derived from, so such a host runs three or four waves: the name
+# read(s), the address read, then the requests.
+#
 # There is **no checkpoint**: the role has no handlers and nothing reads an
 # outcome mid-play. Like every migrated role, :func:`hosts` publishes no
 # outputs -- a composing role sequences it with
@@ -84,6 +90,20 @@
 #   a passwordless ``doas`` -- so the sudo-only spelling the other roles use
 #   cannot elevate there, and the four requests die with ``sh: sudo: not
 #   found``. ``sudo=False`` is not an option either: ``/etc`` is root-owned.
+# * D10: the default-route line's ``(canonical, short)`` pair is taken from
+#   the *host* when the inventory label is short, not spelled twice from the
+#   label. Upstream's ``hosts_default_ipv4_hosts`` default renders
+#   ``(inventory_hostname, inventory_hostname_short)``; with a one-word
+#   ``host`` label that is one spelling twice, and the name the kernel
+#   answers to (``uname -n``) never enters the file -- so the host's own FQDN
+#   stops resolving locally. A short label here reads
+#   ``fact(server.Hostname)`` and derives the pair from it when the kernel
+#   name is already the FQDN; when it carries no dot (the FQDN lives only in
+#   the file being replaced) the body reads ``fact(server.Fqdn)`` --
+#   ``hostname -f`` -- too and takes whichever answer is dotted:
+#   ``(fqdn, short(fqdn))``. Both reads are gated to exactly that path, a
+#   dotted label needs neither, and
+#   :attr:`HostsVars.default_ipv4_hostnames` still overrides the pair whole.
 # """
 
 from collections.abc import Generator
@@ -94,7 +114,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 
 from ..core import op
 from ..hosts import Host
-from ..modules import files
+from ..modules import files, server
 from ..modules.hardware import DefaultIpv4Address, DefaultIpv4AddressInfo
 from ..rolevars import VarsSet
 from ..stages import Deploy, StageItem, fact
@@ -202,8 +222,11 @@ class HostsVars(BaseModel):
     #: the ``ansible_default_ipv4.address`` equivalent; a set value is the
     #: per-host override the role's variable would be.
     default_ipv4_address: str | None = None
-    #: ``null`` derives ``(inventory_hostname, inventory_hostname_short)``
-    #: from the host's name, as the role's default does.
+    #: ``null`` derives the default-route line's ``(canonical, short)`` pair:
+    #: ``(name, short(name))`` when the host's name is dotted, else the
+    #: host's own FQDN from the ``Hostname``/``Fqdn`` barriers (D10). A set
+    #: tuple replaces the pair whole -- the ``hosts_default_ipv4_hosts``
+    #: override.
     default_ipv4_hostnames: tuple[str, ...] | None = None
     #: ``hosts_additional_hosts``: appended after the two defaults (D7).
     additional_hosts: tuple[HostsEntry, ...] = ()
@@ -262,9 +285,10 @@ class HostsPlan:
     """One host's resolved file bodies: the pure half of the plan freeze.
 
     Built by :func:`resolve_hosts` from the resolved variables, the host's
-    name, the address the barrier (or the override) produced and the host's
-    family, so both contents and the escalation tool are decided before a
-    request is built. Frozen and hashable, as a deploy body's local must be.
+    name, the running name and FQDN the D10 barriers produced, the address
+    the barrier (or the override) produced and the host's family, so both
+    contents and the escalation tool are decided before a request is built.
+    Frozen and hashable, as a deploy body's local must be.
     """
 
     hostname_content: str
@@ -280,6 +304,31 @@ class HostsPlan:
 def short_hostname(name: str) -> str:
     """The ``inventory_hostname_short`` equivalent: the name before the first dot."""
     return name.split(".", 1)[0]
+
+
+def canonical_hostnames(
+    name: str, running: str | None = None, fqdn: str | None = None
+) -> tuple[str, str]:
+    """The default-route line's ``(canonical, short)`` pair (D10).
+
+    A dotted inventory name is already the canonical spelling, so the pair is
+    ``(name, short_hostname(name))`` -- upstream's
+    ``(inventory_hostname, inventory_hostname_short)`` default. A one-word
+    label would render that default as the same spelling twice and leave the
+    host's own FQDN out of the file, so the canonical spelling comes from the
+    host instead: the kernel name (``uname -n``) when it carries a dot, else
+    the resolver's answer (``hostname -f``) when that does -- either way the
+    pair is ``(base, short_hostname(base))``. No dotted name behind the label
+    (no fact read, or both answers uninformative) falls back to upstream's
+    repeat.
+    """
+    base = name
+    if "." not in name:
+        for candidate in (running, fqdn):
+            if candidate and "." in candidate:
+                base = candidate
+                break
+    return base, short_hostname(base)
 
 
 def render_hosts(entries: tuple[HostsEntry, ...]) -> str:
@@ -299,7 +348,12 @@ def render_hosts(entries: tuple[HostsEntry, ...]) -> str:
 
 
 def resolve_hosts(
-    v: HostsVars, host_name: str, address: str | None, family: str
+    v: HostsVars,
+    host_name: str,
+    address: str | None,
+    family: str,
+    running_name: str | None = None,
+    fqdn_name: str | None = None,
 ) -> HostsPlan:
     """Freeze both file bodies for one host. Pure: no host read, no IO.
 
@@ -307,6 +361,10 @@ def resolve_hosts(
     is only required when the entry list is actually rendered -- a verbatim
     :attr:`HostsVars.hosts_content` needs none. A content override wins
     verbatim, the way the role's found-template wins over the bundled one.
+    ``running_name`` (``uname -n``) and ``fqdn_name`` (``hostname -f``) are
+    the host's own names, which the body reads through the ``Hostname`` and
+    ``Fqdn`` barriers only when a short label needs them (D10);
+    :func:`canonical_hostnames` turns them into the entry pair.
     ``family`` decides only the default escalation tool (D9); an explicit
     :attr:`HostsVars.become_method` beats it.
 
@@ -324,7 +382,9 @@ def resolve_hosts(
                 f"{host_name}: rendering the default /etc/hosts needs a "
                 "default IPv4 address"
             )
-        names = v.default_ipv4_hostnames or (host_name, short)
+        names = v.default_ipv4_hostnames or canonical_hostnames(
+            host_name, running_name, fqdn_name
+        )
         entries = (
             v.ipv4_loopback,
             HostsEntry(address=address, hostnames=names),
@@ -449,6 +509,26 @@ def hosts(v: VarsSet[HostsVars]) -> Deploy:
             return
         hv = v.for_host(host)
 
+        running_name: str | None = None
+        fqdn_name: str | None = None
+        if (
+            hv.hosts_content is None
+            and hv.default_ipv4_hostnames is None
+            and "." not in host.name
+        ):
+            # D10: a one-word inventory label hides the canonical spelling the
+            # default-route line needs, so read the kernel's own name --
+            # `uname -n` -- and derive the pair from it. When the kernel name
+            # carries no dot the FQDN is not in the kernel state at all (it
+            # lives only in the file being replaced), so read the resolver's
+            # answer -- `hostname -f` -- too and take whichever is dotted.
+            # A dotted label, an explicit names tuple or a verbatim body
+            # needs no read, so the facts are gated away and such a host sees
+            # no extra barrier.
+            running_name = (yield fact(server.Hostname)) or None
+            if not running_name or "." not in running_name:
+                fqdn_name = (yield fact(server.Fqdn)) or None
+
         address = hv.default_ipv4_address
         if hv.hosts_content is None and address is None:
             # Wave 0: the role's `{{ ansible_default_ipv4.address }}` --
@@ -463,7 +543,9 @@ def hosts(v: VarsSet[HostsVars]) -> Deploy:
                     "for a host without a default route"
                 )
 
-        plan = resolve_hosts(hv, host.name, address, host.family)
+        plan = resolve_hosts(
+            hv, host.name, address, host.family, running_name, fqdn_name
+        )
 
         # One request wave, in the role's task order: hostname.yml first.
         yield from configure(plan)(host)

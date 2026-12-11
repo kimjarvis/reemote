@@ -1063,6 +1063,69 @@ class FipsEnabled:
         return cls.parse(stdout.splitlines())
 
 
+class Fqdn:
+    """The server's fully qualified domain name (e.g. ``my-host.net``).
+
+    **Commands:**
+
+    ```bash
+    hostname -f 2>/dev/null || true
+    ```
+
+    **Returns:**
+
+    ```python
+    str
+    ```
+
+    **Raises:**
+
+    ```python
+    HostConnectionError
+    ```
+
+    Examples:
+        Examples can be found in ``examples/modules/server/server_fqdn.py``.
+    """
+
+    # Ansible's ``ansible_fqdn`` counterpart: the name the host's own
+    # resolver canonicalizes its hostname to. Where ``Hostname`` reports
+    # what the kernel calls itself (``uname -n``), this is the spelling every
+    # local mapping and DNS lookup answers to -- the two differ on a host
+    # whose kernel name is the short label and whose FQDN lives only in
+    # ``/etc/hosts``. ``hostname -f`` exits non-zero when the name does not
+    # resolve, and a failed read must be data (the hosts role falls back to
+    # the kernel name) rather than a raised error, so the command is guarded
+    # with ``|| true`` and empty output reads as ``""``, like ``Arch``.
+
+    #: Shell used to gather the FQDN over SSH.
+    COMMAND = "hostname -f 2>/dev/null || true"
+
+    @classmethod
+    def parse(cls, output: Iterable[str]) -> str:
+        """Parse ``hostname -f`` output into the FQDN string.
+
+        The first non-blank line is the answer; anything after it is ignored
+        (``hostname -f`` prints exactly one line).
+        """
+        for line in output:
+            stripped = line.strip()
+            if stripped:
+                return stripped
+        return ""
+
+    @classmethod
+    async def process(cls, host: Host) -> str:
+        fqdn = getattr(host, "os_fqdn", None)
+        if fqdn is not None:
+            # SimulatedHost seam: read the in-memory state directly.
+            # str is immutable, so no copy is needed.
+            return fqdn
+        # Real transport: `hostname -f` over asyncssh.
+        stdout = await host.run_shell(cls.COMMAND)
+        return cls.parse(stdout.splitlines())
+
+
 class FstabEntry(TypedDict):
     """
     Attributes:
@@ -8363,6 +8426,7 @@ __all__ = [
     "EtcHosts",
     "EtcHostsInstallCommand",
     "EtcHostsUploadCommand",
+    "Fqdn",
     "Fstab",
     "FstabEntry",
     "FstabInstallCommand",

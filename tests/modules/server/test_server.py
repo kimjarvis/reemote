@@ -198,6 +198,7 @@ from reemote.modules.server.server import (
     EtcHostsInstallCommand,
     EtcHostsUploadCommand,
     FipsEnabled,
+    Fqdn,
     Fstab,
     FstabInstallCommand,
     FstabUploadCommand,
@@ -875,6 +876,46 @@ async def test_fips_enabled_resolves_the_postgresql_auth_method_ternary():
         name: "scram-sha-256" if enabled else "md5" for name, enabled in fips.items()
     }
     assert auth_methods == {"web1": "scram-sha-256", "web2": "md5"}
+
+
+# --- Fqdn ---------------------------------------------------------------------
+
+
+async def test_fqdn_reads_the_resolver_answer():
+    host = CannedShellHost("my-host.net\n")
+    assert await Fqdn.process(host) == "my-host.net"
+    assert host.shells == ["hostname -f 2>/dev/null || true"]
+
+
+def test_fqdn_parse_takes_the_first_non_blank_line():
+    assert Fqdn.parse(["web1.example.net"]) == "web1.example.net"
+    assert Fqdn.parse(["", "  my-host.net  ", "ignored"]) == "my-host.net"
+    assert Fqdn.parse([]) == ""
+
+
+async def test_fqdn_is_empty_when_the_name_does_not_resolve():
+    # The guarded command prints nothing when `hostname -f` cannot resolve
+    # the name: an unresolvable FQDN is data ("no answer"), not an error.
+    assert await Fqdn.process(CannedShellHost("")) == ""
+
+
+async def test_fqdn_reads_the_simulated_seam():
+    host = SimulatedHost(name="h", os_fqdn="db1.example.net")
+    assert await Fqdn.process(host) == "db1.example.net"
+    # The seam defaults to the same fixture name as `os_hostname`: a
+    # simulated machine always answers `hostname -f`, deterministically.
+    assert await Fqdn.process(SimulatedHost(name="h")) == "my-host.net"
+
+
+async def test_fqdn_gather_fact_across_hosts():
+    hosts = [
+        SimulatedHost(name="web1", os_fqdn="web1.example.net"),
+        SimulatedHost(name="web2", os_fqdn="web2.example.net"),
+    ]
+    assert await gather_fact(hosts, Fqdn) == {
+        "web1": "web1.example.net",
+        "web2": "web2.example.net",
+    }
 
 
 # --- Groups --------------------------------------------------------------------

@@ -88,17 +88,22 @@ Run it with::
 
 ``main`` drives the deploy twice, exactly like an operation example: a
 ``dry=True`` preview first, then the real apply. The dry pass is one wave deep
--- ``run_waves`` plans the install and configure requests, parks on the
-``install done`` checkpoint (``barrier: install done -> unknown until run``)
-and stops, gathering facts over SSH but applying nothing. The ``Unpack
+-- ``run_waves`` plans the install and configure requests and stops at the
+wave's first barrier: the ``install done`` checkpoint on a plain host
+(``barrier: install done -> unknown until run``), or on a RedHat host the
+D13 ``Read the SELinux mode`` fact that gates the labelling pass -- a fact is
+a read, and dry stops before the first barrier, so nothing past it is planned
+there. The ``Unpack
 minio.tar.gz`` line of that preview reads ``src /tmp/minio.tar.gz absent at
 plan time; extraction planned once it is staged`` -- the archive is spooled by
 the request before it, which a preview never applies, so the operation plans
 the extraction instead of raising on the absent file (issue #73). A converged
 rerun is the honest preview: run the whole program a second time and every
 request reports no change -- the binaries are unpacked, the rendered files are
-byte-identical, the unit is running -- so the restart handler does not fire.
-The ``mc`` shells still re-run: their results are data, not state (D9).
+byte-identical, the unit is running -- so the restart handler does not fire
+(the D13 ``restorecon`` relabel is the one deliberate exception: it always
+reports changed). The
+``mc`` shells still re-run: their results are data, not state (D9).
 
 Hosts outside the role's ``TARGET_FAMILIES`` (`"Ubuntu"`, `"RedHat"` -- the two
 systemd-bearing inventory families) emit nothing at all -- the role's family
@@ -108,7 +113,7 @@ before its first ``yield`` and appears in no wave.
 Undoing the demo
 ----------------
 
-The role installs no package -- it unpacks a release bundle into the
+The role installs no package of its own -- it unpacks a release bundle into the
 ``install_dir`` under ``basedir`` and configures a service account around it --
 so the undo pass runs that list backwards from a ``finally``, as plain ``run``
 directions: both units down and off boot (``minio`` and the one bucket-sync unit
@@ -116,6 +121,23 @@ the demo's single ``sync`` item renders), then the files it wrote -- the unit,
 ``/etc/default/minio``, the two ``/tmp`` spools -- then ``systemd.daemon_reload``
 so the removed units stop being listed, then the five directories
 :data:`~reemote.roles.minio.resolve_dirs` derives, then the account with its home.
+
+Two residue steps follow the wave (issue #135 problem 20), as guarded shell
+fan-outs in the teardown's own last-step order (issue #135 problem 17): first
+``rmdir`` of the ``basedir`` parent (``/data``) -- ``rmdir``, never ``rm -rf``,
+so only an *empty* parent goes and a host that carried content there keeps it --
+then ``systemctl reset-failed`` for ``minio.service`` and the sync unit as the
+last step: a role that writes a unit file and starts it hands the host back
+with the unit's *failure counter* dropped too, not just the unit, because
+``reset-failed`` is the only verb that clears the start-limit tally a ``failed``
+unit keeps.
+
+What the undo deliberately does *not* touch is D13's persistent half: the
+``bin_t`` fcontext rule for the install tree (and the ``policycoreutils-python-utils``
+labeller the pass provisioned where ``semanage`` was missing) outlive the tree
+they label. The rule is path-scoped and harmless -- a re-run finds it already
+present -- and removing a labeller the pass only *sometimes*
+installed would drop a package the host may have carried before the demo.
 
 The whole ``/data/minio`` tree goes with it -- the five directories
 :data:`~reemote.roles.minio.resolve_dirs` derives and then their ``basedir``
@@ -145,7 +167,9 @@ from reemote import (
     InventoryError,
     OperationRequest,
     PrivilegeError,
+    Shell,
     files,
+    gather_action,
     op,
     resolve_vars,
     run,
@@ -224,6 +248,27 @@ UNDO_DIRS = resolve_dirs(_UNDO_VARS) + (_UNDO_VARS.basedir,)
 # ``minio_<from>_<local>_to_<to>_<remote>.service``, so one ``sync`` item with
 # one bucket mapping is one unit, and one literal here.
 SYNC_UNITS = ("minio_sh_bucket01_to_wx_bucket02.service",)
+
+# The residue steps (issue #135 problem 20), both guarded so a host missing
+# the state they clean is a no-op, not a failure. The empty-parent rmdir
+# removes the ``basedir`` parent the undo's ``Remove ...`` wave emptied --
+# ``rmdir`` only ever deletes an empty directory, which is the implementable
+# half of "remove /data if it is still empty and was not there pre-sweep":
+# whether the parent predates the sweep is operator judgment, but leaving an
+# empty directory the role's tree made necessary is residue all the same.
+EMPTY_PARENT_COMMAND = (
+    f"sh -c 'rmdir {Path(_UNDO_VARS.basedir).parent} 2>/dev/null; true'"
+)
+
+# The last step: ``reset-failed`` clears the failure counter and start-limit
+# tally a ``failed`` unit keeps -- state that survives the undo's stop/remove
+# pair and would poison a later install on the same host. Both names are
+# reset together, and the guard keeps a host whose units never failed (or
+# never existed) a no-op instead of an error.
+UNIT_STATE_RESET_COMMAND = (
+    "sh -c 'systemctl reset-failed "
+    f"{SERVICE}.service {' '.join(SYNC_UNITS)} 2>/dev/null; true'"
+)
 
 
 def undo_minio(host: Host) -> Generator[OperationRequest]:
@@ -323,6 +368,25 @@ def undo_minio(host: Host) -> Generator[OperationRequest]:
     )
 
 
+async def _run_shell(entries: list[dict[str, Any]], command: str) -> None:
+    """Fan one elevated ``Shell`` command out over ``entries`` and check it.
+
+    The P17 teardown shape: the guarded ``sh -c`` bodies land inside one
+    escalation each, and their trailing ``true`` keeps a host missing the
+    state they clean at exit 0 -- the guard is the idempotence, so a
+    non-zero exit here really is a failure and raises
+    :class:`~reemote.CommandError` naming the host.
+    """
+    hosts = [Host.from_inventory(entry) for entry in entries]
+    try:
+        results = await gather_action(hosts, Shell, command=command, sudo=True)
+    finally:
+        await asyncio.gather(*(host.aclose() for host in hosts))
+    for name, result in results.items():
+        if result["exit_status"] != 0:
+            raise CommandError(name, command, result["exit_status"], result["stderr"])
+
+
 async def undo_demo(inventory: list[dict[str, Any]]) -> None:
     """Run the undo deploy over the target-family hosts the role actually served."""
     entries = [entry for entry in inventory if entry.get("family") in TARGET_FAMILIES]
@@ -330,6 +394,12 @@ async def undo_demo(inventory: list[dict[str, Any]]) -> None:
         print("\n== Undo pass: no target-family entries, nothing to hand back ==")
         return
     await run(entries, undo_minio)
+    # The two residue steps (issue #135 problem 20): the empty-parent rmdir
+    # while the tree is freshly gone, then the unit-state reset as the last
+    # step -- the same closing pair the docker_compose_v2 deprovisioner
+    # (issue #135 problem 17) ends on.
+    await _run_shell(entries, EMPTY_PARENT_COMMAND)
+    await _run_shell(entries, UNIT_STATE_RESET_COMMAND)
     print(
         "\n== Undo pass: minio stopped, its files, tree and service account removed =="
     )
@@ -361,9 +431,10 @@ async def main() -> None:
 
         # Dry preview: one wave deep. Facts are still gathered over SSH
         # (read-only) so the plan reflects each host's real pre-deployment
-        # state, but the run parks on the ``install done`` checkpoint and
-        # applies nothing. run_waves owns the hosts it materializes and closes
-        # them itself.
+        # state, but the run stops at the wave's first barrier -- the
+        # ``install done`` checkpoint, or on a RedHat host the D13 mode read
+        # -- and applies nothing. run_waves owns the hosts it materializes
+        # and closes them itself.
         report, _hosts = await run_waves(inventory, deploy, dry=True)
         print("\n== Wave tree (dry preview, one wave deep) ==")
         print(report.tree())

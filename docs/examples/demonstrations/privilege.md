@@ -5,7 +5,9 @@ module boundaries to show privilege escalation. Each reads the shared
 `inventory.json` from the current working directory (parsed and validated
 with `validate_inventory`) and attaches its own `privilege` section to the
 loaded entries it elevates on (the shared file carries none): the sudo and su
-examples supply a plain-text password, while the doas example is passwordless.
+examples supply a plain-text password — `REEMOTE_SUDO_PASSWORD` and
+`REEMOTE_SU_PASSWORD`, operator secrets read from the environment at run time
+and never a committed value — while the doas example is passwordless.
 Privilege remains an *inventory* parameter, never a deploy-script one. See the
 [Examples overview](../../examples.md) for the shared "connects for real" warning
 and the error-reporting contract every script follows.
@@ -14,7 +16,7 @@ The sudo and doas examples manage the same vehicle through the family's own
 package manager — install `nano`, then remove the root-owned `/etc/nanorc` that
 package owns — so each run shows one elevated package transaction and one
 elevated file removal, and neither starts a service that could take port `80`.
-Only two of the three scripts still filter hosts, and each for a reason the fleet
+Only one of the three scripts still filters hosts, and for a reason the fleet
 cannot be provisioned around:
 
 - `sudo` is in all three families' repositories, but a stock Alpine image installs
@@ -30,11 +32,17 @@ cannot be provisioned around:
   (`host.family in ("Alpine", "Ubuntu")`), whose RedHat hosts render as skipped.
   Its `provision_doas` step installs the Ubuntu package and writes the
   `/etc/doas.conf` `permit nopass` line the deb does not ship.
-- `su` authenticates the *target account's own* password, and provisioning an
-  account password is not this suite's to do, so `privilege_su.py` keeps its
-  `is_redhat` guard and the `httpd` pair it was written against.
+- `su` authenticates the *target account's own* password, and no account on the
+  fleet — not even `root`, whose password is locked on the Enterprise Linux
+  images — has one to give. `privilege_su.py` therefore awaits
+  `provision_privilege.provision_su` first, which creates the unprivileged
+  `reemote_su_demo` account on every family and sets its password from the
+  operator's `REEMOTE_SU_PASSWORD`. Its deploy carries no guard at all: its two
+  operations are exactly what that account can genuinely do, so every host is
+  contacted and the `su=` success path is covered on all three families.
 
-`deprovision_privilege.py` is the directory's boundary teardown: it purges the
+`deprovision_privilege.py` is the directory's boundary teardown: it removes the
+`reemote_su_demo` account, its home and any leftover credential spool, purges the
 sudo and doas installs — including the `opendoas` binary that newer Ubuntu
 releases hide behind the `doas` name — deletes the grant file it wrote, removes
 `nano` where the image did not ship it, and reinstalls the package on Ubuntu with
@@ -47,7 +55,8 @@ is the teardown.
 
 One deploy, no family guard, run against every loaded inventory entry once
 `provision_sudo` has given the Alpine hosts a sudo to call: the run-as user and a
-plain-text `sudo_password` are attached to all of them. The operations still only
+plain-text `sudo_password` — the login user's password, exported as
+`REEMOTE_SUDO_PASSWORD` — are attached to all of them. The operations still only
 *ask* to elevate with `sudo=True`; the credential comes from the inventory alone,
 and the driver supplies it through a generated askpass helper (`sudo -A`, no TTY)
 without ever logging it — the `NOPASSWD` rules on the demo hosts mean sudo never
@@ -62,13 +71,20 @@ host, instead of surfacing sudo's three password retries as a traceback.
 
 ## Elevating with su
 
-The `su` counterpart of the sudo-password example in mechanism, not in reach: it
-keeps the `httpd` install and welcome-file removal it was written against, and
-the `is_redhat` guard that comes with `dnf`. `su` elevates by authenticating the
-target account's own password, which no account on the demo fleet is provisioned
-with, so widening it would need the suite to set a root or account password — a
-host change no example may make. The loaded RedHat entries get a `privilege`
-section carrying a `su_user` and a plain-text `su_password`. The
+The `su` counterpart of the sudo-password example in mechanism, not in target:
+where sudo elevates the *login* user to root, `su` authenticates the *target
+account's own* password and becomes that account — and no account on the demo
+fleet has a password to give. The suite provisions a real target first: `main`
+awaits `provision_privilege.provision_su`, which creates the unprivileged
+`reemote_su_demo` account on every family and sets its password from the
+operator's `REEMOTE_SU_PASSWORD` (the `TAILSCALE_AUTH_KEY` tradition — the
+script exits up front, naming the variable, when it is unset). The two
+operations are then exactly what that account can genuinely perform — create a
+marker in its own home and remove the welcome file the provisioner seeded
+there — so the demo depends on no `httpd`, no family guard and no host state,
+and the `su=` success path runs on all three families. Every loaded entry gets
+a `privilege`
+section carrying that `su_user` and a plain-text `su_password`. The
 operations only *ask* to elevate with `su=True`; reemote runs a *default*
 `su <user> -c` (no login shell) and, since `su` has no askpass mechanism, pipes
 the password to su's stdin through a generated helper. The credential comes
