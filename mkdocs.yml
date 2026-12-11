@@ -284,6 +284,7 @@ nav:
             - firewall: roles/firewall.md
             - certbot: roles/certbot.md
             - htpasswd: roles/htpasswd.md
+            - wireguard: roles/wireguard.md
           - Accounts:
             - users: roles/users.md
             - github_users: roles/github_users.md

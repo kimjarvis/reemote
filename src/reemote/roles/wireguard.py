@@ -1,97 +1,97 @@
 # Copyright (c) 2026 Kim Jarvis.
 # SPDX-License-Identifier: EPL-2.0
 
-# """The WireGuard role (migrated from ``githubixx/ansible-role-wireguard``).
-#
-# Installs and configures a wg-quick WireGuard interface on Ubuntu and RedHat
-# hosts: the apt/dnf package work and the optional ``wireguard`` kernel module,
-# the interface keypair, the ``/etc/wireguard/<interface>.conf`` file rendered
-# from typed peer variables, the ``wg-quick@<interface>`` unit state, and the
-# role's single ``reconfigure wireguard`` handler. :func:`wireguard` is the
-# whole task list, and :class:`WireguardVars` is ``defaults/main.yml``, bound
-# from the inventory entry's ``wireguard`` role mapping by
-# :func:`~reemote.rolevars.resolve_vars`. The heavy lifting lives in the
-# existing :mod:`reemote.modules.wireguard` operations -- ``ensure_keypair``
-# and ``configure_interface`` own the key-preserving, secret-free config
-# install, ``sync_peers`` is the handler's syncconf arm, and
-# ``manage_service`` the unit reconciliation.
-#
-# Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` OS families. The role's
-# Debian-vanilla and EL8 (``kmod-wireguard``/COPR) branches are out of scope,
-# so its ``include_tasks`` OS dispatch collapses to the two frozen package
-# tables below, selected by the body's ``host.family`` switch; the opt-in
-# netplan variant is out of scope too.
-#
-# The stream carries four waves:
-#
-# 0. :func:`install` -- the family's packages and, unless
-#    :attr:`WireguardVars.install_kernel_module` is false, the ``modprobe
-#    wireguard`` request -- closed by the ``wg --help`` probe barrier.
-# 1. :func:`keys` -- the ``/etc/wireguard`` directory at ``0700`` and
-#    ``wireguard.ensure_keypair`` -- closed by the ``WireguardPublicKey`` fact
-#    barrier, which only reads a key once the generation request applied.
-# 2. :func:`configure` -- ``wireguard.configure_interface`` (the one
-#    notifying request), the legacy ``.reload-module-on-update`` removal and
-#    ``wireguard.manage_service`` -- closed by ``checkpoint("configure done")``.
-# 3. :func:`handler` -- the syncconf arm (``wireguard.sync_peers``) or the
-#    restart arm (``wireguard.manage_service(restarted=True)``), only on the
-#    hosts the checkpoint selected.
-#
-# The two reads the play took *between* tasks -- the ``wg --help`` syncconf
-# probe and the ``stat``/``slurp``/``register`` key dance -- are a barrier and
-# module facts respectively, so nothing is frozen in a control-side plan dict:
-# the per-host body *is* the plan. :func:`wireguard` returns
-# :class:`WireguardOutputs` on every path, including the family guard's early
-# return, because a composing role captures it with
-# ``out = yield from scoped("wireguard", wireguard(v))(host)``.
-#
-# Deviations from the Ansible role, all deliberate:
-#
-# * D1 -- the host-family guard is the body's opening ``if``: a host outside
-#   the target families returns before it yields anything, so it emits no
-#   requests, no barriers and no log lines at all.
-# * D2 -- peers come from :attr:`WireguardVars.peers`, typed inventory data.
-#   The role derived every ``[Peer]`` block from ``hostvars`` over
-#   ``ansible_play_hosts`` -- each peer's on-host ``wg pubkey`` shared across
-#   the play, plus the ``wireguard_dc`` hub, ``wireguard_as_spoke`` and
-#   per-peer ``endpoint``/``allowed_ips`` shaping. reemote has no cross-host
-#   channel inside one deploy, and faking one would couple hosts that must
-#   stay independently rerunnable. The role instead publishes each host's own
-#   :class:`WireguardOutputs.public_key` for a composing program to collect.
-#   Preshared keys are not supported either way: ``wg show dump`` redacts
-#   them, so the module refuses to manage what it cannot verify.
-# * D3 -- the private key is generated once on the target and preserved there
-#   (``<key_dir>/<interface>.key``). ``wireguard_private_key`` is not a
-#   variable, and nothing slurps key material back to the controller:
-#   plans and logs never carry a secret, which was the Ansible role's own
-#   ``no_log`` wish elevated to a structural guarantee.
-# * D4 -- the optional Interface keys the template rendered -- ``DNS``,
-#   ``FwMark``, ``Table``, ``PreUp``/``PostUp``/``PreDown``/``PostDown`` and
-#   ``SaveConfig`` -- have no :func:`~reemote.modules.wireguard.configure_interface`
-#   parameters yet, so the role ships without the matching variables.
-#   Tracked by https://github.com/kimjarvis/reemote/issues/136.
-# * D5 -- ``modprobe`` runs once, not with Ansible's ``retries: 10``/
-#   ``delay: 10`` loop; a failure is the deploy's error, the same outcome the
-#   role's ten exhausted retries produced.
-# * D6 -- inert or dropped variables: ``wireguard_remote_directory`` (the
-#   ``key_dir`` field covers its non-netplan value), ``wireguard_conf_owner``
-#   / ``_group`` / ``_mode`` (the module enforces ``root:root 0600``),
-#   ``wireguard_conf_backup``, ``wireguard_flush_handlers`` (the in-stream
-#   checkpoint always runs the handler at end of stage), the deprecated
-#   ``wireguard_ubuntu_update_cache`` alias, ``wireguard_ubuntu_use_netplan``
-#   and ``wireguard_rockylinux8_installation_method``.
-# * D7 -- the handler arms are narrower than the role's bash. The syncconf
-#   arm's ``systemctl is-active ... || systemctl start ...`` preamble forced
-#   an interface up even when ``wireguard_service_state: stopped`` was asked
-#   for; here a stopped interface stays stopped (``sync_peers`` no-ops while
-#   the interface is inactive, and the restart arm sends nothing at all).
-# * D8 -- the template's quirks that are *kept*: ``ListenPort`` is emitted
-#   only when this host's ``endpoint`` is set (the role's
-#   ``wireguard_endpoint is defined and != ""`` gate), a peer with no
-#   ``allowed_ips`` falls back to its ``address`` as a ``/32``/``/128`` host
-#   route, and an empty peer endpoint means "no endpoint", never a hostname
-#   fallback.
-# """
+"""The WireGuard role (migrated from ``githubixx/ansible-role-wireguard``).
+
+Installs and configures a wg-quick WireGuard interface on Ubuntu and RedHat
+hosts: the apt/dnf package work and the optional ``wireguard`` kernel module,
+the interface keypair, the ``/etc/wireguard/<interface>.conf`` file rendered
+from typed peer variables, the ``wg-quick@<interface>`` unit state, and the
+role's single ``reconfigure wireguard`` handler. :func:`wireguard` is the
+whole task list, and :class:`WireguardVars` is ``defaults/main.yml``, bound
+from the inventory entry's ``wireguard`` role mapping by
+:func:`~reemote.rolevars.resolve_vars`. The heavy lifting lives in the
+existing :mod:`reemote.modules.wireguard` operations -- ``ensure_keypair``
+and ``configure_interface`` own the key-preserving, secret-free config
+install, ``sync_peers`` is the handler's syncconf arm, and
+``manage_service`` the unit reconciliation.
+
+Target: hosts in the ``"Ubuntu"`` and ``"RedHat"`` OS families. The role's
+Debian-vanilla and EL8 (``kmod-wireguard``/COPR) branches are out of scope,
+so its ``include_tasks`` OS dispatch collapses to the two frozen package
+tables below, selected by the body's ``host.family`` switch; the opt-in
+netplan variant is out of scope too.
+
+The stream carries four waves:
+
+0. :func:`install` -- the family's packages and, unless
+   :attr:`WireguardVars.install_kernel_module` is false, the ``modprobe
+   wireguard`` request -- closed by the ``wg --help`` probe barrier.
+1. :func:`keys` -- the ``/etc/wireguard`` directory at ``0700`` and
+   ``wireguard.ensure_keypair`` -- closed by the ``WireguardPublicKey`` fact
+   barrier, which only reads a key once the generation request applied.
+2. :func:`configure` -- ``wireguard.configure_interface`` (the one
+   notifying request), the legacy ``.reload-module-on-update`` removal and
+   ``wireguard.manage_service`` -- closed by ``checkpoint("configure done")``.
+3. :func:`handler` -- the syncconf arm (``wireguard.sync_peers``) or the
+   restart arm (``wireguard.manage_service(restarted=True)``), only on the
+   hosts the checkpoint selected.
+
+The two reads the play took *between* tasks -- the ``wg --help`` syncconf
+probe and the ``stat``/``slurp``/``register`` key dance -- are a barrier and
+module facts respectively, so nothing is frozen in a control-side plan dict:
+the per-host body *is* the plan. :func:`wireguard` returns
+:class:`WireguardOutputs` on every path, including the family guard's early
+return, because a composing role captures it with
+``out = yield from scoped("wireguard", wireguard(v))(host)``.
+
+Deviations from the Ansible role, all deliberate:
+
+* D1 -- the host-family guard is the body's opening ``if``: a host outside
+  the target families returns before it yields anything, so it emits no
+  requests, no barriers and no log lines at all.
+* D2 -- peers come from :attr:`WireguardVars.peers`, typed inventory data.
+  The role derived every ``[Peer]`` block from ``hostvars`` over
+  ``ansible_play_hosts`` -- each peer's on-host ``wg pubkey`` shared across
+  the play, plus the ``wireguard_dc`` hub, ``wireguard_as_spoke`` and
+  per-peer ``endpoint``/``allowed_ips`` shaping. reemote has no cross-host
+  channel inside one deploy, and faking one would couple hosts that must
+  stay independently rerunnable. The role instead publishes each host's own
+  :class:`WireguardOutputs.public_key` for a composing program to collect.
+  Preshared keys are not supported either way: ``wg show dump`` redacts
+  them, so the module refuses to manage what it cannot verify.
+* D3 -- the private key is generated once on the target and preserved there
+  (``<key_dir>/<interface>.key``). ``wireguard_private_key`` is not a
+  variable, and nothing slurps key material back to the controller:
+  plans and logs never carry a secret, which was the Ansible role's own
+  ``no_log`` wish elevated to a structural guarantee.
+* D4 -- the optional Interface keys the template rendered -- ``DNS``,
+  ``FwMark``, ``Table``, ``PreUp``/``PostUp``/``PreDown``/``PostDown`` and
+  ``SaveConfig`` -- have no :func:`~reemote.modules.wireguard.configure_interface`
+  parameters yet, so the role ships without the matching variables.
+  Tracked by https://github.com/kimjarvis/reemote/issues/136.
+* D5 -- ``modprobe`` runs once, not with Ansible's ``retries: 10``/
+  ``delay: 10`` loop; a failure is the deploy's error, the same outcome the
+  role's ten exhausted retries produced.
+* D6 -- inert or dropped variables: ``wireguard_remote_directory`` (the
+  ``key_dir`` field covers its non-netplan value), ``wireguard_conf_owner``
+  / ``_group`` / ``_mode`` (the module enforces ``root:root 0600``),
+  ``wireguard_conf_backup``, ``wireguard_flush_handlers`` (the in-stream
+  checkpoint always runs the handler at end of stage), the deprecated
+  ``wireguard_ubuntu_update_cache`` alias, ``wireguard_ubuntu_use_netplan``
+  and ``wireguard_rockylinux8_installation_method``.
+* D7 -- the handler arms are narrower than the role's bash. The syncconf
+  arm's ``systemctl is-active ... || systemctl start ...`` preamble forced
+  an interface up even when ``wireguard_service_state: stopped`` was asked
+  for; here a stopped interface stays stopped (``sync_peers`` no-ops while
+  the interface is inactive, and the restart arm sends nothing at all).
+* D8 -- the template's quirks that are *kept*: ``ListenPort`` is emitted
+  only when this host's ``endpoint`` is set (the role's
+  ``wireguard_endpoint is defined and != ""`` gate), a peer with no
+  ``allowed_ips`` falls back to its ``address`` as a ``/32``/``/128`` host
+  route, and an empty peer endpoint means "no endpoint", never a hostname
+  fallback.
+"""
 
 import ipaddress
 from collections.abc import Generator

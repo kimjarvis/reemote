@@ -138,6 +138,7 @@ and outputs.
 | [firewall](firewall.md) | iptables firewall — the once-per-machine flush gate, the rendered `/etc/firewall.bash` script and its unit, service state, one restart handler |
 | [certbot](certbot.md) | Certbot — the family's package install (apt by release, or dnf behind the RedHat `crb` setup), the configured certificates (standalone or webroot) and the renewal cron entry |
 | [htpasswd](htpasswd.md) | htpasswd — the family's Apache utilities (`apache2-utils` or `httpd-tools`) and `name:hash` entries in root-owned password files, merged by a verify-then-keep read with control-side `$apr1$`/`{SHA}` hashing |
+| [wireguard](wireguard.md) | WireGuard VPN — the family's package install (apt `wireguard` plus the obsolete DKMS removal, or dnf `wireguard-tools`) and the kernel module, the keypair generated and preserved on the target, the secret-free spool-and-insert config rendered from typed peers, the `wg-quick@<iface>` unit state, and one two-arm syncconf/restart handler |
 
 ### Accounts
 
@@ -228,6 +229,7 @@ and outputs.
 | [backup](backup.md) | [`geerlingguy.backup`](https://github.com/geerlingguy/ansible-role-backup) | Ubuntu, RedHat | `1` on every pass, both families — no barrier at all | none | no | 1 |
 | [php_pgsql](php_pgsql.md) | [`geerlingguy.php-pgsql`](https://github.com/geerlingguy/ansible-role-php-pgsql) | Ubuntu, RedHat | 3 changed / 2 converged (both families — no repository wave to lose) | none | no | 1 |
 | [rustup](rustup.md) | [`hurricanehrndz.rustup`](https://github.com/hurricanehrndz/ansible-rustup) | Ubuntu, RedHat | 2 fresh / 2 converged (both families; `1` while the family's binary is absent) | none | no | 1 |
+| [wireguard](wireguard.md) | [`githubixx.wireguard`](https://github.com/githubixx/ansible-role-wireguard) | Ubuntu, RedHat | 4 fresh / 3 converged (Ubuntu); RedHat 4 fresh / 4 converged — the dnf metadata refresh is stateless | `WireguardOutputs(interface, public_key)` | no | 1 |
 
 ## Reading the columns
 
@@ -237,9 +239,10 @@ and outputs.
   requires, whether a handler fired at all. "Converged" is the count on a rerun
   against a host that already matches — the interesting number, because a role
   whose wave count *grows* on the second pass has a request that never settles.
-- **Outputs** names the dataclass the deploy returns to a composing role. Five
-  roles publish one: `apache`, `php`, `php_versions`, `minio` and `kubernetes`
-  (whose control plane hands its join command to the nodes). `php_xdebug`
+- **Outputs** names the dataclass the deploy returns to a composing role. Six
+  roles publish one: `apache`, `php`, `php_versions`, `minio`, `kubernetes`
+  (whose control plane hands its join command to the nodes) and `wireguard`
+  (whose public key a composing program collects into its peers). `php_xdebug`
   exists to consume
   `PhpOutputs` — the PHP version and extension paths it used to carry as a copied
   constant. Every other role returns `None`, and does so on its family-guard's
@@ -898,6 +901,17 @@ role: one barrier, one request wave, no checkpoint.
   upstream path at all, so parity excludes it — and the toolchains and crates
   land in the connecting user's home (no `rustup_user`), while the two package
   requests elevate.
+- **[wireguard](wireguard.md)** — a `wg-quick` VPN interface: the family's
+  package install (apt `wireguard` plus the obsolete `wireguard-dkms` removal, or
+  dnf `wireguard-tools` with its stateless cache refresh) and the `wireguard`
+  kernel module, the keypair generated and preserved **on the target**, the
+  root-owned `/etc/wireguard/<iface>.conf` rendered from typed peers through the
+  module's secret-free spool-and-insert path, the unit's running/enabled state,
+  and the role's single handler with two arms — `wg syncconf` where the
+  `wg --help` act barrier says the subcommand exists, a full interface restart
+  where it does not. Peers are inventory data rather than Ansible's `hostvars`
+  mesh: the role publishes each host's `WireguardOutputs.public_key` for a
+  composing program to collect.
 
 ## Running one
 
