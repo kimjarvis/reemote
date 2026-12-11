@@ -141,6 +141,7 @@ and outputs.
 | [certbot](certbot.md) | Certbot — the family's package install (apt by release, or dnf behind the RedHat `crb` setup), the configured certificates (standalone or webroot) and the renewal cron entry |
 | [htpasswd](htpasswd.md) | htpasswd — the family's Apache utilities (`apache2-utils` or `httpd-tools`) and `name:hash` entries in root-owned password files, merged by a verify-then-keep read with control-side `$apr1$`/`{SHA}` hashing |
 | [fail2ban](fail2ban.md) | fail2ban — the family's package pair (apt, or dnf with `fail2ban-firewalld`), the per-option `ini_file` loops into `fail2ban.local`, `jail.local` and `action.d/<action>.local` each with its `0640` mode companion, the auth-log file, the started/enabled unit, and one restart handler behind the sender's `HostFqdn` read |
+| [wireguard](wireguard.md) | WireGuard VPN — the family's package install (apt `wireguard` plus the obsolete DKMS removal, or dnf `wireguard-tools`) and the kernel module, the keypair generated and preserved on the target, the secret-free spool-and-insert config rendered from typed peers, the `wg-quick@<iface>` unit state, and one two-arm syncconf/restart handler |
 
 ### Accounts
 
@@ -234,6 +235,7 @@ and outputs.
 | [rustup](rustup.md) | [`hurricanehrndz.rustup`](https://github.com/hurricanehrndz/ansible-rustup) | Ubuntu, RedHat | 2 fresh / 2 converged (both families; `1` while the family's binary is absent) | none | no | 1 |
 | [fail2ban](fail2ban.md) | [`robertdebock.fail2ban`](https://github.com/robertdebock/ansible-role-fail2ban) | Ubuntu, RedHat | 3 fresh / 2 converged (2 / 1 with `sender` set) | none | no | 1 |
 | [logrotate](logrotate.md) | [`robertdebock.logrotate`](https://github.com/robertdebock/ansible-role-logrotate) | Ubuntu, RedHat, Alpine | `1` on every pass, all three families — no barrier at all | none | **yes** | 1 |
+| [wireguard](wireguard.md) | [`githubixx.wireguard`](https://github.com/githubixx/ansible-role-wireguard) | Ubuntu, RedHat | 4 fresh / 3 converged (Ubuntu); RedHat 4 fresh / 4 converged — the dnf metadata refresh is stateless | `WireguardOutputs(interface, public_key)` | no | 1 |
 
 ## Reading the columns
 
@@ -243,9 +245,10 @@ and outputs.
   requires, whether a handler fired at all. "Converged" is the count on a rerun
   against a host that already matches — the interesting number, because a role
   whose wave count *grows* on the second pass has a request that never settles.
-- **Outputs** names the dataclass the deploy returns to a composing role. Five
-  roles publish one: `apache`, `php`, `php_versions`, `minio` and `kubernetes`
-  (whose control plane hands its join command to the nodes). `php_xdebug`
+- **Outputs** names the dataclass the deploy returns to a composing role. Six
+  roles publish one: `apache`, `php`, `php_versions`, `minio`, `kubernetes`
+  (whose control plane hands its join command to the nodes) and `wireguard`
+  (whose public key a composing program collects into its peers). `php_xdebug`
   exists to consume
   `PhpOutputs` — the PHP version and extension paths it used to carry as a copied
   constant. Every other role returns `None`, and does so on its family-guard's
@@ -934,6 +937,17 @@ role: one barrier, one request wave, no checkpoint.
   `resolve_vars`, before the first connection (D2). The unit name is a frozen
   `SERVICE_BY_FAMILY` constant, not a variable — Ubuntu rotates by timer, RedHat
   and Alpine by cron, so on those two the wave stops after the configuration (D1).
+- **[wireguard](wireguard.md)** — a `wg-quick` VPN interface: the family's
+  package install (apt `wireguard` plus the obsolete `wireguard-dkms` removal, or
+  dnf `wireguard-tools` with its stateless cache refresh) and the `wireguard`
+  kernel module, the keypair generated and preserved **on the target**, the
+  root-owned `/etc/wireguard/<iface>.conf` rendered from typed peers through the
+  module's secret-free spool-and-insert path, the unit's running/enabled state,
+  and the role's single handler with two arms — `wg syncconf` where the
+  `wg --help` act barrier says the subcommand exists, a full interface restart
+  where it does not. Peers are inventory data rather than Ansible's `hostvars`
+  mesh: the role publishes each host's `WireguardOutputs.public_key` for a
+  composing program to collect.
 
 ## Running one
 

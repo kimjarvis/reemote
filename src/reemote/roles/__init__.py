@@ -135,6 +135,7 @@ from .swap import SwapVars, swap
 from .systemd import SystemdVars, UnitSpec, systemd
 from .users import DeletedUserSpec, GroupSpec, UserSpec, UsersVars, users
 from .varnish import VarnishVars, varnish
+from .wireguard import WireguardOutputs, WireguardVars, wireguard
 from .zabbix_agent import ZabbixAgentVars, zabbix_agent
 
 __all__: list[str] = [
@@ -243,6 +244,8 @@ __all__: list[str] = [
     "UserSpec",
     "UsersVars",
     "VarnishVars",
+    "WireguardOutputs",
+    "WireguardVars",
     "ZabbixAgentVars",
     "apache",
     "apache_php_fpm",
@@ -320,5 +323,6 @@ __all__: list[str] = [
     "systemd",
     "users",
     "varnish",
+    "wireguard",
     "zabbix_agent",
 ]

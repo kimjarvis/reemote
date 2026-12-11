@@ -288,6 +288,7 @@ nav:
             - step_ca: roles/step_ca.md
             - htpasswd: roles/htpasswd.md
             - fail2ban: roles/fail2ban.md
+            - wireguard: roles/wireguard.md
           - Accounts:
             - users: roles/users.md
             - github_users: roles/github_users.md
