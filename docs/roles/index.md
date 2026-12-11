@@ -126,6 +126,7 @@ and outputs.
 | [hosts](hosts.md) | Hostname and hosts file — the rendered `/etc/hostname` and `/etc/hosts` (loopback, default-route, additional entries, the IPv6 block), each with its metadata companion |
 | [swap](swap.md) | Swap file — the `/etc/fstab` entry, the file built at the wanted size (`dd`, `0600`, `mkswap`), activated and deactivated around removals and resizes, and `vm.swappiness` in a sysctl drop-in |
 | [systemd](systemd.md) | systemd units — the load path, the rendered unit or drop-in file, the two reload handlers, each unit's running and enabled state, and the opt-in uninstall |
+| [systemd_journald](systemd_journald.md) | journald — the `systemd` package, both journal units running and enabled, the drop-in directory and the persistent or volatile store (2755, `systemd-journal`) behind a `systemd-tmpfiles` act barrier, the settings-tuple `[Journal]` drop-in, and one restart handler over both units |
 | [nut_client](nut_client.md) | NUT client — the one `nut-client` package (apt, or dnf from EPEL), the `MONITOR` line in the family's `upsmon.conf` and `MODE=netclient` in its `nut.conf`, each a `files.transform` with its `0640` mode companion, the unit started and enabled, one restart handler |
 | [netplan](netplan.md) | netplan — the `netplan.io` deb (or EPEL's `netplan` RPM via an `epel-release`-first transaction), the deep-merged YAML drop-in written `0600`, the tunnel `ip_forward` sysctl, and the `generate`/`apply` handler chain as data-carrying `act` barriers inside the default cloud-init backup/rollback recovery block |
 | [backup](backup.md) | Rsync backups — the `backup_user` home directory, the rendered `backup.sh` and `backup-exclude.txt` each with its attribute companion, the named cron entry in the table the login user or `root` owns, and an optional `/etc/ssh/ssh_known_hosts` line |
@@ -238,6 +239,7 @@ and outputs.
 | [logrotate](logrotate.md) | [`robertdebock.logrotate`](https://github.com/robertdebock/ansible-role-logrotate) | Ubuntu, RedHat, Alpine | `1` on every pass, all three families — no barrier at all | none | **yes** | 1 |
 | [wireguard](wireguard.md) | [`githubixx.wireguard`](https://github.com/githubixx/ansible-role-wireguard) | Ubuntu, RedHat | 4 fresh / 3 converged (Ubuntu); RedHat 4 fresh / 4 converged — the dnf metadata refresh is stateless | `WireguardOutputs(interface, public_key)` | no | 1 |
 | [netplan](netplan.md) | [`mrlesmithjr/ansible-netplan`](https://github.com/mrlesmithjr/ansible-netplan) | Ubuntu, RedHat | recovery 6 fresh / 4 converged; no-recovery 2 fresh / 1 converged | none | **yes** | 2 |
+| [systemd_journald](systemd_journald.md) | [`linux-system-roles/journald`](https://github.com/linux-system-roles/journald) | Ubuntu, RedHat | 3 fresh / 2 converged (both families) | none | no | 1 |
 
 ## Reading the columns
 
@@ -417,6 +419,14 @@ role: one barrier, one request wave, no checkpoint.
   gate on each item's own `changed`. Its one `fact(Users)` read — the unit
   owner's home and uid — appears only under a per-user unit, so two hosts on the
   same variables can run two and three waves.
+- **[systemd_journald](systemd_journald.md)** — the `systemd` package, the two
+  journal units, the drop-in directory and the persistent or volatile store,
+  the `[Journal]` drop-in and the `Restart journald services` handler over both
+  units. The barrier-as-`command:` case: the upstream `systemd-tmpfiles --create`
+  task becomes the `act(Shell)` that closes the directory wave — its exit is
+  data, so the body carries the fail gate — and the template is a settings
+  tuple rendered by the shipped `systemd_journald.config` operation, which is
+  why this role needs no `reemote[templates]` at all.
 - **[glusterfs](glusterfs.md)** — the `dirmngr` and `software-properties-common`
   prerequisites, the optional Gluster PPA, the reinstall-on-PPA-add removal
   split, the server and client packages and the `glusterd` unit's

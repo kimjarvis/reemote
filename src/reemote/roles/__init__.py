@@ -134,6 +134,7 @@ from .step_ca import StepCaOutputs, StepCaVars, step_ca
 from .supervisor import Program, SupervisorVars, supervisor
 from .swap import SwapVars, swap
 from .systemd import SystemdVars, UnitSpec, systemd
+from .systemd_journald import JournaldVars, systemd_journald
 from .tailscale import TailscaleOutputs, TailscaleVars, tailscale
 from .users import DeletedUserSpec, GroupSpec, UserSpec, UsersVars, users
 from .varnish import VarnishVars, varnish
@@ -187,6 +188,7 @@ __all__: list[str] = [
     "HtpasswdVars",
     "IniSetting",
     "JavaVars",
+    "JournaldVars",
     "KibanaVars",
     "KubectlChecksum",
     "KubectlVars",
@@ -327,6 +329,7 @@ __all__: list[str] = [
     "supervisor",
     "swap",
     "systemd",
+    "systemd_journald",
     "tailscale",
     "users",
     "varnish",
