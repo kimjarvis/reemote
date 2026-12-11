@@ -275,6 +275,7 @@ nav:
             - hosts: roles/hosts.md
             - swap: roles/swap.md
             - systemd: roles/systemd.md
+            - systemd_networkd: roles/systemd_networkd.md
             - nut_client: roles/nut_client.md
             - backup: roles/backup.md
           - Security and Certificates:

@@ -128,6 +128,12 @@ from .ssh_chroot_jail import SshChrootJailVars, ssh_chroot_jail
 from .supervisor import Program, SupervisorVars, supervisor
 from .swap import SwapVars, swap
 from .systemd import SystemdVars, UnitSpec, systemd
+from .systemd_networkd import (
+    NetdevSpec,
+    NetworkSpec,
+    SystemdNetworkdVars,
+    systemd_networkd,
+)
 from .users import DeletedUserSpec, GroupSpec, UserSpec, UsersVars, users
 from .varnish import VarnishVars, varnish
 from .zabbix_agent import ZabbixAgentVars, zabbix_agent
@@ -190,6 +196,8 @@ __all__: list[str] = [
     "MuninInstallPlugin",
     "MuninNodeVars",
     "MuninPlugin",
+    "NetdevSpec",
+    "NetworkSpec",
     "NfsVars",
     "NginxVars",
     "NodeExporterVars",
@@ -225,6 +233,7 @@ __all__: list[str] = [
     "SshChrootJailVars",
     "SupervisorVars",
     "SwapVars",
+    "SystemdNetworkdVars",
     "SystemdVars",
     "UnitSpec",
     "UserSpec",
@@ -301,6 +310,7 @@ __all__: list[str] = [
     "supervisor",
     "swap",
     "systemd",
+    "systemd_networkd",
     "users",
     "varnish",
     "zabbix_agent",
